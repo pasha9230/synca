@@ -541,7 +541,7 @@ def stock_pass(conn, parsed, ref, today: date, feed_root, settings: Optional[Set
                     raise ValueError("Не удалось проверить опубликованные диски: обновление остановлено.")
                 # The lightweight tire pass can follow a newer wheel download.
                 # Reduce quantities against it before binding the new candidate.
-                from . import wheel_runtime
+                from . import wheel_feed, wheel_runtime
                 import hashlib
                 basis = dict(wheel_info.get('basis') or {})
                 source = basis.get('path')
@@ -562,14 +562,11 @@ def stock_pass(conn, parsed, ref, today: date, feed_root, settings: Optional[Set
                                 kept.remove(ad)
                                 wheel_stocks.pop(aid, None)
                             continue
-                        quantity = ad.find('Quantity')
-                        if quantity is None or not (quantity.text or '').isdigit():
-                            raise ValueError("Нельзя проверить прежний остаток диска.")
                         if offer.stock < eff.min_stock:
                             kept.remove(ad)
                             wheel_stocks.pop(aid, None)
                             continue
-                        quantity.text = str(min(int(quantity.text), offer.stock))
+                        wheel_feed.normalize_held_ad(ad)
                         wheel_stocks[aid] = offer.stock
                 wheel_info['basis'] = basis
                 wheel_info['codes'] = {k: v for k, v in codes.items() if k in wheel_stocks}

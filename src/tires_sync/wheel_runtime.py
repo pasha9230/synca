@@ -88,6 +88,8 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
     selected = raw_settings.get('wheel_accounts', {}).get(str(account['id']), [])
     enabled = {key for key, rule in rules.items() if rule.get('enabled') is True}
     previous, previous_stocks, previous_codes, previous_basis = _previous(conn, account, folder)
+    for previous_ad in previous:
+        wheel_feed.normalize_held_ad(previous_ad)
     manual = raw_settings.get('overrides') or {}
     manual_on = any(k.startswith('1:w-') and v == 'on' for k, v in manual.items())
     snapshot = _snapshot(wheel_path, connections.supplier_territory(conn, 1, eff))
@@ -186,10 +188,6 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
                 if aid in rejected_ids:
                     gid = rejected_ids[aid]
                     available = by_id[gid].stock
-                    quantity = old.find('Quantity')
-                    if quantity is None or not (quantity.text or '').isdigit():
-                        raise ValueError('Нельзя проверить прежний остаток диска.')
-                    quantity.text = str(min(int(quantity.text), available))
                     from .wheel_pricing import price_for
                     new_price = price_for(by_id[gid], rules, raw_settings.get('price_overrides'))
                     price = old.find('Price')
