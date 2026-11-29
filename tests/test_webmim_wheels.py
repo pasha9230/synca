@@ -120,7 +120,9 @@ def test_wheel_feed_is_opt_in_and_uses_template_fields():
     ads, rejected = build_ads([wheel_item], rules, {'BRAND'}, **params)
     assert not rejected and len(ads) == 1
     ad = ads[0]
-    assert ad.findtext('RimBoltsDiameter') == '114,3' and ad.findtext('Price') == '1400'
+    assert ad.findtext('RimBoltsDiameter') == '114.3' and ad.findtext('Price') == '1400'
+    assert ad.findtext('RimWidth') == '6.5' and ad.findtext('RimDIA') == '66.1'
+    assert ad.findtext('Quantity') == 'за шт.'
     template = __import__('xml.etree.ElementTree', fromlist=['parse']).parse(str(
         Path(__file__).parents[1] / 'src/tires_sync/data/avito-templates/diski-2026-11-26.xml')).getroot()[0]
     assert {e.tag for e in ad} <= {e.tag for e in template}
@@ -452,7 +454,7 @@ def test_generated_feed_combines_tires_and_wheels_only_for_primary_account(tmp_p
     assert not any(ad.findtext('Id').startswith('wheel_') for ad in second)
     disk = next(ad for ad in first if ad.findtext('Id').startswith('wheel_'))
     assert disk.findtext('Address') == 'Санкт-Петербург, Тестовая 1'
-    assert disk.findtext('RimBoltsDiameter') == '114,3'
+    assert disk.findtext('RimBoltsDiameter') == '114.3'
     assert store.pending_matches(conn, main, (tmp_path / 'feed' / a['feed_token'] / 'next' / 'avito_feed.xml').read_bytes())
 
 
@@ -637,7 +639,9 @@ def test_held_wheel_quantity_never_exceeds_new_supplier_stock(tmp_path):
     account = connections.get_account(conn, aid)
     candidate = root / account['feed_token'] / 'next' / 'avito_feed.xml'
     disk = next(a for a in ET.fromstring(candidate.read_bytes()) if (a.findtext('Id') or '').startswith('wheel_'))
-    assert disk.findtext('Quantity') == '4'
+    assert disk.findtext('Quantity') == 'за шт.'
+    from tires_sync import wheel_manifest
+    assert wheel_manifest.load(conn, aid, candidate.read_bytes())[disk.findtext('Id')] == 4
     assert publishing.publish_live_accounts(conn, root)[0]['ok']
 
 
@@ -716,7 +720,7 @@ def test_wheel_stock_is_not_duplicated_between_selected_addresses(tmp_path):
     account = connections.get_account(conn, aid)
     candidate = tmp_path / 'feed' / account['feed_token'] / 'next' / 'avito_feed.xml'
     ads = [a for a in ET.fromstring(candidate.read_bytes()) if (a.findtext('Id') or '').startswith('wheel_')]
-    assert len(ads) == 1 and sum(int(a.findtext('Quantity')) for a in ads) == 4
+    assert len(ads) == 1 and ads[0].findtext('Quantity') == 'за шт.'
     assert ads[0].findtext('SellerAddressID') in ('101', '102')
 
 
@@ -857,8 +861,10 @@ def test_stock_only_pass_updates_wheels_from_new_snapshot(tmp_path):
     assert result and result[0].ok, result[0].error if result else 'нет результата'
     assert publishing.publish_live_accounts(conn, root)[0]['ok']
     saved = next(a for a in ET.fromstring(public.read_bytes()) if (a.findtext('Id') or '').startswith('wheel_'))
-    assert int(saved.findtext('Quantity')) == 4
-    assert int(original.findtext('Quantity')) >= 4
+    assert saved.findtext('Quantity') == 'за шт.'
+    assert original.findtext('Quantity') == 'за шт.'
+    from tires_sync import wheel_manifest
+    assert wheel_manifest.load(conn, account_id, public.read_bytes())[saved.findtext('Id')] == 4
 
 
 def test_missing_snapshot_cannot_certify_old_prices_after_markup_change(tmp_path):
@@ -985,3 +991,42 @@ def test_last_manually_enabled_wheel_can_be_removed(tmp_path):
     result = publishing.publish_live_accounts(conn, root)
     assert result[0]['ok'], result[0]['message']
     assert not any((ad.findtext('Id') or '').startswith('wheel_') for ad in ET.parse(live).getroot())
+
+
+def test_legacy_wheel_fields_migrate_without_changing_price_or_id():
+    import xml.etree.ElementTree as ET
+    from tires_sync.wheel_feed import normalize_held_ad
+    ad = ET.fromstring('<Ad><Id>wheel_123</Id><Price>8800</Price><Quantity>16</Quantity><RimWidth>6,5</RimWidth><RimDIA>67,1</RimDIA><RimBoltsDiameter>114,3</RimBoltsDiameter></Ad>')
+    normalize_held_ad(ad)
+    assert [ad.findtext(k) for k in ('Id', 'Price', 'Quantity', 'RimWidth', 'RimDIA', 'RimBoltsDiameter')] == ['wheel_123', '8800', 'за шт.', '6.5', '67.1', '114.3']
+
+
+def test_existing_legacy_feed_migrates_without_changing_identity_price_or_stock(tmp_path):
+    import xml.etree.ElementTree as ET
+    from helpers import catalog_xml, commodity_xml
+    from test_cycle import REF, TODAY
+    from tires_sync import connections, cycle, publishing, wheel_manifest
+    from tires_sync.catalog import parse_reference
+    conn, aid, root, path = _candidate_for_race_tests(tmp_path)
+    assert publishing.publish_live_accounts(conn, root)[0]['ok']
+    folder = root / connections.get_account(conn, aid)['feed_token']
+    live = folder / 'avito_feed.xml'
+    data = live.read_bytes()
+    info = wheel_manifest.load_info(conn, aid, data)
+    tree = ET.fromstring(data)
+    ad = next(a for a in tree if (a.findtext('Id') or '').startswith('wheel_'))
+    aid_value, price = ad.findtext('Id'), ad.findtext('Price')
+    ad.find('Quantity').text = '100'
+    for key in ('RimWidth', 'RimDIA', 'RimBoltsDiameter'):
+        ad.find(key).text = ad.findtext(key).replace('.', ',')
+    old = ET.tostring(tree, encoding='utf-8', xml_declaration=True)
+    live.write_bytes(old)
+    wheel_manifest.save(conn, aid, old, info['stocks'], basis=info['basis'], codes=info['codes'])
+    result = cycle.run_for_accounts(conn, catalog_xml(commodity_xml()), parse_reference(REF), TODAY, root, wheel_path=path)
+    assert result[0].ok, result[0].error
+    candidate = (folder / 'next' / 'avito_feed.xml').read_bytes()
+    changed = next(a for a in ET.fromstring(candidate) if (a.findtext('Id') or '').startswith('wheel_'))
+    assert (changed.findtext('Id'), changed.findtext('Price'), changed.findtext('Quantity')) == (aid_value, price, 'за шт.')
+    assert [changed.findtext(k) for k in ('RimWidth', 'RimDIA', 'RimBoltsDiameter')] == ['6.5', '66.1', '114.3']
+    assert wheel_manifest.load(conn, aid, candidate)[aid_value] == 100
+    assert publishing.publish_live_accounts(conn, root)[0]['ok']

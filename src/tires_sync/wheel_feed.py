@@ -7,6 +7,7 @@ produce advertisements.
 from __future__ import annotations
 
 from hashlib import sha256
+import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
@@ -15,6 +16,29 @@ from .feed import clean_title
 from .webmim import brand_key
 from .wheel_pricing import price_for
 from . import wheel_templates
+
+
+def decimal_field(value):
+    """Supplier decimals use commas; Avito XML uses a period."""
+    value = str(value or '').strip()
+    if not re.fullmatch(r'[+-]?[0-9]+(?:[.,][0-9]+)?', value):
+        return ''
+    return value.replace(',', '.')
+
+
+def normalize_held_ad(ad):
+    """Migrate an already published wheel without touching identity or price."""
+    for tag in ('RimWidth', 'RimDIA', 'RimBoltsDiameter'):
+        node = ad.find(tag)
+        if node is not None:
+            normalized = decimal_field(node.text)
+            if not normalized:
+                raise ValueError('Невозможно проверить параметры сохранённого диска.')
+            node.text = normalized
+    quantity = ad.find('Quantity')
+    if quantity is None:
+        quantity = ET.SubElement(ad, 'Quantity')
+    quantity.text = 'за шт.'
 
 
 def ad_id(goods_id: str, account_id: int, address_id: str) -> str:
@@ -59,8 +83,8 @@ def build_ads(wheels, rules, enabled_brands, *, account_id, address_id, phone, c
         safe_photo = bool(photo_prefix and image_url.startswith(photo_prefix) and parts.scheme == "https"
                           and parts.hostname and not parts.username and not parts.password and not parts.query and not parts.fragment)
         rim_type = rim_types.get(w.wheel_type, '')
-        missing = [k for k, v in {'brand': w.brand, 'name': w.name, 'diameter': w.diameter, 'width': w.width,
-                                  'holes': w.holes, 'pcd': w.pcd, 'offset': w.offset, 'dia': w.center_bore,
+        missing = [k for k, v in {'brand': w.brand, 'name': w.name, 'diameter': w.diameter, 'width': decimal_field(w.width),
+                                  'holes': w.holes, 'pcd': decimal_field(w.pcd), 'offset': w.offset, 'dia': decimal_field(w.center_bore),
                                   'rim_type': rim_type, 'price': price, 'image': image_url if safe_photo else ''}.items() if not v]
         if price is not None and price <= 0 and 'price' not in missing:
             missing.append('price')
@@ -74,9 +98,9 @@ def build_ads(wheels, rules, enabled_brands, *, account_id, address_id, phone, c
                   'Title': clean_title(wheel_templates.render(templates['title'], w, price, title=True) if templates and 'title' in templates else w.name),
                   'Description': wheel_templates.render(templates['description'], w, price) if templates and 'description' in templates else w.name,
                   'Price': str(price), 'RimBrand': w.brand, 'RimModel': w.model,
-                  'RimDiameter': w.diameter, 'RimBolts': w.holes, 'RimBoltsDiameter': w.pcd,
-                  'RimType': rim_type, 'RimDIA': w.center_bore, 'RimOffset': w.offset, 'RimWidth': w.width,
-                  'Quantity': str(w.stock), 'ContactPhone': str(phone)}
+                  'RimDiameter': w.diameter, 'RimBolts': w.holes, 'RimBoltsDiameter': decimal_field(w.pcd),
+                  'RimType': rim_type, 'RimDIA': decimal_field(w.center_bore), 'RimOffset': w.offset, 'RimWidth': decimal_field(w.width),
+                  'Quantity': 'за шт.', 'ContactPhone': str(phone)}
         if address_text:
             fields['Address'] = str(address_text)
         else:
@@ -141,7 +165,11 @@ def validate_ads(ads, *, template_tags, expected_ids, stock_by_id, allowed_addre
         price, quantity = (ad.findtext('Price') or '').strip(), (ad.findtext('Quantity') or '').strip()
         if not price.isascii() or not price.isdigit() or int(price) <= 0:
             errors.append('price')
-        if not quantity.isascii() or not quantity.isdigit() or int(quantity) <= 0 or int(quantity) > stock_by_id.get(aid, 0):
+        stock = stock_by_id.get(aid, 0)
+        # Existing published feeds used supplier stock as Quantity. Accept
+        # those while migrating; newly built ads always say «за шт.».
+        legacy_quantity = quantity.isascii() and quantity.isdigit() and 0 < int(quantity) <= stock
+        if stock <= 0 or not (quantity == 'за шт.' or legacy_quantity):
             errors.append('stock')
         address_id = (ad.findtext('SellerAddressID') or '').strip()
         address_text = (ad.findtext('Address') or '').strip()
