@@ -1651,7 +1651,7 @@
   var headFrame = 0;
   function placeHeads() {
     headFrame = 0;
-    var wraps = main.querySelectorAll(".table-wrap");
+    var wraps = main.querySelectorAll(".table-wrap, .table-x");
     if (!wraps.length) return;                                         // no wrapped table on the page: nothing to read
     var line = Math.max(0, main.getBoundingClientRect().top);
     document.querySelectorAll(".stickybar, .main > .topbar").forEach(function (bar) {   // the top bar sticks on a phone (its bottom is above the screen otherwise)

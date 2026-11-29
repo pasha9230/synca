@@ -7,13 +7,13 @@
 <section class="card"><div class="card-body stack">
 <h2>Заказы точки</h2>
 <p class="small muted">Только заказы одной точки. Заказ с продажей или на закрытом этапе входит справочно: его шины и продажа остаются в нём.</p>
-<table class="table"><thead><tr><th>В новый</th><th>Клиент нового</th><th>Заказ</th><th>Клиент</th><th>Этап</th><th>Позиции</th></tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th>В новый</th><th>Клиент нового</th><th>Заказ</th><th>Клиент</th><th>Этап</th><th>Позиции</th></tr></thead><tbody>
 {% for o in found %}<tr data-merge-row="{{ o.id }}"><td><input type="checkbox" name="orders" value="{{ o.id }}"{% if o.id == c.id %} checked{% endif %} aria-label="Заказ № {{ label(o) }} в новый"></td>
 <td><input type="radio" name="client_from" value="{{ o.id }}"{% if o.id == c.id %} checked{% endif %} aria-label="Клиент заказа № {{ label(o) }}"></td>
 <td><a href="/orders/{{ o.id }}">№ {{ label(o) }}</a>{% if ref[o.id] %} <span class="badge badge--neutral">справочно</span>{% endif %}</td>
 <td>{{ o.client_name or "Без имени" }}{% if o.client_phone %}<div class="small muted">{{ o.client_phone|phone }}</div>{% endif %}</td>
 <td>{{ o.stage.name }}</td><td class="small">{% for i in o['items'] if i.qty >= 1 %}{{ i.name }} × {{ i.qty }}{% if not loop.last %}; {% endif %}{% else %}—{% endfor %}</td></tr>{% endfor %}
-</tbody></table>
+</tbody></table></div>
 </div></section>
 <section class="card"><div class="card-body stack">
 <h2>Новый заказ</h2>

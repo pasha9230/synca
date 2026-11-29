@@ -142,3 +142,34 @@ def test_one_scroll_the_window_scrolls_the_page():
     js = (STATIC / "app.js").read_text(encoding="utf-8") + (STATIC / "notify.js").read_text(encoding="utf-8")
     assert "/(auto|scroll)/.test(getComputedStyle(main)" not in js and "function mainBox()" not in js
     assert 'window.addEventListener("scroll", headsLater' in js               # шапки таблиц следят за прокруткой окна
+
+
+WRAP = re.compile(r"overflow-x:\s*auto|overflow:\s*auto|table-wrap|table-x|pt-scroll|ads-wrap|entity-list|-scroll")
+
+
+def _box_before(text: str, pos: int) -> str:
+    """The tag right before a <table> (Jinja tags between skipped): its own box, if any."""
+    tail = text[max(0, pos - 400):pos]
+    while True:
+        tail = tail.rstrip()
+        if tail.endswith("%}") and "{%" in tail:
+            tail = tail[:tail.rindex("{%")]
+        else:
+            break
+    return tail[tail.rfind("<"):] if "<" in tail else tail
+
+
+def test_a_wide_table_scrolls_sideways_in_its_own_box_not_the_window():
+    # одна прокрутка (2026-11-28): .main больше не листает вбок, поэтому таблица шире экрана листается в своей обёртке,
+    # а не сдвигает всё окно с меню. Таблица товаров окна заказа (.owin-items) — во всю ширину колонки, на телефоне блоками.
+    panel = css("panel.css")
+    assert any("overflow-x:auto" in b for b in rules(panel, ".table-x"))
+    assert ".table-x>.table:not(.table--plain)>thead" in panel
+    assert 'querySelectorAll(".table-wrap, .table-x")' in (STATIC / "app.js").read_text(encoding="utf-8")   # шапка липнет и в .table-x
+    bare = []
+    for path in sorted((PANEL / "templates").rglob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"<table\b[^>]*>", text):
+            if "owin-items" not in m.group(0) and not WRAP.search(_box_before(text, m.start())):
+                bare.append("%s:%d" % (path.name, text.count("\n", 0, m.start()) + 1))
+    assert not bare, bare

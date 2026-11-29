@@ -326,6 +326,8 @@ a.tile:hover{border-color:var(--primary-300);text-decoration:none;box-shadow:var
 .table-wrap{overflow-x:auto;border-top:1px solid var(--gray-200);position:relative}   /* an absolute .sr-only label inside stays in the box (it widened the page: «На ОТХ» on 768) */
 .table{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .table th{position:sticky;top:0;z-index:2;background:var(--gray-50);color:var(--gray-600);font-weight:500;font-size:var(--fs-xs);text-align:left;padding:0 12px;height:36px;border-bottom:1px solid var(--gray-200);white-space:nowrap}
+.table-x{overflow-x:auto;max-width:100%;position:relative}   /* one scroll (2026-11-28): a wide table scrolls sideways in its own box, never the whole window */
+.table-x>.table:not(.table--plain)>thead{position:relative;z-index:3}   /* app.js (15) moves it down, as in .table-wrap */
 .table-wrap>.table:not(.table--plain)>thead{position:relative;z-index:3}   /* app.js (15) сдвигает её вниз при прокрутке страницы: поверх строк */
 .table th .sort{display:inline-flex;align-items:center;gap:3px}
 .table td{padding:0 12px;height:var(--row-h);border-bottom:1px solid var(--gray-100);vertical-align:middle;color:var(--gray-700)}
