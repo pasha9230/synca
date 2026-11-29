@@ -14,7 +14,7 @@
 {% if mirror_rows %}<section class="card" id="mirror">
 <div class="card-head"><h3>Зеркальные фиды: модели вне справочника Авито</h3><span class="sub">{{ mirror_rows|length }} {{ plural(mirror_rows|length, "модель", "модели", "моделей") }}</span></div>
 <div class="flash flash--warn"><div class="grow"><div class="flash-title">Авито не найдёт эти модели в справочнике</div><div class="flash-text">Объявления с ними блокируются («Модель — значение не найдено»). Сверьте с полным названием из WebMIM, выберите значение из справочника и подтвердите: в фиде заменится только поле «Модель», Id и тексты не меняются. Сопоставление сохраняется в общей таблице: оно действует и для основного фида с той же моделью поставщика.</div></div></div>
-<table class="table table--plain">
+<div class="table-x"><table class="table table--plain">
 <thead><tr><th>Аккаунт</th><th>Бренд · модель в фиде</th><th>Объявления: Id · полное название WebMIM · остаток</th><th>Модель в Авито</th><th></th></tr></thead>
 <tbody>{% for r in mirror_rows %}{% set fid = "mr-%d" % loop.index %}
 <tr><td class="muted">{{ r.account }}</td>
@@ -25,13 +25,13 @@
 {% if r.hint %}<div class="muted xs">{% if r.from_name %}по полному названию{% else %}по модели{% endif %}{% if r.options|length > 1 %}; ещё: {{ r.options[1:]|join(", ") }}{% endif %}</div>{% else %}<div class="muted xs">подсказки нет: выберите из справочника бренда</div>{% endif %}
 </td>
 <td class="t-actions">{% if can_post("confirm_model") %}<button class="btn btn--primary btn--xs" form="{{ fid }}">Подтвердить</button>{% endif %}</td></tr>
-{% endfor %}</tbody></table>
+{% endfor %}</tbody></table></div>
 {% for list_id, names in mirror_lists.items() %}<datalist id="{{ list_id }}">{% for o in names %}<option value="{{ o }}">{% endfor %}</datalist>{% endfor %}
 </section>{% endif %}
 
 {% if brands %}<section class="card" id="brands">
 <div class="card-head"><h3>Бренды без сопоставления</h3><span class="sub">{{ brands|length }} {{ plural(brands|length, "бренд", "бренда", "брендов") }}</span></div>
-<table class="table table--plain">
+<div class="table-x"><table class="table table--plain">
 <thead><tr><th>Бренд поставщика</th><th>Подсказка из справочника</th><th>Бренд в Авито</th><th></th></tr></thead>
 <tbody>{% for b in brands %}{% set fid = "bf-%d" % loop.index %}
 <tr><td class="t-name">{{ brand_label(b.brand_key) }}{% if b.brand_key != brand_label(b.brand_key) %} <span class="badge badge--neutral">другой поставщик</span>{% endif %} <span class="muted small">· {{ b.goods }} {{ plural(b.goods, "позиция", "позиции", "позиций") }}</span>
@@ -39,7 +39,7 @@
 <td>{% if b.suggestions %}<span class="text-warn">предложение: <b>{{ b.suggestions[0] }}</b></span>{% else %}<span class="muted">нет подсказки</span>{% endif %}</td>
 <td><input class="input input--sm" style="width:240px" form="{{ fid }}"{% if not can_post("confirm_brand") %} readonly{% endif %} name="avito_brand_manual" list="avito-brands" value="{{ b.suggestions[0] if b.suggestions else '' }}" placeholder="бренд как в Авито" autocomplete="off" required aria-label="Бренд в Авито для {{ brand_label(b.brand_key) }}"></td>
 <td class="t-actions">{% if can_post("confirm_brand") %}<button class="btn {{ 'btn--primary' if b.suggestions else 'btn--secondary' }} btn--xs" form="{{ fid }}">{% if b.suggestions %}Сопоставить{% else %}Сохранить{% endif %}</button>{% endif %}</td></tr>
-{% endfor %}</tbody></table>
+{% endfor %}</tbody></table></div>
 <datalist id="avito-brands">{% for name in avito_brand_names %}<option value="{{ name }}">{% endfor %}</datalist>
 </section>{% endif %}
 
@@ -52,7 +52,7 @@
 <select class="select select--sm" name="b" style="width:220px" aria-label="Бренд"><option value="">Все бренды</option>{% for key, label in brand_options %}<option value="{{ key }}"{% if key == only_brand %} selected{% endif %}>{{ brand_label(key) }}</option>{% endfor %}</select>
 <label class="check"><input type="checkbox" name="a" value="all"{% if show_all %} checked{% endif %}>Показывать и сопоставленные</label>
 <button class="btn btn--secondary btn--sm">Показать</button></form>
-{% if groups %}<table class="table table--plain">
+{% if groups %}<div class="table-x"><table class="table table--plain">
 <thead><tr><th>Модель поставщика</th><th class="num">Позиций</th><th>Подсказка</th><th>Уверенность</th><th>Модель в Авито</th><th></th></tr></thead>
 {% for g in groups %}<tbody id="b-{{ g.dom_id }}">
 <tr><td colspan="6" style="background:var(--gray-50);height:32px"><b class="strong">{{ brand_label(g.brand) }}</b> <span class="muted small">· {{ g.models|length }}</span>
@@ -65,7 +65,7 @@
 <td>{% if m.c_choice %}<select class="select select--sm" form="{{ fid }}" name="section"{% if not can_post("confirm_model") %} disabled{% endif %} aria-label="Раздел Авито для {{ m.name }}"><option value="c_passenger"{% if m.c_section == "c_passenger" %} selected{% endif %}>легковой</option><option value="truck"{% if m.c_section != "c_passenger" %} selected{% endif %}>грузовой</option></select> {% endif %}<input class="input input--sm" style="width:240px" form="{{ fid }}"{% if not can_post("confirm_model") %} readonly{% endif %} name="avito_model" list="{{ 'dl-' ~ g.dom_id if m.c_section == 'c_passenger' or not m.section else 'dl-truck' }}" value="{{ m.c_hint if m.truck_pair and m.c_hint else (m.avito_model or m.hint) }}" placeholder="модель как в Авито" autocomplete="off" required aria-label="Модель в Авито для {{ m.name }}"></td>
 <td class="t-actions">{% if can_post("confirm_model") %}<button class="btn {{ 'btn--primary' if m.kind == 'conf' else 'btn--secondary' }} btn--xs" form="{{ fid }}">{% if m.truck_pair and m.c_hint %}Подтвердить легковую{% elif m.kind == "none" or m.kind == "done" %}Сохранить{% else %}Подтвердить{% endif %}</button>{% endif %}</td></tr>
 {% endfor %}</tbody>{% endfor %}
-</table>
+</table></div>
 {% for g in groups %}<datalist id="dl-{{ g.dom_id }}">{% for o in g.avito_models %}<option value="{{ o }}">{% endfor %}</datalist>{% endfor %}
 {% if truck_models %}<datalist id="dl-truck">{% for o in truck_models %}<option value="{{ o }}">{% endfor %}</datalist>{% endif %}
 {% else %}
@@ -76,7 +76,7 @@
 
 <section class="card" id="old-names">
 <div class="card-head"><h3>Прежние названия моделей</h3><span class="sub">{{ old_names|length }} {{ plural(old_names|length, "запись", "записи", "записей") }}</span><span class="help-q" tabindex="0" data-tip="Строка «Прежнее название шин» в описании объявления: печатается только у моделей с записью. В каталоге не показывается.">?</span></div>
-<table class="table table--plain">
+<div class="table-x"><table class="table table--plain">
 <thead><tr><th>Бренд в Авито</th><th>Модель в Авито</th><th>Прежнее название</th><th></th></tr></thead>
 <tbody>{% for r in old_names %}{% set fid = "on-%d" % loop.index %}
 <tr><td>{{ r.brand }}</td><td>{{ r.model }}{% if can_post("save_old_model_name") %}<form id="{{ fid }}" method="post" action="/mappings/old-name" hidden><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="brand" value="{{ r.brand }}"><input type="hidden" name="model" value="{{ r.model }}"></form>{% endif %}</td>
@@ -88,7 +88,7 @@
 <td><input class="input input--sm" style="width:220px" form="on-new" name="model" list="old-models" placeholder="модель как в Авито" autocomplete="off" required aria-label="Модель в Авито"></td>
 <td><input class="input input--sm" style="width:280px" form="on-new" name="old_name" maxlength="100" placeholder="например, Nokian Hakkapeliitta 9" required aria-label="Прежнее название"></td>
 <td class="t-actions"><button class="btn btn--primary btn--xs" form="on-new">Добавить</button></td></tr>{% endif %}
-</tbody></table>
+</tbody></table></div>
 <datalist id="old-brands">{% for b in old_brands %}<option value="{{ b }}">{% endfor %}</datalist>
 <datalist id="old-models">{% for m in old_models %}<option value="{{ m }}">{% endfor %}</datalist>
 </section>

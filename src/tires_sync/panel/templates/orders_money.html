@@ -20,9 +20,9 @@
 <label class="field"><span class="label">Действует с</span><input class="input" type="date" name="valid_from" min="{{ today }}" required value="{{ today }}"></label>
 <button class="btn btn--primary">Сохранить</button></form>{% endif %}
 <p class="small muted" data-rates-rules>Выплата за выдачу с {{ issue_per_tyre_from }} — за каждую шину выданного заказа (комплект из 4 — ×4), раньше — за заказ. Бонус за переданного клиента с {{ per_tyre_from }} — за каждую шину выданного заказа (комплект из 4 — ×4), раньше — за заказ. KPI (с {{ kpi_from }}): за календарный месяц по переданным клиентам премия за каждые полные «заказов» закрытых заказов ИЛИ каждые полные «шин» шин (что даёт больше; один заказ на 45 шин при пороге 36 — 1 премия, 9 шин в счёт следующей); премий сколько угодно; пороги месяца — на его 1-е число.</p>
-{% if rates %}<table class="table" style="margin-top:var(--s-3)"><thead><tr><th>С даты</th><th>Ставка</th><th>Значение</th><th>Кто</th><th>Когда</th></tr></thead><tbody>
+{% if rates %}<div class="table-x"><table class="table" style="margin-top:var(--s-3)"><thead><tr><th>С даты</th><th>Ставка</th><th>Значение</th><th>Кто</th><th>Когда</th></tr></thead><tbody>
 {% for r in rates|reverse %}<tr><td>{{ r.valid_from }}</td><td>{{ names[r.name] }}</td><td>{% if r.name in ("kpi_orders", "kpi_tyres") %}{{ r.value|int }} шт.{% elif r.name != "owner_share" %}{{ r.value|pct(2)|replace(",00", "") }} ₽{% else %}{{ (r.value * 100)|pct(2)|replace(',00', '') }} %{% endif %}</td><td>{{ r.author }}</td><td>{{ r.created|dt }}</td></tr>
-{% endfor %}<tr class="muted"><td>до первой даты</td><td colspan="4">{{ defaults.point_fee|pct(2)|replace(",00", "") }} ₽ за заказ и {{ (defaults.owner_share * 100)|pct(2)|replace(",00", "") }} % собственнику</td></tr></tbody></table>
+{% endfor %}<tr class="muted"><td>до первой даты</td><td colspan="4">{{ defaults.point_fee|pct(2)|replace(",00", "") }} ₽ за заказ и {{ (defaults.owner_share * 100)|pct(2)|replace(",00", "") }} % собственнику</td></tr></tbody></table></div>
 {% else %}<p class="muted">Ставки не менялись: {{ fee|pct(2)|replace(",00", "") }} ₽ за заказ и {{ (owner_share * 100)|pct(2)|replace(",00", "") }} % собственнику.</p>{% endif %}
 </div></section>
 <section class="card" style="margin-top:var(--s-4)" data-point-rates><div class="card-body"><h2>Индивидуальные настройки точек</h2>
@@ -33,9 +33,9 @@
 <label class="field"><span class="label">Действует с</span><input class="input" type="date" name="valid_from" min="{{ today }}" required value="{{ today }}"></label>
 <label><input type="checkbox" name="reset" value="1"> Вернуть общие</label>
 <button class="btn btn--primary">Сохранить</button></form>{% endif %}
-{% if point_rates %}<table class="table" style="margin-top:var(--s-3)" data-point-rates-list><thead><tr><th>Точка</th><th>С даты</th><th>Ставка</th><th>Значение</th><th>Кто</th><th>Когда</th></tr></thead><tbody>
+{% if point_rates %}<div class="table-x"><table class="table" style="margin-top:var(--s-3)" data-point-rates-list><thead><tr><th>Точка</th><th>С даты</th><th>Ставка</th><th>Значение</th><th>Кто</th><th>Когда</th></tr></thead><tbody>
 {% for r in point_rates|reverse %}<tr><td>{{ r.point or r.point_id }}</td><td>{{ r.valid_from }}</td><td>{{ names[r.name] }}</td><td>{% if r.value is none %}общая{% elif r.name in ("kpi_orders", "kpi_tyres") %}{{ r.value|int }} шт.{% else %}{{ r.value|pct(2)|replace(",00", "") }} ₽{% endif %}</td><td>{{ r.author }}</td><td>{{ r.created|dt }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="muted">Своих ставок у точек нет: все считаются по общим.</p>{% endif %}
+</tbody></table></div>{% else %}<p class="muted">Своих ставок у точек нет: все считаются по общим.</p>{% endif %}
 </div></section>
 <section class="card" style="margin-top:var(--s-4)" data-income-switch><div class="card-body"><h2>Доход точек</h2>
 <p class="sub">Страница «Доход» в панели точки: выплаты за выдачу и бонусы по её заказам за месяц, по тем же ставкам, что в отчёте. Сейчас: {{ "точки видят её" if income_shown else "скрыта от точек" }}. <a href="/my-point/income">Открыть и сверить</a></p>

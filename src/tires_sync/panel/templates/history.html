@@ -20,11 +20,11 @@
 </section>
 <section class="card">
 <div class="card-head"><h3>Версии настроек</h3></div>
-<table class="table table--plain">
+<div class="table-x"><table class="table table--plain">
 <thead><tr><th>№</th><th>Дата</th><th>Автор</th><th>Примечание</th><th></th><th></th></tr></thead>
 <tbody>{% for v in versions %}<tr><td class="strong">№ {{ v.id }}</td><td class="muted nowrap">{{ v.created|dt_utc }}</td><td>{{ v.author }}</td><td>{{ v.note }}</td><td>{% if v.active %}<span class="badge badge--ok badge--dot">активна</span>{% endif %}</td>
 <td class="t-actions">{% if not v.active and can_post("history_rollback") %}<button type="button" class="btn btn--secondary btn--xs" data-rollback="{{ v.id }}">{{ icon("undo", "i-sm") }}Откатить к этой версии</button>{% endif %}</td></tr>{% endfor %}</tbody>
-</table>
+</table></div>
 </section>
 <div class="modal-backdrop" id="rollback" role="dialog" aria-modal="true"><div class="modal" style="max-width:520px">
 {% if can_post("history_rollback") %}<form id="rb-form" method="post" action="/history/rollback/0">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}

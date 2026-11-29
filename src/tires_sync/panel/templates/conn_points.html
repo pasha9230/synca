@@ -7,7 +7,7 @@
 <div class="card-head"><h3>Точки самовывоза</h3><span class="sub">Менеджер точки получает сообщения о заказах в ВК или работает в панели («Рабочее место»). Канал выбирается для каждой точки отдельно.</span></div>
 <div class="card-body stack" data-webmim-addresses style="border-bottom:1px solid var(--gray-200)">
 {% if webmim %}{% if webmim.rows is not none %}<span class="small">Адреса доставки на сервере «{{ webmim.server }}» — впишите идентификатор в поле «Адрес доставки в WebMIM» точки:</span>
-{% if webmim.rows %}<table class="table small"><thead><tr><th>Идентификатор</th><th>Адрес</th></tr></thead><tbody>{% for a in webmim.rows %}<tr><td class="mono">{{ a.id }}</td><td>{{ a.address }}</td></tr>{% endfor %}</tbody></table>
+{% if webmim.rows %}<div class="table-x"><table class="table small"><thead><tr><th>Идентификатор</th><th>Адрес</th></tr></thead><tbody>{% for a in webmim.rows %}<tr><td class="mono">{{ a.id }}</td><td>{{ a.address }}</td></tr>{% endfor %}</tbody></table></div>
 <datalist id="webmim-addresses">{% for a in webmim.rows %}<option value="{{ a.id }}">{{ a.address }}</option>{% endfor %}</datalist>
 {% else %}<span class="small muted">На сервере нет адресов доставки: заведите адрес в личном кабинете WebMIM.</span>{% endif %}
 {% else %}<span class="small text-err">{{ webmim.problem }}</span>{% endif %}
