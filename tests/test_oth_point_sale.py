@@ -180,14 +180,18 @@ def test_the_table_gets_no_row_of_the_sale_and_says_done_and_o_once_every_tyre_i
     assert rows and all(r["Этап"] == orders.stage_name(conn, "oth") and r["Реализация"] == order_sheet.REFUSED for r in rows.values())   # the rest on OTH
     note = "Продано с ОТХ 1 шт. в заказ №%d" % b
     assert note in orders.get_card(conn, cid)["comment"]
-    ops = order_sheet.changes(rows, written)
-    assert ops and all(note in op["extra"]["Примечание"] for op in ops)                   # sent over the cell, the panel's comment
-    written = {k: dict(v, **next(op for op in ops if op["key"] == k)["extra"]) for k, v in written.items()}
-    assert not order_sheet.changes(order_sheet.rows_of(conn, cid, MOVED), written)        # sent once
+    assert all("Примечание" not in op.get("extra", {}) for op in order_sheet.changes(rows, written))   # the owner 28.11: never over the cell
+    notes = order_sheet.oth_note_ops(rows, written)                                        # appended after the owner's text instead
+    assert notes and all(op["note"] == "1 шт продали с ОТХ, осталось 3 шт" and op["note_prev"] == "" and op["fields"] == {} for op in notes)
+    written = {k: dict(v, **{order_sheet.OTH_NOTE_SENT: "1 шт продали с ОТХ, осталось 3 шт"}) for k, v in written.items()}
+    assert not order_sheet.oth_note_ops(order_sheet.rows_of(conn, cid, MOVED), written)    # sent once
     c = sell(conn, x, qty=3)                                                              # the rest
     rows = order_sheet.rows_of(conn, cid, MOVED)
     assert all(r["Этап"] == orders.stage_name(conn, "done") and r["Реализация"] == order_sheet.REFUSED for r in rows.values())
     assert "Продано с ОТХ 3 шт. в заказ №%d" % c in orders.get_card(conn, cid)["comment"]
+    notes = order_sheet.oth_note_ops(rows, written)                                        # only the panel's own earlier part is replaced
+    assert notes and all(op["note"] == "4 шт продали с ОТХ, осталось 0 шт" and op["note_prev"] == "1 шт продали с ОТХ, осталось 3 шт"
+                         for op in notes)
 
 
 def test_another_orders_note_is_never_sent(tmp_path):

@@ -201,8 +201,8 @@ def _sell(conn, x: int, pieces: Dict[int, int], name: str, phone: str, number, t
         oth_storage._put(conn, oth_storage.MARK % x, dict(mark, state=oth_storage.TAKEN, to=b))
         order_oth._answer(conn, card, "sold", now)                              # an open question of the seventh day is answered by the sale
     orders.add_event(conn, x, now, who, "point", "Точка продала с ОТХ %d шт.: заказ №%d" % (sold, b))
-    if a:
-        _source(conn, a, x, b, sold, now, who)
+    if a and conn.execute("SELECT 1 FROM order_card WHERE id = ?", (a,)).fetchone():    # A deleted after its tyres came (the owner
+        _source(conn, a, x, b, sold, now, who)                                         # 2026-11-28): the record still sells
     oth_storage._audit(conn, now, who, "oth_point_sale", {"record": x, "order": b, "source": a, "pieces": wanted, "sold": sold, "client": bool(name or phone)})
     return b
 
