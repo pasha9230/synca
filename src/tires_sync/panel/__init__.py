@@ -402,6 +402,8 @@ def create_app(config: dict) -> Flask:
     routes_point_payouts.register(app)
     from . import routes_point_notify                                  # «Уведомления точек», «Оповещение» (2026-11-25)
     routes_point_notify.register(app)
+    from . import routes_finance                                       # «Аналитика → Финансы» (2026-11-30)
+    routes_finance.register(app)
     routes_avito_webhook.register(app)
     routes_search.register(app)
     routes_sheet.register(app)
