@@ -74,6 +74,12 @@ def register(app) -> None:
             part = more[chunk:chunk + 500]
             for cid, number, client in conn.execute("SELECT id, webmim_number, client_name FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
                 cards[cid] = {"label": number or str(cid), "client": client}
+        lost = (set(ids) | {w["order"] for w in waiting}) - set(cards)
+        if lost:                                                        # deleted after the tyres came (the owner 2026-11-28): «заказ удалён»
+            from .. import point_arrival
+            for cid, d in point_arrival.deleted(conn).items():
+                if cid in lost:
+                    cards[cid] = {"label": d["label"], "client": d["client"], "deleted": True}
         return render_template("points_payouts.html", start=start, end=end, today=today, names=names, point_id=point_id, pay=pay,
                                waiting=waiting, waiting_sum=round(sum(w["expected"] for w in waiting), 2),
                                summary=sorted(summary.values(), key=lambda s: s["point"]), totals=totals, rows=shown, cards=cards,

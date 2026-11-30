@@ -108,6 +108,13 @@ def _cards(conn, ids) -> Dict[int, dict]:
             if oid in out:
                 size = "%s/%s R%s" % (width, profile, radius) if width and profile and radius else ""
                 out[oid]["wants"].append(" ".join(x for x in (brand, model, size) if x) + (" × %d" % qty if qty else ""))
+    lost = set(ids) - set(out)
+    if lost:                                                    # deleted after the tyres came (the owner 2026-11-28): its fee still counts
+        from .. import point_arrival
+        for oid, d in point_arrival.deleted(conn).items():
+            if oid in lost:
+                out[oid] = {"label": d["label"], "client": d["client"], "phone": "", "stage": point_arrival.DELETED, "kind": "", "code": "",
+                            "items": [], "wants": [], "pieces": 0, "deleted": True}
     return out
 
 

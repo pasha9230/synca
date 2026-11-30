@@ -119,7 +119,7 @@ def test_an_order_whose_tyres_came_is_deleted_by_an_admin_only_and_kept_as_histo
     cid = card_at(conn, "at_point", WHEN)
     info = trash.arrived_info(conn, cid)
     assert info == {"point": "Бета", "pieces": 4}
-    assert "пропадёт из «Дохода» точки" in trash.arrived_text(info)
+    assert "«К начислению»" in trash.arrived_text(info)
     with pytest.raises(orders.OrderError, match="только администратор"):
         trash.delete_order(conn, cid, LATER, "operator", role="chats")
     assert orders.get_card(conn, cid)

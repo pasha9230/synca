@@ -228,7 +228,7 @@ def marked_no_status(conn, order_id: int) -> bool:
     return conn.execute("SELECT 1 FROM app_state WHERE key = ?", (NO_STATUS_KEY % int(order_id),)).fetchone() is not None
 
 
-def no_status(conn) -> set:
+def no_status(conn, gone: Optional[Dict[int, dict]] = None) -> set:
     """The orders cancelled with «точка не передала статус» (the owner 2026-11-27, orders.NO_STATUS: the tyres came, the point did not
     pass the status, the client cancelled after waiting): their arrival pays nothing — not «к начислению», not in the sums, nor a return of
     their tyres to the supplier later (a sale of those tyres to another client is that sale's, paid as usual). The mark is set by the
@@ -243,18 +243,51 @@ def no_status(conn) -> set:
         return set()
     found = {r[0] for r in conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (%s)"
                                         % ",".join("?" * len(NO_STATUS_STAGES)), NO_STATUS_STAGES) if r[0] in marked}
+    gone = deleted(conn) if gone is None else gone                     # deleted on such a stage: still unpaid (the owner 2026-11-28)
+    found |= {o for o, d in gone.items() if o in marked and d["code"] in NO_STATUS_STAGES}
     if found:
         settled = {r[0] for r in conn.execute("SELECT item FROM point_paid WHERE cancelled_at IS NULL AND item LIKE 'order:%'")}
         found = {o for o in found if "order:%d" % o not in settled}
     return found
 
 
-def _paid(conn) -> Dict[int, dict]:
+DELETED = "заказ удалён"                   # the mark of a chain whose order was deleted after its tyres came (the owner 2026-11-28)
+
+
+def deleted(conn) -> Dict[int, dict]:
+    """The orders deleted after their tyres came to a point (trash.delete_order kept `arrived`: «Удалённые → Шины приезжали») and not put
+    back: order → {code, kind (its stage when deleted), point_id, pieces, events, label, client}. The owner 2026-11-28: the fee of such an
+    order is not lost — it waits «к начислению» and is counted when its tyres reach the end of the chain (given back to the supplier, sold
+    from «На ОТХ»), as for a living order frozen on the stage it was deleted from."""
+    import json
+    living = {r[0] for r in conn.execute("SELECT id FROM order_card")}
+    stages = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT id, code, kind FROM order_stage")}
+    out: Dict[int, dict] = {}
+    for record_id, data in conn.execute("SELECT record_id, data FROM deleted_record WHERE kind = 'order' AND COALESCE(restored_at, '') = '' "
+                                        "AND data LIKE '%\"arrived\"%' ORDER BY id"):
+        if record_id in living:
+            continue
+        try:
+            data = json.loads(data)
+        except ValueError:
+            continue
+        came, card = data.get("arrived"), data.get("card") or {}
+        if not isinstance(came, dict):
+            continue
+        code, kind = stages.get(card.get("stage_id"), ("", "open"))
+        out[int(record_id)] = {"code": code, "kind": kind, "point_id": card.get("point_id"), "pieces": int(came.get("pieces") or 0),
+                               "events": data.get("order_event") or [], "label": card.get("webmim_number") or str(record_id),
+                               "client": card.get("client_name") or ""}
+    return out
+
+
+def _paid(conn, gone: Optional[Dict[int, dict]] = None) -> Dict[int, dict]:
     """Order → {point_id, day, pieces} of every arrival that pays now, whatever its day: came from ARRIVAL_FROM, not undone, not «не
     приезжали», with tyres of its own, the order not a record of storage, not cancelled with «точка не передала статус» (no_status)."""
     from . import oth_storage
+    gone = deleted(conn) if gone is None else gone
     records = oth_storage.record_ids(conn)
-    unpaid = no_status(conn)
+    unpaid = no_status(conn, gone)
     # the sources of a merge not undone: their tyres are the merged order's (its own arrival, recount), never paid twice (the review 2026-11-26)
     records |= {r[0] for r in conn.execute("SELECT s.order_id FROM order_merge_source s JOIN order_merge m ON m.id = s.merge_id "
                                            "WHERE m.undone_at = '' AND s.ref = 0")}
@@ -266,7 +299,7 @@ def _paid(conn) -> Dict[int, dict]:
             out[order_id] = {"point_id": point_id, "day": str(left_at or arrived_at)[:10], "pieces": int(pieces), "left": bool(left_at),
                              "arrived": str(arrived_at)[:10]}
     written = {r[0] for r in conn.execute("SELECT order_id FROM order_arrival")}
-    for order_id, found in _journal_arrivals(conn, written | records | unpaid).items():
+    for order_id, found in _journal_arrivals(conn, written | records | unpaid, gone).items():
         out.setdefault(order_id, found)
     return out
 
@@ -301,7 +334,7 @@ def got_tyres(conn, order_id: int) -> bool:
     return came
 
 
-def _journal_arrivals(conn, skip: set) -> Dict[int, dict]:
+def _journal_arrivals(conn, skip: set, gone: Optional[Dict[int, dict]] = None) -> Dict[int, dict]:
     """Order → {point_id, day, pieces, left, arrived, journal} of the arrivals read from the journal (orders with no order_arrival, not in
     `skip`): the first move to «На точке» of the last stay, whenever it was (the owner 2026-11-26: one fee, on the day of the end; only an end from JOURNAL_FROM on pays) (a move back to a stage before it undoes the stay, as
     `moved`); its end (left) — the first move after it to «На возврат» / «Вернули поставщику», «Отмена» with no record of storage, another
@@ -325,6 +358,18 @@ def _journal_arrivals(conn, skip: set) -> Dict[int, dict]:
         if found:                                                         # made right on a stage (a merge, a waitlist, a chat, the shop)
             moves.setdefault(order_id, []).append((str(at),) + ((found.group(1), found.group(2)) if kind == "stage" else ("", found.group(1))))
     cards = {r[0]: r[1] for r in conn.execute("SELECT id, point_id FROM order_card")}
+    gone = deleted(conn) if gone is None else gone                        # deleted after the tyres came: its journal is kept with it
+    for order_id, d in gone.items():
+        if order_id in skip or order_id in cards:
+            continue
+        cards[order_id] = d["point_id"]
+        for e in sorted(d["events"], key=lambda e: (str(e.get("at") or ""), e.get("id") or 0)):
+            if e.get("kind") not in ("stage", "created"):
+                continue
+            found = (_MOVE if e["kind"] == "stage" else _CREATED).match(str(e.get("text") or ""))
+            if found:
+                moves.setdefault(order_id, []).append((str(e.get("at") or ""),) + (
+                    (found.group(1), found.group(2)) if e["kind"] == "stage" else ("", found.group(1))))
     stored: Dict[int, int] = {}                                           # the order → its record of storage (oth_storage.record_of)
     for key, value in conn.execute("SELECT key, value FROM app_state WHERE key LIKE ?", (oth_storage.OF.replace("%d", "%"),)):
         digits = key.rsplit(":", 1)[1]
@@ -357,7 +402,7 @@ def _journal_arrivals(conn, skip: set) -> Dict[int, dict]:
                 if (now in back and was not in back) or (left is None and kinds.get(now) in ("closed", "lost", "won")):
                     left = at
         else:
-            pieces = own_pieces(conn, order_id)
+            pieces = gone[order_id]["pieces"] if order_id in gone else own_pieces(conn, order_id)
         if left and left[:10] < JOURNAL_FROM:                             # the end before 23.10: settled with the points
             continue
         if pieces > 0:
@@ -389,10 +434,13 @@ def _chains(conn) -> List[tuple]:
     took tyres from «На ОТХ» (of the order or a record), their own records, and so on. It ends when nothing of it waits any more: no
     holder on «На точке» / «На ОТХ» / agreeing the return, no taker in work. The tyres a sale took are that sale's; the day is the last
     end of the chain (the return written by `moved`, the last sale)."""
-    paid = _paid(conn)
+    gone = deleted(conn)
+    paid = _paid(conn, gone)
     if not paid:
         return []
     stages = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT c.id, g.code, g.kind FROM order_card c JOIN order_stage g ON g.id = c.stage_id")}
+    for order_id, d in gone.items():                                      # deleted after the tyres came: frozen on its stage (the owner
+        stages.setdefault(order_id, (d["code"], d["kind"]))               # 2026-11-28), its chain goes on through its record of storage
     sold: Dict[int, tuple] = {}                                           # order → (tyres, the day of its first sale)
     for note, pieces, day in conn.execute("SELECT note, SUM(pieces), MIN(day) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
                                           "AND note LIKE 'Заказ №%' GROUP BY note"):
@@ -483,7 +531,8 @@ def _chains(conn) -> List[tuple]:
         ended = not waits
         day = max(found["day"] if found["left"] else "", last[:10])
         if pieces > 0 and (not ended or found["left"]):
-            out.append((order_id, dict(found, pieces=pieces, record=record_of.get(order_id), day=day or found["day"]), ended))
+            out.append((order_id, dict(found, pieces=pieces, record=record_of.get(order_id), day=day or found["day"],
+                                       deleted=order_id in gone), ended))
     return out
 
 

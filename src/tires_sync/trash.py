@@ -61,10 +61,12 @@ def chat_title(chat: dict) -> str:
 
 ADMINS = ("owner", "partner")            # «админ» (the owner 2026-11-28): the full rights of the orders; the operator (chats) never deletes such
 ARRIVED_KIND = "arrived"                 # «Удалённые → Шины приезжали»: the important history of the admin panel
-ARRIVED_WARNING = ("Шины уже приезжали на точку{point}{pieces}. Если удалить заказ, он пропадёт из «Дохода» точки и из «Пунктов выдачи»: "
-                   "начисление точке за этот заказ перестанет считаться. Удаление запишется в «Удалённые → Шины приезжали» и в журнал.")
+ARRIVED_WARNING = ("Шины уже приезжали на точку{point}{pieces}. Если удалить заказ, начисление точке за него останется «К начислению» "
+                   "с пометкой «заказ удалён» и перейдёт на баланс, когда шины вернут поставщику или продадут с ОТХ. "
+                   "Удаление запишется в «Удалённые → Шины приезжали» и в журнал.")
 ARRIVED_ONLY_ADMIN = "Шины уже приезжали на точку: такой заказ удаляет только администратор или партнёр."
-ARRIVED_LINE = "Заказ удалён после приезда шин на точку{point}{pieces}: начисление точке по нему больше не считается"
+ARRIVED_LINE = ("Заказ удалён после приезда шин на точку{point}{pieces}: начисление точке остаётся «К начислению» до итога "
+                "(возврат поставщику или продажа с ОТХ)")
 
 
 def arrived_info(conn, card_id) -> Optional[dict]:
@@ -90,7 +92,7 @@ def delete_order(conn, card_id, now: str, author: str, only_if=None, role: Optio
     (they are not linked again on their own). An order with a recorded sale is not deleted: «Продажи» must keep matching the orders.
     An order whose tyres came to a point (the owner 2026-11-28): only an admin (`role` in ADMINS; None — the system, its own checks) deletes
     it; the deletion is kept as the important history («Удалённые → Шины приезжали», the audit order_delete_arrived) and the order's journal
-    says the point's fee of it is no longer counted (point_arrival._chains reads living orders only).
+    says the point's fee of it waits «к начислению» until its tyres reach the end of the chain (point_arrival.deleted, the owner 2026-11-28).
     `only_if(conn, card)` is asked inside the transaction, so nobody changes the card between the check and the delete; a reason it gives stops it."""
     _begin(conn)
     try:
