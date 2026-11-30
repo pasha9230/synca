@@ -136,6 +136,39 @@ def test_an_own_prepay_sum_is_never_overwritten_and_the_difference_shows(tmp_pat
     assert (card(conn, cid)["prepay"], card(conn, cid)["prepay_amount"]) == (1, 1500.0)
 
 
+def test_an_own_sum_equal_to_the_receipts_is_still_own(tmp_path):
+    """Было: менеджер вписал 1500 ₽. На карту пришло 1500 (ничего не меняется), запись удалили: 1500 и галочка остаются;
+    новая запись 2000: 1500 остаётся, расхождение видно."""
+    conn = db(tmp_path)
+    cid = orders.create_card(conn, dict(client_name="Иван", prepay="1", prepay_amount="1500"), NOW, "o")
+    got = finance.add_receipt(conn, "2026-11-30", "anna", "1500", str(cid), "", NOW, "owner", STAFF, names)
+    finance.delete_receipt(conn, got["id"], NOW, "owner", names)
+    conn.commit()
+    assert (card(conn, cid)["prepay"], card(conn, cid)["prepay_amount"]) == (1, 1500.0)
+    assert finance.add_receipt(conn, "2026-11-30", "anna", "2000", str(cid), "", NOW, "owner", STAFF, names)["own"] is True
+    assert card(conn, cid)["prepay_amount"] == 1500.0 and finance.card_info(conn, cid)["mismatch"]
+
+
+def test_a_sum_changed_by_hand_after_a_receipt_becomes_own(tmp_path):
+    conn = db(tmp_path)
+    cid = orders.create_card(conn, dict(client_name="Иван"), NOW, "o")
+    finance.add_receipt(conn, "2026-11-30", "anna", "3000", str(cid), "", NOW, "owner", STAFF, names)
+    orders.update_card(conn, cid, {"prepay_amount": "3500"}, NOW, "o")
+    got = finance.add_receipt(conn, "2026-11-30", "anna", "2000", str(cid), "", NOW, "owner", STAFF, names)
+    conn.commit()
+    assert got["own"] is True and card(conn, cid)["prepay_amount"] == 3500.0
+
+
+def test_the_full_comment_note_is_written_once(tmp_path):
+    conn = db(tmp_path)
+    cid = orders.create_card(conn, dict(client_name="В", comment="x" * orders.MAX_COMMENT), NOW, "o")
+    for _ in range(2):
+        finance.add_receipt(conn, "2026-11-30", "anna", "100", str(cid), "", NOW, "owner", STAFF, names)
+    conn.commit()
+    assert sum("не дописано" in e["text"] for e in orders.list_events(conn, cid)) == 1
+    assert card(conn, cid)["prepay_amount"] == 200.0
+
+
 def test_a_sum_without_the_tick_is_own_and_gets_the_tick(tmp_path):
     conn = db(tmp_path)
     cid = orders.create_card(conn, dict(client_name="Иван", prepay_amount="700"), NOW, "o")

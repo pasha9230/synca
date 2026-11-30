@@ -7,7 +7,7 @@ changed or deleted softly (deleted_at), every step in finance_event.
 «Получено на карту»: a day, the panel user who got the money, a sum, an order (optional), a comment. With an order (sync_order):
 - «Оплачено» is added to the order's comment, nothing erased, never twice (PAID_WORD);
 - «Предоплата» is ticked and «Сумма предоплаты, ₽» is the sum got on the card for the order — unless the card holds a sum of its own (one
-  that is neither 0 nor what the card receipts made before): that sum is kept and the card shows the difference (card_info);
+  that is neither 0 nor the sum the receipts wrote last, MARK_KEY): that sum is kept and the card shows the difference (card_info);
 - the order's journal names the receipt.
 The other way round, a ticked «Предоплата» never makes a receipt: only the money got on a card is one (no double count)."""
 from __future__ import annotations
@@ -201,23 +201,53 @@ def _paid_comment(comment: str) -> Optional[str]:
     return text if len(text) <= orders.MAX_COMMENT else None
 
 
-def sync_order(conn, order_id: int, before: float, now: str, author: str, add_paid: bool = True) -> dict:
-    """The card of the order after its receipts changed: `before` is what the receipts made before the change.
-    «Сумма предоплаты» follows the receipts while it is 0 or what they made before; a sum of the card's own is kept (the difference is shown).
-    The tick is set while there is money on the card; taken off with the sum only when the receipts made the sum and none is left.
+MARK_KEY = "finance_prepay:%d"      # app_state: {"amount", "ticked"} — the prepay sum the receipts wrote to the card, and the tick they set
+FULL_TEXT = "«Оплачено» не дописано: комментарий заполнен до предела"
+
+
+def _mark(conn, order_id: int) -> Optional[dict]:
+    import json
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (MARK_KEY % order_id,)).fetchone()
+    try:
+        value = json.loads(row[0]) if row else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _set_mark(conn, order_id: int, value: Optional[dict]) -> None:
+    import json
+    if value is None:
+        conn.execute("DELETE FROM app_state WHERE key = ?", (MARK_KEY % order_id,))
+    else:
+        conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                     (MARK_KEY % order_id, json.dumps(value)))
+
+
+def sync_order(conn, order_id: int, now: str, author: str, add_paid: bool = True) -> dict:
+    """The card of the order after its receipts changed (called after the write, inside its transaction).
+    «Сумма предоплаты» follows the receipts while it is 0 or exactly the sum the receipts wrote last (MARK_KEY); any other sum is the card's
+    own and is kept (the difference is shown) — a sum typed by hand that happens to equal the receipts too. The tick is set while there is
+    money; when no money is left, the sum the receipts wrote goes back to none, the tick too if they set it.
     `add_paid`: «Оплачено» is added to the comment (once). Returns {"changed": [...], "own": bool, "full": bool}."""
     card = orders._row(conn, order_id)
     total = order_total(conn, order_id)
     had = float(card["prepay_amount"] or 0)
-    ours = had < CENT or abs(had - before) < CENT
-    changes = {}
+    mark = _mark(conn, order_id)
+    ours = had < CENT or (mark is not None and abs(had - float(mark.get("amount") or 0)) < CENT)
+    ticked = bool(mark and mark.get("ticked")) if had >= CENT else not card["prepay"]
+    changes, new_mark = {}, mark
     if total > 0:
-        if ours and abs(had - total) >= CENT:
-            changes["prepay_amount"] = "%.2f" % total
+        if ours:
+            if abs(had - total) >= CENT:
+                changes["prepay_amount"] = "%.2f" % total
+            new_mark = {"amount": total, "ticked": ticked or not card["prepay"]}
         if not card["prepay"]:
             changes["prepay"] = "1"
-    elif ours and had >= CENT:                                         # the receipts made the sum and none is left: back to none
-        changes.update(prepay="", prepay_amount="")
+    elif ours and had >= CENT:                                         # the receipts made the sum and none is left
+        if ticked or not card["prepay"]:
+            changes.update(prepay="", prepay_amount="")
+        new_mark = None                                                # a tick of the manager's own stays with the sum (a ticked box needs it)
     full = False
     if add_paid and total > 0:
         text = _paid_comment(card["comment"])
@@ -226,8 +256,10 @@ def sync_order(conn, order_id: int, before: float, now: str, author: str, add_pa
         elif not PAID_SEEN.search(card["comment"] or ""):
             full = True
     changed = orders.update_card(conn, order_id, changes, now, author, commit=False) if changes else []
-    if full:
-        orders.add_event(conn, order_id, now, author, "field", "«Оплачено» не дописано: комментарий заполнен до предела")
+    if new_mark != mark:
+        _set_mark(conn, order_id, new_mark)
+    if full and not conn.execute("SELECT 1 FROM order_event WHERE order_id = ? AND text = ? LIMIT 1", (order_id, FULL_TEXT)).fetchone():
+        orders.add_event(conn, order_id, now, author, "field", FULL_TEXT)
     return {"changed": changed, "own": not ours and total > 0 and abs(had - total) >= CENT, "full": full}
 
 
@@ -239,7 +271,6 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
         raise FinanceError("Кто получил: выберите из списка пользователей.")
     row = {"day": check_day(day), "receiver": receiver, "amount": check_amount(amount), "order_id": check_order(conn, order),
            "comment": check_comment(comment)}
-    before = order_total(conn, row["order_id"]) if row["order_id"] else 0.0
     cur = conn.execute("INSERT INTO finance_card_receipt (day, receiver, amount, order_id, comment, author, created_at, updated_at) "
                        "VALUES (?,?,?,?,?,?,?,?)", (row["day"], receiver, row["amount"], row["order_id"], row["comment"], author, now, now))
     _event(conn, now, author, "receipt", cur.lastrowid, "add", "Получено на карту: " + _receipt_text(conn, row, names))
@@ -247,7 +278,7 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
     if row["order_id"]:
         orders.add_event(conn, row["order_id"], now, author, "field", "Получено на карту: %s (%s, %s), запись №%d в «Финансах»" % (
             _money(row["amount"]), names(receiver), _ru_day(row["day"]), cur.lastrowid))
-        result.update({k: v for k, v in sync_order(conn, row["order_id"], before, now, author).items() if k in ("own", "full")})
+        result.update({k: v for k, v in sync_order(conn, row["order_id"], now, author).items() if k in ("own", "full")})
     return result
 
 
@@ -261,7 +292,6 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
     if all(old[k] == v for k, v in new.items()):
         return {"changed": False, "own": False, "full": False}
     touched = [o for o in dict.fromkeys((old["order_id"], new["order_id"])) if o]
-    before = {o: order_total(conn, o) for o in touched}
     conn.execute("UPDATE finance_card_receipt SET day = ?, receiver = ?, amount = ?, order_id = ?, comment = ?, updated_at = ? WHERE id = ?",
                  (new["day"], receiver, new["amount"], new["order_id"], new["comment"], now, row_id))
     _event(conn, now, author, "receipt", row_id, "edit", "Запись «на карту» изменена: было %s → стало %s" % (
@@ -269,7 +299,7 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
     result = {"changed": True, "own": False, "full": False}
     for o in touched:
         orders.add_event(conn, o, now, author, "field", "Запись №%d «Получено на карту» изменена: стало %s" % (row_id, _receipt_text(conn, new, names)))
-        got = sync_order(conn, o, before[o], now, author, add_paid=(o == new["order_id"]))
+        got = sync_order(conn, o, now, author, add_paid=(o == new["order_id"]))
         result["own"] = result["own"] or got["own"]
         result["full"] = result["full"] or got["full"]
     return result
@@ -278,12 +308,11 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
 def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     """Soft: the row stays with deleted_at. The order's sum follows (sync_order); «Оплачено» of its comment stays (nothing is erased)."""
     old = _receipt(conn, row_id)
-    before = order_total(conn, old["order_id"]) if old["order_id"] else 0.0
     conn.execute("UPDATE finance_card_receipt SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
     _event(conn, now, author, "receipt", row_id, "delete", "Запись «на карту» удалена: " + _receipt_text(conn, old, names))
     if old["order_id"]:
         orders.add_event(conn, old["order_id"], now, author, "field", "Запись №%d «Получено на карту» удалена (%s)" % (row_id, _money(old["amount"])))
-        sync_order(conn, old["order_id"], before, now, author, add_paid=False)
+        sync_order(conn, old["order_id"], now, author, add_paid=False)
 
 
 def list_receipts(conn, start: str, end: str, receiver: str = "") -> List[dict]:
