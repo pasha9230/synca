@@ -386,7 +386,12 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 # «Настройки → Условия расчёта» (routes_calc_terms, the owner 2026-11-30): the owner and the partner, as «Изменить цену просмотра» above
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
-NEEDS["catalog_oth_manual"] = "supplier"                          # the owner and the partner only (the lead 2026-11-03), never as a point
+# «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
+# money right, as «Пункты выдачи»; each view checks the role (owner, partner) itself as well
+SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
+                  finance_card_save="orders", finance_card_delete="orders")
+NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")
+NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})
 # the manager of a point: the orders of the point only (the board, the file and the cards of the point)
