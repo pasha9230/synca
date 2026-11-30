@@ -270,8 +270,8 @@ for _section, _endpoints in {
                 "feed_update_page", "feed_update_confirm", "feed_update_fetch",
                 "history_ads", "history_catalog", "photos_feed", "photos_frame_action", "photos_generate", "photos_priority", "photos_queue_switch", "photos_ref", "photos_review", "photos_switch"),
     "analytics": ("economics_page", "economics_brand", "economics_params", "economics_sales", "economics_sale_add", "economics_sales_export",
-                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_apply_pricing", "economics_terms_delete",
-                  "economics_terms_import", "economics_terms_save", "economics_terms_update", "economics_funnel", "orders_report", "orders_settings_money",
+                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_apply_pricing",
+                  "economics_terms_import", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle",      # a draft shows the markups: the owner's
@@ -337,7 +337,7 @@ SECTION_OF.update(order_receipt_file="orders", order_receipt_send="orders", orde
 SECTION_OF.update(ui_new_page="setup",                           # «Новый вид» (routes_design, 2026-11-02): the owner changes, the partner looks
                   as_point_start="self", as_point_stop="self")   # «Работать как точка»: check_access lets them by AS_POINT_PAGES
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
-NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete", "economics_terms_delete": "delete",
+NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
          "connections_account_live": "publish", "connections_account_stock": "publish", "economics_apply_pricing": "publish",
@@ -383,11 +383,17 @@ NEEDS.update(oth_sent_back="supplier")
 # checks the role itself as well (routes_ads_bid)
 SECTION_OF.update(ads_bid_page="analytics", ads_bid_set_price="orders", ads_bid_undo="orders", ads_bid_threshold="orders")
 NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold="money")
+# «Настройки → Условия расчёта» (routes_calc_terms, the owner 2026-11-30): the owner and the partner, as «Изменить цену просмотра» above
+SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
+NEEDS.update(settings_calc_terms_add="money")
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
 # money right, as «Пункты выдачи»; each view checks the role (owner, partner) itself as well
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
                   finance_card_save="orders", finance_card_delete="orders")
 NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")
+SECTION_OF.update(finance_file_page="analytics", finance_file_open="analytics", finance_file_upload="orders", finance_file_calc="orders",
+                  finance_file_save="orders", finance_file_delete="orders")             # «Расчёт по файлу»: as the rest of «Финансы»
+NEEDS.update(finance_file_upload="money", finance_file_calc="money", finance_file_save="money", finance_file_delete="money")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

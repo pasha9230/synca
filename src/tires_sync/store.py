@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS supplier_terms (
     season TEXT NOT NULL, size_class TEXT NOT NULL, markdown_pct REAL NOT NULL DEFAULT 0, discount_pct REAL NOT NULL DEFAULT 0,
     bonus_pct REAL NOT NULL DEFAULT 0, monthly_pct REAL NOT NULL DEFAULT 0, valid_from TEXT NOT NULL, created TEXT NOT NULL,
     author TEXT NOT NULL, UNIQUE (supplier_id, brand_key, season, size_class, valid_from));
+-- «Настройки → Условия расчёта» (calc_terms.py, the owner 2026-11-30): the one table of the supplier's terms; versions only added, never
+-- changed nor deleted (the history). season '' = все, radius 0 + size_class '' = все радиусы (size_class small/large: «до/выше R17»).
+-- discount/bonus/markdown: the split of a row moved from supplier_terms (NULL for a typed one); source: «supplier_terms:<id>» of a moved row.
+-- supplier_terms above stays as it was and is no longer read (calc_terms.move_supplier_terms, once). A new table: nothing of before is changed
+CREATE TABLE IF NOT EXISTS calc_terms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, brand_key TEXT NOT NULL, season TEXT NOT NULL DEFAULT '', radius INTEGER NOT NULL DEFAULT 0,
+    size_class TEXT NOT NULL DEFAULT '', supplier_pct REAL NOT NULL, our_pct REAL NOT NULL, discount_pct REAL, bonus_pct REAL,
+    markdown_pct REAL, valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    replaced TEXT NOT NULL DEFAULT ''          -- «заменено загрузкой CSV ДД.ММ»: no longer counts, kept for the history (terms.import_csv)
+);
+CREATE INDEX IF NOT EXISTS calc_terms_brand ON calc_terms (brand_key, valid_from);
 CREATE TABLE IF NOT EXISTS sale (
     id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, goods_id TEXT NOT NULL, brand_key TEXT NOT NULL, season TEXT NOT NULL,
     diameter INTEGER NOT NULL, name TEXT NOT NULL, ad_kind TEXT NOT NULL, pieces INTEGER NOT NULL, price_total REAL NOT NULL,
@@ -687,6 +698,13 @@ CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
 );
+-- «Финансы → Расчёт по файлу» (finance_file.py, the owner 2026-11-30): a saved count of the rows of an export of the table (no phone);
+-- the file itself is never kept; deleted softly
+CREATE TABLE IF NOT EXISTS finance_file_calc (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, start_day TEXT NOT NULL DEFAULT '', end_day TEXT NOT NULL DEFAULT '',
+    rows_json TEXT NOT NULL, extra_json TEXT NOT NULL DEFAULT '{}', result_json TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -845,6 +863,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_mim_base", "number", "TEXT NOT NULL DEFAULT ''")      # a base of the first draft of the table
     from . import order_webmim                                        # the owner 2026-11-07: «Заказы WebMIM», the old orders kept as they read, once
     order_webmim.migrate(conn, moscow_iso())
+    from . import calc_terms                                          # the owner 2026-11-30: «Условия поставщика» → «Условия расчёта», once
+    calc_terms.move_supplier_terms(conn, moscow_iso())
 
 
 BUSY_SECONDS = 15.0          # how long a connection waits for another one's write before «database is locked»
