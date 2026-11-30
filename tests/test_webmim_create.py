@@ -1192,7 +1192,7 @@ def test_the_live_server_shows_the_window_with_the_sum_and_takes_the_press(panel
     mine = card(conn, delivery_date="2026-10-08", tags="")
     client = owner_client(app)
     html = client.get("/orders/%d" % mine).get_data(as_text=True)
-    assert "только по слову владельца" not in html and "Заказать в МИМ</button>" in html and "настоящий заказ у поставщика" in html
+    assert "только по слову администратора" not in html and "Заказать в МИМ</button>" in html and "настоящий заказ у поставщика" in html
     window = html[html.index("Подтверждение заказа в МИМ"):html.index("data-supplier-go")]
     assert "Сумма закупки" in window and "24 000" in window.replace("\xa0", " ").replace("&nbsp;", " ")        # 4 + 2 tyres × 4 000
     for words in ("адрес WebMIM 77", "08.10.2026", "Шина 111", "Шина 222", "10:00-17:00", "Примечание для поставщика</dt><dd>Грузим на ОТХ", "Примечание к заказу</dt><dd>пусто",

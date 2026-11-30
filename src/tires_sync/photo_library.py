@@ -114,7 +114,7 @@ def needed_sets(ok: Dict[str, "Candidate"], min_stock: int, seasons=frozenset({S
             continue
         hint = _most_common(["%d/%d R%d" % (o.width, o.height, o.diameter) for o in offers])
         if key.season in (Season.ALL, Season.UNKNOWN):
-            state, reason = STATE_DECISION, "сезон не определён: нужно решение владельца"
+            state, reason = STATE_DECISION, "сезон не определён: нужно решение администратора"
         else:
             state, reason = STATE_NEEDED, ""
         brand = _most_common([c.avito_brand for c in cands]) or _most_common([o.brand_raw for o in offers])

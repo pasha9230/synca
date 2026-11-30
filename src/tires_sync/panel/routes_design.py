@@ -9,7 +9,7 @@ from .. import order_points as points, store
 from .common import AS_POINT_ROLES, acting_point, author, current_user, end_as_point, get_conn, now_iso
 
 UI_GROUPS = {"client": "Клиент", "point": "Точка", "office": "Офис: партнёр, менеджер чатов, наблюдатель"}
-UI_STATES = {"off": "Выкл", "owner_only": "Только у владельца", "all": "У всех"}
+UI_STATES = {"off": "Выкл", "owner_only": "Только у администратора", "all": "У всех"}
 UI_KEY = "ui_new.%s"
 VIEWERS = frozenset({"owner", "partner"})            # «только у владельца»: the owner and the partner see it
 # A stage's colour is kept as the code of the old palette (order_stage.color, «Настройка воронки»: orders.DEFAULT_STAGES, from_point, the

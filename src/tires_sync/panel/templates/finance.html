@@ -3,7 +3,7 @@
    partner only. A row is changed in the form above the list (?edit=N) and deleted softly; the journal is below. #}
 {% block title %}Финансы · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Фактические расходы, внесённые вручную, и деньги, полученные на карту. Видят только владелец и партнёр. Запись можно изменить или удалить — всё остаётся в журнале внизу страницы.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Фактические расходы, внесённые вручную, и деньги, полученные на карту. Видят только администратор и партнёр. Запись можно изменить или удалить — всё остаётся в журнале внизу страницы.">?</span></h1></div></header>
 <nav class="tabs" data-finance-tabs>
 <a href="/finance"{% if tab == "expenses" %} class="is-active" aria-current="page"{% endif %}>Расходы</a>
 <a href="/finance/card"{% if tab == "card" %} class="is-active" aria-current="page"{% endif %}>Получено на карту</a>

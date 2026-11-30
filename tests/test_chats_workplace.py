@@ -93,7 +93,7 @@ def test_the_chat_is_given_to_a_person_and_the_journal_says_so(tmp_path):
     conn.commit()
     row = chat_of(conn, "Татьяна")
     page = client.get("/chats/%d" % row["id"]).get_data(as_text=True)
-    assert '<option value="worker2">Отвечает: Партнёр Тестов</option>' in page and '<option value="owner">Отвечает: Владелец</option>' in page
+    assert '<option value="worker2">Отвечает: Партнёр Тестов</option>' in page and '<option value="owner">Отвечает: Администратор</option>' in page
     post(client, "/chats/%d/assign" % row["id"], tok, responsible="worker2")
     assert chats.get_chat(conn, row["id"])["responsible"] == "worker2"
     [entry] = [a for a in store.list_audit(conn, 10) if a["action"] == "chat_assign"]

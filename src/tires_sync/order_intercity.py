@@ -211,7 +211,7 @@ def ship(conn, card: dict, who: str, now: str, deliver, tell: Optional[Tell] = N
     number = _label(card)
     if not on(card):
         return ("не подходит: заказ не в другой город", "Заказ №%s — не в другой город: «Передал курьеру ТК» ему не подходит; сообщение передано "
-                "владельцу." % number)
+                "администратору." % number)
     code = card["stage"]["code"]
     if code == orders.SHIPPED or (code == "done" and was_shipped(conn, card)):
         return "уже отмечено", "Заказ №%s уже отмечен: передан курьеру ТК." % number

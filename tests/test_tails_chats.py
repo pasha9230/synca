@@ -127,7 +127,7 @@ def test_ch3_a_pause_at_the_send_itself_is_named_too(env):
 # ---- Ч3.2: a 404 or a 400 is not helped by a repeat (the lead 2026-10-25) ----------------------------------------------------------------
 
 @pytest.mark.parametrize("code, hint", [(404, "Чат у Авито не найден (удалён или закрыт): повтор не поможет."),
-                                        (400, "Авито не принял запрос: повтор не поможет — напишите владельцу.")])
+                                        (400, "Авито не принял запрос: повтор не поможет — напишите администратору.")])
 def test_ch3_a_404_or_a_400_says_a_repeat_will_not_help_with_avitos_text(env, code, hint):
     from test_chat_send_refusal import refusal
     conn, chat_row, card = env
@@ -528,7 +528,7 @@ def test_ch3_review_a_404_at_the_upload_of_a_photo_names_no_chat(env):
     sender.at_upload = True
     with pytest.raises(chats.ChatError) as raised:
         chats.send_image(conn, sender, chat_row, picture(), "tok-1", NOW, "owner")
-    assert str(raised.value) == "Авито не принял фото (код 404: not found). Авито не принял запрос: повтор не поможет — напишите владельцу."
+    assert str(raised.value) == "Авито не принял фото (код 404: not found). Авито не принял запрос: повтор не поможет — напишите администратору."
     assert status(conn)[0] == "failed"
 
 

@@ -193,7 +193,7 @@ def test_a_doubtful_vk_refusal_waits_for_the_owner_and_moves_nothing(tmp_path, t
     got = orders.get_card(conn, card)
     assert got["stage"]["code"] == "at_point" and got["cancel_reason"] == "" and linked(conn, card), answer
     assert mgr.list_inbox(conn) and mgr.list_inbox(conn)[0]["dispute"], answer
-    assert "владельцу" in answer
+    assert "администратору" in answer
 
 
 @pytest.mark.parametrize("text", ["отказ 5000100 —", "отказ 5000100 ?!", "отказ 5000100 123"])

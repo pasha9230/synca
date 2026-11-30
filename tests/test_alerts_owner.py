@@ -214,7 +214,7 @@ def test_a_failure_of_a_point_account_order_still_reaches_the_owner(tmp_path):
     chat(conn, POINT_ACCOUNT, theirs["id"])
     tg = ScriptedHttp(TG_OK)
     outcome = order_notify.deliver(conn, box, order_manager.staff_card(conn, theirs), "Клиент не пришёл", NOW, tg_http=tg)
-    assert "владельцу написано" in outcome and json.loads(tg.calls[0][3])["chat_id"] == "1000"
+    assert "администратору написано" in outcome and json.loads(tg.calls[0][3])["chat_id"] == "1000"
 
 
 def test_the_red_failures_of_an_order_a_point_answers_for_are_both_owners_too(tmp_path):

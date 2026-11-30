@@ -102,7 +102,7 @@
 </header>
 {% if user.role == "point" %}<p class="p2-sub p2-notify-state" data-notify-state></p>{# what notify.js says of the notifications: small, none when empty #}{% endif %}
 {% if choose and points %}<form method="get" action="/my-point" class="mp-choose" data-autosubmit><label class="field"><span class="label">Точка</span><select class="select" name="p">{% for p in points %}<option value="{{ p.id }}"{% if point and p.id == point.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label><noscript><button class="btn btn--secondary">Показать</button></noscript></form>{% endif %}
-{% if not point %}<p class="mp-empty">Точек пока нет: их заводит владелец в «Подключения → Точки».</p>
+{% if not point %}<p class="mp-empty">Точек пока нет: их заводит администратор в «Подключения → Точки».</p>
 {% else %}
 <form method="get" action="/my-point" class="mp-search{% if not query %} p2-search-folded{% endif %}" role="search"><label class="field"><span class="label">Найти заказ точки</span><span class="p2-search-row"><input class="input" type="search" name="q" maxlength="80" value="{{ query }}" placeholder="Номер заказа, перемещения, телефон или имя" autocomplete="off"><button class="btn btn--secondary">Найти</button></span></label>{{ pin }}{% if tab != default_tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}</form>
 {% if alerts_open %}<section class="p2-box mp-alerts" aria-labelledby="mp-alerts-h"><div class="p2-section"><h2 id="mp-alerts-h">Оповещения</h2>

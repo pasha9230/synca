@@ -80,7 +80,7 @@ def _to_bell(conn, now: datetime, today: str) -> Optional[str]:
         return None
     if done == "failed":
         return "сводка: не записана в колокольчик (база занята), следующий тик утра повторит"
-    return "сводка: в колокольчик владельцев (%d)" % len(people)
+    return "сводка: в колокольчик администраторов (%d)" % len(people)
 
 
 def maybe_send(conn, box, now: datetime, http: Transport = urllib_transport) -> Optional[str]:

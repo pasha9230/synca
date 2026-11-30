@@ -93,7 +93,7 @@ def test_issued_closes_the_order_and_the_client_gets_nothing(tmp_path):
     assert orders.get_card(conn, cid)["stage"]["code"] == "done"
     reserve.check(conn, at(20), ok, deliver, vk)
     assert say(conn, "на точке 5200001", deliver, at(19), "m2") == \
-        "Заказ №5200001 сейчас на этапе «Выполнено», ничего не изменено; сообщение передано владельцу."
+        "Заказ №5200001 сейчас на этапе «Выполнено», ничего не изменено; сообщение передано администратору."
     assert deliver.sent == [] and yellow(conn, cid) == []
 
 
@@ -121,7 +121,7 @@ def test_silence_is_found_the_next_morning_when_no_evening_tick_ran_and_a_late_h
 def test_here_without_a_question_or_after_an_extension_writes_nothing_to_the_client(tmp_path):
     conn, cid, _chat, deliver, vk = ready(tmp_path)
     assert say(conn, "на точке 5200001", deliver, at(11), "m0") == ("Про заказ №5200001 бот не спрашивал, ничего не изменено; "
-                                                                   "сообщение передано владельцу. Если шины приехали, напишите «приехал 5200001».")
+                                                                   "сообщение передано администратору. Если шины приехали, напишите «приехал 5200001».")
     assert [m["dispute"] for m in mgr.list_inbox(conn)] == ["«на точке» без вопроса бота"]          # maybe «приехал»: the owner sees it
     reserve.check(conn, at(10), ok, deliver, vk)
     orders.update_card(conn, cid, {"reserve_until": "2026-10-21"}, at(10, 30), "o")      # the manager moved the date meanwhile
@@ -270,7 +270,7 @@ def test_yes_after_the_owner_dealt_with_the_message_issues_nothing(tmp_path):
     [line] = [m for m in mgr.list_inbox(conn) if m["dispute"]]
     orders.move_card(conn, other, stage(conn, "at_point"), at(12, 1), "o")
     mgr.confirm(conn, line["id"], str(5200000 + other), at(12, 2), "owner", deliver)     # the owner says it was the other order
-    assert say(conn, "да", deliver, at(12, 3), "m2").startswith("Сообщение уже разобрал владелец, ничего не изменено")
+    assert say(conn, "да", deliver, at(12, 3), "m2").startswith("Сообщение уже разобрал администратор, ничего не изменено")
     assert [orders.get_card(conn, c)["stage"]["code"] for c in (cid, other)] == ["at_point", "done"]
 
 

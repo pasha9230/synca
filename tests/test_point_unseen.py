@@ -41,7 +41,7 @@ def test_an_alert_nobody_opened_in_15_working_minutes_goes_to_the_owner_once(tmp
     assert "едет к вам" in text
     assert order_notify.escalate_unseen(conn, box, later(30), tg_http=tg) == 0 and len(tg.calls) == 1          # once
     [event] = [e for e in orders.list_events(conn, order["id"]) if "не открыла" in e["text"]]
-    assert event["level"] == "yellow" and "владельцу написано в Telegram" in event["text"]
+    assert event["level"] == "yellow" and "администратору написано в Telegram" in event["text"]
 
 
 def test_the_working_hours_hold_the_clock(tmp_path):
@@ -100,7 +100,7 @@ def test_no_telegram_is_kept_in_the_journal_and_not_retried(tmp_path):
     tg = ScriptedHttp((500, {}))
     assert order_notify.escalate_unseen(conn, box, later(20), tg_http=tg) == 1
     assert order_notify.escalate_unseen(conn, box, later(40), tg_http=tg) == 0 and len(tg.calls) == 1
-    assert any("владельцу написать не удалось" in e["text"] for e in orders.list_events(conn, order["id"]))
+    assert any("администратору написать не удалось" in e["text"] for e in orders.list_events(conn, order["id"]))
 
 
 # ---- the binding code ------------------------------------------------------------------------------------------------------------------

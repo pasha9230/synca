@@ -144,7 +144,7 @@ def test_the_owners_word_on_a_stage_the_courier_does_not_fit_goes_to_the_owner(t
     conn.commit()
     hook(app, conn, "отгрузил 5000100")
     assert code(conn, card) == "new" and not intercity.was_shipped(conn, orders.get_card(conn, card))
-    assert "передано владельцу" in to_points(app)[-1][1] and not tg
+    assert "передано администратору" in to_points(app)[-1][1] and not tg
 
 
 def test_the_owner_confirms_a_disputed_owners_word_as_the_courier(tmp_path, tg):
@@ -157,7 +157,7 @@ def test_the_owner_confirms_a_disputed_owners_word_as_the_courier(tmp_path, tg):
     item_id = conn.execute("SELECT id FROM manager_message ORDER BY id DESC LIMIT 1").fetchone()[0]
     reply = mgr.confirm(conn, item_id, "5000100", "2026-10-13T13:00:00", "owner", deliver=lambda *a: None)
     assert code(conn, card) == "done" and intercity.was_shipped(conn, orders.get_card(conn, card))
-    assert "передан курьеру ТК" in reply and "подтвердил владелец" in reply
+    assert "передан курьеру ТК" in reply and "подтвердил администратор" in reply
     assert len(track_tasks(conn, card)) == 1
 
 

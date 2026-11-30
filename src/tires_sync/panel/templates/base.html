@@ -76,7 +76,7 @@
 {% endcall %}{% endif %}
 <nav class="sb-group"><a class="sb-link{% if path.startswith('/whats-new') %} is-active{% endif %}" href="/whats-new">{{ icon("sparkle") }}Что нового{% if whatsnew_dot() %}<span class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></span>{% endif %}</a></nav>{# every role (routes_whatsnew) #}
 {% set me = current_user() %}
-<div class="sb-foot">{{ icon("lock", "i-sm") }}<a href="/account/password" title="Свой пароль">{{ me.display_name or (me.login if me.login != config.AUTHOR else "Владелец") }}</a>
+<div class="sb-foot">{{ icon("lock", "i-sm") }}<a href="/account/password" title="Свой пароль">{{ me.display_name or (me.login if me.login != config.AUTHOR else "Администратор") }}</a>
 <form method="post" action="/tour/again" class="inline ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Пройти обзор заново" aria-label="Пройти обзор заново" data-tour="again">{{ icon("info") }}</button></form>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти" aria-label="Выйти">{{ icon("logout") }}</button></form>
 </div>

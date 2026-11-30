@@ -124,7 +124,7 @@ def _answerers(conn) -> list:
     from flask import current_app
     from .. import users
     owner = current_app.config["AUTHOR"]
-    found = [(owner, users.person_name(conn, owner, owner) if users.person_name(conn, owner, owner) != owner else "Владелец")]
+    found = [(owner, users.person_name(conn, owner, owner) if users.person_name(conn, owner, owner) != owner else "Администратор")]
     for u in users.list_users(conn):
         if u["active"] and u["role"] in ANSWERING_ROLES and u["login"] != owner:
             found.append((u["login"], u["display_name"] or u["login"]))
@@ -720,7 +720,7 @@ def register(app) -> None:
                                      tg_http=app.config.get("TG_HTTP") or urllib_transport, now=now, skip_logins=own_logins(conn))
         except Exception:                                                  # the tasks and the light are there; only the message is lost
             logging.getLogger(__name__).exception("the Telegram message of a chat handover failed")
-        flash("Клиент передан %s: в «Чатах» он подсвечен, у них задача «Взять клиента»." % ("владельцу и партнёру" if len(made["to"]) > 1 else "владельцу"), "ok")
+        flash("Клиент передан %s: в «Чатах» он подсвечен, у них задача «Взять клиента»." % ("администратору и партнёру" if len(made["to"]) > 1 else "администратору"), "ok")
         return back(chat_row)
 
     @app.route("/chats/<int:chat_row>/take", methods=["POST"])
@@ -762,7 +762,7 @@ def register(app) -> None:
             if not chat["order_id"] or stage_id is None:
                 raise orders.OrderError("У чата нет заказа или этап выбран неверно.")
             if own_point() is not None and orders.get_card(conn, chat["order_id"])["point_id"] != own_point():
-                raise orders.OrderError("Этап заказа №%d меняет владелец: заказ не вашей точки." % chat["order_id"])
+                raise orders.OrderError("Этап заказа №%d меняет администратор: заказ не вашей точки." % chat["order_id"])
             points.check_point_move(conn, own_point(), chat["order_id"], orders.get_stage(conn, stage_id))     # its own sale: the four only
             from .routes_orders import ask_back, ask_oth, back_offer, oth_offer
             asked = oth_offer(conn, orders.get_card(conn, chat["order_id"]), stage_id)

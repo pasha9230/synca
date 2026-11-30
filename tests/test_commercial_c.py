@@ -155,7 +155,7 @@ def test_the_mappings_page_shows_the_waiting_c_model_and_never_hints_at_the_othe
     app, client, store, _tok = _mappings_page(tmp_path)
     page = client.get("/mappings?a=all").get_data(as_text=True)
     row = page.split('class="t-name">Ikon Character Ice C3')[1].split("</tr>")[0]
-    assert ">C</span>" in row and "коммерческая шина: без пары не публикуется, ждёт решения владельца" in row
+    assert ">C</span>" in row and "коммерческая шина: без пары не публикуется, ждёт решения администратора" in row
     assert "грузовой раздел" in row and "модель из справочника грузового раздела" in row
     assert "пара с моделью без «C3» в названии не действует" in row
     assert 'value="Character Ice C2"' not in row                                         # the nearest other model is not offered as the hint

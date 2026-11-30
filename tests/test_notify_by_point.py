@@ -130,7 +130,7 @@ def test_with_no_way_to_the_point_the_alert_stays_on_its_page_and_the_owner_is_n
     chat(conn, POINT_ACCOUNT, mine["id"])
     tg = ScriptedHttp(TG_OK)
     told = order_notify.deliver(conn, box, mine, "Конец резерва", NOW, tg_http=tg)
-    assert tg.calls == [] and "владельц" not in told.replace("владельцу не пишется", "")
+    assert tg.calls == [] and "владельц" not in told.replace("администратору не пишется", "")
     assert [n["text"] for n in points.unseen_alerts(conn, pid, "")] == ["Конец резерва"]
     journal = [e["text"] for e in orders.list_events(conn, mine["id"])]
     assert any("Гамма" in t and "Рабочем месте" in t for t in journal)
@@ -245,7 +245,7 @@ def test_a_no_show_with_nobody_to_tell_goes_to_the_owner_not_to_the_point_page(t
     chat(conn, POINT_ACCOUNT, mine["id"])
     tg, vk = ScriptedHttp(TG_OK), ScriptedHttp(VK_OK)
     outcome, _answer = _no_show(conn, box, mine, tg, vk)
-    assert vk.calls == [] and "владельцу написано" in outcome       # a point's account order: the staff never see its records (review 1)
+    assert vk.calls == [] and "администратору написано" in outcome       # a point's account order: the staff never see its records (review 1)
     assert points.unseen_alerts(conn, pid, "") == []
 
 

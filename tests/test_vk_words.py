@@ -193,7 +193,7 @@ def test_a_command_about_a_cancelled_order_tells_the_point_it_is_cancelled(tmp_p
     assert orders.get_card(conn, back)["stage"]["code"] == "placed"
     _webmim(conn, pid, 5259053, "placed")                                                           # another stage: the answer of before
     assert mgr.dispatch(conn, "c4", "111", "клиент не пришёл 5259053", None, NOW) == \
-        "Заказ №5259053 сейчас на этапе «Заказ оформлен»; сообщение передано владельцу."
+        "Заказ №5259053 сейчас на этапе «Заказ оформлен»; сообщение передано администратору."
 
 
 def test_a_number_not_in_the_crm_tells_the_point_to_add_the_order(tmp_path):

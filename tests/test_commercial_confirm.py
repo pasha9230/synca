@@ -301,7 +301,7 @@ def test_the_page_hints_a_passenger_model_for_a_c_and_says_where_it_goes(tmp_pat
     conn = store.connect(app.config["DB_PATH"])
     assert store.load_confirmed_mappings(conn)[(truck.passenger_pair_brand("Kumho"), normalize_model("CW-51"))] == "Winter PorTran CW51"
     done = _row(client.get("/mappings?a=all").get_data(as_text=True), "CW-51")
-    assert truck.PASSENGER_LABEL in done and "легковая модель подтверждена владельцем" in done and "сопоставлена" in done
+    assert truck.PASSENGER_LABEL in done and "легковая модель подтверждена администратором" in done and "сопоставлена" in done
     assert 'name="section" value="c_passenger"' in done
 
 

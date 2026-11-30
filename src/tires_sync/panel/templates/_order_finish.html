@@ -11,7 +11,7 @@
 <label class="field"><span class="label">Подробнее (для «другое» — обязательно)</span><input class="input" name="cancel_reason" maxlength="280" placeholder="Например: нашёл дешевле"></label>
 {% if arrival and arrival.arrived %}<fieldset class="field" data-no-arrival{% if not arrival.money %} disabled{% endif %}><legend class="label">Шины физически не приезжали на точку?</legend><div class="row" style="gap:var(--s-3);flex-wrap:wrap">
 <label><input type="radio" name="no_arrival" value="no" checked> нет, приезжали — выплата точке за выдачу остаётся</label><label><input type="radio" name="no_arrival" value="yes"> да, не приезжали — выплата снимается</label></div>
-{% if not arrival.money %}<p class="small muted" data-no-arrival-locked>Ответ «да» снимает выплату точке — его даёт офис с правом «деньги». Сообщите владельцу, если шины не приезжали.</p>{% endif %}</fieldset>{% endif %}
+{% if not arrival.money %}<p class="small muted" data-no-arrival-locked>Ответ «да» снимает выплату точке — его даёт офис с правом «деньги». Сообщите администратору, если шины не приезжали.</p>{% endif %}</fieldset>{% endif %}
 <div><button class="btn btn--danger-outline btn--sm">Отменить заказ</button></div></form>
 {% if not own_sale %}<hr>
 {% if c.sale_ids %}<div class="stack" data-return-sold><p class="small"><b>По заказу записана продажа.</b> Заказ не может быть и продан, и возвращён поставщику: сначала отмените продажу, потом оформляйте возврат.</p>
