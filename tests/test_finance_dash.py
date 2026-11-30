@@ -329,6 +329,8 @@ def test_the_accounts_match_the_split_on_an_imported_period(tmp_path, monkeypatc
     assert split["Акк-2"]["common"] == pytest.approx(150)                                   # 600 × 2/8: «продано» of a row not «Продано»
     assert d["now"]["net"] == pytest.approx(fs.compute(conn, "2026-11-01", "2026-11-15")["total"]["net"], abs=0.01)
     assert d["now"]["refuse_pieces"] == 4
+    lines = {a["name"]: a for a in d["accounts"]}
+    assert lines["Акк-1"]["expenses"] == pytest.approx(exp["Акк-1"], abs=0.01)                # the table «Аккаунты» = «Раздел прибыли»
 
 
 def test_a_strange_custom_period_falls_back_to_the_month(tmp_path):

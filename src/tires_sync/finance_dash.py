@@ -510,8 +510,12 @@ def account_lines(f: dict, start: str, end: str, chosen: Dict[str, str], avito: 
     out = []
     for line in group(sales, "account"):
         whole = sold_all.get(line["name"], 0)
-        exp = expenses.get(line["name"], 0.0) * line["pieces"] / whole if whole else 0.0
-        spend = avito.get(line["name"]) if not {k for k in chosen if chosen[k]} - {"account"} else None
+        by_account_only = not {k for k in chosen if chosen[k]} - {"account"}
+        if by_account_only:                              # the whole account: its expenses as «Раздел прибыли» has them
+            exp = expenses.get(line["name"], 0.0)
+        else:
+            exp = expenses.get(line["name"], 0.0) * line["pieces"] / whole if whole else 0.0
+        spend = avito.get(line["name"]) if by_account_only else None
         out.append(dict(line, expenses=round(exp, 2), net=round(line["profit"] - exp, 2), net_per_tyre=_div(line["profit"] - exp, line["pieces"]),
                         avito=round(spend, 2) if spend is not None else None,
                         avito_per_tyre=_div(spend, line["pieces"]) if spend is not None else None))
