@@ -1030,3 +1030,20 @@ def test_existing_legacy_feed_migrates_without_changing_identity_price_or_stock(
     assert [changed.findtext(k) for k in ('RimWidth', 'RimDIA', 'RimBoltsDiameter')] == ['6.5', '66.1', '114.3']
     assert wheel_manifest.load(conn, aid, candidate)[aid_value] == 100
     assert publishing.publish_live_accounts(conn, root)[0]['ok']
+
+
+def test_whole_wheel_width_uses_integer_spelling_and_keeps_fractional_width():
+    from dataclasses import replace
+    import xml.etree.ElementTree as ET
+    from tires_sync.wheel_feed import build_ads, normalize_held_ad, width_field
+    item = parse_unload(('<CATALOG>' + wheel() + '</CATALOG>').encode(), '10').offers['42']
+    rules = {'BRAND': {'pct_small': 10, 'pct_large': 15, 'enabled': True}}
+    params = dict(account_id=1, address_id='25', phone='123', category='parts', product_type='Диски',
+                  rim_types={'': 'Литые'}, photo_for=lambda w: 'https://photo.test/a.jpg', photo_prefix='https://photo.test/')
+    for source, expected in [('7,0', '7'), ('6.0', '6'), ('6,5', '6.5'), ('7.50', '7.5')]:
+        ads, rejected = build_ads([replace(item, width=source)], rules, {'BRAND'}, **params)
+        assert not rejected and ads[0].findtext('RimWidth') == expected
+    held = ET.fromstring('<Ad><RimWidth>7.0</RimWidth><RimDIA>67.1</RimDIA><RimBoltsDiameter>114.3</RimBoltsDiameter></Ad>')
+    normalize_held_ad(held)
+    assert held.findtext('RimWidth') == '7'
+    assert width_field('bad') == ''

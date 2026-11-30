@@ -26,12 +26,20 @@ def decimal_field(value):
     return value.replace(',', '.')
 
 
+def width_field(value):
+    """Use the canonical integer spelling for whole-inch widths."""
+    value = decimal_field(value)
+    if '.' in value:
+        value = value.rstrip('0').rstrip('.')
+    return value
+
+
 def normalize_held_ad(ad):
     """Migrate an already published wheel without touching identity or price."""
     for tag in ('RimWidth', 'RimDIA', 'RimBoltsDiameter'):
         node = ad.find(tag)
         if node is not None:
-            normalized = decimal_field(node.text)
+            normalized = width_field(node.text) if tag == 'RimWidth' else decimal_field(node.text)
             if not normalized:
                 raise ValueError('Невозможно проверить параметры сохранённого диска.')
             node.text = normalized
@@ -83,7 +91,7 @@ def build_ads(wheels, rules, enabled_brands, *, account_id, address_id, phone, c
         safe_photo = bool(photo_prefix and image_url.startswith(photo_prefix) and parts.scheme == "https"
                           and parts.hostname and not parts.username and not parts.password and not parts.query and not parts.fragment)
         rim_type = rim_types.get(w.wheel_type, '')
-        missing = [k for k, v in {'brand': w.brand, 'name': w.name, 'diameter': w.diameter, 'width': decimal_field(w.width),
+        missing = [k for k, v in {'brand': w.brand, 'name': w.name, 'diameter': w.diameter, 'width': width_field(w.width),
                                   'holes': w.holes, 'pcd': decimal_field(w.pcd), 'offset': w.offset, 'dia': decimal_field(w.center_bore),
                                   'rim_type': rim_type, 'price': price, 'image': image_url if safe_photo else ''}.items() if not v]
         if price is not None and price <= 0 and 'price' not in missing:
@@ -99,7 +107,7 @@ def build_ads(wheels, rules, enabled_brands, *, account_id, address_id, phone, c
                   'Description': wheel_templates.render(templates['description'], w, price) if templates and 'description' in templates else w.name,
                   'Price': str(price), 'RimBrand': w.brand, 'RimModel': w.model,
                   'RimDiameter': w.diameter, 'RimBolts': w.holes, 'RimBoltsDiameter': decimal_field(w.pcd),
-                  'RimType': rim_type, 'RimDIA': decimal_field(w.center_bore), 'RimOffset': w.offset, 'RimWidth': decimal_field(w.width),
+                  'RimType': rim_type, 'RimDIA': decimal_field(w.center_bore), 'RimOffset': w.offset, 'RimWidth': width_field(w.width),
                   'Quantity': 'за шт.', 'ContactPhone': str(phone)}
         if address_text:
             fields['Address'] = str(address_text)
