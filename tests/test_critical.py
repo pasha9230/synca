@@ -201,7 +201,7 @@ def test_a_failed_alert_of_a_point_account_order_reaches_both_owners_bell(tmp_pa
         return False if len(calls) == 1 else real(conn, logins, text, now)
     monkeypatch.setattr(critical, "note", busy_once)
     how = order_notify.deliver(conn, box, order_manager.staff_card(conn, theirs), "Клиент не пришёл", NOW, tg_http=http, vk_http=http)
-    assert "владельцам — в колокольчике" in how and http.tg == [] and http.vk == []
+    assert "администраторам — в колокольчике" in how and http.tg == [] and http.vk == []
     assert calls == [["zamantyres"], ["owner", "zamantyres"]]
     for login in ("owner", "zamantyres"):
         assert any(r["kind"] == "staffnote" and "Клиент не пришёл" in r["text"] for r in order_alerts.page_rows(conn, login, NOW))

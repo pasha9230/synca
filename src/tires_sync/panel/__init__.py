@@ -449,7 +449,7 @@ def create_app(config: dict) -> Flask:
     def forbidden(_err):
         _forget_stale_session()
         return render_template("error.html", nav={}, code=403, title="Нет доступа",
-                               text="У вас нет прав на эту страницу или действие. Если они нужны, спросите владельца."), 403
+                               text="У вас нет прав на эту страницу или действие. Если они нужны, спросите администратора."), 403
 
     @app.errorhandler(404)
     def not_found(_err):
@@ -458,7 +458,7 @@ def create_app(config: dict) -> Flask:
 
     @app.errorhandler(500)
     def server_error(_err):
-        text = "Что-то пошло не так. Попробуйте ещё раз; если повторится, напишите владельцу."
+        text = "Что-то пошло не так. Попробуйте ещё раз; если повторится, напишите администратору."
         try:
             return render_template("error.html", nav={}, code=500, title="Ошибка на сервере", text=text), 500
         except Exception:                                                # the page itself failed (the database, the menu): plain text

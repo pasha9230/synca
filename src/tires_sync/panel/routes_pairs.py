@@ -294,7 +294,7 @@ def register(app) -> None:
         if not shown["accounts"]:
             return None                                 # no published ad changes: as before
         if current_user()["role"] != "owner":
-            flash("Не сделано: это меняет опубликованные объявления, такое решает только владелец.")
+            flash("Не сделано: это меняет опубликованные объявления, такое решает только администратор.")
             return redirect("/pairs")
         seen = request.form.get("seen", "")
         if seen == shown["digest"]:

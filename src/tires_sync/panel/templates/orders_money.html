@@ -44,7 +44,7 @@
 <button class="btn btn--primary">Сохранить</button></form>{% endif %}
 </div></section>
 <section class="card" style="margin-top:var(--s-4)"><div class="card-body"><h2>Подписи долей</h2>
-<p class="sub">Как подписать две доли чистой прибыли в «Отчёте по заказам», в аналитике и в файле «Скачать CSV» (сейчас «{{ labels.owner }}» и «{{ labels.partner }}»).{% if can_post("orders_report_rates") %} Пустое поле: имя пользователя с ролью «Владелец» или «Партнёр», а если его нет, «{{ label_defaults.owner }}» или «{{ label_defaults.partner }}». На деньги не влияет.{% endif %}</p>
+<p class="sub">Как подписать две доли чистой прибыли в «Отчёте по заказам», в аналитике и в файле «Скачать CSV» (сейчас «{{ labels.owner }}» и «{{ labels.partner }}»).{% if can_post("orders_report_rates") %} Пустое поле: имя пользователя с ролью «Администратор» или «Партнёр», а если его нет, «{{ label_defaults.owner }}» или «{{ label_defaults.partner }}». На деньги не влияет.{% endif %}</p>
 {% if can_post("orders_report_rates") %}<form method="post" action="/orders/report/rates" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="labels">
 <label class="field"><span class="label">Доля собственника</span><input class="input" name="owner_label" maxlength="{{ label_max }}" value="{{ saved_labels.owner }}" placeholder="{{ label_defaults.owner }}"></label>
 <label class="field"><span class="label">Вторая доля</span><input class="input" name="partner_label" maxlength="{{ label_max }}" value="{{ saved_labels.partner }}" placeholder="{{ label_defaults.partner }}"></label>

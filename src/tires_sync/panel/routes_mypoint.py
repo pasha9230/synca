@@ -275,7 +275,7 @@ def _hand_over(conn, point: dict, back: str):
     busy = orders.open_order_conflict(conn, phone, point["id"])                                 # another tab made the client's order between the check and now
     if busy is not None:
         return "", dict(form, dup=_dup_view(conn, busy, point["id"]))
-    return (answer or "Не получилось принять клиента. Напишите владельцу."), form
+    return (answer or "Не получилось принять клиента. Напишите администратору."), form
 
 
 # «Рабочее место» (the owner 2026-10-29): the tabs of the point's orders, each with its count; an order may be in two of them.
@@ -872,7 +872,7 @@ def register(app) -> None:
         except Exception:                                                        # the press must not stay «обрабатывается»
             conn.rollback()
             current_app.logger.exception("«Рабочее место»: %s of order %s failed", action, card_id)
-            outcome, answer, ok = "ошибка при выполнении", "Не получилось выполнить отметку. Напишите владельцу.", False
+            outcome, answer, ok = "ошибка при выполнении", "Не получилось выполнить отметку. Напишите администратору.", False
         conn.execute("UPDATE order_command_log SET outcome = ? WHERE message_id = ?", (outcome, "page-" + token))
         conn.commit()
         if ok and not outcome.startswith("уже"):                               # «История точки»: what was done, not a repeat
@@ -921,7 +921,7 @@ def register(app) -> None:
         except Exception:                                                        # the press must not stay «обрабатывается»
             conn.rollback()
             current_app.logger.exception("«Рабочее место»: the sale from «На ОТХ» of order %s failed", card_id)
-            error = "Не получилось выполнить продажу. Напишите владельцу."
+            error = "Не получилось выполнить продажу. Напишите администратору."
         if error:                                                               # the same window again: a new press may go
             conn.execute("DELETE FROM order_command_log WHERE message_id = ?", ("page-" + token,))
             conn.commit()

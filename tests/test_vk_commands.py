@@ -122,7 +122,7 @@ def test_the_owner_confirms_a_doubtful_arrival_and_then_the_client_is_told_once(
     assert "Ждёт подтверждения" in page and "/orders/inbox/%d/confirm" % item["id"] in page and "нет номера заказа" in page
     post(client, "/orders/inbox/%d/confirm" % item["id"], tok, order_no="5000100")
     assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and len(to_client(app)) == 1
-    assert to_points(app)[-1][1].startswith("(бот) ") and "подтвердил владелец" in to_points(app)[-1][1] and mgr.new_count(conn) == 0   # the panel's text: signed
+    assert to_points(app)[-1][1].startswith("(бот) ") and "подтвердил администратор" in to_points(app)[-1][1] and mgr.new_count(conn) == 0   # the panel's text: signed
     post(client, "/orders/inbox/%d/confirm" % item["id"], tok, order_no="5000100")              # a second press
     assert len(to_client(app)) == 1
     assert "подтверждено" in conn.execute("SELECT outcome FROM order_command_log").fetchone()[0]
@@ -455,7 +455,7 @@ def test_a_command_about_an_order_of_no_point_is_refused_plainly_and_changes_not
     assert to_client(app) == [] and mgr.new_count(conn) == 0 and mgr.list_inbox(conn) == []
     answers = [a for _, a in to_points(app)]
     assert answers == ["(бот) Заказ №600300 пока не назначен вашей точке — уточните у менеджера."] * 2
-    assert all("другой точки" not in a and "передано владельцу" not in a for a in answers)
+    assert all("другой точки" not in a and "передано администратору" not in a for a in answers)
     log = conn.execute("SELECT order_id, outcome FROM order_command_log ORDER BY at, message_id").fetchall()
     assert log == [(loose, "заказ без точки: не выполнено")] * 2
     notes = [e for e in orders.list_events(conn, loose) if "не назначен ни одной точке" in e["text"]]

@@ -93,7 +93,7 @@ def test_the_fallback_to_the_owner_is_not_repeated_within_the_hour(tmp_path):
     conn, box = env(tmp_path)
     mine = card(conn, "ghost")                                               # no point: nobody to write to, the owner is told
     tg = ScriptedHttp(TG_OK, TG_OK)
-    assert order_notify.deliver(conn, box, mine, "Есть аналоги", NOW, tg_http=tg).endswith("владельцу написано в Telegram")
+    assert order_notify.deliver(conn, box, mine, "Есть аналоги", NOW, tg_http=tg).endswith("администратору написано в Telegram")
     assert order_notify.deliver(conn, box, mine, "Есть аналоги", "2026-10-15T12:20:00", tg_http=tg).endswith("(повтор не отправлен)")
     assert len(tg.calls) == 1 and "Некому отправить" in sent_text(tg.calls[0])
 

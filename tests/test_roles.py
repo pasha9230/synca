@@ -318,7 +318,7 @@ def test_the_error_pages_are_in_the_panel(tmp_path):
     assert page.status_code == 404 and "Страница не найдена" in page.get_data(as_text=True) and "sb-link" in page.get_data(as_text=True)
     chats, _ = person(app, "chats")
     denied = chats.get("/users")
-    assert denied.status_code == 403 and "спросите владельца" in denied.get_data(as_text=True)
+    assert denied.status_code == 403 and "спросите администратора" in denied.get_data(as_text=True)
 
 
 def test_drafts_with_markups_are_closed_without_the_owner_setup(tmp_path):

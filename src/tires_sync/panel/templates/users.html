@@ -2,7 +2,7 @@
 {% from "_ui.html" import icon %}
 {% block title %}Пользователи · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль владельца из настроек сервера остаётся аварийным входом.">?</span></h1></div></header>{# «Условия клиентов»: a tab of «Настройки» (п. 29) #}
+<header class="page-head"><div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль администратора из настроек сервера остаётся аварийным входом.">?</span></h1></div></header>{# «Условия клиентов»: a tab of «Настройки» (п. 29) #}
 {% if link %}<section class="card card-body" style="margin-bottom:var(--s-4)"><h2>Ссылка-приглашение</h2>
 <p class="muted">Скопируйте и отправьте человеку сами: панель её никуда не отправляет и больше не покажет. Действует 48 часов, один раз.</p>
 <input class="input" readonly value="{{ link }}"></section>{% endif %}
@@ -42,7 +42,7 @@
 {% if can_post("users_shop_responsible") %}<form method="post" action="/users/shop-responsible" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Ответственный за заказы клиентов</span><select class="select" name="login"><option value="">— не выбран —</option>{% for u in shop_resp.staff %}<option value="{{ u.login }}"{% if u.login == shop_resp.chosen %} selected{% endif %}>{{ u.display_name or u.login }} ({{ roles.get(u.role, u.role) }})</option>{% endfor %}</select></label>
 <button class="btn btn--secondary">Сохранить</button>{% if can_post("users_shop_responsible") %}</form>{% else %}</fieldset>{% endif %}
-{% if not shop_resp.chosen or shop_resp.chosen != shop_resp.now %}<div class="flash flash--info" data-shop-resp-hint style="margin-top:var(--s-3)"><div class="flash-text">{% if shop_resp.chosen %}Выбранный «{{ shop_resp.chosen }}» выключен или больше не сотрудник. {% else %}Не выбран — {% endif %}заказы клиентов уйдут «{{ shop_resp.now }}» (ответственный по умолчанию или владелец).</div></div>{% endif %}
+{% if not shop_resp.chosen or shop_resp.chosen != shop_resp.now %}<div class="flash flash--info" data-shop-resp-hint style="margin-top:var(--s-3)"><div class="flash-text">{% if shop_resp.chosen %}Выбранный «{{ shop_resp.chosen }}» выключен или больше не сотрудник. {% else %}Не выбран — {% endif %}заказы клиентов уйдут «{{ shop_resp.now }}» (ответственный по умолчанию или администратор).</div></div>{% endif %}
 </section>
 <section class="card card-body" style="margin-top:var(--s-4)"><h2>Пригласить</h2>
 <p class="small muted">Ссылка одноразовая и живёт 48 часов; человек сам задаёт логин и пароль. Менеджеру точки выберите точку: он увидит только её заказы, чаты и звонки её аккаунта Авито и начнёт с «Рабочего места». Клиенту (оптовому покупателю) задайте свой % брендов ниже: они лягут в его профиль, когда он примет приглашение.</p>

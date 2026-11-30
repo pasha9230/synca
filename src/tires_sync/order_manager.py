@@ -324,7 +324,7 @@ def handle_command(conn, message_id, sender, text, reply_order_no, now: str, del
         return _command(conn, finish, dispute, state, sender, text, reply_order_no, now, deliver, notify)
     except Exception:                                              # whatever happens, the message must not stay «обрабатывается»
         logging.getLogger("tires_sync.orders").exception("the command of message %s failed", message_id)
-        return finish("ошибка при выполнении команды", "Не получилось выполнить команду. Напишите владельцу.")
+        return finish("ошибка при выполнении команды", "Не получилось выполнить команду. Напишите администратору.")
 
 
 def handle_many(conn, message_id, sender, text, numbers: List[int], now: str, deliver: Optional[Deliver] = None, notify: Optional[Notify] = None) -> str:
@@ -381,13 +381,13 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
     written = refused[0] if refused else order_number(text)
     doubt = refuse_doubt(text, refused[1], conn) if refused else ""
     if doubt:                                          # the owner reads it in «Входящие»: the order is not moved on a guess
-        return dispute(point, "«%s»: %s" % (REFUSE, doubt), "Команда «%s» не выполнена (%s): сообщение передано владельцу. Если клиент "
+        return dispute(point, "«%s»: %s" % (REFUSE, doubt), "Команда «%s» не выполнена (%s): сообщение передано администратору. Если клиент "
                        "отказался, напишите: «отказ 123456 причина»." % (REFUSE, doubt))
     if written is not None and written < 100 and not reply_order_no and not MARKED_NUMBER.search(_command_text(text)):
         written = None                                 # «приехали 2»: a quantity, not an order (the lead 2026-10-25); «№5», «заказ 17» are orders
     if reply_order_no and written and find_named(conn, reply_order_no) != find_orders(conn, written):
         return dispute(point, "в ответе заказ №%d, в тексте №%d" % (reply_order_no, written),
-                       "Вы ответили на сообщение о заказе №%d, а написали №%d: какой из них? Сообщение передано владельцу." % (reply_order_no, written))
+                       "Вы ответили на сообщение о заказе №%d, а написали №%d: какой из них? Сообщение передано администратору." % (reply_order_no, written))
     number = written or reply_order_no
     if number is None:
         if BUILTIN.get(word, ((), None))[1] == "done":                           # the owner 2026-10-26: «выдал» without a number
@@ -405,7 +405,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
         return dispute(point, MISSING % number, MISSING_ANSWER % number)
     if len(found) > 1:
         return dispute(point, "под №%d несколько заказов (%s)" % (number, ", ".join(map(str, found))),
-                       "Под №%d несколько заказов: владелец уточнит." % number)
+                       "Под №%d несколько заказов: администратор уточнит." % number)
     card = orders.get_card(conn, found[0])
     state["order_id"] = card["id"]
     if card["point_id"] is None:                       # the owner 2026-10-22: an order of no point is not the points' to see, nor another point's
@@ -419,7 +419,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
             logging.getLogger("tires_sync.orders").warning("the refused command about order %s could not be noted in its journal", card["id"])
         return answer
     if card["point_id"] != point["id"]:
-        return dispute(point, "заказ другой точки", "Заказ №%s не на вашей точке; сообщение передано владельцу." % label(card))
+        return dispute(point, "заказ другой точки", "Заказ №%s не на вашей точке; сообщение передано администратору." % label(card))
     from .order_merge import parts
     merged = parts(conn, card["id"])
     if merged and str(number) != label(card) and str(number) in {p["number"] for p in merged} | {str(p["order_id"]) for p in merged}:
@@ -430,7 +430,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
             return finish("старый номер исходного объединения: шины уже на точке",
                           "Шины заказа №%s уже на точке, они в объединённом заказе №%s." % (number, label(card)))
         why = "%s заказ %s — это часть объединённого №%s (этап «%s»)" % (word or "команда", number, label(card), card["stage"]["name"])
-        answer = dispute(point, why, "Заказ №%s — часть объединённого заказа №%s: владелец подтвердит." % (number, label(card)))
+        answer = dispute(point, why, "Заказ №%s — часть объединённого заказа №%s: администратор подтвердит." % (number, label(card)))
         conn.execute("UPDATE manager_message SET text = ? WHERE message_id = ?", (("%s\n%s" % (str(text or "").strip(), why))[:MAX_TEXT], state["message_id"]))
         conn.commit()
         return answer
@@ -439,15 +439,15 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
     if word == SHIP:                                   # the courier of the transport company took an order to another city (2026-11-02)
         if not order_intercity.on(card):
             return dispute(point, "«%s», а заказ не в другой город" % SHIP, CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s — не в другой город; сообщение передано владельцу." % label(card))
+                           "Заказ №%s — не в другой город; сообщение передано администратору." % label(card))
         if code != orders.SHIPPED and code not in order_intercity.SHIP_FROM and not (code == "done" and order_intercity.was_shipped(conn, card)):
             return dispute(point, "«%s», а заказ на этапе «%s»" % (SHIP, card["stage"]["name"]), CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s»; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s»; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         return finish(*order_intercity.ship(conn, card, "менеджер %s" % point["name"], now, deliver, getattr(notify, "tell", None)))
     if order_intercity.on(card) and (word in (NO_SHOW, HERE, REFUSE) or BUILTIN.get(word, ((), None))[1] == "done"):
         return dispute(point, "«%s», а заказ в другой город" % word,
                        "Заказ №%s — в другой город, клиент за ним не придёт: если отдали шины курьеру ТК, напишите «передал курьеру %s». "
-                       "Сообщение передано владельцу." % (label(card), label(card)))
+                       "Сообщение передано администратору." % (label(card), label(card)))
     if card.get("oth_record") and (word in OTH_ISSUED or BUILTIN.get(word, ((), None))[1] == "done"):     # a record of storage: «Продать»
         from . import order_oth                                                         # in the cabinet, never «выдал» (the owner 2026-11-10)
         return finish(*order_oth.answer_issued(conn, card, "менеджер %s" % point["name"], now)[:2])
@@ -461,23 +461,23 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
         if code != "at_point":
             return dispute(point, "«%s», а заказ на этапе «%s»" % (HERE, card["stage"]["name"]),
                            CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s», ничего не изменено; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s», ничего не изменено; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         if not order_reserve.was_asked(conn, card):    # «на точке» of its own (maybe «приехал»): the owner sees it, nothing else happens
             return dispute(point, "«%s» без вопроса бота" % HERE,
-                           "Про заказ №%s бот не спрашивал, ничего не изменено; сообщение передано владельцу. Если шины приехали, напишите «приехал %s»."
+                           "Про заказ №%s бот не спрашивал, ничего не изменено; сообщение передано администратору. Если шины приехали, напишите «приехал %s»."
                            % (label(card), label(card)))
         return finish(*order_reserve.here(conn, card, "менеджер %s" % point["name"], now, deliver))
     if word == REFUSE:
         if code != "at_point":
             return dispute(point, "«%s», а заказ на этапе «%s»" % (REFUSE, card["stage"]["name"]),
                            CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s»; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s»; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         return finish(*refuse(conn, card, refused[1], "менеджер %s" % point["name"], now, notify)[:2])
     if word == NO_SHOW:
         if code != "at_point":
             return dispute(point, "«%s», а заказ на этапе «%s»" % (NO_SHOW, card["stage"]["name"]),
                            CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s»; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s»; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         return finish(*no_show(conn, card, "менеджер %s" % point["name"], now, notify))
     if word in GIVE and code in orders.RETURN_STAGES:         # the owner 2026-11-07: «отдал» of an agreed return is the hand-over to the driver
         from . import order_oth
@@ -489,7 +489,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
         if not _return_from(card):
             return dispute(point, "«%s», а заказ на этапе «%s»" % (RETURN, card["stage"]["name"]),
                            CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s»; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s»; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         if code in orders.RETURN_STAGES:
             from . import order_oth
             plan = order_oth.return_plan(conn, card["id"])
@@ -504,7 +504,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
     if ships(conn, card, command):                                               # the owner's word into «Выполнено»: «Передал курьеру ТК»
         if not _ship_fits(conn, card):
             return dispute(point, "«%s», а заказ на этапе «%s»" % (word, card["stage"]["name"]), CANCELLED % label(card) if code == "cancel" else
-                           "Заказ №%s сейчас на этапе «%s»; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                           "Заказ №%s сейчас на этапе «%s»; сообщение передано администратору." % (label(card), card["stage"]["name"]))
         return finish(*order_intercity.ship(conn, card, "менеджер %s" % point["name"], now, deliver, getattr(notify, "tell", None)))
     if command is None and word in BUILTIN:
         sources, target = BUILTIN[word]
@@ -516,11 +516,11 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
             command = {"to_stage_id": _stage_id(conn, target)}
         elif code == "new" and target == "at_point":                            # not placed yet: nothing can have come to the point
             return dispute(point, "«%s», а заказ ещё не оформлен" % word,
-                           "Заказ №%s ещё не оформлен у поставщика; сообщение передано владельцу." % label(card))     # a point: no WebMIM (2026-10-30)
+                           "Заказ №%s ещё не оформлен у поставщика; сообщение передано администратору." % label(card))     # a point: no WebMIM (2026-10-30)
     if command is None or command["to_stage_id"] is None:
         return dispute(point, "слово «%s» не подходит к этапу «%s»" % (word, card["stage"]["name"]),
                        CANCELLED % label(card) if code == "cancel" else
-                       "Для заказа №%s на этапе «%s» такая команда не нужна; сообщение передано владельцу." % (label(card), card["stage"]["name"]))
+                       "Для заказа №%s на этапе «%s» такая команда не нужна; сообщение передано администратору." % (label(card), card["stage"]["name"]))
     return finish(*apply(conn, card, command["to_stage_id"], "менеджер %s" % point["name"], now, deliver, merged_reason(conn, command)))
 
 
@@ -614,7 +614,7 @@ def issue_answer(conn, message_id, sender, text, now: str, deliver: Optional[Del
         return _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now, deliver)
     except Exception:                                                   # whatever happens, the message must not stay «обрабатывается»
         logging.getLogger("tires_sync.orders").exception("the «%s» of message %s failed", said, message_id)
-        return done("ошибка при выполнении команды", "Не получилось выполнить команду. Напишите владельцу.")
+        return done("ошибка при выполнении команды", "Не получилось выполнить команду. Напишите администратору.")
 
 
 def _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now: str, deliver) -> str:
@@ -649,7 +649,7 @@ def _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now: str
     conn.commit()
     if not claimed:
         return done("«да», но исходное сообщение уже разобрано: ничего не изменено",
-                    "Сообщение уже разобрал владелец, ничего не изменено. Если выдали заказ №%s, напишите «выдал %s»." % (number, number))
+                    "Сообщение уже разобрал администратор, ничего не изменено. Если выдали заказ №%s, напишите «выдал %s»." % (number, number))
     try:
         outcome, reply = apply(conn, card, target, "менеджер %s" % point["name"], now, deliver)
     except Exception:
@@ -658,7 +658,7 @@ def _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now: str
     if not outcome or outcome.startswith("не "):                        # nothing moved: the line waits for the owner as before
         conn.execute("UPDATE order_command_log SET outcome = ? WHERE message_id = ?", (dispute[0], original))
         conn.commit()
-        return done("«да»: %s" % (outcome or "ошибка при выполнении команды"), reply or "Не получилось выполнить команду. Напишите владельцу.")
+        return done("«да»: %s" % (outcome or "ошибка при выполнении команды"), reply or "Не получилось выполнить команду. Напишите администратору.")
     conn.execute("UPDATE manager_message SET status = 'answered', answer = ?, answered_at = ? WHERE message_id = ? AND status = 'new'",
                  (reply, now, original))                                 # the line of «Входящие» of the «выдал» without a number is closed
     conn.execute("UPDATE order_command_log SET outcome = ?, order_id = ? WHERE message_id = ?",
@@ -1059,8 +1059,8 @@ def _tell_arrived(conn, card_id, deliver: Optional[Deliver], now: str, who: str,
             return False, "Сообщение «можно забирать» по этому приезду %s: само не отправляется." % (
                 "уже отправляется" if task["status"] == "running" else "пропущено вручную")
         if task is not None and _answered_by_hand(conn, token):
-            _arrived_close(conn, task, now, who, "владелец ответил во «Входящих»")
-            return True, "Сообщение «можно забирать» по этому приезду владелец уже разобрал во «Входящих»."
+            _arrived_close(conn, task, now, who, "администратор ответил во «Входящих»")
+            return True, "Сообщение «можно забирать» по этому приезду администратор уже разобрал во «Входящих»."
         status, why, copy = send_to_client(conn, card, body or _arrived_body(conn), token, deliver, now)    # body: «Шины уже на точке» (oth_sale)
         if status == "sent" and task is not None:
             _arrived_close(conn, task, now, who)
@@ -1087,7 +1087,7 @@ def _tell_arrived(conn, card_id, deliver: Optional[Deliver], now: str, who: str,
     except Exception:
         conn.rollback()
         logging.getLogger("tires_sync.orders").exception("the failed «можно забирать» of card %s could not be noted", card_id)
-    return False, "Клиенту сообщение не отправлено: владелец разберётся."
+    return False, "Клиенту сообщение не отправлено: администратор разберётся."
 
 
 def arrived_by_move(conn, before: dict, deliver: Optional[Deliver], now: str, who: str) -> str:
@@ -1183,7 +1183,7 @@ def arrived_after_link(conn, card_id, deliver: Optional[Deliver], now: str, who:
         if task is None or task["status"] not in ("pending", "error"):
             return ""
         if _answered_by_hand(conn, token):                         # the owner answered its line of «Входящие» (wrote to the client by hand)
-            _arrived_close(conn, task, now, who, "владелец ответил во «Входящих»")
+            _arrived_close(conn, task, now, who, "администратор ответил во «Входящих»")
             return ""
         if deliver is None:
             return "«Можно забирать» ждёт в «Сообщениях по заказу»: ключи Авито недоступны."
@@ -1393,7 +1393,7 @@ def confirm(conn, item_id, order_no, now: str, author: str, deliver: Optional[De
             outcome, reply = returned(conn, card, who, now)
             if outcome.startswith("не "):
                 raise OrderError(reply)
-            reply = reply.replace(": отмечено", ": отмечено (подтвердил владелец)", 1)
+            reply = reply.replace(": отмечено", ": отмечено (подтвердил администратор)", 1)
         elif target and code == target:                                 # moved by hand already: only what the command adds
             sent, note = tell_client_arrived(conn, card["id"], deliver, now, who) if target == "at_point" else (False, "")
             outcome = "уже на «%s»%s" % (card["stage"]["name"], "; клиенту %s" % ("отправлено" if sent else "не отправлено") if note else "")
@@ -1408,7 +1408,7 @@ def confirm(conn, item_id, order_no, now: str, author: str, deliver: Optional[De
         conn.execute("UPDATE order_command_log SET outcome = ? WHERE message_id = ?", (DISPUTE + item["dispute"], item["message_id"]))
         conn.commit()
         raise
-    reply = reply.replace("— отмечено", "— отмечено (подтвердил владелец)", 1)
+    reply = reply.replace("— отмечено", "— отмечено (подтвердил администратор)", 1)
     closed = conn.execute("UPDATE manager_message SET status = 'answered', answer = ?, answered_at = ? WHERE id = ? AND status != 'ignored'",
                           (reply, now, item_id)).rowcount != 1     # «Закрыть без ответа» came meanwhile: the line stays closed, never revived
     conn.execute("UPDATE order_command_log SET outcome = ?, order_id = ? WHERE message_id = ?", ("подтверждено (%s): %s" % (author, outcome), card["id"], item["message_id"]))
@@ -1773,7 +1773,7 @@ def handoff(conn, message_id, sender, handed: Optional[dict], voice: str, now: s
         logging.getLogger("tires_sync.orders").exception("the client of message %s could not be handed over", message_id)
         conn.execute("UPDATE order_command_log SET outcome = 'ошибка при передаче клиента' WHERE message_id = ?", (str(message_id),))
         conn.commit()
-        return "Не получилось принять клиента. Напишите владельцу."
+        return "Не получилось принять клиента. Напишите администратору."
     _add_want(conn, card_id, fields if fields["size"] else dict(fields, size=fields["comment"]), now, "менеджер %s" % point["name"])   # VK: the size in the text
     _tell_staff(conn, orders.get_card(conn, card_id), "Новый клиент с точки «%s», заказ №%d.\n%s" % (point["name"], card_id, text), notify)
     if voice == "pending":
@@ -1950,7 +1950,7 @@ def hand_over(conn, point_id: int, source: dict, phone: str, fields: dict, token
         logging.getLogger("tires_sync.orders").exception("the client of %s could not be handed over", message_id)
         conn.execute("UPDATE order_command_log SET outcome = 'ошибка при передаче клиента' WHERE message_id = ?", (message_id,))
         conn.commit()
-        raise OrderError("Не получилось передать клиента. Напишите владельцу.")
+        raise OrderError("Не получилось передать клиента. Напишите администратору.")
     if chat is not None and card is None and not (chat["order_id"] and chat["order_id"] > 0):
         try:                                                      # the chat goes with the client; one bound meanwhile elsewhere stays there
             from . import chat_deals
@@ -2097,7 +2097,7 @@ def cancel_handoff(conn, order_id, point: dict, who: str, now: str, notify: Opti
         raise OrderError("Передачу уже не отменить: клиента взяли в работу, заказ перенесли или он не из этой передачи.")
     cancel = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
     if cancel is None:
-        raise OrderError("В воронке нет этапа «Отмена»: напишите владельцу.")
+        raise OrderError("В воронке нет этапа «Отмена»: напишите администратору.")
     conn.execute("INSERT OR IGNORE INTO order_handoff_source (order_id, kind) VALUES (?, '')", (order_id,))      # a handoff made before the source was kept
     if conn.execute("UPDATE order_handoff_source SET taken_at = ?, taken_by = ?, taken_how = 'отмена' WHERE order_id = ? AND taken_at IS NULL "
                     "AND EXISTS (SELECT 1 FROM order_card c JOIN order_stage g ON g.id = c.stage_id WHERE c.id = ? AND g.code = ?)",

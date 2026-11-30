@@ -208,7 +208,7 @@ def register(app) -> None:
         login = current_user()["login"]
         back = "/shop/profile#password" if current_user()["role"] == "client" else "/account/password"    # the client: its «Профиль»
         if login == app.config["AUTHOR"]:
-            flash("Общий пароль владельца меняется на сервере (panel.env), не здесь.")
+            flash("Общий пароль администратора меняется на сервере (panel.env), не здесь.")
             return redirect(back)
         if request.form.get("new", "") != request.form.get("new2", ""):
             flash("Новые пароли не совпали.", "field:new2")

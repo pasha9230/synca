@@ -138,7 +138,7 @@ def queue_summary(conn, now: str) -> dict:
     review = conn.execute("SELECT COUNT(*) FROM set_frame WHERE status='pending'").fetchone()[0]
     return {"spent": spent, "cap": photo_library.DAILY_CAP_USD, "queued": count("queued"), "running": count("running"), "stopped": stopped,
             "review": review, "spent_pct": min(100, round(100 * spent / photo_library.DAILY_CAP_USD)),
-            "state": "Очередь остановлена владельцем" if stopped else "Лимит на сегодня исчерпан" if limit else "Очередь работает",
+            "state": "Очередь остановлена администратором" if stopped else "Лимит на сегодня исчерпан" if limit else "Очередь работает",
             "max_attempts": photo_library.MAX_ATTEMPTS}
 
 

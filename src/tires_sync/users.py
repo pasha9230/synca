@@ -121,7 +121,7 @@ def verify(conn, login: str, password: str) -> Optional[str]:
 # ---- roles and rights -------------------------------------------------------------------------------------------------------------
 
 NONE, VIEW, EDIT = 0, 1, 2
-ROLES = {"owner": "Владелец", "partner": "Партнёр", "chats": "Менеджер чатов", "point": "Менеджер точки", "viewer": "Наблюдатель",
+ROLES = {"owner": "Администратор", "partner": "Партнёр", "chats": "Менеджер чатов", "point": "Менеджер точки", "viewer": "Наблюдатель",
          "client": "Клиент"}
 SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "CRM", "alerts": "Уведомления", "catalog": "Товар и фид",
             "analytics": "Аналитика (деньги)", "setup": "Настройка", "users": "Пользователи", "self": "Свой пароль",
@@ -259,7 +259,7 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
         raise UserError("Название или имя: впишите его.")
     old = get_role(conn, login)
     if old["role"] != "client":
-        raise UserError("Имя меняет владелец.")
+        raise UserError("Имя меняет администратор.")
     conn.execute("UPDATE panel_user_role SET display_name = ?, updated = ?, updated_by = ? WHERE login = ?", (name, now, normalize(login), normalize(login)))
     store.write_audit(conn, now, normalize(login), "client_own_name", {"login": normalize(login), "from": old["display_name"], "to": name})
     conn.commit()
@@ -272,7 +272,7 @@ def set_role(conn, login: str, role: str, point_id, display_name: str, now: str,
     _check_role(conn, role, point_id)
     old = get_role(conn, login)
     if login == normalize(author) and role != old["role"]:
-        raise UserError("Свою роль поменять нельзя: попросите другого владельца или войдите общим паролем.")
+        raise UserError("Свою роль поменять нельзя: попросите другого администратора или войдите общим паролем.")
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,?,?,?,?,?) "
                  "ON CONFLICT(login) DO UPDATE SET role = excluded.role, point_id = excluded.point_id, display_name = excluded.display_name, "
                  "updated = excluded.updated, updated_by = excluded.updated_by",
@@ -410,7 +410,7 @@ def create_login_reset(conn, login: str, now: str, author: str, main_login: str)
     Never for the shared owner login (`main_login`, the panel's AUTHOR): its password is in panel.env."""
     login = normalize(login)
     if login == normalize(main_login) or login in RESERVED:
-        raise UserError("Общий вход владельца меняется на сервере (panel.env), не здесь.")
+        raise UserError("Общий вход администратора меняется на сервере (panel.env), не здесь.")
     if not exists(conn, login):
         raise UserError("Пользователя «%s» нет." % login)
     if not is_active(conn, login):

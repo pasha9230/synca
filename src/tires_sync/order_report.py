@@ -58,7 +58,7 @@ NO_POINT = "точка не указана"
 MANUAL = "Продажи вручную"
 WEBMIM_SERVER = "prod"               # the test server's orders are made up: they never reach the money
 WEBMIM_FROM = "2026-10-23"           # the owner 2026-10-22 «с даты выкладки»: the sales of this (Moscow) day on; the closed periods stay as they were
-SHARE_LABELS = {"owner": "Владельцу", "partner": "Партнёру"}   # who the two shares go to, when the panel has no name for them
+SHARE_LABELS = {"owner": "Администратору", "partner": "Партнёру"}   # who the two shares go to, when the panel has no name for them
 SHARE_LABELS_KEY = "share_labels"     # app_state: the labels the owner wrote on «Отчёт по заказам» (JSON {"owner", "partner"})
 SHARE_LABEL_MAX = 40
 

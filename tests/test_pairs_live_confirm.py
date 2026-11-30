@@ -134,7 +134,7 @@ def test_only_the_owner_role_breaks_a_live_pair_even_with_the_right(tmp_path, mo
     before = counts(tmp_path)
     r = post(client, "/pairs/not-pair", "tok", a="100", b="s2-TCH1")
     assert r.status_code == 302 and counts(tmp_path) == before
-    assert "только владелец" in client.get("/pairs").get_data(as_text=True)
+    assert "только администратор" in client.get("/pairs").get_data(as_text=True)
     (tmp_path / "unload.xml").write_bytes(UNLOAD)                          # both sides here again: forgetting changes no published ad
     assert post(client, "/pairs/forget", "tok", a="100", b="s2-TCH1").status_code == 302     # the right is enough
     assert counts(tmp_path)["tire_pair_forget"] == 1

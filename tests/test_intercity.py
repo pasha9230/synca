@@ -241,7 +241,7 @@ def test_the_owner_confirms_a_disputed_courier_word(tmp_path, tg):
     hook(app, conn, "передал курьеру")                                           # no number
     item_id = conn.execute("SELECT id FROM manager_message ORDER BY id DESC LIMIT 1").fetchone()[0]
     reply = mgr.confirm(conn, item_id, "5000100", "2026-10-13T13:00:00", "owner", deliver=lambda *a: None)
-    assert code(conn, card) == "done" and "подтвердил владелец" in reply
+    assert code(conn, card) == "done" and "подтвердил администратор" in reply
 
 
 # ---- «Рабочее место» -----------------------------------------------------------------------------------------------------------------

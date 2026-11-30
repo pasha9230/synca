@@ -65,7 +65,7 @@ def office(conn, owner_login: str) -> set:
 
 def assignees(conn, owner_login: str, main_login: str = "") -> List[dict]:
     """Whom a task may go to (the form «Кому»): the owner, the office, the managers of the points (active), by group and name."""
-    people = [{"login": owner_login, "name": users.person_name(conn, owner_login, main_login), "group": "Владелец"}]
+    people = [{"login": owner_login, "name": users.person_name(conn, owner_login, main_login), "group": "Администратор"}]
     for u in users.list_users(conn):
         if not u["active"] or u["login"] == owner_login or u["role"] in ("viewer", "client"):
             continue

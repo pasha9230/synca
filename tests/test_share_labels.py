@@ -31,10 +31,10 @@ def team(conn):
 
 def test_without_names_the_labels_are_the_neutral_ones(tmp_path):
     conn = store.connect(str(tmp_path / "x.db"))
-    assert order_report.share_labels(conn) == {"owner": "Владельцу", "partner": "Партнёру"}
+    assert order_report.share_labels(conn) == {"owner": "Администратору", "partner": "Партнёру"}
     conn.execute("INSERT INTO panel_user VALUES ('old', 'x', ?)", (NOW,))                # made before the roles: an owner without a name
     users.add_user(conn, "boris", PASSWORD, NOW, role="partner")
-    assert order_report.share_labels(conn) == {"owner": "Владельцу", "partner": "Партнёру"}
+    assert order_report.share_labels(conn) == {"owner": "Администратору", "partner": "Партнёру"}
 
 
 def test_the_labels_are_the_names_of_the_active_owners_and_partners(tmp_path):
@@ -49,7 +49,7 @@ def test_the_csv_header_takes_the_labels_and_keeps_a_formula_out(tmp_path):
     rep = order_report.build(conn, "2026-08-01", "2026-10-31")
     header = order_report.export_csv(rep, {"owner": "Анна", "partner": "=Борис"}).split("\n")[0]
     assert header.endswith(";Чистая прибыль;Анна;'=Борис")
-    assert order_report.export_csv(rep).split("\n")[0].endswith(";Владельцу;Партнёру")
+    assert order_report.export_csv(rep).split("\n")[0].endswith(";Администратору;Партнёру")
 
 
 def test_the_pages_and_the_csv_show_the_names(tmp_path):
@@ -59,7 +59,7 @@ def test_the_pages_and_the_csv_show_the_names(tmp_path):
     conn = store.connect(app.config["DB_PATH"])
     fixture.fill(conn)
     html = client.get("/orders/report?from=2026-08-01&to=2026-10-31").get_data(as_text=True)
-    assert "<th>Владельцу</th><th>Партнёру</th>" in html and "делится на две доли: «Владельцу» и «Партнёру»" in html
+    assert "<th>Администратору</th><th>Партнёру</th>" in html and "делится на две доли: «Администратору» и «Партнёру»" in html
     team(conn)
     html = client.get("/orders/report?from=2026-08-01&to=2026-10-31").get_data(as_text=True)
     assert "<th>Анна</th><th>Борис &amp; &lt;b&gt;Ко&lt;/b&gt;, Вера</th>" in html and "«Анна» и «Борис &amp; &lt;b&gt;Ко&lt;/b&gt;, Вера»" in html
@@ -75,7 +75,7 @@ def test_the_analytics_tile_shows_the_names(tmp_path):
     client = app.test_client()
     login(client)
     page = client.get("/analytics?from=2026-10-01&to=2026-10-21").get_data(as_text=True)
-    assert '<span class="tile-label">Владельцу / Партнёру</span>' in page and '<span class="tile-sub">Партнёру ' in page
+    assert '<span class="tile-label">Администратору / Партнёру</span>' in page and '<span class="tile-sub">Партнёру ' in page
     team(conn)
     page = client.get("/analytics?from=2026-10-01&to=2026-10-21").get_data(as_text=True)
     assert '<span class="tile-label">Анна / Борис &amp; &lt;b&gt;Ко&lt;/b&gt;, Вера</span>' in page and '<span class="tile-sub">Борис &amp; &lt;b&gt;Ко&lt;/b&gt;, Вера ' in page
@@ -107,7 +107,7 @@ def test_the_owner_saves_the_labels_in_the_settings_of_the_orders(tmp_path):
     fixture.fill(conn)
     assert "<h2>Подписи долей</h2>" not in client.get("/orders/report").get_data(as_text=True)    # «Расчёты» of «Настройки заказов» (п. 28)
     html = client.get("/orders/settings/money").get_data(as_text=True)
-    assert "<h2>Подписи долей</h2>" in html and 'name="owner_label"' in html and 'placeholder="Владельцу"' in html
+    assert "<h2>Подписи долей</h2>" in html and 'name="owner_label"' in html and 'placeholder="Администратору"' in html
     assert client.post("/orders/report/rates", data={"csrf": tok, "what": "labels", "owner_label": "Собственнику",
                                                      "partner_label": "Второму"}).status_code == 302
     assert order_report.list_rates(conn) == []                                                               # a label: no rate written
