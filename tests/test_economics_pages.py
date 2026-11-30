@@ -4,7 +4,7 @@ import re
 
 from helpers import catalog_xml, commodity_xml
 from panel_helpers import login, make_app, post
-from tires_sync import store, terms
+from tires_sync import calc_terms, store, terms
 
 NOW = "2026-10-09T10:00:00"
 ROWS = (
@@ -15,14 +15,21 @@ ROWS = (
 )
 
 
+def old_term(conn, **row):
+    """A term as «Юнит-экономика» kept it (markdown, discount, bonus, ЕЖ), written into «Условия расчёта» the way the move writes it."""
+    base = {"discount_pct": 0, "bonus_pct": 0, "monthly_pct": 0, "markdown_pct": 0, "size_class": "all"}
+    calc_terms._insert(conn, calc_terms.moved_row(dict(base, **row)), NOW, "owner", "test")
+    conn.commit()
+
+
 def setup(tmp_path):
     app = make_app(tmp_path)
     client = app.test_client()
     tok = login(client)
     open(app.config["UNLOAD_PATH"], "wb").write(catalog_xml(*ROWS))
     conn = store.connect(app.config["DB_PATH"])
-    terms.save_term(conn, {"brand_key": "IKON TYRES", "season": "winter", "size_class": "all", "markdown_pct": -3.82, "discount_pct": 0,
-                           "bonus_pct": 7, "monthly_pct": 10, "valid_from": "2026-09-01"}, NOW, "owner")
+    old_term(conn, brand_key="IKON TYRES", season="winter", size_class="all", markdown_pct=-3.82, discount_pct=0, bonus_pct=7, monthly_pct=10,
+             valid_from="2026-09-01")
     return app, client, tok, conn
 
 
@@ -71,23 +78,17 @@ def test_totals_count_only_what_is_in_the_feed_with_stock(tmp_path):
     assert economics_view.summarize([])["profit"] == 0
 
 
-def test_terms_page_adds_deletes_imports_and_derives_the_total(tmp_path):
+def test_the_terms_page_points_to_the_one_table_and_the_csv_goes_into_it(tmp_path):
     app, client, tok, conn = setup(tmp_path)
-    r = post(client, "/economics/terms/save", tok, brand_key="LAUFENN", season="summer", size_class="all", markdown_pct="-8,5",
-             discount_pct="0", bonus_pct="13", monthly_pct="10", valid_from="2026-09-01")
-    assert r.status_code == 302
     html = client.get("/economics/terms").get_data(as_text=True)
-    assert "Условия сохранены" in html and "14,50 %" in html                       # -8.5 + 13 + 10, the owner's own example
-    post(client, "/economics/terms/save", tok, brand_key="LAUFENN", season="spring", size_class="all", valid_from="2026-09-01")
-    assert "Сезон" in client.get("/economics/terms").get_data(as_text=True)
-    tid = [t for t in terms.list_terms(conn) if t["brand_key"] == "LAUFENN"][0]["id"]
-    post(client, "/economics/terms/delete", tok, id=str(tid))
-    assert all(t["brand_key"] != "LAUFENN" for t in terms.list_terms(conn))
+    assert 'href="/settings/calc-terms"' in html and "Условия задаются в" in html
+    assert "/economics/terms/save" not in html and "/economics/terms/delete" not in html             # the old list and form are gone
+    assert client.post("/economics/terms/save", data={"csrf": tok}).status_code == 404
     from io import BytesIO
     csv_text = "Бренд;Сезон;Диаметр;Уценка;Скидка;Бонус\nIkon;лето;все радиусы;-2;;5\n"
     r = client.post("/economics/terms/import", data={"csrf": tok, "valid_from": "2026-09-01",
                                                     "file": (BytesIO(csv_text.encode("utf-8")), "t.csv")}, content_type="multipart/form-data")
-    assert r.status_code == 302 and any(t["brand_key"] == "IKON TYRES" and t["season"] == "summer" for t in terms.list_terms(conn))
+    assert r.status_code == 302 and any(t["brand_key"] == "IKON TYRES" and t["season"] == "summer" for t in calc_terms.list_terms(conn))
     assert "Загружено строк: 1" in client.get("/economics/terms").get_data(as_text=True)
 
 
@@ -104,10 +105,10 @@ def test_costs_of_avito_change_the_margin(tmp_path):
 def test_apply_pricing_sends_the_markdown_column_through_the_confirmation(tmp_path):
     from tires_sync import staging
     app, client, tok, conn = setup(tmp_path)
-    terms.save_term(conn, {"brand_key": "LAUFENN", "season": "summer", "size_class": "small", "markdown_pct": -8.5, "bonus_pct": 13,
-                           "valid_from": "2026-09-01"}, NOW, "owner")
-    terms.save_term(conn, {"brand_key": "LAUFENN", "season": "summer", "size_class": "large", "markdown_pct": -9.2, "bonus_pct": 13,
-                           "valid_from": "2026-09-01"}, NOW, "owner")
+    old_term(conn, brand_key="LAUFENN", season="summer", size_class="small", markdown_pct=-8.5, bonus_pct=13, valid_from="2026-09-01")
+    old_term(conn, brand_key="LAUFENN", season="summer", size_class="large", markdown_pct=-9.2, bonus_pct=13, valid_from="2026-09-01")
+    calc_terms.add_term(conn, {"brand_key": "LAUFENN", "season": "summer", "radius": "", "supplier_pct": "5", "our_pct": "10",
+                               "valid_from": "2026-10-01"}, NOW, "owner")          # typed in «Условия расчёта»: no markdown, never a price
     r = post(client, "/economics/terms/apply-pricing", tok, day="2026-10-09")
     assert r.headers["Location"].endswith("/economics/terms")  # the owner 2026-10-29: the change stays on its page (it waits in the draft); it went straight to /draft/N
     pricing = staging.summary(conn)["changes"]["pricing"]
@@ -134,8 +135,7 @@ def test_snapshots_record_one_row_per_brand_per_day_and_draw_a_series(tmp_path):
 def test_a_brand_that_is_off_shows_what_it_would_bring_if_it_were_on(tmp_path):
     from tires_sync import staging
     app, client, tok, conn = setup(tmp_path)
-    terms.save_term(conn, {"brand_key": "LAUFENN", "season": "summer", "size_class": "all", "markdown_pct": -3, "bonus_pct": 6,
-                           "valid_from": "2026-09-01"}, NOW, "owner")
+    old_term(conn, brand_key="LAUFENN", season="summer", size_class="all", markdown_pct=-3, bonus_pct=6, valid_from="2026-09-01")
     staging.set_brand_state(conn, [("LAUFENN", "summer", -3.0, -3.0, False)], NOW)       # a price rule exists, the season is off
     from tires_sync.settings_store import confirm_draft
     confirm_draft(conn, staging.summary(conn)["draft_id"], NOW, "owner")
@@ -214,29 +214,3 @@ def test_sold_buttons_and_facts_are_wired_into_the_catalog_the_overview_and_the_
     assert "Факт за 30 дней" in overview and "2 640" in overview
     brand = client.get("/economics/brand?brand=IKON%20TYRES").get_data(as_text=True)
     assert "4 шт. ·" in brand and 'href="/economics/sales/new?goods_id=1"' in brand
-
-
-def test_a_saved_term_is_edited_from_the_terms_page(tmp_path):
-    app, client, tok, conn = setup(tmp_path)
-    tid = terms.list_terms(conn)[0]["id"]
-    html = client.get("/economics/terms").get_data(as_text=True)
-    assert "/economics/terms?edit=%d" % tid in html                                  # the row has an «Изменить» link
-    html = client.get("/economics/terms?edit=%d" % tid).get_data(as_text=True)
-    assert "Изменение условий" in html and 'value="-3.82"' in html and 'name="id" value="%d"' % tid in html
-    r = post(client, "/economics/terms/update", tok, id=str(tid), brand_key="IKON TYRES", season="winter", size_class="all",
-             markdown_pct="-4,5", discount_pct="0", bonus_pct="8", monthly_pct="10", valid_from="2026-09-01")
-    assert r.status_code == 302
-    changed = terms.list_terms(conn)[0]
-    assert (changed["id"], changed["markdown_pct"], changed["bonus_pct"]) == (tid, -4.5, 8.0)
-    assert "Условия изменены" in client.get("/economics/terms").get_data(as_text=True)
-
-
-def test_a_wrong_edit_is_explained_and_an_unknown_edit_link_is_just_the_plain_page(tmp_path):
-    app, client, tok, conn = setup(tmp_path)
-    tid = terms.list_terms(conn)[0]["id"]
-    post(client, "/economics/terms/update", tok, id=str(tid), brand_key="IKON TYRES", season="winter", size_class="all", bonus_pct="80",
-         valid_from="2026-09-01")
-    assert terms.list_terms(conn)[0]["bonus_pct"] == 7.0
-    assert "Бонус" in client.get("/economics/terms").get_data(as_text=True)
-    assert "Изменение условий" not in client.get("/economics/terms?edit=99999").get_data(as_text=True)
-    assert "Изменение условий" not in client.get("/economics/terms?edit=abc").get_data(as_text=True)

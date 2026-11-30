@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from panel_helpers import login, make_app
-from tires_sync import calc_terms, orders, order_points as points, store, users
+from tires_sync import calc_terms, economics, orders, order_points as points, store, terms, users
 
 
 @pytest.fixture(autouse=True)
@@ -83,8 +83,9 @@ def test_next_month_start():
 
 def test_prepare_refuses_wrong_values():
     good = {"brand_key": "IKON", "season": "winter", "radius": "R17", "supplier_pct": "7,5", "our_pct": "10 %", "valid_from": "2026-12-01"}
-    assert calc_terms.prepare(good) == {"brand_key": "IKON", "season": "winter", "radius": 17, "supplier_pct": 7.5, "our_pct": 10.0,
-                                        "valid_from": "2026-12-01"}
+    assert calc_terms.prepare(good) == {"brand_key": "IKON", "season": "winter", "radius": 17, "size_class": "", "supplier_pct": 7.5,
+                                        "our_pct": 10.0, "valid_from": "2026-12-01"}
+    assert calc_terms.prepare(dict(good, radius="small"))["size_class"] == "small"
     for bad in ({"brand_key": ""}, {"season": "spring"}, {"radius": "abc"}, {"supplier_pct": ""}, {"our_pct": "100"},
                 {"valid_from": "01.12.2026"}, {"valid_from": "2026-02-30"}):
         with pytest.raises(ValueError):
@@ -205,3 +206,135 @@ def test_the_card_takes_the_term_of_the_day_the_order_was_made(tmp_path):
                                "valid_from": "2026-11-01"}, "2026-11-20T10:00:00", "o")
     line = calc_terms.for_card(conn, orders.get_card(conn, card))
     assert line["day"] == "2026-11-15" and line["pct"] == 17.0 and line["margin"] == 3400.0
+
+
+def test_a_size_class_sits_between_one_radius_and_any():
+    rows = [term(1), dict(term(3), size_class="small"), term(4, radius=16)]
+    assert calc_terms.pick(rows, "IKON", "winter", 16, "2026-11-15")["id"] == 4
+    assert calc_terms.pick(rows[:2], "IKON", "winter", 16, "2026-11-15")["id"] == 3
+    assert calc_terms.pick(rows[:2], "IKON", "winter", 18, "2026-11-15")["id"] == 1        # «до R17» is not for R18
+
+
+# ---- the move of «Условия поставщика» of «Юнит-экономика» (supplier_terms) -------------------------------------------------------------
+
+OLD = [   # (brand, season, size, markdown, discount, bonus, ЕЖ, valid_from) as the owner keeps them, the tricky orders of days among them
+    ("GISLAVED", "summer", "small", -8.5, 0, 13, 10, "2026-09-01"),
+    ("GISLAVED", "summer", "all", -9, 0, 11, 10, "2026-10-01"),          # a later «все радиусы»: it replaced the older «до R17»
+    ("GISLAVED", "summer", "large", -9.2, 2, 9, 10, "2026-11-01"),
+    ("GISLAVED", "summer", "all", -9.5, 0, 12, 8, "2026-11-01"),         # the same day as «выше R17»: the exact size kept winning
+    ("GISLAVED", "summer", "small", -7, 1, 14, 10, "2026-11-20"),
+    ("GISLAVED", "winter", "all", -3, 0, 7, 10, "2026-09-01"),
+    ("NEXEN", "winter", "small", 3, 9, 0, 10, "2026-10-15"),
+    ("NEXEN", "winter", "large", 2, 8, 1, 10, "2026-12-01"),              # a future one
+    ("NEXEN", "all", "all", 1, 5, 5, 0, "2026-09-01"),
+]
+
+
+def _old_pick(rows, brand, season, diameter, day):
+    """The choice of «Юнит-экономика» before 2026-11-30 (economics.pick_terms of then): the latest day wins, on one day the exact size."""
+    wanted = "small" if diameter <= 17 else "large"
+    best, best_key = None, None
+    for row in rows:
+        if row["brand_key"] != brand or row["season"] != season or row["valid_from"] > day or row["size_class"] not in (wanted, "all"):
+            continue
+        key = (row["valid_from"], row["size_class"] == wanted)
+        if best_key is None or key > best_key:
+            best, best_key = row, key
+    return best
+
+
+def _base_with_old_rows(tmp_path):
+    conn = store.connect(tmp_path / "t.db")                 # a fresh base is moved already (nothing); the old rows come as on the server
+    for brand, season, size, markdown, discount, bonus, monthly, start in OLD:
+        conn.execute("INSERT INTO supplier_terms (supplier_id, brand_key, season, size_class, markdown_pct, discount_pct, bonus_pct, monthly_pct,"
+                     " valid_from, created, author) VALUES (1,?,?,?,?,?,?,?,?,?,?)",
+                     (brand, season, size, markdown, discount, bonus, monthly, start, "2026-10-09T10:00:00", "owner"))
+    conn.execute("DELETE FROM app_state WHERE key = ?", (calc_terms.MOVED_KEY,))
+    conn.commit()
+    cols = "brand_key, season, size_class, markdown_pct, discount_pct, bonus_pct, monthly_pct, valid_from"
+    old = [dict(zip(cols.split(", "), r)) for r in conn.execute("SELECT %s FROM supplier_terms" % cols)]
+    return conn, old
+
+
+def test_the_unit_economics_count_the_same_before_and_after_the_move(tmp_path):
+    conn, old = _base_with_old_rows(tmp_path)
+    assert calc_terms.move_supplier_terms(conn, "2026-11-30T12:00:00")["rows"] == len(OLD)
+    new = terms.list_terms(conn)
+    days = ("2026-08-31", "2026-09-01", "2026-09-15", "2026-10-01", "2026-10-20", "2026-11-01", "2026-11-19", "2026-11-20", "2026-12-05")
+    checked = 0
+    for brand in ("GISLAVED", "NEXEN"):
+        for season in ("summer", "winter", "all", "unknown"):
+            for diameter in (13, 16, 17, 18, 21):
+                for day in days:
+                    before = _old_pick(old, brand, season, diameter, day)
+                    after = economics.pick_terms(new, brand, season, diameter, day)
+                    one = economics.unit(5000.0, 4800.0, before, fee_pct=5, promo_pct=2, pieces=4)
+                    two = economics.unit(5000.0, 4800.0, after, fee_pct=5, promo_pct=2, pieces=4)
+                    assert one == two, (brand, season, diameter, day, before, after)
+                    if before is not None:
+                        assert after["markdown_pct"] == before["markdown_pct"]
+                        checked += 1
+    assert checked > 50
+    for day in ("2026-10-02", "2026-11-25", "2026-12-05"):                                   # «Применить уценки к ценам» the same too
+        assert terms.pricing_from_terms(new, day)[0] == _old_pricing(old, day)
+
+
+def _old_pricing(old, day):
+    out = {}
+    for brand, season in sorted({(r["brand_key"], r["season"]) for r in old}):
+        small, large = _old_pick(old, brand, season, 15, day), _old_pick(old, brand, season, 18, day)
+        if small and large:
+            out["%s|%s" % (brand, season)] = {"pct_small": float(small["markdown_pct"]), "pct_large": float(large["markdown_pct"])}
+    return out
+
+
+def test_the_move_is_made_once_keeps_the_old_table_and_reports_was_and_will_be(tmp_path):
+    conn, old = _base_with_old_rows(tmp_path)
+    result = calc_terms.move_supplier_terms(conn, "2026-11-30T12:00:00")
+    assert calc_terms.move_supplier_terms(conn, "2026-11-30T13:00:00") is None                  # once
+    assert store.connect(tmp_path / "t.db").execute("SELECT COUNT(*) FROM calc_terms").fetchone()[0] == result["written"]
+    assert conn.execute("SELECT COUNT(*) FROM supplier_terms").fetchone()[0] == len(OLD)         # the old table stays as it was
+    first = [r for r in result["report"] if r["было"].startswith("GISLAVED · summer · small: уценка -8.5")][0]
+    assert first["было"] == "GISLAVED · summer · small: уценка -8.5 %, скидка 0.0 %, бонус 13.0 %, ЕЖ 10.0 %, с 2026-09-01"
+    assert first["станет"] == "GISLAVED · Лето · до R17 вкл.: поставщик 13.0 % (скидка 0.0 + бонус 13.0), ЁЖ 10.0 %, уценка -8.5 %, с 2026-09-01"
+    rows = calc_terms.list_terms(conn)
+    assert all(r["source"].startswith("supplier_terms:") for r in rows)
+    nexen = [r for r in rows if r["brand_key"] == "NEXEN" and r["season"] == "winter" and r["size_class"] == "small"][0]
+    assert (nexen["supplier_pct"], nexen["our_pct"], nexen["valid_from"]) == (9.0, 10.0, "2026-10-15")
+    assert store.list_audit(conn, 1)[0]["action"] == "calc_terms_moved"
+
+
+def test_an_old_row_without_a_day_takes_the_day_it_was_made_else_the_first_of_october():
+    assert calc_terms.moved_row({"brand_key": "A", "season": "winter", "valid_from": "", "created": "2026-10-05T10:00:00"})["valid_from"] == "2026-10-05"
+    assert calc_terms.moved_row({"brand_key": "A", "season": "winter", "valid_from": "", "created": ""})["valid_from"] == "2026-10-01"
+
+
+def test_a_typed_term_never_reaches_the_prices(tmp_path):
+    conn = store.connect(tmp_path / "t.db")
+    calc_terms.add_term(conn, {"brand_key": "IKON", "season": "winter", "radius": "", "supplier_pct": "7", "our_pct": "10",
+                               "valid_from": "2026-11-01"}, "2026-11-01T10:00:00", "o")
+    assert terms.pricing_from_terms(terms.list_terms(conn), "2026-11-15") == ({}, [])
+
+
+def test_the_page_groups_by_brand_now_planned_history_and_finds_a_brand(tmp_path, monkeypatch):
+    _allow_brand(monkeypatch)
+    app = make_app(tmp_path)
+    conn = store.connect(app.config["DB_PATH"])
+    for supplier, start in (("5", "2026-01-01"), ("7", "2026-02-01"), ("8", "2099-01-01")):
+        calc_terms.add_term(conn, {"brand_key": "IKON", "season": "", "radius": "", "supplier_pct": supplier, "our_pct": "10",
+                                   "valid_from": start}, "2026-01-01T10:00:00", "o")
+    calc_terms.add_term(conn, {"brand_key": "NOKIAN", "season": "winter", "radius": "", "supplier_pct": "3", "our_pct": "10",
+                               "valid_from": "2026-01-01"}, "2026-01-01T10:00:00", "o")
+    owner = app.test_client()
+    login(owner)
+    html = owner.get("/settings/calc-terms").get_data(as_text=True)
+    assert "Точное условие (бренд + сезон / радиус) главнее общего" in html and "Добавить условие" in html
+    assert "можно одно на все сезоны или отдельно лето и зима" in html
+    ikon = html.split('data-calc-brand="IKON"')[1].split("data-calc-brand=")[0]
+    now_part, rest = ikon.split("Запланировано")
+    assert "17,00 %" in now_part and "Все сезоны" in now_part
+    planned, history = rest.split("data-calc-history")
+    assert "18,00 %" in planned and "15,00 %" in history
+    found = owner.get("/settings/calc-terms?q=nok").get_data(as_text=True)
+    assert 'data-calc-brand="NOKIAN"' in found and 'data-calc-brand="IKON"' not in found
+    assert 'href="/settings/calc-terms"' in owner.get("/finance").get_data(as_text=True)

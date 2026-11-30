@@ -81,6 +81,8 @@ def audit_text(entry: dict) -> str:
     if action == "term_saved":
         return "Условия поставщика: %s · %s · %s, с %s" % (d.get("brand_key", "?"), _pick(TERM_SEASONS, d.get("season")),
                                                            _pick(TERM_SIZES, d.get("size_class")), d.get("valid_from", "?"))
+    if action == "calc_terms_moved":
+        return "Условия поставщика из «Юнит-экономики» перенесены в «Условия расчёта»: строк %s, записано %s" % (d.get("rows", "?"), d.get("written", "?"))
     if action == "calc_term_added":
         return "Условия расчёта: %s · %s · %s, поставщик %s %% + ЁЖ %s %%, с %s" % (
             d.get("brand_key", "?"), {"": "все сезоны", "winter": "зима", "summer": "лето", "all": "всесезон"}.get(d.get("season"), "?"),

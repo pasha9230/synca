@@ -45,13 +45,12 @@ def register(app):
         _who()
         conn = get_conn()
         today = local_today().isoformat()
-        brand = request.args.get("brand", "")
-        terms = calc_terms.with_state(calc_terms.list_terms(conn), today)
-        if brand:
-            terms = [t for t in terms if t["brand_key"] == brand]
-        return render_template("settings_calc_terms.html", terms=terms, brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]),
-                               seasons=calc_terms.SEASONS, radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today),
-                               today=today, brand=brand)
+        query = request.args.get("q", "")[:60]
+        terms = calc_terms.list_terms(conn)
+        return render_template("settings_calc_terms.html", groups=calc_terms.grouped(terms, today, query), count=len(terms), query=query,
+                               brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]), seasons=calc_terms.SEASONS,
+                               radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today), today=today,
+                               brand=request.args.get("brand", ""))
 
     @app.route("/settings/calc-terms/add", methods=["POST"])
     @login_required

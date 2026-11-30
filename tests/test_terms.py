@@ -12,32 +12,8 @@ def conn(tmp_path):
     return store.connect(tmp_path / "t.db")
 
 
-def row(**kw):
-    base = {"supplier_id": 1, "brand_key": "GISLAVED", "season": "summer", "size_class": "small", "markdown_pct": -8.5,
-            "discount_pct": 0, "bonus_pct": 13, "monthly_pct": 10, "valid_from": "2026-09-01"}
-    base.update(kw)
-    return base
-
-
-def test_a_term_is_saved_listed_replaced_for_the_same_start_and_deleted(conn):
-    terms.save_term(conn, row(), NOW, "owner")
-    terms.save_term(conn, row(bonus_pct=12), NOW, "owner")                     # same brand, season, size, start: replaced
-    terms.save_term(conn, row(valid_from="2026-10-01", bonus_pct=11), NOW, "owner")
-    listed = terms.list_terms(conn)
-    assert [(t["valid_from"], t["bonus_pct"]) for t in listed] == [("2026-09-01", 12.0), ("2026-10-01", 11.0)]
-    terms.delete_term(conn, listed[0]["id"], NOW, "owner")
-    assert len(terms.list_terms(conn)) == 1
-    assert [e["action"] for e in store.list_audit(conn, 10)] == ["term_deleted", "term_saved", "term_saved", "term_saved"]
-
-
-@pytest.mark.parametrize("bad", [
-    {"brand_key": " "}, {"season": "spring"}, {"size_class": "huge"}, {"valid_from": "01.09.2026"}, {"valid_from": "2026-13-40"},
-    {"bonus_pct": 80}, {"discount_pct": -1}, {"markdown_pct": float("nan")}, {"monthly_pct": "abc"}, {"markdown_pct": -60},
-])
-def test_bad_terms_are_refused(conn, bad):
-    with pytest.raises(ValueError):
-        terms.save_term(conn, row(**bad), NOW, "owner")
-    assert terms.list_terms(conn) == []
+# «Условия поставщика» are written in «Настройки → Условия расчёта» since 2026-11-30 (calc_terms, the one table): the save, the change
+# and the delete of this module are gone (tests/test_calc_terms.py); the owner's CSV goes into calc_terms as new versions.
 
 
 CSV = """Бренд;Сезон;Диаметр;Уценка (09.2026);Скидка, %;Бонус, %;ЕЖ, %
@@ -92,42 +68,9 @@ def test_pricing_percents_come_from_the_markdown_column(conn):
     assert "IKON TYRES|winter" in missing and "PIRELLI FORMULA|winter" in missing
 
 
-def test_a_saved_term_can_be_changed_in_place_and_the_change_is_journaled(conn):
-    terms.save_term(conn, row(), NOW, "owner")
-    tid = terms.list_terms(conn)[0]["id"]
-    terms.update_term(conn, tid, row(bonus_pct=12, markdown_pct=-7, brand_key=" gislaved ", valid_from="2026-10-01"), NOW, "owner")
-    listed = terms.list_terms(conn)
-    assert len(listed) == 1 and listed[0]["id"] == tid
-    assert (listed[0]["bonus_pct"], listed[0]["markdown_pct"], listed[0]["brand_key"], listed[0]["valid_from"]) == (12.0, -7.0, "GISLAVED", "2026-10-01")
-    event = store.list_audit(conn, 1)[0]
-    assert event["action"] == "term_updated"
-
-
-def test_a_change_keeps_the_supplier_of_the_row(conn):
-    terms.save_term(conn, row(supplier_id=1), NOW, "owner")
-    tid = terms.list_terms(conn)[0]["id"]
-    terms.update_term(conn, tid, row(supplier_id=7, bonus_pct=5), NOW, "owner")
-    assert terms.list_terms(conn)[0]["supplier_id"] == 1
-
-
-def test_a_change_into_another_existing_term_is_refused_and_nothing_is_lost(conn):
-    terms.save_term(conn, row(), NOW, "owner")
-    terms.save_term(conn, row(season="winter"), NOW, "owner")
-    first = [t for t in terms.list_terms(conn) if t["season"] == "summer"][0]
-    with pytest.raises(ValueError, match="уже есть"):
-        terms.update_term(conn, first["id"], row(season="winter"), NOW, "owner")
-    assert sorted(t["season"] for t in terms.list_terms(conn)) == ["summer", "winter"]
-
-
-def test_a_change_of_a_missing_term_is_explained(conn):
-    with pytest.raises(ValueError, match="уже нет"):
-        terms.update_term(conn, 999, row(), NOW, "owner")
-
-
-@pytest.mark.parametrize("bad", [{"brand_key": " "}, {"bonus_pct": 80}, {"valid_from": "01.09.2026"}, {"season": "spring"}])
-def test_a_bad_change_is_refused_and_the_term_stays_as_it_was(conn, bad):
-    terms.save_term(conn, row(), NOW, "owner")
-    tid = terms.list_terms(conn)[0]["id"]
-    with pytest.raises(ValueError):
-        terms.update_term(conn, tid, row(**bad), NOW, "owner")
-    assert terms.list_terms(conn)[0]["bonus_pct"] == 13.0
+def test_a_second_import_of_the_same_day_is_a_newer_version_and_the_first_stays_in_the_history(conn):
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;3;9\n", "2026-09-01", KEYS, NOW, "owner")
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;4;8\n", "2026-09-01", KEYS, NOW, "owner")
+    from tires_sync import economics
+    assert len(terms.list_terms(conn)) == 2
+    assert economics.pick_terms(terms.list_terms(conn), "NEXEN", "winter", 16, "2026-09-02")["bonus_pct"] == 8.0
