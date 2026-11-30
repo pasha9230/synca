@@ -53,7 +53,7 @@ def set_owner_login(conn, login, now: str, author: str) -> None:
     """Save the owner's login for the alerts; empty brings back «owner». Audited: what it was and what it is."""
     login = str(login or "").strip()
     if len(login) > 60:
-        raise orders.OrderError("Логин владельца: до 60 знаков.")
+        raise orders.OrderError("Логин администратора: до 60 знаков.")
     old = get_owner_login(conn)
     config = {k: v for k, v in connections.get_config(conn, KIND, 0).items() if k != "owner_login"}
     connections.set_config(conn, KIND, 0, {**config, "owner_login": login} if login else config, now, author)
@@ -140,7 +140,7 @@ def _leave_on_point(conn, way: dict, card: dict, text: str, now: str, failure: s
     except Exception as err:                                       # a busy base: the red record of the journal is what is left
         conn.rollback()
         kept = "на «Рабочем месте» не записано (%s)" % err.__class__.__name__
-    _event(conn, card["id"], now, "Оповещение не отправлено: %s; %s (заказ аккаунта точки: владельцу не пишется)" % (failure, kept))
+    _event(conn, card["id"], now, "Оповещение не отправлено: %s; %s (заказ аккаунта точки: администратору не пишется)" % (failure, kept))
     return "не отправлено: %s; %s" % (failure, kept)
 
 
@@ -224,20 +224,20 @@ def deliver(conn, box: Optional[SecretBox], card: dict, text: str, now: str, tg_
         told = ""
         if points.of_account(conn, card["id"]) is not None and critical.note(
                 conn, order_alerts.owner_people(conn), "Некому отправить оповещение по заказу №%d (%s).\n%s" % (card["id"], failure, text), now):
-            told = "; владельцам — в колокольчике"
+            told = "; администраторам — в колокольчике"
         _event(conn, card["id"], now, "Оповещение не отправлено: %s%s; в Telegram не пишется (туда только критичное)" % (failure, told))
         return "не отправлено: %s%s" % (failure, told)
     key = "owner|%s|%s|%s" % (card["id"], failure, text)
     try:
         owner = notify.notifier_for(conn, box, http=tg_http)
         if owner is not None and notify.sent_recently(conn, key, now):
-            told = "; владельцу уже написано в Telegram (повтор не отправлен)"
+            told = "; администратору уже написано в Telegram (повтор не отправлен)"
         elif owner is not None:
             owner("Некому отправить оповещение по заказу №%d (%s).\n%s" % (card["id"], failure, text))
             notify.remember_sent(conn, key, now)                   # in the commit of the event below
-            told = "; владельцу написано в Telegram"
+            told = "; администратору написано в Telegram"
     except (notify.NotifyError, SecretKeyError):
-        told = "; владельцу написать не удалось"
+        told = "; администратору написать не удалось"
     others = [x for x in order_alerts.owner_people(conn) if x != get_owner_login(conn)] if not who else []
     if others:                                     # nobody answers for it: both owners (the owner 2026-11-03)
         how = tell_people(conn, box, others, "Некому отправить оповещение по заказу №%d (%s).\n%s" % (card["id"], failure, text),
@@ -371,10 +371,10 @@ def escalate_unseen(conn, box: Optional[SecretBox], now: str, tg_http: Transport
             if order_manager.take_deadline(note["at"], hours, UNSEEN_MINUTES) > moment:
                 continue
             if points.of_account(conn, note.get("order_id")) is not None:     # an order of a point's account: the point's only (2026-10-26)
-                points.mark_escalated(conn, note["id"], now, "заказ аккаунта точки: владельцу не передаётся")
+                points.mark_escalated(conn, note["id"], now, "заказ аккаунта точки: администратору не передаётся")
                 continue
             if points.opened_order(conn, point["id"], note.get("order_id"), note.get("at")):   # the point opened the order: it is seen
-                points.mark_escalated(conn, note["id"], now, "точка открыла заказ: владельцу не передаётся")
+                points.mark_escalated(conn, note["id"], now, "точка открыла заказ: администратору не передаётся")
                 continue
             text = "Точка «%s» не открыла оповещение%s за %d минут рабочего времени.\n%s" % (
                 point["name"], " по заказу №%d" % note["order_id"] if note.get("order_id") else "", UNSEEN_MINUTES, note.get("text") or "")
@@ -394,11 +394,11 @@ def escalate_unseen(conn, box: Optional[SecretBox], now: str, tg_http: Transport
                     owner(text)
                     notify.remember_sent(conn, key, now)
                     conn.commit()                                  # kept even when the mark below fails
-                outcome = "владельцу написано в Telegram"
+                outcome = "администратору написано в Telegram"
             except _NotSent as err:
-                outcome = "владельцу: %s" % err
+                outcome = "администратору: %s" % err
             except (notify.NotifyError, SecretKeyError) as err:
-                outcome = "владельцу написать не удалось: %s" % err
+                outcome = "администратору написать не удалось: %s" % err
             if not points.mark_escalated(conn, note["id"], now, outcome):
                 continue
             passed += 1

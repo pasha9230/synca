@@ -15,7 +15,7 @@
     "held_low_stock":    {"generated": "warning",  "mirror": "warning",  "text": "Позиция удерживается в фиде (защита от массового снятия, ошибка в строке), а в свежей выгрузке её остаток ниже порога"},
     "price":             {"generated": "critical", "mirror": "critical", "text": "Цена не задана или не больше нуля"},
     "phone":             {"generated": "critical", "mirror": "critical", "text": "Телефон в объявлении не равен телефону кабинета аккаунта"},
-    "owner_phone":       {"generated": "critical", "mirror": "critical", "text": "В объявлении общий номер владельца, а это не основной аккаунт"},
+    "owner_phone":       {"generated": "critical", "mirror": "critical", "text": "В объявлении общий номер администратора, а это не основной аккаунт"},
     "address":           {"generated": "critical", "mirror": "off",      "text": "В объявлении адрес другого аккаунта (или общий адрес настроек), а не свой адрес этого аккаунта"},
     "pack4":             {"generated": "critical", "mirror": "warning",  "text": "Комплект -x4 в фиде, а комплекты не публикуются"},
     "commercial":        {"generated": "critical", "mirror": "warning",  "text": "Коммерческая шина (индекс C) в легковом разделе: «C» публикуются только в разделе «Шины для грузовиков и спецтехники»"},

@@ -297,7 +297,7 @@ def bind_vk(conn, code: str, sender) -> dict:
         raise PointError("Не получилось привязать: неизвестный отправитель.")
     row = conn.execute("SELECT id FROM point WHERE bind_code != '' AND bind_code = ?", (code,)).fetchone() if len(code) == 8 else None
     if row is None:
-        raise PointError("Код не подходит: попросите у владельца новый код точки.")
+        raise PointError("Код не подходит: попросите у администратора новый код точки.")
     taken = conn.execute("SELECT name FROM point WHERE vk_peer_id = ? AND id != ?", (sender, row[0])).fetchone()
     if taken:
         raise PointError("Этот ВК уже привязан к точке «%s»." % taken[0])
@@ -305,7 +305,7 @@ def bind_vk(conn, code: str, sender) -> dict:
                        "WHERE id = ? AND bind_code = ?", (sender, row[0], code))
     conn.commit()
     if cur.rowcount != 1:                                     # the same code used at the same moment by somebody else
-        raise PointError("Код не подходит: попросите у владельца новый код точки.")
+        raise PointError("Код не подходит: попросите у администратора новый код точки.")
     return get_point(conn, row[0])
 
 

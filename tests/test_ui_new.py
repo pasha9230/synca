@@ -118,7 +118,7 @@ def test_the_owner_sets_it_and_the_journal_keeps_it(w):
     assert rows == [("owner", {"group": "client", "from": "off", "to": "all"}), ("owner", {"group": "office", "from": "off", "to": "owner_only"})]
     from tires_sync.panel import texts
     assert texts.audit_text({"action": "ui_new", "detail": rows[1][1]}) == \
-        "Новый вид, Офис: партнёр, менеджер чатов, наблюдатель: Выкл → Только у владельца"
+        "Новый вид, Офис: партнёр, менеджер чатов, наблюдатель: Выкл → Только у администратора"
 
 
 def test_a_wrong_state_is_refused_and_nothing_written(w):

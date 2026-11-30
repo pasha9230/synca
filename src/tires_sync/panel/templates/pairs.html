@@ -6,7 +6,7 @@
 <nav class="tabs2"><a{% if request.path.startswith('/mappings') %} class="is-active" aria-current="page"{% endif %} href="/mappings">Модели</a><a{% if request.path.startswith('/pairs') %} class="is-active" aria-current="page"{% endif %} href="/pairs">Пары поставщиков</a></nav>
 {% if error %}<header class="page-head"><div><h1>Пары поставщиков</h1><p class="sub">Выгрузка поставщика не читается, пары сейчас не показать: {{ error }}</p></div></header>
 {% else %}
-<header class="page-head"><div><h1>Пары поставщиков<span class="help-q" tabindex="0" data-tip="Одна и та же шина у разных поставщиков. Склейка в фиде {% if switch_on %}включена{% else %}выключена: страница показывает, что система нашла, в фидах это пока не используется{% endif %}. Позиций по поставщикам: {% for sid, n in by_supplier %}№{{ sid }}: {{ n }}{% if not loop.last %}, {% endif %}{% else %}нет{% endfor %}. Страница ничего не меняет, кроме «Забыть пару» и «Это не пара» у владельца.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Пары поставщиков<span class="help-q" tabindex="0" data-tip="Одна и та же шина у разных поставщиков. Склейка в фиде {% if switch_on %}включена{% else %}выключена: страница показывает, что система нашла, в фидах это пока не используется{% endif %}. Позиций по поставщикам: {% for sid, n in by_supplier %}№{{ sid }}: {{ n }}{% if not loop.last %}, {% endif %}{% else %}нет{% endfor %}. Страница ничего не меняет, кроме «Забыть пару» и «Это не пара» у администратора.">?</span></h1></div></header>
 {% for n in notes %}<p class="xs muted">{{ n }}</p>{% endfor %}
 
 {# one «Пока пусто» instead of four empty blocks; an empty block is not shown (П29 of the audit 08.11) #}
@@ -27,8 +27,8 @@
 {% if remembered %}<h4>Группы, дополненные памятью <span class="badge badge--neutral">{{ remembered|length }}</span></h4><ul>{% for g in remembered %}<li>{% for s in g %}{{ side(s) }}{% if not loop.last %} | {% endif %}{% endfor %}</li>{% endfor %}</ul>{% endif %}
 </section>{% endif %}
 
-{% if not_pairs %}<section class="card"><div class="card-head"><h3>Не пары (запрет владельца) <span class="badge badge--neutral">{{ not_pairs|length }}</span></h3></div>
-<p class="xs muted">Владелец сказал: это не одна шина. Такие позиции не склеиваются, даже если обе в выгрузке, и память пар их не использует.</p>
+{% if not_pairs %}<section class="card"><div class="card-head"><h3>Не пары (запрет администратора) <span class="badge badge--neutral">{{ not_pairs|length }}</span></h3></div>
+<p class="xs muted">Администратор сказал: это не одна шина. Такие позиции не склеиваются, даже если обе в выгрузке, и память пар их не использует.</p>
 {% if not_pairs %}<div class="table-wrap"><table class="table"><thead><tr><th>Позиция 1</th><th>Позиция 2</th><th>Запрет</th><th class="t-actions" style="width:1%"></th></tr></thead><tbody>
 {% for n in not_pairs %}<tr><td>{{ side(n.a) }}</td><td>{{ side(n.b) }}</td><td><span class="xs muted">{{ n.at|dt_utc }} · {{ author_label(n.author) }}</span></td>
 <td class="t-actions" style="white-space:nowrap">{% if can_post("pairs_not_pair") %}<form method="post" action="/pairs/not-pair" data-once data-confirm-title="Снять запрет?" data-confirm="{{ n.a.code }} и {{ n.b.code }} снова могут склеиваться{% if switch_on %}: при ближайшем цикле они могут стать одним объявлением, одна из позиций уйдёт из фида (та же шина), а у оставшегося объявления может смениться модель{% endif %}." data-confirm-ok="Это пара"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="a" value="{{ n.a.code }}"><input type="hidden" name="b" value="{{ n.b.code }}"><input type="hidden" name="undo" value="1"><button class="btn btn--secondary btn--xs">{{ icon("undo", "i-sm") }}Это пара</button></form>{% endif %}</td></tr>{% endfor %}
@@ -51,7 +51,7 @@
 {% if a.waiting %}<p>Ждут смены поставщика:</p><ul>{% for w in a.waiting %}<li>{{ w.code }} (Id {{ w.ad_id }}, не раньше {{ w.until|dt }})</li>{% endfor %}</ul>{% else %}<p class="xs muted">Никто не ждёт смены.</p>{% endif %}
 {% else %}<p class="xs muted">Аккаунтов со своей сборкой нет.</p>{% endfor %}</section>{% endif %}
 
-{% if synonyms %}<section class="card"><div class="card-head"><h3>Синонимы моделей владельца <span class="badge badge--neutral">{{ synonyms|length }}</span></h3></div>
+{% if synonyms %}<section class="card"><div class="card-head"><h3>Синонимы моделей администратора <span class="badge badge--neutral">{{ synonyms|length }}</span></h3></div>
 <ul>{% for s in synonyms %}<li>{{ s.brand }}: {{ s.alias }} = {{ s.canonical }}</li>{% endfor %}</ul></section>{% endif %}
 {% endif %}
 {% endblock %}

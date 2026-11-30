@@ -393,7 +393,7 @@ def _template_text(d: dict) -> str:
 _MORE_TEXTS = {
     "login": lambda d: "Вход в панель с адреса %s" % _q(d.get("ip")),
     "login_failed": lambda d: "Неудачная попытка входа с адреса %s" % _q(d.get("ip")),
-    "owner_login": lambda d: "Логин владельца для уведомлений: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
+    "owner_login": lambda d: "Логин администратора для уведомлений: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
     "user_added": lambda d: "Добавлен пользователь %s (%s)" % (_q(d.get("login")), _role(d.get("role"))),
     "user_removed": lambda d: "Удалён пользователь %s" % _q(d.get("login")),
     "user_role": lambda d: "Роль пользователя %s: %s → %s" % (_q(d.get("login")), _role(d.get("from")), _role(d.get("to"))),
@@ -511,7 +511,7 @@ _MORE_TEXTS = {
     "autosend_cancel": lambda d: "Заказ №%s: автосообщение клиенту отменено" % _q(d.get("order")),
     "supplier_mail": lambda d: "Заказ №%s: открыто письмо поставщику о возврате%s" % (_q(d.get("order")), (" (%s)" % d["to"]) if d.get("to") else " (без адреса)"),   # old audit rows: «Письмо поставщику» removed 2026-11-07
     "callback_cancel": lambda d: "Задача №%s отменена" % _q(d.get("task")),
-    "chat_handover": lambda d: "Точка передала клиента из чата Ч-%s владельцу и партнёру (%s), задачи «Взять клиента»: %s" % (     # chat_handover.py
+    "chat_handover": lambda d: "Точка передала клиента из чата Ч-%s администратору и партнёру (%s), задачи «Взять клиента»: %s" % (     # chat_handover.py
         _q(d.get("chat")), ", ".join(map(str, d.get("to") or [])) if isinstance(d.get("to"), list) else _q(d.get("to")), _count(d.get("tasks"))),
     "chat_handover_taken": lambda d: "Клиент из чата Ч-%s взят в работу (%s)" % (
         _q(d.get("chat")), {"take": "кнопкой в чате", "task": "закрыта задача №%s" % _q(d.get("task"))}.get(d.get("how"), _q(d.get("how")))),

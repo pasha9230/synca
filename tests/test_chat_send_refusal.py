@@ -14,7 +14,7 @@ from test_stuck_sending import NOW, Sender, env, journal, status  # noqa: F401  
 from tires_sync import chats, order_engine as engine, order_templates as tpl, orders
 from tires_sync.avito import AvitoError, _error_from
 
-AGAIN = "Повторите через минуту; если повторяется — напишите владельцу."
+AGAIN = "Повторите через минуту; если повторяется — напишите администратору."
 SELF = "повторю сам через минуту (попытка 1 из 3)."
 RIGHT = "Проверьте право приложения на отправку сообщений."
 KEY = "eyJhbGciOiJIUzI1NiJ9abcdefghijklmnopqrstuvwxyz0123456789"

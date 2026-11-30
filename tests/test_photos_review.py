@@ -286,14 +286,14 @@ def test_queue_tab_state_lines(tmp_path):
     store.set_state(conn, "image_queue_stopped", "1")
     conn.commit()
     page = queue_page(c)
-    assert "Очередь остановлена владельцем" in page and "Запустить очередь" in page
+    assert "Очередь остановлена администратором" in page and "Запустить очередь" in page
     store.set_state(conn, "image_queue_stopped", "0")
     job(conn, "k", status="done", cost=5.0, updated="2026-10-07T08:00:00")
     assert "Лимит на сегодня исчерпан" in queue_page(c)
     store.set_state(conn, "image_queue_stopped", "1")
     conn.commit()
     page = queue_page(c)
-    assert "остановлена владельцем" in page and "Лимит на сегодня исчерпан" not in page
+    assert "остановлена администратором" in page and "Лимит на сегодня исчерпан" not in page
 
 
 def test_queue_switch_requires_login_and_csrf(tmp_path):

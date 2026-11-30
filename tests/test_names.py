@@ -79,7 +79,7 @@ def test_the_owner_sets_the_name_in_users_and_it_is_shown_in_the_order(tmp_path)
     orders.add_note(conn, card, "Позвонить вечером", NOW, "owner")
     page = client.get("/orders/%d" % card).get_data(as_text=True)
     assert "<b>Иван</b> · Позвонить вечером" in page
-    assert ">Иван (владелец)</option>" in page                                              # «Ответственный»
+    assert ">Иван</option>" in page                                              # «Ответственный»
 
 
 @pytest.mark.parametrize("role", ["partner", "chats", "point"])

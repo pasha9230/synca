@@ -184,8 +184,8 @@ def test_numbers_over_the_limit_are_named_in_the_answer(tmp_path):
 
 
 def test_each_answer_of_a_batch_names_its_order(tmp_path):
-    answers = mgr._numbered(["Не получилось выполнить команду. Напишите владельцу.", "Заказ №5000200 — отмечено: приехал"], [5000100, 5000200])
-    assert answers == ["№5000100: Не получилось выполнить команду. Напишите владельцу.", "Заказ №5000200 — отмечено: приехал"]
+    answers = mgr._numbered(["Не получилось выполнить команду. Напишите администратору.", "Заказ №5000200 — отмечено: приехал"], [5000100, 5000200])
+    assert answers == ["№5000100: Не получилось выполнить команду. Напишите администратору.", "Заказ №5000200 — отмечено: приехал"]
 
 
 def test_a_number_in_the_text_not_among_the_forwards_waits(tmp_path):

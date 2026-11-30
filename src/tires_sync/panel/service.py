@@ -1787,7 +1787,7 @@ def phone_reconciliation(conn, feed_root) -> list:
         same = [connections.display_name(conn, o["id"]) for o in accounts if o["id"] != account["id"] and phone and own[o["id"]] == phone]
         keys = connections.has_avito_keys(conn, account["id"])
         if from_file:
-            level, text = "ok", "телефон из файла, по решению владельца (номер кабинета в объявления не подставляется)"
+            level, text = "ok", "телефон из файла, по решению администратора (номер кабинета в объявления не подставляется)"
         elif not phone:
             level, text = ("bad", "номер кабинета не определён: нажмите «Проверить подключение»") if keys else ("neutral", "ключи Авито не заданы")
         elif shown is None:

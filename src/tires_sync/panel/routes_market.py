@@ -91,7 +91,7 @@ def register(app) -> None:
         if not authorized(conn):
             abort(403)
         if stopped(conn):
-            return jsonify(error="приём снимков остановлен владельцем"), 503
+            return jsonify(error="приём снимков остановлен администратором"), 503
         request.max_content_length = MAX_BODY                 # before the body is read
         if (request.content_length or 0) > MAX_BODY:
             return jsonify(error="тело запроса больше %d МБ" % (MAX_BODY // 1024 // 1024)), 413

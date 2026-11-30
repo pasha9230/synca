@@ -583,10 +583,10 @@ KEYLIKE = re.compile(r"(?i)\bbearer\s+\S+|[A-Za-z0-9_\-.=+/]{32,}")         # a 
 REQUEST_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)   # Avito's request id: kept, the support asks for it
 TAG = re.compile(r"<[^>]*>")                                                # a proxy's HTML page instead of Avito's JSON: its words only
 ECHO = 12                                                                   # characters of our message that, found in Avito's answer, hide it
-AGAIN = "Повторите через минуту; если повторяется — напишите владельцу."
+AGAIN = "Повторите через минуту; если повторяется — напишите администратору."
 NO_RIGHT = "Проверьте право приложения на отправку сообщений."
 NO_CHAT = "Чат у Авито не найден (удалён или закрыт): повтор не поможет."
-NOT_TAKEN = "Авито не принял запрос: повтор не поможет — напишите владельцу."
+NOT_TAKEN = "Авито не принял запрос: повтор не поможет — напишите администратору."
 
 
 ESCAPED = re.compile(r'\\(u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["\\/bfnrt])')   # a JSON body as it came

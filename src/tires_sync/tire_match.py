@@ -539,7 +539,7 @@ def not_a_pair(conn, code_a: str, code_b: str, author: str, at: str, undo: bool 
         moved = next((m for m in moves if m[2] in group or m[3] in group), None)
         if moved:
             raise ValueError("объявление Id %s (аккаунт №%d) уже переходило от %s к %s: запрет расклеит группу и может сменить Id или модель "
-                             "живого объявления, только по решению владельца" % (moved[1], moved[0], moved[2], moved[3]))
+                             "живого объявления, только по решению администратора" % (moved[1], moved[0], moved[2], moved[3]))
     if not store.mark_not_pair(conn, code_a, code_b, not undo, at, author):
         return False
     if undo:
