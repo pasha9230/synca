@@ -28,7 +28,7 @@ import re
 from datetime import date, datetime
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import finance
+from . import finance, users
 from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_comment, check_day
 
 SETTINGS_KEY = "finance_split_settings"
@@ -120,7 +120,7 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
         member_id = r.get("id") if r.get("id") in old else None
         if member_id is None:
             member_id, next_id = next_id, next_id + 1
-        out.append({"id": member_id, "name": name, "role": role, "logins": sorted({str(x).strip() for x in r.get("logins") or [] if str(x).strip()})})
+        out.append({"id": member_id, "name": name, "role": role, "logins": sorted({users.normalize(x) for x in r.get("logins") or [] if str(x).strip()})})
     taken = {}
     for m in out:
         for login in m["logins"]:
@@ -699,7 +699,7 @@ def close_period(conn, start, end, now: str, author: str) -> int:
 
 # ---- the act (.xlsx) --------------------------------------------------------------------------------------------------------------------
 
-FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_START = ("=",)                     # openpyxl takes a text starting with «=» for a formula; the rest stay texts
 
 
 def _cell(value):
@@ -1154,7 +1154,6 @@ def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author
         raise SplitError("Период импорта должен включать все строки файла (%s–%s): расходы и «на руках» файла — за весь файл."
                          % (_ru_day(days[0]), _ru_day(days[-1])) if days else "В файле нет строк.")
     rows = parsed["rows"]
-    outside = 0
     for label in sorted({r["account"] for r in rows}):
         if mapping["accounts"].get(label) not in labels:
             raise SplitError("Аккаунт «%s» из файла: выберите аккаунт из настроек раздела." % label)

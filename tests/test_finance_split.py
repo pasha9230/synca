@@ -436,7 +436,7 @@ def test_a_text_like_a_formula_stays_a_text_in_the_act(tmp_path, monkeypatch):
     conn = db(tmp_path)
     setup(conn)
     monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: {"accounts": {"Акк-1": {"sold": 1, "pay": 1, "revenue": 1.0, "profit": 10.0}}, "points": {}})
-    finance.add_expense(conn, "2026-11-02", "=HYPERLINK(1)", "1", "+cmd", NOW, "owner")
+    finance.add_expense(conn, "2026-11-02", "=HYPERLINK(1)", "1", "=cmd", NOW, "owner")
     book = openpyxl.load_workbook(io.BytesIO(fs.act_xlsx(fs.compute(conn, "2026-11-01", "2026-11-30"))))
     cells = [c for row in book["Расходы"].iter_rows(values_only=True) for c in row if isinstance(c, str)]
-    assert "'=HYPERLINK(1)" in cells and "'+cmd" in cells
+    assert "'=HYPERLINK(1)" in cells and "'=cmd" in cells
