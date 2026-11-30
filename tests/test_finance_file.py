@@ -257,3 +257,19 @@ def test_a_big_export_is_taken_over_the_panels_limit_of_a_form(tmp_path):
     page = post(client, "/finance/file/calc", "tok", rows=body, pick=[str(n) for n in range(1, 6001)])
     assert page.status_code == 200
     assert re.sub(r"\D", "", re.search(r'data-total="revenue">([^<]*)<', page.get_data(as_text=True)).group(1)) == "7200000"
+
+
+def test_before_23_10_a_return_is_settled_and_an_order_is_paid_once_and_a_point_is_one_line(tmp_path):
+    """The review of #121: before 23.10 «Вернули поставщику» is settled (order_report.build skips it) — 0; an order sold and given back in
+    part pays once; «ПВЗ» written in another case is the point of the panel (its own rate, one line)."""
+    conn = db(tmp_path)
+    ids = points(conn, "Точка-1")
+    conn.execute("INSERT INTO point_rate (point_id, name, valid_from, value, created, author) VALUES (?,?,?,?,?,?)",
+                 (ids["Точка-1"], "point_fee", "2026-10-01", 90.0, NOW, "owner"))
+    rows = rows_of(conn, [line("2026-10-20", "M-R", 4, 100, 200, "Точка-1", "Вернули поставщику"),                    # was 75 → 0
+                          line("2026-10-20", "M-S", 2, 100, 200, "Точка-1", "Выполнено", "Р"),
+                          line("2026-10-20", "M-S", 2, 100, 200, "Точка-1", "На возврат"),                            # was 90+90 → 90
+                          line("2026-11-10", "M-T", 4, 100, 200, "точка-1", "Выполнено", "Р")])                       # 4 × 90, same line
+    paid = ff.calculate(conn, rows, "", "", [], False)["payouts"]
+    assert [(p["name"], p["issue"]) for p in paid["points"]] == [("Точка-1", 90.0 + 360.0)]
+    assert ff.clean_row({"i": "inf", "qty": 1e400, "sum_sale": "1e400"})["qty"] is None

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional
@@ -32,7 +33,7 @@ from . import finance, order_report, orders
 from .amounts import parse_amount
 
 SHEET = "Заказы"
-MAX_ROWS = 20000                 # a sheet of a season is a few thousand rows
+MAX_ROWS = 10000                 # a sheet of a season is a few thousand rows; the rows ride back in the form (routes_finance_file.BODY_MAX)
 MAX_TEXT = 200
 MAX_TITLE = 120
 MAX_EXTRA = 30                   # extra costs typed into one count
@@ -92,11 +93,13 @@ def _num(value) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value) if value == value else None
-    try:
-        return parse_amount(value)
-    except ValueError:
-        return None
+        number = float(value)
+    else:
+        try:
+            number = parse_amount(value)
+        except ValueError:
+            return None
+    return number if math.isfinite(number) and abs(number) < 1e12 else None
 
 
 def _text(value) -> str:
@@ -324,11 +327,15 @@ def payouts(conn, rows: List[dict], codes: Dict[str, Optional[str]]) -> dict:
     def line(name: str) -> dict:
         return out.setdefault(name, {"name": name, "issue": 0.0, "issue_pieces": 0, "handoff": 0.0, "oth": 0.0, "kpi": 0.0,
                                      "waiting_pieces": 0, "unknown": 0, "bonus_unknown": 0})
+    def own(text: str) -> str:
+        """The line of a point: its name in the panel when the «ПВЗ» of the file is one (any case), else the text of the file."""
+        pid = ids.get(_norm(text))
+        return names[pid] if pid is not None else text
     unknown_rows, bonus_unknown = 0, 0
     groups: Dict[tuple, dict] = {}                                       # (point, order) → the rows of one end of a chain
     for r in rows:
         state = state_of(r, codes)
-        point = r["point"]
+        point = own(r["point"]) if r["point"] else ""
         if state == WAITING and point:
             line(point)["waiting_pieces"] += r["qty"] or 0
         if state not in (SOLD, RETURNED):
@@ -342,6 +349,8 @@ def payouts(conn, rows: List[dict], codes: Dict[str, Optional[str]]) -> dict:
             if point:
                 line(point)["unknown"] += 1
             continue
+        if state == RETURNED and r["day"] < order_report.POINT_FEE_PER_TYRE_FROM:
+            continue                                                     # given back before 23.10: settled with the points (order_report.build)
         got = groups.setdefault((point, _order_key(r), state), {"point": point, "day": r["day"], "pieces": 0, "order": _order_of(r),
                                                                 "state": state, "rows": 0})
         got["day"] = min(got["day"], r["day"])
