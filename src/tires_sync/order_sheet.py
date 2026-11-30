@@ -800,7 +800,7 @@ def _recheck_phone(http: Transport, url: str, secret: str, ops: List[dict], repl
 
 
 def oth_note_ops(current: Dict[str, dict], written: Dict[str, dict]) -> List[dict]:
-    """The note of a sale from OTH (NOTE_FLAG, the owner 28.11) of the rows written and followed, when it is not what the sheet took last:
+    """The note of a sale from OTH (NOTE_FLAG, the owner 28.11) of the rows written (not missing, removed or gone), when it is not what the sheet took last:
     sent as the script of 28.11 «сверка» does with «note» only (no column, no fill): the owner's text in «Примечание» stays, the panel's
     is put after it (« · »); the panel's earlier note (`note_prev`) is the only part replaced. Never an empty note: a cell is never emptied.
     REPAIR_CHECK: a script before 28.11 writes nothing of it."""
