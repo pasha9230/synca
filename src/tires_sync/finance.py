@@ -247,6 +247,8 @@ def sync_order(conn, order_id: int, now: str, author: str, add_paid: bool = True
     elif ours and had >= CENT:                                         # the receipts made the sum and none is left
         if ticked or not card["prepay"]:
             changes.update(prepay="", prepay_amount="")
+        else:                                                          # the box was the manager's: it needs its sum, a person decides
+            orders.add_event(conn, order_id, now, author, "field", "Записей «на карту» не осталось: сумма предоплаты %s осталась, проверьте" % _money(had))
         new_mark = None                                                # a tick of the manager's own stays with the sum (a ticked box needs it)
     full = False
     if add_paid and total > 0:
