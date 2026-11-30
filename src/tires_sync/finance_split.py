@@ -1,0 +1,1255 @@
+"""«Финансы → Раздел прибыли» (the owner 2026-11-30, ТЗ «Финансы» §2, §4 п.3, §7): who of the participants gets or gives back how much
+for a period. The owner and the partner only (panel/routes_finance_split).
+
+The settings (app_state SETTINGS_KEY, typed by the owner; never in the code): the participants (a name, «держатель активов» or «партнёр»,
+the logins of the panel whose «Получено на карту» is money on their hands), the accounts of Avito by their label in the table «Заказы»
+(«Аккаунт», order_sheet.account_label) with the share of each participant (100 % an account) and the articles that belong to an account.
+
+The count of a period (`compute`):
+- per account: the tyres sold, the tyres the points are paid for (with the refused ones), the gross profit (наценка) — from the rows of a
+  period the owner checked and imported (finance_verified_row) for its days, from the panel (the sales, order_report) for the other days;
+- the expenses of «Расходы» of the period, all of them before the split: an account's own (its Avito, a partner's subscription: «Чей
+  расход» of the row, else the article's rule), the payments to the points (article «Выплата точкам» or «Чей расход» = точки) shared by
+  the tyres the points are paid for, the other common ones shared by the tyres sold; the days of an imported period take the expenses of
+  the import only (the file is the truth there; the others are listed, never deleted);
+- the net profit of an account, plus the corrections written into the period, shared by the shares;
+- «Вернуть расходы»: what a participant paid from his own money (the expenses with «Кто платил»); the money given for the expenses
+  («Выдано на расходы») and not spent by its giver stays with the holder: it goes back to the giver and off the holder's;
+- «На руках»: the money of the clients on the participant's card («Получено на карту» of his logins; an imported period: the file's);
+- the result = the share + the expenses to pay back − on hands: plus — gets it from the turnover, minus — gives it to the turnover.
+
+«Закрыть период» keeps the count as it was (finance_period) and gives the act (.xlsx); the rows of a closed period are never changed
+(finance.check_open), a correction goes into a later period with its reason in the journal."""
+from __future__ import annotations
+
+import io
+import json
+import re
+from datetime import date, datetime
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from . import finance, users
+from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_comment, check_day
+
+SETTINGS_KEY = "finance_split_settings"
+ROLES = {"holder": "держатель активов", "partner": "партнёр"}
+MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES = 40, 12, 20, 50
+POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
+SPLIT_COMMON, SPLIT_POINTS, SPLIT_ACCOUNT = "common", "points", "acc:"
+CENT = 0.005
+
+
+class SplitError(FinanceError):
+    """The split cannot be counted, closed or imported; the text says why."""
+
+
+def _norm(text) -> str:
+    return " ".join(str(text or "").replace("ё", "е").replace("Ё", "Е").lower().split())
+
+
+def _name(value, what: str) -> str:
+    text = " ".join(str(value or "").split())
+    if not text:
+        raise SplitError("%s: впишите название." % what)
+    if len(text) > MAX_NAME:
+        raise SplitError("%s: не длиннее %d знаков." % (what, MAX_NAME))
+    return text
+
+
+# ---- the settings -----------------------------------------------------------------------------------------------------------------------
+
+def settings(conn) -> dict:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        data = json.loads(row[0]) if row else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    members = [m for m in data.get("members", []) if isinstance(m, dict) and isinstance(m.get("id"), int)]
+    accounts = [a for a in data.get("accounts", []) if isinstance(a, dict) and a.get("label")]
+    for a in accounts:
+        a["shares"] = {int(k): float(v) for k, v in (a.get("shares") or {}).items() if str(k).isdigit()}
+        a["aliases"] = [str(x) for x in a.get("aliases") or []]
+    rules = {str(k): str(v) for k, v in (data.get("rules") or {}).items()}
+    next_id = data.get("next_id") if isinstance(data.get("next_id"), int) else 0
+    return {"members": members, "accounts": accounts, "rules": rules, "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1])}
+
+
+def _save(conn, data: dict) -> None:
+    raw = {"members": data["members"], "rules": data["rules"], "next_id": data["next_id"],
+           "accounts": [dict(a, shares={str(k): v for k, v in a["shares"].items()}) for a in data["accounts"]]}
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (SETTINGS_KEY, json.dumps(raw, ensure_ascii=False)))
+
+
+def member_names(conn, data: Optional[dict] = None) -> Dict[int, str]:
+    data = data or settings(conn)
+    return {m["id"]: m["name"] for m in data["members"]}
+
+
+def _member_label(names: Dict[int, str], member_id) -> str:
+    return names.get(member_id, "участник №%s (удалён из настроек)" % member_id) if member_id else ""
+
+
+def used_members(conn) -> set:
+    found = {r[0] for r in conn.execute("SELECT payer FROM finance_expense WHERE payer IS NOT NULL AND deleted_at = ''")}
+    for giver, holder in conn.execute("SELECT giver, holder FROM finance_advance WHERE deleted_at = ''"):
+        found |= {giver, holder}
+    for (hand,) in conn.execute("SELECT hand_json FROM finance_import WHERE deleted_at = ''"):
+        found |= {int(k) for k in json.loads(hand or "{}") if str(k).isdigit()}
+    return found
+
+
+def save_members(conn, rows: List[dict], now: str, author: str) -> None:
+    """rows: [{"id" (int or None for a new one), "name", "role", "logins": [...]}]; an empty name on a new row is skipped. A participant
+    named in «Расходы», «Выдано на расходы» or an import cannot be removed."""
+    data = settings(conn)
+    old = {m["id"]: m for m in data["members"]}
+    out, seen = [], set()
+    next_id = max([data["next_id"]] + [i + 1 for i in old] + [u + 1 for u in used_members(conn)])
+    for r in rows:
+        if not str(r.get("name") or "").strip():
+            continue                                                     # a new row left empty, or a participant whose name was erased
+        name = _name(r.get("name"), "Участник")
+        if _norm(name) in seen:
+            raise SplitError("Участник «%s» записан дважды." % name)
+        seen.add(_norm(name))
+        role = r.get("role") if r.get("role") in ROLES else None
+        if role is None:
+            raise SplitError("Участник «%s»: выберите роль." % name)
+        member_id = r.get("id") if r.get("id") in old else None
+        if member_id is None:
+            member_id, next_id = next_id, next_id + 1
+        out.append({"id": member_id, "name": name, "role": role, "logins": sorted({users.normalize(x) for x in r.get("logins") or [] if str(x).strip()})})
+    taken = {}
+    for m in out:
+        for login in m["logins"]:
+            if login in taken:
+                raise SplitError("Пользователь %s указан у двух участников (%s и %s): «на руках» должны быть у одного." % (login, taken[login], m["name"]))
+            taken[login] = m["name"]
+    if len(out) > MAX_MEMBERS:
+        raise SplitError("Участников не больше %d." % MAX_MEMBERS)
+    gone = set(old) - {m["id"] for m in out}
+    busy = gone & used_members(conn)
+    if busy:
+        raise SplitError("Нельзя убрать: %s — указан в расходах, «Выдано на расходы» или импорте." % ", ".join(old[i]["name"] for i in sorted(busy)))
+    for a in data["accounts"]:
+        a["shares"] = {k: v for k, v in a["shares"].items() if k not in gone}
+    text = "; ".join("%s (%s)" % (m["name"], ROLES[m["role"]]) for m in out) or "нет"
+    data["members"] = out
+    data["next_id"] = next_id
+    _save(conn, data)
+    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, участники: " + text)
+
+
+def names_login(conn, login: str) -> bool:
+    """A login a participant's «на руках» is counted by (users.login_taken: never handed to another person by a rename)."""
+    return any(login in m["logins"] for m in settings(conn)["members"])
+
+
+def rename_login(conn, old: str, new: str) -> None:
+    """users.rename_login, inside its transaction: the participant keeps the money got on the card under the new login."""
+    data = settings(conn)
+    if not any(old in m["logins"] for m in data["members"]):
+        return
+    for m in data["members"]:
+        m["logins"] = sorted({new if x == old else x for x in m["logins"]})
+    _save(conn, data)
+
+
+def check_share(value) -> float:
+    text = str(value if value is not None else "").replace(",", ".").replace("%", "").strip()
+    if not text:
+        return 0.0
+    try:
+        share = float(text)
+    except ValueError:
+        raise SplitError("Доля: число от 0 до 100.")
+    if share != share or not 0 <= share <= 100:
+        raise SplitError("Доля: число от 0 до 100.")
+    return round(share, 4)
+
+
+def save_accounts(conn, rows: List[dict], now: str, author: str) -> None:
+    """rows: [{"label", "aliases" (text, comma-separated), "shares": {member id: %}}]; an empty row is skipped. The shares of an account
+    add up to 100 %."""
+    data = settings(conn)
+    names = member_names(conn, data)
+    out, seen = [], set()
+    for r in rows:
+        if not str(r.get("label") or "").strip():
+            if any(str(v).strip() for v in (r.get("shares") or {}).values()):
+                raise SplitError("Доли без аккаунта: впишите подпись аккаунта.")
+            continue
+        label = _name(r.get("label"), "Аккаунт")
+        aliases = [a for a in (" ".join(x.split()) for x in str(r.get("aliases") or "").split(",")) if a][:10]
+        for key in [label] + aliases:
+            if _norm(key) in seen:
+                raise SplitError("Подпись «%s» записана у двух аккаунтов." % key)
+            seen.add(_norm(key))
+        shares = {int(k): check_share(v) for k, v in (r.get("shares") or {}).items() if int(k) in names}
+        shares = {k: v for k, v in shares.items() if v}
+        total = sum(shares.values())
+        if abs(total - 100) > 0.01:
+            raise SplitError("Аккаунт «%s»: сумма долей %s %% — нужно 100 %%." % (label, ("%.4f" % total).rstrip("0").rstrip(".")))
+        out.append({"label": label, "aliases": aliases, "shares": shares})
+    if len(out) > MAX_ACCOUNTS:
+        raise SplitError("Аккаунтов не больше %d." % MAX_ACCOUNTS)
+    data["accounts"] = out
+    _save(conn, data)
+    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, доли: " + ("; ".join(
+        "%s — %s" % (a["label"], ", ".join("%s %s%%" % (names[k], ("%.4f" % v).rstrip("0").rstrip(".")) for k, v in a["shares"].items()))
+        for a in out) or "нет"))
+
+
+def save_rules(conn, rows: List[Tuple[str, str]], now: str, author: str) -> None:
+    """[(article, account label)]: an expense of the article without its own «Чей расход» is the account's."""
+    data = settings(conn)
+    labels = {a["label"] for a in data["accounts"]}
+    rules = {}
+    for article, label in rows:
+        if not str(article or "").strip() and not str(label or "").strip():
+            continue
+        article = finance.check_article(article)
+        if label not in labels:
+            raise SplitError("Статья «%s»: выберите аккаунт из настроек." % article)
+        rules[article] = label
+    if len(rules) > MAX_RULES:
+        raise SplitError("Правил статей не больше %d." % MAX_RULES)
+    data["rules"] = rules
+    _save(conn, data)
+    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, статьи аккаунтов: " + ("; ".join(
+        "%s → %s" % kv for kv in rules.items()) or "нет"))
+
+
+def check_split_to(conn, value) -> str:
+    """«Чей расход» of a row: '' (by the article), «common», «points» or «acc:<label>» of an account of the settings."""
+    text = str(value or "").strip()
+    if text in ("", SPLIT_COMMON, SPLIT_POINTS):
+        return text
+    if text.startswith(SPLIT_ACCOUNT) and text[len(SPLIT_ACCOUNT):] in {a["label"] for a in settings(conn)["accounts"]}:
+        return text
+    raise FinanceError("Чей расход: выберите из списка.")
+
+
+def check_member(conn, value) -> Optional[int]:
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    if not text.isdigit() or int(text) not in member_names(conn):
+        raise FinanceError("Кто платил: выберите участника из настроек раздела прибыли.")
+    return int(text)
+
+
+def split_label(value: str) -> str:
+    if value == SPLIT_COMMON:
+        return "общий"
+    if value == SPLIT_POINTS:
+        return "точки"
+    if value.startswith(SPLIT_ACCOUNT):
+        return "аккаунт " + value[len(SPLIT_ACCOUNT):]
+    return "по статье"
+
+
+def expense_note(conn, e: dict) -> str:
+    out = ""
+    if e.get("split_to"):
+        out += " · чей: " + split_label(e["split_to"])
+    if e.get("payer"):
+        out += " · платил: " + _member_label(member_names(conn), e["payer"])
+    return out
+
+
+def target(e: dict, data: dict) -> Tuple[str, str]:
+    """Where an expense goes: ("points", ""), ("account", label) or ("common", "")."""
+    split_to = e.get("split_to") or ""
+    if split_to == SPLIT_POINTS:
+        return SPLIT_POINTS, ""
+    if split_to == SPLIT_COMMON:
+        return SPLIT_COMMON, ""
+    if split_to.startswith(SPLIT_ACCOUNT):
+        return "account", split_to[len(SPLIT_ACCOUNT):]
+    if e["article"] == POINTS_ARTICLE:
+        return SPLIT_POINTS, ""
+    if e["article"] in data["rules"]:
+        return "account", data["rules"][e["article"]]
+    return SPLIT_COMMON, ""
+
+
+def account_of(data: dict, label: str) -> str:
+    """The account of the settings a label of the table (or of a file) names — by its label or an alias; else the label itself."""
+    key = _norm(label)
+    for a in data["accounts"]:
+        if key == _norm(a["label"]) or key in {_norm(x) for x in a["aliases"]}:
+            return a["label"]
+    return " ".join(str(label or "").split()) or "без аккаунта"
+
+
+# ---- «Выдано на расходы» ----------------------------------------------------------------------------------------------------------------
+
+ADVANCE_FIELDS = ("id", "day", "giver", "holder", "amount", "comment", "batch_id", "author", "created_at")
+
+
+def _advance(conn, row_id) -> dict:
+    row = conn.execute("SELECT %s FROM finance_advance WHERE id = ? AND deleted_at = ''" % ", ".join(ADVANCE_FIELDS), (row_id,)).fetchone()
+    if row is None:
+        raise FinanceError("Такой записи нет (или она удалена).")
+    return dict(zip(ADVANCE_FIELDS, row))
+
+
+def _advance_text(conn, r: dict) -> str:
+    names = member_names(conn)
+    return "%s · %s → %s · %s%s" % (r["day"], _member_label(names, r["giver"]), _member_label(names, r["holder"]), _money(r["amount"]),
+                                    (" · " + r["comment"]) if r["comment"] else "")
+
+
+def add_advance(conn, day, giver, holder, amount, comment, now: str, author: str, batch_id=None) -> int:
+    row = {"day": check_day(day), "giver": check_member(conn, giver), "holder": check_member(conn, holder), "amount": check_amount(amount),
+           "comment": check_comment(comment)}
+    if not row["giver"] or not row["holder"]:
+        raise FinanceError("Выдано на расходы: выберите, кто дал и у кого деньги.")
+    if row["giver"] == row["holder"]:
+        raise FinanceError("Выдано на расходы: кто дал и у кого деньги — разные участники.")
+    finance.check_open(conn, row["day"])
+    cur = conn.execute("INSERT INTO finance_advance (day, giver, holder, amount, comment, batch_id, author, created_at, updated_at) "
+                       "VALUES (?,?,?,?,?,?,?,?,?)", (row["day"], row["giver"], row["holder"], row["amount"], row["comment"], batch_id,
+                                                      author, now, now))
+    _event(conn, now, author, "advance", cur.lastrowid, "add", "Выдано на расходы: " + _advance_text(conn, row))
+    return cur.lastrowid
+
+
+def delete_advance(conn, row_id, now: str, author: str) -> None:
+    old = _advance(conn, row_id)
+    finance.check_open(conn, old["day"])
+    conn.execute("UPDATE finance_advance SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    _event(conn, now, author, "advance", row_id, "delete", "Выдано на расходы — удалено: " + _advance_text(conn, old))
+
+
+def list_advances(conn, start: str, end: str) -> List[dict]:
+    return [dict(zip(ADVANCE_FIELDS, r)) for r in conn.execute(
+        "SELECT %s FROM finance_advance WHERE deleted_at = '' AND day BETWEEN ? AND ? ORDER BY day DESC, id DESC" % ", ".join(ADVANCE_FIELDS),
+        (start, end))]
+
+
+# ---- corrections of a closed period -----------------------------------------------------------------------------------------------------
+
+ADJUST_FIELDS = ("id", "day", "account", "amount", "reason", "period_id", "author", "created_at")
+
+
+def check_signed(value) -> float:
+    text = str(value or "").replace(" ", "").replace(" ", "").replace(",", ".").replace("−", "-").strip()
+    try:
+        amount = float(text)
+    except ValueError:
+        raise SplitError("Сумма корректировки: число, со знаком «−», если уменьшает прибыль.")
+    if amount != amount or not 0 < abs(amount) <= finance.MAX_AMOUNT:
+        raise SplitError("Сумма корректировки: не 0 и не больше 10 000 000 ₽.")
+    return round(amount, 2)
+
+
+def add_adjust(conn, day, account, amount, reason, period_id, now: str, author: str) -> int:
+    day = check_day(day)
+    labels = {a["label"] for a in settings(conn)["accounts"]}
+    if account not in labels:
+        raise SplitError("Корректировка: выберите аккаунт.")
+    reason = " ".join(str(reason or "").split())
+    if not reason:
+        raise SplitError("Корректировка: напишите причину.")
+    reason = check_comment(reason)
+    amount = check_signed(amount)
+    period = None
+    if str(period_id or "").strip():
+        period = get_period(conn, int(period_id)) if str(period_id).isdigit() else None
+        if period is None:
+            raise SplitError("Корректировка: такого закрытого периода нет.")
+        if day <= period["end"]:
+            raise SplitError("Корректировка закрытого периода ставится датой после его конца (%s)." % _ru_day(period["end"]))
+    finance.check_open(conn, day)
+    cur = conn.execute("INSERT INTO finance_split_adjust (day, account, amount, reason, period_id, author, created_at) VALUES (?,?,?,?,?,?,?)",
+                       (day, account, amount, reason, period["id"] if period else None, author, now))
+    _event(conn, now, author, "split", cur.lastrowid, "adjust", "Корректировка %s · аккаунт %s · %s%s · %s" % (
+        day, account, "+" if amount > 0 else "−", _money(abs(amount)),
+        (" · исправляет период %s–%s" % (_ru_day(period["start"]), _ru_day(period["end"]))) if period else "") + " · " + reason)
+    return cur.lastrowid
+
+
+def delete_adjust(conn, row_id, now: str, author: str) -> None:
+    row = conn.execute("SELECT %s FROM finance_split_adjust WHERE id = ? AND deleted_at = ''" % ", ".join(ADJUST_FIELDS), (row_id,)).fetchone()
+    if row is None:
+        raise SplitError("Такой корректировки нет (или она удалена).")
+    old = dict(zip(ADJUST_FIELDS, row))
+    finance.check_open(conn, old["day"])
+    conn.execute("UPDATE finance_split_adjust SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    _event(conn, now, author, "split", row_id, "adjust_delete", "Корректировка удалена: %s · %s · %s · %s" % (
+        old["day"], old["account"], _money(old["amount"]) if old["amount"] > 0 else "−" + _money(-old["amount"]), old["reason"]))
+
+
+def list_adjusts(conn, start: str, end: str) -> List[dict]:
+    return [dict(zip(ADJUST_FIELDS, r)) for r in conn.execute(
+        "SELECT %s FROM finance_split_adjust WHERE deleted_at = '' AND day BETWEEN ? AND ? ORDER BY day, id" % ", ".join(ADJUST_FIELDS),
+        (start, end))]
+
+
+# ---- the imports (periods checked by the owner) ----------------------------------------------------------------------------------------
+
+def imports(conn) -> List[dict]:
+    return [{"id": r[0], "title": r[1], "start": r[2], "end": r[3], "verified": r[4], "hand": {int(k): v for k, v in json.loads(r[5]).items()},
+             "author": r[6], "created_at": r[7], "rows": r[8]}
+            for r in conn.execute("SELECT i.id, i.title, i.start_day, i.end_day, i.verified, i.hand_json, i.author, i.created_at, "
+                                  "(SELECT COUNT(*) FROM finance_verified_row v WHERE v.batch_id = i.id) FROM finance_import i "
+                                  "WHERE i.deleted_at = '' ORDER BY i.start_day")]
+
+
+def get_import(conn, batch_id: int) -> dict:
+    row = conn.execute("SELECT id, title, start_day, end_day, verified, hand_json, report_json, author, created_at FROM finance_import "
+                       "WHERE id = ? AND deleted_at = ''", (batch_id,)).fetchone()
+    if row is None:
+        raise SplitError("Такого импорта нет (или он отменён).")
+    return {"id": row[0], "title": row[1], "start": row[2], "end": row[3], "verified": row[4],
+            "hand": {int(k): v for k, v in json.loads(row[5]).items()}, "report": json.loads(row[6]), "author": row[7], "created_at": row[8]}
+
+
+def verified_rows(conn, batch_id: int, limit: int = 0) -> List[dict]:
+    names = ("line", "day", "account", "brand", "size", "model", "qty", "sum_mim", "sum_sale", "profit", "point", "code", "result",
+             "sold_qty", "pay_qty")
+    query = "SELECT %s FROM finance_verified_row WHERE batch_id = ? ORDER BY line" % ", ".join(names)
+    return [dict(zip(names, r)) for r in conn.execute(query + (" LIMIT %d" % limit if limit else ""), (batch_id,))]
+
+
+def _batches_in(conn, start: str, end: str) -> List[dict]:
+    """The imports of the period; one that lies in it only partly cannot be counted (its «на руках» is a lump sum of the whole)."""
+    found = [b for b in imports(conn) if b["start"] <= end and b["end"] >= start]
+    for b in found:
+        if b["start"] < start or b["end"] > end:
+            raise SplitError("Период частично захватывает проверенный период %s–%s (импорт). Выберите период, который включает его целиком "
+                             "или не задевает его." % (_ru_day(b["start"]), _ru_day(b["end"])))
+    return found
+
+
+# ---- the panel's own data (the days outside an import) ---------------------------------------------------------------------------------
+
+def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
+    """«Аккаунт» of each order as the table «Заказы» writes it (order_sheet.account_label)."""
+    from . import order_sheet
+    out = {}
+    for order_id in sorted(set(order_ids)):
+        row = conn.execute("SELECT id, responsible FROM order_card WHERE id = ?", (order_id,)).fetchone()
+        out[order_id] = order_sheet.account_label(conn, {"id": row[0], "responsible": row[1]}) if row else ""
+    return out
+
+
+def panel_data(conn, start: str, end: str, skip) -> dict:
+    """{"accounts": {label: {"sold", "pay", "revenue", "profit"}}, "points": {point: pay tyres}} of the panel for the days of the period
+    `skip(day)` is False for: the sales (not reversed; the profit = the margin of the analytics, order_report) and the tyres the points
+    are paid for (order_report.build: one issue a chain, refused ones too)."""
+    from . import connections, order_report, sales as sales_store
+    accounts: Dict[str, dict] = {}
+    points: Dict[str, int] = {}
+
+    def line(label: str) -> dict:
+        return accounts.setdefault(label or "без аккаунта", {"sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0})
+    rows = [r for r in order_report._counted(conn, sales_store.list_sales(conn, start, end)) if not skip(r["day"])]
+    orders_of = {r["id"]: order_report._order_id(r["note"]) for r in rows if r["source"] == "order"}
+    labels = _order_labels(conn, [o for o in orders_of.values() if o])
+    for r in rows:
+        order_id = orders_of.get(r["id"])
+        label = labels.get(order_id, "") if order_id else (connections.get_sheet_label(conn, r["account_id"]) if r["account_id"] else "")
+        got = line(label)
+        got["sold"] += int(r["pieces"])
+        got["revenue"] += float(r["sale_total"])
+        got["profit"] += float(r["margin_total"])
+    report = order_report.build(conn, start, end)
+    names = {}
+    for key, entries in report["payouts"].items():
+        if key[0] == "id" and key[1] not in names:
+            found = conn.execute("SELECT name FROM point WHERE id = ?", (key[1],)).fetchone()
+            names[key[1]] = found[0] if found else ""
+        point = names.get(key[1], "") if key[0] == "id" else str(key[1])
+        pay = [(e, e.get("order")) for e in entries if not skip(e["day"]) and e.get("issue_pieces")]
+        more = _order_labels(conn, [o for _, o in pay if o and o not in labels])
+        labels.update(more)
+        for e, order_id in pay:
+            line(labels.get(order_id, "") if order_id else "")["pay"] += int(e["issue_pieces"])
+            points[point or "точка не указана"] = points.get(point or "точка не указана", 0) + int(e["issue_pieces"])
+    return {"accounts": accounts, "points": points}
+
+
+def _receipts_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for day, receiver, amount in conn.execute("SELECT day, receiver, amount FROM finance_card_receipt WHERE deleted_at = '' AND day BETWEEN ? AND ?",
+                                              (start, end)):
+        if not skip(day):
+            out[receiver] = out.get(receiver, 0.0) + float(amount)
+    return out
+
+
+# ---- the count --------------------------------------------------------------------------------------------------------------------------
+
+def check_period(start, end) -> Tuple[str, str]:
+    start, end = check_day(start), check_day(end)
+    if start > end:
+        start, end = end, start
+    return start, end
+
+
+def _ratio(total: float, part: float, whole: float, n_equal: int) -> float:
+    if whole:
+        return total * part / whole
+    return total / n_equal if n_equal else 0.0
+
+
+def compute(conn, start: str, end: str) -> dict:
+    """The split of the period (see the module). Every sum in rubles rounded to kopecks."""
+    start, end = check_period(start, end)
+    data = settings(conn)
+    names = member_names(conn, data)
+    batches = _batches_in(conn, start, end)
+
+    def inside(day: str) -> Optional[int]:
+        for b in batches:
+            if b["start"] <= day <= b["end"]:
+                return b["id"]
+        return None
+    order = [a["label"] for a in data["accounts"]]
+    accounts: Dict[str, dict] = {}
+
+    def acc(label: str) -> dict:
+        label = account_of(data, label)
+        if label not in accounts:
+            accounts[label] = {"label": label, "sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0, "own": 0.0, "points": 0.0, "common": 0.0,
+                               "adjust": 0.0, "net": 0.0, "from_file": False, "from_panel": False}
+        return accounts[label]
+    for label in order:
+        acc(label)
+    notes: List[str] = []
+    for b in batches:
+        for r in conn.execute("SELECT account, sold_qty, pay_qty, sum_sale, profit, result FROM finance_verified_row WHERE batch_id = ?", (b["id"],)):
+            got = acc(r[0])
+            got["from_file"] = True
+            got["sold"] += int(r[1])
+            got["pay"] += int(r[2])
+            if r[5] == SOLD_RESULT:
+                got["revenue"] += float(r[3])
+                got["profit"] += float(r[4])
+    panel = panel_data(conn, start, end, lambda day: inside(day) is not None)
+    for label, got in panel["accounts"].items():
+        mine = acc(label)
+        mine["from_panel"] = True
+        for k in ("sold", "pay", "revenue", "profit"):
+            mine[k] += got[k]
+    # the expenses: an import's own on its days, the panel's on the others
+    expenses, ignored = [], []
+    for e in finance.list_expenses(conn, start, end):
+        batch = inside(e["day"])
+        if batch is not None and e["batch_id"] != batch:
+            ignored.append(e)
+            continue
+        expenses.append(e)
+    points_total = common_total = 0.0
+    lines = []
+    for e in sorted(expenses, key=lambda x: (x["day"], x["id"])):
+        kind, label = target(e, data)
+        line = {"id": e["id"], "day": e["day"], "article": e["article"], "amount": e["amount"], "comment": e["comment"], "kind": kind,
+                "account": "", "payer": e["payer"], "payer_name": _member_label(names, e["payer"]), "batch_id": e["batch_id"]}
+        if kind == "account":
+            line["account"] = account_of(data, label)
+            acc(label)["own"] += e["amount"]
+        elif kind == SPLIT_POINTS:
+            points_total += e["amount"]
+        else:
+            common_total += e["amount"]
+        lines.append(line)
+    for a in list_adjusts(conn, start, end):
+        acc(a["account"])["adjust"] += a["amount"]
+    sold_all = sum(a["sold"] for a in accounts.values())
+    pay_all = sum(a["pay"] for a in accounts.values())
+    shared = [a for a in accounts.values()]
+    if points_total and not pay_all:
+        notes.append("Нет шин, за которые платим точкам: выплаты точкам разделены %s." % ("по проданным шинам" if sold_all else "поровну"))
+    if common_total and not sold_all:
+        notes.append("Нет проданных шин: общие расходы разделены поровну между аккаунтами.")
+    for a in shared:
+        if pay_all:
+            a["points"] = points_total * a["pay"] / pay_all
+        else:
+            a["points"] = _ratio(points_total, a["sold"], sold_all, len(shared))
+        a["common"] = _ratio(common_total, a["sold"], sold_all, len(shared))
+        a["net"] = a["profit"] - a["own"] - a["points"] - a["common"] + a["adjust"]
+    by_label = {a["label"]: a for a in data["accounts"]}
+    problems = []
+    for a in shared:
+        conf = by_label.get(a["label"])
+        a["shares"] = dict(conf["shares"]) if conf else {}
+        if not conf:
+            problems.append("Аккаунт «%s» не указан в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
+        elif abs(sum(conf["shares"].values()) - 100) > 0.01:
+            problems.append("Аккаунт «%s»: доли не дают 100 %%." % a["label"])
+    # the participants
+    paid = {m["id"]: 0.0 for m in data["members"]}
+    for line in lines:
+        if line["payer"]:
+            paid[line["payer"]] = paid.get(line["payer"], 0.0) + line["amount"]
+    advances = []
+    for adv in list_advances(conn, start, end):
+        batch = inside(adv["day"])
+        if batch is not None and adv["batch_id"] != batch:
+            ignored.append(dict(adv, article="Выдано на расходы"))
+            continue
+        advances.append(adv)
+    given: Dict[int, float] = {}
+    to_holder: Dict[int, Dict[int, float]] = {}
+    for adv in advances:
+        given[adv["giver"]] = given.get(adv["giver"], 0.0) + adv["amount"]
+        to_holder.setdefault(adv["giver"], {})[adv["holder"]] = to_holder.setdefault(adv["giver"], {}).get(adv["holder"], 0.0) + adv["amount"]
+    back = dict(paid)
+    left_lines = []
+    for giver, total in given.items():
+        left = max(0.0, total - paid.get(giver, 0.0))
+        left_lines.append({"giver": giver, "given": total, "spent": min(total, paid.get(giver, 0.0)), "left": left,
+                           "holders": {h: left * amount / total for h, amount in to_holder[giver].items()}})
+        if left:
+            back[giver] = back.get(giver, 0.0) + left
+            for holder, part in to_holder[giver].items():
+                back[holder] = back.get(holder, 0.0) - left * part / total
+    hand = {m["id"]: 0.0 for m in data["members"]}
+    by_login = _receipts_by_login(conn, start, end, lambda day: inside(day) is not None)
+    login_owner = {}
+    for m in data["members"]:
+        for login in m["logins"]:
+            login_owner.setdefault(login, m["id"])
+    unowned = 0.0
+    for login, amount in by_login.items():
+        if login in login_owner:
+            hand[login_owner[login]] += amount
+        else:
+            unowned += amount
+    if unowned >= CENT:
+        notes.append("«Получено на карту» пользователями, не привязанными к участникам: %s — не учтено в «На руках»." % _money(unowned))
+    for b in batches:
+        for member_id, amount in b["hand"].items():
+            hand[member_id] = hand.get(member_id, 0.0) + float(amount)
+    people = []
+    ids = [m["id"] for m in data["members"]] + sorted(set(list(back) + list(hand)) - {m["id"] for m in data["members"]})
+    for member_id in ids:
+        per = {a["label"]: a["net"] * a["shares"].get(member_id, 0.0) / 100.0 for a in shared}
+        share = sum(per.values())
+        result = share + back.get(member_id, 0.0) - hand.get(member_id, 0.0)
+        people.append({"id": member_id, "name": _member_label(names, member_id), "per_account": {k: round(v, 2) for k, v in per.items()},
+                       "share": round(share, 2), "back": round(back.get(member_id, 0.0), 2), "paid": round(paid.get(member_id, 0.0), 2),
+                       "hand": round(hand.get(member_id, 0.0), 2), "result": round(result, 2), "todo": todo(result)})
+    for a in shared:
+        for k in ("revenue", "profit", "own", "points", "common", "adjust", "net"):
+            a[k] = round(a[k], 2)
+    ordered = [accounts[l] for l in order if l in accounts] + sorted((a for a in shared if a["label"] not in order), key=lambda a: a["label"])
+    total = {k: round(sum(a[k] for a in ordered), 2) for k in ("revenue", "profit", "own", "points", "common", "adjust", "net")}
+    total.update(sold=sold_all, pay=pay_all)
+    return {"start": start, "end": end, "accounts": ordered, "total": total, "people": people,
+            "members": [dict(m, role_name=ROLES[m["role"]]) for m in data["members"]],
+            "expenses": lines, "expenses_total": round(sum(l["amount"] for l in lines), 2),
+            "by_kind": {"account": round(sum(a["own"] for a in ordered), 2), "points": round(points_total, 2), "common": round(common_total, 2)},
+            "advances": [dict(a, giver_name=_member_label(names, a["giver"]), holder_name=_member_label(names, a["holder"])) for a in advances],
+            "leftovers": [dict(l, giver_name=_member_label(names, l["giver"]), given=round(l["given"], 2), spent=round(l["spent"], 2),
+                               left=round(l["left"], 2), holders={_member_label(names, h): round(v, 2) for h, v in l["holders"].items()})
+                          for l in left_lines],
+            "ignored": [{"day": e["day"], "article": e.get("article", ""), "amount": e["amount"]} for e in ignored],
+            "batches": [{"id": b["id"], "start": b["start"], "end": b["end"], "verified": b["verified"], "title": b["title"]} for b in batches],
+            "panel_points": panel["points"], "notes": notes, "problems": problems,
+            "check": round(sum(p["share"] for p in people) - total["net"], 2) if not problems else None}
+
+
+def todo(result: float) -> str:
+    rounded = int(round(abs(result)))
+    if result >= 0:
+        return "получает из оборота %s ₽" % "{:,}".format(rounded).replace(",", " ")
+    return "отдаёт в оборот %s ₽" % "{:,}".format(rounded).replace(",", " ")
+
+
+# ---- closing a period -------------------------------------------------------------------------------------------------------------------
+
+def periods(conn) -> List[dict]:
+    return [{"id": r[0], "start": r[1], "end": r[2], "closed_at": r[3], "closed_by": r[4]} for r in conn.execute(
+        "SELECT id, start_day, end_day, closed_at, closed_by FROM finance_period ORDER BY start_day DESC")]
+
+
+def get_period(conn, period_id: int) -> Optional[dict]:
+    row = conn.execute("SELECT id, start_day, end_day, result_json, closed_at, closed_by FROM finance_period WHERE id = ?", (period_id,)).fetchone()
+    if row is None:
+        return None
+    return {"id": row[0], "start": row[1], "end": row[2], "result": json.loads(row[3]), "closed_at": row[4], "closed_by": row[5]}
+
+
+def close_period(conn, start, end, now: str, author: str) -> int:
+    start, end = check_period(start, end)
+    for p in periods(conn):
+        if p["start"] <= end and p["end"] >= start:
+            raise SplitError("Период пересекается с закрытым %s–%s." % (_ru_day(p["start"]), _ru_day(p["end"])))
+    result = compute(conn, start, end)
+    if result["problems"]:
+        raise SplitError("Нельзя закрыть: " + " ".join(result["problems"]))
+    if not result["members"]:
+        raise SplitError("Нельзя закрыть: в настройках раздела нет участников.")
+    result["settings"] = settings(conn)
+    result["settings"]["accounts"] = [dict(a, shares={str(k): v for k, v in a["shares"].items()}) for a in result["settings"]["accounts"]]
+    cur = conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?,?,?,?,?)",
+                       (start, end, json.dumps(result, ensure_ascii=False), now, author))
+    _event(conn, now, author, "split", cur.lastrowid, "close", "Период %s–%s закрыт: %s" % (
+        _ru_day(start), _ru_day(end), "; ".join("%s — %s" % (p["name"], p["todo"]) for p in result["people"])))
+    return int(cur.lastrowid)
+
+
+# ---- the act (.xlsx) --------------------------------------------------------------------------------------------------------------------
+
+FORMULA_START = ("=",)                     # openpyxl takes a text starting with «=» for a formula; the rest stay texts
+
+
+def _cell(value):
+    """A text of a person (an article, a comment, a name) never becomes a formula of the act."""
+    if isinstance(value, str) and value.startswith(FORMULA_START):
+        return "'" + value
+    return value
+
+
+def _pct(value: float) -> float:
+    return round(value / 100.0, 6)
+
+
+def act_xlsx(result: dict, title: str = "") -> bytes:
+    """The act of the split as the sheet «Раздел прибыли» of the owner's file: the shares, the profit by accounts, who gets what; and the
+    sheet «Расходы». Values, not formulas: it is the count as it was closed."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.title = "Раздел прибыли"
+    bold, head = Font(bold=True), PatternFill("solid", fgColor="DDEBF7")
+    money, share = '#,##0" ₽";-#,##0" ₽"', "0%"
+    accounts = result["accounts"]
+    span = "%s–%s" % (_ru_day(result["start"]), _ru_day(result["end"]))
+    ws.append([title or "Раздел прибыли %s" % span])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append(["Правило: все расходы вычитаются до раздела; итог = доля прибыли + вернуть расходы − на руках."])
+    ws.append([])
+
+    def header(values):
+        ws.append(values)
+        for cell in ws[ws.max_row]:
+            cell.font, cell.fill = bold, head
+    header(["Доли"] + [_cell("Аккаунт " + a["label"]) for a in accounts])
+    for m in result["members"]:
+        ws.append([_cell(m["name"])] + [_pct(a.get("shares", {}).get(m["id"], a.get("shares", {}).get(str(m["id"]), 0.0))) for a in accounts])
+        for cell in ws[ws.max_row][1:]:
+            cell.number_format = share
+    ws.append(["Сумма долей"] + [_pct(sum(float(v) for v in a.get("shares", {}).values())) for a in accounts])
+    for cell in ws[ws.max_row][1:]:
+        cell.number_format = share
+    ws.append([])
+    header(["Прибыль по аккаунтам"] + ["Аккаунт " + a["label"] for a in accounts] + ["Всего"])
+    total = result["total"]
+    for label, key, fmt in (("Продано шин, шт", "sold", "0"), ("Шин, за которые платим точкам, шт", "pay", "0"),
+                            ("Валовой доход (прибыль с продаж), ₽", "profit", money), ("− Свои расходы (Авито, подписки), ₽", "own", money),
+                            ("− Точки (по шинам к оплате), ₽", "points", money), ("− Прочие общие (по проданным шинам), ₽", "common", money),
+                            ("± Корректировки, ₽", "adjust", money), ("Итого чистая прибыль, ₽", "net", money)):
+        if key == "adjust" and not total["adjust"]:
+            continue
+        ws.append([label] + [a[key] for a in accounts] + [total[key]])
+        for cell in ws[ws.max_row][1:]:
+            cell.number_format = fmt
+        if key == "net":
+            for cell in ws[ws.max_row]:
+                cell.font = bold
+    ws.append([])
+    header(["Кто"] + ["С аккаунта " + a["label"] for a in accounts] + ["Доля прибыли", "Вернуть расходы", "На руках (переводы клиентов)",
+                                                                          "Итог", "Что сделать"])
+    for p in result["people"]:
+        ws.append([_cell(p["name"])] + [p["per_account"].get(a["label"], 0.0) for a in accounts] + [p["share"], p["back"], p["hand"], p["result"], p["todo"]])
+        for cell in ws[ws.max_row][1:-1]:
+            cell.number_format = money
+    people = result["people"]
+    ws.append(["ИТОГО"] + [round(sum(p["per_account"].get(a["label"], 0.0) for p in people), 2) for a in accounts]
+              + [round(sum(p[k] for p in people), 2) for k in ("share", "back", "hand", "result")])
+    for cell in ws[ws.max_row]:
+        cell.font = bold
+    for cell in ws[ws.max_row][1:]:
+        cell.number_format = money
+    ws.append(["Проверка: доли = чистая прибыль", "ок" if result.get("check") is not None and abs(result["check"]) < 1 else "не сходится"])
+    ws.append([])
+    for l in result.get("leftovers", []):
+        ws.append(["Выдано на расходы: %s дал %s, потрачено %s, осталось %s (%s) — возвращается ему." % (
+            l["giver_name"], _money(l["given"]), _money(l["spent"]), _money(l["left"]),
+            ", ".join("у %s %s" % (k, _money(v)) for k, v in l["holders"].items()) or "—")])
+    ws.append(["«На руках» — переводы клиентов (оборотные деньги): зачитываются в долю."])
+    ws.append(["Точкам — %s из оборота." % _money(result["by_kind"]["points"])])
+    for note in result.get("notes", []):
+        ws.append([note])
+    if result.get("closed_at"):
+        ws.append(["Период закрыт %s, %s." % (result["closed_at"][:16].replace("T", " "), result.get("closed_by", ""))])
+    ws.column_dimensions["A"].width = 44
+    for col in "BCDEFGHIJ":
+        ws.column_dimensions[col].width = 18
+    ex = book.create_sheet("Расходы")
+    ex.append(["Расходы %s" % span])
+    ex["A1"].font = Font(bold=True, size=14)
+    ex.append([])
+    ex.append(["Дата", "Статья", "Сумма, ₽", "Чей расход", "Кто платил", "Комментарий"])
+    for cell in ex[3]:
+        cell.font, cell.fill = bold, head
+    kinds = {"account": "аккаунт", SPLIT_POINTS: "точки", SPLIT_COMMON: "общий"}
+    for e in result["expenses"]:
+        ex.append([_ru_day(e["day"]), _cell(e["article"]), e["amount"], _cell(kinds[e["kind"]] + ((" " + e["account"]) if e["account"] else "")),
+                   _cell(e["payer_name"] or "из оборота"), _cell(e["comment"])])
+        ex.cell(ex.max_row, 3).number_format = money
+    ex.append(["", "ИТОГО расходы", result["expenses_total"]])
+    ex.cell(ex.max_row, 3).number_format = money
+    for cell in ex[ex.max_row]:
+        cell.font = bold
+    if result.get("advances"):
+        ex.append([])
+        ex.append(["Выдано на расходы"])
+        for a in result["advances"]:
+            ex.append([_ru_day(a["day"]), _cell("%s → %s" % (a["giver_name"], a["holder_name"])), a["amount"], "", "", _cell(a["comment"])])
+            ex.cell(ex.max_row, 3).number_format = money
+    ex.column_dimensions["B"].width = 40
+    for col in "CDEF":
+        ex.column_dimensions[col].width = 20
+    for sheet in (ws, ex):
+        for row in sheet.iter_rows():
+            for cell in row:
+                cell.alignment = Alignment(vertical="top", wrap_text=cell.column == 1 and sheet is ws and cell.row > 2)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+# ---- the import of a checked period (the owner's file: «Данные», «Расходы», «Раздел прибыли») ------------------------------------------
+
+SOLD_RESULT = "Продано"
+DATA_SHEET, EXPENSE_SHEET, SPLIT_SHEET = "Данные", "Расходы", "Раздел прибыли"
+DATA_HEADERS = {"day": "дата", "week": "неделя", "account": "аккаунт", "brand": "бренд", "size": "размер", "model": "модель",
+                "qty": "шин, шт", "sum_mim": "сумма мим, ₽", "sum_sale": "сумма продажи, ₽", "profit": "прибыль, ₽", "point": "точка",
+                "code": "код", "result": "итог", "sold_qty": "продано, шт", "pay_qty": "платим точке, шт"}
+DATA_NEEDED = ("day", "account", "qty", "sum_sale", "profit", "point", "code", "result", "sold_qty", "pay_qty")
+PAYER = re.compile(r"^платил\s+(.+)$", re.I)
+MAX_IMPORT_ROWS = 5000
+
+
+def _num(value) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).replace(" ", "").replace(" ", "").replace("₽", "").replace(",", ".").strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _day(value) -> str:
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    found = re.match(r"^\s*(\d{1,2})\.(\d{1,2})\.(\d{4})", str(value or ""))
+    if found:
+        try:
+            return date(int(found.group(3)), int(found.group(2)), int(found.group(1))).isoformat()
+        except ValueError:
+            return ""
+    found = re.match(r"^\s*(\d{4})-(\d{2})-(\d{2})", str(value or ""))
+    return "-".join(found.groups()) if found else ""
+
+
+def _txt(value, size: int = 120) -> str:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return " ".join(str(value if value is not None else "").split())[:size]
+
+
+def _sheet(book, name: str):
+    for ws in book.worksheets:
+        if _norm(ws.title) == _norm(name):
+            return ws
+    return None
+
+
+def read_checked(data: bytes) -> dict:
+    """The owner's file of a checked period: {"rows": [...], "expenses": [...], "payers": [names], "advance": {...} | None,
+    "hand": {name: amount}, "accounts": [labels], "start", "end", "warnings": [...]}; SplitError when it cannot be read."""
+    try:
+        import openpyxl
+        book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception:
+        raise SplitError("Не удалось прочитать файл: нужен .xlsx с листами «Данные» и «Расходы».")
+    try:
+        warnings: List[str] = []
+        ws = _sheet(book, DATA_SHEET)
+        if ws is None:
+            raise SplitError("В файле нет листа «Данные».")
+        cells = ws.iter_rows(values_only=True)
+        columns: Dict[str, int] = {}
+        wanted = {v: k for k, v in DATA_HEADERS.items()}
+        for _ in range(10):
+            head = next(cells, None)
+            if head is None:
+                break
+            found = {wanted[_norm(v)]: i for i, v in enumerate(head) if _norm(v) in wanted}
+            if "result" in found and "account" in found:
+                columns = found
+                break
+        missing = [DATA_HEADERS[k] for k in DATA_NEEDED if k not in columns]
+        if not columns or missing:
+            raise SplitError("Лист «Данные»: нет колонок %s." % ", ".join("«%s»" % m for m in (missing or DATA_NEEDED)))
+        rows = []
+        for line, values in enumerate(cells, start=2):
+            raw = {k: (values[i] if values and i < len(values) else None) for k, i in columns.items()}
+            if not _day(raw["day"]) and not _txt(raw["account"]):
+                continue                                                 # an empty line or the note under the table
+            if len(rows) >= MAX_IMPORT_ROWS:
+                raise SplitError("На листе «Данные» больше %d строк." % MAX_IMPORT_ROWS)
+            row = {"line": line, "day": _day(raw["day"]), "account": _txt(raw["account"], MAX_NAME)}
+            for k in ("brand", "size", "model", "point", "code", "result"):
+                row[k] = _txt(raw.get(k), 80)
+            for k in ("qty", "sold_qty", "pay_qty"):
+                n = _num(raw.get(k))
+                row[k] = int(n) if n is not None and n == int(n) and 0 <= n <= 10000 else None
+            for k in ("sum_mim", "sum_sale", "profit"):
+                n = _num(raw.get(k))
+                row[k] = round(n, 4) if n is not None and abs(n) < 1e9 else None
+            bad = [DATA_HEADERS[k] for k in ("day", "account", "qty", "sold_qty", "pay_qty") if row[k] in (None, "")]
+            if row["result"] == SOLD_RESULT:
+                bad += [DATA_HEADERS[k] for k in ("sum_sale", "profit") if row[k] is None]
+            if bad:
+                raise SplitError("Лист «Данные», строка %d: нет значения %s (формулы без посчитанных значений: откройте файл в Excel "
+                                 "и сохраните)." % (line, ", ".join("«%s»" % b for b in bad)))
+            rows.append(row)
+        if not rows:
+            raise SplitError("На листе «Данные» нет строк.")
+        ex = _sheet(book, EXPENSE_SHEET)
+        if ex is None:
+            raise SplitError("В файле нет листа «Расходы».")
+        expenses, payers, advance = [], [], None
+        head_cols: Dict[str, int] = {}
+        payer_cols: Dict[int, str] = {}
+        given_amount, given_label, holder_label = None, "", ""
+        for line, values in enumerate(ex.iter_rows(values_only=True), start=1):
+            values = list(values or [])
+            at = head_cols.get("article", 0)
+            first = _txt(values[at]) if at < len(values) else ""
+            if not head_cols:
+                names = [_norm(v) for v in values]
+                if "статья" in names and any(n.startswith("сумма") for n in names):
+                    head_cols = {"article": names.index("статья"), "amount": next(i for i, n in enumerate(names) if n.startswith("сумма"))}
+                    for i, v in enumerate(values):
+                        n = _norm(v)
+                        if n == "чей расход":
+                            head_cols["whose"] = i
+                        elif n == "комментарий":
+                            head_cols["comment"] = i
+                        elif PAYER.match(_txt(v)):
+                            payer_cols[i] = PAYER.match(_txt(v)).group(1)
+                    payers = list(payer_cols.values())
+                continue
+            if not first:
+                continue
+            low = _norm(first)
+            if not head_cols.get("done") and low.startswith("итого"):
+                head_cols["done"] = 1
+                continue
+            if head_cols.get("done"):
+                amount = _num(values[at + 1]) if at + 1 < len(values) else None
+                if " дал" in " " + low and amount:
+                    given_amount, given_label = amount, first
+                elif low.startswith("осталось у"):
+                    holder_label = first
+                continue
+            amount = _num(values[head_cols["amount"]]) if head_cols["amount"] < len(values) else None
+            if amount is None:
+                raise SplitError("Лист «Расходы», строка %d: нет суммы (формула без значения: сохраните файл в Excel)." % line)
+            if amount <= 0:
+                if amount < 0:
+                    warnings.append("«%s»: сумма %s меньше 0 — не загружена (возврат внесите вручную корректировкой)." % (first, "−" + _money(-amount)))
+                continue
+            by_payer = {}
+            for i, name in payer_cols.items():
+                n = _num(values[i]) if i < len(values) else None
+                if n:
+                    by_payer[name] = round(n, 2)
+            expenses.append({"line": line, "article": _txt(first, finance.MAX_ARTICLE), "amount": round(amount, 2),
+                             "whose": _txt(values[head_cols["whose"]]) if "whose" in head_cols and head_cols["whose"] < len(values) else "",
+                             "comment": _txt(values[head_cols["comment"]], finance.MAX_COMMENT) if "comment" in head_cols and head_cols["comment"] < len(values) else "",
+                             "payers": by_payer})
+            if sum(by_payer.values()) - amount >= CENT:
+                raise SplitError("Лист «Расходы», строка %d («%s»): оплаты участников %s больше суммы %s." % (
+                    line, first, _money(sum(by_payer.values())), _money(amount)))
+            if abs(sum(by_payer.values()) - amount) >= CENT and by_payer:
+                warnings.append("«%s»: оплаты участников %s ≠ сумме %s — остаток %s без плательщика (из оборота)." % (
+                    first, _money(sum(by_payer.values())), _money(amount), _money(amount - sum(by_payer.values()))))
+        if not head_cols:
+            raise SplitError("Лист «Расходы»: не найдена строка заголовков («Статья», «Сумма»).")
+        if given_amount:
+            advance = {"amount": round(given_amount, 2), "label": given_label, "holder_label": holder_label}
+        hand: Dict[str, float] = {}
+        sp = _sheet(book, SPLIT_SHEET)
+        if sp is not None:
+            col = None
+            for values in sp.iter_rows(values_only=True):
+                values = list(values or [])
+                names = [_norm(v) for v in values]
+                if col is None:
+                    col = next((i for i, n in enumerate(names) if n.startswith("на руках")), None)
+                    continue
+                first = _txt(values[0]) if values else ""
+                if not first or _norm(first).startswith("итого"):
+                    if first:
+                        break
+                    continue
+                n = _num(values[col]) if col < len(values) else None
+                if n is not None:
+                    hand[first] = round(n, 2)
+        days = sorted(r["day"] for r in rows)
+        return {"rows": rows, "expenses": expenses, "payers": payers, "advance": advance, "hand": hand,
+                "accounts": sorted({r["account"] for r in rows}), "start": days[0], "end": days[-1], "warnings": warnings}
+    finally:
+        book.close()
+
+
+def clean_parsed(raw) -> dict:
+    """What read_checked gave, back from the form (never trusted): the types and the sizes checked again; SplitError otherwise."""
+    bad = SplitError("Данные файла повреждены: загрузите файл заново.")
+    if not isinstance(raw, dict) or not isinstance(raw.get("rows"), list) or not isinstance(raw.get("expenses"), list):
+        raise bad
+    if not raw["rows"] or len(raw["rows"]) > MAX_IMPORT_ROWS or len(raw["expenses"]) > 500:
+        raise bad
+
+    def count(v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not 0 <= v <= 10000:
+            raise bad
+        return int(v)
+
+    def amount(v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) >= 1e9:
+            raise bad
+        return float(v)
+    rows = []
+    for r in raw["rows"]:
+        if not isinstance(r, dict):
+            raise bad
+        try:
+            day = check_day(r.get("day"))
+        except FinanceError:
+            raise bad
+        row = {"line": count(r.get("line")) or 0, "day": day, "account": _txt(r.get("account"), MAX_NAME)}
+        if not row["account"]:
+            raise bad
+        for k in ("brand", "size", "model", "point", "code", "result"):
+            row[k] = _txt(r.get(k), 80)
+        for k in ("qty", "sold_qty", "pay_qty"):
+            row[k] = count(r.get(k))
+        for k in ("sum_mim", "sum_sale", "profit"):
+            row[k] = amount(r.get(k))
+        rows.append(row)
+    expenses = []
+    for e in raw["expenses"]:
+        if not isinstance(e, dict) or not isinstance(e.get("payers") or {}, dict):
+            raise bad
+        try:
+            expense = {"line": count(e.get("line")) or 0, "article": finance.check_article(e.get("article")), "amount": check_amount(e.get("amount")),
+                       "whose": _txt(e.get("whose"), MAX_NAME), "comment": check_comment(_txt(e.get("comment"), finance.MAX_COMMENT)),
+                       "payers": {_txt(k, MAX_NAME): check_amount(v) for k, v in (e.get("payers") or {}).items()}}
+        except FinanceError:
+            raise bad
+        expenses.append(expense)
+    payers = [_txt(p, MAX_NAME) for p in raw.get("payers") or [] if isinstance(p, str)][:20]
+    hand = {}
+    for k, v in (raw.get("hand") or {}).items() if isinstance(raw.get("hand"), dict) else []:
+        hand[_txt(k, MAX_NAME)] = amount(v) or 0.0
+    adv = raw.get("advance")
+    if adv is not None:
+        if not isinstance(adv, dict):
+            raise bad
+        adv = {"amount": amount(adv.get("amount")) or 0.0, "label": _txt(adv.get("label")), "holder_label": _txt(adv.get("holder_label"))}
+    days = sorted(r["day"] for r in rows)
+    return {"rows": rows, "expenses": expenses, "payers": payers, "advance": adv, "hand": hand, "accounts": sorted({r["account"] for r in rows}),
+            "start": days[0], "end": days[-1], "warnings": [_txt(w, 300) for w in raw.get("warnings") or [] if isinstance(w, str)][:20]}
+
+
+def _named(words: List[str], name: str) -> bool:
+    """The name is a phrase of the words; its last word may stand in another case («Зама» in «у Замы»)."""
+    parts = name.split()
+    if not parts:
+        return False
+    last = parts[-1]
+    stem = last[:-1] if len(last) > 3 else last
+    for i in range(len(words) - len(parts) + 1):
+        if words[i:i + len(parts) - 1] != parts[:-1]:
+            continue
+        word = words[i + len(parts) - 1]
+        if word == last or (len(stem) >= 3 and word.startswith(stem) and len(word) - len(stem) <= 2):
+            return True
+    return False
+
+
+def guess_member(data: dict, text: str) -> Optional[int]:
+    """A participant named in the text; None: none or two."""
+    words = [w for w in re.split(r"[^\w]+", _norm(text)) if w]
+    found = {m["id"] for m in data["members"] if _named(words, " ".join(w for w in re.split(r"[^\w]+", _norm(m["name"])) if w))}
+    return found.pop() if len(found) == 1 else None
+
+
+def guess_account(data: dict, label: str) -> str:
+    """The account of the settings for a label of the file: by its label or alias, else by the stem of a word («Аккаунт Паши»)."""
+    mapped = account_of(data, label)
+    if mapped in {a["label"] for a in data["accounts"]}:
+        return mapped
+    key = _norm(label)
+    for a in data["accounts"]:
+        for name in [a["label"]] + a["aliases"]:
+            n = _norm(name)
+            stem = n[:-1] if len(n) > 3 else n
+            if key.startswith(stem) or stem.startswith(key[:-1] if len(key) > 3 else key):
+                return a["label"]
+    return ""
+
+
+def import_plan(conn, parsed: dict) -> dict:
+    """What the form shows before the import: the mapping guessed (the person checks it) and the period."""
+    data = settings(conn)
+    whose = sorted({e["whose"] for e in parsed["expenses"] if e["whose"]})
+    special = {"общий": SPLIT_COMMON, "общие": SPLIT_COMMON, "точки": SPLIT_POINTS}
+    return {"accounts": {label: guess_account(data, label) for label in parsed["accounts"]},
+            "whose": {w: special.get(_norm(w)) or (SPLIT_ACCOUNT + guess_account(data, w) if guess_account(data, w) else "") for w in whose},
+            "payers": {p: guess_member(data, p) for p in parsed["payers"]},
+            "hand": {name: {"amount": amount, "member": guess_member(data, name)} for name, amount in parsed["hand"].items()},
+            "advance": dict(parsed["advance"], giver=guess_member(data, parsed["advance"]["label"].split("(")[0]),
+                            holder=guess_member(data, parsed["advance"]["holder_label"])) if parsed["advance"] else None}
+
+
+def _overlap(conn, start: str, end: str) -> None:
+    for b in imports(conn):
+        if b["start"] <= end and b["end"] >= start:
+            raise SplitError("Уже есть импорт проверенного периода %s–%s: сначала отмените его." % (_ru_day(b["start"]), _ru_day(b["end"])))
+    for p in periods(conn):
+        if p["start"] <= end and p["end"] >= start:
+            raise SplitError("Период %s–%s закрыт: в него нельзя импортировать." % (_ru_day(p["start"]), _ru_day(p["end"])))
+
+
+def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author: str, verified: str = "") -> int:
+    """Writes the checked period: its rows (finance_verified_row), its expenses into «Расходы» (one row a payer, the day = the period's
+    end), «Выдано на расходы», «на руках» by participant, and the report «было → станет» against the panel. Nothing of the panel is
+    changed or deleted; nothing goes to the orders nor to the Google table.
+    mapping: {"accounts": {file label: account label}, "whose": {file text: split_to}, "payers": {file name: member id},
+              "hand": {member id: amount}, "advance": {"giver", "holder", "amount"} | None}."""
+    start, end = check_period(start, end)
+    data = settings(conn)
+    labels = {a["label"] for a in data["accounts"]}
+    members = member_names(conn, data)
+    days = sorted(r["day"] for r in parsed["rows"])
+    if not days or start > days[0] or end < days[-1]:
+        raise SplitError("Период импорта должен включать все строки файла (%s–%s): расходы и «на руках» файла — за весь файл."
+                         % (_ru_day(days[0]), _ru_day(days[-1])) if days else "В файле нет строк.")
+    rows = parsed["rows"]
+    for label in sorted({r["account"] for r in rows}):
+        if mapping["accounts"].get(label) not in labels:
+            raise SplitError("Аккаунт «%s» из файла: выберите аккаунт из настроек раздела." % label)
+    for e in parsed["expenses"]:
+        if sum(e["payers"].values()) - e["amount"] >= CENT:
+            raise SplitError("«%s»: оплаты участников больше суммы расхода." % e["article"])
+        if e["whose"] and e["whose"] not in mapping["whose"]:
+            raise SplitError("«Чей расход» «%s»: выберите, куда он относится." % e["whose"])
+        for payer in e["payers"]:
+            if mapping["payers"].get(payer) not in members:
+                raise SplitError("«Платил %s»: выберите участника." % payer)
+    for member_id in mapping["hand"]:
+        if member_id not in members:
+            raise SplitError("«На руках»: выберите участника.")
+    _overlap(conn, start, end)
+    verified = verified or "проверено администратором %s" % _ru_day(now[:10])[:5]
+    report = import_report(conn, rows, parsed, mapping, start, end)
+    if start < days[0] or end > days[-1]:
+        report["notes"].append("Период импорта шире строк файла (%s–%s): продажи панели за дни без строк файла в раздел не берутся." % (
+            _ru_day(days[0]), _ru_day(days[-1])))
+    report["notes"] += parsed.get("warnings", [])
+    cur = conn.execute("INSERT INTO finance_import (title, start_day, end_day, verified, hand_json, report_json, author, created_at) "
+                       "VALUES (?,?,?,?,?,?,?,?)",
+                       ("Проверенный период %s–%s" % (_ru_day(start), _ru_day(end)), start, end, verified,
+                        json.dumps({str(k): v for k, v in mapping["hand"].items()}), json.dumps(report, ensure_ascii=False), author, now))
+    batch = int(cur.lastrowid)
+    conn.executemany("INSERT INTO finance_verified_row (batch_id, line, day, account, brand, size, model, qty, sum_mim, sum_sale, profit, point, "
+                     "code, result, sold_qty, pay_qty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     [(batch, r["line"], r["day"], mapping["accounts"][r["account"]], r["brand"], r["size"], r["model"], r["qty"] or 0,
+                       r["sum_mim"] or 0, r["sum_sale"] or 0, r["profit"] or 0, r["point"], r["code"], r["result"], r["sold_qty"] or 0,
+                       r["pay_qty"] or 0) for r in rows])
+    for e in parsed["expenses"]:
+        split_to = mapping["whose"].get(e["whose"], "") if e["whose"] else ""
+        note = ("из файла: " + e["comment"]) if e["comment"] else "из файла"
+        parts = [(mapping["payers"][p], amount) for p, amount in e["payers"].items()]
+        rest = round(e["amount"] - sum(a for _, a in parts), 2)
+        if rest >= CENT:
+            parts.append((None, rest))
+        for payer, amount in parts:
+            if amount < CENT:
+                continue
+            finance.add_expense(conn, end, e["article"], amount, note[:finance.MAX_COMMENT], now, author, split_to=split_to,
+                                payer=str(payer) if payer else "", batch_id=batch)
+    adv = mapping.get("advance")
+    if adv and adv.get("amount"):
+        add_advance(conn, end, adv["giver"], adv["holder"], adv["amount"], "из файла", now, author, batch_id=batch)
+    _event(conn, now, author, "import", batch, "add", "Импорт проверенного периода %s–%s (%s): строк %d, расходов %d" % (
+        _ru_day(start), _ru_day(end), verified, len(rows), len(parsed["expenses"])))
+    return batch
+
+
+def import_report(conn, rows: List[dict], parsed: dict, mapping: dict, start: str, end: str) -> dict:
+    """«Было → станет» of the period: what the panel counts and what the file says. Nothing is changed by it."""
+    data = settings(conn)
+    panel = panel_data(conn, start, end, lambda day: False)
+    file_acc: Dict[str, dict] = {}
+    file_points: Dict[str, int] = {}
+    for r in rows:
+        label = mapping["accounts"][r["account"]]
+        got = file_acc.setdefault(label, {"sold": 0, "pay": 0, "profit": 0.0})
+        got["sold"] += r["sold_qty"] or 0
+        got["pay"] += r["pay_qty"] or 0
+        if r["result"] == SOLD_RESULT:
+            got["profit"] += r["profit"] or 0
+        file_points[r["point"] or "точка не указана"] = file_points.get(r["point"] or "точка не указана", 0) + (r["pay_qty"] or 0)
+    accounts = []
+    panel_acc = {}
+    for label, got in panel["accounts"].items():
+        mine = panel_acc.setdefault(account_of(data, label), {"sold": 0, "pay": 0, "profit": 0.0})
+        for k in mine:
+            mine[k] += got[k]
+    for label in sorted(set(file_acc) | set(panel_acc)):
+        was, will = panel_acc.get(label, {"sold": 0, "pay": 0, "profit": 0.0}), file_acc.get(label, {"sold": 0, "pay": 0, "profit": 0.0})
+        accounts.append({"label": label, "sold": [was["sold"], will["sold"]], "pay": [was["pay"], will["pay"]],
+                         "profit": [round(was["profit"], 2), round(will["profit"], 2)]})
+    points = [{"point": p, "pay": [panel["points"].get(p, 0), file_points.get(p, 0)]} for p in sorted(set(panel["points"]) | set(file_points))]
+    kept = [{"day": e["day"], "article": e["article"], "amount": e["amount"]} for e in finance.list_expenses(conn, start, end) if not e["batch_id"]]
+    names = member_names(conn, data)
+    receipts = _receipts_by_login(conn, start, end, lambda day: False)
+    hand = []
+    for m in data["members"]:
+        was = round(sum(receipts.get(login, 0.0) for login in m["logins"]), 2)
+        will = round(float(mapping["hand"].get(m["id"], 0.0)), 2)
+        if was or will:
+            hand.append({"name": names[m["id"]], "hand": [was, will]})
+    return {"accounts": accounts, "points": points, "kept_expenses": kept, "hand": hand, "notes": []}
+
+
+def cancel_import(conn, batch_id: int, now: str, author: str) -> None:
+    """Soft: the import, its expenses and «Выдано на расходы» get deleted_at; its rows stay (read by an active import only)."""
+    b = get_import(conn, batch_id)
+    for p in periods(conn):
+        if p["start"] <= b["end"] and p["end"] >= b["start"]:
+            raise SplitError("Импорт входит в закрытый период %s–%s: отменить нельзя." % (_ru_day(p["start"]), _ru_day(p["end"])))
+    conn.execute("UPDATE finance_import SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, batch_id))
+    n = conn.execute("UPDATE finance_expense SET deleted_at = ?, deleted_by = ? WHERE batch_id = ? AND deleted_at = ''", (now, author, batch_id)).rowcount
+    conn.execute("UPDATE finance_advance SET deleted_at = ?, deleted_by = ? WHERE batch_id = ? AND deleted_at = ''", (now, author, batch_id))
+    _event(conn, now, author, "import", batch_id, "delete", "Импорт %s–%s отменён: его расходы (%d) помечены удалёнными, видны в журнале" % (
+        _ru_day(b["start"]), _ru_day(b["end"]), n))

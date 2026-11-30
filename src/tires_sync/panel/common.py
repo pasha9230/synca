@@ -394,6 +394,15 @@ NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finan
 SECTION_OF.update(finance_file_page="analytics", finance_file_open="analytics", finance_file_upload="orders", finance_file_calc="orders",
                   finance_file_save="orders", finance_file_delete="orders")             # «Расчёт по файлу»: as the rest of «Финансы»
 NEEDS.update(finance_file_upload="money", finance_file_calc="money", finance_file_save="money", finance_file_delete="money")
+# «Финансы → Раздел прибыли» (routes_finance_split, the owner 2026-11-30): as the rest of «Финансы»
+SECTION_OF.update(finance_split_page="analytics", finance_split_settings="analytics", finance_split_period="analytics",
+                  finance_split_act="analytics", finance_split_import_open="analytics", finance_split_settings_save="orders",
+                  finance_split_close="orders", finance_split_adjust="orders", finance_split_adjust_delete="orders",
+                  finance_split_import="orders", finance_split_import_apply="orders", finance_split_import_cancel="orders",
+                  finance_advance_save="orders", finance_advance_delete="orders")
+NEEDS.update(finance_split_settings_save="money", finance_split_close="money", finance_split_adjust="money", finance_split_adjust_delete="money",
+             finance_split_import="money", finance_split_import_apply="money", finance_split_import_cancel="money", finance_advance_save="money",
+             finance_advance_delete="money")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{# «Раздел прибыли → импорт проверенного периода» (finance_split.py): `parsed`/`plan` — the file read, the mapping to check before the
+   import (the file itself is not kept: what it holds rides back in `payload`); `batch` — an import done: its report «было → станет» and
+   its rows. Nothing goes to the orders nor to the Google table. #}
+{% block title %}Импорт проверенного периода · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Проверенный период</h1></div></header>
+<p><a class="btn btn--secondary" href="/finance/split">← Раздел прибыли</a></p>
+{% if parsed %}
+{% set members = data.members %}
+{% macro pick_member(name, chosen) %}<select class="select" name="{{ name }}"><option value="">—</option>{% for m in members %}<option value="{{ m.id }}"{% if m.id == chosen %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>{% endmacro %}
+<form method="post" action="/finance/split/import/apply" class="card" data-import-plan data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="payload" value="{{ payload }}"><div class="card-body">
+<p>В файле: строк {{ parsed.rows|length }} ({{ parsed.start|day }}–{{ parsed.end|day }}), расходов {{ parsed.expenses|length }}. Проверьте сопоставление и загрузите. Данные панели не меняются и не стираются; в заказы и Google-таблицу ничего не пишется.</p>
+{% for w in parsed.warnings %}<p class="small text-err">{{ w }}</p>{% endfor %}
+{% if not data.accounts or not members %}<p class="text-err">Сначала задайте участников и аккаунты в <a href="/finance/split/settings">настройках раздела</a>.</p>{% endif %}
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap"><label class="field"><span class="label">Период с</span><input class="input" type="date" name="from" value="{{ parsed.start }}" required></label>
+<label class="field"><span class="label">по</span><input class="input" type="date" name="to" value="{{ parsed.end }}" required></label></div>
+<h3>Аккаунты</h3><div class="table-x"><table class="table"><tbody>{% for label in parsed.accounts %}<tr><td>«{{ label }}» в файле</td><td><select class="select" name="acc_{{ loop.index0 }}"><option value="">—</option>{% for a in data.accounts %}<option value="{{ a.label }}"{% if plan.accounts[label] == a.label %} selected{% endif %}>{{ a.label }}</option>{% endfor %}</select></td></tr>{% endfor %}</tbody></table></div>
+{% if plan.whose %}<h3>«Чей расход»</h3><div class="table-x"><table class="table"><tbody>{% for w in plan.whose.keys()|sort(case_sensitive=true) %}<tr><td>«{{ w }}»</td><td><select class="select" name="whose_{{ loop.index0 }}"><option value="">по статье</option><option value="common"{% if plan.whose[w] == "common" %} selected{% endif %}>общий</option><option value="points"{% if plan.whose[w] == "points" %} selected{% endif %}>точки</option>{% for a in data.accounts %}<option value="acc:{{ a.label }}"{% if plan.whose[w] == "acc:" ~ a.label %} selected{% endif %}>аккаунт {{ a.label }}</option>{% endfor %}</select></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if parsed.payers %}<h3>Кто платил</h3><div class="table-x"><table class="table"><tbody>{% for p in parsed.payers %}<tr><td>«Платил {{ p }}»</td><td>{{ pick_member("payer_%d" % loop.index0, plan.payers[p]) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h3>Выдано на расходы</h3>{% if plan.advance %}<p class="small">{{ plan.advance.label }}{% if plan.advance.holder_label %} · {{ plan.advance.holder_label }}{% endif %}</p>{% endif %}
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap"><label class="field"><span class="label">Сумма, ₽</span><input class="input" name="adv_amount" inputmode="decimal" value="{{ plan.advance.amount if plan.advance else '' }}"></label>
+<label class="field"><span class="label">Кто дал</span>{{ pick_member("adv_giver", plan.advance.giver if plan.advance else none) }}</label>
+<label class="field"><span class="label">У кого деньги</span>{{ pick_member("adv_holder", plan.advance.holder if plan.advance else none) }}</label></div>
+<h3>На руках (переводы клиентов)</h3>{% if plan.hand %}<div class="table-x"><table class="table"><tbody>{% for name in plan.hand.keys()|sort(case_sensitive=true) %}<tr><td>«{{ name }}»</td><td><input class="input" name="hand_amount_{{ loop.index0 }}" inputmode="decimal" value="{{ plan.hand[name].amount }}"></td><td>{{ pick_member("hand_member_%d" % loop.index0, plan.hand[name].member) }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="small muted">В файле нет листа «Раздел прибыли» с колонкой «На руках»: будет 0 (для периода берётся только файл).</p>{% endif %}
+<h3>Расходы из файла</h3><div class="table-x"><table class="table"><thead><tr><th>Статья</th><th>Сумма</th><th>Чей</th><th>Кто платил</th></tr></thead><tbody>
+{% for e in parsed.expenses %}<tr><td>{{ e.article }}</td><td>{{ e.amount|money }}</td><td>{{ e.whose }}</td><td>{% for k, v in e.payers.items() %}{{ k }} {{ v|money }}{% if not loop.last %}, {% endif %}{% else %}из оборота{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div>
+<button class="btn btn--primary">Загрузить как «проверено администратором»</button></div></form>
+{% elif batch %}
+<section class="card" style="margin-bottom:var(--s-4)" data-import-batch><div class="card-body"><strong>{{ batch.title }}</strong> · {{ batch.verified }} · загрузил {{ names(batch.author) }} {{ batch.created_at|short_dt }}.
+{% if can_post("finance_split_import_cancel") %}<form method="post" action="/finance/split/import/{{ batch.id }}/cancel" class="inline" data-once data-confirm-title="Отменить импорт?" data-confirm="Строки периода перестанут считаться, его расходы будут помечены удалёнными (останутся в журнале)." data-confirm-ok="Отменить импорт"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs">Отменить импорт</button></form>{% endif %}</div></section>
+{% set rep = batch.report %}
+<section class="card" style="margin-bottom:var(--s-4)" data-import-report><div class="card-head"><h3>Расхождения с панелью: было → станет</h3></div><div class="card-body" style="overflow-x:auto">
+<p class="small muted">«Было» — что за эти дни считает панель, «станет» — что берётся в раздел прибыли из файла. Данные панели не изменены.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Аккаунт</th><th>Продано, шт</th><th>Платим точкам, шт</th><th>Наценка</th></tr></thead><tbody>
+{% for a in rep.accounts %}<tr><td>{{ a.label }}</td><td>{{ a.sold[0] }} → {{ a.sold[1] }}</td><td>{{ a.pay[0] }} → {{ a.pay[1] }}</td><td>{{ a.profit[0]|money }} → {{ a.profit[1]|money }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="table-x"><table class="table"><thead><tr><th>Точка</th><th>Шин к оплате</th></tr></thead><tbody>{% for p in rep.points %}<tr><td>{{ p.point }}</td><td>{{ p.pay[0] }} → {{ p.pay[1] }}</td></tr>{% endfor %}</tbody></table></div>
+{% if rep.hand %}<div class="table-x"><table class="table"><thead><tr><th>Участник</th><th>На руках</th></tr></thead><tbody>{% for h in rep.hand %}<tr><td>{{ h.name }}</td><td>{{ h.hand[0]|money }} → {{ h.hand[1]|money }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if rep.kept_expenses %}<p class="small">Расходы, внесённые в панель за эти дни, в разделе не учитываются (берутся расходы файла), но не удалены:{% for e in rep.kept_expenses %} {{ e.day|day }} {{ e.article }} {{ e.amount|money }};{% endfor %}</p>{% endif %}
+{% for n in rep.notes %}<p class="small">{{ n }}</p>{% endfor %}</div></section>
+<details class="card" data-import-rows><summary class="card-body">Строки ({{ rows|length }}) — {{ batch.verified }}</summary><div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Дата</th><th>Аккаунт</th><th>Бренд</th><th>Размер</th><th>Модель</th><th>Шин</th><th>Продажа</th><th>Прибыль</th><th>Точка</th><th>Код</th><th>Итог</th><th>Продано</th><th>Точке</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.day|day }}</td><td>{{ r.account }}</td><td>{{ r.brand }}</td><td>{{ r.size }}</td><td>{{ r.model }}</td><td>{{ r.qty }}</td><td>{{ r.sum_sale|money }}</td><td>{{ r.profit|money }}</td><td>{{ r.point }}</td><td>{{ r.code }}</td><td>{{ r.result }}</td><td>{{ r.sold_qty }}</td><td>{{ r.pay_qty }}</td></tr>{% endfor %}</tbody></table></div></details>
+{% endif %}
+{% endblock %}

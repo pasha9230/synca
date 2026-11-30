@@ -91,56 +91,93 @@ def articles(conn) -> List[str]:
     return list(dict.fromkeys(list(DEFAULT_ARTICLES) + own))
 
 
+EXPENSE_FIELDS = ("id", "day", "article", "amount", "comment", "author", "created_at", "updated_at", "split_to", "payer", "batch_id")
+
+
 def _expense(conn, row_id) -> dict:
-    row = conn.execute("SELECT id, day, article, amount, comment, author, created_at, updated_at FROM finance_expense "
-                       "WHERE id = ? AND deleted_at = ''", (row_id,)).fetchone()
+    row = conn.execute("SELECT %s FROM finance_expense WHERE id = ? AND deleted_at = ''" % ", ".join(EXPENSE_FIELDS), (row_id,)).fetchone()
     if row is None:
         raise FinanceError("Такого расхода нет (или он удалён).")
-    return dict(zip(("id", "day", "article", "amount", "comment", "author", "created_at", "updated_at"), row))
+    return dict(zip(EXPENSE_FIELDS, row))
 
 
 def get_expense(conn, row_id) -> dict:
     return _expense(conn, row_id)
 
 
-def _expense_text(e: dict) -> str:
-    return "%s · %s · %s%s" % (e["day"], e["article"], _money(e["amount"]), (" · " + e["comment"]) if e["comment"] else "")
+# ---- closed periods («Раздел прибыли → Закрыть период», finance_split) ------------------------------------------------------------------
+
+def closed_period(conn, day: str) -> Optional[dict]:
+    """The closed period the day lies in; None: open."""
+    row = conn.execute("SELECT id, start_day, end_day FROM finance_period WHERE start_day <= ? AND end_day >= ? ORDER BY id LIMIT 1",
+                       (day, day)).fetchone()
+    return {"id": row[0], "start": row[1], "end": row[2]} if row else None
 
 
-def add_expense(conn, day, article, amount, comment, now: str, author: str) -> int:
+def check_open(conn, *days) -> None:
+    """A row of a closed period is never added, changed nor deleted: a correction of a later period fixes it (finance_split)."""
+    for day in days:
+        found = closed_period(conn, day) if day else None
+        if found:
+            raise FinanceError("Период %s–%s закрыт: запись с датой %s не меняется. Исправьте корректировкой следующего периода "
+                               "(«Раздел прибыли» → «Корректировка»)." % (_ru_day(found["start"]), _ru_day(found["end"]), _ru_day(day)))
+
+
+def _split_fields(conn, split_to, payer) -> dict:
+    """«Чей расход» and «Кто платил» of a row (optional; finance_split checks them by its settings)."""
+    from . import finance_split
+    return {"split_to": finance_split.check_split_to(conn, split_to), "payer": finance_split.check_member(conn, payer)}
+
+
+def _expense_text(e: dict, conn=None) -> str:
+    extra = ""
+    if conn is not None and (e.get("split_to") or e.get("payer")):
+        from . import finance_split
+        extra = finance_split.expense_note(conn, e)
+    return "%s · %s · %s%s%s" % (e["day"], e["article"], _money(e["amount"]), (" · " + e["comment"]) if e["comment"] else "", extra)
+
+
+def add_expense(conn, day, article, amount, comment, now: str, author: str, split_to="", payer=None, batch_id=None) -> int:
     row = {"day": check_day(day), "article": check_article(article), "amount": check_amount(amount), "comment": check_comment(comment)}
-    cur = conn.execute("INSERT INTO finance_expense (day, article, amount, comment, author, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
-                       (row["day"], row["article"], row["amount"], row["comment"], author, now, now))
-    _event(conn, now, author, "expense", cur.lastrowid, "add", "Расход: " + _expense_text(row))
+    row.update(_split_fields(conn, split_to, payer))
+    check_open(conn, row["day"])
+    cur = conn.execute("INSERT INTO finance_expense (day, article, amount, comment, author, created_at, updated_at, split_to, payer, batch_id) "
+                       "VALUES (?,?,?,?,?,?,?,?,?,?)", (row["day"], row["article"], row["amount"], row["comment"], author, now, now,
+                                                        row["split_to"], row["payer"], batch_id))
+    _event(conn, now, author, "expense", cur.lastrowid, "add", ("Расход (импорт №%d): " % batch_id if batch_id else "Расход: ")
+           + _expense_text(row, conn))
     return cur.lastrowid
 
 
-def update_expense(conn, row_id, day, article, amount, comment, now: str, author: str) -> bool:
+def update_expense(conn, row_id, day, article, amount, comment, now: str, author: str, split_to=None, payer=None) -> bool:
+    """`split_to` / `payer` None: kept as they are (a form without the columns)."""
     old = _expense(conn, row_id)
     new = {"day": check_day(day), "article": check_article(article), "amount": check_amount(amount), "comment": check_comment(comment)}
+    fields = _split_fields(conn, old["split_to"] if split_to is None else split_to, old["payer"] if payer is None else payer)
+    new.update(fields)
     if all(old[k] == v for k, v in new.items()):
         return False
-    conn.execute("UPDATE finance_expense SET day = ?, article = ?, amount = ?, comment = ?, updated_at = ? WHERE id = ?",
-                 (new["day"], new["article"], new["amount"], new["comment"], now, row_id))
-    _event(conn, now, author, "expense", row_id, "edit", "Расход изменён: было %s → стало %s" % (_expense_text(old), _expense_text(new)))
+    check_open(conn, old["day"], new["day"])
+    conn.execute("UPDATE finance_expense SET day = ?, article = ?, amount = ?, comment = ?, split_to = ?, payer = ?, updated_at = ? WHERE id = ?",
+                 (new["day"], new["article"], new["amount"], new["comment"], new["split_to"], new["payer"], now, row_id))
+    _event(conn, now, author, "expense", row_id, "edit", "Расход изменён: было %s → стало %s" % (_expense_text(old, conn), _expense_text(new, conn)))
     return True
 
 
 def delete_expense(conn, row_id, now: str, author: str) -> None:
     old = _expense(conn, row_id)
+    check_open(conn, old["day"])
     conn.execute("UPDATE finance_expense SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
-    _event(conn, now, author, "expense", row_id, "delete", "Расход удалён: " + _expense_text(old))
+    _event(conn, now, author, "expense", row_id, "delete", "Расход удалён: " + _expense_text(old, conn))
 
 
 def list_expenses(conn, start: str, end: str, article: str = "") -> List[dict]:
-    query = ("SELECT id, day, article, amount, comment, author, created_at, updated_at FROM finance_expense "
-             "WHERE deleted_at = '' AND day BETWEEN ? AND ?")
+    query = "SELECT %s FROM finance_expense WHERE deleted_at = '' AND day BETWEEN ? AND ?" % ", ".join(EXPENSE_FIELDS)
     args = [start, end]
     if article:
         query += " AND article = ?"
         args.append(article)
-    return [dict(zip(("id", "day", "article", "amount", "comment", "author", "created_at", "updated_at"), r))
-            for r in conn.execute(query + " ORDER BY day DESC, id DESC", args)]
+    return [dict(zip(EXPENSE_FIELDS, r)) for r in conn.execute(query + " ORDER BY day DESC, id DESC", args)]
 
 
 def totals_by(rows: List[dict], key: str) -> List[dict]:
@@ -273,6 +310,7 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
         raise FinanceError("Кто получил: выберите из списка пользователей.")
     row = {"day": check_day(day), "receiver": receiver, "amount": check_amount(amount), "order_id": check_order(conn, order),
            "comment": check_comment(comment)}
+    check_open(conn, row["day"])
     cur = conn.execute("INSERT INTO finance_card_receipt (day, receiver, amount, order_id, comment, author, created_at, updated_at) "
                        "VALUES (?,?,?,?,?,?,?,?)", (row["day"], receiver, row["amount"], row["order_id"], row["comment"], author, now, now))
     _event(conn, now, author, "receipt", cur.lastrowid, "add", "Получено на карту: " + _receipt_text(conn, row, names))
@@ -293,6 +331,7 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
            "comment": check_comment(comment)}
     if all(old[k] == v for k, v in new.items()):
         return {"changed": False, "own": False, "full": False}
+    check_open(conn, old["day"], new["day"])
     touched = [o for o in dict.fromkeys((old["order_id"], new["order_id"])) if o]
     conn.execute("UPDATE finance_card_receipt SET day = ?, receiver = ?, amount = ?, order_id = ?, comment = ?, updated_at = ? WHERE id = ?",
                  (new["day"], receiver, new["amount"], new["order_id"], new["comment"], now, row_id))
@@ -310,6 +349,7 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
 def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     """Soft: the row stays with deleted_at. The order's sum follows (sync_order); «Оплачено» of its comment stays (nothing is erased)."""
     old = _receipt(conn, row_id)
+    check_open(conn, old["day"])
     conn.execute("UPDATE finance_card_receipt SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
     _event(conn, now, author, "receipt", row_id, "delete", "Запись «на карту» удалена: " + _receipt_text(conn, old, names))
     if old["order_id"]:
