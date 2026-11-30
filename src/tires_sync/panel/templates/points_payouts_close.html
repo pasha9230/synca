@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{# «Закрыть расчёт по дату (обнулить)» (routes_point_payouts.points_payouts_close_page, point_payouts.close_preview; the owner 2026-12-01):
+   the window before the closing — point by point what gets «Рассчитан» and what stays. Nothing is written until «Подтвердить». #}
+{% block title %}Закрыть расчёт · Пункты выдачи · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Закрыть расчёт по {{ found.upto|short_dt }}</h1><p class="sub">{% if found.point_id %}Точка «{{ found.points[0].point }}»{% else %}Все точки{% endif %} · новый период с {{ found.since|short_dt }}</p></div></header>
+<section class="card" style="margin-bottom:var(--s-4)" data-close-preview><div class="card-head"><h3>Что будет отмечено «Рассчитан»</h3><span class="sub">всё начисленное по {{ found.upto|short_dt }} включительно и ещё не рассчитанное</span></div>
+<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Точка</th><th>Позиций</th><th>Сумма</th><th>Остаются к начислению<span class="help-q" tabindex="0" data-tip="Шины приехали, итога ещё нет. Не трогаются: начислятся в новом периоде, когда будет итог.">?</span></th>{% if found.later_count %}<th>Начислено после {{ found.upto|short_dt }}<span class="help-q" tabindex="0" data-tip="Позиции с датой позже даты закрытия: не отмечаются, остаются к выплате в новом периоде.">?</span></th>{% endif %}</tr></thead><tbody>
+{% for p in found.points %}<tr data-close-point="{{ p.point_id }}"><td>{{ p.point }}</td><td data-close-count>{{ p.count }}</td><td data-close-amount><b>{{ p.amount|money }}</b>{% if p.extra %}<br><span class="small muted">в т.ч. доплаты {{ p.extra|money }}</span>{% endif %}{% if p.over %}<br><span class="small muted">в т.ч. удержание переплаты {{ p.over|money }}</span>{% endif %}</td>
+<td data-close-waiting>{{ p.waiting_pieces }} шт., {{ p.waiting_sum|money }}</td>{% if found.later_count %}<td>{{ p.later_count }} поз., {{ p.later_amount|money }}</td>{% endif %}</tr>{% endfor %}
+<tr class="strong"><td>Итого</td><td>{{ found.count }}</td><td>{{ found.amount|money }}</td><td>{{ found.waiting_pieces }} шт., {{ found.waiting_sum|money }}</td>{% if found.later_count %}<td>{{ found.later_count }} поз., {{ found.later_amount|money }}</td>{% endif %}</tr>
+</tbody></table></div>
+<div class="card-body" style="border-top:1px solid var(--gray-200)">
+<p>После подтверждения баланс {{ "точки" if found.point_id else "точек" }} за время по {{ found.upto|short_dt }} станет 0, текущий период — с {{ found.since|short_dt }}. Точка увидит в «Доходе»: «Рассчитано по {{ found.upto|short_dt }}». Выплата попадёт в «Финансы → ДДС» сегодняшним днём (одна строка на точку). Отменить можно в «Истории расчётов» → «Отменить закрытие».</p>
+<form method="post" action="/points/payouts/close" class="row" style="gap:var(--s-3);flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="upto" value="{{ found.upto }}"><input type="hidden" name="p" value="{{ found.point_id or '' }}"><input type="hidden" name="confirm" value="1">
+{% for p in found.points %}<input type="hidden" name="expect_{{ p.point_id }}" value="{{ '%.2f'|format(p.amount) }}">{% endfor %}
+{% if can_post("points_payouts_close") %}<button class="btn btn--primary" data-close-confirm>Подтвердить: «Рассчитан» {{ found.count }} поз. на {{ found.amount|money }}</button>{% endif %}
+<a class="btn btn--secondary" href="{{ back }}">Отмена</a></form></div></section>
+<form method="get" action="/points/payouts/close" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap"><label class="field"><span class="label">Другая дата</span><input class="input" type="date" name="upto" value="{{ found.upto }}" max="{{ today }}"></label><input type="hidden" name="p" value="{{ found.point_id or '' }}"><button class="btn btn--secondary">Пересчитать</button></form>
+{% endblock %}

@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS point_adjust (
 CREATE TABLE IF NOT EXISTS point_paid_request (
     id INTEGER PRIMARY KEY AUTOINCREMENT, point_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL, amount REAL NOT NULL,
     items TEXT NOT NULL, task_id INTEGER, closed_at TEXT, closed_by TEXT);
+-- «Закрыть расчёт по дату (обнулить)» of «Пункты выдачи» (the owner 2026-12-01): one press of «Рассчитан» of everything owed up to `upto`,
+-- for all the points (point_id NULL) or one; detail (JSON): the sums of each point and of «К начислению» left, the ids of its point_paid
+-- rows («Отменить закрытие» cancels only them)
+CREATE TABLE IF NOT EXISTS point_close (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, upto TEXT NOT NULL, point_id INTEGER, at TEXT NOT NULL, author TEXT NOT NULL,
+    amount REAL NOT NULL, count INTEGER NOT NULL, detail TEXT NOT NULL, cancelled_at TEXT, cancelled_by TEXT);
 -- «Откуда клиент» = a point (ТЗ 92): the client the point gave by phone, set in the order by the office; a handed client of that point
 CREATE TABLE IF NOT EXISTS order_source_point (
     order_id INTEGER PRIMARY KEY, point_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL);

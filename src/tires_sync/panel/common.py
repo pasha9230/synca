@@ -358,6 +358,8 @@ SECTION_OF.update(points_payouts_page="analytics", points_analytics_page="analyt
                   points_payouts_request_close="orders", points_payouts_bulk="orders", order_arrival_back="orders")
 NEEDS.update(points_payouts_settle="money", points_payouts_unsettle="money", points_payouts_adjust="money", points_payouts_request_close="money",
              points_payouts_bulk="money", order_arrival_back="money")
+SECTION_OF.update(points_payouts_close_page="analytics", points_payouts_close="orders", points_payouts_close_cancel="orders")   # «Закрыть расчёт по дату»
+NEEDS.update(points_payouts_close="money", points_payouts_close_cancel="money")
 # «Уведомления точек» and «Сводки» (routes_point_notify, the owner 2026-11-25): the point its own (POINT_PAGES); the office looks and
 # switches on «Настройки → Уведомления» (forms to /points/notify; «Заказы»: «смотреть» to look, «менять» to switch — the observer looks only)
 SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypoint_notify_ask="mypoint", mypoint_notify_answer="mypoint", mypoint_notices="mypoint",

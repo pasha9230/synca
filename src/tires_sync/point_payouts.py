@@ -13,6 +13,7 @@ the cash first). The ledger starts at LEDGER_FROM: the earlier months were settl
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from . import order_report, orders, store
@@ -188,11 +189,14 @@ def settle(conn, chosen: Iterable[Tuple[int, str]], start: str, end: str, now: s
     return result
 
 
-def _write_settle(conn, picked: List[dict], amount: float, now: str, author: str) -> dict:
+def _write_settle(conn, picked: List[dict], amount: float, now: str, author: str, ids: Optional[List[int]] = None) -> dict:
+    """The payment rows of the picked items (`ids` gets their ids: «Закрыть расчёт по дату» keeps them to cancel them later)."""
     by_point: Dict[str, List[str]] = {}
     for e in picked:
-        conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?,?,?,?,?,?)",
-                     (e["point_id"], e["item"], e["due"], e["day"], now, author))
+        row_id = conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?,?,?,?,?,?)",
+                              (e["point_id"], e["item"], e["due"], e["day"], now, author)).lastrowid
+        if ids is not None:
+            ids.append(row_id)
         by_point.setdefault(e["point"], []).append(e["item"])
         if e["order"]:
             if e["due"] < 0:
@@ -467,3 +471,221 @@ def request(conn, point_id: int, today: str, now: str, author: str) -> dict:
     store.write_audit(conn, now, author, "point_paid_request", {"point": int(point_id), "amount": debt["total"], "count": debt["count"],
                                                                 "task": task_id, "request": request_id})
     return {"id": request_id, "amount": debt["total"], "task_id": task_id}
+
+
+# ---- «Закрыть расчёт по дату (обнулить)» (the owner 2026-12-01) --------------------------------------------------------------------------
+# The points were paid for everything up to a day: every item of the ledger with its day up to it and something owed (not paid, a
+# «доплата», an overpayment to hold back) gets «Рассчитан» in one press — the same payment rows as «Рассчитан» (settle: counted on the
+# server, a hold-back below 0), kept in point_close to be cancelled together («Отменить закрытие»: only the rows of this closing). «К
+# начислению» (a chain without its end) has no item: it is never touched and is paid in the new period when its end comes. Nothing new of
+# the count: only settle's rows. The DDS of «Финансы» reads them as one payment a point on the day of the press (finance_ledger); a
+# closing or its cancel is refused on a day of a closed period of «Раздел прибыли» (finance.check_open).
+
+CLOSE_FIELDS = ("id", "upto", "point_id", "at", "author", "amount", "count", "detail", "cancelled_at", "cancelled_by")
+
+
+def ru_day(iso: str) -> str:
+    return "%s.%s.%s" % (iso[8:10], iso[5:7], iso[:4]) if len(iso or "") >= 10 else str(iso or "")
+
+
+def default_close_day(today: str) -> str:
+    """The last day of the month before `today`'s."""
+    return (date.fromisoformat(today[:10]).replace(day=1) - timedelta(days=1)).isoformat()
+
+
+def _next_day(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+def _check_upto(upto, today: str) -> str:
+    try:
+        day = date.fromisoformat(str(upto or "").strip()[:10]).isoformat()
+    except ValueError:
+        raise PayoutError("Укажите дату, по которую закрыть расчёт.")
+    if day < LEDGER_FROM:
+        raise PayoutError("Учёт ведётся с %s: дата закрытия не раньше." % ru_day(LEDGER_FROM))
+    if day > today[:10]:
+        raise PayoutError("Дата закрытия не может быть позже сегодняшней.")
+    return day
+
+
+def _scope(conn, point_id: Optional[int]) -> Dict[int, str]:
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
+    if point_id is None:
+        return names
+    if int(point_id) not in names:
+        raise PayoutError("Такой точки нет.")
+    return {int(point_id): names[int(point_id)]}
+
+
+def close_preview(conn, upto, point_id: Optional[int], today: str, report: Optional[dict] = None) -> dict:
+    """What «Закрыть расчёт по `upto`» marks, point by point (all of them with `point_id` None): {upto, since, points: [{point_id,
+    point, count, amount (the sum of the rows to write: a hold-back below 0), unpaid, extra, over, later_count, later_amount (owed after
+    `upto`: stays), waiting_count, waiting_pieces, waiting_sum («К начислению»: stays)}], count, amount, waiting_*, later_*, picked (the
+    items to mark)}."""
+    upto = _check_upto(upto, today)
+    names = _scope(conn, point_id)
+    report = report if report is not None else ledger_report(conn, LEDGER_FROM, upto, today[:10])
+    per = {pid: {"point_id": pid, "point": name, "count": 0, "amount": 0.0, "unpaid": 0.0, "extra": 0.0, "over": 0.0, "later_count": 0,
+                 "later_amount": 0.0, "waiting_count": 0, "waiting_pieces": 0, "waiting_sum": 0.0} for pid, name in names.items()}
+    picked = []
+    for e in items(conn, LEDGER_FROM, upto, point_id, report):
+        if e["due"] and e["point_id"] in per:
+            got = per[e["point_id"]]
+            got["count"] += 1
+            got["amount"] = round(got["amount"] + e["due"], 2)
+            got[e["status"]] = round(got[e["status"]] + e["due"], 2)
+            picked.append(e)
+    if upto < today[:10]:
+        for e in items(conn, _next_day(upto), today[:10], point_id, report):
+            if e["due"] and e["point_id"] in per:
+                per[e["point_id"]]["later_count"] += 1
+                per[e["point_id"]]["later_amount"] = round(per[e["point_id"]]["later_amount"] + e["due"], 2)
+    for w in order_report.waiting(conn, today[:10], point_id):
+        if w["point_id"] in per:
+            got = per[w["point_id"]]
+            got["waiting_count"] += 1
+            got["waiting_pieces"] += int(w["pieces"] or 0)
+            got["waiting_sum"] = round(got["waiting_sum"] + w["expected"], 2)
+    rows = sorted(per.values(), key=lambda p: p["point"])
+    out = {"upto": upto, "since": _next_day(upto), "point_id": None if point_id is None else int(point_id), "points": rows, "picked": picked}
+    for key in ("count", "later_count", "waiting_count", "waiting_pieces"):
+        out[key] = sum(p[key] for p in rows)
+    for key in ("amount", "later_amount", "waiting_sum"):
+        out[key] = round(sum(p[key] for p in rows), 2)
+    return out
+
+
+def _finance_open(conn, day: str) -> None:
+    from . import finance
+    try:
+        finance.check_open(conn, day)
+    except finance.FinanceError as err:
+        raise PayoutError(str(err))
+
+
+def close_period(conn, upto, point_id: Optional[int], now: str, author: str, expect: Optional[Dict[int, float]],
+                 today: Optional[str] = None) -> dict:
+    """«Закрыть расчёт по дату»: «Рассчитан» of every item owed with its day up to `upto` of the point (all points with None) — settle's
+    rows, the sums counted here. `expect` (point → the sum the person confirmed in the window) is required: no window, no closing; another
+    sum now refuses it all (the window asks again). One write at a time (BEGIN IMMEDIATE). The closing (point_close) keeps its rows, the sums
+    of each point and of «К начислению» left; the audit and the orders' journal get it. Returns {id, count, amount, upto, points}."""
+    today = (today or now)[:10]
+    if expect is None:
+        raise PayoutError("Сначала проверьте суммы в окне подтверждения и нажмите «Подтвердить».")
+    _finance_open(conn, now[:10])
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        found = close_preview(conn, upto, point_id, today)
+        sums = {p["point_id"]: p["amount"] for p in found["points"] if p["count"]}
+        asked = {int(k): round(float(v), 2) for k, v in expect.items()}
+        asked = {k: v for k, v in asked.items() if v or k in sums}
+        if asked != sums or {int(k) for k in expect} - {p["point_id"] for p in found["points"]}:
+            raise PayoutError("Суммы изменились, пока было открыто окно: проверьте и подтвердите ещё раз.")
+        if not found["picked"]:
+            covered = {pid for c in closings(conn) if not c["cancelled_at"] and c["upto"] >= found["upto"] for pid in c["points"]}
+            if {p["point_id"] for p in found["points"]} <= covered:
+                raise PayoutError("Расчёт уже закрыт по %s: отмечать нечего." % ru_day(found["upto"]))
+        for e in found["picked"]:
+            if _paid_now(conn, e["point_id"], e["item"]) != round(e["paid_sum"], 2):
+                raise PayoutError("Эту позицию только что рассчитали: обновите страницу.")
+        ids: List[int] = []
+        if found["picked"]:
+            _write_settle(conn, found["picked"], found["amount"], now, author, ids)
+        keep = ("point", "count", "amount", "waiting_count", "waiting_pieces", "waiting_sum")
+        detail = {"points": {str(p["point_id"]): {k: p[k] for k in keep} for p in found["points"]}, "ids": ids}
+        close_id = conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
+                                (found["upto"], found["point_id"], now, author, found["amount"], found["count"],
+                                 json.dumps(detail, ensure_ascii=False))).lastrowid
+        store.write_audit(conn, now, author, "point_close", {"id": close_id, "upto": found["upto"], "count": found["count"],
+                                                             "amount": found["amount"], "waiting": found["waiting_sum"],
+                                                             "points": {p["point"]: p["amount"] for p in found["points"]}})
+    except Exception:
+        conn.rollback()
+        raise
+    return {"id": close_id, "count": found["count"], "amount": found["amount"], "upto": found["upto"], "points": found["points"]}
+
+
+def closings(conn, point_id: Optional[int] = None) -> List[dict]:
+    """The closings, the latest day first: {id, upto, since, point_id (None: all the points), at, author, amount, count, points ({point →
+    {point, count, amount, waiting_*}}), ids, cancelled_at, cancelled_by}; with `point_id`, those of that point."""
+    out = []
+    for row in conn.execute("SELECT %s FROM point_close ORDER BY upto DESC, id DESC" % ", ".join(CLOSE_FIELDS)):
+        c = dict(zip(CLOSE_FIELDS, row))
+        detail = json.loads(c.pop("detail") or "{}")
+        c["points"] = {int(k): v for k, v in (detail.get("points") or {}).items()}
+        c["ids"] = detail.get("ids") or []
+        c["since"] = _next_day(c["upto"])
+        if point_id is None or int(point_id) in c["points"]:
+            out.append(c)
+    return out
+
+
+def last_close(conn, point_id: int) -> Optional[dict]:
+    """The point's closing in force with the latest day (not cancelled), else None: «Рассчитано по …, текущий период с …»."""
+    for c in closings(conn, point_id):
+        if not c["cancelled_at"]:
+            return c
+    return None
+
+
+def cancel_close(conn, close_id: int, now: str, author: str) -> dict:
+    """«Отменить закрытие»: the payment rows of this closing still in force are cancelled (kept, marked, as unsettle); the payments made
+    otherwise (before it, a «доплата» after it) stay. The orders' journal and the audit get it. Returns {count, amount}."""
+    found = [c for c in closings(conn) if c["id"] == int(close_id)]
+    if not found:
+        raise PayoutError("Такого закрытия нет.")
+    c = found[0]
+    if c["cancelled_at"]:
+        raise PayoutError("Это закрытие уже отменено.")
+    _finance_open(conn, c["at"][:10])
+    rows: list = []
+    for chunk in range(0, len(c["ids"]), 500):
+        part = c["ids"][chunk:chunk + 500]
+        rows += conn.execute("SELECT id, point_id, item, amount FROM point_paid WHERE cancelled_at IS NULL AND id IN (%s)"
+                             % ",".join("?" * len(part)), part).fetchall()
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
+    for chunk in range(0, len(rows), 500):
+        part = [r[0] for r in rows[chunk:chunk + 500]]
+        conn.execute("UPDATE point_paid SET cancelled_at = ?, cancelled_by = ? WHERE id IN (%s)" % ",".join("?" * len(part)), [now, author] + part)
+    for _, pid, item, amount in rows:
+        order_id = _parts(item)["order"]
+        if order_id:
+            orders.add_event(conn, order_id, now, author, "field", "Закрытие расчёта по %s отменено: %s снова к выплате точке «%s»" % (
+                ru_day(c["upto"]), _money(amount), names.get(pid, pid)))
+    amount = round(sum(r[3] for r in rows), 2)
+    conn.execute("UPDATE point_close SET cancelled_at = ?, cancelled_by = ? WHERE id = ?", (now, author, int(close_id)))
+    store.write_audit(conn, now, author, "point_close_cancel", {"id": int(close_id), "upto": c["upto"], "count": len(rows), "amount": amount})
+    return {"count": len(rows), "amount": amount}
+
+
+def payments(conn, start: str, end: str, point_id: Optional[int] = None) -> List[dict]:
+    """«История расчётов»: each press of «Рассчитан» (the rows of a point written at one moment, as the DDS reads them) of start..end by its
+    day, the newest first: {point_id, point, at, author, count, amount (of the rows in force), cancelled (all its rows cancelled), close
+    (the closing it is of, or None)}."""
+    query = "SELECT id, point_id, paid_at, author, amount, cancelled_at FROM point_paid WHERE substr(paid_at, 1, 10) BETWEEN ? AND ?"
+    args: list = [start, end]
+    if point_id is not None:
+        query, args = query + " AND point_id = ?", args + [int(point_id)]
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
+    of_close = {i: c for c in closings(conn) for i in c["ids"]}
+    groups: Dict[Tuple[int, str], dict] = {}
+    for row_id, pid, at, who, amount, cancelled in conn.execute(query + " ORDER BY id", args):
+        got = groups.setdefault((pid, at), {"point_id": pid, "point": names.get(pid, "точка №%d" % pid), "at": at, "author": who, "count": 0,
+                                            "amount": 0.0, "active": 0, "close": None})
+        got["count"] += 1
+        if not cancelled:
+            got["active"] += 1
+            got["amount"] = round(got["amount"] + amount, 2)
+        got["close"] = got["close"] or of_close.get(row_id)
+    out = list(groups.values())
+    for g in out:
+        g["cancelled"] = not g["active"]
+    return sorted(out, key=lambda g: (g["at"], g["point"]), reverse=True)
+
+
+def last_paid(conn) -> Dict[int, str]:
+    """Point → the moment of its last «Рассчитан» in force."""
+    return {r[0]: r[1] for r in conn.execute("SELECT point_id, MAX(paid_at) FROM point_paid WHERE cancelled_at IS NULL GROUP BY point_id")}

@@ -193,6 +193,10 @@ def audit_text(entry: dict) -> str:
         return text.replace("→ — ", "→ общая ") if d.get("to") is None else text
     if action == "point_paid":
         return "Расчёт с точками: отмечено «Рассчитан» %s поз. на %s ₽" % (d.get("count", "?"), d.get("amount", "?"))
+    if action == "point_close":
+        return "Закрыт расчёт с точками по %s: «Рассчитан» %s поз. на %s ₽" % (d.get("upto", "?"), d.get("count", "?"), d.get("amount", "?"))
+    if action == "point_close_cancel":
+        return "Закрытие расчёта с точками по %s отменено: %s поз. на %s ₽ снова к выплате" % (d.get("upto", "?"), d.get("count", "?"), d.get("amount", "?"))
     if action == "point_paid_cancel":
         return "Расчёт с точкой №%s отменён: %s (%s ₽ снова к выплате)" % (d.get("point", "?"), d.get("item", "?"), d.get("amount", "?"))
     if action == "point_adjust":

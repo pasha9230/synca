@@ -90,5 +90,5 @@ def test_the_office_page_shows_the_waiting_fee_of_a_deleted_order(tmp_path):
     app, owner, tok, conn = panel(tmp_path)
     cid = card_at(conn, "at_point", CAME)
     delete(conn, cid)
-    page = owner.get("/points/payouts").get_data(as_text=True)
+    page = owner.get("/points/payouts?tab=waiting").get_data(as_text=True)               # «К начислению»: its own tab (2026-12-01)
     assert 'data-waiting="' in page and "data-deleted" in page and "заказ удалён" in page

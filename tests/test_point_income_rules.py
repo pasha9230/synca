@@ -448,7 +448,8 @@ def test_a_kpi_premium_and_a_correction_can_be_set_and_cancelled(tmp_path):
 def test_the_ledger_page_operations(tmp_path):
     app, owner, tok, conn, a, b = panel(tmp_path)
     page = owner.get("/points/payouts?from=%s&to=%s&pay=all" % (START, END)).get_data(as_text=True)
-    assert 'data-bulk="fix"' in page and 'data-bulk="cancel"' in page and 'data-bulk="unsettle"' in page and "разовый бонус" in page
+    assert 'data-bulk="fix"' in page and 'data-bulk="cancel"' in page and 'data-bulk="unsettle"' in page
+    assert "разовый бонус" in owner.get("/points/payouts?tab=adjust").get_data(as_text=True)       # the form: «Корректировки» (2026-12-01)
     item = "%d|order:1" % a
     keep = {"from": START, "to": END, "pay": "all"}
     post(owner, "/points/payouts/bulk", tok, action="fix", item=item, part="issue", amount="50", reason="", **keep)
@@ -524,7 +525,7 @@ def test_a_chain_with_no_end_is_shown_to_be_counted_and_not_in_the_sums(tmp_path
     page = mine.get("/my-point/income?pay=all").get_data(as_text=True)
     assert "data-income-waiting" in page and "к начислению" in page and "450" in page
     assert total.search(page).group(1) == before                                    # not in «Всего» before the end
-    office = owner.get("/points/payouts?from=%s&to=%s&pay=all" % (START, END)).get_data(as_text=True)
+    office = owner.get("/points/payouts?from=%s&to=%s&tab=waiting" % (START, END)).get_data(as_text=True)   # its own tab (2026-12-01)
     assert "data-payout-waiting" in office and 'data-waiting="%d|%d"' % (a, returned) in office
     _give_back(conn, returned, "2026-12-14T10:00:00")
     conn.commit()
