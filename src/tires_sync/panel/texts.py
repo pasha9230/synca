@@ -81,6 +81,10 @@ def audit_text(entry: dict) -> str:
     if action == "term_saved":
         return "Условия поставщика: %s · %s · %s, с %s" % (d.get("brand_key", "?"), _pick(TERM_SEASONS, d.get("season")),
                                                            _pick(TERM_SIZES, d.get("size_class")), d.get("valid_from", "?"))
+    if action == "calc_term_added":
+        return "Условия расчёта: %s · %s · %s, поставщик %s %% + ЁЖ %s %%, с %s" % (
+            d.get("brand_key", "?"), {"": "все сезоны", "winter": "зима", "summer": "лето", "all": "всесезон"}.get(d.get("season"), "?"),
+            "R%s" % d["radius"] if d.get("radius") else "все радиусы", d.get("supplier_pct", "?"), d.get("our_pct", "?"), d.get("valid_from", "?"))
     if action == "term_deleted":
         return "Удалены условия поставщика: %s · %s, с %s" % (d.get("brand_key", "?"), d.get("season", "?"), d.get("valid_from", "?"))
     if action == "terms_imported":

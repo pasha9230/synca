@@ -28,9 +28,9 @@
 <tbody>{% for t in terms %}<tr{% if t.state == "old" %} class="muted"{% endif %}><td class="strong">{{ brand_label(t.brand_key) }}</td>
 <td>{{ seasons[t.season] }}</td><td>{{ "R%d" % t.radius if t.radius else "все" }}</td>
 <td class="num">{{ t.supplier_pct|pct(2) }} %</td><td class="num">{{ t.our_pct|pct(2) }} %</td><td class="num"><b>{{ t.total_pct|pct(2) }} %</b></td>
-<td>{{ t.valid_from[8:10] }}.{{ t.valid_from[5:7] }}.{{ t.valid_from[:4] }}</td>
-<td>{% if t.state == "current" %}<span class="badge badge--ok">действует</span>{% elif t.state == "future" %}<span class="badge">с {{ t.valid_from[8:10] }}.{{ t.valid_from[5:7] }}</span>{% else %}<span class="small">заменено</span>{% endif %}</td>
-<td class="small">{{ t.author }} · {{ t.created[8:10] }}.{{ t.created[5:7] }}.{{ t.created[:4] }}</td></tr>
+<td>{{ t.valid_from|day }}</td>
+<td>{% if t.state == "current" %}<span class="badge badge--ok">действует</span>{% elif t.state == "future" %}<span class="badge">с {{ t.valid_from|day }}</span>{% else %}<span class="small">заменено</span>{% endif %}</td>
+<td class="small">{{ t.author }} · {{ t.created|dt_utc }}</td></tr>
 {% else %}<tr><td colspan="9" class="muted">Условий пока нет: добавьте первое строкой выше.</td></tr>{% endfor %}</tbody></table></div>
 </section>
 {% endblock %}
