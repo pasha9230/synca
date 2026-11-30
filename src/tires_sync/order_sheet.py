@@ -31,8 +31,8 @@ COLUMNS = ("Дата счета", "№ заказа MIM", "Перемещени�
            "Цена продажи", "Сумма продажи", "Имя", "Телефон", "ПВЗ", "Этап", "Реализация", "Списание", "Прибыль %", "Прибыль ₽",
            "Уведомление точке", "Уведомление клиенту", "Аккаунт", "Примечание")
 OWNERS = ("Примечание",)                    # never filled (the owner 2026-10-30): «Примечание» is the people's; «Дата» is gone (2026-11-01)
-NOTE_FLAG = "_oth_sold"                     # the owner 13.11: an order the point sold tyres of (part D): its «Примечание» is the panel's comment, sent
-                                            # when it changes (over what was typed in the cell); never for another order
+NOTE_FLAG = "_oth_sold"                     # an order whose tyres were sold from «На ОТХ» (part D): «N шт продали с ОТХ, осталось M шт» (the owner
+                                            # 28.11, over the comment of 13.11) is APPENDED to «Примечание» (oth_note_ops), never written over it
 OPTIONAL = ("Аккаунт",)                     # the owner 2026-11-02: sent apart («extra»), written only where the sheet has the column; a sheet
                                             # without it (or a script before 2026-11-02, which never reads «extra») takes the rest all the same.
                                             # Not written once: when the value changes (changes) a written row follows it, over a correction in the cell
@@ -363,7 +363,7 @@ def rows_of(conn, card_id: int, placed_at: str, with_note: bool = False) -> Dict
     card = orders.get_card(conn, card_id)
     phone, account = sheet_phone(card["client_phone"]), account_label(conn, card)
     return {mark: dict({c: row[c] for c in SENT}, **{"Телефон": phone, "Аккаунт": account},
-                       **({NOTE_FLAG: True, "Примечание": row["Примечание"]} if row.get(NOTE_FLAG) else {}),    # the note of a sale from OTH (13.11)
+                       **({NOTE_FLAG: True, "Примечание": row[OTH_NOTE]} if row.get(NOTE_FLAG) else {}),      # the note of a sale from OTH (28.11)
                        **({"_note": row.get("Примечание") or ""} if with_note else {}))      # «Примечание» of the panel (resync)
             for mark, row in card_rows(conn, card, placed_at, _sent(conn, card_id)).items()}
 
@@ -493,13 +493,39 @@ def oth_invoice(conn, card: dict) -> List[dict]:
     return out
 
 
+OTH_NOTE = "_oth_note"                      # the panel's note of a sale from OTH (the owner 28.11), the row's value: never «Примечание» itself
+OTH_NOTE_SENT = "_oth_note_sent"            # `written`: the note the sheet took last (appended after the owner's text, oth_note_ops)
+OTH_NOTE_TEXT = "%d шт продали с ОТХ, осталось %d шт"
+
+
+def oth_sold_note(conn, card_id: int) -> str:
+    """The owner 28.11: «N шт продали с ОТХ, осталось M шт» of the client's order whose tyres lay on «На ОТХ» and were taken by other orders
+    (sold by the point or by the office): N — the pieces taken (not given back) from the order or its records of storage, M — what still lies
+    in its records (or in the order itself, put on «На ОТХ» the old way). "" when nothing was taken. The rest keeps its own count of days."""
+    from . import oth_point_sale, oth_storage
+    a = int(card_id)
+    records = {int(s["record"]) for s in oth_point_sale.sold_of(conn, a) if s.get("record")}
+    if oth_storage.record_of(conn, a) is not None:
+        records.add(int(oth_storage.record_of(conn, a)))
+    sources = sorted({a} | records)
+    marks = ",".join("?" * len(sources))
+    sold = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item_oth WHERE undone_at = '' AND from_order IN (%s)" % marks, sources).fetchone()[0]
+    if not sold:
+        return ""
+    holders = sorted(records) or [a]
+    left = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item WHERE qty > 0 AND order_id IN (%s)" % ",".join("?" * len(holders)),
+                        holders).fetchone()[0]
+    return OTH_NOTE_TEXT % (int(sold), int(left or 0))
+
+
 def common_of(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] = None) -> dict:
     """The columns of a row that are the order's, not the position's (card_rows)."""
     sent = sent or {}
     from . import oth_point_sale
     sales = bool(oth_point_sale.sold_of(conn, card["id"]))     # the point sold tyres of its record (ТЗ part D, 2026-11-12)
     sold = sales and oth_point_sale.all_sold(conn, card["id"])  # the owner 13.11: «Выполнено» / «О» once every tyre is sold, not for a part
-    note = {NOTE_FLAG: True} if sales else {}                   # the note of the sale goes to «Примечание» (the owner 13.11)
+    text = oth_sold_note(conn, card["id"])                      # the owner 28.11: appended to «Примечание», never written over it
+    note = {NOTE_FLAG: True, OTH_NOTE: text} if text else {}
     from . import oth_storage
     kept = oth_storage.record_of(conn, card["id"])              # the owner 13.11: one row, the stage of the tyres — the client's row follows
     tyres = card                                                # the record of storage its tyres went to (the record has no row of its own)
@@ -594,7 +620,7 @@ def changes(now_rows: Dict[str, dict], written: Dict[str, dict], follow=(), grey
     out = []
     for mark, fields in now_rows.items():
         before = written.get(mark)
-        extra = {c: fields[c] for c in OPTIONAL + (("Примечание",) if fields.get(NOTE_FLAG) else ()) if c in fields and fields[c] != (before or {}).get(c, "")}
+        extra = {c: fields[c] for c in OPTIONAL if c in fields and fields[c] != (before or {}).get(c, "")}   # never «Примечание» (oth_note_ops)
         if before is None:
             op = {"key": mark, "create": True, "fields": {c: fields[c] for c in SENT}}
             if grey:
@@ -773,6 +799,42 @@ def _recheck_phone(http: Transport, url: str, secret: str, ops: List[dict], repl
     return ops, replies, failed
 
 
+def oth_note_ops(current: Dict[str, dict], written: Dict[str, dict]) -> List[dict]:
+    """The note of a sale from OTH (NOTE_FLAG, the owner 28.11) of the rows written and followed, when it is not what the sheet took last:
+    sent as the script of 28.11 «сверка» does with «note» only (no column, no fill): the owner's text in «Примечание» stays, the panel's
+    is put after it (« · »); the panel's earlier note (`note_prev`) is the only part replaced. Never an empty note: a cell is never emptied.
+    REPAIR_CHECK: a script before 28.11 writes nothing of it."""
+    out = []
+    for mark, fields in current.items():
+        before, text = written.get(mark), str(fields.get("Примечание") or "").strip() if fields.get(NOTE_FLAG) else ""
+        if not text or before is None or before.get("_missing") or before.get("_removed") or before.get("_gone"):
+            continue
+        if before.get(OTH_NOTE_SENT) == text:
+            continue
+        out.append({"key": mark, "create": False, "fields": {}, "check": dict(REPAIR_CHECK), "sync": True, "repair": [], "verify": {},
+                    "note": text, "note_prev": before.get(OTH_NOTE_SENT, "")})
+    return out
+
+
+def _send_notes(http: Transport, url: str, secret: str, current: Dict[str, dict], written: Dict[str, dict]) -> Tuple[List[str], str]:
+    """oth_note_ops sent; `written` takes what the sheet took («synced», or «same»: it is there). (the rows taken, why not: "" — it went)."""
+    ops = oth_note_ops(current, written)
+    if not ops:
+        return [], ""
+    try:
+        answer = call(http, url, {"secret": secret, "sheet": SHEET, "rows": ops})
+    except SheetError as err:
+        return [], str(err)[:200]
+    replies = {str(r.get("key")): r for r in answer.get("results") or [] if isinstance(r, dict)}
+    taken = []
+    for op in ops:
+        reply = replies.get(op["key"]) or {}
+        if reply.get("sync") and str(reply.get("status")) in ("synced", "same"):
+            written[op["key"]][OTH_NOTE_SENT] = op["note"]
+            taken.append(op["key"])
+    return taken, ""                                     # a script before 28.11 takes none: never retried for it (no alarm of it)
+
+
 def send_order(conn, card_id: int, url: str, secret: str, http: Transport, now: str) -> str:
     """Send what changed in one order (claimed by the caller); returns what happened, in words. No row is ever removed (the owner
     2026-11-11): an order on «Отмена» gets its columns as any other; a row removed before that (`_removed`) is never made again."""
@@ -785,16 +847,18 @@ def send_order(conn, card_id: int, url: str, secret: str, http: Transport, now: 
     for m in gone:
         written[m]["_gone"] = True
         orders.add_event(conn, card_id, now, AUTHOR, "sheet", "Позиция убрана из заказа: её строку в Google-таблице поправьте вручную.")
-    if not ops:
+    if not ops and not oth_note_ops(current, written):
         conn.execute("UPDATE sheet_order SET rows = ?, seen_event = ?, claim_until = '' WHERE order_id = ?",
                      (json.dumps(written, ensure_ascii=False), seen, card_id))
         conn.commit()
         return "нечего отправлять"
-    try:
-        answer = call(http, url, {"secret": secret, "sheet": SHEET, "rows": ops})
-    except SheetError as err:
-        return _failed(conn, card_id, failing, str(err), now, seen)
-    replies = [r for r in answer.get("results") or [] if isinstance(r, dict)]
+    replies: List[dict] = []
+    if ops:
+        try:
+            answer = call(http, url, {"secret": secret, "sheet": SHEET, "rows": ops})
+        except SheetError as err:
+            return _failed(conn, card_id, failing, str(err), now, seen)
+        replies = [r for r in answer.get("results") or [] if isinstance(r, dict)]
     lost_rows = [op["key"] for op in ops if not op["create"] and _status(replies, op["key"]) == GONE]
     ops, replies, failed = _recreate(http, url, secret, ops, replies, current, lost_rows, grey=not listed(conn, card_id))
     ops, replies, failed = _recheck_phone(http, url, secret, ops, replies, failed)
@@ -819,6 +883,8 @@ def send_order(conn, card_id: int, url: str, secret: str, http: Transport, now: 
             written[op["key"]].pop("_grey", None)
     for op in missing + edited:
         written[op["key"]] = dict(written.get(op["key"], {}), _missing=True)
+    noted, note_failed = _send_notes(http, url, secret, current, written)   # the owner 28.11: appended, after the rows are there
+    why = why or note_failed
     lines = []
     if made:
         lines.append("Записано в Google-таблицу: %d стр." % len(made))
@@ -840,7 +906,9 @@ def send_order(conn, card_id: int, url: str, secret: str, http: Transport, now: 
         lines.append(REMADE % len(remade))
     if edited:
         lines.append(EDITED_LINE % len(edited))
-    lost = [op for op in ops if op not in made + kept + missing + edited]
+    if noted:
+        lines.append("Google-таблица: в «Примечание» дописано, сколько шин продали с ОТХ и сколько осталось: %d стр." % len(noted))
+    lost = [op for op in ops if op not in made + kept + missing + edited] + ([{"key": "note"}] if note_failed else [])
     if lost and not failing:                                               # the script did not take them: they go again (said once)
         lines.append("Google-таблица не приняла %d стр.%s: отправим ещё раз." % (len(lost), " (%s)" % why if why else ""))
     for line in lines:
