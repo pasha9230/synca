@@ -953,10 +953,12 @@ def note_arrival(conn, card_id, who: str, now: str, sent: bool) -> None:
 
 
 def _client_chat(conn, card_id) -> Tuple[Optional[int], str]:
-    """The newest Avito chat of the order whose account may write, or why there is none (as order_engine.send_target)."""
+    """The newest Avito chat of the order whose account may write, or why there is none (as order_engine.send_target; an added order
+    without a chat of its own: the chat of the order it was added to, order_chain.chat_order)."""
+    from . import order_chain
     chats = [(r[0], bool(r[1] and r[2])) for r in conn.execute(
         "SELECT c.id, a.chats_enabled, a.chats_send FROM avito_chat c LEFT JOIN account a ON a.id = c.account_id WHERE c.order_id = ? "
-        "ORDER BY c.last_at DESC, c.id DESC", (card_id,))]
+        "ORDER BY c.last_at DESC, c.id DESC", (order_chain.chat_order(conn, card_id),))]
     if not chats:
         return None, "у заказа нет чата Авито"
     may = [c for c, ok in chats if ok]

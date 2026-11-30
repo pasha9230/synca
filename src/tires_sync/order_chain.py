@@ -129,6 +129,36 @@ def _members(conn, chain: int) -> List[int]:
                                        (chain,)).fetchall()]
 
 
+def chat_order(conn, order_id) -> int:
+    """The order whose Avito chats `order_id` writes to (the owner 2026-11-30, #83 stage 2: one client, one chat for all of their orders):
+    itself when a chat of its own is bound to it; an order made by «Добавить заказ» / «Новый заказ этому клиенту» (made_from) without one,
+    the nearest order it was made from (up the line) that has one, while both stay in the same chain. Else itself. The chat stays that
+    order's (its window, the client's replies); only the messages of this order go to it. Only to an order of the same client (_same_client:
+    a new client of the added order, oth_swap or a change by hand, never writes to the earlier client's chat). Nothing is written."""
+    start = conn.execute("SELECT client_phone, client_name FROM order_card WHERE id = ?", (int(order_id),)).fetchone()
+    current, seen = int(order_id), set()
+    while start is not None and current not in seen and len(seen) < 20:
+        seen.add(current)
+        if conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (current,)).fetchone():
+            return current
+        row = conn.execute("SELECT l.made_from, c.client_phone, c.client_name FROM order_chain l JOIN order_chain s ON s.order_id = l.made_from "
+                           "AND s.chain = l.chain JOIN order_card c ON c.id = l.made_from WHERE l.order_id = ? AND l.made_from > 0", (current,)).fetchone()
+        if row is None or not _same_client(start, row[1:]):
+            break
+        current = row[0]
+    return int(order_id)
+
+
+def _same_client(one, other) -> bool:
+    """(phone, name) of two orders name one client: the same phone when both have one; else the same name (what «Добавить заказ» copied)."""
+    from . import clients
+    phones = clients.normalize(one[0]), clients.normalize(other[0])
+    if all(phones):
+        return phones[0] == phones[1]
+    names = [" ".join(str(n or "").lower().split()) for n in (one[1], other[1])]
+    return bool(names[0]) and names[0] == names[1]
+
+
 COPIED = ("client_name", "client_phone", "point_id", "responsible", "source")
 MADE_FROM = "Создан из заказа №%s: тот же клиент"
 GONE_TAG = "Создавший user удален"                 # the owner 2026-11-20, word for word (a tag is at most 30 signs)
@@ -158,7 +188,7 @@ def _removed(conn, login: str) -> bool:
 
 def again(conn, order_id: int, now: str, author: str, staff: Optional[set] = None, admin: str = "") -> Tuple[int, bool]:
     """«Добавить заказ» of an order (the owner 2026-11-19): a new order of the same client — the name, the phone, the point and the source
-    copied, no tyres, no chat — on the first stage, tied to the chain. Its responsible is the person who makes it (a member of `staff`,
+    copied, no tyres, no chat bound — on the first stage, tied to the chain (its messages to the client go to the chat of `order_id`: chat_order). Its responsible is the person who makes it (a member of `staff`,
     the owner 2026-11-20); else (no staff given, the owner working as a point) the earlier order's, as below. An open order of the same phone does not stop it:
     the person asked for a second order (create_card's many_open); the guard of a double press stays on every other way to make one.
     Returns (the order, made now): False — a press within TWIN_SECONDS gave the order made a moment ago (re-review N2: say so).

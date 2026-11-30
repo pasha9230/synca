@@ -1524,7 +1524,8 @@ def register(app) -> None:
         mim_window = (bool(request.args.get("mim")) and own_point() is None and can_post("order_webmim_cabinet")    # «Сверка с кабинетом MIM»
                       and webmim_cabinet.enabled(conn))                  # right after the press: the window stays (the owner 2026-11-09)
         open_messages = open_messages and not mim_window                 # one window at a time: its own link opens the messages
-        linked = chats_store.chats_of_order(conn, card_id)
+        shared_from = order_chain.chat_order(conn, card_id)               # an added order shows the client's chat of its first order (#83 stage 2)
+        linked = [dict(ch, shared_from=shared_from if shared_from != card_id else None) for ch in chats_store.chats_of_order(conn, shared_from)]
         links, bind, chat_ref, origin = linked, chat_bind_view(conn, card, linked), orders.chat_link(card["avito_chat"]), None
         money = orders.totals(card["items"])
         if own_point() is not None:                                      # the manager of a point (the owner 2026-10-22): an order not from the

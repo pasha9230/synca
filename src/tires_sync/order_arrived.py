@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional
 
 from . import order_manager as mgr, orders, store
+from .order_chain import chat_order
 
 GRACE_MINUTES = 30
 REPEAT_HOURS = 24
@@ -69,9 +70,15 @@ def told(conn, card: dict, now: str) -> bool:
     if conn.execute("SELECT 1 FROM order_task WHERE order_id = ? AND kind = 'message' AND title = ? AND status = 'done' AND done_at >= ? LIMIT 1",
                     (card["id"], mgr.ARRIVED_TEMPLATE, since)).fetchone():
         return True
-    return conn.execute("SELECT 1 FROM chat_send_log l JOIN avito_chat c ON c.id = l.chat_row WHERE c.order_id = ? AND l.status = 'sent' "
-                        "AND l.at >= ? AND l.token NOT LIKE 'reserve-%' AND l.token NOT LIKE 'task-%' AND l.token NOT LIKE 'test-%' LIMIT 1",
-                        (card["id"], since)).fetchone() is not None    # a person's answer in its chat since (not the system's own texts): told
+    tokens = [r[0] for r in conn.execute(
+        "SELECT l.token FROM chat_send_log l JOIN avito_chat c ON c.id = l.chat_row WHERE c.order_id = ? AND l.status = 'sent' "
+        "AND l.at >= ? AND l.token NOT LIKE 'reserve-%' AND l.token NOT LIKE 'task-%' AND l.token NOT LIKE 'test-%'",
+        (chat_order(conn, card["id"]), since))]                  # a person's answer in its chat since (not the system's own texts): told;
+    return any(not _OTHER_ORDER.match(str(t)) or _OTHER_ORDER.match(str(t)).group(1) == str(card["id"]) for t in tokens)   # never the
+                                                                 # messages of another order of the client in the shared chat (#83 stage 2)
+
+
+_OTHER_ORDER = re.compile(r"(?:arrived|wait|autosend)-(\d+)-")
 
 
 def reason(conn, card: dict, now: str) -> str:
