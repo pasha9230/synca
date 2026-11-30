@@ -101,7 +101,8 @@ def register(app) -> None:
             fact=sales_store.summarize(fact_rows), fact_by_brand={r["key"]: r for r in sales_store.breakdown(fact_rows, "brand")},
             chart_profit=economics_view.chart(series, "profit"), chart_ads=economics_view.chart(series, "ads"),
             chart_margin=economics_view.chart(series, "margin_pct"), has_terms=bool(terms_store.list_terms(conn)),
-            first_account=connections.display_name(conn, accounts[0]["id"]) if accounts else "", many_accounts=len(accounts) > 1)
+            first_account=connections.display_name(conn, accounts[0]["id"]) if accounts else "", many_accounts=len(accounts) > 1,
+            fact_from=(today - timedelta(days=29)).isoformat(), fact_to=today.isoformat())
 
     # ---- one brand ------------------------------------------------------------------------------------------------------
     @app.route("/economics/brand")

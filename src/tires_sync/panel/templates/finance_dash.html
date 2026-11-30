@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Дашборд · Tires Sync{% endblock %}
+{% macro val(kind, v) %}{% if v is none %}—{% elif kind == "money" %}{{ v|money }}{% elif kind == "pct" %}{{ v|pct(1) }} %{% elif kind == "count" %}{{ v }}{% else %}{{ v|pct(1) }}{% endif %}{% endmacro %}
+{% macro change(c) %}{% if c.delta is none %}<span class="muted">нет сравнения</span>{% elif not c.delta %}<span class="muted">без изменений</span>{% else %}<span class="{{ 'text-ok' if c.good else 'text-err' }}">{% if c.kind == "pct" %}{{ "+" if c.delta > 0 else "−" }}{{ c.delta|abs|pct(1) }} п.п.{% elif c.kind == "money" %}{{ c.delta|money_delta }}{% else %}{{ "+" if c.delta > 0 else "−" }}{{ c.delta|abs|pct(1) }}{% endif %}{% if c.rel is not none %} ({{ "+" if c.rel > 0 else "−" }}{{ c.rel|abs|pct(1) }} %){% endif %}</span>{% endif %}{% endmacro %}
+{% block content %}
+<header class="page-head"><div><h1>Дашборд<span class="help-q" tabindex="0" data-tip="Главные цифры периода и сравнение с прошлым периодом той же длины. Продажи — по дню продажи, как в «Разделе прибыли»: проверенные периоды из импорта, остальные дни — из панели. Расходы — из «Финансов → Расходы», делятся по аккаунтам как в «Разделе прибыли». Только просмотр: цены, фид и Авито здесь не меняются.">?</span></h1>
+<p class="muted small">{{ d.start|day }} — {{ d.end|day }}; сравнение с {{ d.prev_start|day }} — {{ d.prev_end|day }}</p></div></header>
+<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-dash-filters>
+<label class="field"><span class="label">Период</span><select class="select" name="p">{% for key, label in periods.items() %}<option value="{{ key }}"{% if key == d.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">С (свой)</span><input class="input" type="date" name="from" value="{{ d.start }}"></label>
+<label class="field"><span class="label">По (свой)</span><input class="input" type="date" name="to" value="{{ d.end }}"></label>
+{% for key, label in slices.items() %}<label class="field"><span class="label">{{ label }}</span><select class="select" name="{{ key }}"><option value="">Все</option>
+{% for v in d.options[key] %}<option value="{{ v }}"{% if d.chosen.get(key) == v %} selected{% endif %}>{{ names.get(v, v) if key == "manager" else v }}</option>{% endfor %}</select></label>{% endfor %}
+<button class="btn btn--primary">Показать</button>{% if d.chosen %} <a class="btn btn--secondary" href="/dashboard?p={{ d.kind }}&from={{ d.start }}&to={{ d.end }}">Сбросить срезы</a>{% endif %}</form>
+{% if d.imported %}<p class="small muted">Проверенные периоды (импорт) в расчёте: {% for a, b in d.imported %}{{ a|day }}–{{ b|day }}{% if not loop.last %}, {% endif %}{% endfor %} — по строкам файла; менеджера и сезона в файле нет.</p>{% endif %}
+
+<section class="card" style="margin-bottom:var(--s-4)" data-dash-cards><div class="card-head"><h3>Главные цифры</h3><span class="sub">рядом — изменение к прошлому периоду</span></div>
+<div class="card-body tiles tiles--row" style="flex-wrap:wrap">
+{% for c in d.cards %}<div class="tile" data-card="{{ c.key }}"><span class="tile-label">{{ c.name }}</span><span class="tile-value">{{ val(c.kind, c.value) }}</span><span class="tile-sub">{{ change(c) }}</span></div>{% endfor %}
+</div>
+<div class="card-body small muted">Наценка — до расходов. Расходы — из «Расходов» (свои аккаунта, выплаты точкам по шинам к оплате, общие по проданным шинам) за вычетом корректировок раздела прибыли{% if d.chosen and d.chosen.keys()|list != ["account"] %}; в срезе — доля расходов аккаунта по его проданным шинам{% endif %}. Невыкуп и отмена — в % от шин периода (продано + невыкуп + отмена). Авито — по данным «Аналитики рекламы»; у аккаунта без них — статьи «Авито…» из «Расходов»{% if d.chosen and d.chosen.keys()|list != ["account"] %}; в срезе по бренду, размеру и т.п. не делится{% endif %}. Выплаты точкам на шину — по правилу дохода точек{% if d.fees_hidden %}; в срезе, кроме среза по точке, не считаются{% endif %}.</div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-dash-signals><div class="card-head"><h3>Точки роста и просадки</h3><span class="sub">подсказки, ничего не меняется само</span></div>
+<div class="card-body">{% if d.signals %}<ul class="stack" style="list-style:none;padding:0;margin:0">{% for s in d.signals %}<li data-signal="{{ s.key }}" style="margin-bottom:var(--s-3)"><b class="{{ 'text-err' if s.level == 'warn' else '' }}">{{ s.title }}</b><br><span class="small">{{ s.text }}</span><br><span class="small"><b>Что сделать:</b> {{ s.advice }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">Сигналов нет: всё в пределах порогов.</p>{% endif %}
+<details style="margin-top:var(--s-3)"><summary class="small">Пороги сигналов</summary>
+<form method="post" action="/dashboard/settings" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-top:var(--s-2)" data-dash-settings>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ keep }}">
+{% for key, label in setting_names.items() %}<label class="field"><span class="label">{{ label }}</span><input class="input" name="{{ key }}" value="{{ d.settings[key] }}" inputmode="decimal" style="width:7rem"></label>{% endfor %}
+<button class="btn btn--secondary">Сохранить пороги</button></form>
+<p class="small muted">Продажи недели — 7 дней по конец периода против 7 дней до них. Остальное — период против прошлого. Ходовые — первые размеры по проданным шинам.</p></details></div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-dash-weeks><div class="card-head"><h3>По неделям</h3><span class="sub">оборот и чистая прибыль (после расходов), понедельник — воскресенье</span></div>
+<div class="card-body" style="overflow-x:auto"><div style="display:flex;gap:var(--s-2);align-items:flex-end;height:180px;min-width:{{ d.weeks|length * 56 }}px" role="img" aria-label="Оборот и чистая прибыль по неделям">
+{% for w in d.weeks %}<div style="flex:1;display:flex;flex-direction:column;align-items:center;height:100%" data-week="{{ w.start }}" title="{{ w.start|day }}–{{ w.end|day }}: оборот {{ w.revenue|money }}, чистая прибыль {{ w.net|money }}, шин {{ w.pieces }}">
+<div style="flex:1;display:flex;gap:2px;align-items:flex-end;width:100%"><div style="flex:1;height:{{ w.revenue_h }}%;background:var(--c-accent,#3b82f6);border-radius:2px 2px 0 0"></div><div style="flex:1;height:{{ w.net_h }}%;background:{{ 'var(--c-ok,#16a34a)' if w.net >= 0 else 'var(--c-err,#dc2626)' }};border-radius:2px 2px 0 0"></div></div>
+<span class="small muted">{{ w.start[8:10] }}.{{ w.start[5:7] }}</span></div>{% endfor %}</div>
+<p class="small muted"><span style="display:inline-block;width:10px;height:10px;background:var(--c-accent,#3b82f6)"></span> оборот · <span style="display:inline-block;width:10px;height:10px;background:var(--c-ok,#16a34a)"></span> чистая прибыль (красным — убыток). Наведите на столбец — цифры.</p>
+<table class="table small"><thead><tr><th>Неделя</th>{% for w in d.weeks %}<th>{{ w.start[8:10] }}.{{ w.start[5:7] }}</th>{% endfor %}</tr></thead><tbody>
+<tr><td>Оборот</td>{% for w in d.weeks %}<td>{{ w.revenue|money }}</td>{% endfor %}</tr><tr><td>Чистая прибыль</td>{% for w in d.weeks %}<td>{{ w.net|money }}</td>{% endfor %}</tr><tr><td>Шин</td>{% for w in d.weeks %}<td>{{ w.pieces }}</td>{% endfor %}</tr></tbody></table></div></section>
+
+<div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:var(--s-4);margin-bottom:var(--s-4)">
+{% for title, rows, attr in (("Топ моделей", d.models, "models"), ("Топ размеров", d.sizes, "sizes")) %}<section class="card" data-dash-{{ attr }}><div class="card-head"><h3>{{ title }}</h3><span class="sub">по проданным шинам</span></div>
+<div class="card-body" style="overflow-x:auto">{% if rows %}<table class="table"><thead><tr><th></th><th>Шин</th><th>Оборот</th><th>Наценка на шину</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ r.pieces }}</td><td>{{ r.revenue|money }}</td><td>{{ r.profit_per_tyre|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Продаж нет.</p>{% endif %}</div></section>{% endfor %}
+</div>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-dash-points><div class="card-head"><h3>Точки</h3><span class="sub">продажи и невыкуп</span></div>
+<div class="card-body" style="overflow-x:auto">{% if d.points %}<table class="table"><thead><tr><th>Точка</th><th>Шин продано</th><th>Оборот</th><th>Наценка</th><th>Невыкуп, шт</th><th>Отмена, шт</th><th>Невыкуп, %</th></tr></thead><tbody>
+{% for r in d.points %}<tr data-point="{{ r.name }}"><td>{{ r.name }}</td><td>{{ r.pieces }}</td><td>{{ r.revenue|money }}</td><td>{{ r.profit|money }}</td><td>{{ r.refused }}</td><td>{{ r.cancelled }}</td><td>{{ (r.refuse_pct|pct(1) ~ " %") if r.refuse_pct is not none else "—" }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Нет данных.</p>{% endif %}</div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-dash-accounts><div class="card-head"><h3>Аккаунты</h3><span class="sub">прибыль на шину и Авито на шину</span></div>
+<div class="card-body" style="overflow-x:auto">{% if d.accounts %}<table class="table"><thead><tr><th>Аккаунт</th><th>Шин продано</th><th>Наценка</th><th>Расходы</th><th>Чистая прибыль</th><th>Прибыль на шину</th><th>Авито</th><th>Авито на шину</th></tr></thead><tbody>
+{% for r in d.accounts %}<tr data-account="{{ r.name }}"><td>{{ r.name }}</td><td>{{ r.pieces }}</td><td>{{ r.profit|money }}</td><td>{{ r.expenses|money }}</td><td>{{ r.net|money }}</td><td>{{ r.net_per_tyre|money }}</td><td>{{ r.avito|money }}</td><td>{{ r.avito_per_tyre|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Продаж нет.</p>{% endif %}</div></section>
+{% endblock %}

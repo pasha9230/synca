@@ -20,7 +20,7 @@
 <div class="tile"><span class="tile-label">Выручка</span><span class="tile-value">{{ fact.sale|money }}</span><span class="tile-sub">по цене поставщика {{ fact.price|money }}</span></div>
 <div class="tile"><span class="tile-label">Прибыль</span><span class="tile-value">{{ fact.margin|money }}</span><span class="tile-sub">после всех условий и расходов</span></div>
 <div class="tile"><span class="tile-label">Маржа</span><span class="tile-value">{{ fact.margin_pct_price|pct }} %</span><span class="tile-sub">от цены поставщика</span></div>
-</div></section>
+</div>{% set fin = finance_brief(fact_from, fact_to) %}{% if fin and fin.pieces %}<p class="small" style="padding:0 var(--s-5) var(--s-4)" data-finance-brief>С расходами «Финансов» (как в «Разделе прибыли»): наценка на шину {{ fin.profit_per_tyre|money }}, расходы на шину {{ (fin.expenses / fin.pieces)|money }}, чистая прибыль на шину <b>{{ fin.net_per_tyre|money }}</b>; выплаты точкам на шину {{ fin.point_per_tyre|money }} · <a href="/dashboard?p=custom&from={{ fact_from }}&to={{ fact_to }}">Дашборд</a></p>{% endif %}</section>
 
 <section class="card">
 <div class="card-head"><h3>Динамика</h3><span class="sub">{% if pick %}бренд {{ pick }}{% else %}все бренды{% endif %} · последние 30 дней · график по всему каталогу, без фильтров сезона и радиуса</span>
