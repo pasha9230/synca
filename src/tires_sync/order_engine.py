@@ -351,12 +351,14 @@ def _no_marks(text: str) -> None:
 
 def send_target(conn, task: dict, prefer=None) -> Tuple[Optional[dict], str]:
     """The Avito chat a message to the client goes to (the preferred chat when it is the order's and may write, else the newest that may),
-    and why it cannot go when there is none. Messages to the manager never go to a chat of the client."""
+    and why it cannot go when there is none. Messages to the manager never go to a chat of the client. An order added to a client's order
+    without a chat of its own writes to that order's chat (order_chain.chat_order, #83 stage 2)."""
     if audience(conn, task) != "client":
         return None, "Это сообщение не клиенту: в чат Авито оно не отправляется."
+    from . import order_chain
     chats = [{"id": r[0], "account_id": r[1], "may": bool(r[2] and r[3])} for r in conn.execute(
         "SELECT c.id, c.account_id, a.chats_enabled, a.chats_send FROM avito_chat c LEFT JOIN account a ON a.id = c.account_id WHERE c.order_id = ? "
-        "ORDER BY c.last_at DESC, c.id DESC", (task["order_id"],))]
+        "ORDER BY c.last_at DESC, c.id DESC", (order_chain.chat_order(conn, task["order_id"]),))]
     if not chats:
         return None, "У заказа нет чата Авито: отправьте текст вручную и отметьте «Отправлено вручную»."
     may = [c for c in chats if c["may"]]

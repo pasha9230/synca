@@ -538,7 +538,9 @@ def _base(card: dict, sent, state: dict):
 def _unread(conn, card: dict, sent, state: dict, now: str) -> list:
     """The messages of the order's chats after the reminder, within its 8 hours, not read yet: [(id, at, direction, text)] by the time
     written. The client's and the staff's; a call, a system line and a deleted one are no message."""
-    rows = [r[0] for r in conn.execute("SELECT id FROM avito_chat WHERE order_id = ? OR id = ? AND order_id IS NULL", (card["id"], sent[1]))]
+    from . import order_chain                                   # an added order reads the chat it writes to (#83 stage 2)
+    rows = [r[0] for r in conn.execute("SELECT id FROM avito_chat WHERE order_id = ? OR id = ? AND order_id IS NULL",
+                                       (order_chain.chat_order(conn, card["id"]), sent[1]))]
     if not rows:
         return []
     last = (datetime.fromisoformat(sent[0]) + NO_ANSWER).isoformat(timespec="seconds")

@@ -40,10 +40,12 @@ log = logging.getLogger("tires_sync.orders")
 
 
 def no_chat(conn, card: dict) -> bool:
-    """No Avito chat: the field «Чат Авито» is empty and no chat of «Чаты» is bound to the order."""
+    """No Avito chat: the field «Чат Авито» is empty and no chat of «Чаты» is bound to the order (nor, to an added order, to the order it
+    was added to: its messages go there, order_chain.chat_order)."""
     if str(card.get("avito_chat") or "").strip():
         return False
-    return conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (card["id"],)).fetchone() is None
+    from . import order_chain
+    return conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (order_chain.chat_order(conn, card["id"]),)).fetchone() is None
 
 
 def called(conn, card: dict) -> bool:

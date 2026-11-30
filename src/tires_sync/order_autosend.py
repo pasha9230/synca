@@ -221,7 +221,8 @@ def _task(conn, item: dict, why: str, note: str, now: str) -> None:
     if get(conn, item["id"])["status"] == "cancelled":               # cancelled meanwhile (the client changed): no task with its old text
         return
     mark = conn.execute("SELECT c.order_id FROM chat_send_log l LEFT JOIN avito_chat c ON c.id = l.chat_row WHERE l.token = ?", (item["token"],)).fetchone()
-    if mark is not None and mark[0] != item["order_id"]:             # its chat is no longer the order's (oth_swap: another client now): never
+    from . import order_chain                                        # an added order writes to the chat of its first order (#83 stage 2)
+    if mark is not None and mark[0] != order_chain.chat_order(conn, item["order_id"]):   # its chat is no longer the order's (oth_swap: another client now): never
         return                                                       # «напишите клиенту вручную» with the old client's text (night-build)
     from . import order_notify, tasks
     try:

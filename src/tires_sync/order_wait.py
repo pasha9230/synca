@@ -746,7 +746,8 @@ def _call_note(conn, card: dict, lines: List[dict], picks: List, stock: List, pr
         shown.append("%s%s (%d шт. нужно, в наличии %d), цена %s" % ("аналог " if kind == "analog" else "", name, line["qty"], pick.stock,
                                                                     templates.money(price) + " ₽ за штуку" if price else "не определена"))
     items = "; ".join("%s — %d шт." % (i["name"], i["qty"]) for i in card.get("items") or []) or "позиций нет"
-    has_chat = conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (card["id"],)).fetchone() is not None
+    from . import order_chain
+    has_chat = conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (order_chain.chat_order(conn, card["id"]),)).fetchone() is not None
     head = "Написать в чат Авито из панели нельзя" if has_chat else "Чата Авито нет"       # a chat whose account does not send (the review 2026-11-27)
     return ("%s (%s): позвоните клиенту и сообщите, что %s. Клиент: %s, телефон %s. Состав заказа: %s. Появилось: %s." % (
         head, (why or "чат не найден").rstrip("."),"появился аналог" if analog else "нужные шины появились в наличии", card["client_name"] or "имя не указано",

@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional
 
 from . import order_manager as mgr, orders, store
+from .order_chain import chat_order
 
 GRACE_MINUTES = 30
 REPEAT_HOURS = 24
@@ -71,7 +72,7 @@ def told(conn, card: dict, now: str) -> bool:
         return True
     return conn.execute("SELECT 1 FROM chat_send_log l JOIN avito_chat c ON c.id = l.chat_row WHERE c.order_id = ? AND l.status = 'sent' "
                         "AND l.at >= ? AND l.token NOT LIKE 'reserve-%' AND l.token NOT LIKE 'task-%' AND l.token NOT LIKE 'test-%' LIMIT 1",
-                        (card["id"], since)).fetchone() is not None    # a person's answer in its chat since (not the system's own texts): told
+                        (chat_order(conn, card["id"]), since)).fetchone() is not None    # a person's answer in its chat since (not the system's own texts): told
 
 
 def reason(conn, card: dict, now: str) -> str:
