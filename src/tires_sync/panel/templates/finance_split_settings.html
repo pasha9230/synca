@@ -8,22 +8,22 @@
 {% set post_ok = can_post("finance_split_settings_save") %}
 <section class="card" style="margin-bottom:var(--s-4)" data-split-members><div class="card-head"><h3>Участники</h3><span class="help-q" tabindex="0" data-tip="Держатель активов и партнёры. «Получено на карту» выбранных пользователей панели считается деньгами у участника на руках.">?</span></div><div class="card-body" style="overflow-x:auto">
 <form method="post" action="/finance/split/settings" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="members">
-<table class="table"><thead><tr><th>Имя</th><th>Роль</th><th>Пользователи панели («на руках»)</th></tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th>Имя</th><th>Роль</th><th>Пользователи панели («на руках»)</th></tr></thead><tbody>
 {% for m in data.members + [none, none] %}{% set i = loop.index0 %}<tr><td><input type="hidden" name="m_id" value="{{ m.id if m else '' }}"><input class="input" name="m_name" value="{{ m.name if m else '' }}" maxlength="40"></td>
 <td><select class="select" name="m_role"><option value="">—</option>{% for code, label in roles.items() %}<option value="{{ code }}"{% if m and m.role == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
 <td>{% for o in staff %}<label class="small" style="margin-right:var(--s-3)"><input type="checkbox" name="m_logins_{{ i }}" value="{{ o.login }}"{% if m and o.login in m.logins %} checked{% endif %}> {{ o.label }}</label>{% endfor %}</td></tr>{% endfor %}
-</tbody></table>{% if post_ok %}<button class="btn btn--primary">Сохранить участников</button>{% endif %}<span class="small muted"> Пустая новая строка не сохраняется; чтобы убрать участника, сотрите имя (нельзя, если он указан в расходах).</span></form></div></section>
+</tbody></table></div>{% if post_ok %}<button class="btn btn--primary">Сохранить участников</button>{% endif %}<span class="small muted"> Пустая новая строка не сохраняется; чтобы убрать участника, сотрите имя (нельзя, если он указан в расходах).</span></form></div></section>
 <section class="card" style="margin-bottom:var(--s-4)" data-split-accounts-form><div class="card-head"><h3>Аккаунты Авито и доли, %</h3><span class="help-q" tabindex="0" data-tip="Аккаунт — его подпись в колонке «Аккаунт» таблицы заказов. «Другие подписи» — как он назван в файлах (через запятую). Сумма долей аккаунта — 100 %.">?</span></div><div class="card-body" style="overflow-x:auto">
 {% if data.members %}<form method="post" action="/finance/split/settings" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="accounts">
-<table class="table"><thead><tr><th>Аккаунт</th><th>Другие подписи</th>{% for m in data.members %}<th>{{ m.name }}</th>{% endfor %}</tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th>Аккаунт</th><th>Другие подписи</th>{% for m in data.members %}<th>{{ m.name }}</th>{% endfor %}</tr></thead><tbody>
 {% for a in data.accounts + [none, none] %}<tr><td><input class="input" name="a_label" value="{{ a.label if a else '' }}" maxlength="40"></td><td><input class="input" name="a_aliases" value="{{ a.aliases|join(', ') if a else '' }}"></td>
 {% for m in data.members %}<td><input class="input" name="a_share_{{ m.id }}" inputmode="decimal" style="max-width:6rem" value="{{ (('%.4f'|format(a.shares.get(m.id, 0))).rstrip('0').rstrip('.')) if a and a.shares.get(m.id) else '' }}"></td>{% endfor %}</tr>{% endfor %}
-</tbody></table>{% if post_ok %}<button class="btn btn--primary">Сохранить доли</button>{% endif %}</form>{% else %}<p class="muted">Сначала добавьте участников.</p>{% endif %}</div></section>
+</tbody></table></div>{% if post_ok %}<button class="btn btn--primary">Сохранить доли</button>{% endif %}</form>{% else %}<p class="muted">Сначала добавьте участников.</p>{% endif %}</div></section>
 <section class="card" style="margin-bottom:var(--s-4)" data-split-rules><div class="card-head"><h3>Статьи аккаунта</h3><span class="help-q" tabindex="0" data-tip="Расход статьи без своего «Чей расход» ложится на этот аккаунт (Авито аккаунта, подписка партнёра). «Выплата точкам» делится по шинам, за которые платим точкам; остальные — общие, по проданным шинам.">?</span></div><div class="card-body">
 {% if data.accounts %}<form method="post" action="/finance/split/settings" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="rules">
-<table class="table"><thead><tr><th>Статья</th><th>Аккаунт</th></tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th>Статья</th><th>Аккаунт</th></tr></thead><tbody>
 {% for article, label in (data.rules.items()|list) + [("", ""), ("", "")] %}<tr><td><input class="input" name="r_article" list="split-articles" value="{{ article }}" maxlength="60"></td>
 <td><select class="select" name="r_account"><option value="">—</option>{% for a in data.accounts %}<option value="{{ a.label }}"{% if a.label == label %} selected{% endif %}>{{ a.label }}</option>{% endfor %}</select></td></tr>{% endfor %}
-</tbody></table><datalist id="split-articles">{% for a in articles %}<option value="{{ a }}">{% endfor %}</datalist>
+</tbody></table></div><datalist id="split-articles">{% for a in articles %}<option value="{{ a }}">{% endfor %}</datalist>
 {% if post_ok %}<button class="btn btn--primary">Сохранить статьи</button>{% endif %}</form>{% else %}<p class="muted">Сначала добавьте аккаунты.</p>{% endif %}</div></section>
 {% endblock %}
