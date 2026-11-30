@@ -30,7 +30,7 @@
 {% macro term_rows(rows, show_from) %}<div class="table-wrap"><table class="table table--plain">
 <thead><tr><th>Сезон</th><th>Радиус</th><th class="num">Поставщик</th><th class="num">ЁЖ</th><th class="num">Итого</th><th>Действует с</th><th>Кто и когда</th></tr></thead>
 <tbody>{% for t in rows %}<tr><td>{{ t.season_name }}</td><td>{{ t.size }}</td><td class="num">{{ t.supplier_pct|pct(2) }} %</td><td class="num">{{ t.our_pct|pct(2) }} %</td><td class="num"><b>{{ t.total_pct|pct(2) }} %</b></td>
-<td>{{ t.valid_from|day }}</td><td class="small muted">{{ t.author }} · {{ t.created|dt_utc }}</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
+<td>{{ t.valid_from|day }}</td><td class="small muted">{{ t.author }} · {{ t.created|dt_utc }}{% if t.replaced %} · <span data-calc-replaced>{{ t.replaced }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
 <div class="card-body stack">
 {% for g in groups %}<div class="stack" data-calc-brand="{{ g.brand }}" style="gap:6px">
 <h4 style="margin:0">{{ g.label }} <a class="btn btn--link-gray btn--xs" href="/settings/calc-terms?brand={{ g.brand|urlencode }}#calc-terms-new">+ условие</a></h4>

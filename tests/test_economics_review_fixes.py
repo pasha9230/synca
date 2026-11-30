@@ -112,18 +112,20 @@ def test_percent_signs_minus_signs_and_blank_markdown(tmp_path):
     assert got["winter"]["markdown_pct"] == -8.5 and got["winter"]["bonus_pct"] == 13.0 and got["summer"]["markdown_pct"] == -5.0
 
 
-def test_a_new_import_of_the_same_date_is_a_newer_version_and_a_failed_one_changes_nothing(tmp_path):
+def test_a_new_import_of_the_same_date_replaces_that_date_and_a_failed_one_changes_nothing(tmp_path):
     from tires_sync import economics
     conn = store.connect(tmp_path / "t.db")
     first = "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-5\nIKON;лето;все радиусы;-4\n"
     terms.import_csv(conn, first, "2026-09-01", ["IKON TYRES"], "2026-10-09T10:00:00", "owner")
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T11:00:00", "owner")
+    from tires_sync import calc_terms
     rows = terms.list_terms(conn)
-    assert len(rows) == 9                         # every version is kept; «все радиусы» also written for «до R17» and «выше R17»
-    assert economics.pick_terms(rows, "IKON TYRES", "winter", 16, "2026-09-02")["markdown_pct"] == -6.0   # the newer of the day wins
-    assert economics.pick_terms(rows, "IKON TYRES", "summer", 16, "2026-09-02")["markdown_pct"] == -4.0
+    assert len(rows) == 3                         # the new file only («все радиусы» also written for «до R17» and «выше R17»)
+    assert economics.pick_terms(rows, "IKON TYRES", "winter", 16, "2026-09-02")["markdown_pct"] == -6.0
+    assert economics.pick_terms(rows, "IKON TYRES", "summer", 16, "2026-09-02") is None             # summer of the old file no longer counts
+    assert len(calc_terms.list_terms(conn, with_replaced=True)) == 9                               # …but it is kept, marked
     done, errors = terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nNobody;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T12:00:00", "owner")
-    assert done == 0 and errors and len(terms.list_terms(conn)) == 9                                       # nothing valid: nothing written
+    assert done == 0 and errors and len(terms.list_terms(conn)) == 3                                       # nothing valid: nothing replaced
     assert [e["action"] for e in store.list_audit(conn, 10)] == ["terms_imported", "terms_imported"]
 
 

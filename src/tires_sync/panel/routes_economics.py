@@ -184,7 +184,7 @@ def register(app) -> None:
         except ValueError as err:
             flash(str(err))
             return back_to_terms()
-        message = "Загружено строк: %d (в «Условия расчёта», новыми версиями на эту дату), ошибок: %d." % (done, len(errors)) if done else \
+        message = "Загружено строк: %d (в «Условия расчёта»: условия таблицы на эту дату заменены, прежние — в истории), ошибок: %d." % (done, len(errors)) if done else \
             "Ничего не загружено, ошибок: %d (прежние условия не тронуты)." % len(errors)
         if errors:
             message += " " + "; ".join(errors[:5])

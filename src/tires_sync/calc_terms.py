@@ -26,7 +26,7 @@ SMALL_MAX = 17                           # the split of the pricing and of the u
 RADII = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
 LIMITS = (-50.0, 50.0)
 COLUMNS = ("id, brand_key, season, radius, size_class, supplier_pct, our_pct, discount_pct, bonus_pct, markdown_pct, valid_from, created,"
-           " author, source")
+           " author, source, replaced")
 EDITORS = frozenset({"owner", "partner"})
 MOVED_KEY = "calc_terms.moved_supplier_terms"
 OLD_DEFAULT_DAY = "2026-10-01"           # an old row without any day (the owner 2026-11-30)
@@ -117,9 +117,11 @@ def add_term(conn, row: dict, now: str, author: str, brand_keys: Optional[Iterab
     return new_id
 
 
-def list_terms(conn) -> List[dict]:
+def list_terms(conn, with_replaced: bool = False) -> List[dict]:
+    """The terms that count; with_replaced: the page's history too (the rows a CSV of the same day replaced, terms.import_csv)."""
     names = [c.strip() for c in COLUMNS.split(",")]
-    rows = conn.execute("SELECT %s FROM calc_terms ORDER BY brand_key, season, radius, size_class, valid_from DESC, id DESC" % COLUMNS).fetchall()
+    rows = conn.execute("SELECT %s FROM calc_terms%s ORDER BY brand_key, season, radius, size_class, valid_from DESC, id DESC"
+                        % (COLUMNS, "" if with_replaced else " WHERE replaced = ''")).fetchall()
     return [dict(zip(names, r)) for r in rows]
 
 
@@ -140,13 +142,13 @@ def with_state(terms: List[dict], today: str) -> List[dict]:
     """Each term marked: «current» (in force today for its brand, season and size), «future» (from a later day), «old» (replaced)."""
     current = {}
     for t in terms:
-        if t["valid_from"] <= today:
+        if t["valid_from"] <= today and not t.get("replaced"):
             best = current.get(_key(t))
             if best is None or (t["valid_from"], t["id"]) > (best["valid_from"], best["id"]):
                 current[_key(t)] = t
     out = []
     for t in terms:
-        state = "future" if t["valid_from"] > today else ("current" if current.get(_key(t)) is t else "old")
+        state = "old" if t.get("replaced") else "future" if t["valid_from"] > today else ("current" if current.get(_key(t)) is t else "old")
         out.append(dict(t, state=state, total_pct=round(t["supplier_pct"] + t["our_pct"], 2), size=size_label(t),
                         season_name=SEASONS.get(t["season"], t["season"])))
     return out

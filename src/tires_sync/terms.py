@@ -181,6 +181,10 @@ def import_csv(conn, text: str, valid_from: str, brand_keys: List[str], now: str
     if prepared:
         from .calc_terms import _insert
         with conn:                       # new versions of «Условия расчёта» on that day: the ones before stay in the history
+            # as the old import: the rows of the table of that day (moved or loaded, those with a markdown) that the new file does not
+            # bring stop counting — marked, never deleted; a term typed in «Условия расчёта» is not a row of the table and stays
+            conn.execute("UPDATE calc_terms SET replaced = ? WHERE valid_from = ? AND replaced = '' AND markdown_pct IS NOT NULL",
+                         ("заменено загрузкой CSV %s.%s" % (now[8:10], now[5:7]), start))
             for item in prepared:
                 row = _moved(item)
                 # «все радиусы» of the table is for every size, as the old import meant it (the latest file wins): written for «до R17»

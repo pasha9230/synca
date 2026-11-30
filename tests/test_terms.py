@@ -68,12 +68,36 @@ def test_pricing_percents_come_from_the_markdown_column(conn):
     assert "IKON TYRES|winter" in missing and "PIRELLI FORMULA|winter" in missing
 
 
-def test_a_second_import_of_the_same_day_is_a_newer_version_and_the_first_stays_in_the_history(conn):
+def test_a_second_import_of_the_same_day_replaces_the_first_which_stays_in_the_history(conn):
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;3;9\n", "2026-09-01", KEYS, NOW, "owner")
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;4;8\n", "2026-09-01", KEYS, NOW, "owner")
     from tires_sync import economics
-    assert len(terms.list_terms(conn)) == 6                                     # «все радиусы»: also for «до R17» and «выше R17»
+    from tires_sync import calc_terms
+    assert len(terms.list_terms(conn)) == 3                                     # «все радиусы»: also for «до R17» and «выше R17»
+    assert len(calc_terms.list_terms(conn, with_replaced=True)) == 6            # the first file's rows: marked, kept
     assert economics.pick_terms(terms.list_terms(conn), "NEXEN", "winter", 16, "2026-09-02")["bonus_pct"] == 8.0
+
+
+def test_a_file_without_a_row_on_the_same_day_ends_that_row_as_the_old_import_did_and_keeps_it_in_the_history(conn):
+    """The coordinator 2026-11-30: a file of the same day without row X → X no longer counts (the numbers of the old import, where the
+    rows of that day were deleted); X is marked «заменено загрузкой CSV ДД.ММ», never deleted. A failed file changes nothing."""
+    from tires_sync import calc_terms, economics
+    first = "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;3;9\nGISLAVED;лето;до R17 вкл.;-8,5;13\nGISLAVED;лето;выше R17;-9;13\n"
+    terms.import_csv(conn, first, "2026-09-01", KEYS, "2026-10-09T10:00:00", "owner")
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;4;8\n", "2026-09-01", KEYS, "2026-10-12T10:00:00", "owner")
+    rows = terms.list_terms(conn)
+    assert economics.pick_terms(rows, "GISLAVED", "summer", 15, "2026-10-20") is None               # X: not in the new file → gone
+    assert economics.pick_terms(rows, "NEXEN", "winter", 15, "2026-10-20")["markdown_pct"] == 4.0
+    assert terms.pricing_from_terms(rows, "2026-10-20")[0] == {"NEXEN|winter": {"pct_small": 4.0, "pct_large": 4.0}}   # as the old import
+    kept = calc_terms.list_terms(conn, with_replaced=True)
+    gone = [t for t in kept if t["brand_key"] == "GISLAVED"]
+    assert len(gone) == 2 and {t["replaced"] for t in gone} == {"заменено загрузкой CSV 12.10"}       # never deleted, marked
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nNobody;зима;все радиусы;-6\n", "2026-09-01", KEYS, "2026-10-13T10:00:00", "owner")
+    assert terms.list_terms(conn) == rows                                                           # a failed file changes nothing
+    typed = calc_terms.add_term(conn, {"brand_key": "IKON TYRES", "season": "", "radius": "", "supplier_pct": "7", "our_pct": "10",
+                                       "valid_from": "2026-09-01"}, NOW, "owner")
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;5;8\n", "2026-09-01", KEYS, "2026-10-14T10:00:00", "owner")
+    assert typed in {t["id"] for t in calc_terms.list_terms(conn)}                                 # a term typed on the tab is not the table's
 
 
 @pytest.mark.parametrize("second_day", ["2026-12-01", "2026-10-01"])

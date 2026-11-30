@@ -46,7 +46,7 @@ def register(app):
         conn = get_conn()
         today = local_today().isoformat()
         query = request.args.get("q", "")[:60]
-        terms = calc_terms.list_terms(conn)
+        terms = calc_terms.list_terms(conn, with_replaced=True)
         return render_template("settings_calc_terms.html", groups=calc_terms.grouped(terms, today, query), count=len(terms), query=query,
                                brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]), seasons=calc_terms.SEASONS,
                                radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today), today=today,
