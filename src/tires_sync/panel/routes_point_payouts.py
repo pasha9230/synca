@@ -1,6 +1,11 @@
 """«Пункты выдачи» (ТЗ 91, 95): the office's ledger of what each point is owed — the fee of the issued orders, the bonuses, the KPI premiums
-(point_payouts, one count with the report) — and «Рассчитан», by the order or for a whole point. Who sees the money (the section «analytics»
-needs the right «money»); «Рассчитан» writes, so it is of the section «orders» with the right «money» (the owner and the partner)."""
+(point_payouts, one count with the report) — and «Рассчитан», by the order or for a whole point, «Закрыть расчёт по дату». Who sees the
+money (the section «analytics» needs the right «money»); «Рассчитан» writes, so it is of the section «orders» with the right «money» (the
+owner and the partner).
+
+The page (the owner 2026-12-01): the summary by point on top (owed, «к начислению», paid in the period, the last payment and closing), one
+filter form (the period, the point, the status), the tabs «К выплате» (the items, the actions on the checked ones), «К начислению» (the
+chains without their end), «История расчётов» (each press of «Рассчитан», the closings), «Корректировки», «Аналитика точек»."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -12,6 +17,10 @@ from .common import author, get_conn, login_required
 from .routes_orders import local_iso
 
 PAGE = "/points/payouts"
+TABS = {"due": "К выплате", "waiting": "К начислению", "history": "История расчётов", "adjust": "Корректировки"}
+# «Статус» of the tab «К выплате» (`pay`, the old links keep working): what is owed — all of it or by its status —, the paid, all
+PAYS = {"active": "Все к выплате", "unpaid": "Не рассчитан", "extra": "Доплата", "over": "Переплата / к удержанию", "paid": "Рассчитано",
+        "all": "Все"}
 
 
 def _period(args, today: str) -> tuple:
@@ -24,9 +33,37 @@ def _period(args, today: str) -> tuple:
     return (end, start) if start > end else (start, end)
 
 
-def _back(start: str, end: str, point: str, pay: str) -> str:
+def _back(start: str, end: str, point: str, pay: str, tab: str = "") -> str:
     from urllib.parse import urlencode
-    return PAGE + "?" + urlencode({"from": start, "to": end, "p": point, "pay": pay})
+    query = {"from": start, "to": end, "p": point, "pay": pay}
+    if tab in TABS and tab != "due":
+        query["tab"] = tab
+    return PAGE + "?" + urlencode(query)
+
+
+def _cards(conn, ids, cards: dict) -> None:
+    """Order → {label, client}; an order deleted after its tyres came (the owner 2026-11-28): «заказ удалён»."""
+    more = sorted(set(ids) - set(cards))
+    for chunk in range(0, len(more), 500):
+        part = more[chunk:chunk + 500]
+        for cid, number, client in conn.execute("SELECT id, webmim_number, client_name FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            cards[cid] = {"label": number or str(cid), "client": client}
+    lost = set(more) - set(cards)
+    if lost:
+        from .. import point_arrival
+        for cid, d in point_arrival.deleted(conn).items():
+            if cid in lost:
+                cards[cid] = {"label": d["label"], "client": d["client"], "deleted": True}
+
+
+def _shown(found: list, pay: str) -> list:
+    if pay == "all":
+        return found
+    if pay == "paid":
+        return [e for e in found if e["paid"]]
+    if pay in ("unpaid", "extra", "over"):
+        return [e for e in found if e["due"] and e["status"] == pay]
+    return [e for e in found if e["due"]]
 
 
 def register(app) -> None:
@@ -41,13 +78,20 @@ def register(app) -> None:
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
         point_id = int(chosen) if chosen.isdigit() and int(chosen) in names else None
-        pay = request.args.get("pay", "") if request.args.get("pay", "") in ("active", "paid", "all") else "active"
+        pay = request.args.get("pay", "") if request.args.get("pay", "") in PAYS else "active"
+        tab = request.args.get("tab", "") if request.args.get("tab", "") in TABS else "due"
         report = point_payouts.ledger_report(conn, start, end, today)       # one count for the page, the same as «Рассчитан»
         found = point_payouts.items(conn, start, end, point_id, report)
+        waiting = [w for w in order_report.waiting(conn, today, point_id) if w["point_id"] in names]   # «к начислению»: not in the sums
+        last_paid = point_payouts.last_paid(conn)
         summary = {}
+        for pid in names:
+            if point_id is None or pid == point_id:
+                summary[pid] = {"point_id": pid, "point": names[pid], "issue": 0.0, "bonus": 0.0, "kpi": 0.0, "adj": 0.0, "total": 0.0,
+                                "paid": 0.0, "due": 0.0, "due_items": [], "paid_items": [], "waiting": 0.0, "waiting_pieces": 0,
+                                "last_paid": last_paid.get(pid, ""), "closed": point_payouts.last_close(conn, pid)}
         for e in found:
-            got = summary.setdefault(e["point_id"], {"point_id": e["point_id"], "point": e["point"], "issue": 0.0, "bonus": 0.0, "kpi": 0.0,
-                                                     "adj": 0.0, "total": 0.0, "paid": 0.0, "due": 0.0, "due_items": [], "paid_items": []})
+            got = summary[e["point_id"]]
             if e["paid"]:
                 got["paid_items"].append("%d|%s" % (e["point_id"], e["item"]))
             for key, value in (("issue", e["issue"]), ("bonus", e["handoff"] + e["oth"]), ("kpi", e["kpi"]), ("adj", e["adj"]),
@@ -55,39 +99,95 @@ def register(app) -> None:
                 got[key] = round(got[key] + value, 2)
             if e["due"]:
                 got["due_items"].append("%d|%s" % (e["point_id"], e["item"]))
-        if pay == "all":
-            shown = found
-        elif pay == "paid":
-            shown = [e for e in found if e["paid"]]
-        else:
-            shown = [e for e in found if e["due"]]
-        ids = sorted({e["order"] for e in shown if e["order"]})
-        cards = {}
-        for chunk in range(0, len(ids), 500):
-            part = ids[chunk:chunk + 500]
-            for cid, number, client in conn.execute("SELECT id, webmim_number, client_name FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
-                cards[cid] = {"label": number or str(cid), "client": client}
-        totals = {k: round(sum(s[k] for s in summary.values()), 2) for k in ("issue", "bonus", "kpi", "adj", "total", "paid", "due")}
-        waiting = [w for w in order_report.waiting(conn, today, point_id) if w["point_id"] in names]   # «к начислению»: not in the sums
-        more = sorted({w["order"] for w in waiting} - set(cards))
-        for chunk in range(0, len(more), 500):
-            part = more[chunk:chunk + 500]
-            for cid, number, client in conn.execute("SELECT id, webmim_number, client_name FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
-                cards[cid] = {"label": number or str(cid), "client": client}
-        lost = (set(ids) | {w["order"] for w in waiting}) - set(cards)
-        if lost:                                                        # deleted after the tyres came (the owner 2026-11-28): «заказ удалён»
-            from .. import point_arrival
-            for cid, d in point_arrival.deleted(conn).items():
-                if cid in lost:
-                    cards[cid] = {"label": d["label"], "client": d["client"], "deleted": True}
-        return render_template("points_payouts.html", start=start, end=end, today=today, names=names, point_id=point_id, pay=pay,
-                               waiting=waiting, waiting_sum=round(sum(w["expected"] for w in waiting), 2),
-                               summary=sorted(summary.values(), key=lambda s: s["point"]), totals=totals, rows=shown, cards=cards,
+        for w in waiting:
+            summary[w["point_id"]]["waiting"] = round(summary[w["point_id"]]["waiting"] + w["expected"], 2)
+            summary[w["point_id"]]["waiting_pieces"] += int(w["pieces"] or 0)
+        rows_of = [s for s in summary.values() if s["total"] or s["paid"] or s["due"] or s["waiting"] or s["last_paid"] or s["closed"]]
+        totals = {k: round(sum(s[k] for s in rows_of), 2) for k in ("issue", "bonus", "kpi", "adj", "total", "paid", "due", "waiting")}
+        totals["waiting_pieces"] = sum(s["waiting_pieces"] for s in rows_of)
+        shown = _shown(found, pay) if tab == "due" else [e for e in found if e["kind"] == "adj"] if tab == "adjust" else []
+        cards: dict = {}
+        _cards(conn, {e["order"] for e in shown if e["order"]} | ({w["order"] for w in waiting} if tab == "waiting" else set()), cards)
+        history = point_payouts.payments(conn, start, end, point_id) if tab == "history" else []
+        closings = point_payouts.closings(conn, point_id) if tab == "history" else []
+        close_last = [c for c in point_payouts.closings(conn, point_id) if not c["cancelled_at"]][:1]
+        return render_template("points_payouts.html", start=start, end=end, today=today, names=names, point_id=point_id, pay=pay, pays=PAYS,
+                               tab=tab, tabs=TABS, waiting=waiting, waiting_sum=totals["waiting"],
+                               summary=sorted(rows_of, key=lambda s: s["point"]), totals=totals, rows=shown, cards=cards,
+                               history=history, closings=closings, close_last=close_last[0] if close_last else None,
+                               close_day=point_payouts.default_close_day(today),
                                requests=point_payouts.open_requests(conn, today, report), ledger_from=point_payouts.LEDGER_FROM,
-                               back=_back(start, end, str(point_id or ""), pay), fix_parts=order_report.FIX_PARTS)
+                               back=_back(start, end, str(point_id or ""), pay, tab), fix_parts=order_report.FIX_PARTS,
+                               filtered=start != point_payouts.LEDGER_FROM or end != today or point_id is not None or pay != "active")
 
     def _done():
-        return redirect(_back(*_period(request.form, local_iso()[:10]), request.form.get("p", ""), request.form.get("pay", "active")))
+        return redirect(_back(*_period(request.form, local_iso()[:10]), request.form.get("p", ""), request.form.get("pay", "active"),
+                              request.form.get("tab", "")))
+
+    @app.route(PAGE + "/close")
+    @login_required
+    def points_payouts_close_page():
+        """«Закрыть расчёт по дату (обнулить)»: the window — point by point what will be marked «Рассчитан» (the items, the sum), what
+        stays («К начислению», owed after the day); nothing is written until «Подтвердить» (POST)."""
+        conn = get_conn()
+        today = local_iso()[:10]
+        chosen = request.args.get("p", "").strip()
+        point_id = int(chosen) if chosen.isdigit() else None
+        upto = request.args.get("upto", "") or point_payouts.default_close_day(today)
+        try:
+            found = point_payouts.close_preview(conn, upto, point_id, today)
+        except point_payouts.PayoutError as err:
+            flash(str(err))
+            return redirect(PAGE)
+        return render_template("points_payouts_close.html", found=found, today=today, back=PAGE)
+
+    @app.route(PAGE + "/close", methods=["POST"])
+    @login_required
+    def points_payouts_close():
+        """«Подтвердить» of the window: the sums of each point (`expect_<point>`) the person saw; the server counts again, another sum
+        refuses it all and shows the window again."""
+        conn = get_conn()
+        chosen = request.form.get("p", "").strip()
+        point_id = int(chosen) if chosen.isdigit() else None
+        upto = request.form.get("upto", "")
+        expect = None
+        if request.form.get("confirm") == "1":
+            expect = {}
+            for key in request.form:
+                if key.startswith("expect_"):
+                    pid = key[len("expect_"):]
+                    try:
+                        if not pid.isdigit():
+                            raise ValueError
+                        expect[int(pid)] = float(request.form.get(key, ""))
+                    except ValueError:
+                        abort(400)
+        try:
+            done = point_payouts.close_period(conn, upto, point_id, local_iso(), author(), expect, today=local_iso()[:10])
+            conn.commit()
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+            from urllib.parse import urlencode
+            return redirect(PAGE + "/close?" + urlencode({"upto": upto, "p": chosen}))
+        flash("Расчёт закрыт по %s: «Рассчитан» %d поз. на %s. Текущий период с %s." % (
+            point_payouts.ru_day(done["upto"]), done["count"], point_payouts._money(done["amount"]),
+            point_payouts.ru_day(point_payouts._next_day(done["upto"]))))
+        return redirect(PAGE + "?tab=history" + ("&p=%d" % point_id if point_id else ""))
+
+    @app.route(PAGE + "/close/<int:close_id>/cancel", methods=["POST"])
+    @login_required
+    def points_payouts_close_cancel(close_id):
+        """«Отменить закрытие»: only the payments of this closing are cancelled."""
+        conn = get_conn()
+        try:
+            done = point_payouts.cancel_close(conn, close_id, local_iso(), author())
+            conn.commit()
+            flash("Закрытие отменено: %d поз. на %s снова к выплате." % (done["count"], point_payouts._money(done["amount"])))
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+        return _done()
 
     @app.route(PAGE + "/analytics")
     @login_required

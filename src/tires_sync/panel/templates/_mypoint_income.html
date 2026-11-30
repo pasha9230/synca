@@ -10,7 +10,8 @@
 <button class="btn btn--secondary">Показать</button></form>{% endif %}
 <div class="tiles tiles--row" data-income-debt>
 <div class="tile"><span class="tile-label">К выплате на {{ v.debt_day|short_dt }}</span><span class="tile-value" data-debt="total" style="font-size:var(--fs-2xl, 1.75rem)">{{ v.debt.total|money }}</span><span class="tile-sub">не рассчитано: за выдачу {{ v.debt.issue|money }} · бонусы {{ v.debt.bonus|money }}{% if v.debt.kpi %} · KPI {{ v.debt.kpi|money }}{% endif %}{% if v.debt.adj %} · корректировки {{ v.debt.adj|money }}{% endif %}{% if v.debt.extra %} · доплаты {{ v.debt.extra|money }}{% endif %}</span>
-{% if v.debt.over %}<span class="tile-sub" data-debt="over">переплата / к удержанию: {{ v.debt.over|money }} (уже учтена в сумме)</span>{% endif %}</div>
+{% if v.debt.over %}<span class="tile-sub" data-debt="over">переплата / к удержанию: {{ v.debt.over|money }} (уже учтена в сумме)</span>{% endif %}
+{% if v.closed %}<span class="tile-sub" data-income-closed><b>Рассчитано по {{ v.closed.upto|short_dt }}</b> · текущий период с {{ v.closed.since|short_dt }}</span>{% endif %}</div>
 </div>
 {# the owner 2026-11-25 / 2026-11-27: the text of each tab in one place, under the sum; short, of the point's own work; two lines, then
    «показать полностью». Every number is of the office's settings (v.rates, v.kpi: the rates of order_report), never written here. #}

@@ -1,5 +1,10 @@
-{# the tabs of «Аналитика → Пункты выдачи» (the owner 2026-11-26): the ledger and «Аналитика точек» (routes_point_payouts) #}
-<nav class="tabs" data-payouts-tabs>
-<a href="/points/payouts"{% if ptab == "ledger" %} class="is-active" aria-current="page"{% endif %}>Ведомость</a>
-<a href="/points/payouts/analytics"{% if ptab == "analytics" %} class="is-active" aria-current="page"{% endif %}>Аналитика точек</a>
+{# the tabs of «Аналитика → Пункты выдачи» (the owner 2026-11-26, 2026-12-01; routes_point_payouts): «К выплате», «К начислению», «История
+   расчётов», «Корректировки» of the ledger (`ptab` = the tab, the period and the point kept) and «Аналитика точек» #}
+{% set keep = "&from=%s&to=%s&p=%s"|format(start, end, point_id or "") if ptab != "analytics" and start is defined else "" %}
+<nav class="tabs" data-payouts-tabs style="margin-bottom:var(--s-4)">
+<a href="/points/payouts?tab=due{{ keep }}" data-ptab="due"{% if ptab == "due" %} class="is-active" aria-current="page"{% endif %}>К выплате</a>
+<a href="/points/payouts?tab=waiting{{ keep }}" data-ptab="waiting"{% if ptab == "waiting" %} class="is-active" aria-current="page"{% endif %}>К начислению</a>
+<a href="/points/payouts?tab=history{{ keep }}" data-ptab="history"{% if ptab == "history" %} class="is-active" aria-current="page"{% endif %}>История расчётов</a>
+<a href="/points/payouts?tab=adjust{{ keep }}" data-ptab="adjust"{% if ptab == "adjust" %} class="is-active" aria-current="page"{% endif %}>Корректировки</a>
+<a href="/points/payouts/analytics" data-ptab="analytics"{% if ptab == "analytics" %} class="is-active" aria-current="page"{% endif %}>Аналитика точек</a>
 </nav>

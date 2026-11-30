@@ -38,7 +38,7 @@ def test_a_correction_by_the_count_is_the_rate_a_tyre_times_the_count(tmp_path):
 
 def test_the_ledger_page_takes_the_count(tmp_path):
     app, owner, tok, conn, a, b = panel(tmp_path)
-    page = owner.get("/points/payouts").get_data(as_text=True)
+    page = owner.get("/points/payouts?tab=adjust").get_data(as_text=True)                  # the form: the tab «Корректировки» (2026-12-01)
     assert "data-adjust-pieces" in page and "по ручному подсчёту" in page
     keep = {"from": "2026-12-01", "to": "2026-12-31", "pay": "all"}
     post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="", pieces="4", reason="сверка", day="2026-12-10", **keep)
