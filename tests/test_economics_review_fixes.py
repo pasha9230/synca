@@ -119,11 +119,11 @@ def test_a_new_import_of_the_same_date_is_a_newer_version_and_a_failed_one_chang
     terms.import_csv(conn, first, "2026-09-01", ["IKON TYRES"], "2026-10-09T10:00:00", "owner")
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T11:00:00", "owner")
     rows = terms.list_terms(conn)
-    assert len(rows) == 3                                                         # «Условия расчёта» keep every version (the history)
+    assert len(rows) == 9                         # every version is kept; «все радиусы» also written for «до R17» and «выше R17»
     assert economics.pick_terms(rows, "IKON TYRES", "winter", 16, "2026-09-02")["markdown_pct"] == -6.0   # the newer of the day wins
     assert economics.pick_terms(rows, "IKON TYRES", "summer", 16, "2026-09-02")["markdown_pct"] == -4.0
     done, errors = terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nNobody;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T12:00:00", "owner")
-    assert done == 0 and errors and len(terms.list_terms(conn)) == 3                                       # nothing valid: nothing written
+    assert done == 0 and errors and len(terms.list_terms(conn)) == 9                                       # nothing valid: nothing written
     assert [e["action"] for e in store.list_audit(conn, 10)] == ["terms_imported", "terms_imported"]
 
 

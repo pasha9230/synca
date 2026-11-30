@@ -182,7 +182,11 @@ def import_csv(conn, text: str, valid_from: str, brand_keys: List[str], now: str
         from .calc_terms import _insert
         with conn:                       # new versions of «Условия расчёта» on that day: the ones before stay in the history
             for item in prepared:
-                _insert(conn, _moved(item), now, author, "csv")
+                row = _moved(item)
+                # «все радиусы» of the table is for every size, as the old import meant it (the latest file wins): written for «до R17»
+                # and «выше R17» too, so an older exact-size row does not keep winning over it (calc_terms.pick: the exact one first)
+                for size in ("", "small", "large") if not row["size_class"] else (row["size_class"],):
+                    _insert(conn, dict(row, size_class=size), now, author, "csv")
         store.write_audit(conn, now, author, "terms_imported", {"valid_from": start, "rows": len(prepared), "errors": len(errors)})
     return len(prepared), errors
 

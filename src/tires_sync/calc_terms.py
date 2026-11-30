@@ -11,7 +11,6 @@ is the latest on the day wins (on the same day, the one saved last). The day of 
 was made. Priority: an exact term beats a general one — season first, then the size (one R, then «до/выше R17», then any); no term → None."""
 from __future__ import annotations
 
-import json
 import math
 import re
 from datetime import date
@@ -303,7 +302,8 @@ def move_supplier_terms(conn, now: str) -> Optional[dict]:
         conn.rollback()
         raise
     if result["rows"]:
-        store.write_audit(conn, now, "система", "calc_terms_moved", {"rows": result["rows"], "written": result["written"]})
+        store.write_audit(conn, now, "система", "calc_terms_moved", {"rows": result["rows"], "written": result["written"],
+                                                                    "report": result["report"]})     # «было → станет», row by row
     return result
 
 
@@ -331,7 +331,3 @@ def _move(conn, now: str) -> dict:
                            new["brand_key"], SEASONS.get(new["season"], new["season"]), size_label(new), round(new["supplier_pct"], 2),
                            new["discount_pct"], new["bonus_pct"], new["our_pct"], new["markdown_pct"], new["valid_from"])})
     return {"rows": len(old), "written": len(plan), "report": report}
-
-
-def report_json(result: Optional[dict]) -> str:
-    return json.dumps(result, ensure_ascii=False, indent=1) if result else ""

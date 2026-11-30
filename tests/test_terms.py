@@ -72,5 +72,18 @@ def test_a_second_import_of_the_same_day_is_a_newer_version_and_the_first_stays_
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;3;9\n", "2026-09-01", KEYS, NOW, "owner")
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;4;8\n", "2026-09-01", KEYS, NOW, "owner")
     from tires_sync import economics
-    assert len(terms.list_terms(conn)) == 2
+    assert len(terms.list_terms(conn)) == 6                                     # «все радиусы»: also for «до R17» and «выше R17»
     assert economics.pick_terms(terms.list_terms(conn), "NEXEN", "winter", 16, "2026-09-02")["bonus_pct"] == 8.0
+
+
+@pytest.mark.parametrize("second_day", ["2026-12-01", "2026-10-01"])
+def test_a_later_all_sizes_row_of_a_table_replaces_an_older_exact_size_row_as_before(conn, second_day):
+    """Review 2026-11-30: «A, до R17, −8» of 01.10, then «A, все радиусы, −3» (a later date, or the same day corrected): −3 for R15, as the
+    old import counted, in the unit economics and in «Применить уценки к ценам»."""
+    from tires_sync import economics
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;до R17 вкл.;-8;5\n", "2026-10-01", KEYS, NOW, "owner")
+    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка;Бонус\nNEXEN;зима;все радиусы;-3;7\n", second_day, KEYS, NOW, "owner")
+    rows = terms.list_terms(conn)
+    for diameter in (15, 18):
+        assert economics.pick_terms(rows, "NEXEN", "winter", diameter, "2026-12-05")["markdown_pct"] == -3.0
+    assert terms.pricing_from_terms(rows, "2026-12-05")[0]["NEXEN|winter"] == {"pct_small": -3.0, "pct_large": -3.0}

@@ -20,7 +20,7 @@
 <div class="field"><span class="label">Итого, %</span><b data-calc-total>—</b></div>
 <label class="field"><span class="label">Действует с</span><input class="input input--sm" type="date" style="width:150px" name="valid_from" value="{{ default_from }}" required></label>
 <button class="btn btn--primary">Сохранить</button></form>
-<p class="small muted">Прежние условия не меняются: новое условие с новой датой — новая версия. К заказу берётся условие на дату счёта MIM (если её нет — на дату создания заказа).</p>
+<p class="small muted">Прежние условия не меняются: новое условие с новой датой — новая версия. Общее условие («все радиусы» или «все сезоны») не перекрывает действующие точные условия бренда (сезон, «до/выше R17», R): чтобы их сменить, добавьте условие с тем же сезоном и радиусом. К заказу берётся условие на дату счёта MIM (если её нет — на дату создания заказа).</p>
 {% else %}<p class="small muted">Добавлять условия могут владелец и партнёр.</p>{% endif %}
 </div></details></section>
 
