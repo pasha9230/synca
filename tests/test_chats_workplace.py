@@ -234,7 +234,7 @@ def test_a_call_of_the_client_is_a_line_and_an_alert_in_the_open_order(tmp_path)
 SEND_CODE = {"send_reply": "adbc013ba5413761", "send_image": "246067c5cbb76d35", "_not_delivered": "d97ecba58cd512a4",
              "_definitely_not_sent": "54fccf3440320712", "prepare_image": "49124b261ee79487", "_ours_at_avito": "b314973f9e146a88",
              "_resume_interrupted": "686bad404debd3c7", "_avito_said": "c548573094ccd636", "_refused_hint": "43286dbe7edeb825",
-             "_send_record": "31f9efceaa31c6ea", "_quotes": "fd5e8049fdeab435", "_deliver": "755af2491d7d226b",
+             "_send_record": "31f9efceaa31c6ea", "_quotes": "fd5e8049fdeab435", "_deliver": "5c90dafbf1d3311e",
              "_mark": "d70d75c8ce7b5088", "_alert_not_sent": "74efc5b821020db2", "_retry_refused": "b326049e6ea8d7a9",
              "_check_unknown": "3aed91f55d552351", "settle_sends": "a7a2ee0cc2913edf", "_lost_is_there": "a5c7e7ea4c1266ec",
              "_claim_by_sync": "12aa42afe40970a8", "_same_text": "3f655b3cb9d97bfe", "_since": "6194713c717a8ee2",
