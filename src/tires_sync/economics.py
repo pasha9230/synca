@@ -15,18 +15,10 @@ def size_class(diameter: int) -> str:
 
 
 def pick_terms(rows: Iterable[dict], brand_key: str, season: str, diameter: int, day: str) -> Optional[dict]:
-    """The supplier's terms in force on this day: the latest start date wins, and on the same date the exact size class beats «all»."""
-    wanted = size_class(diameter)
-    best, best_key = None, None
-    for row in rows:
-        if row["brand_key"] != brand_key or row["season"] != season or row["valid_from"] > day:
-            continue
-        if row["size_class"] not in (wanted, "all"):
-            continue
-        key = (row["valid_from"], row["size_class"] == wanted)
-        if best_key is None or key > best_key:
-            best, best_key = row, key
-    return best
+    """The supplier's terms in force on this day: the one choice of «Условия расчёта» (calc_terms.pick) — the most exact term wins
+    (season, then one R, then «до/выше R17», then any), of it the latest start date not after the day."""
+    from .calc_terms import pick
+    return pick(rows, brand_key, season, diameter, day)
 
 
 def unit(price: float, sale: float, terms: Optional[dict], fee_pct: float = 0.0, promo_pct: float = 0.0, pieces: int = 1) -> Dict[str, float]:

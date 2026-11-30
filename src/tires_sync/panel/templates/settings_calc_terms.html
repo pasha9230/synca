@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Условия расчёта · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "calc_terms" %}{% include "_settings_head.html" %}
+{# «Условия расчёта» (calc_terms.py, the owner 2026-11-30): the one table of the terms; a save adds a version, nothing is changed nor deleted.
+   By brand: «Действует сейчас», «Запланировано», «История» folded (the owner 2026-11-30) #}
+<p class="small" data-calc-terms-rule>Доходность = закупка MIM × (поставщик % + ЁЖ %). Точное условие (бренд + сезон / радиус) главнее общего. Действует с выбранной даты.</p>
+
+<section class="card" id="calc-terms-new">
+<details{% if brand %} open{% endif %} data-calc-terms-add>
+<summary class="card-head" style="cursor:pointer"><div><span class="btn btn--primary btn--sm">{{ icon("plus") }}Добавить условие</span> <span class="small muted">можно одно на все сезоны или отдельно лето и зима</span></div></summary>
+<div class="card-body stack">
+{% if can_post("settings_calc_terms_add") %}<form method="post" action="/settings/calc-terms/add" class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end" data-calc-terms><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Бренд поставщика</span><select class="select select--sm" name="brand_key" required><option value="">Выберите бренд</option>{% for b in brands %}<option value="{{ b.value }}"{% if b.value == brand %} selected{% endif %}>{{ b.label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сезон</span><select class="select select--sm" name="season">{% for v, l in seasons.items() %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Радиус</span><select class="select select--sm" name="radius"><option value="">все</option><option value="small">до R17 вкл.</option><option value="large">выше R17</option>{% for r in radii %}<option value="{{ r }}">R{{ r }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Условия поставщика, %</span><input class="input input--sm input--num" style="width:110px" name="supplier_pct" inputmode="decimal" required data-calc-supplier></label>
+<label class="field"><span class="label">ЁЖ, %</span><input class="input input--sm input--num" style="width:90px" name="our_pct" inputmode="decimal" required data-calc-our></label>
+<div class="field"><span class="label">Итого, %</span><b data-calc-total>—</b></div>
+<label class="field"><span class="label">Действует с</span><input class="input input--sm" type="date" style="width:150px" name="valid_from" value="{{ default_from }}" required></label>
+<button class="btn btn--primary">Сохранить</button></form>
+<p class="small muted">Прежние условия не меняются: новое условие с новой датой — новая версия. Общее условие («все радиусы» или «все сезоны») не перекрывает действующие точные условия бренда (сезон, «до/выше R17», R): чтобы их сменить, добавьте условие с тем же сезоном и радиусом. К заказу берётся условие на дату счёта MIM (если её нет — на дату создания заказа).</p>
+{% else %}<p class="small muted">Добавлять условия могут владелец и партнёр.</p>{% endif %}
+</div></details></section>
+
+<section class="card">
+<div class="card-head"><div><h3>Условия по брендам</h3><span class="sub">{{ count }} {{ plural(count, "запись", "записи", "записей") }}, вместе с историей</span></div>
+<form method="get" action="/settings/calc-terms" class="row" style="gap:6px" role="search"><input class="input input--sm" type="search" name="q" value="{{ query }}" placeholder="Поиск по бренду" aria-label="Поиск по бренду"><button class="btn btn--secondary btn--sm">Найти</button>{% if query %}<a class="btn btn--link-gray btn--sm" href="/settings/calc-terms">Сбросить</a>{% endif %}</form></div>
+{% macro term_rows(rows, show_from) %}<div class="table-wrap"><table class="table table--plain">
+<thead><tr><th>Сезон</th><th>Радиус</th><th class="num">Поставщик</th><th class="num">ЁЖ</th><th class="num">Итого</th><th>Действует с</th><th>Кто и когда</th></tr></thead>
+<tbody>{% for t in rows %}<tr><td>{{ t.season_name }}</td><td>{{ t.size }}</td><td class="num">{{ t.supplier_pct|pct(2) }} %</td><td class="num">{{ t.our_pct|pct(2) }} %</td><td class="num"><b>{{ t.total_pct|pct(2) }} %</b></td>
+<td>{{ t.valid_from|day }}</td><td class="small muted">{{ t.author }} · {{ t.created|dt_utc }}{% if t.replaced %} · <span data-calc-replaced>{{ t.replaced }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
+<div class="card-body stack">
+{% for g in groups %}<div class="stack" data-calc-brand="{{ g.brand }}" style="gap:6px">
+<h4 style="margin:0">{{ g.label }} <a class="btn btn--link-gray btn--xs" href="/settings/calc-terms?brand={{ g.brand|urlencode }}#calc-terms-new">+ условие</a></h4>
+<div class="small strong">Действует сейчас</div>
+{% if g.current %}{{ term_rows(g.current, false) }}{% else %}<p class="small muted">Сейчас ничего не действует.</p>{% endif %}
+{% if g.planned %}<div class="small strong">Запланировано</div>{{ term_rows(g.planned, true) }}{% endif %}
+{% if g.history %}<details data-calc-history><summary class="small">История ({{ g.history|length }})</summary>{{ term_rows(g.history, true) }}</details>{% endif %}
+</div>{% else %}<p class="muted">{% if query %}Брендов по запросу «{{ query }}» нет.{% else %}Условий пока нет: нажмите «Добавить условие».{% endif %}</p>{% endfor %}
+</div></section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='calc_terms.js') }}" defer></script>{% endblock %}

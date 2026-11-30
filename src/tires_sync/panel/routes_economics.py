@@ -142,60 +142,14 @@ def register(app) -> None:
     @app.route("/economics/terms")
     @login_required
     def economics_terms():
-        conn, settings, parsed, ref = context(app)
-        keys = sorted({o.brand_key for o in parsed.offers.values()} | {t["brand_key"] for t in terms_store.list_terms(conn)})
-        listing = terms_store.list_terms(conn)
-        listing.sort(key=lambda t: (t["brand_key"], t["season"], t["size_class"], t["valid_from"]))
-        for t in listing:
-            t["total"] = round(t["markdown_pct"] + t["discount_pct"] + t["bonus_pct"] + t["monthly_pct"], 2)
-        today = local_today().isoformat()
-        editing = None
-        edit_id = _int(request.args.get("edit"))
-        if edit_id:
-            editing = next((t for t in listing if t["id"] == edit_id), None)
-        return render_template("economics_terms.html", terms=listing, brand_keys=keys, params=terms_store.get_params(conn), today=today,
-                               editing=editing)
+        """The terms themselves are «Настройки → Условия расчёта» since 2026-11-30 (calc_terms, the one table): here the link, the costs of
+        Avito, the owner's CSV (into «Условия расчёта») and «Применить уценки к ценам»."""
+        conn = get_conn()
+        return render_template("economics_terms.html", params=terms_store.get_params(conn), today=local_today().isoformat(),
+                               has_terms=bool(terms_store.list_terms(conn)))
 
     def back_to_terms():
         return redirect("/economics/terms")
-
-    @app.route("/economics/terms/save", methods=["POST"])
-    @login_required
-    def economics_terms_save():
-        form = request.form
-        try:
-            terms_store.save_term(get_conn(), {k: form.get(k, "") for k in (
-                "brand_key", "season", "size_class", "markdown_pct", "discount_pct", "bonus_pct", "monthly_pct", "valid_from")},
-                                  now_iso(), author())
-            flash("Условия сохранены.")
-        except ValueError as err:
-            flash(str(err))
-        return back_to_terms()
-
-    @app.route("/economics/terms/update", methods=["POST"])
-    @login_required
-    def economics_terms_update():
-        form = request.form
-        term_id = _int(form.get("id")) or 0
-        try:
-            terms_store.update_term(get_conn(), term_id, {k: form.get(k, "") for k in (
-                "brand_key", "season", "size_class", "markdown_pct", "discount_pct", "bonus_pct", "monthly_pct", "valid_from")},
-                                    now_iso(), author())
-            flash("Условия изменены.")
-        except ValueError as err:
-            flash(str(err))
-            return redirect("/economics/terms?edit=%d" % term_id if term_id else "/economics/terms")
-        return back_to_terms()
-
-    @app.route("/economics/terms/delete", methods=["POST"])
-    @login_required
-    def economics_terms_delete():
-        try:
-            terms_store.delete_term(get_conn(), _int(request.form.get("id")) or 0, now_iso(), author())
-            flash("Условия удалены.")
-        except ValueError as err:
-            flash(str(err))
-        return back_to_terms()
 
     @app.route("/economics/params", methods=["POST"])
     @login_required
@@ -230,7 +184,7 @@ def register(app) -> None:
         except ValueError as err:
             flash(str(err))
             return back_to_terms()
-        message = "Загружено строк: %d (условия на эту дату заменены), ошибок: %d." % (done, len(errors)) if done else \
+        message = "Загружено строк: %d (в «Условия расчёта»: условия таблицы на эту дату заменены, прежние — в истории), ошибок: %d." % (done, len(errors)) if done else \
             "Ничего не загружено, ошибок: %d (прежние условия не тронуты)." % len(errors)
         if errors:
             message += " " + "; ".join(errors[:5])
