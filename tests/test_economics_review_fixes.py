@@ -63,8 +63,7 @@ def test_odd_ids_in_posts_are_explained_not_crashed(tmp_path):
     app, client, tok, conn = setup(tmp_path)
     assert post(client, "/economics/sales/reverse", tok, id="²").status_code == 302
     assert "Такой продажи нет" in client.get("/economics/sales").get_data(as_text=True)
-    post(client, "/economics/terms/delete", tok, id="²")
-    assert "Таких условий уже нет" in client.get("/economics/terms").get_data(as_text=True)
+    assert post(client, "/economics/terms/delete", tok, id="²").status_code == 404     # «Условия расчёта» are never deleted (2026-11-30)
 
 
 def test_reversed_sales_are_shown_on_request_and_marked(tmp_path):
@@ -113,14 +112,20 @@ def test_percent_signs_minus_signs_and_blank_markdown(tmp_path):
     assert got["winter"]["markdown_pct"] == -8.5 and got["winter"]["bonus_pct"] == 13.0 and got["summer"]["markdown_pct"] == -5.0
 
 
-def test_a_new_import_replaces_the_whole_date_in_one_step_and_a_failed_one_changes_nothing(tmp_path):
+def test_a_new_import_of_the_same_date_replaces_that_date_and_a_failed_one_changes_nothing(tmp_path):
+    from tires_sync import economics
     conn = store.connect(tmp_path / "t.db")
     first = "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-5\nIKON;лето;все радиусы;-4\n"
     terms.import_csv(conn, first, "2026-09-01", ["IKON TYRES"], "2026-10-09T10:00:00", "owner")
     terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T11:00:00", "owner")
-    assert [(t["season"], t["markdown_pct"]) for t in terms.list_terms(conn)] == [("winter", -6.0)]      # summer of the old file is gone
+    from tires_sync import calc_terms
+    rows = terms.list_terms(conn)
+    assert len(rows) == 3                         # the new file only («все радиусы» also written for «до R17» and «выше R17»)
+    assert economics.pick_terms(rows, "IKON TYRES", "winter", 16, "2026-09-02")["markdown_pct"] == -6.0
+    assert economics.pick_terms(rows, "IKON TYRES", "summer", 16, "2026-09-02") is None             # summer of the old file no longer counts
+    assert len(calc_terms.list_terms(conn, with_replaced=True)) == 9                               # …but it is kept, marked
     done, errors = terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nNobody;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T12:00:00", "owner")
-    assert done == 0 and errors and len(terms.list_terms(conn)) == 1                                       # nothing valid: nothing replaced
+    assert done == 0 and errors and len(terms.list_terms(conn)) == 3                                       # nothing valid: nothing replaced
     assert [e["action"] for e in store.list_audit(conn, 10)] == ["terms_imported", "terms_imported"]
 
 
@@ -134,17 +139,6 @@ def test_brand_names_are_matched_without_the_noise_words_and_across_suppliers():
     assert terms.resolve_brand("", keys) is None and terms.resolve_brand("Nope", keys) is None
 
 
-def test_brand_keys_are_stored_in_capitals_and_a_missing_term_cannot_be_deleted(tmp_path):
-    conn = store.connect(tmp_path / "t.db")
-    terms.save_term(conn, {"brand_key": " ikon   tyres ", "season": "winter", "size_class": "all", "markdown_pct": "-5",
-                           "valid_from": "2026-09-01"}, "2026-10-09T10:00:00", "owner")
-    assert terms.list_terms(conn)[0]["brand_key"] == "IKON TYRES"
-    with pytest.raises(ValueError):
-        terms.delete_term(conn, 999, "2026-10-09T10:00:00", "owner")
-    terms.delete_term(conn, terms.list_terms(conn)[0]["id"], "2026-10-09T10:00:00", "owner")
-    assert store.list_audit(conn, 1)[0]["detail"]["brand_key"] == "IKON TYRES"
-
-
 def test_apply_pricing_refuses_a_bad_day_and_the_journal_speaks_russian(tmp_path):
     app, client, tok, conn = setup(tmp_path)
     post(client, "/economics/terms/apply-pricing", tok, day="yesterday")
@@ -152,7 +146,7 @@ def test_apply_pricing_refuses_a_bad_day_and_the_journal_speaks_russian(tmp_path
     post(client, "/economics/sales/add", tok, **OK_FORM)
     post(client, "/economics/params", tok, fee_pct="5", promo_pct="1")
     history = client.get("/history").get_data(as_text=True)
-    assert "Записана продажа: 4 шт." in history and "Расходы Авито: комиссия 5.0 %" in history and "Условия поставщика: IKON TYRES" in history
+    assert "Записана продажа: 4 шт." in history and "Расходы Авито: комиссия 5.0 %" in history
     assert "sale_added" not in history and "term_saved" not in history
 
 

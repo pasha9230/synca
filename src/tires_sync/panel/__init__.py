@@ -21,7 +21,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
-    "ads_bid_set", "ads_bid_threshold",       # «Изменить цену просмотра» (ads_bid_set): local_iso
+    "ads_bid_set", "ads_bid_threshold", "calc_terms_moved",       # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
     "chat_delete", "chat_handover", "chat_handover_taken", "chat_restore", "client_own_name", "clients_linked", "critical", "id_scheme",
@@ -402,6 +402,8 @@ def create_app(config: dict) -> Flask:
     routes_point_payouts.register(app)
     from . import routes_point_notify                                  # «Уведомления точек», «Оповещение» (2026-11-25)
     routes_point_notify.register(app)
+    from . import routes_calc_terms                                    # «Настройки → Условия расчёта» (2026-11-30)
+    routes_calc_terms.register(app)
     from . import routes_finance                                       # «Аналитика → Финансы» (2026-11-30)
     routes_finance.register(app)
     routes_avito_webhook.register(app)
