@@ -28,11 +28,11 @@
 <p class="small muted">Переводы между кошельками (оплата поставщику, сдача наличных, выплата участнику, выдано на расходы) меняют кошельки, но не общий итог. «Введён остаток» — разница от остатка, введённого вручную внутри периода. «Поставщик» больше нуля — депозит, меньше нуля — долг.</p></div></section>
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-match><div class="card-head"><h3>Наценка ↔ деньги</h3><span class="help-q" tabindex="0" data-tip="Чистая прибыль периода из «Раздела прибыли» против изменения денег (приходы − расходы − выплаты точкам). Разница раскладывается на понятные части.">?</span></div><div class="card-body">
 {% set m = r.match %}{% if m.error %}<p class="text-err">{{ m.error }}</p>{% else %}
-<table class="table"><tbody><tr><td>Чистая прибыль периода (раздел прибыли)</td><td>{{ m.net|money }}</td></tr>
+<div class="table-x"><table class="table"><tbody><tr><td>Чистая прибыль периода (раздел прибыли)</td><td>{{ m.net|money }}</td></tr>
 <tr><td>Изменение денег: приходы {{ r.income|money }} − расходы {{ r.spent|money }} − выплаты точкам {{ r.points_paid|money }}</td><td>{{ m.flow|money }}</td></tr>
 <tr class="strong"><td>Разница</td><td data-dds-diff>{{ m.diff|money }}</td></tr>
 {% for l in m.lines %}<tr data-dds-line><td>{{ l.name }}<div class="small muted">{{ l.why }}</div></td><td>{{ l.amount|money_delta }}</td></tr>{% endfor %}
-{% if m.rest|abs >= 1 %}<tr class="text-err"><td>Не объяснено</td><td>{{ m.rest|money_delta }}</td></tr>{% endif %}</tbody></table>{% endif %}</div></section>
+{% if m.rest|abs >= 1 %}<tr class="text-err"><td>Не объяснено</td><td>{{ m.rest|money_delta }}</td></tr>{% endif %}</tbody></table></div>{% endif %}</div></section>
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-buckets><div class="card-head"><h3>По {% if r.group == "month" %}месяцам{% elif r.group == "week" %}неделям{% else %}дням{% endif %}</h3></div><div class="card-body" style="overflow-x:auto">
 {% if r.by_bucket %}<table class="table"><thead><tr><th>Период</th><th>Поступления</th><th>Выплаты</th><th>Чистый поток</th><th>Переводы между кошельками</th></tr></thead><tbody>
 {% for b in r.by_bucket %}<tr><td>{{ b.name }}</td><td>{{ b.income|money }}</td><td>{{ b.expense|money }}</td><td>{{ b.net|money_delta }}</td><td>{{ b.transfer|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">За период движений нет.</p>{% endif %}</div></section>
