@@ -71,11 +71,12 @@ def settings(conn) -> dict:
         a["shares"] = {int(k): float(v) for k, v in (a.get("shares") or {}).items() if str(k).isdigit()}
         a["aliases"] = [str(x) for x in a.get("aliases") or []]
     rules = {str(k): str(v) for k, v in (data.get("rules") or {}).items()}
-    return {"members": members, "accounts": accounts, "rules": rules}
+    next_id = data.get("next_id") if isinstance(data.get("next_id"), int) else 0
+    return {"members": members, "accounts": accounts, "rules": rules, "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1])}
 
 
 def _save(conn, data: dict) -> None:
-    raw = {"members": data["members"], "rules": data["rules"],
+    raw = {"members": data["members"], "rules": data["rules"], "next_id": data["next_id"],
            "accounts": [dict(a, shares={str(k): v for k, v in a["shares"].items()}) for a in data["accounts"]]}
     conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                  (SETTINGS_KEY, json.dumps(raw, ensure_ascii=False)))
@@ -105,7 +106,7 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
     data = settings(conn)
     old = {m["id"]: m for m in data["members"]}
     out, seen = [], set()
-    next_id = max(list(old) + [0]) + 1
+    next_id = max([data["next_id"]] + [i + 1 for i in old] + [u + 1 for u in used_members(conn)])
     for r in rows:
         if not str(r.get("name") or "").strip():
             continue                                                     # a new row left empty, or a participant whose name was erased
@@ -120,6 +121,12 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
         if member_id is None:
             member_id, next_id = next_id, next_id + 1
         out.append({"id": member_id, "name": name, "role": role, "logins": sorted({str(x).strip() for x in r.get("logins") or [] if str(x).strip()})})
+    taken = {}
+    for m in out:
+        for login in m["logins"]:
+            if login in taken:
+                raise SplitError("Пользователь %s указан у двух участников (%s и %s): «на руках» должны быть у одного." % (login, taken[login], m["name"]))
+            taken[login] = m["name"]
     if len(out) > MAX_MEMBERS:
         raise SplitError("Участников не больше %d." % MAX_MEMBERS)
     gone = set(old) - {m["id"] for m in out}
@@ -130,8 +137,24 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
         a["shares"] = {k: v for k, v in a["shares"].items() if k not in gone}
     text = "; ".join("%s (%s)" % (m["name"], ROLES[m["role"]]) for m in out) or "нет"
     data["members"] = out
+    data["next_id"] = next_id
     _save(conn, data)
     _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, участники: " + text)
+
+
+def names_login(conn, login: str) -> bool:
+    """A login a participant's «на руках» is counted by (users.login_taken: never handed to another person by a rename)."""
+    return any(login in m["logins"] for m in settings(conn)["members"])
+
+
+def rename_login(conn, old: str, new: str) -> None:
+    """users.rename_login, inside its transaction: the participant keeps the money got on the card under the new login."""
+    data = settings(conn)
+    if not any(old in m["logins"] for m in data["members"]):
+        return
+    for m in data["members"]:
+        m["logins"] = sorted({new if x == old else x for x in m["logins"]})
+    _save(conn, data)
 
 
 def check_share(value) -> float:
@@ -676,6 +699,16 @@ def close_period(conn, start, end, now: str, author: str) -> int:
 
 # ---- the act (.xlsx) --------------------------------------------------------------------------------------------------------------------
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value):
+    """A text of a person (an article, a comment, a name) never becomes a formula of the act."""
+    if isinstance(value, str) and value.startswith(FORMULA_START):
+        return "'" + value
+    return value
+
+
 def _pct(value: float) -> float:
     return round(value / 100.0, 6)
 
@@ -701,9 +734,9 @@ def act_xlsx(result: dict, title: str = "") -> bytes:
         ws.append(values)
         for cell in ws[ws.max_row]:
             cell.font, cell.fill = bold, head
-    header(["Доли"] + ["Аккаунт " + a["label"] for a in accounts])
+    header(["Доли"] + [_cell("Аккаунт " + a["label"]) for a in accounts])
     for m in result["members"]:
-        ws.append([m["name"]] + [_pct(a.get("shares", {}).get(m["id"], a.get("shares", {}).get(str(m["id"]), 0.0))) for a in accounts])
+        ws.append([_cell(m["name"])] + [_pct(a.get("shares", {}).get(m["id"], a.get("shares", {}).get(str(m["id"]), 0.0))) for a in accounts])
         for cell in ws[ws.max_row][1:]:
             cell.number_format = share
     ws.append(["Сумма долей"] + [_pct(sum(float(v) for v in a.get("shares", {}).values())) for a in accounts])
@@ -728,7 +761,7 @@ def act_xlsx(result: dict, title: str = "") -> bytes:
     header(["Кто"] + ["С аккаунта " + a["label"] for a in accounts] + ["Доля прибыли", "Вернуть расходы", "На руках (переводы клиентов)",
                                                                           "Итог", "Что сделать"])
     for p in result["people"]:
-        ws.append([p["name"]] + [p["per_account"].get(a["label"], 0.0) for a in accounts] + [p["share"], p["back"], p["hand"], p["result"], p["todo"]])
+        ws.append([_cell(p["name"])] + [p["per_account"].get(a["label"], 0.0) for a in accounts] + [p["share"], p["back"], p["hand"], p["result"], p["todo"]])
         for cell in ws[ws.max_row][1:-1]:
             cell.number_format = money
     people = result["people"]
@@ -762,8 +795,8 @@ def act_xlsx(result: dict, title: str = "") -> bytes:
         cell.font, cell.fill = bold, head
     kinds = {"account": "аккаунт", SPLIT_POINTS: "точки", SPLIT_COMMON: "общий"}
     for e in result["expenses"]:
-        ex.append([_ru_day(e["day"]), e["article"], e["amount"], kinds[e["kind"]] + ((" " + e["account"]) if e["account"] else ""),
-                   e["payer_name"] or "из оборота", e["comment"]])
+        ex.append([_ru_day(e["day"]), _cell(e["article"]), e["amount"], _cell(kinds[e["kind"]] + ((" " + e["account"]) if e["account"] else "")),
+                   _cell(e["payer_name"] or "из оборота"), _cell(e["comment"])])
         ex.cell(ex.max_row, 3).number_format = money
     ex.append(["", "ИТОГО расходы", result["expenses_total"]])
     ex.cell(ex.max_row, 3).number_format = money
@@ -773,7 +806,7 @@ def act_xlsx(result: dict, title: str = "") -> bytes:
         ex.append([])
         ex.append(["Выдано на расходы"])
         for a in result["advances"]:
-            ex.append([_ru_day(a["day"]), "%s → %s" % (a["giver_name"], a["holder_name"]), a["amount"], "", "", a["comment"]])
+            ex.append([_ru_day(a["day"]), _cell("%s → %s" % (a["giver_name"], a["holder_name"])), a["amount"], "", "", _cell(a["comment"])])
             ex.cell(ex.max_row, 3).number_format = money
     ex.column_dimensions["B"].width = 40
     for col in "CDEF":
@@ -935,6 +968,8 @@ def read_checked(data: bytes) -> dict:
             if amount is None:
                 raise SplitError("Лист «Расходы», строка %d: нет суммы (формула без значения: сохраните файл в Excel)." % line)
             if amount <= 0:
+                if amount < 0:
+                    warnings.append("«%s»: сумма %s меньше 0 — не загружена (возврат внесите вручную корректировкой)." % (first, "−" + _money(-amount)))
                 continue
             by_payer = {}
             for i, name in payer_cols.items():
@@ -945,6 +980,9 @@ def read_checked(data: bytes) -> dict:
                              "whose": _txt(values[head_cols["whose"]]) if "whose" in head_cols and head_cols["whose"] < len(values) else "",
                              "comment": _txt(values[head_cols["comment"]], finance.MAX_COMMENT) if "comment" in head_cols and head_cols["comment"] < len(values) else "",
                              "payers": by_payer})
+            if sum(by_payer.values()) - amount >= CENT:
+                raise SplitError("Лист «Расходы», строка %d («%s»): оплаты участников %s больше суммы %s." % (
+                    line, first, _money(sum(by_payer.values())), _money(amount)))
             if abs(sum(by_payer.values()) - amount) >= CENT and by_payer:
                 warnings.append("«%s»: оплаты участников %s ≠ сумме %s — остаток %s без плательщика (из оборота)." % (
                     first, _money(sum(by_payer.values())), _money(amount), _money(amount - sum(by_payer.values()))))
@@ -1111,14 +1149,18 @@ def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author
     data = settings(conn)
     labels = {a["label"] for a in data["accounts"]}
     members = member_names(conn, data)
-    rows = [r for r in parsed["rows"] if start <= r["day"] <= end]
-    if not rows:
-        raise SplitError("В периоде %s–%s нет строк файла." % (_ru_day(start), _ru_day(end)))
-    outside = len(parsed["rows"]) - len(rows)
+    days = sorted(r["day"] for r in parsed["rows"])
+    if not days or start > days[0] or end < days[-1]:
+        raise SplitError("Период импорта должен включать все строки файла (%s–%s): расходы и «на руках» файла — за весь файл."
+                         % (_ru_day(days[0]), _ru_day(days[-1])) if days else "В файле нет строк.")
+    rows = parsed["rows"]
+    outside = 0
     for label in sorted({r["account"] for r in rows}):
         if mapping["accounts"].get(label) not in labels:
             raise SplitError("Аккаунт «%s» из файла: выберите аккаунт из настроек раздела." % label)
     for e in parsed["expenses"]:
+        if sum(e["payers"].values()) - e["amount"] >= CENT:
+            raise SplitError("«%s»: оплаты участников больше суммы расхода." % e["article"])
         if e["whose"] and e["whose"] not in mapping["whose"]:
             raise SplitError("«Чей расход» «%s»: выберите, куда он относится." % e["whose"])
         for payer in e["payers"]:
@@ -1130,8 +1172,9 @@ def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author
     _overlap(conn, start, end)
     verified = verified or "проверено владельцем %s" % _ru_day(now[:10])[:5]
     report = import_report(conn, rows, parsed, mapping, start, end)
-    if outside:
-        report["notes"].append("Строк файла вне периода: %d — не загружены." % outside)
+    if start < days[0] or end > days[-1]:
+        report["notes"].append("Период импорта шире строк файла (%s–%s): продажи панели за дни без строк файла в раздел не берутся." % (
+            _ru_day(days[0]), _ru_day(days[-1])))
     report["notes"] += parsed.get("warnings", [])
     cur = conn.execute("INSERT INTO finance_import (title, start_day, end_day, verified, hand_json, report_json, author, created_at) "
                        "VALUES (?,?,?,?,?,?,?,?)",

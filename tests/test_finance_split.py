@@ -393,3 +393,50 @@ def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
                     "/finance/split/import", "/finance/split/import/apply", "/finance/split/import/1/cancel", "/finance/advance",
                     "/finance/advance/1/delete"):
             assert post(other, url, "tok", part="members").status_code == 403, (role, url)
+
+
+# --- the review: the edges -----------------------------------------------------------------------------------------------------------------
+
+def test_the_import_period_holds_the_whole_file_and_overpaid_lines_are_refused(tmp_path):
+    """Было бы: файл 23.10–20.11 загружен на 23.10–31.10 — расходы и «на руках» всего файла легли бы в кусок. Стало: отказ."""
+    conn = db(tmp_path)
+    setup(conn)
+    with pytest.raises(fs.SplitError, match="все строки файла"):
+        do_import(conn, start="2026-10-23", end="2026-10-31")
+    book = openpyxl.load_workbook(io.BytesIO(checked_file()))
+    book["Расходы"]["E4"] = 2000                                                   # А 2 000 + Б 2 000 > 3 000
+    book["Расходы"]["B6"] = -500                                                   # a refund line
+    out = io.BytesIO()
+    book.save(out)
+    with pytest.raises(fs.SplitError, match="больше суммы"):
+        fs.read_checked(out.getvalue())
+    book["Расходы"]["E4"] = 1000
+    out = io.BytesIO()
+    book.save(out)
+    assert any("меньше 0" in w for w in fs.read_checked(out.getvalue())["warnings"])
+    assert fs.imports(conn) == []
+
+
+def test_a_renamed_login_keeps_its_money_and_a_login_belongs_to_one_participant(tmp_path):
+    from tires_sync import users
+    conn = db(tmp_path)
+    a, b, v = setup(conn, logins={"Партнёр Б": ["anna"]})
+    members = fs.settings(conn)["members"]
+    with pytest.raises(fs.SplitError, match="у двух участников"):
+        fs.save_members(conn, [dict(m, logins=["anna"]) for m in members], NOW, "owner")
+    assert users.login_taken(conn, "anna")
+    users.rename_login(conn, "anna", "anna2")
+    assert {m["name"]: m["logins"] for m in fs.settings(conn)["members"]}["Партнёр Б"] == ["anna2"]
+    fs.save_members(conn, [m for m in fs.settings(conn)["members"] if m["id"] != v], NOW, "owner")
+    fs.save_members(conn, fs.settings(conn)["members"] + [{"id": None, "name": "Партнёр Г", "role": "partner", "logins": []}], NOW, "owner")
+    assert fs.member_names(conn) == {a: "Партнёр А", b: "Партнёр Б", v + 1: "Партнёр Г"}   # the removed one's number is not given again
+
+
+def test_a_text_like_a_formula_stays_a_text_in_the_act(tmp_path, monkeypatch):
+    conn = db(tmp_path)
+    setup(conn)
+    monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: {"accounts": {"Акк-1": {"sold": 1, "pay": 1, "revenue": 1.0, "profit": 10.0}}, "points": {}})
+    finance.add_expense(conn, "2026-11-02", "=HYPERLINK(1)", "1", "+cmd", NOW, "owner")
+    book = openpyxl.load_workbook(io.BytesIO(fs.act_xlsx(fs.compute(conn, "2026-11-01", "2026-11-30"))))
+    cells = [c for row in book["Расходы"].iter_rows(values_only=True) for c in row if isinstance(c, str)]
+    assert "'=HYPERLINK(1)" in cells and "'+cmd" in cells

@@ -552,8 +552,8 @@ def login_taken(conn, login: str) -> bool:
             return True
     if conn.execute("SELECT 1 FROM order_event WHERE kind = 'field' AND text = ? LIMIT 1", (RESPONSIBLE_MARK + login,)).fetchone():
         return True
-    from . import critical
-    return _json_places(conn, login, None) > 0 or critical.names_login(conn, login)
+    from . import critical, finance_split
+    return _json_places(conn, login, None) > 0 or critical.names_login(conn, login) or finance_split.names_login(conn, login)
 
 
 def rename_login(conn, old: str, new: str) -> None:
@@ -563,8 +563,9 @@ def rename_login(conn, old: str, new: str) -> None:
         conn.execute("UPDATE %s SET %s = ? WHERE %s = ?" % (table, column, column), (new, old))
     conn.execute("UPDATE order_event SET text = ? WHERE kind = 'field' AND text = ?", (RESPONSIBLE_MARK + new, RESPONSIBLE_MARK + old))
     _json_places(conn, old, new)
-    from . import critical
+    from . import critical, finance_split
     critical.rename_login(conn, old, new)
+    finance_split.rename_login(conn, old, new)                 # «Раздел прибыли»: the logins of a participant («на руках»)
 
 
 def _end_sessions(conn, old: str, new: str) -> None:
