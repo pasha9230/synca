@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{# «Финансы → ДДС» (the owner 2026-11-30; routes_finance_ledger, finance_ledger.dds): the balances of the wallets, what came in and went
+   out by day / week / month and by article, «наценка ↔ деньги». The owner and the partner only. #}
+{% block title %}ДДС · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="ДДС — движение денег: сколько было в каждом кошельке на начало периода, сколько пришло и ушло, сколько стало. Строится из «Журнала операций»; выплаты точкам — из «Пунктов выдачи». Видят только администратор и партнёр.">?</span></h1></div></header>
+<nav class="tabs" data-finance-tabs>
+<a href="/finance">Расходы</a>
+<a href="/finance/card">Получено на карту</a>
+<a href="/finance/ledger">Журнал операций</a>
+<a href="/finance/dds" class="is-active" aria-current="page">ДДС</a>
+<a href="/finance/file">Расчёт по файлу</a>
+<a href="/finance/split">Раздел прибыли</a>
+<a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>
+</nav>
+{% set post_ok = can_post("finance_dds_open") %}
+{% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="g" value="{{ r.group }}">{% endset %}
+<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
+<label class="field"><span class="label">Срез</span><select class="select" name="g">{% for k, name in (("day", "по дням"), ("week", "по неделям"), ("month", "по месяцам")) %}<option value="{{ k }}"{% if r.group == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary">Показать</button>
+<a class="btn btn--secondary" href="/finance/dds/export.xlsx?from={{ start }}&to={{ end }}&g={{ r.group }}" data-dds-export>Выгрузить в .xlsx</a></form>
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-wallets><div class="card-head"><h3>Кошельки</h3><span class="sub">с {{ start|day }} по {{ end|day }}</span></div>
+<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Кошелёк</th><th>На начало</th><th>Пришло</th><th>Ушло</th><th>Введён остаток</th><th>На конец</th></tr></thead><tbody>
+{% for w in r.wallets %}<tr data-wallet="{{ w.key }}"><td>{{ w.name }}</td><td>{{ w.start|money }}</td><td>{{ w.in|money }}</td><td>{{ w.out|money }}</td><td>{% if w.typed %}{{ w.typed|money_delta }}{% else %}—{% endif %}</td><td><strong>{{ w.end|money }}</strong></td></tr>{% endfor %}
+<tr class="strong"><td>Итого</td><td>{{ r.total.start|money }}</td><td>{{ r.total.in|money }}</td><td>{{ r.total.out|money }}</td><td>{% if r.total.typed %}{{ r.total.typed|money_delta }}{% else %}—{% endif %}</td><td data-dds-total-end>{{ r.total.end|money }}</td></tr></tbody></table>
+<p class="small muted">Переводы между кошельками (оплата поставщику, сдача наличных, выплата участнику, выдано на расходы) меняют кошельки, но не общий итог. «Введён остаток» — разница от остатка, введённого вручную внутри периода. «Поставщик» больше нуля — депозит, меньше нуля — долг.</p></div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-match><div class="card-head"><h3>Наценка ↔ деньги</h3><span class="help-q" tabindex="0" data-tip="Чистая прибыль периода из «Раздела прибыли» против изменения денег (приходы − расходы − выплаты точкам). Разница раскладывается на понятные части.">?</span></div><div class="card-body">
+{% set m = r.match %}{% if m.error %}<p class="text-err">{{ m.error }}</p>{% else %}
+<div class="table-x"><table class="table"><tbody><tr><td>Чистая прибыль периода (раздел прибыли)</td><td>{{ m.net|money }}</td></tr>
+<tr><td>Изменение денег: приходы {{ r.income|money }} − расходы {{ r.spent|money }} − выплаты точкам {{ r.points_paid|money }}</td><td>{{ m.flow|money }}</td></tr>
+<tr class="strong"><td>Разница</td><td data-dds-diff>{{ m.diff|money }}</td></tr>
+{% for l in m.lines %}<tr data-dds-line><td>{{ l.name }}<div class="small muted">{{ l.why }}</div></td><td>{{ l.amount|money_delta }}</td></tr>{% endfor %}
+{% if m.rest|abs >= 1 %}<tr class="text-err"><td>Не объяснено</td><td>{{ m.rest|money_delta }}</td></tr>{% endif %}</tbody></table></div>{% endif %}</div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-buckets><div class="card-head"><h3>По {% if r.group == "month" %}месяцам{% elif r.group == "week" %}неделям{% else %}дням{% endif %}</h3></div><div class="card-body" style="overflow-x:auto">
+{% if r.by_bucket %}<table class="table"><thead><tr><th>Период</th><th>Поступления</th><th>Выплаты</th><th>Чистый поток</th><th>Переводы между кошельками</th></tr></thead><tbody>
+{% for b in r.by_bucket %}<tr><td>{{ b.name }}</td><td>{{ b.income|money }}</td><td>{{ b.expense|money }}</td><td>{{ b.net|money_delta }}</td><td>{{ b.transfer|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">За период движений нет.</p>{% endif %}</div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-articles><div class="card-head"><h3>По статьям</h3></div><div class="card-body" style="overflow-x:auto">
+{% if r.by_article %}<table class="table"><thead><tr><th>Тип</th><th>Статья</th><th>Записей</th><th>Сумма</th></tr></thead><tbody>
+{% for a in r.by_article %}<tr><td>{{ a.kind_name }}</td><td><a href="/finance/ledger?from={{ start }}&to={{ end }}&a={{ a.article|urlencode }}">{{ a.article }}</a></td><td>{{ a.count }}</td><td>{{ a.amount|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">—</p>{% endif %}</div></section>
+{% if r.out_of_dds %}<details class="card" style="margin-bottom:var(--s-4)" data-dds-out><summary class="card-body">Не входит в ДДС: {{ r.out_of_dds|length }} записей на {{ r.out_of_dds|sum(attribute="amount")|money }}</summary><div class="card-body"><ul class="small">
+{% for e in r.out_of_dds %}<li>{{ e.day|day }} · {{ e.article }} · {{ e.amount|money }} — {{ e.note }}</li>{% endfor %}</ul></div></details>{% endif %}
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-points><div class="card-head"><h3>Выплаты точкам</h3><span class="help-q" tabindex="0" data-tip="Каждое нажатие «Рассчитан» в «Пунктах выдачи» — одна выплата в ДДС. Кошелёк по умолчанию задаётся ниже; у отдельной выплаты его можно поменять. Расход «Выплата точкам» в «Расходах» — это начисление для раздела прибыли, в ДДС он не входит: если точке платили из своих, укажите этот кошелёк у выплаты здесь. Смена кошелька по умолчанию не меняет выплаты закрытых периодов.">?</span></div><div class="card-body">
+{% if post_ok %}<form method="post" action="/finance/dds/settings" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-once>{{ keep }}
+<label class="field"><span class="label">По умолчанию выплаты точкам — из кошелька</span><select class="select" name="wallet">{% for w in wallets %}{% if not w.key.startswith("a:") %}<option value="{{ w.key }}"{% if w.key == ledger.points_wallet %} selected{% endif %}>{{ w.name }}</option>{% endif %}{% endfor %}</select></label><button class="btn btn--secondary">Сохранить</button></form>{% endif %}
+{% if payments %}<div style="overflow-x:auto"><table class="table"><thead><tr><th>Дата</th><th>Точка</th><th>Позиций</th><th>Сумма</th><th>Из кошелька</th></tr></thead><tbody>
+{% for p in payments %}<tr data-point-payment="{{ p.key }}"><td>{{ p.day|day }}</td><td>{{ p.point }}</td><td>{{ p.items|length }}</td><td>{{ p.amount|money }}</td>
+<td>{% if post_ok %}<form method="post" action="/finance/dds/settings" class="inline" data-once>{{ keep }}<input type="hidden" name="pay_key" value="{{ p.key }}"><select class="select" name="wallet">{% for w in wallets %}{% if not w.key.startswith("a:") %}<option value="{{ w.key }}"{% if w.key == p.wallet %} selected{% endif %}>{{ w.name }}</option>{% endif %}{% endfor %}</select> <button class="btn btn--secondary btn--xs">Сохранить</button></form>{% else %}{{ wallet_label(p.wallet) }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="small muted">За период выплат точкам нет.</p>{% endif %}</div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-open><div class="card-head"><h3>Начальные остатки</h3><span class="help-q" tabindex="0" data-tip="Сколько денег было в кошельке на начало дня. Остаток считается от последнего введённого: введённая сумма + все движения с этого дня. Долг поставщику — со знаком «−».">?</span></div><div class="card-body">
+{% if opens %}<ul class="small">{% for o in opens %}<li data-open="{{ o.id }}">{{ o.day|day }} · {{ wallet_label(o.wallet) }} · {{ o.amount|money }}{% if o.comment %} · {{ o.comment }}{% endif %}{% if post_ok %} <form method="post" action="/finance/dds/open/{{ o.id }}/delete" class="inline" data-once>{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">Остатки не введены: кошельки считаются от нуля.</p>{% endif %}
+{% if post_ok %}<form method="post" action="/finance/dds/open" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}
+<label class="field"><span class="label">Кошелёк</span><select class="select" name="wallet" required>{% for w in wallets %}<option value="{{ w.key }}">{{ w.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">На начало дня</span><input class="input" type="date" name="day" value="{{ start }}" required></label>
+<label class="field"><span class="label">Остаток, ₽</span><input class="input" name="amount" inputmode="decimal" required></label>
+<label class="field is-wide"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="500"></label>
+<button class="btn btn--primary">Записать</button></form>{% endif %}</div></section>
+{% if events %}<details class="card" style="margin-bottom:var(--s-4)"><summary class="card-body">Журнал изменений</summary><div class="card-body"><ul class="small">
+{% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}
+{% endblock %}

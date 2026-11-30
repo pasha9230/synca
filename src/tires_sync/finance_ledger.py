@@ -1,0 +1,799 @@
+"""«Финансы → Журнал операций» и «ДДС» (the owner 2026-11-30, ТЗ «Финансы» §3, §4 п.1, 2, 4, 5, 6). The owner and the partner only
+(panel/routes_finance_ledger).
+
+The journal is one feed of every movement of money; each row has one source, never two:
+- «расход» — a row of «Расходы» (finance_expense): the split (finance_split) counts it as before;
+- «приход» on a card of a participant — a row of «Получено на карту» (finance_card_receipt), written there (it fills the order's card);
+- «выдано на расходы» — a row of finance_advance: a transfer from a participant's own money to his money given to another one;
+- another «приход» (the cash a point got from a client, …) or «перевод» between the wallets (the supplier, a participant, …) — finance_op;
+- a payment to a point — «Рассчитан» of «Пункты выдачи» (point_paid): read here, never typed again.
+
+The wallets («кошельки», where the money lies): a participant of the split's settings — his own money («m:<id>») and the money given him
+for the expenses («a:<id>»); «наличные у точек» (the cash the points got from the clients); «поставщик» (the deposit, below 0 a debt).
+«Не указан» holds the rows of before the wallets (an expense without «откуда», the money on a card of a login no participant has).
+
+«Откуда деньги» of an expense decides who gets it back in the split: his own money — he does; the money given him — its giver does (as
+the rest of what he gave); the cash of the points or the supplier — nobody. A row without a wallet is counted as it always was.
+
+ДДС of a period: per wallet the balance at the start and at the end (a balance typed by hand on a day is the balance at the start of that
+day), what came in and went out, by day / week / month and by article; the payments to the points come from «Пункты выдачи» only (an
+expense «Выплата точкам» is the split's accrual and stays out of the ДДС: one record, one source); «наценка ↔ деньги»: the profit of the
+split for the period against the change of the money, the difference explained line by line.
+
+A row of a closed period (finance.check_open) is never added, changed nor deleted."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from . import finance
+from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_article, check_comment, check_day
+
+OWN, GIVEN = "m:", "a:"
+POINTS, SUPPLIER, NONE = "points", "supplier", "none"
+OUTSIDE = ""                                                         # the world outside the wallets: the clients, the services, the points
+KINDS = {"income": "приход", "expense": "расход", "transfer": "перевод"}
+RECEIPT_ARTICLE = "Переводы клиентов на карту"
+ADVANCE_ARTICLE = "Выдано на расходы"
+POINT_PAID_ARTICLE = "Выплаты точкам"
+INCOME_ARTICLES = ("Наличные на точке", "Предоплата", "Отправка ТК", "Прочий приход")
+TRANSFER_ARTICLES = ("Оплата поставщику", "Возврат от поставщика", ADVANCE_ARTICLE, "Сдача наличных с точки", "Выплата участнику",
+                     "Перевод между участниками")
+SETTINGS_KEY = "finance_ledger_settings"
+FILE_MAX = 5 * 1024 * 1024
+BODY_MAX = FILE_MAX + 512 * 1024                                     # a form with a file of 5 MB
+MAX_BULK = 300
+CENT = 0.005
+
+
+class LedgerError(FinanceError):
+    """A refused action; the text is for the person."""
+
+
+def _norm(text) -> str:
+    return " ".join(str(text or "").replace("ё", "е").replace("Ё", "Е").lower().split())
+
+
+# ---- the wallets ------------------------------------------------------------------------------------------------------------------------
+
+def member_of(wallet: str) -> Optional[int]:
+    tail = str(wallet or "")[2:]
+    return int(tail) if str(wallet or "")[:2] in (OWN, GIVEN) and tail.isdigit() else None
+
+
+def _members(conn) -> Dict[int, str]:
+    from . import finance_split
+    return finance_split.member_names(conn)
+
+
+def wallets(conn, names: Optional[Dict[int, str]] = None) -> List[dict]:
+    """The wallets to choose from: each participant's own money and his money given for the expenses, the points' cash, the supplier."""
+    names = _members(conn) if names is None else names
+    out = []
+    for mid, name in names.items():
+        out.append({"key": OWN + str(mid), "name": "%s — свои" % name})
+        out.append({"key": GIVEN + str(mid), "name": "%s — выданные на расходы" % name})
+    out.append({"key": POINTS, "name": "Наличные у точек"})
+    out.append({"key": SUPPLIER, "name": "Поставщик (депозит / долг)"})
+    return out
+
+
+def wallet_label(conn, key: str, names: Optional[Dict[int, str]] = None) -> str:
+    if not key:
+        return "—"
+    if key == NONE:
+        return "Не указан"
+    if key == POINTS:
+        return "Наличные у точек"
+    if key == SUPPLIER:
+        return "Поставщик (депозит / долг)"
+    names = _members(conn) if names is None else names
+    who = member_of(key)
+    name = names.get(who, "участник №%s (удалён из настроек)" % who)
+    return ("%s — свои" if key.startswith(OWN) else "%s — выданные на расходы") % name
+
+
+def check_wallet(conn, value, spend: bool = False, given: bool = False) -> str:
+    """A wallet of the list; `spend`: an expense may be paid from the money given for the expenses; `given`: a transfer may go there."""
+    key = str(value or "").strip()
+    known = {w["key"] for w in wallets(conn)}
+    if key not in known:
+        raise LedgerError("Кошелёк: выберите из списка.")
+    if key.startswith(GIVEN) and not (spend or given):
+        raise LedgerError("«Выданные на расходы» тратятся только на расходы, а пополняются переводом от другого участника.")
+    return key
+
+
+def used_members(conn) -> set:
+    """The participants a wallet of a row names (finance_split.used_members: never removed from the settings)."""
+    keys = set()
+    for sql in ("SELECT wallet FROM finance_expense WHERE deleted_at = '' AND wallet != ''",
+                "SELECT wallet_from FROM finance_op WHERE deleted_at = ''", "SELECT wallet_to FROM finance_op WHERE deleted_at = ''",
+                "SELECT wallet FROM finance_wallet_open WHERE deleted_at = ''", "SELECT wallet FROM finance_point_paid_wallet"):
+        keys |= {r[0] for r in conn.execute(sql)}
+    keys.add(settings(conn)["points_wallet"])
+    return {member_of(k) for k in keys if member_of(k) is not None}
+
+
+def settings(conn) -> dict:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        data = json.loads(row[0]) if row else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    return {"points_wallet": str(data.get("points_wallet") or POINTS)}
+
+
+def save_settings(conn, points_wallet, now: str, author: str) -> None:
+    """The wallet the payments to the points are paid from unless one payment names its own (set_point_wallet)."""
+    key = check_wallet(conn, points_wallet)
+    old = settings(conn)["points_wallet"]
+    if key != old:
+        for p in point_payments(conn, "2100-01-01"):
+            if finance.closed_period(conn, p["day"]):
+                conn.execute("INSERT OR IGNORE INTO finance_point_paid_wallet (pay_key, wallet, author, at) VALUES (?,?,?,?)",
+                             (p["key"], old, author, now))
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (SETTINGS_KEY, json.dumps({"points_wallet": key})))
+    _event(conn, now, author, "ledger", 0, "settings", "ДДС: выплаты точкам по умолчанию из кошелька «%s»" % wallet_label(conn, key))
+
+
+# ---- the receipt of an operation (a file) -----------------------------------------------------------------------------------------------
+
+def _mime(data: bytes) -> Optional[str]:
+    head = bytes(data[:12])
+    if head[:5] == b"%PDF-":
+        return "application/pdf"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def save_file(conn, filename, data: bytes, now: str, author: str) -> int:
+    """A receipt kept in the base (as the act of a return, oth_return_act): a picture (JPEG, PNG, WEBP) or a PDF up to 5 MB."""
+    name = os.path.basename(str(filename or "").replace("\\", "/")).strip()[:120] or "чек"
+    if not data:
+        raise LedgerError("Файл чека пустой.")
+    if len(data) > FILE_MAX:
+        raise LedgerError("Файл чека больше 5 МБ.")
+    mime = _mime(data)
+    if mime is None:
+        raise LedgerError("Чек: только картинка (JPEG, PNG, WEBP) или PDF.")
+    return int(conn.execute("INSERT INTO finance_file (name, mime, size, data, uploaded_at, uploaded_by) VALUES (?,?,?,?,?,?)",
+                            (name, mime, len(data), bytes(data), now, author)).lastrowid)
+
+
+def get_file(conn, file_id) -> Optional[dict]:
+    row = conn.execute("SELECT id, name, mime, size, data FROM finance_file WHERE id = ?", (file_id,)).fetchone()
+    return dict(zip(("id", "name", "mime", "size", "data"), row[:4] + (bytes(row[4]),))) if row else None
+
+
+# ---- the articles -----------------------------------------------------------------------------------------------------------------------
+
+def articles(conn) -> Dict[str, List[str]]:
+    """By kind: the default articles and every one typed before."""
+    own = {k: [r[0] for r in conn.execute("SELECT DISTINCT article FROM finance_op WHERE kind = ? ORDER BY article", (k,))]
+           for k in ("income", "transfer")}
+    return {"expense": finance.articles(conn), "income": list(dict.fromkeys(list(INCOME_ARTICLES) + own["income"])),
+            "transfer": list(dict.fromkeys(list(TRANSFER_ARTICLES) + own["transfer"]))}
+
+
+# ---- the operations of their own (finance_op): «приход» and «перевод» --------------------------------------------------------------------
+
+OP_FIELDS = ("id", "day", "kind", "amount", "article", "account", "wallet_from", "wallet_to", "order_id", "comment", "file_id", "author",
+             "created_at", "updated_at")
+
+
+def get_op(conn, op_id) -> dict:
+    row = conn.execute("SELECT %s FROM finance_op WHERE id = ? AND deleted_at = ''" % ", ".join(OP_FIELDS), (op_id,)).fetchone()
+    if row is None:
+        raise LedgerError("Такой операции нет (или она удалена).")
+    return dict(zip(OP_FIELDS, row))
+
+
+def _op_text(conn, r: dict) -> str:
+    from . import finance_split
+    return "%s · %s · %s · %s · %s → %s%s%s%s%s" % (
+        r["day"], KINDS[r["kind"]], r["article"], _money(r["amount"]), wallet_label(conn, r["wallet_from"]) if r["wallet_from"] else "извне",
+        wallet_label(conn, r["wallet_to"]), (" · " + finance_split.split_label(r["account"])) if r["account"] else "",
+        (" · заказ №%d" % r["order_id"]) if r["order_id"] else "", (" · " + r["comment"]) if r["comment"] else "",
+        " · чек" if r["file_id"] else "")
+
+
+def _check_op(conn, row: dict) -> dict:
+    from . import finance_split
+    kind = row.get("kind")
+    if kind not in ("income", "transfer"):
+        raise LedgerError("Тип: приход или перевод.")
+    out = {"kind": kind, "day": check_day(row.get("day")), "amount": check_amount(row.get("amount")),
+           "article": check_article(row.get("article")), "account": finance_split.check_split_to(conn, row.get("account")),
+           "order_id": finance.check_order(conn, row.get("order")), "comment": check_comment(row.get("comment")),
+           "file_id": int(row["file_id"]) if row.get("file_id") else None}
+    if kind == "income":
+        if str(row.get("from") or "").strip():
+            raise LedgerError("Приход приходит извне: «Откуда» оставьте пустым (для движения между кошельками — «перевод»).")
+        out["wallet_from"] = OUTSIDE
+        out["wallet_to"] = check_wallet(conn, row.get("to"))
+    else:
+        out["wallet_from"] = check_wallet(conn, row.get("from"))
+        out["wallet_to"] = check_wallet(conn, row.get("to"))
+        if out["wallet_from"] == out["wallet_to"]:
+            raise LedgerError("Перевод: «Откуда» и «Куда» — разные кошельки.")
+    return out
+
+
+def add_op(conn, row: dict, now: str, author: str) -> int:
+    r = _check_op(conn, row)
+    finance.check_open(conn, r["day"])
+    cur = conn.execute("INSERT INTO finance_op (day, kind, amount, article, account, wallet_from, wallet_to, order_id, comment, file_id, author, "
+                       "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (r["day"], r["kind"], r["amount"], r["article"], r["account"], r["wallet_from"], r["wallet_to"], r["order_id"],
+                        r["comment"], r["file_id"], author, now, now))
+    _event(conn, now, author, "op", cur.lastrowid, "add", "Операция: " + _op_text(conn, r))
+    return int(cur.lastrowid)
+
+
+def update_op(conn, op_id, row: dict, now: str, author: str) -> bool:
+    old = get_op(conn, op_id)
+    row = dict(row)
+    if "file_id" not in row:
+        row["file_id"] = old["file_id"]
+    new = _check_op(conn, row)
+    if all(old[k] == v for k, v in new.items()):
+        return False
+    finance.check_open(conn, old["day"], new["day"])
+    conn.execute("UPDATE finance_op SET day = ?, kind = ?, amount = ?, article = ?, account = ?, wallet_from = ?, wallet_to = ?, order_id = ?, "
+                 "comment = ?, file_id = ?, updated_at = ? WHERE id = ?",
+                 (new["day"], new["kind"], new["amount"], new["article"], new["account"], new["wallet_from"], new["wallet_to"],
+                  new["order_id"], new["comment"], new["file_id"], now, op_id))
+    _event(conn, now, author, "op", op_id, "edit", "Операция изменена: было %s → стало %s" % (_op_text(conn, old), _op_text(conn, new)))
+    return True
+
+
+def delete_op(conn, op_id, now: str, author: str) -> None:
+    old = get_op(conn, op_id)
+    finance.check_open(conn, old["day"])
+    conn.execute("UPDATE finance_op SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, op_id))
+    _event(conn, now, author, "op", op_id, "delete", "Операция удалена: " + _op_text(conn, old))
+
+
+# ---- one form for every kind: where a row is written ------------------------------------------------------------------------------------
+
+def add(conn, row: dict, now: str, author: str) -> Tuple[str, int]:
+    """A row of the journal's form (day, amount, kind, article, from, to, account, order, comment, file_id) goes to its one source:
+    an expense to «Расходы», a transfer to «выданные на расходы» to finance_advance, the rest to finance_op. Returns (source, id)."""
+    kind = row.get("kind")
+    if kind == "expense":
+        if str(row.get("to") or "").strip():
+            raise LedgerError("Расход уходит из кошелька наружу: «Куда» оставьте пустым (для движения между кошельками — «перевод»).")
+        wallet = str(row.get("from") or "").strip()
+        if wallet:
+            wallet = check_wallet(conn, wallet, spend=True)
+        return "expense", finance.add_expense(conn, row.get("day"), row.get("article"), row.get("amount"), row.get("comment"), now, author,
+                                              split_to=row.get("account") or "", wallet=wallet, order=row.get("order"),
+                                              file_id=row.get("file_id"))
+    to = str(row.get("to") or "").strip()
+    if kind == "transfer" and str(row.get("from") or "").strip().startswith(GIVEN):
+        raise LedgerError("Из «выданных на расходы» деньги уходят только на расходы. Неистраченный остаток возвращается тому, кто дал, "
+                          "в разделе прибыли.")
+    if kind == "transfer" and to.startswith(GIVEN):
+        source = check_wallet(conn, row.get("from"))
+        if not source.startswith(OWN):
+            raise LedgerError("«Выданные на расходы» пополняются только из своих денег другого участника.")
+        if str(row.get("order") or "").strip() or str(row.get("account") or "").strip():
+            raise LedgerError("У «выдано на расходы» нет заказа и аккаунта: оставьте их пустыми.")
+        check_wallet(conn, to, given=True)
+        from . import finance_split
+        advance_id = finance_split.add_advance(conn, row.get("day"), member_of(source), member_of(to), row.get("amount"), row.get("comment"),
+                                               now, author)
+        if row.get("file_id"):
+            conn.execute("UPDATE finance_advance SET file_id = ? WHERE id = ?", (int(row["file_id"]), advance_id))
+        return "advance", advance_id
+    if kind == "income" and to.startswith(GIVEN):
+        raise LedgerError("«Выданные на расходы» пополняются только переводом от другого участника.")
+    return "op", add_op(conn, row, now, author)
+
+
+def update(conn, src: str, row_id: int, row: dict, now: str, author: str) -> bool:
+    """A row changed from the journal: an expense (finance.update_expense, «Кто платил» of a row of before kept while «Откуда» is
+    empty) or an operation; «выдано на расходы», the money on a card and a payment to a point are changed where they are written."""
+    if src == "expense":
+        if row.get("kind") != "expense":
+            raise LedgerError("Расход не превращается в другой тип: удалите его и добавьте новую запись.")
+        if str(row.get("to") or "").strip():
+            raise LedgerError("Расход уходит из кошелька наружу: «Куда» оставьте пустым.")
+        old = finance.get_expense(conn, row_id)
+        wallet = str(row.get("from") or "").strip()
+        keep_payer = not wallet and not old["wallet"]
+        if wallet:
+            wallet = check_wallet(conn, wallet, spend=True)
+        return finance.update_expense(conn, row_id, row.get("day"), row.get("article"), row.get("amount"), row.get("comment"), now, author,
+                                      split_to=row.get("account") or "", wallet=None if keep_payer else wallet, order=row.get("order"),
+                                      file_id=row["file_id"] if "file_id" in row else finance.KEEP)
+    if src == "op":
+        if row.get("kind") == "expense":
+            raise LedgerError("Операция не превращается в расход: удалите её и добавьте расход.")
+        to = str(row.get("to") or "").strip()
+        if to.startswith(GIVEN) or str(row.get("from") or "").strip().startswith(GIVEN):
+            raise LedgerError("«Выдано на расходы» добавляется новой записью.")
+        return update_op(conn, row_id, row, now, author)
+    raise LedgerError("Эта запись меняется там, где она внесена.")
+
+
+def delete(conn, src: str, row_id: int, now: str, author: str) -> None:
+    if src == "expense":
+        finance.delete_expense(conn, row_id, now, author)
+    elif src == "advance":
+        from . import finance_split
+        finance_split.delete_advance(conn, row_id, now, author)
+    elif src == "op":
+        delete_op(conn, row_id, now, author)
+    else:
+        raise LedgerError("Эта запись удаляется там, где она внесена.")
+
+
+def history(conn, src: str, row_id: int) -> List[dict]:
+    kind = {"expense": "expense", "advance": "advance", "op": "op", "receipt": "receipt"}.get(src)
+    if not kind:
+        return []
+    return [{"at": r[0], "author": r[1], "action": r[2], "text": r[3]} for r in conn.execute(
+        "SELECT at, author, action, text FROM finance_event WHERE kind = ? AND row_id = ? ORDER BY id", (kind, row_id))]
+
+
+# ---- many rows at once: pasted from a table ---------------------------------------------------------------------------------------------
+
+BULK_COLUMNS = ("Дата", "Сумма", "Тип", "Статья", "Откуда", "Куда", "Аккаунт", "Заказ", "Комментарий")
+KIND_WORDS = {"приход": "income", "расход": "expense", "перевод": "transfer"}
+
+
+def _bulk_day(text: str) -> str:
+    text = text.strip()
+    found = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})", text)
+    if found:
+        d, m, y = found.groups()
+        text = "%04d-%02d-%02d" % (int(y) + (2000 if len(y) == 2 else 0), int(m), int(d))
+    return text
+
+
+def _bulk_wallet(conn, text: str, names: Dict[int, str]) -> str:
+    key = _norm(text)
+    if not key or key in ("—", "-", "извне", "наружу"):
+        return ""
+    for w in wallets(conn, names):
+        if key in (_norm(w["key"]), _norm(w["name"])):
+            return w["key"]
+    if key in ("точки", "наличные у точек", "наличные точек"):
+        return POINTS
+    if key == "поставщик":
+        return SUPPLIER
+    for mid, name in names.items():
+        if key == _norm(name) or key == _norm(name + " свои"):
+            return OWN + str(mid)
+        if key in (_norm(name + " выданные"), _norm(name + " выданные на расходы")):
+            return GIVEN + str(mid)
+    raise LedgerError("кошелёк «%s» не найден" % text.strip())
+
+
+def _bulk_account(conn, text: str) -> str:
+    from . import finance_split
+    key = _norm(text)
+    if not key or key == "по статье":
+        return ""
+    if key == "общий":
+        return finance_split.SPLIT_COMMON
+    if key == "точки":
+        return finance_split.SPLIT_POINTS
+    data = finance_split.settings(conn)
+    label = finance_split.account_of(data, text)
+    if label in {a["label"] for a in data["accounts"]}:
+        return finance_split.SPLIT_ACCOUNT + label
+    raise LedgerError("аккаунт «%s» не найден" % text.strip())
+
+
+def parse_bulk(conn, text: str) -> List[dict]:
+    """The rows pasted from a table (columns BULK_COLUMNS, by a tab or «;»); a header row is skipped. Every row checked before any is
+    written: LedgerError names the line."""
+    names = _members(conn)
+    rows = []
+    lines = [l for l in str(text or "").replace("\r", "").split("\n") if l.strip()]
+    if len(lines) > MAX_BULK:
+        raise LedgerError("За раз не больше %d строк." % MAX_BULK)
+    for number, line in enumerate(lines, 1):
+        cells = [c.strip() for c in (line.split("\t") if "\t" in line else line.split(";"))]
+        cells += [""] * (len(BULK_COLUMNS) - len(cells))
+        if number == 1 and _norm(cells[0]) == "дата":
+            continue
+        try:
+            kind = KIND_WORDS.get(_norm(cells[2]))
+            if kind is None:
+                raise LedgerError("тип: приход, расход или перевод")
+            row = {"day": check_day(_bulk_day(cells[0])), "amount": cells[1], "kind": kind, "article": cells[3],
+                   "from": _bulk_wallet(conn, cells[4], names), "to": _bulk_wallet(conn, cells[5], names),
+                   "account": _bulk_account(conn, cells[6]), "order": cells[7], "comment": "; ".join(c for c in cells[8:] if c)}
+            check_amount(row["amount"])
+            check_article(row["article"])
+        except FinanceError as err:
+            raise LedgerError("Строка %d: %s" % (number, str(err).rstrip("."))) from None
+        rows.append(row)
+    if not rows:
+        raise LedgerError("Вставьте строки: %s." % ", ".join(BULK_COLUMNS))
+    return rows
+
+
+def add_bulk(conn, rows: List[dict], now: str, author: str) -> int:
+    """All the rows or none (the caller rolls back on LedgerError)."""
+    for number, row in enumerate(rows, 1):
+        try:
+            add(conn, row, now, author)
+        except FinanceError as err:
+            raise LedgerError("Строка %d: %s Ничего не записано." % (number, err)) from None
+    return len(rows)
+
+
+# ---- the balances typed by hand ---------------------------------------------------------------------------------------------------------
+
+def add_open(conn, wallet, day, amount, comment, now: str, author: str) -> int:
+    from .amounts import parse_amount
+    key = check_wallet(conn, wallet, spend=True)
+    day = check_day(day)
+    try:
+        value = round(parse_amount(amount), 2)
+    except ValueError:
+        raise LedgerError("Остаток: нужно число (со знаком «−», если долг).") from None
+    if abs(value) > finance.MAX_AMOUNT:
+        raise LedgerError("Остаток: не больше 10 000 000 ₽.")
+    comment = check_comment(comment)
+    finance.check_open(conn, day)
+    cur = conn.execute("INSERT INTO finance_wallet_open (wallet, day, amount, comment, author, created_at) VALUES (?,?,?,?,?,?)",
+                       (key, day, value, comment, author, now))
+    _event(conn, now, author, "ledger", cur.lastrowid, "open", "Остаток «%s» на начало %s: %s%s" % (
+        wallet_label(conn, key), _ru_day(day), ("−" + _money(-value)) if value < 0 else _money(value), (" · " + comment) if comment else ""))
+    return int(cur.lastrowid)
+
+
+def delete_open(conn, row_id, now: str, author: str) -> None:
+    row = conn.execute("SELECT wallet, day, amount FROM finance_wallet_open WHERE id = ? AND deleted_at = ''", (row_id,)).fetchone()
+    if row is None:
+        raise LedgerError("Такого остатка нет (или он удалён).")
+    finance.check_open(conn, row[1])
+    conn.execute("UPDATE finance_wallet_open SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    _event(conn, now, author, "ledger", row_id, "open_delete", "Остаток «%s» на %s удалён (%s)" % (
+        wallet_label(conn, row[0]), _ru_day(row[1]), _money(row[2])))
+
+
+def list_open(conn) -> List[dict]:
+    return [dict(zip(("id", "wallet", "day", "amount", "comment", "author"), r)) for r in conn.execute(
+        "SELECT id, wallet, day, amount, comment, author FROM finance_wallet_open WHERE deleted_at = '' ORDER BY day DESC, id DESC")]
+
+
+# ---- the payments to the points («Пункты выдачи» → «Рассчитан») --------------------------------------------------------------------------
+
+def point_payments(conn, until: str) -> List[dict]:
+    """One press of «Рассчитан» = one payment: the rows of point_paid of a point written at one moment, not cancelled; the day is the
+    day of the press. A hold-back (an overpayment taken back) is a payment below 0: money back into the wallet."""
+    default = settings(conn)["points_wallet"]
+    chosen = {r[0]: r[1] for r in conn.execute("SELECT pay_key, wallet FROM finance_point_paid_wallet")}
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
+    groups: Dict[str, dict] = {}
+    for point_id, item, amount, paid_at in conn.execute(
+            "SELECT point_id, item, amount, paid_at FROM point_paid WHERE cancelled_at IS NULL AND substr(paid_at, 1, 10) <= ? ORDER BY id",
+            (until,)):
+        key = "%d|%s" % (point_id, paid_at)
+        got = groups.setdefault(key, {"key": key, "point_id": point_id, "point": names.get(point_id) or "точка №%d" % point_id,
+                                      "day": paid_at[:10], "amount": 0.0, "items": [], "wallet": chosen.get(key, default)})
+        got["amount"] = round(got["amount"] + float(amount), 2)
+        got["items"].append(item)
+    return [g for g in groups.values() if abs(g["amount"]) >= CENT]
+
+
+def set_point_wallet(conn, pay_key: str, wallet, now: str, author: str) -> None:
+    """The wallet one payment to a point was paid from (another than the default of the settings)."""
+    found = re.fullmatch(r"(\d+)\|(.+)", str(pay_key or ""))
+    if not found or not conn.execute("SELECT 1 FROM point_paid WHERE point_id = ? AND paid_at = ? AND cancelled_at IS NULL",
+                                     (int(found.group(1)), found.group(2))).fetchone():
+        raise LedgerError("Такой выплаты точке нет (или расчёт отменён).")
+    key = check_wallet(conn, wallet)
+    finance.check_open(conn, found.group(2)[:10])
+    conn.execute("INSERT INTO finance_point_paid_wallet (pay_key, wallet, author, at) VALUES (?,?,?,?) "
+                 "ON CONFLICT(pay_key) DO UPDATE SET wallet = excluded.wallet, author = excluded.author, at = excluded.at",
+                 (pay_key, key, author, now))
+    _event(conn, now, author, "ledger", 0, "point_wallet", "Выплата точке %s: из кошелька «%s»" % (pay_key.split("|")[1], wallet_label(conn, key)))
+
+
+# ---- the feed ---------------------------------------------------------------------------------------------------------------------------
+
+def _imports(conn) -> List[dict]:
+    from . import finance_split
+    return finance_split.imports(conn)
+
+
+def entries(conn, start: str, end: str) -> List[dict]:
+    """Every row of the journal from start to end (the newest first): {src, id, day, kind, amount, article, account (a code of «Чей
+    расход»), account_name, from, to, order_id, comment, file_id, author, in_dds, note}. `in_dds` False: a row the ДДС does not count
+    (an accrual to the points, or a row of a day an import holds that is not the import's)."""
+    from . import finance_split
+    data = finance_split.settings(conn)
+    names = {m["id"]: m["name"] for m in data["members"]}
+    batches = _imports(conn)
+    login_owner = {}
+    for m in data["members"]:
+        for login in m["logins"]:
+            login_owner.setdefault(login, m["id"])
+
+    def batch_of(day: str) -> Optional[int]:
+        for b in batches:
+            if b["start"] <= day <= b["end"]:
+                return b["id"]
+        return None
+    out = []
+    for e in finance.list_expenses(conn, start, end):
+        kind, label = finance_split.target(e, data)
+        account = (finance_split.SPLIT_ACCOUNT + finance_split.account_of(data, label)) if kind == "account" else kind
+        wallet = e["wallet"] or (OWN + str(e["payer"]) if e["payer"] else NONE)
+        row = {"src": "expense", "id": e["id"], "day": e["day"], "kind": "expense", "amount": e["amount"], "article": e["article"],
+               "account": account, "from": wallet, "to": OUTSIDE, "order_id": e["order_id"], "comment": e["comment"], "file_id": e["file_id"],
+               "author": e["author"], "in_dds": True, "note": "", "legacy": bool(not e["wallet"] and e["payer"]), "batch_id": e["batch_id"],
+               "split_to": e["split_to"]}
+        batch = batch_of(e["day"])
+        if batch is not None and e["batch_id"] != batch:
+            row.update(in_dds=False, note="день проверенного периода: считается расход из импорта")
+        elif e["article"] == finance_split.POINTS_ARTICLE:
+            row.update(in_dds=False, note="начисление точкам: в ДДС — выплаты из «Пунктов выдачи»")
+        elif row["legacy"]:
+            row["note"] = "до кошельков: «Кто платил»"
+        out.append(row)
+    for r in finance.list_receipts(conn, start, end):
+        owner = login_owner.get(r["receiver"])
+        out.append({"src": "receipt", "id": r["id"], "day": r["day"], "kind": "income", "amount": r["amount"], "article": RECEIPT_ARTICLE,
+                    "account": "", "from": OUTSIDE, "to": OWN + str(owner) if owner else NONE, "order_id": r["order_id"], "comment": r["comment"],
+                    "file_id": None, "author": r["author"], "in_dds": True, "receiver": r["receiver"],
+                    "note": "" if owner else "пользователь %s не привязан к участнику" % r["receiver"]})
+    for a in conn.execute("SELECT id, day, giver, holder, amount, comment, batch_id, author, file_id FROM finance_advance "
+                          "WHERE deleted_at = '' AND day BETWEEN ? AND ?", (start, end)):
+        row = {"src": "advance", "id": a[0], "day": a[1], "kind": "transfer", "amount": a[4], "article": ADVANCE_ARTICLE, "account": "",
+               "from": OWN + str(a[2]), "to": GIVEN + str(a[3]), "order_id": None, "comment": a[5], "file_id": a[8], "author": a[7],
+               "in_dds": True, "note": "", "batch_id": a[6]}
+        batch = batch_of(a[1])
+        if batch is not None and a[6] != batch:
+            row.update(in_dds=False, note="день проверенного периода: считается запись из импорта")
+        out.append(row)
+    for o in conn.execute("SELECT %s FROM finance_op WHERE deleted_at = '' AND day BETWEEN ? AND ?" % ", ".join(OP_FIELDS), (start, end)):
+        r = dict(zip(OP_FIELDS, o))
+        out.append({"src": "op", "id": r["id"], "day": r["day"], "kind": r["kind"], "amount": r["amount"], "article": r["article"],
+                    "account": r["account"], "from": r["wallet_from"], "to": r["wallet_to"], "order_id": r["order_id"], "comment": r["comment"],
+                    "file_id": r["file_id"], "author": r["author"], "in_dds": True, "note": ""})
+    for p in point_payments(conn, end):
+        if p["day"] < start:
+            continue
+        orders_of = [int(i.split(":")[1]) for i in p["items"] if i.startswith("order:") and i.split(":")[1].isdigit()]
+        out.append({"src": "point", "id": p["key"], "day": p["day"], "kind": "expense", "amount": p["amount"], "article": POINT_PAID_ARTICLE,
+                    "account": finance_split.SPLIT_POINTS, "from": p["wallet"], "to": OUTSIDE,
+                    "order_id": orders_of[0] if len(orders_of) == 1 else None, "comment": "Точка «%s»: позиций %d" % (p["point"], len(p["items"])),
+                    "file_id": None, "author": "", "in_dds": True, "note": "из «Пунктов выдачи» (Рассчитан)", "point_id": p["point_id"]})
+    for row in out:
+        row["account_name"] = finance_split.split_label(row["account"]) if row["account"] else "—"
+        row["from_name"] = wallet_label(conn, row["from"], names) if row["from"] else "извне"
+        row["to_name"] = wallet_label(conn, row["to"], names) if row["to"] else "наружу"
+    out.sort(key=lambda r: (r["day"], str(r["src"]), str(r["id"])), reverse=True)
+    return out
+
+
+def filtered(rows: List[dict], kind: str = "", article: str = "", wallet: str = "", account: str = "", order: str = "") -> List[dict]:
+    out = rows
+    if kind:
+        out = [r for r in out if r["kind"] == kind]
+    if article:
+        out = [r for r in out if r["article"] == article]
+    if wallet:
+        out = [r for r in out if wallet in (r["from"], r["to"])]
+    if account:
+        out = [r for r in out if r["account"] == account]
+    if order:
+        number = order.lstrip("№").strip()
+        out = [r for r in out if str(r["order_id"] or "") == number]
+    return out
+
+
+# ---- ДДС --------------------------------------------------------------------------------------------------------------------------------
+
+def _next(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+def bucket(day: str, group: str) -> str:
+    if group == "month":
+        return day[:7]
+    if group == "week":
+        d = date.fromisoformat(day)
+        return (d - timedelta(days=d.weekday())).isoformat()
+    return day
+
+
+def bucket_name(key: str, group: str) -> str:
+    months = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь")
+    if group == "month":
+        return "%s %s" % (months[int(key[5:7]) - 1], key[:4])
+    if group == "week":
+        return "неделя с %s" % _ru_day(key)
+    return _ru_day(key)
+
+
+def dds(conn, start: str, end: str, group: str = "day") -> dict:
+    """ДДС of the period (see the module). Every sum in rubles rounded to kopecks."""
+    from . import finance_split
+    start, end = finance_split.check_period(start, end)
+    group = group if group in ("day", "week", "month") else "day"
+    names = _members(conn)
+    rows = [r for r in entries(conn, "2000-01-01", end) if r["in_dds"]]
+    opens = list_open(conn)
+    keys = [w["key"] for w in wallets(conn, names)]
+    used = {r["from"] for r in rows} | {r["to"] for r in rows} | {o["wallet"] for o in opens}
+    keys += sorted(k for k in used if k and k not in keys)
+
+    def before(wallet: str, day: str) -> float:
+        """The balance of the wallet at the start of the day."""
+        mark = next((o for o in sorted(opens, key=lambda o: (o["day"], o["id"]), reverse=True) if o["wallet"] == wallet and o["day"] <= day), None)
+        since = mark["day"] if mark else ""
+        total = mark["amount"] if mark else 0.0
+        for r in rows:
+            if since <= r["day"] < day:
+                if r["from"] == wallet:
+                    total -= r["amount"]
+                if r["to"] == wallet:
+                    total += r["amount"]
+        return total
+    period = [r for r in rows if start <= r["day"] <= end]
+    table = []
+    for key in keys:
+        got_in = sum(r["amount"] for r in period if r["to"] == key)
+        got_out = sum(r["amount"] for r in period if r["from"] == key)
+        first, last = before(key, start), before(key, _next(end))
+        jump = last - first - got_in + got_out
+        if key == NONE and not any(abs(x) >= CENT for x in (first, last, got_in, got_out)):
+            continue
+        table.append({"key": key, "name": wallet_label(conn, key, names), "start": round(first, 2), "in": round(got_in, 2),
+                      "out": round(got_out, 2), "end": round(last, 2), "typed": round(jump, 2)})
+    total = {k: round(sum(t[k] for t in table), 2) for k in ("start", "in", "out", "end", "typed")}
+    buckets: Dict[str, dict] = {}
+    for r in period:
+        got = buckets.setdefault(bucket(r["day"], group), {"income": 0.0, "expense": 0.0, "transfer": 0.0})
+        got[r["kind"]] += r["amount"]
+    by_bucket = [{"key": k, "name": bucket_name(k, group), "income": round(v["income"], 2), "expense": round(v["expense"], 2),
+                  "transfer": round(v["transfer"], 2), "net": round(v["income"] - v["expense"], 2)} for k, v in sorted(buckets.items())]
+    arts: Dict[Tuple[str, str], dict] = {}
+    for r in period:
+        got = arts.setdefault((r["kind"], r["article"]), {"kind": r["kind"], "kind_name": KINDS[r["kind"]], "article": r["article"],
+                                                         "count": 0, "amount": 0.0})
+        got["count"] += 1
+        got["amount"] = round(got["amount"] + r["amount"], 2)
+    by_article = sorted(arts.values(), key=lambda a: (list(KINDS).index(a["kind"]), -a["amount"], a["article"]))
+    income = round(sum(r["amount"] for r in period if r["kind"] == "income"), 2)
+    points_paid = round(sum(r["amount"] for r in period if r["src"] == "point"), 2)
+    spent = round(sum(r["amount"] for r in period if r["kind"] == "expense" and r["src"] != "point"), 2)
+    spent_points = round(sum(r["amount"] for r in period if r["src"] == "expense" and r["account"] == "points"), 2)
+    flow = round(income - spent - points_paid, 2)
+    return {"start": start, "end": end, "group": group, "wallets": table, "total": total, "by_bucket": by_bucket, "by_article": by_article,
+            "income": income, "spent": spent, "points_paid": points_paid, "flow": flow,
+            "transfers": round(sum(r["amount"] for r in period if r["kind"] == "transfer"), 2),
+            "match": match(conn, start, end, income, spent, points_paid, flow, spent_points),
+            "out_of_dds": [r for r in entries(conn, start, end) if not r["in_dds"]]}
+
+
+def match(conn, start: str, end: str, income: float, spent: float, points_paid: float, flow: float, spent_points: float = 0.0) -> dict:
+    """«Наценка ↔ деньги»: the net profit of the split for the period against the change of the money (what came in − what went out; the
+    transfers between the wallets change nothing), the difference line by line. Each line is a sum that is in one and not in the other:
+    net − flow = (revenue − income) − cost − (expenses − paid) − (to the points − paid to the points) + corrections. An expense shared as
+    the points' (not «Выплата точкам») paid from a wallet is a payment to the points here (`spent_points`)."""
+    from . import finance_split
+    try:
+        r = finance_split.compute(conn, start, end)
+    except FinanceError as err:
+        return {"error": str(err)}
+    t = r["total"]
+    cost = round(t["revenue"] - t["profit"], 2)
+    expenses = round(r["by_kind"]["account"] + r["by_kind"]["common"], 2)
+    points = round(r["by_kind"]["points"], 2)
+    lines = [
+        {"name": "Выручка продаж − деньги клиентов в ДДС", "amount": round(t["revenue"] - income, 2),
+         "why": "выручка периода %s, приходов в ДДС %s: деньги клиентов, не внесённые в ДДС (наличные на точке, переводы), или "
+                "полученные в другом периоде" % (_money(t["revenue"]), _money(income))},
+        {"name": "Закупка проданного (себестоимость)", "amount": -cost,
+         "why": "уменьшает прибыль, а в ДДС оплата поставщику — перевод в кошелёк «Поставщик» (депозит), закупка из него не списывается"},
+        {"name": "Расходы раздела − оплачено в ДДС", "amount": -round(expenses - (spent - spent_points), 2),
+         "why": "расходы аккаунтов и общие %s, оплачено расходов в ДДС %s" % (_money(expenses), _money(spent - spent_points))},
+        {"name": "Точкам по разделу − выплачено точкам", "amount": -round(points - points_paid - spent_points, 2),
+         "why": "начислено точкам в разделе %s, выплачено по «Пунктам выдачи» %s%s" % (
+             _money(points), _money(points_paid), (", другими расходами точкам %s" % _money(spent_points)) if spent_points else "")},
+        {"name": "Корректировки раздела", "amount": round(t["adjust"], 2), "why": "правки закрытых периодов, внесённые в этот период"},
+    ]
+    explained = round(sum(l["amount"] for l in lines), 2)
+    diff = round(t["net"] - flow, 2)
+    return {"error": "", "net": t["net"], "flow": flow, "diff": diff, "lines": [l for l in lines if abs(l["amount"]) >= CENT],
+            "rest": round(diff - explained, 2)}
+
+
+# ---- .xlsx ------------------------------------------------------------------------------------------------------------------------------
+
+def _book():
+    import openpyxl
+    return openpyxl.Workbook()
+
+
+def _bytes(book) -> bytes:
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _bold(ws, row: int) -> None:
+    from openpyxl.styles import Font
+    for cell in ws[row]:
+        cell.font = Font(bold=True)
+
+
+def journal_xlsx(rows: List[dict], start: str, end: str) -> bytes:
+    from .finance_split import _cell
+    book = _book()
+    ws = book.active
+    ws.title = "Журнал операций"
+    ws.append(["Журнал операций %s–%s" % (_ru_day(start), _ru_day(end))])
+    ws.append(["Дата", "Тип", "Статья", "Сумма, ₽", "Откуда", "Куда", "Аккаунт", "Заказ", "Комментарий", "В ДДС", "Пометка", "Кто внёс"])
+    _bold(ws, 2)
+    for r in sorted(rows, key=lambda x: (x["day"], str(x["src"]), str(x["id"]))):
+        ws.append([_ru_day(r["day"]), KINDS[r["kind"]], _cell(r["article"]), r["amount"], _cell(r["from_name"]), _cell(r["to_name"]),
+                   _cell(r["account_name"]), r["order_id"] or "", _cell(r["comment"]), "да" if r["in_dds"] else "нет", _cell(r["note"]),
+                   _cell(r["author"])])
+    for col, width in zip("ABCDEFGHIJKL", (12, 10, 26, 12, 28, 28, 18, 8, 40, 7, 40, 14)):
+        ws.column_dimensions[col].width = width
+    return _bytes(book)
+
+
+def dds_xlsx(result: dict) -> bytes:
+    from .finance_split import _cell
+    book = _book()
+    ws = book.active
+    ws.title = "Кошельки"
+    ws.append(["ДДС %s–%s" % (_ru_day(result["start"]), _ru_day(result["end"]))])
+    ws.append(["Кошелёк", "На начало, ₽", "Пришло, ₽", "Ушло, ₽", "Введён остаток, ₽", "На конец, ₽"])
+    _bold(ws, 2)
+    for w in result["wallets"] + [dict(result["total"], name="Итого")]:
+        ws.append([_cell(w["name"]), w["start"], w["in"], w["out"], w["typed"], w["end"]])
+    ws.column_dimensions["A"].width = 36
+    ws2 = book.create_sheet("По периодам")
+    ws2.append(["Период", "Поступления, ₽", "Выплаты, ₽", "Чистый поток, ₽", "Переводы между кошельками, ₽"])
+    _bold(ws2, 1)
+    for b in result["by_bucket"]:
+        ws2.append([b["name"], b["income"], b["expense"], b["net"], b["transfer"]])
+    ws2.column_dimensions["A"].width = 24
+    ws3 = book.create_sheet("По статьям")
+    ws3.append(["Тип", "Статья", "Записей", "Сумма, ₽"])
+    _bold(ws3, 1)
+    for a in result["by_article"]:
+        ws3.append([a["kind_name"], _cell(a["article"]), a["count"], a["amount"]])
+    ws3.column_dimensions["B"].width = 30
+    m = result["match"]
+    ws4 = book.create_sheet("Наценка и деньги")
+    if m.get("error"):
+        ws4.append([m["error"]])
+    else:
+        ws4.append(["Чистая прибыль периода (раздел прибыли), ₽", m["net"]])
+        ws4.append(["Изменение денег (приходы − расходы − выплаты точкам), ₽", m["flow"]])
+        ws4.append(["Разница, ₽", m["diff"]])
+        ws4.append([])
+        ws4.append(["Из чего разница", "Сумма, ₽", "Пояснение"])
+        _bold(ws4, 5)
+        for l in m["lines"]:
+            ws4.append([l["name"], l["amount"], _cell(l["why"])])
+        ws4.append(["Не объяснено", m["rest"], ""])
+    ws4.column_dimensions["A"].width = 50
+    ws4.column_dimensions["C"].width = 90
+    return _bytes(book)

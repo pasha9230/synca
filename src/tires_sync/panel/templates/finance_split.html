@@ -8,6 +8,8 @@
 <nav class="tabs" data-finance-tabs>
 <a href="/finance">Расходы</a>
 <a href="/finance/card">Получено на карту</a>
+<a href="/finance/ledger">Журнал операций</a>
+<a href="/finance/dds">ДДС</a>
 <a href="/finance/file">Расчёт по файлу</a>
 <a href="/finance/split" class="is-active" aria-current="page">Раздел прибыли</a>
 <a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>
@@ -19,7 +21,8 @@
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <button class="btn btn--primary">Посчитать</button>
-<a class="btn btn--secondary" href="/finance/split/settings">Настройки раздела</a></form>
+<a class="btn btn--secondary" href="/finance/split/settings">Настройки раздела</a>
+<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a></form>
 {% else %}
 <p><a class="btn btn--secondary" href="/finance/split?from={{ start }}&to={{ end }}">← К расчёту</a></p>
 {% endif %}
