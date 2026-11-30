@@ -91,7 +91,8 @@ def articles(conn) -> List[str]:
     return list(dict.fromkeys(list(DEFAULT_ARTICLES) + own))
 
 
-EXPENSE_FIELDS = ("id", "day", "article", "amount", "comment", "author", "created_at", "updated_at", "split_to", "payer", "batch_id")
+EXPENSE_FIELDS = ("id", "day", "article", "amount", "comment", "author", "created_at", "updated_at", "split_to", "payer", "batch_id",
+                  "wallet", "order_id", "file_id")
 
 
 def _expense(conn, row_id) -> dict:
@@ -129,37 +130,68 @@ def _split_fields(conn, split_to, payer) -> dict:
     return {"split_to": finance_split.check_split_to(conn, split_to), "payer": finance_split.check_member(conn, payer)}
 
 
+def _wallet_fields(conn, wallet, payer) -> dict:
+    """«Откуда деньги» (finance_ledger, a wallet) and «Кто платил»: a wallet of a participant's own money names him the payer; another
+    wallet (his money given for the expenses, the points' cash, the supplier) names nobody; no wallet: «Кто платил» as before."""
+    from . import finance_ledger
+    wallet = finance_ledger.check_wallet(conn, wallet, spend=True) if wallet else ""
+    if wallet:
+        return {"wallet": wallet, "payer": finance_ledger.member_of(wallet) if wallet.startswith(finance_ledger.OWN) else None}
+    from . import finance_split
+    return {"wallet": "", "payer": finance_split.check_member(conn, payer)}
+
+
 def _expense_text(e: dict, conn=None) -> str:
     extra = ""
-    if conn is not None and (e.get("split_to") or e.get("payer")):
+    if conn is not None and (e.get("split_to") or e.get("payer") or e.get("wallet")):
         from . import finance_split
         extra = finance_split.expense_note(conn, e)
+    if e.get("order_id"):
+        extra += " · заказ №%d" % e["order_id"]
+    if e.get("file_id"):
+        extra += " · чек"
     return "%s · %s · %s%s%s" % (e["day"], e["article"], _money(e["amount"]), (" · " + e["comment"]) if e["comment"] else "", extra)
 
 
-def add_expense(conn, day, article, amount, comment, now: str, author: str, split_to="", payer=None, batch_id=None) -> int:
+def add_expense(conn, day, article, amount, comment, now: str, author: str, split_to="", payer=None, batch_id=None, wallet="",
+                order=None, file_id=None) -> int:
     row = {"day": check_day(day), "article": check_article(article), "amount": check_amount(amount), "comment": check_comment(comment)}
-    row.update(_split_fields(conn, split_to, payer))
+    row.update(_split_fields(conn, split_to, None))
+    row.update(_wallet_fields(conn, wallet, payer))
+    row["order_id"], row["file_id"] = check_order(conn, order), (int(file_id) if file_id else None)
     check_open(conn, row["day"])
-    cur = conn.execute("INSERT INTO finance_expense (day, article, amount, comment, author, created_at, updated_at, split_to, payer, batch_id) "
-                       "VALUES (?,?,?,?,?,?,?,?,?,?)", (row["day"], row["article"], row["amount"], row["comment"], author, now, now,
-                                                        row["split_to"], row["payer"], batch_id))
+    cur = conn.execute("INSERT INTO finance_expense (day, article, amount, comment, author, created_at, updated_at, split_to, payer, batch_id, "
+                       "wallet, order_id, file_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (row["day"], row["article"], row["amount"], row["comment"], author, now, now, row["split_to"], row["payer"], batch_id,
+                        row["wallet"], row["order_id"], row["file_id"]))
     _event(conn, now, author, "expense", cur.lastrowid, "add", ("Расход (импорт №%d): " % batch_id if batch_id else "Расход: ")
            + _expense_text(row, conn))
     return cur.lastrowid
 
 
-def update_expense(conn, row_id, day, article, amount, comment, now: str, author: str, split_to=None, payer=None) -> bool:
-    """`split_to` / `payer` None: kept as they are (a form without the columns)."""
+KEEP = object()
+
+
+def update_expense(conn, row_id, day, article, amount, comment, now: str, author: str, split_to=None, payer=None, wallet=None,
+                   order=KEEP, file_id=KEEP) -> bool:
+    """`split_to` / `payer` / `wallet` None, `order` / `file_id` KEEP: kept as they are (a form without the columns). A wallet given
+    ('' too) replaces «Кто платил» (`payer` is then read only with no wallet)."""
     old = _expense(conn, row_id)
     new = {"day": check_day(day), "article": check_article(article), "amount": check_amount(amount), "comment": check_comment(comment)}
-    fields = _split_fields(conn, old["split_to"] if split_to is None else split_to, old["payer"] if payer is None else payer)
-    new.update(fields)
+    new.update(_split_fields(conn, old["split_to"] if split_to is None else split_to, None))
+    if wallet is None:
+        new.update(_wallet_fields(conn, old["wallet"], old["payer"] if payer is None else payer))
+    else:
+        new.update(_wallet_fields(conn, wallet, payer if payer is not None else None))
+    new["order_id"] = old["order_id"] if order is KEEP else check_order(conn, order)
+    new["file_id"] = old["file_id"] if file_id is KEEP else (int(file_id) if file_id else None)
     if all(old[k] == v for k, v in new.items()):
         return False
     check_open(conn, old["day"], new["day"])
-    conn.execute("UPDATE finance_expense SET day = ?, article = ?, amount = ?, comment = ?, split_to = ?, payer = ?, updated_at = ? WHERE id = ?",
-                 (new["day"], new["article"], new["amount"], new["comment"], new["split_to"], new["payer"], now, row_id))
+    conn.execute("UPDATE finance_expense SET day = ?, article = ?, amount = ?, comment = ?, split_to = ?, payer = ?, wallet = ?, order_id = ?, "
+                 "file_id = ?, updated_at = ? WHERE id = ?",
+                 (new["day"], new["article"], new["amount"], new["comment"], new["split_to"], new["payer"], new["wallet"], new["order_id"],
+                  new["file_id"], now, row_id))
     _event(conn, now, author, "expense", row_id, "edit", "Расход изменён: было %s → стало %s" % (_expense_text(old, conn), _expense_text(new, conn)))
     return True
 

@@ -737,6 +737,29 @@ CREATE TABLE IF NOT EXISTS finance_split_adjust (
     period_id INTEGER, author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '',
     deleted_by TEXT NOT NULL DEFAULT ''
 );
+-- «Финансы → Журнал операций и ДДС» (finance_ledger.py, the owner 2026-11-30): new tables only. A «приход» or a «перевод» between the
+-- wallets (an expense stays in finance_expense, the money on a card in finance_card_receipt, «выдано на расходы» in finance_advance)
+CREATE TABLE IF NOT EXISTS finance_op (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, article TEXT NOT NULL,
+    account TEXT NOT NULL DEFAULT '', wallet_from TEXT NOT NULL DEFAULT '', wallet_to TEXT NOT NULL DEFAULT '', order_id INTEGER,
+    comment TEXT NOT NULL DEFAULT '', file_id INTEGER, author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_op_day ON finance_op (day);
+-- the balance of a wallet typed by hand: what it held at the start of the day (deleted softly)
+CREATE TABLE IF NOT EXISTS finance_wallet_open (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+-- a receipt of an operation (a picture or a PDF up to 5 MB), the file itself in `data` (as oth_return_act)
+CREATE TABLE IF NOT EXISTS finance_file (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL,
+    uploaded_at TEXT NOT NULL, uploaded_by TEXT NOT NULL DEFAULT ''
+);
+-- the wallet one payment to a point («Рассчитан» of «Пункты выдачи», point_paid by point and paid_at) was paid from, when not the default
+CREATE TABLE IF NOT EXISTS finance_point_paid_wallet (
+    pay_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
+);
 """
 
 
@@ -902,6 +925,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "finance_expense", "split_to", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "finance_expense", "payer", "INTEGER")
     _add_column(conn, "finance_expense", "batch_id", "INTEGER")
+    # «Журнал операций и ДДС» (the owner 2026-11-30): where the money of an expense came from (a wallet), its order and its receipt;
+    # optional, the rows of before keep '' / NULL (counted as before: «Кто платил»)
+    _add_column(conn, "finance_expense", "wallet", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "finance_expense", "order_id", "INTEGER")
+    _add_column(conn, "finance_expense", "file_id", "INTEGER")
+    _add_column(conn, "finance_advance", "file_id", "INTEGER")
 
 
 BUSY_SECONDS = 15.0          # how long a connection waits for another one's write before «database is locked»

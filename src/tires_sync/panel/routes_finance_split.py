@@ -61,7 +61,7 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         return render_template("finance_split_settings.html", tab="split", data=fs.settings(conn), roles=fs.ROLES, staff=_staff(conn),
-                               articles=finance.articles(conn))
+                               articles=finance.articles(conn), rule_names=fs.RULE_NAMES)
 
     @app.route(PAGE + "/settings", methods=["POST"])
     @login_required

@@ -403,6 +403,12 @@ SECTION_OF.update(finance_split_page="analytics", finance_split_settings="analyt
 NEEDS.update(finance_split_settings_save="money", finance_split_close="money", finance_split_adjust="money", finance_split_adjust_delete="money",
              finance_split_import="money", finance_split_import_apply="money", finance_split_import_cancel="money", finance_advance_save="money",
              finance_advance_delete="money")
+# «Финансы → Журнал операций, ДДС» (routes_finance_ledger, the owner 2026-11-30): as the rest of «Финансы»
+SECTION_OF.update(finance_ledger_page="analytics", finance_ledger_file="analytics", finance_ledger_export="analytics", finance_dds_page="analytics",
+                  finance_dds_export="analytics", finance_split_export="analytics", finance_ledger_save="orders", finance_ledger_bulk="orders",
+                  finance_ledger_delete="orders", finance_dds_open="orders", finance_dds_open_delete="orders", finance_dds_settings="orders")
+NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_ledger_delete="money", finance_dds_open="money",
+             finance_dds_open_delete="money", finance_dds_settings="money")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

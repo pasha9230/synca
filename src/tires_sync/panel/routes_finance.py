@@ -81,7 +81,7 @@ def register(app) -> None:
                 edit = finance.get_expense(conn, int(request.args["edit"]))
             except finance.FinanceError as err:
                 flash(str(err))
-        from .. import finance_split
+        from .. import finance_ledger, finance_split
         split = finance_split.settings(conn)
         members = finance_split.member_names(conn, split)
         advances = finance_split.list_advances(conn, start, end)
@@ -90,7 +90,8 @@ def register(app) -> None:
         return render_template("finance.html", tab="expenses", start=start, end=end, today=today, article=article, rows=rows,
                                totals=finance.totals_by(rows, "article"), total=round(sum(r["amount"] for r in rows), 2),
                                articles=finance.articles(conn), edit=edit, names=_names(conn), split=split, members=members,
-                               split_label=finance_split.split_label, advances=advances,
+                               split_label=finance_split.split_label, advances=advances, wallets=finance_ledger.wallets(conn, members),
+                               wallet_label=lambda key: finance_ledger.wallet_label(conn, key, members),
                                events=[e for e in finance.list_events(conn) if e["kind"] in ("expense", "advance")][:30])
 
     @app.route(CARD)
@@ -135,13 +136,19 @@ def register(app) -> None:
             if row_id:
                 if not row_id.isdigit():
                     abort(400)
-                changed = finance.update_expense(conn, int(row_id), form.get("day"), form.get("article"), form.get("amount"),
-                                                 form.get("comment"), local_iso(), author(), split_to=form.get("split_to"),
-                                                 payer=form.get("payer"))
+                wallet = form.get("wallet")
+                if wallet is None:                                             # a form of before: «Кто платил»
+                    changed = finance.update_expense(conn, int(row_id), form.get("day"), form.get("article"), form.get("amount"),
+                                                     form.get("comment"), local_iso(), author(), split_to=form.get("split_to"),
+                                                     payer=form.get("payer"))
+                else:                                                          # «как было» keeps «Кто платил» of a row of before
+                    changed = finance.update_expense(conn, int(row_id), form.get("day"), form.get("article"), form.get("amount"),
+                                                     form.get("comment"), local_iso(), author(), split_to=form.get("split_to"),
+                                                     wallet=None if wallet == "legacy" else wallet)
                 text = "Расход изменён." if changed else "Изменений нет."
             else:
                 finance.add_expense(conn, form.get("day"), form.get("article"), form.get("amount"), form.get("comment"), local_iso(), author(),
-                                    split_to=form.get("split_to", ""), payer=form.get("payer", ""))
+                                    split_to=form.get("split_to", ""), payer=form.get("payer", ""), wallet=form.get("wallet", ""))
                 text = "Расход записан."
             conn.commit()
         except finance.FinanceError as err:

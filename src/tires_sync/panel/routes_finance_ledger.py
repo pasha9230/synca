@@ -1,0 +1,251 @@
+"""«Финансы → Журнал операций» and «ДДС» (the owner 2026-11-30; finance_ledger.py), the export of the split of any period. The owner and the
+partner only, as the rest of «Финансы» (routes_finance): the pages in «analytics», the posts in «orders» with the money right, every view
+checks the role itself. A receipt (a file) rides with the form of a row and is kept in the base."""
+from __future__ import annotations
+
+from urllib.parse import quote, urlencode
+
+from flask import Response, abort, flash, redirect, render_template, request, session
+
+from .. import finance, finance_ledger as fl, finance_split as fs
+from .common import author, get_conn, login_required
+from .routes_finance import _names, _period, _who
+from .routes_orders import local_iso
+
+PAGE, DDS = "/finance/ledger", "/finance/dds"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+FILTERS = ("from", "to", "k", "a", "w", "acc", "o")
+
+
+def _filters(args) -> dict:
+    return {"kind": args.get("k", "") if args.get("k", "") in fl.KINDS else "", "article": " ".join(args.get("a", "").split())[:60],
+            "wallet": args.get("w", "").strip()[:40], "account": args.get("acc", "").strip()[:60], "order": args.get("o", "").strip()[:12]}
+
+
+def _back(page: str, form) -> str:
+    keep = {k: form.get(k, "") for k in FILTERS + ("g",) if form.get(k, "")}
+    return page + ("?" + urlencode(keep) if keep else "")
+
+
+def _row(form, file_id=None) -> dict:
+    row = {"day": form.get("day"), "amount": form.get("amount"), "kind": form.get("kind"), "article": form.get("article"),
+           "from": form.get("from", ""), "to": form.get("to", ""), "account": form.get("account", ""), "order": form.get("order", ""),
+           "comment": form.get("comment", "")}
+    if file_id is not None:
+        row["file_id"] = file_id
+    elif form.get("drop_file"):
+        row["file_id"] = None
+    return row
+
+
+def _xlsx(data: bytes, name: str) -> Response:
+    return Response(data, mimetype=XLSX, headers={"Content-Disposition": "attachment; filename=%s" % name})
+
+
+def register(app) -> None:
+    def roomy_body():
+        """A receipt of 5 MB is bigger than the panel's limit of a form; set before the form is read (check_csrf)."""
+        if request.method == "POST" and request.path == PAGE and session.get("user"):      # never for a stranger
+            request.max_content_length = fl.BODY_MAX
+            request.max_form_memory_size = fl.BODY_MAX
+    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
+
+    @app.route(PAGE)
+    @login_required
+    def finance_ledger_page():
+        _who()
+        conn = get_conn()
+        today = local_iso()[:10]
+        start, end = _period(request.args, today)
+        filters = _filters(request.args)
+        rows = fl.filtered(fl.entries(conn, start, end), **filters)
+        edit, history = None, []
+        wanted = request.args.get("edit", "") or request.args.get("history", "")
+        if ":" in wanted:
+            src, _, row_id = wanted.partition(":")
+            found = next((r for r in fl.entries(conn, "2000-01-01", "2100-01-01") if r["src"] == src and str(r["id"]) == row_id), None)
+            if found is None:
+                flash("Такой записи нет (или она удалена).")
+            elif request.args.get("edit"):
+                edit = found
+            else:
+                history = fl.history(conn, src, int(row_id)) if row_id.isdigit() else []
+                edit = None
+        data = fs.settings(conn)
+        totals = {k: round(sum(r["amount"] for r in rows if r["kind"] == k), 2) for k in fl.KINDS}
+        return render_template("finance_ledger.html", tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
+                               wallets=fl.wallets(conn), kinds=fl.KINDS, articles=fl.articles(conn), data=data, edit=edit,
+                               history=history, history_of=wanted if history or request.args.get("history") else "", names=_names(conn),
+                               split_label=fs.split_label, columns=fl.BULK_COLUMNS, bulk=request.args.get("bulk", ""))
+
+    @app.route(PAGE, methods=["POST"])
+    @login_required
+    def finance_ledger_save():
+        _who()
+        conn = get_conn()
+        form = request.form
+        src, row_id = form.get("src", ""), form.get("id", "").strip()
+        try:
+            file_id = None
+            upload = request.files.get("file")
+            if upload and upload.filename:
+                data = upload.read(fl.FILE_MAX + 1)
+                file_id = fl.save_file(conn, upload.filename, data, local_iso(), author())
+            if row_id:
+                if not row_id.isdigit():
+                    abort(400)
+                changed = fl.update(conn, src, int(row_id), _row(form, file_id), local_iso(), author())
+                text = "Запись изменена (история — в журнале записи)." if changed else "Изменений нет."
+            else:
+                fl.add(conn, _row(form, file_id), local_iso(), author())
+                text = "Операция записана."
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+            back = _back(PAGE, form)
+            return redirect(back + ((("&" if "?" in back else "?") + "edit=%s:%s" % (src, row_id)) if row_id.isdigit() else ""))
+        flash(text)
+        return redirect(_back(PAGE, form))
+
+    @app.route(PAGE + "/bulk", methods=["POST"])
+    @login_required
+    def finance_ledger_bulk():
+        _who()
+        conn = get_conn()
+        try:
+            count = fl.add_bulk(conn, fl.parse_bulk(conn, request.form.get("rows", "")), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+            back = _back(PAGE, request.form)
+            return redirect(back + ("&" if "?" in back else "?") + "bulk=1")
+        flash("Записано строк: %d." % count)
+        return redirect(_back(PAGE, request.form))
+
+    @app.route(PAGE + "/delete", methods=["POST"])
+    @login_required
+    def finance_ledger_delete():
+        _who()
+        conn = get_conn()
+        row_id = request.form.get("id", "")
+        if not row_id.isdigit():
+            abort(400)
+        try:
+            fl.delete(conn, request.form.get("src", ""), int(row_id), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Запись удалена (видна в журнале изменений).")
+        return redirect(_back(PAGE, request.form))
+
+    @app.route(PAGE + "/file/<int:file_id>")
+    @login_required
+    def finance_ledger_file(file_id):
+        _who()
+        found = fl.get_file(get_conn(), file_id)
+        if found is None:
+            abort(404)
+        return Response(found["data"], mimetype=found["mime"], headers={
+            "Content-Disposition": "inline; filename*=UTF-8''%s" % quote(found["name"]),
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
+
+    @app.route(PAGE + "/export.xlsx")
+    @login_required
+    def finance_ledger_export():
+        _who()
+        conn = get_conn()
+        start, end = _period(request.args, local_iso()[:10])
+        rows = fl.filtered(fl.entries(conn, start, end), **_filters(request.args))
+        return _xlsx(fl.journal_xlsx(rows, start, end), "zhurnal_%s_%s.xlsx" % (start, end))
+
+    @app.route(DDS)
+    @login_required
+    def finance_dds_page():
+        _who()
+        conn = get_conn()
+        today = local_iso()[:10]
+        start, end = _period(request.args, today)
+        group = request.args.get("g", "day")
+        result = fl.dds(conn, start, end, group)
+        payments = [p for p in fl.point_payments(conn, end) if p["day"] >= start]
+        return render_template("finance_dds.html", tab="dds", start=start, end=end, today=today, r=result, wallets=fl.wallets(conn),
+                               opens=fl.list_open(conn), wallet_label=lambda k: fl.wallet_label(conn, k), payments=payments,
+                               ledger=fl.settings(conn), names=_names(conn),
+                               events=[e for e in finance.list_events(conn) if e["kind"] == "ledger"][:30])
+
+    @app.route(DDS + "/open", methods=["POST"])
+    @login_required
+    def finance_dds_open():
+        _who()
+        conn = get_conn()
+        form = request.form
+        try:
+            fl.add_open(conn, form.get("wallet"), form.get("day"), form.get("amount"), form.get("comment"), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Остаток записан.")
+        return redirect(_back(DDS, form))
+
+    @app.route(DDS + "/open/<int:row_id>/delete", methods=["POST"])
+    @login_required
+    def finance_dds_open_delete(row_id):
+        _who()
+        conn = get_conn()
+        try:
+            fl.delete_open(conn, row_id, local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Остаток удалён (виден в журнале).")
+        return redirect(_back(DDS, request.form))
+
+    @app.route(DDS + "/settings", methods=["POST"])
+    @login_required
+    def finance_dds_settings():
+        _who()
+        conn = get_conn()
+        form = request.form
+        try:
+            if form.get("pay_key"):
+                fl.set_point_wallet(conn, form.get("pay_key"), form.get("wallet"), local_iso(), author())
+            else:
+                fl.save_settings(conn, form.get("wallet"), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Сохранено.")
+        return redirect(_back(DDS, form))
+
+    @app.route(DDS + "/export.xlsx")
+    @login_required
+    def finance_dds_export():
+        _who()
+        conn = get_conn()
+        start, end = _period(request.args, local_iso()[:10])
+        result = fl.dds(conn, start, end, request.args.get("g", "day"))
+        return _xlsx(fl.dds_xlsx(result), "dds_%s_%s.xlsx" % (start, end))
+
+    @app.route("/finance/split/export.xlsx")
+    @login_required
+    def finance_split_export():
+        """The split of any period (open or closed) as the act's book (finance_split.act_xlsx)."""
+        _who()
+        conn = get_conn()
+        start, end = _period(request.args, local_iso()[:10])
+        try:
+            result = fs.compute(conn, start, end)
+        except finance.FinanceError as err:
+            flash(str(err))
+            return redirect("/finance/split?from=%s&to=%s" % (start, end))
+        return _xlsx(fs.act_xlsx(result, "Раздел прибыли %s–%s (период не закрыт)" % (finance._ru_day(start), finance._ru_day(end))), "razdel-pribyli_%s_%s.xlsx" % (start, end))

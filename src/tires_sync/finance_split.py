@@ -36,6 +36,8 @@ ROLES = {"holder": "держатель активов", "partner": "партнё
 MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES = 40, 12, 20, 50
 POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
 SPLIT_COMMON, SPLIT_POINTS, SPLIT_ACCOUNT = "common", "points", "acc:"
+RULE_COMMON, RULE_POINTS = "@common", "@points"      # a rule of an article (save_rules) that is not an account: shared as the common / the points'
+RULE_NAMES = {RULE_COMMON: "общий — по проданным шинам", RULE_POINTS: "как выплаты точкам — по шинам к оплате точкам"}
 CENT = 0.005
 
 
@@ -97,7 +99,8 @@ def used_members(conn) -> set:
         found |= {giver, holder}
     for (hand,) in conn.execute("SELECT hand_json FROM finance_import WHERE deleted_at = ''"):
         found |= {int(k) for k in json.loads(hand or "{}") if str(k).isdigit()}
-    return found
+    from . import finance_ledger
+    return found | finance_ledger.used_members(conn)
 
 
 def save_members(conn, rows: List[dict], now: str, author: str) -> None:
@@ -203,23 +206,24 @@ def save_accounts(conn, rows: List[dict], now: str, author: str) -> None:
 
 
 def save_rules(conn, rows: List[Tuple[str, str]], now: str, author: str) -> None:
-    """[(article, account label)]: an expense of the article without its own «Чей расход» is the account's."""
+    """[(article, account label or RULE_COMMON / RULE_POINTS)]: an expense of the article without its own «Чей расход» is the account's,
+    a common one (shared by the tyres sold) or shared as the payments to the points (by the tyres the points are paid for)."""
     data = settings(conn)
-    labels = {a["label"] for a in data["accounts"]}
+    labels = {a["label"] for a in data["accounts"]} | set(RULE_NAMES)
     rules = {}
     for article, label in rows:
         if not str(article or "").strip() and not str(label or "").strip():
             continue
         article = finance.check_article(article)
         if label not in labels:
-            raise SplitError("Статья «%s»: выберите аккаунт из настроек." % article)
+            raise SplitError("Статья «%s»: выберите аккаунт из настроек или правило." % article)
         rules[article] = label
     if len(rules) > MAX_RULES:
         raise SplitError("Правил статей не больше %d." % MAX_RULES)
     data["rules"] = rules
     _save(conn, data)
     _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, статьи аккаунтов: " + ("; ".join(
-        "%s → %s" % kv for kv in rules.items()) or "нет"))
+        "%s → %s" % (k, RULE_NAMES.get(v, v)) for k, v in rules.items()) or "нет"))
 
 
 def check_split_to(conn, value) -> str:
@@ -255,7 +259,10 @@ def expense_note(conn, e: dict) -> str:
     out = ""
     if e.get("split_to"):
         out += " · чей: " + split_label(e["split_to"])
-    if e.get("payer"):
+    if e.get("wallet"):
+        from . import finance_ledger
+        out += " · откуда: " + finance_ledger.wallet_label(conn, e["wallet"])
+    elif e.get("payer"):
         out += " · платил: " + _member_label(member_names(conn), e["payer"])
     return out
 
@@ -271,8 +278,13 @@ def target(e: dict, data: dict) -> Tuple[str, str]:
         return "account", split_to[len(SPLIT_ACCOUNT):]
     if e["article"] == POINTS_ARTICLE:
         return SPLIT_POINTS, ""
-    if e["article"] in data["rules"]:
-        return "account", data["rules"][e["article"]]
+    rule = data["rules"].get(e["article"])
+    if rule == RULE_POINTS:
+        return SPLIT_POINTS, ""
+    if rule == RULE_COMMON:
+        return SPLIT_COMMON, ""
+    if rule:
+        return "account", rule
     return SPLIT_COMMON, ""
 
 
@@ -550,7 +562,8 @@ def compute(conn, start: str, end: str) -> dict:
     for e in sorted(expenses, key=lambda x: (x["day"], x["id"])):
         kind, label = target(e, data)
         line = {"id": e["id"], "day": e["day"], "article": e["article"], "amount": e["amount"], "comment": e["comment"], "kind": kind,
-                "account": "", "payer": e["payer"], "payer_name": _member_label(names, e["payer"]), "batch_id": e["batch_id"]}
+                "account": "", "payer": e["payer"], "payer_name": _member_label(names, e["payer"]), "batch_id": e["batch_id"],
+                "wallet": e.get("wallet") or ""}
         if kind == "account":
             line["account"] = account_of(data, label)
             acc(label)["own"] += e["amount"]
@@ -584,11 +597,25 @@ def compute(conn, start: str, end: str) -> dict:
             problems.append("Аккаунт «%s» не указан в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
         elif abs(sum(conf["shares"].values()) - 100) > 0.01:
             problems.append("Аккаунт «%s»: доли не дают 100 %%." % a["label"])
-    # the participants
+    # the participants. «Откуда деньги» of an expense (finance_ledger, a wallet): his own money («m:<id>») is paid back to him in full;
+    # the money given to him for the expenses («a:<id>») is spent of what its givers gave him; the points' cash, the supplier: nobody's.
+    # A row without a wallet (before the wallets) is counted as it always was: «Кто платил» is paid back, and what its payer paid is
+    # what he spent of the money he gave (the old rule of «Выдано на расходы»).
+    from . import finance_ledger
     paid = {m["id"]: 0.0 for m in data["members"]}
+    own: Dict[int, float] = {}
+    adv_spent: Dict[int, float] = {}
     for line in lines:
-        if line["payer"]:
-            paid[line["payer"]] = paid.get(line["payer"], 0.0) + line["amount"]
+        wallet = line["wallet"]
+        if not wallet:
+            if line["payer"]:
+                paid[line["payer"]] = paid.get(line["payer"], 0.0) + line["amount"]
+        elif wallet.startswith(finance_ledger.OWN):
+            who = finance_ledger.member_of(wallet)
+            own[who] = own.get(who, 0.0) + line["amount"]
+        elif wallet.startswith(finance_ledger.GIVEN):
+            who = finance_ledger.member_of(wallet)
+            adv_spent[who] = adv_spent.get(who, 0.0) + line["amount"]
     advances = []
     for adv in list_advances(conn, start, end):
         batch = inside(adv["day"])
@@ -598,14 +625,32 @@ def compute(conn, start: str, end: str) -> dict:
         advances.append(adv)
     given: Dict[int, float] = {}
     to_holder: Dict[int, Dict[int, float]] = {}
+    given_to: Dict[int, float] = {}
     for adv in advances:
         given[adv["giver"]] = given.get(adv["giver"], 0.0) + adv["amount"]
         to_holder.setdefault(adv["giver"], {})[adv["holder"]] = to_holder.setdefault(adv["giver"], {}).get(adv["holder"], 0.0) + adv["amount"]
+        given_to[adv["holder"]] = given_to.get(adv["holder"], 0.0) + adv["amount"]
+    adv_from: Dict[int, float] = {}                                    # giver: what was spent of his money from the holders' wallets
+    for holder, spent in sorted(adv_spent.items()):
+        cap = given_to.get(holder, 0.0)
+        if spent > cap + CENT:
+            notes.append("%s: из выданных на расходы оплачено %s, а выдано за период %s — разница %s считается его своими деньгами." % (
+                _member_label(names, holder), _money(spent), _money(cap), _money(spent - cap)))
+            own[holder] = own.get(holder, 0.0) + spent - cap
+            spent = cap
+        for giver, holders in to_holder.items():
+            if holders.get(holder):
+                adv_from[giver] = adv_from.get(giver, 0.0) + spent * holders[holder] / cap
     back = dict(paid)
+    for who, amount in own.items():
+        back[who] = back.get(who, 0.0) + amount
+        paid[who] = paid.get(who, 0.0) + amount                          # «платил»: his own money, old rows and wallets alike
     left_lines = []
     for giver, total in given.items():
-        left = max(0.0, total - paid.get(giver, 0.0))
-        left_lines.append({"giver": giver, "given": total, "spent": min(total, paid.get(giver, 0.0)), "left": left,
+        spent = paid.get(giver, 0.0) - own.get(giver, 0.0) + adv_from.get(giver, 0.0)
+        left = max(0.0, total - spent)
+        back[giver] = back.get(giver, 0.0) + adv_from.get(giver, 0.0)
+        left_lines.append({"giver": giver, "given": total, "spent": min(total, spent), "left": left,
                            "holders": {h: left * amount / total for h, amount in to_holder[giver].items()}})
         if left:
             back[giver] = back.get(giver, 0.0) + left

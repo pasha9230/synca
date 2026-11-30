@@ -410,6 +410,8 @@ def create_app(config: dict) -> Flask:
     routes_finance_file.register(app)
     from . import routes_finance_split                                 # «Финансы → Раздел прибыли» (2026-11-30)
     routes_finance_split.register(app)
+    from . import routes_finance_ledger                                # «Финансы → Журнал операций, ДДС» (2026-11-30)
+    routes_finance_ledger.register(app)
     routes_avito_webhook.register(app)
     routes_search.register(app)
     routes_sheet.register(app)
