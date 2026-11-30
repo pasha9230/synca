@@ -157,6 +157,12 @@ def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str) -> Opti
     terms = list(terms)
     margin, purchase, counted, missing = 0.0, 0.0, 0, 0
     for item in items:
+        try:
+            nothing = float(item.get("supplier_price") or 0) <= 0 or int(item.get("qty") or 0) <= 0
+        except (TypeError, ValueError):
+            nothing = True
+        if nothing:                      # no purchase (0 pieces, no price): not a position «без условий», it is not counted at all
+            continue
         one = expected_margin(item, terms, day)
         if one is None:
             missing += 1

@@ -72,6 +72,8 @@ def test_the_order_sums_the_counted_positions_and_counts_the_missing():
     terms = [term(1, season="winter", supplier=7, our=10)]
     line = calc_terms.order_margin([item(qty=4, price=5000), item(brand="NOKIAN"), item(qty=2, price=1000)], terms, "2026-11-15")
     assert line == {"margin": 3740.0, "pct": 17.0, "counted": 2, "missing": 1, "day": "2026-11-15"}
+    zero = calc_terms.order_margin([item(qty=4, price=5000), item(qty=0), item(price=0)], terms, "2026-11-15")
+    assert zero["counted"] == 1 and zero["missing"] == 0                 # no purchase: not «без условий»
 
 
 def test_next_month_start():
