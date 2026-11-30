@@ -273,7 +273,7 @@ def test_the_import_reads_maps_and_counts_the_checked_period(tmp_path):
     assert {x["label"]: x["net"] for x in r["accounts"]} == {"Акк-1": 6150, "Акк-2": 17950}
     people = {p["name"]: p["result"] for p in r["people"]}
     assert people == {"Партнёр А": 17050, "Партнёр Б": 1845, "Партнёр В": -21795}
-    assert r["batches"][0]["verified"] == "проверено владельцем 30.11"
+    assert r["batches"][0]["verified"] == "проверено администратором 30.11"
     assert len(fs.verified_rows(conn, batch)) == 4
     # the expenses are in «Расходы», one row a payer, the day = the end of the period
     rows = finance.list_expenses(conn, "2026-11-20", "2026-11-20")
@@ -361,7 +361,7 @@ def test_the_pages_import_close_and_download_the_act(tmp_path):
     r = post(client, "/finance/split/import/apply", "tok", **form)
     assert r.status_code == 302 and "/finance/split/import/" in r.headers["Location"]
     opened = client.get(r.headers["Location"]).get_data(as_text=True)
-    assert "было → станет" in opened and "проверено владельцем" in opened
+    assert "было → станет" in opened and "проверено администратором" in opened
     page = client.get("/finance/split?from=2026-10-23&to=2026-11-20").get_data(as_text=True)
     assert re.sub(r"\D", "", re.search(r'data-total="net">([^<]*)<', page).group(1)) == "24100"
     r = post(client, "/finance/split/close", "tok", **{"from": "2026-10-23", "to": "2026-11-20"})

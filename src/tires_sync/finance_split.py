@@ -1169,7 +1169,7 @@ def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author
         if member_id not in members:
             raise SplitError("«На руках»: выберите участника.")
     _overlap(conn, start, end)
-    verified = verified or "проверено владельцем %s" % _ru_day(now[:10])[:5]
+    verified = verified or "проверено администратором %s" % _ru_day(now[:10])[:5]
     report = import_report(conn, rows, parsed, mapping, start, end)
     if start < days[0] or end > days[-1]:
         report["notes"].append("Период импорта шире строк файла (%s–%s): продажи панели за дни без строк файла в раздел не берутся." % (

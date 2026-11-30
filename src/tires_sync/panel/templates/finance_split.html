@@ -4,7 +4,7 @@
    was closed (nothing counted again). #}
 {% block title %}Раздел прибыли · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Раздел прибыли за период: прибыль по аккаунтам Авито, все расходы до раздела, доли участников, возмещение расходов и деньги на руках. Видят только владелец и партнёр.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Раздел прибыли за период: прибыль по аккаунтам Авито, все расходы до раздела, доли участников, возмещение расходов и деньги на руках. Видят только администратор и партнёр.">?</span></h1></div></header>
 <nav class="tabs" data-finance-tabs>
 <a href="/finance">Расходы</a>
 <a href="/finance/card">Получено на карту</a>
@@ -74,7 +74,7 @@
 <label class="field"><span class="label">Исправляет период</span><select class="select" name="period_id"><option value="">—</option>{% for p in periods %}<option value="{{ p.id }}">{{ p.start|day }}–{{ p.end|day }}</option>{% endfor %}</select></label>
 <label class="field is-wide"><span class="label">Причина</span><input class="input" name="reason" maxlength="500" required></label>
 <button class="btn btn--primary">Добавить</button></form>{% endif %}</div></section>
-<section class="card" style="margin-bottom:var(--s-4)" data-split-import><div class="card-head"><h3>Проверенные периоды (импорт)</h3><span class="help-q" tabindex="0" data-tip="Файл владельца с листами «Данные» и «Расходы» (и «Раздел прибыли» — для «На руках»). Строки помечаются «проверено владельцем», расходы попадают в «Расходы». В заказы и в Google-таблицу ничего не пишется, данные панели не стираются.">?</span></div><div class="card-body">
+<section class="card" style="margin-bottom:var(--s-4)" data-split-import><div class="card-head"><h3>Проверенные периоды (импорт)</h3><span class="help-q" tabindex="0" data-tip="Проверенный файл с листами «Данные» и «Расходы» (и «Раздел прибыли» — для «На руках»). Строки помечаются «проверено администратором», расходы попадают в «Расходы». В заказы и в Google-таблицу ничего не пишется, данные панели не стираются.">?</span></div><div class="card-body">
 {% if imports %}<ul class="small">{% for b in imports %}<li><a href="/finance/split/import/{{ b.id }}">{{ b.start|day }}–{{ b.end|day }}</a> · {{ b.verified }} · строк {{ b.rows }} · {{ names(b.author) }} {{ b.created_at|short_dt }}</li>{% endfor %}</ul>{% endif %}
 {% if post_ok %}<form method="post" action="/finance/split/import" enctype="multipart/form-data" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap">{{ csrf }}
 <label class="field"><span class="label">Файл .xlsx</span><input class="input" type="file" name="file" accept=".xlsx" required></label><button class="btn btn--secondary">Загрузить и проверить</button></form>{% endif %}</div></section>

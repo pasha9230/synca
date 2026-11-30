@@ -26,7 +26,7 @@
 <h3>Расходы из файла</h3><div class="table-x"><table class="table"><thead><tr><th>Статья</th><th>Сумма</th><th>Чей</th><th>Кто платил</th></tr></thead><tbody>
 {% for e in parsed.expenses %}<tr><td>{{ e.article }}</td><td>{{ e.amount|money }}</td><td>{{ e.whose }}</td><td>{% for k, v in e.payers.items() %}{{ k }} {{ v|money }}{% if not loop.last %}, {% endif %}{% else %}из оборота{% endfor %}</td></tr>{% endfor %}
 </tbody></table></div>
-<button class="btn btn--primary">Загрузить как «проверено владельцем»</button></div></form>
+<button class="btn btn--primary">Загрузить как «проверено администратором»</button></div></form>
 {% elif batch %}
 <section class="card" style="margin-bottom:var(--s-4)" data-import-batch><div class="card-body"><strong>{{ batch.title }}</strong> · {{ batch.verified }} · загрузил {{ names(batch.author) }} {{ batch.created_at|short_dt }}.
 {% if can_post("finance_split_import_cancel") %}<form method="post" action="/finance/split/import/{{ batch.id }}/cancel" class="inline" data-once data-confirm-title="Отменить импорт?" data-confirm="Строки периода перестанут считаться, его расходы будут помечены удалёнными (останутся в журнале)." data-confirm-ok="Отменить импорт"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs">Отменить импорт</button></form>{% endif %}</div></section>
