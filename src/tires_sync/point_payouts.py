@@ -633,7 +633,19 @@ def last_close(conn, point_id: int) -> Optional[dict]:
 
 def cancel_close(conn, close_id: int, now: str, author: str) -> dict:
     """«Отменить закрытие»: the payment rows of this closing still in force are cancelled (kept, marked, as unsettle); the payments made
-    otherwise (before it, a «доплата» after it) stay. The orders' journal and the audit get it. Returns {count, amount}."""
+    otherwise (before it, a «доплата» after it) stay. The orders' journal and the audit get it. One write at a time (BEGIN IMMEDIATE): two
+    presses never write the journal twice. Returns {count, amount}."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        return _cancel_close(conn, close_id, now, author)
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _cancel_close(conn, close_id: int, now: str, author: str) -> dict:
     found = [c for c in closings(conn) if c["id"] == int(close_id)]
     if not found:
         raise PayoutError("Такого закрытия нет.")

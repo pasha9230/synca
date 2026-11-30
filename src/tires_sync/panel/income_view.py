@@ -166,7 +166,8 @@ def build(conn, point_id: int, args, today: str) -> dict:
     entries = point_payouts.items(conn, f["from"], f["to"], point_id, report)
     view["debt"] = point_payouts.balance(conn, point_id, upto, report)
     view["debt_day"] = upto
-    view["closed"] = point_payouts.last_close(conn, point_id)     # «Рассчитано по …, текущий период с …» (the office's closing)
+    closed = point_payouts.last_close(conn, point_id)
+    view["closed"] = {"upto": closed["upto"], "since": closed["since"]} if closed else None     # «Рассчитано по …, текущий период с …» (the office's closing)
     view["request"] = point_payouts.last_request(conn, point_id, view["debt"]["items"])
     rates = order_report.point_rates_now(conn, point_id, upto)
     if upto < order_report.BONUS_FROM:                      # the bonuses start on BONUS_FROM (the owner 2026-11-25): their rates of that day
