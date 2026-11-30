@@ -16,7 +16,7 @@ The count (`calculate`):
 - the bonuses (a handed-over client, a sale from «На ОТХ» by the point) and the KPI — for the rows dated from order_report.BONUS_FROM only,
   by order_report.fee_parts / kpi_cycles, when the row's «tires_id» names an order of the panel (who handed the client over and who sold
   are not in the table); otherwise «не определено»;
-- the yield by «Условия расчёта» (calc_terms, another lane): no value until that module is in the panel (`terms_yield`);
+- the yield by «Условия расчёта» of the rows sold (`terms_yield`, calc_terms.expected_margin on the row's «Дата счета»);
 - the extra costs typed into the count and, when ticked, the expenses of «Расходы» of the period (finance.list_expenses) — except the
   article «Выплата точкам»: the points are counted above, never twice;
 - the result: the gross profit − the points' fees − the costs."""
@@ -291,14 +291,77 @@ def extra_costs(articles: Iterable, amounts: Iterable) -> List[dict]:
 
 # ---- the count --------------------------------------------------------------------------------------------------------------------------
 
-def terms_yield(conn, rows: List[dict]) -> Optional[dict]:
-    """The yield by «Условия расчёта» (purchase MIM × (supplier % + «ЁЖ» %)): None — no value. The module of the terms (calc_terms) is
-    another lane (feat/finance-terms); until it is in the panel and its brands are matched to the rows of the table, nothing is counted."""
-    try:
-        from . import calc_terms  # noqa: F401
-    except ImportError:
+def _positions(conn, rows: List[dict]) -> Dict[int, tuple]:
+    """Row (its «i») → (brand_key, season, diameter) of the position: the order's position its «tires_id» names, else a position of an
+    order of the panel with the same «Артикул» (the latest), else the supplier's card of that code (catalog_item). Not found: left out.
+    One query a kind for the whole file (a file holds hundreds of codes)."""
+    items: Dict[int, tuple] = {}
+    marks = {}
+    for r in rows:
+        found = MARK.match(r["mark"] or "")
+        if found:
+            marks[r["i"]] = (int(found.group(1)), int(found.group(2)))
+    ids = sorted({m[1] for m in marks.values()})
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for row in conn.execute("SELECT id, order_id, brand_key, season, diameter FROM order_item WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            items[row[0]] = (row[1],) + tuple(row[2:])
+    out: Dict[int, tuple] = {}
+    for i, (order_id, item_id) in marks.items():
+        got = items.get(item_id)
+        if got and got[0] == order_id and got[1]:
+            out[i] = got[1:]
+    codes = sorted({(r["code"] or "").strip() for r in rows if r["i"] not in out} - {""})
+    by_code: Dict[str, tuple] = {}
+    for i in range(0, len(codes), 500):
+        part = codes[i:i + 500]
+        for code, brand, season, diameter in conn.execute("SELECT code, brand_key, season, diameter FROM order_item WHERE code IN (%s) "
+                                                          "AND brand_key != '' ORDER BY id" % ",".join("?" * len(part)), part):
+            by_code[code] = (brand, season, diameter)                    # the latest wins
+    rest = [c for c in codes if c not in by_code]
+    if rest:
+        try:
+            for i in range(0, len(rest), 500):
+                part = rest[i:i + 500]
+                for (data,) in conn.execute("SELECT data FROM catalog_item WHERE json_extract(data, '$.code') IN (%s)"
+                                            % ",".join("?" * len(part)), part):
+                    card = json.loads(data)
+                    if card.get("brand_key") and str(card.get("code")) not in by_code:
+                        by_code[str(card["code"])] = (card["brand_key"], card.get("season"), card.get("diameter"))
+        except Exception:                                                # no JSON in this sqlite, a broken card: not found
+            pass
+    for r in rows:
+        if r["i"] not in out and by_code.get((r["code"] or "").strip()):
+            out[r["i"]] = by_code[(r["code"] or "").strip()]
+    return out
+
+
+def terms_yield(conn, rows: List[dict], codes: Optional[Dict[str, Optional[str]]] = None) -> Optional[dict]:
+    """The yield by «Условия расчёта» of the rows sold (calc_terms.expected_margin: the purchase MIM × (supplier % + «ЁЖ» %), the term in
+    force on the row's «Дата счета» — the day the order's line takes too): {"margin", "pct" (of the purchase counted), "counted",
+    "missing" (sold rows with no term or no position known)}; None without a single row counted (no value, not 0)."""
+    from . import calc_terms
+    codes = codes if codes is not None else stage_codes(conn)
+    sold = [r for r in rows if state_of(r, codes) == SOLD and r["qty"] and r["sum_mim"] and r["day"]]
+    if not sold:
         return None
-    return None                                                          # TODO after calc_terms: the brand, the season and the radius of a row
+    terms = calc_terms.list_terms(conn)
+    found = _positions(conn, sold)
+    margin = purchase = 0.0
+    counted = missing = 0
+    for r in sold:
+        pos = found.get(r["i"])
+        one = calc_terms.expected_margin({"supplier_price": r["sum_mim"] / r["qty"], "qty": r["qty"], "brand_key": pos[0], "season": pos[1],
+                                          "diameter": pos[2]}, terms, r["day"]) if pos else None
+        if one is None:
+            missing += 1
+            continue
+        counted += 1
+        margin += one["margin"]
+        purchase += one["purchase"]
+    if not counted:
+        return None
+    return {"margin": round(margin, 2), "pct": round(100.0 * margin / purchase, 1) if purchase else 0.0, "counted": counted, "missing": missing}
 
 
 def _pct(part: float, whole: float) -> Optional[float]:
@@ -464,7 +527,7 @@ def calculate(conn, rows: List[dict], start: str, end: str, extra: List[dict], w
         "cancelled": len(cancelled), "refused": len(refused),
         "accounts": sorted(accounts.values(), key=lambda a: (-a["revenue"], a["name"])),
         "by_point": sorted(by_point.values(), key=lambda a: (-a["revenue"], a["name"])),
-        "payouts": paid, "terms": terms_yield(conn, rows), "costs": costs, "costs_total": costs_total,
+        "payouts": paid, "terms": terms_yield(conn, rows, codes), "costs": costs, "costs_total": costs_total,
         "skipped_payout_expenses": round(skipped, 2), "with_expenses": bool(with_expenses),
         "result": round(gross - paid["total"] - costs_total, 2),
     }
