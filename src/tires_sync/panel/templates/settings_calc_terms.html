@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Условия расчёта · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "calc_terms" %}{% include "_settings_head.html" %}
+{# «Условия расчёта» (calc_terms.py, the owner 2026-11-30): a save adds a version, nothing is changed nor deleted; not a markup — the prices and the feed do not read it #}
+<section class="card" id="calc-terms-new">
+<div class="card-head"><div><h3>Новое условие</h3><span class="sub">Доходность заказа = закупка MIM × (условия поставщика % + ЁЖ %). На цены и фид Авито не влияет. Прежние условия не меняются: новое условие с новой датой — новая версия.</span></div></div>
+<div class="card-body stack">
+{% if can_post("settings_calc_terms_add") %}<form method="post" action="/settings/calc-terms/add" class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end" data-calc-terms><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Бренд поставщика</span><select class="select select--sm" name="brand_key" required><option value="">Выберите бренд</option>{% for b in brands %}<option value="{{ b.value }}"{% if b.value == brand %} selected{% endif %}>{{ b.label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сезон</span><select class="select select--sm" name="season">{% for v, l in seasons.items() %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Радиус</span><select class="select select--sm" name="radius"><option value="">все</option>{% for r in radii %}<option value="{{ r }}">R{{ r }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Условия поставщика, %</span><input class="input input--sm input--num" style="width:110px" name="supplier_pct" inputmode="decimal" required data-calc-supplier></label>
+<label class="field"><span class="label">ЁЖ, %</span><input class="input input--sm input--num" style="width:90px" name="our_pct" inputmode="decimal" required data-calc-our></label>
+<div class="field"><span class="label">Итого, %</span><b data-calc-total>—</b></div>
+<label class="field"><span class="label">Действует с</span><input class="input input--sm" type="date" style="width:150px" name="valid_from" value="{{ default_from }}" required></label>
+<button class="btn btn--primary">Сохранить</button></form>
+{% else %}<p class="small muted">Добавлять условия могут владелец и партнёр.</p>{% endif %}
+<p class="small muted">Какое условие берётся: на дату счёта MIM заказа (если её нет — на дату создания заказа) действует условие с самой поздней датой «Действует с». Порядок: бренд + сезон + радиус → бренд + сезон → бренд + радиус → бренд. Нет условия — доходность не считается.</p>
+</div></section>
+
+<section class="card">
+<div class="card-head"><div><h3>Все условия и история</h3><span class="sub">{{ terms|length }} {{ plural(terms|length, "строка", "строки", "строк") }}</span></div>
+<form method="get" action="/settings/calc-terms" class="row" style="gap:6px"><select class="select select--sm" name="brand" aria-label="Бренд"><option value="">Все бренды</option>{% for b in brands %}<option value="{{ b.value }}"{% if b.value == brand %} selected{% endif %}>{{ b.label }}</option>{% endfor %}</select><button class="btn btn--secondary btn--sm">Показать</button></form></div>
+<div class="table-wrap"><table class="table table--plain">
+<thead><tr><th>Бренд</th><th>Сезон</th><th>Радиус</th><th class="num">Условия поставщика</th><th class="num">ЁЖ</th><th class="num">Итого</th><th>Действует с</th><th>Статус</th><th>Кто и когда</th></tr></thead>
+<tbody>{% for t in terms %}<tr{% if t.state == "old" %} class="muted"{% endif %}><td class="strong">{{ brand_label(t.brand_key) }}</td>
+<td>{{ seasons[t.season] }}</td><td>{{ "R%d" % t.radius if t.radius else "все" }}</td>
+<td class="num">{{ t.supplier_pct|pct(2) }} %</td><td class="num">{{ t.our_pct|pct(2) }} %</td><td class="num"><b>{{ t.total_pct|pct(2) }} %</b></td>
+<td>{{ t.valid_from[8:10] }}.{{ t.valid_from[5:7] }}.{{ t.valid_from[:4] }}</td>
+<td>{% if t.state == "current" %}<span class="badge badge--ok">действует</span>{% elif t.state == "future" %}<span class="badge">с {{ t.valid_from[8:10] }}.{{ t.valid_from[5:7] }}</span>{% else %}<span class="small">заменено</span>{% endif %}</td>
+<td class="small">{{ t.author }} · {{ t.created[8:10] }}.{{ t.created[5:7] }}.{{ t.created[:4] }}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">Условий пока нет: добавьте первое строкой выше.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='calc_terms.js') }}" defer></script>{% endblock %}

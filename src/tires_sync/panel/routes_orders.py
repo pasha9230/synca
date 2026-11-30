@@ -1495,6 +1495,13 @@ def register(app) -> None:
             return redirect("/my-point?" + urlencode({"q": card.get("webmim_number") or card["id"]}))   # only «Рабочее место» (its own sale: the card)
         return card_page(conn, card)
 
+    def _terms_margin(conn, card: dict):
+        """«Доходность по условиям: X ₽ (17%)» of the card: the owner and the partner (their own role, never as a point); None for others."""
+        from .. import calc_terms
+        if current_user()["role"] not in calc_terms.EDITORS:
+            return None
+        return calc_terms.for_card(conn, card)
+
     def card_page(conn, card: dict, typed=None, status: int = 200):
         """The page of an order. `typed`: what the window sent and could not be saved; the window shows it again, with the error."""
         card_id = card["id"]
@@ -1587,6 +1594,7 @@ def register(app) -> None:
             send_chats=sendable,
             form_titles=order_wait.FORM_TITLES, silent_title=order_wait.TITLE_SILENT, webmim=webmim_match.card_block(conn, card, with_hints=own_point() is None),
             webmim_cost=order_report.order_webmim(conn, card_id) if has_right("money") else None,                # the purchase is money
+            terms_margin=_terms_margin(conn, card),          # «Доходность по условиям» (calc_terms, 2026-11-30): the owner and the partner only
             webmim_create=webmim_create.button(conn, card, webmim_match.current_server(conn), local_iso()) if can_post("order_webmim_create") else None,
             supplier=supplier_view(conn, card) if can_post("order_webmim_create") and own_point() is None else None,
             supplier_number=order_supplier.number_of(conn, card_id),

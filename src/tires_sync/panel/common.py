@@ -383,6 +383,9 @@ NEEDS.update(oth_sent_back="supplier")
 # checks the role itself as well (routes_ads_bid)
 SECTION_OF.update(ads_bid_page="analytics", ads_bid_set_price="orders", ads_bid_undo="orders", ads_bid_threshold="orders")
 NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold="money")
+# «Настройки → Условия расчёта» (routes_calc_terms, the owner 2026-11-30): the owner and the partner, as «Изменить цену просмотра» above
+SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
+NEEDS.update(settings_calc_terms_add="money")
 NEEDS["catalog_oth_manual"] = "supplier"                          # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

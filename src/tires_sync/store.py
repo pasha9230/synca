@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS supplier_terms (
     season TEXT NOT NULL, size_class TEXT NOT NULL, markdown_pct REAL NOT NULL DEFAULT 0, discount_pct REAL NOT NULL DEFAULT 0,
     bonus_pct REAL NOT NULL DEFAULT 0, monthly_pct REAL NOT NULL DEFAULT 0, valid_from TEXT NOT NULL, created TEXT NOT NULL,
     author TEXT NOT NULL, UNIQUE (supplier_id, brand_key, season, size_class, valid_from));
+-- «Настройки → Условия расчёта» (calc_terms.py, the owner 2026-11-30): versions only added, never changed nor deleted (the history).
+-- season '' = все, radius 0 = все. A new table: nothing of before is changed
+CREATE TABLE IF NOT EXISTS calc_terms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, brand_key TEXT NOT NULL, season TEXT NOT NULL DEFAULT '', radius INTEGER NOT NULL DEFAULT 0,
+    supplier_pct REAL NOT NULL, our_pct REAL NOT NULL, valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS calc_terms_brand ON calc_terms (brand_key, valid_from);
 CREATE TABLE IF NOT EXISTS sale (
     id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, goods_id TEXT NOT NULL, brand_key TEXT NOT NULL, season TEXT NOT NULL,
     diameter INTEGER NOT NULL, name TEXT NOT NULL, ad_kind TEXT NOT NULL, pieces INTEGER NOT NULL, price_total REAL NOT NULL,
