@@ -138,3 +138,37 @@ def test_only_the_office_with_the_money_right_sees_the_analytics(tmp_path, clock
     for login_, role in (("chatty", "chats"), ("vera", "viewer")):
         assert staff(app, conn, login_, role).get("/points/payouts/analytics").status_code == 403, role
     assert mine.get("/points/payouts/analytics").status_code == 403
+
+
+def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_open(tmp_path, clock):
+    """«События позиций» and «Каталог по часам» («Товар и фид»): the tab «История» is there and active and leads where the role may go;
+    «Журнал и версии» («Настройка») and «Точки» are not shown; the rights are as they were."""
+    app, owner, tok, conn, a, b, mine = env(tmp_path)
+    for login_, role in (("chatty", "chats"), ("vera", "viewer")):
+        user = staff(app, conn, login_, role)
+        assert user.get("/history").status_code == 403 and user.get("/history/points").status_code == 403, role
+        for url, tab in (("/history/ads", "События позиций"), ("/history/catalog", "Каталог по часам")):
+            page = user.get(url).get_data(as_text=True)
+            head = page[page.index("<nav class=\"tabs\">"):page.index("data-history-tabs")]
+            assert '<a href="/history/ads" class="is-active" aria-current="page">История</a>' in head, (role, url)
+            assert 'href="/settings"' not in head and 'href="/settings/brands"' not in head and 'href="/settings/calc-terms"' not in head
+            assert '<a href="/settings/notify">Уведомления</a>' in head, (role, url)
+            tabs = page[page.index("data-history-tabs"):].split("</nav>")[0]
+            assert 'href="/history"' not in tabs and 'href="/history/points"' not in tabs, (role, url)
+            assert 'class="is-active" aria-current="page">%s</a>' % tab in tabs and 'href="/history/catalog"' in tabs, (role, url)
+        page = user.get("/settings/notify").get_data(as_text=True)
+        assert 'href="/history/ads">История</a>' in page, role                         # the same head on its other tab
+    page = owner.get("/history/ads").get_data(as_text=True)
+    assert '<a href="/history" class="is-active" aria-current="page">История</a>' in page and ">Журнал и версии</a>" in page
+
+
+def test_a_send_to_another_city_counts_as_issued_in_the_metrics(tmp_path, clock):
+    app, owner, tok, conn, a, b, mine = env(tmp_path)
+    _order(conn, a, "2026-11-10T10:00:00", "done", "2026-11-11T12:00:00", "2026-11-11T10:00:00")
+    _order(conn, a, "2026-11-10T10:00:00", "shipped", "2026-11-12T12:00:00", "2026-11-11T10:00:00",
+           [("2026-11-12T12:00:00", "Этап: «На точке, ждём клиента» → «Отправлен в ТК»")])
+    got = point_metrics.report(conn, "2026-11-01", "2026-11-30", a)
+    row = got["rows"][0]
+    assert row["issued"] == 2 and row["outcomes"]["issued"] == 2 and got["total"]["issued"] == 2
+    page = owner.get("/points/payouts/analytics?from=2026-11-01&to=2026-11-30").get_data(as_text=True)
+    assert "«Выполнено» или «Отправлен в ТК»" in page

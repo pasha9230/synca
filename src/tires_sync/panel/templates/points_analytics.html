@@ -5,7 +5,7 @@
 {% macro pct(v) %}{% if v is none %}<span class="muted">нет данных</span>{% else %}{{ v }} %{% endif %}{% endmacro %}
 {% block title %}Аналитика точек · Пункты выдачи · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Пункты выдачи<span class="help-q" tabindex="0" data-tip="По заказам, которые приехали на точку за период (отметка «Приехал»): сколько часов от создания заказа до приезда; сколько от приезда до выдачи, а при невыкупе, отмене или возврате — до перевода на ОТХ, в отмену или на возврат (по журналу этапов заказа). Показана медиана (середина), в скобках — среднее. Выдано — заказы, перешедшие в «Выполнено» за период.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Пункты выдачи<span class="help-q" tabindex="0" data-tip="По заказам, которые приехали на точку за период (отметка «Приехал»): сколько часов от создания заказа до приезда; сколько от приезда до выдачи, а при невыкупе, отмене или возврате — до перевода на ОТХ, в отмену или на возврат (по журналу этапов заказа). Показана медиана (середина), в скобках — среднее. Выдано — заказы, перешедшие в «Выполнено» или «Отправлен в ТК» (отправка в другой город — тоже выдача) за период.">?</span></h1></div></header>
 {% set ptab = "analytics" %}{% include "_payouts_tabs.html" %}
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-analytics-filters>
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>

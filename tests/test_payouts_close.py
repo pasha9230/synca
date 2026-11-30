@@ -162,3 +162,10 @@ def test_the_page_tabs_and_filters(tmp_path):
     assert 'data-waiting="%d|%d"' % (b, waits) in owner.get("/points/payouts?tab=waiting").get_data(as_text=True)
     over = owner.get("/points/payouts?pay=unpaid&p=%d" % a).get_data(as_text=True)
     assert sorted(re.findall(r'<tr data-item="%d\|order:(\d+)"' % a, over)) == ["1", "2", "3", "4", "5", "7"]
+
+
+def test_a_non_ascii_digit_in_the_point_is_ignored_not_a_crash(tmp_path):
+    """«²» is a digit for str.isdigit but not for int(): the pages ignore it, never answer 500."""
+    app, owner, tok, conn, a, b, waits = _setup(tmp_path)
+    for url in ("/points/payouts?p=%C2%B2", "/points/payouts/close?p=%C2%B2&upto=" + UPTO, "/points/payouts/analytics?p=%C2%B2"):
+        assert owner.get(url).status_code == 200, url

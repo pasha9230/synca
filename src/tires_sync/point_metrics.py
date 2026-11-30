@@ -6,7 +6,8 @@ Read only, from what the panel already writes — nothing invented, a value with
 - arrived → the end at the point: the first move of the order (order_event, kind «stage», «Этап: «A» → «B»») after the arrival onto
   «Выполнено» / «Отправлен в ТК» (issued), «На ОТХ» (not bought), «Отмена» (cancelled), «Согласование возврата» / «На возврат» /
   «Вернули поставщику» (returned); no such move recorded — the moment of the order's present stage when it is one of those;
-- «Выдано»: the point's orders that came to «Выполнено» in the period (their present stage), «Принято»: the arrivals, «Передано клиентов»:
+- «Выдано»: the point's orders that came to «Выполнено» or «Отправлен в ТК» in the period (their present stage; a send to another city
+  is a hand-out as «Выполнено», the owner 2026-11-26), «Принято»: the arrivals, «Передано клиентов»:
   order_handoff of the period (the same counts as «Сводки», point_notify.week_counts).
 Nothing of the purchase, the prices or the money."""
 from __future__ import annotations
@@ -93,7 +94,7 @@ def report(conn, start: str, end: str, point_id: Optional[int] = None) -> dict:
                        "outcomes": {"issued": 0, "oth": 0, "cancel": 0, "return": 0, "open": 0}}
     for p in known:
         got = row_of(p["id"])
-        issued = conn.execute("SELECT COUNT(*) FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.point_id = ? AND s.code = 'done' "
+        issued = conn.execute("SELECT COUNT(*) FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.point_id = ? AND s.code IN ('done', 'shipped') "
                               "AND c.entered_at >= ? AND c.entered_at < ?", (p["id"], start[:10], after)).fetchone()[0]
         handed = conn.execute("SELECT COUNT(*) FROM order_handoff WHERE point_id = ? AND created_at >= ? AND created_at < ?",
                               (p["id"], start[:10], after)).fetchone()[0]

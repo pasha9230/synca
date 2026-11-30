@@ -77,7 +77,7 @@ def register(app) -> None:
         start, end = _period(request.args, today)
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
-        point_id = int(chosen) if chosen.isdigit() and int(chosen) in names else None
+        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
         pay = request.args.get("pay", "") if request.args.get("pay", "") in PAYS else "active"
         tab = request.args.get("tab", "") if request.args.get("tab", "") in TABS else "due"
         report = point_payouts.ledger_report(conn, start, end, today)       # one count for the page, the same as «Рассчитан»
@@ -132,7 +132,7 @@ def register(app) -> None:
         conn = get_conn()
         today = local_iso()[:10]
         chosen = request.args.get("p", "").strip()
-        point_id = int(chosen) if chosen.isdigit() else None
+        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) else None
         upto = request.args.get("upto", "") or point_payouts.default_close_day(today)
         try:
             found = point_payouts.close_preview(conn, upto, point_id, today)
@@ -148,7 +148,7 @@ def register(app) -> None:
         refuses it all and shows the window again."""
         conn = get_conn()
         chosen = request.form.get("p", "").strip()
-        point_id = int(chosen) if chosen.isdigit() else None
+        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) else None
         upto = request.form.get("upto", "")
         expect = None
         if request.form.get("confirm") == "1":
@@ -157,7 +157,7 @@ def register(app) -> None:
                 if key.startswith("expect_"):
                     pid = key[len("expect_"):]
                     try:
-                        if not pid.isdigit():
+                        if not (pid.isascii() and pid.isdigit()):
                             raise ValueError
                         expect[int(pid)] = float(request.form.get(key, ""))
                     except ValueError:
@@ -202,7 +202,7 @@ def register(app) -> None:
                               "to": request.args.get("to", "")}, today)
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
-        point_id = int(chosen) if chosen.isdigit() and int(chosen) in names else None
+        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
         found = point_metrics.report(conn, start, end, point_id)
         return render_template("points_analytics.html", start=start, end=end, names=names, point_id=point_id, rows=found["rows"],
                                total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES)
@@ -217,7 +217,7 @@ def register(app) -> None:
         chosen = []
         for text in request.form.getlist("item"):
             point, _, item = text.partition("|")
-            if not point.isdigit() or not item:
+            if not (point.isascii() and point.isdigit()) or not item:
                 abort(400)
             chosen.append((int(point), item))
         expect = request.form.get("expect", "").strip()
@@ -237,7 +237,7 @@ def register(app) -> None:
         """«Отменить расчёт» of one item (the owner 2026-11-25): it is owed again."""
         conn = get_conn()
         point, _, item = request.form.get("item", "").partition("|")
-        if not point.isdigit() or not item:
+        if not (point.isascii() and point.isdigit()) or not item:
             abort(400)
         try:
             amount = point_payouts.unsettle(conn, int(point), item, local_iso(), author())
@@ -257,7 +257,7 @@ def register(app) -> None:
         chosen = []
         for text in request.form.getlist("item"):
             point, _, item = text.partition("|")
-            if not point.isdigit() or not item:
+            if not (point.isascii() and point.isdigit()) or not item:
                 abort(400)
             chosen.append((int(point), item))
         action, now = request.form.get("action", ""), local_iso()
