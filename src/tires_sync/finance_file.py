@@ -293,31 +293,46 @@ def extra_costs(articles: Iterable, amounts: Iterable) -> List[dict]:
 
 def _positions(conn, rows: List[dict]) -> Dict[int, tuple]:
     """Row (its «i») → (brand_key, season, diameter) of the position: the order's position its «tires_id» names, else a position of an
-    order of the panel with the same «Артикул» (the latest), else the supplier's card of that code (catalog_item). Not found: left out."""
-    out: Dict[int, tuple] = {}
-    by_code: Dict[str, Optional[tuple]] = {}
+    order of the panel with the same «Артикул» (the latest), else the supplier's card of that code (catalog_item). Not found: left out.
+    One query a kind for the whole file (a file holds hundreds of codes)."""
+    items: Dict[int, tuple] = {}
+    marks = {}
     for r in rows:
         found = MARK.match(r["mark"] or "")
-        got = None
         if found:
-            got = conn.execute("SELECT brand_key, season, diameter FROM order_item WHERE id = ? AND order_id = ?",
-                               (int(found.group(2)), int(found.group(1)))).fetchone()
-        code = (r["code"] or "").strip()
-        if got is None and code:
-            if code not in by_code:
-                hit = conn.execute("SELECT brand_key, season, diameter FROM order_item WHERE code = ? AND brand_key != '' ORDER BY id DESC "
-                                   "LIMIT 1", (code,)).fetchone()
-                if hit is None:
-                    try:
-                        card = conn.execute("SELECT data FROM catalog_item WHERE json_extract(data, '$.code') = ? LIMIT 1", (code,)).fetchone()
-                        data = json.loads(card[0]) if card else None
-                        hit = (data.get("brand_key"), data.get("season"), data.get("diameter")) if data else None
-                    except Exception:                                    # no JSON in this sqlite, a broken card: not found
-                        hit = None
-                by_code[code] = tuple(hit) if hit and hit[0] else None
-            got = by_code[code]
-        if got and got[0]:
-            out[r["i"]] = tuple(got)
+            marks[r["i"]] = (int(found.group(1)), int(found.group(2)))
+    ids = sorted({m[1] for m in marks.values()})
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for row in conn.execute("SELECT id, order_id, brand_key, season, diameter FROM order_item WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            items[row[0]] = (row[1],) + tuple(row[2:])
+    out: Dict[int, tuple] = {}
+    for i, (order_id, item_id) in marks.items():
+        got = items.get(item_id)
+        if got and got[0] == order_id and got[1]:
+            out[i] = got[1:]
+    codes = sorted({(r["code"] or "").strip() for r in rows if r["i"] not in out} - {""})
+    by_code: Dict[str, tuple] = {}
+    for i in range(0, len(codes), 500):
+        part = codes[i:i + 500]
+        for code, brand, season, diameter in conn.execute("SELECT code, brand_key, season, diameter FROM order_item WHERE code IN (%s) "
+                                                          "AND brand_key != '' ORDER BY id" % ",".join("?" * len(part)), part):
+            by_code[code] = (brand, season, diameter)                    # the latest wins
+    rest = [c for c in codes if c not in by_code]
+    if rest:
+        try:
+            for i in range(0, len(rest), 500):
+                part = rest[i:i + 500]
+                for (data,) in conn.execute("SELECT data FROM catalog_item WHERE json_extract(data, '$.code') IN (%s)"
+                                            % ",".join("?" * len(part)), part):
+                    card = json.loads(data)
+                    if card.get("brand_key") and str(card.get("code")) not in by_code:
+                        by_code[str(card["code"])] = (card["brand_key"], card.get("season"), card.get("diameter"))
+        except Exception:                                                # no JSON in this sqlite, a broken card: not found
+            pass
+    for r in rows:
+        if r["i"] not in out and by_code.get((r["code"] or "").strip()):
+            out[r["i"]] = by_code[(r["code"] or "").strip()]
     return out
 
 

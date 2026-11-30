@@ -301,3 +301,50 @@ def test_the_yield_by_the_terms_of_the_orders_sold(tmp_path, monkeypatch):
                                "valid_from": "2026-11-01"}, NOW, "o")
     assert fd.orders_terms(conn, "2026-11-16", "2026-11-30") == {"margin": 1920.0, "orders": 1, "missing": 0}
     assert fd.orders_terms(conn, "2026-10-01", "2026-10-31") is None
+
+
+def test_the_accounts_match_the_split_on_an_imported_period(tmp_path, monkeypatch):
+    """The file's «продано, шт» of every row shares the expenses, as «Раздел прибыли» (the review 2026-11-30): a row not «Продано» with
+    sold tyres, an account with refusals only."""
+    conn = db(tmp_path)
+    two_accounts(conn)
+    labels(monkeypatch, {})
+    conn.execute("INSERT INTO finance_import (id, title, start_day, end_day, verified, hand_json, report_json, author, created_at) "
+                 "VALUES (1, 'проверено', '2026-11-01', '2026-11-15', 'да', '{}', '{}', 'owner', ?)", (NOW,))
+    rows = [(1, "2026-11-03", "Акк-1", 4, 40000, 8000, "Р", "Продано", 4, 4), (2, "2026-11-04", "Акк-1", 2, 20000, 0, "Р", "Возврат", 2, 2),
+            (3, "2026-11-05", "Акк-2", 4, 30000, 0, "Н", "Невыкуп", 0, 4), (4, "2026-11-06", "Акк-2", 2, 10000, 0, "Р", "Возврат", 2, 0)]
+    for line, day, acc, qty, sale_sum, profit, code, result, sold, pay in rows:
+        conn.execute("INSERT INTO finance_verified_row (batch_id, line, day, account, brand, size, model, qty, sum_mim, sum_sale, profit, point, "
+                     "code, result, sold_qty, pay_qty) VALUES (1,?,?,?,'Альфатайр','205/55/16','Зима',?,0,?,?,'Точка-1',?,?,?,?)",
+                     (line, day, acc, qty, sale_sum, profit, code, result, sold, pay))
+    finance.add_expense(conn, "2026-11-06", "Домен", 600, "", NOW, "owner", split_to="common", batch_id=1)
+    finance.add_expense(conn, "2026-11-07", "Выплата точкам", 1000, "", NOW, "owner", batch_id=1)
+    conn.commit()
+    split = {a["label"]: a for a in fs.compute(conn, "2026-11-01", "2026-11-15")["accounts"]}
+    d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-01", "2026-11-15")
+    exp = fd.account_expenses(fd.facts(conn, "2026-11-01", "2026-11-15"), "2026-11-01", "2026-11-15")
+    for label in ("Акк-1", "Акк-2"):
+        a = split[label]
+        assert exp[label] == pytest.approx(a["own"] + a["points"] + a["common"] - a["adjust"], abs=0.01), label
+    assert split["Акк-2"]["common"] == pytest.approx(150)                                   # 600 × 2/8: «продано» of a row not «Продано»
+    assert d["now"]["net"] == pytest.approx(fs.compute(conn, "2026-11-01", "2026-11-15")["total"]["net"], abs=0.01)
+    assert d["now"]["refuse_pieces"] == 4
+
+
+def test_a_strange_custom_period_falls_back_to_the_month(tmp_path):
+    assert fd.period("custom", "2026-11-30", "0001-01-01", "2026-11-30") == ("month", "2026-11-01", "2026-11-30")
+    assert fd.period("custom", "2026-11-30", "2024-01-01", "2026-11-30") == ("month", "2026-11-01", "2026-11-30")
+    assert fd.period("custom", "2026-11-30", "2025-12-01", "2026-11-30")[0] == "custom"
+
+
+def test_working_as_a_point_sees_no_money(tmp_path, monkeypatch):
+    app, conn = app_of(tmp_path)
+    base(conn, monkeypatch)
+    conn.execute("INSERT INTO point (id, name) VALUES (5, 'Т5')")
+    conn.commit()
+    owner = app.test_client()
+    login(owner)
+    with owner.session_transaction() as session:
+        session["as_point"] = 5
+    assert owner.get("/dashboard").status_code == 403
+    assert "data-finance-brief" not in owner.get("/orders/report?from=2026-11-16&to=2026-11-30").get_data(as_text=True)

@@ -48,6 +48,8 @@ SETTING_NAMES = {"drop_pct": "Падение продаж недели к про
                  "min_point_tyres": "Невыкуп точки: не меньше шин за период"}
 WEEKS_MIN = 8               # the chart shows at least these weeks, the last one holding the end of the period
 TOP = 10
+MAX_DAYS = 366              # a custom period: at most a year (the weeks of the chart, the period before)
+MIN_YEAR = 2020
 SIZE = re.compile(r"(\d{3})\s*[/\\ ]\s*(\d{2})\s*(?:Z?R|/|\s)\s*(\d{2})", re.I)
 AVITO_ARTICLE = re.compile(r"^\s*авито", re.I)
 
@@ -103,10 +105,12 @@ def period(kind: str, today: str, start: str = "", end: str = "") -> Tuple[str, 
     wrong day: the month)."""
     if kind == "custom":
         try:
-            start, end = date.fromisoformat(start[:10]).isoformat(), date.fromisoformat(end[:10]).isoformat()
-            return ("custom",) + ((end, start) if start > end else (start, end))
+            a, b = sorted((date.fromisoformat(start[:10]), date.fromisoformat(end[:10])))
+            if a.year >= MIN_YEAR and (b - a).days < MAX_DAYS:
+                return "custom", a.isoformat(), b.isoformat()
         except ValueError:
-            kind = "month"
+            pass
+        kind = "month"
     if kind == "week":
         return "week", (date.fromisoformat(today) - timedelta(days=6)).isoformat(), today
     return "month", today[:8] + "01", today
@@ -148,7 +152,7 @@ def _catalog(conn, goods_ids: Iterable[str]) -> Dict[str, dict]:
                 d = json.loads(data)
             except ValueError:
                 continue
-            size = "%s/%s R%s" % (d.get("width"), d.get("height"), d.get("diameter")) if d.get("width") and d.get("diameter") else NONE
+            size = "%s/%s R%s" % (d.get("width"), d.get("height"), d.get("diameter")) if d.get("width") and d.get("height") and d.get("diameter") else NONE
             out[goods] = {"brand": str(d.get("brand_raw") or ""), "model": str(d.get("model_raw") or ""), "size": size}
     return out
 
@@ -194,6 +198,7 @@ def facts(conn, start: str, end: str) -> dict:
     label_cache: Dict[int, str] = {}
     out_sales, out_losses = [], []
     pay: Dict[Tuple[str, str], int] = {}
+    file_sold: Dict[Tuple[str, str], int] = {}                             # (day, account) → «продано, шт» of the file, every row
     # the checked periods: the owner's rows
     for b in batches:
         for r in finance_split.verified_rows(conn, b["id"]):
@@ -206,8 +211,9 @@ def facts(conn, start: str, end: str) -> dict:
                       "season": NONE, "order": "f%d:%d" % (b["id"], r["line"])}
             if r["pay_qty"]:
                 pay[(r["day"], account)] = pay.get((r["day"], account), 0) + int(r["pay_qty"])
+            file_sold[(r["day"], account)] = file_sold.get((r["day"], account), 0) + int(r["sold_qty"] or 0)   # every row, as compute
             if r["result"] == finance_split.SOLD_RESULT:
-                out_sales.append(dict(common, pieces=int(r["sold_qty"]), revenue=float(r["sum_sale"]), profit=float(r["profit"])))
+                out_sales.append(dict(common, pieces=int(r["sold_qty"]), revenue=float(r["sum_sale"]), profit=float(r["profit"]), file=True))
             elif r["code"] in (order_sheet.NOT_BOUGHT, order_sheet.CANCELLED):
                 out_losses.append(dict(common, kind="refuse" if r["code"] == order_sheet.NOT_BOUGHT else "cancel", pieces=int(r["qty"] or 0),
                                        amount=float(r["sum_sale"] or 0)))
@@ -283,7 +289,8 @@ def facts(conn, start: str, end: str) -> dict:
                          "account": finance_split.account_of(data, label) if kind == "account" else ""})
     adjusts = [{"day": a["day"], "account": finance_split.account_of(data, a["account"]), "amount": float(a["amount"])}
                for a in finance_split.list_adjusts(conn, start, end)]
-    return {"sales": out_sales, "losses": out_losses, "expenses": expenses, "adjusts": adjusts, "pay": pay,
+    return {"sales": out_sales, "losses": out_losses, "expenses": expenses, "adjusts": adjusts, "pay": pay, "file_sold": file_sold,
+            "report": report, "span": (start, end),
             "accounts": [a["label"] for a in data["accounts"]], "imported": [(b["start"], b["end"]) for b in batches]}
 
 
@@ -315,14 +322,24 @@ def matches(row: dict, chosen: Dict[str, str]) -> bool:
     return all(row.get(k) == v for k, v in chosen.items() if v)
 
 
+def sold_by_account(f: dict, start: str, end: str) -> Dict[str, int]:
+    """account → the tyres sold the expenses are shared by, as finance_split.compute counts them: the panel's sales, and on the days of an
+    import «продано, шт» of every row of the file (an account with refusals only is there too, with 0)."""
+    sold: Dict[str, int] = {}
+    for r in _within(f["sales"], start, end):
+        if not r.get("file"):
+            sold[r["account"]] = sold.get(r["account"], 0) + r["pieces"]
+    for (day, account), n in f.get("file_sold", {}).items():
+        if start <= day <= end:
+            sold[account] = sold.get(account, 0) + n
+    return sold
+
+
 def account_expenses(f: dict, start: str, end: str) -> Dict[str, float]:
     """account → its expenses of the days (own + the points' by the paid tyres + the common by the tyres sold) − its corrections, the very
     rule of finance_split.compute."""
-    sales = _within(f["sales"], start, end)
     expenses = _within(f["expenses"], start, end)
-    sold: Dict[str, int] = {}
-    for r in sales:
-        sold[r["account"]] = sold.get(r["account"], 0) + r["pieces"]
+    sold = sold_by_account(f, start, end)
     pay: Dict[str, int] = {}
     for (day, account), n in f["pay"].items():
         if start <= day <= end:
@@ -371,9 +388,7 @@ def summary(f: dict, start: str, end: str, chosen: Optional[Dict[str, str]] = No
     elif set(chosen) == {"account"}:
         expenses = by_account.get(chosen["account"], 0.0)
     else:                                            # a part of an account carries its share of the account's tyres sold
-        sold: Dict[str, int] = {}
-        for r in all_sales:
-            sold[r["account"]] = sold.get(r["account"], 0) + r["pieces"]
+        sold = sold_by_account(f, start, end)
         mine: Dict[str, int] = {}
         for r in sales:
             mine[r["account"]] = mine.get(r["account"], 0) + r["pieces"]
@@ -491,9 +506,7 @@ def point_lines(f: dict, start: str, end: str, chosen: Dict[str, str]) -> List[d
 def account_lines(f: dict, start: str, end: str, chosen: Dict[str, str], avito: Dict[str, float]) -> List[dict]:
     sales = [r for r in _within(f["sales"], start, end) if matches(r, chosen)]
     expenses = account_expenses(f, start, end)
-    sold_all: Dict[str, int] = {}
-    for r in _within(f["sales"], start, end):
-        sold_all[r["account"]] = sold_all.get(r["account"], 0) + r["pieces"]
+    sold_all = sold_by_account(f, start, end)
     out = []
     for line in group(sales, "account"):
         whole = sold_all.get(line["name"], 0)
@@ -612,10 +625,15 @@ def signals(conn, f: dict, start: str, end: str, avito_now: Dict[str, float], av
 
 # ---- the page --------------------------------------------------------------------------------------------------------------------------------
 
-def _point_fees(conn, start: str, end: str, point: str = "") -> Tuple[float, int]:
-    """What the points are owed for the days by the rule of their income (order_report.build) and the tyres of that report."""
+def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] = None) -> Tuple[float, int]:
+    """What the points are owed for the days by the rule of their income (order_report.build) and the tyres of that report (the report of
+    `facts` again when it is of the same days and no point is chosen)."""
     from . import order_report
-    report = order_report.build(conn, start, end, point=point if point and point != NONE else "")
+    point = point if point and point != NONE else ""
+    if f is not None and not point and f.get("span") == (start, end):
+        report = f["report"]
+    else:
+        report = order_report.build(conn, start, end, point=point)
     return report["total"]["fee"], report["total"]["pieces"]
 
 
@@ -648,10 +666,11 @@ def brief(conn, start: str, end: str) -> dict:
     Avito per tyre by account; the points' fees per tyre."""
     f = facts(conn, start, end)
     avito = avito_with_expenses(f, start, end, avito_spend(conn, start, end))
-    fee, fee_pieces = _point_fees(conn, start, end)
+    fee, fee_pieces = _point_fees(conn, start, end, "", f)
     got = summary(f, start, end, None, avito, fee, fee_pieces)
     got["accounts"] = {l["name"]: l for l in account_lines(f, start, end, {}, avito)}
     got["start"], got["end"] = start, end
+    got["imported"] = bool(f["imported"])
     return got
 
 
