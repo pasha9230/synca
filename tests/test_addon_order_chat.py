@@ -73,3 +73,33 @@ def test_an_order_untied_from_the_chain_no_longer_writes_to_the_chat(tmp_path):
     added = _again(client, tok, conn, tanya["order_id"])
     chain.unlink(conn, added, "2026-10-13T12:05:00", "o")
     assert chain.chat_order(conn, added) == added and engine.send_target(conn, message(conn, added))[0] is None
+
+
+def test_an_added_order_of_another_client_never_writes_to_the_earlier_chat(tmp_path):
+    """A new client of the added order (oth_swap «Новый клиент», a change by hand): never the earlier client's chat (review of #118)."""
+    app, client, tok, conn, tanya, _ivan = ready(tmp_path)
+    first = tanya["order_id"]
+    orders.update_card(conn, first, {"client_phone": "+7 900 000-00-01"}, "2026-10-13T12:01:00", "o")
+    added = _again(client, tok, conn, first)
+    assert chain.chat_order(conn, added) == first
+    orders.update_card(conn, added, {"client_phone": "+7 900 000-00-02"}, "2026-10-13T12:02:00", "o")
+    assert chain.chat_order(conn, added) == added and engine.send_target(conn, message(conn, added))[0] is None
+    orders.update_card(conn, added, {"client_phone": ""}, "2026-10-13T12:03:00", "o")
+    assert chain.chat_order(conn, added) == first                                          # no phone: the same name is the same client
+    orders.update_card(conn, added, {"client_name": "Другой клиент"}, "2026-10-13T12:04:00", "o")
+    assert chain.chat_order(conn, added) == added
+
+
+def test_one_answer_in_the_shared_chat_answers_the_last_reminder_only(tmp_path):
+    from tires_sync import order_reserve as reserve
+    app, client, tok, conn, tanya, _ivan = ready(tmp_path)
+    first = tanya["order_id"]
+    orders.update_card(conn, first, {"client_phone": "+7 900 000-00-01"}, "2026-10-13T12:01:00", "o")
+    added = _again(client, tok, conn, first)
+    a, b = orders.get_card(conn, first), orders.get_card(conn, added)
+    for token, at in (("reserve-%d-1" % added, "2026-10-14T12:30:00"), ("reserve-%d-1" % first, "2026-10-14T12:31:00")):
+        conn.execute("INSERT INTO chat_send_log (token, chat_row, at, author, status) VALUES (?,?,?,?, 'sent')", (token, tanya["id"], at, "система"))
+    conn.commit()
+    rows = [tanya["id"]]
+    assert reserve._answers_mine(conn, a, rows, "2026-10-14T13:00:00") and not reserve._answers_mine(conn, b, rows, "2026-10-14T13:00:00")
+    assert reserve._answers_mine(conn, b, rows, "2026-10-14T12:30:30")                     # before the other reminder: the added order's

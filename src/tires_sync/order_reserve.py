@@ -547,7 +547,16 @@ def _unread(conn, card: dict, sent, state: dict, now: str) -> list:
     found = conn.execute("SELECT id, at, direction, text FROM avito_message WHERE chat_row IN (%s) AND direction IN ('in', 'out') AND kind NOT IN %s "
                          "AND at > ? AND at <= ? AND at <= ? AND id > ?" % (",".join("?" * len(rows)), NOT_A_MESSAGE),
                          rows + [sent[0], last, now, int(state.get("seen") or 0)]).fetchall()
+    found = [m for m in found if _answers_mine(conn, card, rows, m[1])]
     return sorted(found, key=lambda m: (m[1], m[0]))
+
+
+def _answers_mine(conn, card: dict, rows: list, at: str) -> bool:
+    """A message of a chat two orders of one client write to (#83 stage 2) answers the reminder that went to it last before it: another
+    order's later reminder takes it (one «отказ» never moves both orders)."""
+    last = conn.execute("SELECT token FROM chat_send_log WHERE chat_row IN (%s) AND token LIKE 'reserve-%%' AND status = 'sent' AND at <= ? "
+                        "ORDER BY at DESC LIMIT 1" % ",".join("?" * len(rows)), list(rows) + [at]).fetchone()
+    return last is None or str(last[0]).startswith(("reserve-%d-" % card["id"], "reserve-clarify-%d-" % card["id"]))   # its question (_clarify) too
 
 
 def _plan(found: list, state: dict, lists: dict) -> list:
@@ -736,7 +745,10 @@ def _due(conn, card: dict, sent, state: dict, now: str) -> bool:
         return False                                            # no reminder; the date moved by hand; «забрал»: a person decides; once per stay
     if not (base + NO_ANSWER).isoformat(timespec="seconds") <= now <= (base + NO_ANSWER_MAX).isoformat(timespec="seconds"):
         return False                                            # not yet; or a reminder of days ago: the order was forgotten
-    return not _returned(conn, card)
+    if conn.execute("SELECT 1 FROM chat_send_log WHERE chat_row = ? AND token LIKE 'reserve-%' AND token NOT LIKE ? AND token NOT LIKE ? "
+                    "AND status = 'sent' AND at > ? LIMIT 1", (sent[1], "reserve-%d-%%" % card["id"], "reserve-clarify-%d-%%" % card["id"], sent[0])).fetchone():
+        return False                                            # another order of the client was reminded in the same chat since (#83 stage 2):
+    return not _returned(conn, card)                            # the answers are its own (_answers_mine), a person decides about this one
 
 
 def _no_answer_step(conn, card: dict, now: str, notify: Optional[Notify] = None) -> bool:
