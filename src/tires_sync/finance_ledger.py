@@ -132,6 +132,12 @@ def settings(conn) -> dict:
 def save_settings(conn, points_wallet, now: str, author: str) -> None:
     """The wallet the payments to the points are paid from unless one payment names its own (set_point_wallet)."""
     key = check_wallet(conn, points_wallet)
+    old = settings(conn)["points_wallet"]
+    if key != old:
+        for p in point_payments(conn, "2100-01-01"):
+            if finance.closed_period(conn, p["day"]):
+                conn.execute("INSERT OR IGNORE INTO finance_point_paid_wallet (pay_key, wallet, author, at) VALUES (?,?,?,?)",
+                             (p["key"], old, author, now))
     conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                  (SETTINGS_KEY, json.dumps({"points_wallet": key})))
     _event(conn, now, author, "ledger", 0, "settings", "ДДС: выплаты точкам по умолчанию из кошелька «%s»" % wallet_label(conn, key))
@@ -540,7 +546,7 @@ def entries(conn, start: str, end: str) -> List[dict]:
         batch = batch_of(e["day"])
         if batch is not None and e["batch_id"] != batch:
             row.update(in_dds=False, note="день проверенного периода: считается расход из импорта")
-        elif kind == finance_split.SPLIT_POINTS:
+        elif e["article"] == finance_split.POINTS_ARTICLE:
             row.update(in_dds=False, note="начисление точкам: в ДДС — выплаты из «Пунктов выдачи»")
         elif row["legacy"]:
             row["note"] = "до кошельков: «Кто платил»"
@@ -673,18 +679,20 @@ def dds(conn, start: str, end: str, group: str = "day") -> dict:
     income = round(sum(r["amount"] for r in period if r["kind"] == "income"), 2)
     points_paid = round(sum(r["amount"] for r in period if r["src"] == "point"), 2)
     spent = round(sum(r["amount"] for r in period if r["kind"] == "expense" and r["src"] != "point"), 2)
+    spent_points = round(sum(r["amount"] for r in period if r["src"] == "expense" and r["account"] == "points"), 2)
     flow = round(income - spent - points_paid, 2)
     return {"start": start, "end": end, "group": group, "wallets": table, "total": total, "by_bucket": by_bucket, "by_article": by_article,
             "income": income, "spent": spent, "points_paid": points_paid, "flow": flow,
             "transfers": round(sum(r["amount"] for r in period if r["kind"] == "transfer"), 2),
-            "match": match(conn, start, end, income, spent, points_paid, flow),
+            "match": match(conn, start, end, income, spent, points_paid, flow, spent_points),
             "out_of_dds": [r for r in entries(conn, start, end) if not r["in_dds"]]}
 
 
-def match(conn, start: str, end: str, income: float, spent: float, points_paid: float, flow: float) -> dict:
+def match(conn, start: str, end: str, income: float, spent: float, points_paid: float, flow: float, spent_points: float = 0.0) -> dict:
     """«Наценка ↔ деньги»: the net profit of the split for the period against the change of the money (what came in − what went out; the
     transfers between the wallets change nothing), the difference line by line. Each line is a sum that is in one and not in the other:
-    net − flow = (revenue − income) − cost − (expenses − paid) − (to the points − paid to the points) + corrections."""
+    net − flow = (revenue − income) − cost − (expenses − paid) − (to the points − paid to the points) + corrections. An expense shared as
+    the points' (not «Выплата точкам») paid from a wallet is a payment to the points here (`spent_points`)."""
     from . import finance_split
     try:
         r = finance_split.compute(conn, start, end)
@@ -700,10 +708,11 @@ def match(conn, start: str, end: str, income: float, spent: float, points_paid: 
                 "полученные в другом периоде" % (_money(t["revenue"]), _money(income))},
         {"name": "Закупка проданного (себестоимость)", "amount": -cost,
          "why": "уменьшает прибыль, а в ДДС оплата поставщику — перевод в кошелёк «Поставщик» (депозит), закупка из него не списывается"},
-        {"name": "Расходы раздела − оплачено в ДДС", "amount": -round(expenses - spent, 2),
-         "why": "расходы аккаунтов и общие %s, оплачено расходов в ДДС %s" % (_money(expenses), _money(spent))},
-        {"name": "Точкам по разделу − выплачено точкам", "amount": -round(points - points_paid, 2),
-         "why": "начислено точкам в разделе %s, выплачено по «Пунктам выдачи» %s" % (_money(points), _money(points_paid))},
+        {"name": "Расходы раздела − оплачено в ДДС", "amount": -round(expenses - (spent - spent_points), 2),
+         "why": "расходы аккаунтов и общие %s, оплачено расходов в ДДС %s" % (_money(expenses), _money(spent - spent_points))},
+        {"name": "Точкам по разделу − выплачено точкам", "amount": -round(points - points_paid - spent_points, 2),
+         "why": "начислено точкам в разделе %s, выплачено по «Пунктам выдачи» %s%s" % (
+             _money(points), _money(points_paid), (", другими расходами точкам %s" % _money(spent_points)) if spent_points else "")},
         {"name": "Корректировки раздела", "amount": round(t["adjust"], 2), "why": "правки закрытых периодов, внесённые в этот период"},
     ]
     explained = round(sum(l["amount"] for l in lines), 2)

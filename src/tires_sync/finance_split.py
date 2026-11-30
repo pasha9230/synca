@@ -630,32 +630,35 @@ def compute(conn, start: str, end: str) -> dict:
         given[adv["giver"]] = given.get(adv["giver"], 0.0) + adv["amount"]
         to_holder.setdefault(adv["giver"], {})[adv["holder"]] = to_holder.setdefault(adv["giver"], {}).get(adv["holder"], 0.0) + adv["amount"]
         given_to[adv["holder"]] = given_to.get(adv["holder"], 0.0) + adv["amount"]
-    adv_from: Dict[int, float] = {}                                    # giver: what was spent of his money from the holders' wallets
+    # by the pair «who gave — who got»: a row of before with «Кто платил» = the giver spends his money at each holder by what he gave
+    # him (the old rule); what a holder paid from «выданные» is spent of what is left to him, by giver; more than that is his own money
+    legacy = {g: min(paid.get(g, 0.0), total) for g, total in given.items()}
+    rest = {(g, h): amount - legacy[g] * amount / given[g] for g, holders in to_holder.items() for h, amount in holders.items()}
+    spent_pair: Dict[Tuple[int, int], float] = {}
     for holder, spent in sorted(adv_spent.items()):
-        cap = given_to.get(holder, 0.0)
-        if spent > cap + CENT:
-            notes.append("%s: из выданных на расходы оплачено %s, а выдано за период %s — разница %s считается его своими деньгами." % (
-                _member_label(names, holder), _money(spent), _money(cap), _money(spent - cap)))
-            own[holder] = own.get(holder, 0.0) + spent - cap
-            spent = cap
-        for giver, holders in to_holder.items():
-            if holders.get(holder):
-                adv_from[giver] = adv_from.get(giver, 0.0) + spent * holders[holder] / cap
+        avail = sum(v for (g, h), v in rest.items() if h == holder)
+        if spent > avail + CENT:
+            notes.append("%s: из выданных на расходы оплачено %s, а оставалось выданных за период %s — разница %s считается его своими "
+                         "деньгами." % (_member_label(names, holder), _money(spent), _money(avail), _money(spent - avail)))
+            own[holder] = own.get(holder, 0.0) + spent - avail
+            spent = avail
+        for (g, h), v in rest.items():
+            if h == holder and avail:
+                spent_pair[(g, h)] = spent * v / avail
     back = dict(paid)
     for who, amount in own.items():
         back[who] = back.get(who, 0.0) + amount
         paid[who] = paid.get(who, 0.0) + amount                          # «платил»: his own money, old rows and wallets alike
     left_lines = []
     for giver, total in given.items():
-        spent = paid.get(giver, 0.0) - own.get(giver, 0.0) + adv_from.get(giver, 0.0)
-        left = max(0.0, total - spent)
-        back[giver] = back.get(giver, 0.0) + adv_from.get(giver, 0.0)
-        left_lines.append({"giver": giver, "given": total, "spent": min(total, spent), "left": left,
-                           "holders": {h: left * amount / total for h, amount in to_holder[giver].items()}})
-        if left:
-            back[giver] = back.get(giver, 0.0) + left
-            for holder, part in to_holder[giver].items():
-                back[holder] = back.get(holder, 0.0) - left * part / total
+        lefts = {h: max(0.0, rest[(giver, h)] - spent_pair.get((giver, h), 0.0)) for h in to_holder[giver]}
+        used = sum(spent_pair.get((giver, h), 0.0) for h in to_holder[giver])
+        left = sum(lefts.values())
+        back[giver] = back.get(giver, 0.0) + used + left
+        left_lines.append({"giver": giver, "given": total, "spent": min(total, legacy[giver] + used), "left": left, "holders": lefts})
+        for holder, part in lefts.items():
+            if part:
+                back[holder] = back.get(holder, 0.0) - part
     hand = {m["id"]: 0.0 for m in data["members"]}
     by_login = _receipts_by_login(conn, start, end, lambda day: inside(day) is not None)
     login_owner = {}

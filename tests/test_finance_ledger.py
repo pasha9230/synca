@@ -273,13 +273,18 @@ def test_the_pages_write_show_and_export(tmp_path):
     login(client)
     a, b, v = setup(conn)
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
-    r = client.post("/finance/ledger", data={"csrf": "tok", "day": "2026-11-05", "amount": "1 500", "kind": "expense", "article": "Домен",
-                                             "from": "m:%d" % a, "to": "", "account": "common", "order": "", "comment": "за год",
+    # the whole form as a browser sends it: the period («from», «to») rides with the wallets («w_from», «w_to»)
+    r = client.post("/finance/ledger", data={"csrf": "tok", "from": "2026-11-01", "to": "2026-11-30", "k": "", "a": "", "w": "", "acc": "",
+                                             "o": "", "day": "2026-11-05", "amount": "1 500", "kind": "expense", "article": "Домен",
+                                             "w_from": "m:%d" % a, "w_to": "", "account": "common", "order": "", "comment": "за год",
                                              "file": (io.BytesIO(png), "чек.png")}, content_type="multipart/form-data")
     assert r.status_code == 302
     e = finance.list_expenses(conn, "2026-11-01", "2026-11-30")[0]
     assert (e["wallet"], e["payer"], e["split_to"], e["amount"]) == ("m:%d" % a, a, "common", 1500) and e["file_id"]
     assert client.get("/finance/ledger/file/%d" % e["file_id"]).data == png
+    r = post(client, "/finance/ledger", "tok", **{"from": "2026-11-01", "to": "2026-11-30", "day": "2026-11-05", "amount": "900",
+                                                  "kind": "transfer", "article": "Оплата поставщику", "w_from": "points", "w_to": "supplier"})
+    assert r.status_code == 302 and fl.get_op(conn, 1)["wallet_to"] == "supplier"
     assert post(client, "/finance/ledger/bulk", "tok", rows="06.11.2026;700;приход;Наличные на точке;;точки").status_code == 302
     page = client.get("/finance/ledger?from=2026-11-01&to=2026-11-30").get_data(as_text=True)
     assert "data-ledger-rows" in page and "Наличные у точек" in page and "владел" not in page.lower()
@@ -319,3 +324,58 @@ def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
                     "/finance/dds/settings"):
             assert post(other, url, "tok", id="1", rows="01.11.2026;1;приход;Прочий;;точки").status_code == 403, (role, url)
     assert conn.execute("SELECT COUNT(*) FROM finance_op").fetchone()[0] == 0
+
+
+def test_the_given_money_is_counted_by_the_pair_giver_and_holder(tmp_path, monkeypatch):
+    """Ревью: (1) А дал Б 500 и В 500, Б потратил 500 из выданных, В ничего. Было: А +1 000, Б −250, В −250. Стало: А +1 000, Б 0, В −500.
+    (2) А дал Б 1 000; старая строка «платил А» 800 и новая «из выданных Б» 600. Было: А +1 400, Б 0. Стало: А +1 000, Б +400 и пометка."""
+    monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: NO_PANEL)
+    conn = db(tmp_path)
+    a, b, v = setup(conn)
+    fs.add_advance(conn, "2026-11-01", str(a), str(b), "500", "", NOW, "owner")
+    fs.add_advance(conn, "2026-11-01", str(a), str(v), "500", "", NOW, "owner")
+    add(conn, amount="500", **{"from": "a:%d" % b})
+    people = {p["id"]: p for p in fs.compute(conn, "2026-11-01", "2026-11-30")["people"]}
+    assert (people[a]["back"], people[b]["back"], people[v]["back"]) == (1000, 0, -500)
+
+    (tmp_path / "second").mkdir()
+    conn2 = db(tmp_path / "second")
+    a, b, v = setup(conn2)
+    fs.add_advance(conn2, "2026-11-01", str(a), str(b), "1000", "", NOW, "owner")
+    finance.add_expense(conn2, "2026-11-02", "Домен", "800", "", NOW, "owner", payer=str(a))
+    add(conn2, amount="600", **{"from": "a:%d" % b})
+    r = fs.compute(conn2, "2026-11-01", "2026-11-30")
+    people = {p["id"]: p for p in r["people"]}
+    assert (people[a]["back"], people[b]["back"]) == (1000, 400) and any("разница 400 ₽" in n for n in r["notes"])
+
+
+def test_an_expense_shared_as_the_points_paid_from_a_wallet_is_in_the_dds(tmp_path, monkeypatch):
+    """Ревью: «Доставка» 400 (правило «как выплаты точкам») и «Домен» 300 («Чей: точки») из своих А. Было: в ДДС не входили.
+    Стало: кошелёк А −700, в сверке это выплата точкам, разницы по точкам нет."""
+    monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: NO_PANEL)
+    conn = db(tmp_path)
+    a, b, v = setup(conn)
+    fs.save_rules(conn, [("Доставка", fs.RULE_POINTS)], NOW, "owner")
+    add(conn, amount="400", article="Доставка", **{"from": "m:%d" % a})
+    add(conn, amount="300", account="points", **{"from": "m:%d" % a})
+    r = fl.dds(conn, "2026-11-01", "2026-11-30")
+    assert wallets_of(r)["m:%d" % a]["out"] == 700 and r["spent"] == 700
+    lines = {l["name"]: l["amount"] for l in r["match"]["lines"]}
+    assert "Точкам по разделу − выплачено точкам" not in lines and r["match"]["rest"] == 0
+
+
+def test_a_new_default_wallet_keeps_the_closed_payments(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: NO_PANEL)
+    conn = db(tmp_path)
+    a, b, v = setup(conn)
+    conn.execute("INSERT INTO point (name) VALUES ('Точка-1')")
+    pid = conn.execute("SELECT id FROM point").fetchone()[0]
+    for paid_at in ("2026-11-06T10:00:00", "2026-12-03T10:00:00"):
+        conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?, 'order:1', 300, '2026-11-04', ?, 'o')",
+                     (pid, paid_at))
+    conn.commit()
+    fs.close_period(conn, "2026-11-01", "2026-11-30", NOW, "owner")
+    fl.save_settings(conn, "m:%d" % a, NOW, "owner")
+    conn.commit()
+    wallets = {p["day"]: p["wallet"] for p in fl.point_payments(conn, "2026-12-31")}
+    assert wallets == {"2026-11-06": "points", "2026-12-03": "m:%d" % a}
