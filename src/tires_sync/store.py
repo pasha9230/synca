@@ -705,6 +705,38 @@ CREATE TABLE IF NOT EXISTS finance_file_calc (
     rows_json TEXT NOT NULL, extra_json TEXT NOT NULL DEFAULT '{}', result_json TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
 );
+-- «Финансы → Раздел прибыли» (finance_split.py, the owner 2026-11-30): new tables only, nothing of before is changed.
+-- «Выдано на расходы»: the money a participant gave another one for the expenses (giver, holder: ids of the participants of the settings)
+CREATE TABLE IF NOT EXISTS finance_advance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, giver INTEGER NOT NULL, holder INTEGER NOT NULL, amount REAL NOT NULL,
+    comment TEXT NOT NULL DEFAULT '', batch_id INTEGER, author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_advance_day ON finance_advance (day);
+-- a period checked by the owner, imported from his file: its rows, «на руках» by participant (JSON), the report «было → станет»
+CREATE TABLE IF NOT EXISTS finance_import (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, start_day TEXT NOT NULL, end_day TEXT NOT NULL, verified TEXT NOT NULL,
+    hand_json TEXT NOT NULL DEFAULT '{}', report_json TEXT NOT NULL DEFAULT '{}', author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS finance_verified_row (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL, line INTEGER NOT NULL, day TEXT NOT NULL, account TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '', size TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL DEFAULT 0,
+    sum_mim REAL NOT NULL DEFAULT 0, sum_sale REAL NOT NULL DEFAULT 0, profit REAL NOT NULL DEFAULT 0, point TEXT NOT NULL DEFAULT '',
+    code TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', sold_qty INTEGER NOT NULL DEFAULT 0, pay_qty INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS finance_verified_row_batch ON finance_verified_row (batch_id, day);
+-- a closed period: the count as it was (result_json) and the settings it used; never changed, never deleted
+CREATE TABLE IF NOT EXISTS finance_period (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, start_day TEXT NOT NULL, end_day TEXT NOT NULL, result_json TEXT NOT NULL,
+    closed_at TEXT NOT NULL, closed_by TEXT NOT NULL DEFAULT ''
+);
+-- a correction of a closed period, written into a later one (± to the net profit of an account)
+CREATE TABLE IF NOT EXISTS finance_split_adjust (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, account TEXT NOT NULL, amount REAL NOT NULL, reason TEXT NOT NULL,
+    period_id INTEGER, author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '',
+    deleted_by TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -865,6 +897,11 @@ def _migrate(conn) -> None:
     order_webmim.migrate(conn, moscow_iso())
     from . import calc_terms                                          # the owner 2026-11-30: «Условия поставщика» → «Условия расчёта», once
     calc_terms.move_supplier_terms(conn, moscow_iso())
+    # «Финансы → Раздел прибыли» (the owner 2026-11-30): «Расходы» get «чей расход», «кто платил» and the import a row came from; optional,
+    # the rows of before keep '' / NULL (counted «авто», nobody to pay back)
+    _add_column(conn, "finance_expense", "split_to", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "finance_expense", "payer", "INTEGER")
+    _add_column(conn, "finance_expense", "batch_id", "INTEGER")
 
 
 BUSY_SECONDS = 15.0          # how long a connection waits for another one's write before «database is locked»

@@ -81,10 +81,17 @@ def register(app) -> None:
                 edit = finance.get_expense(conn, int(request.args["edit"]))
             except finance.FinanceError as err:
                 flash(str(err))
+        from .. import finance_split
+        split = finance_split.settings(conn)
+        members = finance_split.member_names(conn, split)
+        advances = finance_split.list_advances(conn, start, end)
+        for a in advances:
+            a["giver_name"], a["holder_name"] = members.get(a["giver"], "—"), members.get(a["holder"], "—")
         return render_template("finance.html", tab="expenses", start=start, end=end, today=today, article=article, rows=rows,
                                totals=finance.totals_by(rows, "article"), total=round(sum(r["amount"] for r in rows), 2),
-                               articles=finance.articles(conn), edit=edit, names=_names(conn),
-                               events=[e for e in finance.list_events(conn) if e["kind"] == "expense"][:30])
+                               articles=finance.articles(conn), edit=edit, names=_names(conn), split=split, members=members,
+                               split_label=finance_split.split_label, advances=advances,
+                               events=[e for e in finance.list_events(conn) if e["kind"] in ("expense", "advance")][:30])
 
     @app.route(CARD)
     @login_required
@@ -129,10 +136,12 @@ def register(app) -> None:
                 if not row_id.isdigit():
                     abort(400)
                 changed = finance.update_expense(conn, int(row_id), form.get("day"), form.get("article"), form.get("amount"),
-                                                 form.get("comment"), local_iso(), author())
+                                                 form.get("comment"), local_iso(), author(), split_to=form.get("split_to"),
+                                                 payer=form.get("payer"))
                 text = "Расход изменён." if changed else "Изменений нет."
             else:
-                finance.add_expense(conn, form.get("day"), form.get("article"), form.get("amount"), form.get("comment"), local_iso(), author())
+                finance.add_expense(conn, form.get("day"), form.get("article"), form.get("amount"), form.get("comment"), local_iso(), author(),
+                                    split_to=form.get("split_to", ""), payer=form.get("payer", ""))
                 text = "Расход записан."
             conn.commit()
         except finance.FinanceError as err:

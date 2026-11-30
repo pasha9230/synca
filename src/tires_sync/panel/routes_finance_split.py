@@ -1,0 +1,278 @@
+"""«Финансы → Раздел прибыли» (the owner 2026-11-30; finance_split.py): the count of a period, «Закрыть период» with the act (.xlsx), the
+settings (participants, shares by account, articles), the corrections and the import of a period the owner checked. The owner and the
+partner only, as the rest of «Финансы» (routes_finance): the pages in «analytics», the posts in «orders» with the money right, every
+view checks the role itself. The file of an import is read in the request and never kept: what it holds rides back in a hidden field."""
+from __future__ import annotations
+
+import json
+
+from flask import Response, abort, flash, redirect, render_template, request, session
+
+from .. import finance, finance_split as fs
+from .common import author, get_conn, login_required
+from .routes_finance import _names, _period, _staff, _who
+from .routes_finance_file import BODY_MAX
+from .routes_orders import local_iso
+
+PAGE = "/finance/split"
+
+
+def _back(start: str = "", end: str = "") -> str:
+    start = start or request.form.get("from", "")
+    end = end or request.form.get("to", "")
+    return PAGE + ("?from=%s&to=%s" % (start, end) if start and end else "")
+
+
+def _fail(err) -> Response:
+    get_conn().rollback()
+    flash(str(err))
+    return redirect(_back())
+
+
+def register(app) -> None:
+    def roomy_body():
+        """The owner's file and what it holds, sent back with the form, may be bigger than the panel's limit of a form."""
+        if request.method == "POST" and request.path.startswith(PAGE + "/import") and session.get("user"):   # never for a stranger
+            request.max_content_length = BODY_MAX
+            request.max_form_memory_size = BODY_MAX
+    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
+
+    @app.route(PAGE)
+    @login_required
+    def finance_split_page():
+        _who()
+        conn = get_conn()
+        today = local_iso()[:10]
+        start, end = _period(request.args, today)
+        result, error = None, ""
+        try:
+            result = fs.compute(conn, start, end)
+        except finance.FinanceError as err:
+            error = str(err)
+        closed = next((p for p in fs.periods(conn) if p["start"] == start and p["end"] == end), None)
+        return render_template("finance_split.html", tab="split", start=start, end=end, today=today, result=result, error=error,
+                               closed=closed, data=fs.settings(conn), periods=fs.periods(conn), imports=fs.imports(conn),
+                               adjusts=fs.list_adjusts(conn, start, end), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
+                               events=[e for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40])
+
+    @app.route(PAGE + "/settings")
+    @login_required
+    def finance_split_settings():
+        _who()
+        conn = get_conn()
+        return render_template("finance_split_settings.html", tab="split", data=fs.settings(conn), roles=fs.ROLES, staff=_staff(conn),
+                               articles=finance.articles(conn))
+
+    @app.route(PAGE + "/settings", methods=["POST"])
+    @login_required
+    def finance_split_settings_save():
+        _who()
+        conn = get_conn()
+        form = request.form
+        part = form.get("part", "")
+        try:
+            if part == "members":
+                rows = []
+                for i, (mid, name, role) in enumerate(zip(form.getlist("m_id"), form.getlist("m_name"), form.getlist("m_role"))):
+                    rows.append({"id": int(mid) if mid.isdigit() else None, "name": name, "role": role,
+                                 "logins": form.getlist("m_logins_%d" % i)})
+                fs.save_members(conn, rows, local_iso(), author())
+            elif part == "accounts":
+                members = [m["id"] for m in fs.settings(conn)["members"]]
+                rows = []
+                for i, (label, aliases) in enumerate(zip(form.getlist("a_label"), form.getlist("a_aliases"))):
+                    rows.append({"label": label, "aliases": aliases,
+                                 "shares": {mid: form.getlist("a_share_%d" % mid)[i] if i < len(form.getlist("a_share_%d" % mid)) else ""
+                                            for mid in members}})
+                fs.save_accounts(conn, rows, local_iso(), author())
+            elif part == "rules":
+                fs.save_rules(conn, list(zip(form.getlist("r_article"), form.getlist("r_account"))), local_iso(), author())
+            else:
+                abort(400)
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+            return redirect(PAGE + "/settings")
+        flash("Настройки раздела сохранены (видно в журнале).")
+        return redirect(PAGE + "/settings")
+
+    @app.route(PAGE + "/close", methods=["POST"])
+    @login_required
+    def finance_split_close():
+        _who()
+        conn = get_conn()
+        try:
+            period_id = fs.close_period(conn, request.form.get("from"), request.form.get("to"), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            return _fail(err)
+        flash("Период закрыт. Правки его расходов и записей запрещены; исправление — корректировкой следующего периода.")
+        return redirect("%s/period/%d" % (PAGE, period_id))
+
+    @app.route(PAGE + "/period/<int:period_id>")
+    @login_required
+    def finance_split_period(period_id):
+        _who()
+        conn = get_conn()
+        period = fs.get_period(conn, period_id)
+        if period is None:
+            abort(404)
+        return render_template("finance_split.html", tab="split", start=period["start"], end=period["end"], today=local_iso()[:10],
+                               result=period["result"], error="", closed=period, snapshot=True, data=fs.settings(conn),
+                               periods=fs.periods(conn), imports=fs.imports(conn), adjusts=[], names=_names(conn), roles=fs.ROLES,
+                               split_label=fs.split_label, events=[])
+
+    @app.route(PAGE + "/period/<int:period_id>/act.xlsx")
+    @login_required
+    def finance_split_act(period_id):
+        _who()
+        period = fs.get_period(get_conn(), period_id)
+        if period is None:
+            abort(404)
+        result = dict(period["result"], closed_at=period["closed_at"], closed_by=_names(get_conn())(period["closed_by"]))
+        data = fs.act_xlsx(result)
+        name = "razdel-pribyli_%s_%s.xlsx" % (period["start"], period["end"])
+        return Response(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": "attachment; filename=%s" % name})
+
+    @app.route(PAGE + "/adjust", methods=["POST"])
+    @login_required
+    def finance_split_adjust():
+        _who()
+        conn = get_conn()
+        form = request.form
+        try:
+            fs.add_adjust(conn, form.get("day"), form.get("account"), form.get("amount"), form.get("reason"), form.get("period_id"),
+                          local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            return _fail(err)
+        flash("Корректировка записана (видна в журнале).")
+        return redirect(_back())
+
+    @app.route(PAGE + "/adjust/<int:row_id>/delete", methods=["POST"])
+    @login_required
+    def finance_split_adjust_delete(row_id):
+        _who()
+        conn = get_conn()
+        try:
+            fs.delete_adjust(conn, row_id, local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            return _fail(err)
+        flash("Корректировка удалена (видна в журнале).")
+        return redirect(_back())
+
+    @app.route(PAGE + "/import", methods=["POST"])
+    @login_required
+    def finance_split_import():
+        _who()
+        conn = get_conn()
+        upload = request.files.get("file")
+        data = upload.read(BODY_MAX + 1) if upload else b""
+        if not data:
+            flash("Выберите файл .xlsx с листами «Данные» и «Расходы».")
+            return redirect(PAGE)
+        try:
+            parsed = fs.read_checked(data)
+        except finance.FinanceError as err:
+            flash(str(err))
+            return redirect(PAGE)
+        return render_template("finance_split_import.html", tab="split", parsed=parsed, plan=fs.import_plan(conn, parsed),
+                               data=fs.settings(conn), payload=json.dumps(parsed, ensure_ascii=False))
+
+    @app.route(PAGE + "/import/apply", methods=["POST"])
+    @login_required
+    def finance_split_import_apply():
+        _who()
+        conn = get_conn()
+        form = request.form
+        try:
+            parsed = fs.clean_parsed(json.loads(form.get("payload", "")))
+        except (ValueError, finance.FinanceError):
+            flash("Данные файла повреждены: загрузите файл заново.")
+            return redirect(PAGE)
+
+        def member(value):
+            return int(value) if str(value or "").isdigit() else None
+        try:
+            mapping = {"accounts": {label: form.get("acc_%d" % i, "") for i, label in enumerate(sorted({r["account"] for r in parsed["rows"]}))},
+                       "whose": {w: form.get("whose_%d" % i, "") for i, w in enumerate(sorted({e["whose"] for e in parsed["expenses"] if e["whose"]}))},
+                       "payers": {p: member(form.get("payer_%d" % i)) for i, p in enumerate(parsed.get("payers") or [])},
+                       "hand": {}, "advance": None}
+            for i, name in enumerate(sorted(parsed.get("hand") or {})):
+                amount = fs._num(form.get("hand_amount_%d" % i))
+                who = member(form.get("hand_member_%d" % i))
+                if amount:
+                    if who is None:
+                        raise fs.SplitError("«На руках» %s: выберите участника." % name)
+                    mapping["hand"][who] = mapping["hand"].get(who, 0.0) + round(amount, 2)
+            if form.get("adv_amount", "").strip():
+                mapping["advance"] = {"giver": form.get("adv_giver"), "holder": form.get("adv_holder"), "amount": form.get("adv_amount")}
+            batch = fs.apply_import(conn, parsed, mapping, form.get("from"), form.get("to"), local_iso(), author())
+            conn.commit()
+        except (finance.FinanceError, KeyError, TypeError) as err:
+            conn.rollback()
+            flash(str(err) if isinstance(err, finance.FinanceError) else "Данные файла повреждены: загрузите файл заново.")
+            return redirect(PAGE)
+        b = fs.get_import(conn, batch)
+        flash("Проверенный период загружен. В заказы и в Google-таблицу ничего не записано; данные панели не изменены.")
+        return redirect("%s/import/%d" % (PAGE, b["id"]))
+
+    @app.route(PAGE + "/import/<int:batch_id>")
+    @login_required
+    def finance_split_import_open(batch_id):
+        _who()
+        conn = get_conn()
+        try:
+            batch = fs.get_import(conn, batch_id)
+        except finance.FinanceError:
+            abort(404)
+        return render_template("finance_split_import.html", tab="split", batch=batch, rows=fs.verified_rows(conn, batch_id),
+                               data=fs.settings(conn), names=_names(conn))
+
+    @app.route(PAGE + "/import/<int:batch_id>/cancel", methods=["POST"])
+    @login_required
+    def finance_split_import_cancel(batch_id):
+        _who()
+        conn = get_conn()
+        try:
+            fs.cancel_import(conn, batch_id, local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            return _fail(err)
+        flash("Импорт отменён: его строки больше не считаются, его расходы помечены удалёнными (видны в журнале).")
+        return redirect(PAGE)
+
+    @app.route("/finance/advance", methods=["POST"])
+    @login_required
+    def finance_advance_save():
+        _who()
+        conn = get_conn()
+        form = request.form
+        try:
+            fs.add_advance(conn, form.get("day"), form.get("giver"), form.get("holder"), form.get("amount"), form.get("comment"),
+                           local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Записано: выдано на расходы.")
+        return redirect("/finance?from=%s&to=%s" % (form.get("from", ""), form.get("to", "")))
+
+    @app.route("/finance/advance/<int:row_id>/delete", methods=["POST"])
+    @login_required
+    def finance_advance_delete(row_id):
+        _who()
+        conn = get_conn()
+        try:
+            fs.delete_advance(conn, row_id, local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+        else:
+            flash("Запись удалена (видна в журнале).")
+        return redirect("/finance?from=%s&to=%s" % (request.form.get("from", ""), request.form.get("to", "")))
