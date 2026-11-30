@@ -138,7 +138,7 @@ def test_the_count_before_and_after_with_the_points_fees_by_the_rule(tmp_path):
     accounts = {a["name"]: (a["revenue"], a["profit"], a["pieces"]) for a in result["accounts"]}
     assert accounts == {"Аккаунт 1": (50000.0, 10000.0, 6), "Аккаунт 2": (20000.0, 3000.0, 2)}
     assert {a["name"]: a["revenue"] for a in result["by_point"]} == {"Точка-1": 50000.0, "Точка-2": 20000.0}
-    assert result["terms"] is None                                                 # «Условия расчёта» not in the panel yet: no value
+    assert result["terms"] is None                                                 # no term of «Условия расчёта» for these rows: no value
     without = ff.calculate(conn, rows, "2026-11-01", "2026-11-30", [], False)
     assert without["costs_total"] == 0 and without["result"] == 12200.0
 
@@ -273,3 +273,28 @@ def test_before_23_10_a_return_is_settled_and_an_order_is_paid_once_and_a_point_
     paid = ff.calculate(conn, rows, "", "", [], False)["payouts"]
     assert [(p["name"], p["issue"]) for p in paid["points"]] == [("Точка-1", 90.0 + 360.0)]
     assert ff.clean_row({"i": "inf", "qty": 1e400, "sum_sale": "1e400"})["qty"] is None
+
+
+def test_the_yield_by_the_terms_of_the_rows_sold(tmp_path):
+    """«Доходность по «Условиям расчёта»» (#121, the owner 2026-11-30): the purchase MIM × (supplier % + ЁЖ %) of the term in force on the
+    row's «Дата счета»; the position by «tires_id», else by «Артикул»; a row without a term is counted apart."""
+    from tires_sync import calc_terms
+    conn = db(tmp_path)
+    points(conn, "Точка-1")
+    conn.execute("INSERT INTO order_card (id, stage_id, created_at, created_by, entered_at, updated_at) VALUES (7, 1, ?, 'o', ?, ?)", (NOW,) * 3)
+    conn.execute("INSERT INTO order_item (id, order_id, goods_id, code, name, brand_key, season, diameter, qty, supplier_price, sale_unit) "
+                 "VALUES (70, 7, 'g', 'A-M-A', 'Шина', 'S1:Альфа', 'winter', 16, 4, 8000, 10000)")
+    conn.execute("INSERT INTO order_item (id, order_id, goods_id, code, name, brand_key, season, diameter, qty, supplier_price, sale_unit) "
+                 "VALUES (71, 7, 'h', 'A-M-B', 'Шина', 'S1:Бета', 'summer', 18, 2, 8000, 10000)")
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфа", "season": "", "radius": "", "supplier_pct": "5", "our_pct": "2",
+                               "valid_from": "2026-11-01"}, NOW, "o")
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфа", "season": "", "radius": "", "supplier_pct": "9", "our_pct": "1",
+                               "valid_from": "2026-11-20"}, NOW, "o")
+    rows = rows_of(conn, [
+        line("2026-11-10", "M-A", 4, 32000, 40000, "Точка-1", "Выполнено", "Р", mark="tires:7:70"),   # 32 000 × 7 % = 2 240
+        line("2026-11-21", "M-A", 2, 10000, 12000, "Точка-1", "Выполнено", "Р"),                      # by «Артикул»: 10 000 × 10 % = 1 000
+        line("2026-11-12", "M-B", 2, 16000, 20000, "Точка-1", "Выполнено", "Р"),                      # Бета: no term
+        line("2026-11-13", "M-A", 4, 24000, 30000, "Точка-1", "Отмена", "О")])                        # not sold: not counted
+    got = ff.calculate(conn, rows, "", "", [], False)["terms"]
+    assert got == {"margin": 3240.0, "pct": round(100 * 3240 / 42000, 1), "counted": 2, "missing": 1}
+    assert ff.terms_yield(conn, rows[2:]) is None

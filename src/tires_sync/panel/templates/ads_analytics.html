@@ -51,7 +51,7 @@ tr.ads-group>td{font-weight:500}tr.ads-group.d0>td{background:var(--gray-50)}tr.
 </style>{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Аналитика рекламы<span class="help-q" tabindex="0" data-tip="Сколько Авито взяло за объявления каждого аккаунта (размещение и продвижение вместе) и сколько они принесли. Таблица — дерево: аккаунт, бренд, модель, размер, объявление; уровни выбираются в «Группировке». Сортировка — по клику на заголовок колонки. Продажа — заказ на этапе «Выполнено» или «Отправлен в ТК», привязанный к объявлению через чат заказа. Только просмотр: здесь ничего не меняется на Авито.">?</span></h1>
-<p class="small muted">С {{ data.since }} по {{ data.until }}. Сегодняшний день ещё не закрыт Авито. Сравнение — с {{ data.prev_since }} по {{ data.prev_until }}. Расходы собираются раз в сутки.</p></div></header>
+<p class="small muted">С {{ data.since }} по {{ data.until }}. Сегодняшний день ещё не закрыт Авито. Сравнение — с {{ data.prev_since }} по {{ data.prev_until }}. Расходы собираются раз в сутки.</p>{% set fin = finance_brief(data.since, data.until) %}{% if fin and fin.accounts %}<p class="small" data-finance-brief>Авито на 1 проданную шину: {% for name, a in fin.accounts.items() %}{{ name }} — <b>{{ a.avito_per_tyre|money }}</b>{{ "; " if not loop.last }}{% endfor %}{% if fin.avito_per_tyre is not none %}; всего {{ fin.avito_per_tyre|money }}{% endif %} (по аккаунтам «Раздела прибыли») · <a href="/dashboard?p=custom&from={{ data.since }}&to={{ data.until }}">Дашборд</a></p>{% endif %}</div></header>
 <section class="card">
 {% if not data.accounts %}
 <div class="empty"><div class="empty-icon">{{ icon("chart") }}</div><h3>Нет аккаунтов с фидом</h3></div>
