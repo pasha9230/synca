@@ -669,6 +669,24 @@ CREATE INDEX IF NOT EXISTS point_event_at ON point_event (at);
 CREATE TABLE IF NOT EXISTS point_task_read (
     task_id INTEGER PRIMARY KEY, point_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT ''
 );
+-- «Аналитика → Финансы» (finance.py, the owner 2026-11-30): the expenses typed by hand and the money got on a card; deleted softly
+CREATE TABLE IF NOT EXISTS finance_expense (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, article TEXT NOT NULL, amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '',
+    deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_expense_day ON finance_expense (day);
+CREATE TABLE IF NOT EXISTS finance_card_receipt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, receiver TEXT NOT NULL, amount REAL NOT NULL, order_id INTEGER,
+    comment TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_card_receipt_day ON finance_card_receipt (day);
+CREATE INDEX IF NOT EXISTS finance_card_receipt_order ON finance_card_receipt (order_id);
+CREATE TABLE IF NOT EXISTS finance_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
+    action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
+);
 """
 
 

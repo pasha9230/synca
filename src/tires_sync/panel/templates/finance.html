@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{# «Аналитика → Финансы» (the owner 2026-11-30, stage 1; routes_finance, finance.py): «Расходы» and «Получено на карту». The owner and the
+   partner only. A row is changed in the form above the list (?edit=N) and deleted softly; the journal is below. #}
+{% block title %}Финансы · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Фактические расходы, внесённые вручную, и деньги, полученные на карту. Видят только владелец и партнёр. Запись можно изменить или удалить — всё остаётся в журнале внизу страницы.">?</span></h1></div></header>
+<nav class="tabs" data-finance-tabs>
+<a href="/finance"{% if tab == "expenses" %} class="is-active" aria-current="page"{% endif %}>Расходы</a>
+<a href="/finance/card"{% if tab == "card" %} class="is-active" aria-current="page"{% endif %}>Получено на карту</a>
+</nav>
+{% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if tab == "expenses" %}<input type="hidden" name="a" value="{{ article }}">{% else %}<input type="hidden" name="r" value="{{ receiver }}">{% endif %}{% endset %}
+{% if tab == "expenses" %}
+{% set post_ok = can_post("finance_expense_save") %}
+{% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-expense-form><div class="card-body"><h3>{% if edit %}Изменить расход №{{ edit.id }}{% else %}Новый расход{% endif %}</h3>
+<form method="post" action="/finance/expense" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ edit.day if edit else today }}" required></label>
+<label class="field"><span class="label">Статья (выберите или впишите свою)</span><input class="input" name="article" list="finance-articles" value="{{ edit.article if edit else '' }}" maxlength="60" required>
+<datalist id="finance-articles">{% for a in articles %}<option value="{{ a }}">{% endfor %}</datalist></label>
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" value="{{ (('%.2f'|format(edit.amount)).rstrip('0').rstrip('.')) if edit else '' }}" required></label>
+<label class="field is-wide"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="500" value="{{ edit.comment if edit else '' }}"></label>
+<button class="btn btn--primary">{% if edit %}Сохранить{% else %}Добавить{% endif %}</button>{% if edit %} <a class="btn btn--secondary" href="/finance?from={{ start }}&to={{ end }}">Отмена</a>{% endif %}</form></div></section>{% endif %}
+<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
+<label class="field"><span class="label">Статья</span><select class="select" name="a"><option value="">Все</option>{% for a in articles %}<option value="{{ a }}"{% if a == article %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary">Показать</button></form>
+<section class="card" style="margin-bottom:var(--s-4)" data-expense-totals><div class="card-head"><h3>Итого по статьям</h3><span class="sub">с {{ start|day }} по {{ end|day }}</span></div>
+{% if totals %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Статья</th><th>Записей</th><th>Сумма</th></tr></thead><tbody>
+{% for t in totals %}<tr><td>{{ t.name }}</td><td>{{ t.count }}</td><td>{{ t.amount|money }}</td></tr>{% endfor %}
+<tr class="strong"><td>Итого</td><td>{{ rows|length }}</td><td>{{ total|money }}</td></tr></tbody></table></div>{% else %}<div class="card-body muted">За период расходов нет.</div>{% endif %}</section>
+{% if rows %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Расходы</h3></div><div class="card-body" style="overflow-x:auto"><table class="table" data-expense-rows><thead><tr><th>Дата</th><th>Статья</th><th>Сумма</th><th>Комментарий</th><th>Кто внёс</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr data-expense="{{ r.id }}"><td>{{ r.day|day }}</td><td>{{ r.article }}</td><td>{{ r.amount|money }}</td><td>{{ r.comment }}</td><td>{{ names(r.author) }}</td>
+<td>{% if post_ok %}<a class="btn btn--secondary btn--xs" href="/finance?from={{ start }}&to={{ end }}&a={{ article|urlencode }}&edit={{ r.id }}">Изменить</a>
+<form method="post" action="/finance/expense/{{ r.id }}/delete" class="inline" data-once data-confirm-title="Удалить расход?" data-confirm="{{ r.article }}, {{ r.amount|money }}. Запись останется в журнале." data-confirm-ok="Удалить">{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% else %}
+{% set post_ok = can_post("finance_card_save") %}
+{% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-card-form><div class="card-body"><h3>{% if edit %}Изменить запись №{{ edit.id }}{% else %}Получено на карту{% endif %}</h3>
+<p class="sub">Если указан заказ: в комментарий заказа дописывается «Оплачено», в карточке ставится «Предоплата» и «Сумма предоплаты» = всё полученное на карту по заказу. Если в карточке уже своя сумма предоплаты, она не меняется — расхождение видно в карточке. Отметка «Предоплата» в карточке сама запись здесь не создаёт.</p>
+<form method="get" action="/finance/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-order-find><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if edit %}<input type="hidden" name="edit" value="{{ edit.id }}">{% endif %}
+<label class="field"><span class="label">Найти заказ: номер, номер WebMIM, имя или телефон клиента</span><input class="input" name="q" value="{{ query }}" maxlength="60"></label><button class="btn btn--secondary">Найти</button></form>
+{% if query %}{% if found %}<ul class="small" data-order-found>{% for o in found %}<li><a href="/finance/card?from={{ start }}&to={{ end }}{% if edit %}&edit={{ edit.id }}{% endif %}&order={{ o.id }}">Выбрать №{{ o.id }}</a>{% if o.number %} · WebMIM {{ o.number }}{% endif %} · {{ o.client or "без имени" }}{% if o.prepay_amount %} · предоплата {{ o.prepay_amount|money }}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">Заказ не найден.</p>{% endif %}{% endif %}
+<form method="post" action="/finance/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ edit.day if edit else today }}" required></label>
+<label class="field"><span class="label">Кто получил</span><select class="select" name="receiver" required><option value="">—</option>{% set mine = edit.receiver if edit else current_user().login %}{% for o in staff %}<option value="{{ o.login }}"{% if o.login == mine %} selected{% endif %}>{{ o.label }}</option>{% endfor %}{% if edit and edit.receiver not in staff|map(attribute="login")|list %}<option value="{{ edit.receiver }}" selected>{{ names(edit.receiver) }}</option>{% endif %}</select></label>
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" value="{{ (('%.2f'|format(edit.amount)).rstrip('0').rstrip('.')) if edit else '' }}" required></label>
+<label class="field"><span class="label">№ заказа в панели (необязательно)</span><input class="input" name="order" inputmode="numeric" value="{{ chosen or (edit.order_id if edit and edit.order_id else '') }}"></label>
+<label class="field is-wide"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="500" value="{{ edit.comment if edit else '' }}"></label>
+<button class="btn btn--primary">{% if edit %}Сохранить{% else %}Добавить{% endif %}</button>{% if edit %} <a class="btn btn--secondary" href="/finance/card?from={{ start }}&to={{ end }}">Отмена</a>{% endif %}</form></div></section>{% endif %}
+<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
+<label class="field"><span class="label">Кто получил</span><select class="select" name="r"><option value="">Все</option>{% for o in staff %}<option value="{{ o.login }}"{% if o.login == receiver %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary">Показать</button></form>
+<section class="card" style="margin-bottom:var(--s-4)" data-card-totals><div class="card-head"><h3>Итого по получателям</h3><span class="sub">с {{ start|day }} по {{ end|day }}</span></div>
+{% if totals %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Кто получил</th><th>Записей</th><th>Сумма</th></tr></thead><tbody>
+{% for t in totals %}<tr><td>{{ t.name }}</td><td>{{ t.count }}</td><td>{{ t.amount|money }}</td></tr>{% endfor %}
+<tr class="strong"><td>Итого</td><td>{{ rows|length }}</td><td>{{ total|money }}</td></tr></tbody></table></div>{% else %}<div class="card-body muted">За период поступлений на карту нет.</div>{% endif %}</section>
+{% if rows %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Получено на карту</h3></div><div class="card-body" style="overflow-x:auto"><table class="table" data-card-rows><thead><tr><th>Дата</th><th>Кто получил</th><th>Сумма</th><th>Заказ</th><th>Комментарий</th><th>Кто внёс</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr data-receipt="{{ r.id }}"><td>{{ r.day|day }}</td><td>{{ r.who }}</td><td>{{ r.amount|money }}</td>
+<td>{% if r.order_id %}<a href="/orders/{{ r.order_id }}">№{{ r.order_id }}</a>{% if r.card and r.card.client %} · {{ r.card.client }}{% endif %}{% if r.mismatch %}<div class="small text-err" data-receipt-mismatch>В карточке предоплата {{ r.card.prepay_amount|money }}, получено на карту {{ r.card.total|money }}</div>{% endif %}{% else %}—{% endif %}</td>
+<td>{{ r.comment }}</td><td>{{ names(r.author) }}</td>
+<td>{% if post_ok %}<a class="btn btn--secondary btn--xs" href="/finance/card?from={{ start }}&to={{ end }}&r={{ receiver|urlencode }}&edit={{ r.id }}">Изменить</a>
+<form method="post" action="/finance/card/{{ r.id }}/delete" class="inline" data-once data-confirm-title="Удалить запись?" data-confirm="{{ r.who }}, {{ r.amount|money }}{% if r.order_id %}, заказ №{{ r.order_id }}: сумма предоплаты в карточке пересчитается, «Оплачено» в комментарии останется{% endif %}. Запись останется в журнале." data-confirm-ok="Удалить">{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endif %}
+{% if events %}<details class="card" style="margin-bottom:var(--s-4)" data-finance-journal><summary class="card-body">Журнал изменений</summary><div class="card-body"><ul class="small">
+{% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}
+{% endblock %}
