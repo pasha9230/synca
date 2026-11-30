@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{# «Финансы → Расчёт по файлу» (the owner 2026-11-30, ТЗ п.6; routes_finance_file, finance_file.py). The file is never kept: its rows
+   (without the phone) ride in the hidden field «rows»; a saved count is a snapshot. Nothing is written to the orders nor to the table. #}
+{% block title %}Расчёт по файлу · Финансы · Tires Sync{% endblock %}
+{% macro pct(v) %}{% if v is none %}—{% else %}{{ v }} %{% endif %}{% endmacro %}
+{% macro rub(v) %}{% if v is none %}—{% else %}{{ v|money }}{% endif %}{% endmacro %}
+{% block content %}
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Расчёт по выгрузке Google-таблицы «Заказы» (.xlsx): выберите строки, посчитайте оборот, прибыль, выплаты точкам и итог. Файл не сохраняется; в заказы и в таблицу ничего не пишется. Сохранённый расчёт — снимок на момент сохранения.">?</span></h1></div></header>
+<nav class="tabs" data-finance-tabs>
+<a href="/finance">Расходы</a>
+<a href="/finance/card">Получено на карту</a>
+<a href="/finance/file" class="is-active" aria-current="page">Расчёт по файлу</a>
+</nav>
+{% set post_ok = can_post("finance_file_calc") %}
+{% if opened %}
+<section class="card" style="margin-bottom:var(--s-4)" data-file-opened><div class="card-body">
+<h3>{{ opened.title }}</h3>
+<p class="sub">Период: {% if opened.start_day %}{{ opened.start_day|day }}{% else %}—{% endif %} — {% if opened.end_day %}{{ opened.end_day|day }}{% else %}—{% endif %} · сохранил {{ names(opened.author) }}, {{ opened.created_at|short_dt }} · строк: {{ opened.rows|length }}. Снимок: цифры не пересчитываются.</p>
+<a class="btn btn--secondary" href="/finance/file">Новый расчёт</a>
+{% if post_ok %}<form method="post" action="/finance/file/{{ opened.id }}/delete" class="inline" data-once data-confirm-title="Удалить расчёт?" data-confirm="«{{ opened.title }}» пропадёт из списка сохранённых." data-confirm-ok="Удалить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary">Удалить</button></form>{% endif %}
+</div></section>
+{% elif post_ok %}
+<section class="card" style="margin-bottom:var(--s-4)" data-file-upload><div class="card-body">
+<h3>Загрузить выгрузку таблицы</h3>
+<p class="sub">Google Таблицы → Файл → Скачать → Microsoft Excel (.xlsx). Берётся лист «Заказы» (если его нет — первый лист), колонки — по заголовкам. Телефон не читается. Файл нигде не сохраняется.</p>
+<form method="post" action="/finance/file/upload" enctype="multipart/form-data" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Файл .xlsx</span><input class="input" type="file" name="file" accept=".xlsx" required></label>
+<button class="btn btn--primary">Загрузить</button></form>
+</div></section>
+{% endif %}
+
+{% if rows and not opened %}
+<form method="post" action="/finance/file/calc" id="file-calc" data-file-calc>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="rows" value="{{ rows_data }}">
+<input type="hidden" name="sheet" value="{{ sheet }}">
+<section class="card" style="margin-bottom:var(--s-4)"><div class="card-body">
+<h3>Строки{% if sheet %} листа «{{ sheet }}»{% endif %}: {{ rows|length }}</h3>
+{% if missing %}<p class="small text-err" data-file-missing>Не найдены колонки: {{ missing|join(", ") }} — по ним расчёт неполный.</p>{% endif %}
+<div class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)">
+<label class="field"><span class="label">Дата счёта с</span><input class="input" type="date" name="from" value="{{ start }}" data-file-from></label>
+<label class="field"><span class="label">по</span><input class="input" type="date" name="to" value="{{ end }}" data-file-to></label>
+<label class="field"><span class="label">Поиск (артикул, название, №, имя, точка, аккаунт)</span><input class="input" type="search" data-file-search maxlength="60"></label>
+<label class="field"><span class="label">Показать</span><select class="select" data-file-only><option value="">все строки</option><option value="problems">только с проблемами</option><option value="picked">только выбранные</option></select></label>
+<button type="button" class="btn btn--secondary" data-file-all>Выбрать все видимые</button>
+<button type="button" class="btn btn--secondary" data-file-none>Снять все видимые</button>
+<span class="sub" data-file-count></span>
+</div>
+<p class="small muted">В расчёт идут отмеченные строки с датой счёта в выбранном периоде (строка без даты при заданном периоде не берётся).</p>
+<div style="overflow-x:auto;max-height:60vh;overflow-y:auto"><table class="table" data-file-rows><thead><tr><th></th><th>Дата счёта</th><th>№ MIM</th><th>Артикул</th><th>Наименование</th><th>Кол-во</th><th>Сумма MIM</th><th>Сумма продажи</th><th>Имя</th><th>ПВЗ</th><th>Этап</th><th>Реал.</th><th>Аккаунт</th><th>Для выплаты</th></tr></thead><tbody>
+{% for r in rows %}<tr data-row="{{ r.i }}" data-day="{{ r.day }}"{% if r.problems %} data-problem class="is-warn"{% endif %}>
+<td><input type="checkbox" name="pick" value="{{ r.i }}"{% if r.i in chosen %} checked{% endif %}></td>
+<td>{% if r.day %}{{ r.day|day }}{% else %}—{% endif %}</td><td>{{ r.mim }}</td><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.qty if r.qty is not none else "—" }}</td>
+<td>{{ rub(r.sum_mim) }}</td><td>{{ rub(r.sum_sale) }}</td><td>{{ r.client }}</td><td>{{ r.point }}</td><td>{{ r.stage }}</td><td>{{ r.real }}</td><td>{{ r.account }}</td>
+<td>{{ r.state_name }}{% if r.problems %}<div class="small text-err" data-row-problems>{{ r.problems|join(", ") }}</div>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+</div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-file-extra><div class="card-body">
+<h3>Допрасходы в этот расчёт</h3>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">
+{% for i in range(5) %}{% set e = extra[i] if i < extra|length else none %}
+<label class="field"><span class="label">Статья</span><input class="input" name="extra_article" maxlength="60" value="{{ e.article if e else '' }}"></label>
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="extra_amount" inputmode="decimal" value="{{ ('%.2f'|format(e.amount)).rstrip('0').rstrip('.') if e else '' }}"></label>
+{% endfor %}
+</div>
+<label class="check" style="margin-top:var(--s-3)"><input type="checkbox" name="with_expenses" value="1"{% if with_expenses %} checked{% endif %}> Учесть расходы из вкладки «Расходы» за этот период (кроме статьи «Выплата точкам» — выплаты считаются здесь)</label>
+<div class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-top:var(--s-3)">
+<button class="btn btn--primary">Посчитать</button>
+{% if result %}<label class="field"><span class="label">Название расчёта</span><input class="input" name="title" maxlength="120" value="{{ title }}"></label>
+<button class="btn btn--secondary" formaction="/finance/file/save">Сохранить расчёт</button>{% endif %}
+</div>
+</div></section>
+</form>
+{% endif %}
+
+{% if result %}
+<section class="card" style="margin-bottom:var(--s-4)" data-file-result><div class="card-head"><h3>Итог расчёта</h3><span class="sub">{% if result.start %}с {{ result.start|day }} по {{ result.end|day }} · {% endif %}строк: {{ result.rows }}, заказов: {{ result.orders }}{% if result.flagged %} · с проблемами: {{ result.flagged }}{% endif %}</span></div>
+<div class="card-body" style="overflow-x:auto"><table class="table"><tbody>
+<tr><td>Оборот (продано: «Выполнено», «Отправлен в ТК»)</td><td data-total="revenue">{{ rub(result.revenue) }}</td></tr>
+<tr><td>Закупка (Сумма MIM проданного)</td><td data-total="purchase">{{ rub(result.purchase) }}</td></tr>
+<tr><td>Валовая прибыль</td><td data-total="gross">{{ rub(result.gross) }}</td></tr>
+<tr><td>Маржа (прибыль / оборот)</td><td>{{ pct(result.margin) }}</td></tr>
+<tr><td>Продано шин, шт</td><td>{{ result.pieces }}</td></tr>
+<tr><td>Средний чек (оборот / проданные заказы: {{ result.sold_orders }})</td><td>{{ rub(result.avg_check) }}</td></tr>
+<tr><td>Отмены «О» / невыкупы «Н» (доля заказов)</td><td>{{ result.cancelled }} · {{ pct(result.cancel_share) }} / {{ result.refused }} · {{ pct(result.refuse_share) }}</td></tr>
+<tr><td>В работе (ещё не продано: сумма продажи)</td><td>{{ rub(result.in_work) }}</td></tr>
+<tr><td>Доходность по «Условиям расчёта»</td><td data-total="terms">{% if result.terms is none %}<span class="muted">появится после «Условий расчёта»</span>{% else %}{{ rub(result.terms.margin) }}{% endif %}</td></tr>
+<tr><td>Выплаты точкам (определённые)</td><td data-total="payouts">− {{ rub(result.payouts.total) }}</td></tr>
+<tr><td>Расходы{% if result.with_expenses %} (с «Расходами» периода){% endif %}</td><td data-total="costs">− {{ rub(result.costs_total) }}</td></tr>
+<tr class="strong"><td>Итог: прибыль − выплаты точкам − расходы</td><td data-total="result">{{ rub(result.result) }}</td></tr>
+</tbody></table>
+{% if result.payouts.unknown_rows or result.payouts.bonus_unknown %}<p class="small text-err" data-file-unknown>Не определено по файлу: строк для выплаты за выдачу — {{ result.payouts.unknown_rows }}{% if result.payouts.bonus_unknown %}, строк с 01.12 без бонусов и KPI (нет заказа панели в строке) — {{ result.payouts.bonus_unknown }}{% endif %}. В итог они не вошли; проверьте в «Пункты выдачи».</p>{% endif %}
+{% if result.skipped_payout_expenses %}<p class="small muted">Статья «Выплата точкам» из «Расходов» ({{ rub(result.skipped_payout_expenses) }}) не учтена: выплаты считаются выше.</p>{% endif %}
+</div></section>
+<section class="card" style="margin-bottom:var(--s-4)" data-file-payouts><div class="card-head"><h3>Должны точкам</h3><span class="sub">75 ₽/шт — ставка из настроек на дату счёта; бонусы и KPI — только строки с 01.12</span></div>
+{% if result.payouts.points %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Точка</th><th>За выдачу</th><th>Шт</th><th>Переданный клиент</th><th>С ОТХ</th><th>KPI</th><th>Итого</th><th>К начислению, шт</th><th>Не определено, строк</th></tr></thead><tbody>
+{% for p in result.payouts.points %}<tr data-point="{{ p.name }}"><td>{{ p.name }}</td><td>{{ rub(p.issue) }}</td><td>{{ p.issue_pieces }}</td><td>{{ rub(p.handoff) }}</td><td>{{ rub(p.oth) }}</td><td>{{ rub(p.kpi) }}</td><td><b>{{ rub(p.total) }}</b></td><td>{{ p.waiting_pieces }}</td><td>{{ p.unknown + p.bonus_unknown }}</td></tr>{% endfor %}
+<tr class="strong"><td>Итого</td><td colspan="5"></td><td>{{ rub(result.payouts.total) }}</td><td colspan="2"></td></tr>
+</tbody></table></div>{% else %}<div class="card-body muted">Нет строк для выплаты.</div>{% endif %}</section>
+<section class="card" style="margin-bottom:var(--s-4)" data-file-accounts><div class="card-head"><h3>По аккаунтам Авито</h3></div>
+{% if result.accounts %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Аккаунт</th><th>Оборот</th><th>Закупка</th><th>Прибыль</th><th>Маржа</th><th>Продано, шт</th></tr></thead><tbody>
+{% for a in result.accounts %}<tr data-account="{{ a.name }}"><td>{{ a.name }}</td><td>{{ rub(a.revenue) }}</td><td>{{ rub(a.purchase) }}</td><td>{{ rub(a.profit) }}</td><td>{{ pct(a.margin) }}</td><td>{{ a.pieces }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="card-body muted">Проданных строк нет.</div>{% endif %}</section>
+<section class="card" style="margin-bottom:var(--s-4)" data-file-points><div class="card-head"><h3>Выручка по точкам</h3></div>
+{% if result.by_point %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Точка</th><th>Оборот</th><th>Прибыль</th><th>Маржа</th><th>Продано, шт</th></tr></thead><tbody>
+{% for a in result.by_point %}<tr><td>{{ a.name }}</td><td>{{ rub(a.revenue) }}</td><td>{{ rub(a.profit) }}</td><td>{{ pct(a.margin) }}</td><td>{{ a.pieces }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="card-body muted">Проданных строк нет.</div>{% endif %}</section>
+{% if result.costs %}<section class="card" style="margin-bottom:var(--s-4)" data-file-costs><div class="card-head"><h3>Расходы в расчёте</h3></div><div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Статья</th><th>Сумма</th><th>Откуда</th></tr></thead><tbody>
+{% for c in result.costs %}<tr><td>{{ c.article }}</td><td>{{ rub(c.amount) }}</td><td>{% if c.from_expenses %}«Расходы», {{ c.day|day }}{% else %}вписано в расчёт{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endif %}
+
+{% if opened and rows %}<details class="card" style="margin-bottom:var(--s-4)" data-file-opened-rows><summary class="card-body">Строки расчёта ({{ rows|length }})</summary><div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Дата счёта</th><th>№ MIM</th><th>Артикул</th><th>Наименование</th><th>Кол-во</th><th>Сумма MIM</th><th>Сумма продажи</th><th>ПВЗ</th><th>Этап</th><th>Реал.</th><th>Аккаунт</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{% if r.day %}{{ r.day|day }}{% else %}—{% endif %}</td><td>{{ r.mim }}</td><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.qty if r.qty is not none else "—" }}</td><td>{{ rub(r.sum_mim) }}</td><td>{{ rub(r.sum_sale) }}</td><td>{{ r.point }}</td><td>{{ r.stage }}</td><td>{{ r.real }}</td><td>{{ r.account }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}
+
+<section class="card" style="margin-bottom:var(--s-4)" data-file-saved><div class="card-head"><h3>Сохранённые расчёты</h3></div>
+{% if saved %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Название</th><th>Период</th><th>Кто</th><th>Когда</th></tr></thead><tbody>
+{% for s in saved %}<tr data-saved="{{ s.id }}"><td><a href="/finance/file/{{ s.id }}">{{ s.title }}</a></td><td>{% if s.start_day %}{{ s.start_day|day }} — {{ s.end_day|day }}{% else %}—{% endif %}</td><td>{{ names(s.author) }}</td><td>{{ s.created_at|short_dt }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="card-body muted">Пока нет сохранённых расчётов.</div>{% endif %}</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='finance_file.js') }}"></script>{% endblock %}

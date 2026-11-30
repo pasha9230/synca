@@ -388,6 +388,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
                   finance_card_save="orders", finance_card_delete="orders")
 NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")
+SECTION_OF.update(finance_file_page="analytics", finance_file_open="analytics", finance_file_upload="orders", finance_file_calc="orders",
+                  finance_file_save="orders", finance_file_delete="orders")             # «Расчёт по файлу»: as the rest of «Финансы»
+NEEDS.update(finance_file_upload="money", finance_file_calc="money", finance_file_save="money", finance_file_delete="money")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

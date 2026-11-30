@@ -687,6 +687,13 @@ CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
 );
+-- «Финансы → Расчёт по файлу» (finance_file.py, the owner 2026-11-30): a saved count of the rows of an export of the table (no phone);
+-- the file itself is never kept; deleted softly
+CREATE TABLE IF NOT EXISTS finance_file_calc (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, start_day TEXT NOT NULL DEFAULT '', end_day TEXT NOT NULL DEFAULT '',
+    rows_json TEXT NOT NULL, extra_json TEXT NOT NULL DEFAULT '{}', result_json TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
 """
 
 

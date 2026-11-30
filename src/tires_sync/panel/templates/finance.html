@@ -7,6 +7,7 @@
 <nav class="tabs" data-finance-tabs>
 <a href="/finance"{% if tab == "expenses" %} class="is-active" aria-current="page"{% endif %}>Расходы</a>
 <a href="/finance/card"{% if tab == "card" %} class="is-active" aria-current="page"{% endif %}>Получено на карту</a>
+<a href="/finance/file">Расчёт по файлу</a>
 </nav>
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if tab == "expenses" %}<input type="hidden" name="a" value="{{ article }}">{% else %}<input type="hidden" name="r" value="{{ receiver }}">{% endif %}{% endset %}
 {% if tab == "expenses" %}
