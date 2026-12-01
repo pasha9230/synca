@@ -767,8 +767,8 @@ CREATE TABLE IF NOT EXISTS finance_point_paid_wallet (
     pay_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
 -- «Финансы → Отчёт за период» (period_report.py, the owner 2026-12-01): new tables only. A report of a week / a month / a chosen period:
--- a draft (made by the hourly tick) or closed (data_json: the report as it was closed; period_id: the finance_period it closed, NULL when
--- its days were all closed before); never deleted
+-- a draft (made by the hourly tick) or closed (data_json: the report as it was closed; period_id: the one finance_period it closed, NULL when
+-- none or several: data_json «covered» lists them); never deleted
 CREATE TABLE IF NOT EXISTS period_report (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, start_day TEXT NOT NULL, end_day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
     data_json TEXT NOT NULL DEFAULT '{}', made_at TEXT NOT NULL, made_by TEXT NOT NULL DEFAULT '', period_id INTEGER,

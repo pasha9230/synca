@@ -1294,6 +1294,7 @@ def _cmd_orders_tick(args) -> int:
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
+    _period_reports(conn, args.key_file)
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
     return 0
@@ -1588,6 +1589,19 @@ def _daily_summary(conn, key_file) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: утренняя сводка не отправлена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _period_reports(conn, key_file) -> None:
+    """«Отчёт за период» (period_report.tick, the owner 2026-12-01): the week's report on Sunday, the month's on its last day after the time of
+    the settings; its cards to the Telegram chats of the settings. A failure is only a warning."""
+    try:
+        from . import period_report
+        result = period_report.tick(conn, moscow_now().replace(tzinfo=None), box=load_box(key_file) if key_file else None, http=_http())
+        if result:
+            print(result)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: отчёт за период не сформирован (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _arrived_alerts(conn, key_file) -> None:

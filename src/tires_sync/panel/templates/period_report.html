@@ -98,7 +98,7 @@
 {% if not closed and post_ok %}<form method="post" action="/finance/report/close" class="card card-body" style="margin-bottom:var(--s-4)" data-once data-report-close data-confirm-title="Закрыть период {{ start|day }}–{{ end|day }}?" data-confirm="Раздел прибыли сохранится как есть, правки расходов и записей периода станут запрещены. Исправление — только корректировкой следующего периода." data-confirm-ok="Закрыть">{{ hidden }}
 {% set open_n = r.issues|rejectattr("done")|list|length %}
 <button class="btn btn--primary" {% if open_n or r.split_error or not can_close %}disabled{% endif %}>Закрыть период</button>
-<span class="small muted">{% if not can_close %}Период ещё не закончился.{% elif open_n %}Сначала разберите «Требует решения» ({{ open_n }}).{% elif r.split_error %}Раздел прибыли не посчитан.{% else %}Фиксирует раздел прибыли (как «Закрыть период» в «Разделе прибыли») и этот отчёт. Месяц из уже закрытых недель закрывается как их сводка.{% endif %}</span></form>{% endif %}
+<span class="small muted">{% if not can_close %}Период ещё не закончился.{% elif open_n %}Сначала разберите «Требует решения» ({{ open_n }}).{% elif r.split_error %}Раздел прибыли не посчитан.{% else %}Фиксирует раздел прибыли (как «Закрыть период» в «Разделе прибыли») и этот отчёт. Неделя на стыке месяцев закрывается двумя частями по границе месяца; месяц из уже закрытых недель — их сводка.{% endif %}</span></form>{% endif %}
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-fixes><div class="card-head"><h3>Корректировки</h3><span class="sub">исправления закрытого периода в следующих</span></div><div class="card-body">
 {% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · аккаунт {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
@@ -107,7 +107,7 @@
 <section class="card" style="margin-bottom:var(--s-4)" data-report-history><div class="card-head"><h3>История отчётов</h3></div><div class="card-body table-x">
 {% if history %}<table class="table small"><thead><tr><th>Период</th><th>Вид</th><th>Состояние</th><th>Акт</th><th>Карточки</th></tr></thead><tbody>
 {% for h in history %}<tr data-history="{{ h.id }}"><td><a href="/finance/report/{{ h.id }}">{{ h.start|day }}–{{ h.end|day }}</a></td><td>{{ kinds[h.kind] }}</td>
-<td>{% if h.status == "closed" %}закрыт {{ h.closed_at|short_dt }}, {{ names(h.closed_by) }}{% if not h.period_id %} (сводка закрытых){% endif %}{% else %}черновик от {{ h.made_at|short_dt }}{% endif %}</td>
+<td>{% if h.status == "closed" %}закрыт {{ h.closed_at|short_dt }}, {{ names(h.closed_by) }}{% else %}черновик от {{ h.made_at|short_dt }}{% endif %}</td>
 <td><a href="/finance/report/{{ h.id }}/act.xlsx">.xlsx</a></td><td><a href="/finance/report/{{ h.id }}/cards" target="_blank" rel="noopener">открыть</a></td></tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">Отчётов ещё нет: отчёт недели появится в воскресенье вечером, месяца — в последний день месяца.</p>{% endif %}</div></section>
 

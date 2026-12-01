@@ -83,24 +83,9 @@ def _to_bell(conn, now: datetime, today: str) -> Optional[str]:
     return "сводка: в колокольчик администраторов (%d)" % len(people)
 
 
-def _period_drafts(conn, now: datetime, box, http) -> Optional[str]:
-    """The drafts of the week / month report whose time has come and their cards to Telegram (the owner 2026-12-01); a failure is only a
-    line, the summary goes on."""
-    try:
-        from . import period_report
-        return period_report.tick(conn, now, box=box, http=http)
-    except Exception as err:      # noqa: BLE001
-        conn.rollback()
-        return "предупреждение: черновик отчёта за период не сделан (%s: %s)" % (type(err).__name__, str(err)[:120])
-
-
 def maybe_send(conn, box, now: datetime, http: Transport = urllib_transport) -> Optional[str]:
     """Send the summary when it is on, it is between 9:00 and 12:00 in Moscow and it has not gone today. Returns what happened (None: not its time).
-    The day is marked first: a second tick of the same day sends nothing, even when this one failed.
-    The same hourly tick makes the drafts of «Отчёт за период» (period_report.tick; its own failure never stops the summary)."""
-    drafts = _period_drafts(conn, now, box, http)
-    if drafts:
-        print(drafts)
+    The day is marked first: a second tick of the same day sends nothing, even when this one failed."""
     if not is_on(conn) or not SEND_FROM_HOUR <= now.hour < SEND_UNTIL_HOUR:
         return None
     today = now.date().isoformat()

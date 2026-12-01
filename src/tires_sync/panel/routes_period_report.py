@@ -142,6 +142,10 @@ def register(app) -> None:
             conn.rollback()
             flash(str(err))
             return redirect(_back(request.form))
+        except Exception as err:      # noqa: BLE001 - e.g. a draft written by the tick at the same moment: nothing is kept, said
+            conn.rollback()
+            flash("Не получилось (%s): обновите страницу и повторите." % type(err).__name__)
+            return redirect(_back(request.form))
         if done:
             flash(done)
         return redirect(got if isinstance(got, str) else _back(request.form))
@@ -199,11 +203,16 @@ def register(app) -> None:
                 start, end = pr.check_span(kind, form.get("from"), form.get("to"))
                 kept = pr.find(conn, kind, start, end)
                 report_id = kept["id"] if kept else pr.make_draft(conn, kind, start, end, local_iso(), author())
+                conn.commit()
             got = pr.send_cards(conn, current_app.config.get("SECRET_BOX"), report_id, local_iso(), author())
             conn.commit()
-        except Exception as err:      # noqa: BLE001 - a font or the network: said, nothing else changes
+        except finance.FinanceError as err:
             conn.rollback()
             flash("Карточки не отправлены: %s" % err)
+            return redirect(_back(form))
+        except Exception as err:      # noqa: BLE001 - a font on the server: only its kind is said (never a text of a request)
+            conn.rollback()
+            flash("Карточки не отправлены (%s)." % type(err).__name__)
             return redirect(_back(form))
         flash(got["text"][:1].upper() + got["text"][1:] + ".")
         return redirect("%s/%d" % (PAGE, report_id))

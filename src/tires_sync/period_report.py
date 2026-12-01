@@ -613,7 +613,9 @@ def send_cards(conn, box, report_id: int, now: str, author: str, http=None) -> d
         return {"sent": 0, "failed": len(targets), "text": "Telegram-бот не настроен — карточки не отправлены"}
     report = kept["data"] if kept["status"] == "closed" else build(conn, kept["kind"], kept["start"], kept["end"])
     pictures = period_cards.images(cards(report), draft=kept["status"] != "closed")
+    conn.commit()                                     # no write of the base is held while Telegram answers
     sent = failed = 0
+    results = []
     for name, chat in targets:
         done, error = 0, ""
         for caption, jpeg in pictures:
@@ -623,11 +625,13 @@ def send_cards(conn, box, report_id: int, now: str, author: str, http=None) -> d
             except notify.NotifyError as err:
                 error = str(err)
                 break
-        _log_send(conn, report_id, now, author, name, done, error)
+        results.append((name, done, error))
         if error:
             failed += 1
         else:
             sent += 1
+    for name, done, error in results:
+        _log_send(conn, report_id, now, author, name, done, error)
     _event(conn, now, author, "report", report_id, "send", "Карточки отчёта %s–%s отправлены в Telegram: %d из %d получателей" % (
         _ru_day(kept["start"]), _ru_day(kept["end"]), sent, len(targets)))
     text = "карточки: отправлено %d, не ушло %d" % (sent, failed)
@@ -636,18 +640,61 @@ def send_cards(conn, box, report_id: int, now: str, author: str, http=None) -> d
     return {"sent": sent, "failed": failed, "text": text}
 
 
-def coverage(conn, start: str, end: str) -> Tuple[List[dict], bool]:
-    """The closed periods (finance_period) touching the days and whether they hold every one of them."""
+def coverage(conn, start: str, end: str, by_month: bool = False) -> Tuple[List[dict], List[Tuple[str, str]]]:
+    """The closed periods (finance_period) touching the days, and the open pieces of the days; `by_month` (a week) cuts them at the 1st of
+    a month, so a week on the edge of two months is closed as two periods and each month is the sum of its own closed periods (a chosen
+    period is not cut: a checked period of an import may cross a month and is counted only whole)."""
     found = [p for p in finance_split.periods(conn) if p["start"] <= end and p["end"] >= start]
+    pieces: List[Tuple[str, str]] = []
     d, last = _d(start), _d(end)
     while d <= last:
-        if not any(p["start"] <= d.isoformat() <= p["end"] for p in found):
-            return found, False
+        day = d.isoformat()
+        if not any(p["start"] <= day <= p["end"] for p in found):
+            if pieces and pieces[-1][1] == (d - timedelta(days=1)).isoformat() and not (by_month and d.day == 1):
+                pieces[-1] = (pieces[-1][0], day)
+            else:
+                pieces.append((day, day))
         d += timedelta(days=1)
-    return found, bool(found)
+    return found, pieces
+
+
+SUM_ACC = ("sold", "pay", "revenue", "profit", "own", "points", "common", "adjust", "net")
+SUM_PERSON = ("share", "back", "paid", "hand", "result")
+
+
+def merged(results: List[dict], start: str, end: str) -> dict:
+    """The split of several closed periods as one (their sums: what was closed, never counted again)."""
+    if len(results) == 1:
+        return results[0]
+    accounts: Dict[str, dict] = {}
+    people: Dict[int, dict] = {}
+    for r in results:
+        for a in r["accounts"]:
+            got = accounts.setdefault(a["label"], dict(a, **{k: 0 for k in SUM_ACC}))
+            for k in SUM_ACC:
+                got[k] = round(got[k] + a[k], 2)
+        for pr_ in r["people"]:
+            got = people.setdefault(pr_["id"], dict(pr_, per_account={}, **{k: 0.0 for k in SUM_PERSON}))
+            for k in SUM_PERSON:
+                got[k] = round(got[k] + pr_.get(k, 0.0), 2)
+            for label, v in pr_["per_account"].items():
+                got["per_account"][label] = round(got["per_account"].get(label, 0.0) + v, 2)
+    for p in people.values():
+        p["todo"] = finance_split.todo(p["result"])
+    total = {k: round(sum(a[k] for a in accounts.values()), 2) for k in SUM_ACC}
+    by_kind = {k: round(sum(r["by_kind"][k] for r in results), 2) for k in ("account", "points", "common")}
+    first = results[-1]
+    return {"start": start, "end": end, "accounts": list(accounts.values()), "total": total, "people": list(people.values()),
+            "members": first["members"], "expenses": [e for r in results for e in r["expenses"]],
+            "expenses_total": round(sum(r["expenses_total"] for r in results), 2), "by_kind": by_kind, "advances": [], "leftovers": [],
+            "ignored": [], "batches": [], "panel_points": {}, "problems": [], "check": 0.0,
+            "notes": ["Сумма закрытых периодов: %s." % ", ".join("%s–%s" % (_ru_day(r["start"]), _ru_day(r["end"])) for r in results)]
+            + [n for r in results for n in r.get("notes", [])]}
 
 
 def close(conn, kind: str, start, end, now: str, author: str) -> int:
+    """Closes the open days of the period (finance_split.close_period of each open piece) and keeps the report as it is now; the split of
+    the report is then the sum of the closed periods of its days. Nothing left open: the summary of the periods closed before."""
     start, end = check_span(kind, start, end)
     if end >= now[:10]:
         raise ReportError("Период ещё не закончился: закрыть можно с %s." % _ru_day((_d(end) + timedelta(days=1)).isoformat()))
@@ -658,15 +705,18 @@ def close(conn, kind: str, start, end, now: str, author: str) -> int:
     left = [i for i in report["issues"] if not i["done"]]
     if left:
         raise ReportError("Нельзя закрыть: в «Требует решения» осталось %d пунктов. Разберите их и отметьте «Решено»." % len(left))
-    found, full = coverage(conn, start, end)
-    if found and not full:
-        raise ReportError("Часть дней уже в закрытом периоде (%s), часть нет. Закройте отдельно оставшиеся дни или период целиком из закрытых."
-                          % ", ".join("%s–%s" % (_ru_day(p["start"]), _ru_day(p["end"])) for p in found))
-    period_id = None
-    if not found:
-        period_id = finance_split.close_period(conn, start, end, now, author)
-        report["split"] = finance_split.get_period(conn, period_id)["result"]
-    report["covered"] = [p["id"] for p in found] if found else [period_id]
+    found, pieces = coverage(conn, start, end, by_month=kind == "week")
+    made = [finance_split.close_period(conn, a, b, now, author) for a, b in pieces]
+    covered = sorted([p["id"] for p in found] + made, key=lambda pid: finance_split.get_period(conn, pid)["start"])
+    results = [finance_split.get_period(conn, pid)["result"] for pid in covered]
+    report["split"] = merged(results, start, end)
+    outside = [r for r in results if r["start"] < start or r["end"] > end]
+    if outside:
+        report["split"] = dict(report["split"], notes=report["split"]["notes"] + [
+            "В закрытые периоды %s входят дни вне этого отчёта: раздел прибыли показан по ним целиком." % ", ".join(
+                "%s–%s" % (_ru_day(r["start"]), _ru_day(r["end"])) for r in outside)])
+    report["covered"] = covered
+    period_id = made[0] if len(made) == 1 else None
     blob = json.dumps(report, ensure_ascii=False)
     if kept:
         conn.execute("UPDATE period_report SET status = 'closed', data_json = ?, period_id = ?, closed_at = ?, closed_by = ? WHERE id = ?",
@@ -676,8 +726,8 @@ def close(conn, kind: str, start, end, now: str, author: str) -> int:
         report_id = int(conn.execute("INSERT INTO period_report (kind, start_day, end_day, status, data_json, made_at, made_by, period_id, closed_at, "
                                      "closed_by) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                      (kind, start, end, "closed", blob, now, author, period_id, now, author)).lastrowid)
-    _event(conn, now, author, "report", report_id, "close", "Отчёт закрыт: %s %s–%s%s" % (
-        KINDS[kind].lower(), _ru_day(start), _ru_day(end), "" if period_id else " (сводка уже закрытых периодов)"))
+    _event(conn, now, author, "report", report_id, "close", "Отчёт закрыт: %s %s–%s; закрыто новых периодов %d%s" % (
+        KINDS[kind].lower(), _ru_day(start), _ru_day(end), len(made), " (сводка уже закрытых)" if not made else ""))
     return report_id
 
 
@@ -693,8 +743,9 @@ def settlements(conn, period_ids: Iterable[int]) -> List[dict]:
         period = finance_split.get_period(conn, pid)
         if period is None:
             continue
-        rows = conn.execute("SELECT id, op_id, payer, receiver, amount, day, author, at FROM period_settle WHERE period_id = ? AND undone_at = '' "
-                            "ORDER BY id", (pid,)).fetchall()
+        rows = conn.execute("SELECT s.id, s.op_id, s.payer, s.receiver, o.amount, s.day, s.author, s.at FROM period_settle s "
+                            "JOIN finance_op o ON o.id = s.op_id AND o.deleted_at = '' WHERE s.period_id = ? AND s.undone_at = '' "
+                            "ORDER BY s.id", (pid,)).fetchall()            # a transfer deleted in the journal pays nothing
         pays = [dict(zip(("id", "op_id", "payer", "receiver", "amount", "day", "author", "at"), r)) for r in rows]
         for p in period["result"]["people"]:
             if abs(p["result"]) < 1:
@@ -725,6 +776,10 @@ def settle(conn, period_id, member, amount, day, wallet, now: str, author: str) 
     other = finance_ledger.check_wallet(conn, wallet)
     if other == own:
         raise ReportError("Выберите другой кошелёк: откуда или куда ушли деньги.")
+    mate = finance_ledger.member_of(other)
+    twin = next((l for l in settlements(conn, [period_id]) if l["member"] == mate and l["gets"] != line["gets"]), None)
+    if twin is not None and amount - twin["left"] > CENT:                # the same transfer pays the other side's line too
+        raise ReportError("У %s осталось %s — перевод больше." % (twin["name"], _money(twin["left"])))
     src, dst = (other, own) if line["gets"] else (own, other)
     op_id = finance_ledger.add_op(conn, {"kind": "transfer", "day": day, "amount": amount, "article": PAY_ARTICLE, "from": src, "to": dst,
                                          "comment": "Раздел прибыли %s–%s: %s" % (_ru_day(line["start"]), _ru_day(line["end"]), line["todo"])},
@@ -743,7 +798,8 @@ def unsettle(conn, settle_id, now: str, author: str) -> None:
     row = conn.execute("SELECT period_id, op_id, amount FROM period_settle WHERE id = ? AND undone_at = ''", (settle_id,)).fetchone()
     if row is None:
         raise ReportError("Такой выплаты нет (или она уже отменена).")
-    finance_ledger.delete_op(conn, row[1], now, author)
+    if conn.execute("SELECT 1 FROM finance_op WHERE id = ? AND deleted_at = ''", (row[1],)).fetchone():
+        finance_ledger.delete_op(conn, row[1], now, author)              # deleted in the journal already: only the mark goes
     conn.execute("UPDATE period_settle SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, settle_id))
     _event(conn, now, author, "report", row[0], "unpaid", "Выплата отменена: %s" % _money(row[2]))
 

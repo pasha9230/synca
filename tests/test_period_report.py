@@ -165,21 +165,28 @@ def solve_and_close(conn, kind, day, now):
     return pr.close(conn, kind, day, day, now, "owner")
 
 
-def test_a_month_of_closed_weeks_is_their_summary_and_a_part_is_refused(tmp_path):
+def test_weeks_on_the_edge_of_a_month_close_in_two_and_the_month_is_their_sum(tmp_path):
     conn = db(tmp_path)
     setup(conn)
-    finance.add_expense(conn, "2026-11-10", "Домен", "100", "", NOW, "owner")
+    for day, amount in (("2026-10-30", 50), ("2026-11-10", 100), ("2026-11-30", 200), ("2026-12-02", 400)):
+        finance.add_expense(conn, day, "Домен", str(amount), "", NOW, "owner")
     conn.commit()
     now = "2026-12-08T09:00:00"
     solve_and_close(conn, "week", "2026-11-09", now)
-    with pytest.raises(pr.ReportError, match="Часть дней"):
-        solve_and_close(conn, "month", "2026-11-01", now)
-    for day in ("2026-10-26", "2026-11-02", "2026-11-16", "2026-11-23", "2026-11-30"):
-        solve_and_close(conn, "week", day, now)
-    rid = solve_and_close(conn, "month", "2026-11-01", now)
-    kept = pr.get(conn, rid)
-    assert kept["period_id"] is None and len(kept["data"]["covered"]) == 6 and kept["data"]["now"]["expenses"] == 100
-    assert len(fs.periods(conn)) == 6                                              # no lock of its own: the weeks hold the days
+    rid = solve_and_close(conn, "week", "2026-12-01", now)                         # 30.11–06.12: two periods, cut at the 1st
+    spans = [(p["start"], p["end"]) for p in fs.periods(conn)]
+    assert ("2026-11-30", "2026-11-30") in spans and ("2026-12-01", "2026-12-06") in spans
+    week = pr.get(conn, rid)["data"]
+    assert week["split"]["total"]["net"] == -600 and len(week["covered"]) == 2
+    rid = solve_and_close(conn, "month", "2026-11-01", now)                        # the open days of November closed now
+    month = pr.get(conn, rid)["data"]
+    assert all(s <= e and s >= "2026-11-01" and e <= "2026-11-30" for s, e in [(fs.get_period(conn, i)["start"], fs.get_period(conn, i)["end"])
+                                                                               for i in month["covered"]])
+    assert month["split"]["total"]["net"] == month["now"]["net"] == -300 and month["split"]["expenses_total"] == 300
+    with pytest.raises(finance.FinanceError, match="закрыт"):
+        finance.add_expense(conn, "2026-11-20", "Домен", "1", "", now, "owner")
+    rid = solve_and_close(conn, "month", "2026-10-01", now)                        # October: its days, never the 1st of November
+    assert pr.get(conn, rid)["data"]["split"]["total"]["net"] == -50
 
 
 def test_paid_lines_go_to_the_journal_and_can_be_cancelled(tmp_path):
@@ -208,6 +215,11 @@ def test_paid_lines_go_to_the_journal_and_can_be_cancelled(tmp_path):
     conn.commit()
     assert conn.execute("SELECT COUNT(*) FROM finance_op WHERE deleted_at = ''").fetchone()[0] == 0
     assert {l["member"]: l["left"] for l in pr.settlements(conn, [pid])}[giver["member"]] == giver["amount"]
+    sid = pr.settle(conn, pid, giver["member"], "500", "2026-12-01", finance_ledger.POINTS, now, "owner")
+    op_id = conn.execute("SELECT op_id FROM period_settle WHERE id = ?", (sid,)).fetchone()[0]
+    finance_ledger.delete_op(conn, op_id, now, "owner")                              # deleted in the journal: pays nothing any more
+    assert {l["member"]: l["left"] for l in pr.settlements(conn, [pid])}[giver["member"]] == giver["amount"]
+    pr.unsettle(conn, sid, now, "owner")                                             # and its mark still goes
 
 
 # --- the drafts ---------------------------------------------------------------------------------------------------------------------------
