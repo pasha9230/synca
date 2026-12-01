@@ -2848,6 +2848,21 @@ def register(app) -> None:
             flash(str(err), "error")
         return redirect("/orders/templates#t-%s" % re.sub(r"[^\w-]", "", str(f.get("key") or ""))[:80])
 
+    @app.route("/orders/templates/text/preview", methods=["POST"])
+    @login_required
+    def orders_text_preview():
+        """«Предпросмотр» of a text that goes by itself on an example order (the owner 2026-12-01): nothing is saved, nothing is sent."""
+        conn, f = get_conn(), request.form
+        try:
+            number = str(f.get("order") or "").strip().lstrip("№#")
+            if number and not (number.isascii() and number.isdigit() and len(number) <= 9):
+                raise orders.OrderError("Номер заказа панели — только цифры.")
+            card = message_texts.example_order(conn, int(number) if number else None)
+            return jsonify(ok=True, **message_texts.preview(conn, f.get("key"), f.get("body"), card, now_iso()))
+        except orders.OrderError as err:
+            conn.rollback()
+            return jsonify(ok=False, error=str(err))
+
     @app.route("/orders/templates/text/reset", methods=["POST"])
     @login_required
     def orders_text_reset():

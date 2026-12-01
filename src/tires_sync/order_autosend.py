@@ -92,6 +92,15 @@ def default_text(conn, kind: str) -> str:
     return order_manager.template_body(conn, SAMPLE[kind])
 
 
+def form_text(conn, order_id, kind: str) -> str:
+    """The default text filled with the order's values (the owner 2026-12-01: the template may name the order's number, its positions…);
+    a value the order lacks is left as «[what it is]», which the manager replaces: such a text is refused (_clean), never sent."""
+    body = default_text(conn, kind)
+    if not templates.PLACEHOLDER.search(body):
+        return body
+    return templates.render(conn, orders.get_card(conn, order_id), body, mark=True)[0]
+
+
 def _shown(due: str) -> str:
     return "%s.%s.%s %s" % (due[8:10], due[5:7], due[0:4], due[11:16])
 

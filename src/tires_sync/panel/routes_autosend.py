@@ -20,7 +20,7 @@ def register(app) -> None:
         conn = get_conn()
         try:
             return {"rows": order_autosend.of_order(conn, order_id), "kinds": order_autosend.KINDS,
-                    "texts": {k: order_autosend.default_text(conn, k) for k in order_autosend.KINDS}}
+                    "texts": {k: order_autosend.form_text(conn, order_id, k) for k in order_autosend.KINDS}}
         except Exception:                                  # the block never takes the page down
             conn.rollback()
             app.logger.exception("the auto messages of order %s could not be read", order_id)

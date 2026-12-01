@@ -9,7 +9,7 @@ still looks for them.
 """
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import order_templates as templates, store
 from .orders import OrderError
@@ -70,19 +70,19 @@ TEXTS = (
           "текстом и кнопкой «Отправить». Без {name} или {price} текст не уходит: менеджеру ставится задача.",
           "Добрый день. Ранее вас добавляли в лист ожидания, «{name}» появилось в наличии у нас на складе. Цена: {price} за штуку. Актуально ещё? "
           "Это авто-сообщение. Можете ответить: Да — тогда позову менеджера. Нет — тогда закрою это ожидание и не будем вас беспокоить.",
-          {"name": "Наименование шины", "price": "Цена за штуку"}, needs=("{name}", "{price}")),
+          dict({"name": "Наименование шины", "price": "Цена за штуку"}, **templates.VARIABLES), needs=("{name}", "{price}")),
     _code(WAIT_ANALOG, "Клиенту: появился аналог ожидаемых шин", "client", "client",
           "Когда на этапе «Ожидает наличие» нужных шин нет, но есть аналог (в заказе «можно другие бренды» или «можно другие размеры»): "
           "один раз за пребывание на этапе, в рабочие часы, в чат Авито заказа — сам, только если включена «Автоотправка предложений из листа "
           "ожидания», иначе менеджеру задача с этим текстом. Без {name} или {price} текст не уходит.",
           "Добрый день. Ранее вас добавляли в лист ожидания: у нас на складе появился аналог — «{name}». Цена: {price} за штуку. Актуально ещё? "
           "Это авто-сообщение. Можете ответить: Да — тогда позову менеджера. Нет — тогда закрою это ожидание и не будем вас беспокоить.",
-          {"name": "Наименование шины (аналог)", "price": "Цена за штуку"}, needs=("{name}", "{price}")),
+          dict({"name": "Наименование шины (аналог)", "price": "Цена за штуку"}, **templates.VARIABLES), needs=("{name}", "{price}")),
     _code(RESERVE_CLARIFY, "Клиенту: уточнить ответ на напоминание о резерве", "client", "client",
           "Сам, один раз за пребывание на точке, если в 8 часов после напоминания о сроке резерва клиент ответил неясно: слово из списков "
           "ответов стоит после «не» или в сообщении слова двух разных ответов; в чат Авито заказа. Ответ читается по тем же спискам слов.",
           "Уточните, пожалуйста: вы уже забрали заказ? Напишите «забрал», если забрали, или «продлить», если нужно ещё два дня.",
-          {}),
+          dict(templates.VARIABLES)),
     _code(RESERVE_ASK, "Точке: заказ ещё на точке? (последний день резерва)", "manager", "point",
           "В последний день резерва, в начале рабочего дня, в ВК точки. Ответ точки читается: «выдал N» или «на точке N». "
           "Точке в панели вопрос показывается на «Рабочем месте» своими словами, этот текст туда не идёт.",
@@ -217,3 +217,41 @@ def reset(conn, key: str, who: str, now: str) -> bool:
 def audit(conn, who: str, now: str, detail: dict) -> None:
     """A change of a text in the journal of actions: {"name", "from", "to"} (+ "reset" / "deleted"); commits."""
     store.write_audit(conn, now, who, CHANGED, detail)
+
+
+def example_order(conn, order_id=None) -> Optional[dict]:
+    """The order the preview fills the text with: the one asked for (OrderError when there is none), else the newest with a position."""
+    from . import orders
+    if order_id is None:
+        row = conn.execute("SELECT id FROM order_card WHERE id IN (SELECT order_id FROM order_item WHERE qty >= 1) ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            return None
+        order_id = row[0]
+    return orders.get_card(conn, order_id)
+
+
+def preview(conn, key: str, value, card: Optional[dict], now: Optional[str] = None) -> dict:
+    """«Предпросмотр» (the owner 2026-12-01): the text as it would read for the order `card`, never sent. The order's variables get its values;
+    a value of the sender's own (a price, a link, the why of a point's text) is shown as «[what it is]». Returns {"text", "unknown": variables
+    the text cannot have, "missing": the order's values it lacks (such a message does not go by itself), "order": its number or ""}."""
+    item = entry(key)
+    body_now = str(value if value is not None else body(conn, key)).replace("\r\n", "\n")
+    used = list(dict.fromkeys(templates.PLACEHOLDER.findall(body_now)))
+    unknown = [u for u in used if u not in item["variables"]]
+    data = templates.values(conn, card, now) if card is not None else {}
+    missing: List[str] = []
+
+    def put(match):
+        name = match.group(1)
+        if name not in item["variables"]:
+            return match.group(0)
+        if name in templates.VARIABLES and card is not None:
+            if data.get(name) or name in templates.OPTIONAL:
+                return data.get(name) or ""
+            label = templates.VARIABLES[name]
+            if label not in missing:
+                missing.append(label)
+            return "[%s]" % label
+        return "[%s]" % item["variables"][name]
+    return {"text": templates.PLACEHOLDER.sub(put, body_now), "unknown": unknown, "missing": missing,
+            "order": str(card["id"]) if card is not None else ""}

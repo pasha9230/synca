@@ -485,17 +485,21 @@ def _ad_price(conn, line: dict, offer, stock: List, chat, kind: str = "exact") -
 
 
 def _found_text(conn, lines: List[dict], picks: List, stock: List, chat, price_of: PriceOf, left: Dict[str, int],
-                notes: Optional[List[str]] = None, kinds: Optional[List[str]] = None, gaps: Optional[List[str]] = None) -> Tuple[str, str, list]:
+                notes: Optional[List[str]] = None, kinds: Optional[List[str]] = None, gaps: Optional[List[str]] = None,
+                card: Optional[dict] = None, now: Optional[str] = None, mark: bool = False) -> Tuple[str, str, list]:
     """The words for the client, "" and the positions they name [[position, pieces]]; or "", why they cannot go and []: nothing goes with an
     empty name or price or a placeholder left, nor with a price nobody can tell (_line_price). The price of a piece is never below the price of
     the ad of the account of the chat (the owner 2026-11-05: «можем продавать дороже», never cheaper than the ad): below it, the ad's; the ad
     not known, the price as it is and a line in `notes` for the order's journal. `kinds` (per line, "exact" or "analog"): an analog in it is
     the text «появился аналог» (WAIT_ANALOG). `gaps` given: a price nobody can tell is PRICE_GAP in the words and its why is added there
-    (the form of TITLE_PRICE: the manager types the price; such words never go by themselves)."""
+    (the form of TITLE_PRICE: the manager types the price; such words never go by themselves). The owner's text may also have the order's
+    variables (order_templates.VARIABLES, the owner 2026-12-01), filled from `card`: a value the order lacks means nothing goes by itself;
+    `mark` (the form): «[name of the value]» in its place, a draft routes_chats never sends."""
     key = message_texts.WAIT_ANALOG if kinds and "analog" in kinds else message_texts.WAIT_FOUND
     body = message_texts.body(conn, key)
-    if set(templates.PLACEHOLDER.findall(body)) != {"name", "price"}:
-        return "", "в шаблоне «%s» нужны {name} и {price}, других подстановок быть не может." % message_texts.entry(key)["name"], []
+    used = set(templates.PLACEHOLDER.findall(body))
+    if not {"name", "price"} <= used or not used <= set(message_texts.entry(key)["variables"]) or (used - {"name", "price"} and card is None):
+        return "", "в шаблоне «%s» нужны {name} и {price}, остальные подстановки — только из списка шаблона." % message_texts.entry(key)["name"], []
     items: List[tuple] = []
     held: Dict[str, int] = {}
     for index, (line, pick) in enumerate(zip(lines, picks)):
@@ -528,7 +532,13 @@ def _found_text(conn, lines: List[dict], picks: List, stock: List, chat, price_o
     else:                                                          # in the order of the names: a price is not left out because another has it
         price_text = "%s и %s" % (", ".join(shown[:-1]), shown[-1])
     values = {"name": ", ".join(n for n, _p in items), "price": price_text}
-    text = templates.PLACEHOLDER.sub(lambda m: values[m.group(1)], body)
+    text = templates.PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), body)
+    if used - {"name", "price"}:                                  # the order's variables: the same values as every other template
+        text, missing = templates.render(conn, card, text, now, mark=mark)
+        if missing and not mark:
+            return "", "в заказе не хватает: %s." % ", ".join(missing), []
+        if missing:
+            return text, "", [[g, q] for g, q in held.items()]
     if "{" in text or "}" in text or templates.unfilled(text):
         return "", "в тексте осталась незаполненная подстановка.", []
     return text, "", [[g, q] for g, q in held.items()]
@@ -559,7 +569,7 @@ def form_text(conn, card: dict, offers: Iterable, price_of: Optional[PriceOf], c
             picks, _holder = _take(lines, stock, {}, {})
             if picks is None:
                 return fallback
-        text, _why, _held = _found_text(conn, lines, picks, stock, chat_row, price_of, {}, kinds=kinds, gaps=[])
+        text, _why, _held = _found_text(conn, lines, picks, stock, chat_row, price_of, {}, kinds=kinds, gaps=[], card=card, mark=True)
         return text or fallback
     except Exception:                                              # a form is never broken by its words
         conn.rollback()
@@ -649,7 +659,7 @@ def _tell_client(conn, card_id, lines: List[dict], picks: List, stock: List, now
         return NOT_SENT % "клиент написал в чат и ждёт ответа.", ""
     notes: List[str] = []
     gaps: List[str] = []
-    text, why, held = _found_text(conn, lines, picks, stock, chat, price_of, left or {}, notes, kinds, gaps)
+    text, why, held = _found_text(conn, lines, picks, stock, chat, price_of, left or {}, notes, kinds, gaps, card=card, now=now)
     if why:
         return NOT_SENT % why, ""
     if gaps:                                                       # no price: the manager types it in the form and sends (the owner 2026-11-27)
