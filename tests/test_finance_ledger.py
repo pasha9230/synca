@@ -57,8 +57,9 @@ def test_the_balances_start_from_a_typed_one_and_follow_the_operations(tmp_path,
 
 
 def test_a_transfer_moves_money_between_wallets_and_keeps_the_total(tmp_path, monkeypatch):
-    """Было: итого на конец 20 000 (приход клиента на точку). Перевод «оплата поставщику» 12 000 с точек и «выдано на расходы» 3 000
-    от А к Б: кошельки меняются, итог тот же — 20 000."""
+    """Было: итого на конец 20 000 (приход клиента на точку). Перевод «выдано на расходы» 3 000 от А к Б: кошельки меняются, итог тот
+    же. «Оплата поставщику» 12 000 с точек: поставщик — не наши деньги (план ДДС 01.12, одобрен администратором) → деньги 8 000, ушло
+    12 000, у поставщика депозит 12 000."""
     monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: NO_PANEL)
     conn = db(tmp_path)
     a, b, v = setup(conn)
@@ -68,11 +69,11 @@ def test_a_transfer_moves_money_between_wallets_and_keeps_the_total(tmp_path, mo
     assert add(conn, day="2026-11-04", amount="3000", kind="transfer", article="", to="a:%d" % b, **{"from": "m:%d" % a})[0] == "advance"
     r = fl.dds(conn, "2026-11-01", "2026-11-30")
     w = wallets_of(r)
-    assert before == r["total"]["end"] == 20000
+    assert before == 20000 and r["total"]["end"] == 8000
     assert (w["points"]["end"], w["supplier"]["end"], w["m:%d" % a]["end"], w["a:%d" % b]["end"]) == (8000, 12000, -3000, 3000)
-    assert r["transfers"] == 15000 and r["flow"] == 20000
-    # «Итого»: пришло — только деньги клиентов (20 000), ушло — 0; переводы 15 000 не «приходят» и не «уходят» из бизнеса
-    assert (r["total"]["in"], r["total"]["out"]) == (20000, 0)
+    assert r["transfers"] == 3000 and r["flow"] == 8000 and r["supplier"]["paid"] == 12000 and r["supplier"]["end"] == 12000
+    # «Итого»: пришло — деньги клиентов (20 000), ушло — оплата поставщику (12 000); «выдано на расходы» 3 000 не приходит и не уходит
+    assert (r["total"]["in"], r["total"]["out"]) == (20000, 12000)
     assert sum(x["in"] for x in r["wallets"]) == 35000                     # по кошелькам перевод виден, как и был
     assert fs.list_advances(conn, "2026-11-01", "2026-11-30")[0]["amount"] == 3000           # one source: «Выдано на расходы»
     with pytest.raises(fl.LedgerError, match="только на расходы"):

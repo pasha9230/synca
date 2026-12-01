@@ -1,0 +1,305 @@
+"""«Финансы → ДДС»: what the panel counts by itself (the owner 2026-12-01, plan «ДДС»). The owner and the partner only.
+
+The money of the clients. An order sold («Выполнено», «Отправлен в ТК»: its sales of «Продажи») brought its sum; of it the transfers on a card
+of «Получено на карту» tied to the order are already in the journal (on their own days). The rest is counted here, on the day of the sale:
+- «Предоплата» of the card not covered by those transfers: into the wallet of the settings (by default «Не указан»: who got it is not known);
+- the rest of an order sent by a carrier («Отправлен в ТК» / «В другой город»): into the wallet of the settings (by default «Не указан»);
+- the rest of any other order: the client paid the point in cash → «Наличные у точек» (a setting). «Продажа с ОТХ» when its tyres came from
+  «На ОТХ». The cash handed over by a point is a transfer typed by hand («Сдача наличных с точки»).
+The supplier. The purchase of an order sold (the sales' purchase as the analytics counts it, at WebMIM's price where there is one) is a debt:
+a row «Закупка у поставщика» from the wallet «Поставщик» outward; the payments to the supplier are transfers typed by hand into it. Its balance
+above 0 is a deposit, below 0 a debt. The supplier is not money of the business: it is out of «Деньги» (finance_ledger.dds).
+
+Only the sales from the day of the settings («Считать с», by default 01.12.2026: all is counted anew from then, nothing of before is
+changed). The rows live in finance_auto: recounted on every look (refresh) while their day lies in an open period; a row of a closed period
+is never changed — a difference is shown in «Проверить» (a correction of the next period fixes it)."""
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from typing import Dict, List, Optional
+
+from . import finance
+from .finance import FinanceError, _event, _money, _ru_day, check_day
+
+SETTINGS_KEY = "finance_dds_settings"
+AUTO_FROM = "2026-12-01"
+DEFAULTS = {"auto_from": AUTO_FROM, "cash_wallet": "points", "tk_wallet": "none", "prepay_wallet": "none", "supplier_auto": True,
+            "cash_days": 7}
+CASH, PREPAY, BUY = "cash", "prepay", "buy"
+ART_CASH, ART_OTH, ART_TK, ART_PREPAY = "Наличные на точке", "Продажа с ОТХ", "Отправка ТК", "Предоплата"
+ART_BUY = "Закупка у поставщика"
+CENT = 0.005
+FIELDS = ("key", "day", "kind", "amount", "article", "wallet_from", "wallet_to", "order_id", "comment")
+
+
+class DdsError(FinanceError):
+    """A refused action; the text is for the person."""
+
+
+# ---- the settings -------------------------------------------------------------------------------------------------------------------------
+
+def settings(conn) -> dict:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        data = json.loads(row[0]) if row else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    out = dict(DEFAULTS)
+    out.update({k: v for k, v in data.items() if k in DEFAULTS})
+    out["supplier_auto"] = bool(out["supplier_auto"])
+    try:
+        out["cash_days"] = max(1, min(90, int(out["cash_days"])))
+    except (TypeError, ValueError):
+        out["cash_days"] = DEFAULTS["cash_days"]
+    return out
+
+
+def _wallet(conn, value, none_ok: bool) -> str:
+    from . import finance_ledger as fl
+    key = str(value or "").strip()
+    if none_ok and key == fl.NONE:
+        return key
+    key = fl.check_wallet(conn, key)
+    if key == fl.SUPPLIER:
+        raise DdsError("Деньги клиентов не попадают в кошелёк «Поставщик»: выберите кошелёк участника или «Наличные у точек».")
+    return key
+
+
+def save_settings(conn, form: dict, now: str, author: str) -> bool:
+    """«Как считать деньги клиентов и поставщика»: the day the counting starts, the wallets, the purchase on/off, the days of the cash."""
+    from . import finance_ledger as fl
+    old = settings(conn)
+    try:
+        days = int(str(form.get("cash_days", "")).strip() or old["cash_days"])
+    except ValueError:
+        raise DdsError("«Наличные у точки дольше»: целое число дней.") from None
+    if not 1 <= days <= 90:
+        raise DdsError("«Наличные у точки дольше»: от 1 до 90 дней.")
+    new = {"auto_from": check_day(form.get("auto_from") or old["auto_from"]),
+           "cash_wallet": _wallet(conn, form.get("cash_wallet") or old["cash_wallet"], False),
+           "tk_wallet": _wallet(conn, form.get("tk_wallet") or old["tk_wallet"], True),
+           "prepay_wallet": _wallet(conn, form.get("prepay_wallet") or old["prepay_wallet"], True),
+           "supplier_auto": str(form.get("supplier_auto", "")) in ("1", "on", "true"), "cash_days": days}
+    if new == old:
+        return False
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (SETTINGS_KEY, json.dumps(new)))
+    label = lambda k: fl.wallet_label(conn, k)                                   # noqa: E731
+    _event(conn, now, author, "ledger", 0, "dds_settings", "ДДС: считать с %s; остаток заказа — «%s», ТК — «%s», предоплата без перевода — "
+           "«%s»; закупка у поставщика — %s; наличные у точки дольше %d дн. — в «Проверить»" % (
+               _ru_day(new["auto_from"]), label(new["cash_wallet"]), label(new["tk_wallet"]), label(new["prepay_wallet"]),
+               "считается" if new["supplier_auto"] else "не считается", new["cash_days"]))
+    return True
+
+
+# ---- what the panel counts: the rows it wants ---------------------------------------------------------------------------------------------
+
+def _orders(conn, cfg: dict) -> Dict[int, dict]:
+    """Order → {day, revenue, cost, point, oth} of its live sales from `auto_from` on."""
+    from . import oth_sale, order_report, sales as sales_store
+    rows = [r for r in sales_store.list_sales(conn, cfg["auto_from"], "") if r["source"] == "order"]
+    from_oth = oth_sale.sale_ids(conn)
+    out: Dict[int, dict] = {}
+    for r in order_report._counted(conn, rows):
+        order_id = order_report._order_id(r["note"])
+        if not order_id:
+            continue
+        got = out.setdefault(order_id, {"day": r["day"], "revenue": 0.0, "cost": 0.0, "point": r.get("point") or "", "oth": False})
+        got["day"] = min(got["day"], r["day"])
+        got["revenue"] += float(r["sale_total"])
+        got["cost"] += float(r["cost_total"])
+        got["oth"] = got["oth"] or r["id"] in from_oth
+    return out
+
+
+def _receipts(conn, order_ids) -> Dict[int, float]:
+    out: Dict[int, float] = {}
+    for order_id, amount in conn.execute("SELECT order_id, amount FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NOT NULL"):
+        if order_id in order_ids:
+            out[order_id] = out.get(order_id, 0.0) + float(amount)
+    return out
+
+
+def _cards(conn, order_ids) -> Dict[int, dict]:
+    from . import order_intercity
+    tk = order_intercity.enabled_ids(conn)
+    out = {}
+    for cid, prepay, amount, code in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code FROM order_card c "
+                                                  "LEFT JOIN order_stage s ON s.id = c.stage_id"):
+        if cid in order_ids:
+            out[cid] = {"prepay": float(amount or 0) if prepay else 0.0, "tk": cid in tk or code == "shipped"}
+    return out
+
+
+def wanted(conn, cfg: Optional[dict] = None) -> dict:
+    """{"rows": {key: row}, "overpaid": [{order_id, revenue, receipts}]}: the rows the sales ask for now."""
+    from . import finance_ledger as fl
+    cfg = cfg or settings(conn)
+    orders = _orders(conn, cfg)
+    ids = set(orders)
+    got = _receipts(conn, ids)
+    cards = _cards(conn, ids)
+    rows: Dict[str, dict] = {}
+    overpaid = []
+
+    def put(order_id: int, part: str, **row):
+        key = "o:%d:%s" % (order_id, part)
+        rows[key] = dict({"key": key, "order_id": order_id, "wallet_from": fl.OUTSIDE, "wallet_to": fl.OUTSIDE, "kind": "income"}, **row)
+    for order_id, o in sorted(orders.items()):
+        card = cards.get(order_id, {"prepay": 0.0, "tk": False})
+        revenue, receipts = round(o["revenue"], 2), round(got.get(order_id, 0.0), 2)
+        prepay = round(max(0.0, min(card["prepay"], revenue) - receipts), 2)
+        rest = round(revenue - receipts - prepay, 2)
+        where = (" · точка «%s»" % o["point"]) if o["point"] else ""
+        if prepay >= CENT:
+            put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
+                comment="предоплата по карточке заказа без записи «Получено на карту»")
+        if rest >= CENT:
+            if card["tk"]:
+                put(order_id, CASH, day=o["day"], amount=rest, article=ART_TK, wallet_to=cfg["tk_wallet"],
+                    comment="отправка ТК: сумма заказа %s − переводы на карту %s" % (_money(revenue), _money(receipts)))
+            else:
+                put(order_id, CASH, day=o["day"], amount=rest, article=ART_OTH if o["oth"] else ART_CASH, wallet_to=cfg["cash_wallet"],
+                    comment="сумма заказа %s − переводы на карту %s%s%s" % (_money(revenue), _money(receipts),
+                                                                             (" − предоплата %s" % _money(prepay)) if prepay >= CENT else "", where))
+        elif rest <= -CENT:
+            overpaid.append({"order_id": order_id, "revenue": revenue, "receipts": receipts})
+        if cfg["supplier_auto"] and o["cost"] >= CENT:
+            put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
+                comment="закупка проданных шин (долг поставщику)")
+    return {"rows": rows, "overpaid": overpaid}
+
+
+def _same(a: dict, b: dict) -> bool:
+    return all((round(a[k], 2) == round(b[k], 2)) if k == "amount" else a[k] == b[k] for k in FIELDS)
+
+
+def stored(conn, start: str = "2000-01-01", end: str = "2100-01-01") -> List[dict]:
+    return [dict(zip(FIELDS, r)) for r in conn.execute("SELECT %s FROM finance_auto WHERE day BETWEEN ? AND ? ORDER BY day, key"
+                                                       % ", ".join(FIELDS), (start, end))]
+
+
+def refresh(conn, now: str = "") -> dict:
+    """The rows of finance_auto made as the sales ask, except in a closed period. {"frozen": [{key, order_id, day, was, now}] — a row of a
+    closed period the sales would change; "overpaid": orders with more transfers than their sum}. Not committed: the caller does."""
+    want = wanted(conn)
+    have = {r["key"]: r for r in stored(conn)}
+    closed: Dict[str, bool] = {}
+
+    def shut(day: str) -> bool:
+        if day not in closed:
+            closed[day] = finance.closed_period(conn, day) is not None
+        return closed[day]
+    frozen = []
+    for key in sorted(set(want["rows"]) | set(have)):
+        new, old = want["rows"].get(key), have.get(key)
+        if new and old and _same(new, old):
+            continue
+        if (old and shut(old["day"])) or (new and shut(new["day"])):
+            frozen.append({"key": key, "order_id": (new or old)["order_id"], "day": (old or new)["day"], "article": (new or old)["article"],
+                           "was": old["amount"] if old else 0.0, "now": new["amount"] if new else 0.0})
+            continue
+        if new is None:
+            conn.execute("DELETE FROM finance_auto WHERE key = ?", (key,))
+        else:
+            conn.execute("INSERT INTO finance_auto (%s, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET day = excluded.day, "
+                         "kind = excluded.kind, amount = excluded.amount, article = excluded.article, wallet_from = excluded.wallet_from, "
+                         "wallet_to = excluded.wallet_to, order_id = excluded.order_id, comment = excluded.comment, updated_at = excluded.updated_at"
+                         % ", ".join(FIELDS), tuple(new[k] for k in FIELDS) + (now,))
+    return {"frozen": frozen, "overpaid": want["overpaid"]}
+
+
+# ---- «Ожидается» and «Проверить» ----------------------------------------------------------------------------------------------------------
+
+def expected(conn, today: str, money_end: float, supplier_end: float) -> dict:
+    """What the panel already knows is coming: the clients of the orders «На точке» (their sum − the transfers and the prepayment),
+    what the points are owed now («Пункты выдачи»), the supplier's balance."""
+    rows = conn.execute("SELECT c.id, c.prepay, c.prepay_amount FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
+                        "WHERE s.code = 'at_point'").fetchall()
+    ids = {r[0] for r in rows}
+    sums: Dict[int, float] = {}
+    for order_id, qty, unit in conn.execute("SELECT order_id, qty, sale_unit FROM order_item"):
+        if order_id in ids:
+            sums[order_id] = sums.get(order_id, 0.0) + int(qty) * float(unit)
+    got = _receipts(conn, ids)
+    clients = 0.0
+    for cid, prepay, amount in rows:
+        paid = max(got.get(cid, 0.0), float(amount or 0) if prepay else 0.0)
+        clients += max(0.0, sums.get(cid, 0.0) - paid)
+    points: Optional[float] = None
+    try:
+        from . import point_payouts
+        report = point_payouts.ledger_report(conn, today, today, today)
+        points = round(sum(point_payouts.balance(conn, pid, today, report)["total"] for (pid,) in conn.execute("SELECT id FROM point")), 2)
+    except Exception:                                                     # the money shown stays; this one line says «не посчитано»
+        points = None
+    after = round(money_end + clients - (points or 0.0) + supplier_end, 2)
+    return {"clients": round(clients, 2), "orders": len(rows), "points": points, "supplier": round(supplier_end, 2), "after": after}
+
+
+def checks(conn, result: dict, today: str) -> List[dict]:
+    """«Проверить»: [{level ("err" | "warn"), text, link}] for the office."""
+    from . import finance_ledger as fl
+    cfg = settings(conn)
+    start, end = result["start"], result["end"]
+    out = []
+    since = max(start, cfg["auto_from"])
+    if since <= end:
+        empty = [r[0] for r in conn.execute(
+            "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.kind = 'won' AND c.sale_ids IN ('[]', '') "
+            "AND substr(c.entered_at, 1, 10) BETWEEN ? AND ? ORDER BY c.id", (since, end))]
+        if empty:
+            out.append({"level": "err", "text": "«Выполнено» без записанной продажи — %d заказ(ов): %s. Деньги клиента и закупка не посчитаны."
+                        % (len(empty), ", ".join("№%d" % i for i in empty[:10]) + (" …" if len(empty) > 10 else "")),
+                        "link": "/orders/%d" % empty[0]})
+    loose = conn.execute("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NULL "
+                         "AND day BETWEEN ? AND ?", (start, end)).fetchone()
+    if loose[0]:
+        out.append({"level": "warn", "text": "Перевод на карту без заказа — %d запис(ей) на %s: если это оплата заказа, укажите номер, "
+                    "иначе по заказу посчитаются ещё и наличные." % (loose[0], _money(loose[1])), "link": "/finance/card?from=%s&to=%s" % (start, end)})
+    unknown = [r for r in stored(conn, start, end) if r["wallet_to"] == fl.NONE]
+    if unknown:
+        out.append({"level": "warn", "text": "Не известно, у кого деньги: %d запис(ей) на %s (%s). Внесите «Получено на карту» по заказу "
+                    "или выберите кошелёк в «Остатки и настройки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
+                                                                     ", ".join(sorted({r["article"] for r in unknown}))),
+                    "link": "/finance/ledger?from=%s&to=%s&w=none" % (start, end)})
+    for o in result.get("auto", {}).get("overpaid", []):
+        out.append({"level": "warn", "text": "Заказ №%d: переводов на карту %s больше суммы продажи %s." % (
+            o["order_id"], _money(o["receipts"]), _money(o["revenue"])), "link": "/orders/%d" % o["order_id"]})
+    for f in result.get("auto", {}).get("frozen", []):
+        out.append({"level": "err", "text": "Заказ №%s: после закрытия периода изменилось «%s» за %s (было %s, стало бы %s). Закрытый период не "
+                    "меняется — внесите корректировку в следующий." % (f["order_id"], f["article"], _ru_day(f["day"]), _money(f["was"]),
+                                                                    _money(f["now"])), "link": "/finance/split"})
+    cash = next((w for w in result["wallets"] if w["key"] == cfg["cash_wallet"]), None)
+    if cash and cash["end"] >= 1:
+        last = conn.execute("SELECT MAX(day) FROM finance_op WHERE deleted_at = '' AND kind = 'transfer' AND wallet_from = ? AND day <= ?",
+                            (cfg["cash_wallet"], end)).fetchone()[0]
+        first = conn.execute("SELECT MIN(day) FROM finance_auto WHERE wallet_to = ? AND day <= ?", (cfg["cash_wallet"], end)).fetchone()[0]
+        mark = last or first
+        if mark:
+            days = (date.fromisoformat(min(today, end)) - date.fromisoformat(mark)).days
+            if days >= cfg["cash_days"]:
+                out.append({"level": "warn", "text": "«%s»: %s, последняя сдача %s — %d дн. назад (порог %d дн.)." % (
+                    cash["name"], _money(cash["end"]), _ru_day(last) if last else "не вносилась", days, cfg["cash_days"]),
+                    "link": "/finance/ledger?from=%s&to=%s&w=%s" % (start, end, cfg["cash_wallet"])})
+    none = next((w for w in result["wallets"] if w["key"] == fl.NONE), None)
+    if none and abs(none["end"]) >= 1 and not unknown:
+        out.append({"level": "warn", "text": "В кошельке «Не указан» %s: записи без кошелька." % _money(none["end"]),
+                    "link": "/finance/ledger?from=%s&to=%s&w=none" % (start, end)})
+    m = result.get("match") or {}
+    if not m.get("error") and abs(m.get("rest", 0)) >= 1:
+        out.append({"level": "err", "text": "Сверка с прибылью: не объяснено %s." % _money(m["rest"]), "link": "#dds-match"})
+    return out
+
+
+# ---- the period shown by default ---------------------------------------------------------------------------------------------------------
+
+def default_period(today: str) -> tuple:
+    """This month to today; on the 1st — the whole last month (the page is never empty on the 1st)."""
+    d = date.fromisoformat(today)
+    if d.day == 1:
+        last = d - timedelta(days=1)
+        return last.replace(day=1).isoformat(), last.isoformat()
+    return d.replace(day=1).isoformat(), today
