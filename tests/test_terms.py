@@ -111,3 +111,14 @@ def test_a_later_all_sizes_row_of_a_table_replaces_an_older_exact_size_row_as_be
     for diameter in (15, 18):
         assert economics.pick_terms(rows, "NEXEN", "winter", diameter, "2026-12-05")["markdown_pct"] == -3.0
     assert terms.pricing_from_terms(rows, "2026-12-05")[0]["NEXEN|winter"] == {"pct_small": -3.0, "pct_large": -3.0}
+
+
+def test_a_total_column_mentioning_ezh_is_not_taken_for_the_ezh_column(conn):
+    """The owner's table: «Сумма (+ЕЖ), %» is the total — our % stays the default 10, never the total."""
+    text = "Бренд\tСезон\tДиаметр\tСкидка, %\tБонус, %\tНаценка/уценка\tСумма (+ЕЖ), %\tИтого, %\nNEXEN\tзима\tвсе радиусы\t\t17\t-10\t27\t17\n"
+    done, errors = terms.import_csv(conn, text, "2026-12-01", KEYS, NOW, "owner")
+    assert done == 1 and not errors
+    assert {t["monthly_pct"] for t in terms.list_terms(conn)} == {10.0}
+    text = "Бренд;Сезон;Диаметр;Уценка;ЁЖ, %\nNEXEN;зима;все радиусы;-10;12\n"
+    terms.import_csv(conn, text, "2026-12-02", KEYS, NOW, "owner")
+    assert 12.0 in {t["monthly_pct"] for t in terms.list_terms(conn)}           # a column of its own is still read
