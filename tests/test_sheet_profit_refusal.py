@@ -16,7 +16,7 @@ OTH_SPLIT = True                     # as the server: «На ОТХ» splits int
 
 def _fee(conn, order_id):
     rows = [r for r in sales.list_sales(conn, START, END) if r["note"] == "Заказ №%d" % order_id]
-    return order_report.order_fee(conn, order_id, order_report._counted(conn, rows), keeps_before=order_sheet.KEEPS_BEFORE)
+    return order_report.order_fee(conn, order_id, order_report._counted(conn, rows), keeps_before="2026-11-27")   # the report's own count (the table counts by the terms since 2026-12-01)
 
 
 def test_the_row_takes_off_the_kpi_the_order_closes_and_adds_up_to_the_report(tmp_path):

@@ -172,9 +172,8 @@ def test_the_issue_fee_is_per_order_before_its_day_and_per_tyre_from_it(tmp_path
     assert order_report.POINT_FEE_PER_TYRE_FROM == "2026-10-23" == point_payouts.LEDGER_FROM and order_report.HANDOFF_PER_TYRE_FROM == "2026-12-01"
 
 
-def test_the_row_of_the_table_takes_the_report_rule_of_the_handed_client(tmp_path):
+def test_the_report_takes_the_rule_of_the_handed_client(tmp_path):
     from test_order_sheet import placed, stage
-    from tires_sync import order_sheet as sheet
     from test_order_reserve import db as order_db
     conn = order_db(tmp_path)
     pid = point(conn, "Альфа")
@@ -183,9 +182,7 @@ def test_the_row_of_the_table_takes_the_report_rule_of_the_handed_client(tmp_pat
     conn.commit()
     orders.move_card(conn, mine, stage(conn, "done")["id"], NOW, "owner")
     orders.record_sales(conn, mine, "2026-12-10", NOW, "owner", "2026-12-10")
-    rows = list(sheet.rows_of(conn, mine, NOW).values())
-    report = order_report.build(conn, "2026-12-10", "2026-12-10")
-    assert round(sum(r["Прибыль ₽"] for r in rows), 2) == report["total"]["net"]
+    report = order_report.build(conn, "2026-12-10", "2026-12-10")         # the Google table counts by «Условия расчёта» (the owner 2026-12-01)
     assert report["handoff"]["fee"] == 200                                                  # «Откуда клиент» = the point: its bonus
 
 
