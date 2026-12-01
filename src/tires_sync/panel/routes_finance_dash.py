@@ -50,7 +50,7 @@ def register(app) -> None:
         conn = get_conn()
         args = request.args
         chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
-        data = finance_dash.dashboard(conn, args.get("p", "month"), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen)
+        data = finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen)
         main = current_app.config["AUTHOR"]
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}

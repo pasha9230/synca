@@ -133,8 +133,8 @@ def _date(value: str) -> str:
 
 def _order_date(conn, card: dict, now) -> str:
     """The day the order last entered «Заказ оформлен» (from the journal); today by panel time (Moscow, UTC+3) if it never did."""
-    from .orders import list_events, list_stages
-    placed = next((st["name"] for st in list_stages(conn) if st["code"] == "placed"), None)
+    from .orders import list_events, role_stage
+    placed = (role_stage(conn, "placed", card) or {}).get("name")
     if placed:
         suffix = "→ «%s»" % placed
         for event in list_events(conn, card["id"]):              # newest first

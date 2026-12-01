@@ -424,7 +424,7 @@ def _won_since(conn, cards: Dict[int, str]) -> Dict[int, str]:
     (a move between two won stages keeps the first moment); an order without such records: the moment it entered its stage now. The day
     of it is the day of the sale; the calls of the client count only before it."""
     from . import analytics, orders
-    stages = [s for s in orders.list_stages(conn) if s["kind"] == "won"]
+    stages = [s for s in orders.all_stages(conn) if s["kind"] == "won"]
     won = {s["name"] for s in stages} | {old for code, old in orders.OLD_NAMES_2026_11_03.items() if code in {s["code"] for s in stages}}
     since: Dict[int, Optional[str]] = {}
     for order_id, at, kind, text in conn.execute(
