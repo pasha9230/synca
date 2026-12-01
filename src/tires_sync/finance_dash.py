@@ -102,7 +102,9 @@ def _num(value) -> str:
 
 def period(kind: str, today: str, start: str = "", end: str = "") -> Tuple[str, str, str]:
     """(kind, start, end): «week» — the 7 days up to today; «month» — from the 1st of this month to today; «custom» — the days chosen (a
-    wrong day: the month)."""
+    wrong day: the month). No kind with both days given (a link `?from=…&to=…`, 2026-12-01): «custom»."""
+    if not kind and start and end:
+        kind = "custom"
     if kind == "custom":
         try:
             a, b = sorted((date.fromisoformat(start[:10]), date.fromisoformat(end[:10])))
