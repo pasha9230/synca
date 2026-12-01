@@ -15,6 +15,8 @@ from typing import Dict, List, Optional
 from . import store
 from .avito import AvitoError
 
+ASK_NEEDS_LOAD = ("«Просить отзыв» работает только вместе с «Загружать отзывы»: без загруженных отзывов не видно, оставил ли клиент "
+                  "отзыв, поэтому просьбы по этому аккаунту не отправляются и задачи не ставятся. Включите «Загружать отзывы».")
 FLAGS = {"load_on": "Загружать отзывы", "answer_on": "Отвечать на отзывы", "ask_on": "Просить отзыв после «Выполнено»"}
 SYNC_MINUTES = 60                                     # the scheduled load of an account: once an hour (the failed one too)
 MAX_PAGES = 20                                        # 20 × 50 = the newest 1000 reviews per load
@@ -62,8 +64,9 @@ def load_accounts(conn) -> List[int]:
 
 
 def ask_accounts(conn) -> Dict[int, str]:
-    """{account: the moment «Просить отзыв» was turned on} of the accounts that ask."""
-    return {r[0]: r[1] or "" for r in conn.execute("SELECT account_id, ask_since FROM review_account WHERE ask_on = 1")}
+    """{account: the moment «Просить отзыв» was turned on} of the accounts that ask. Only with «Загружать отзывы» on as well: without the
+    reviews loaded nobody knows whether the client left one already (the review 2026-12-02)."""
+    return {r[0]: r[1] or "" for r in conn.execute("SELECT account_id, ask_since FROM review_account WHERE ask_on = 1 AND load_on = 1")}
 
 
 # ---- the load ---------------------------------------------------------------------------------------------------------------------

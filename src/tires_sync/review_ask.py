@@ -26,6 +26,7 @@ from .order_engine import REVIEW_RULE
 AUTO_KEY = "review_autosend"                          # app_state «1»: «Автозапрос отзывов» on (the owner's switch, off by default)
 SETTINGS_KEY = "review_ask_settings"                  # app_state: {"hours": N, "start": H, "end": H}
 DEFAULTS = {"hours": 2, "start": 10, "end": 20}
+EARLIEST, LATEST = 8, 22                              # the window never reaches the night (the review 2026-12-02)
 MAX_AGE = timedelta(days=3)                           # an order in «Выполнено» longer than this is not asked (no sends over the archive)
 MAX_SENDS = 20                                        # messages per run: the rest go at the next one
 AUTHOR = "отзывы"
@@ -63,7 +64,7 @@ def settings(conn) -> dict:
         for key in DEFAULTS:
             if isinstance(got.get(key), int) and not isinstance(got.get(key), bool):
                 clean[key] = got[key]
-    if not (0 <= clean["hours"] <= 48 and 0 <= clean["start"] < clean["end"] <= 24):
+    if not (0 <= clean["hours"] <= 48 and EARLIEST <= clean["start"] < clean["end"] <= LATEST):
         clean = dict(DEFAULTS)
     return clean
 
@@ -75,8 +76,8 @@ def set_settings(conn, hours, start, end, now: str, author: str) -> None:
         raise avito_reviews.ReviewError("Часы — целые числа.") from None
     if not 0 <= hours <= 48:
         raise avito_reviews.ReviewError("Через сколько часов: от 0 до 48.")
-    if not 0 <= start < end <= 24:
-        raise avito_reviews.ReviewError("Окно отправки: начало раньше конца, от 0 до 24.")
+    if not EARLIEST <= start < end <= LATEST:
+        raise avito_reviews.ReviewError("Окно отправки: начало раньше конца, не раньше %d:00 и не позже %d:00 (ночью не пишем)." % (EARLIEST, LATEST))
     value = {"hours": hours, "start": start, "end": end}
     store.set_state(conn, SETTINGS_KEY, json.dumps(value))
     store.write_audit(conn, now, author, AUDIT_SETTINGS, value)

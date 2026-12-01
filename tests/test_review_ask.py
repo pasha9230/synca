@@ -23,7 +23,7 @@ def env(tmp_path):
     conn.commit()
     chats.sync_account(conn, FakeClient([[chat("c1", item=111), chat("c2", item=222)]],
                                         {"c1": [msg("m1", "Здравствуйте", read=1)], "c2": [msg("m2", "Добрый день", read=1)]}), account, ON)
-    reviews.set_account_flags(conn, account, False, False, True, ON, "owner")
+    reviews.set_account_flags(conn, account, True, False, True, ON, "owner")
     return conn, account
 
 
@@ -120,8 +120,8 @@ def test_an_order_done_before_the_switch_or_long_ago_is_not_asked(env):
     auto(conn)
     early = done_order(conn, entered="2026-12-01T07:00:00")
     assert run(conn, "2026-12-01T12:00:00")[1].sent == [] and journal(conn, early) == []
-    reviews.set_account_flags(conn, 1, False, False, False, ON, "owner")
-    reviews.set_account_flags(conn, 1, False, False, True, "2026-11-01T00:00:00", "owner")
+    reviews.set_account_flags(conn, 1, True, False, False, ON, "owner")
+    reviews.set_account_flags(conn, 1, True, False, True, "2026-11-01T00:00:00", "owner")
     old = done_order(conn, "c2", entered="2026-11-20T10:00:00")
     assert run(conn, "2026-12-01T12:00:00")[1].sent == [TEXT % early]      # the switch moved back: the early one is due, the old one not
     assert journal(conn, old) == []
@@ -188,7 +188,7 @@ def test_a_client_waiting_for_an_answer_is_not_interrupted(env):
 def test_the_settings_are_checked(env):
     conn, _account = env
     assert review_ask.settings(conn) == {"hours": 2, "start": 10, "end": 20}
-    for bad in ((-1, 10, 20), (2, 20, 10), (2, 10, 25), ("x", 10, 20)):
+    for bad in ((-1, 10, 20), (2, 20, 10), (2, 10, 25), ("x", 10, 20), (2, 6, 20), (2, 10, 23), (2, 0, 24)):
         with pytest.raises(reviews.ReviewError):
             review_ask.set_settings(conn, *bad, ON, "owner")
 
@@ -204,3 +204,32 @@ def test_a_stage_of_the_role_done_of_another_funnel_and_name_counts_as_done(env)
     conn.execute("UPDATE avito_chat SET order_id = ? WHERE chat_id = 'c1'", (card,))
     conn.commit()
     assert run(conn, "2026-12-01T12:00:00")[1].sent == [TEXT % card]
+
+
+def test_asking_without_the_load_of_reviews_asks_nobody(env):
+    conn, account = env
+    auto(conn)
+    reviews.set_account_flags(conn, account, False, False, True, ON, "owner")
+    assert reviews.ask_accounts(conn) == {}
+    card = done_order(conn)
+    made, sender = run(conn, "2026-12-01T13:00:00")
+    assert sender.sent == [] and ask_tasks(conn, card) == [] and journal(conn, card) == []
+
+
+class Refused(Sender):
+    def send_message(self, user_id, chat_id, text):
+        raise chats.AvitoError(400, None, "bad request")
+
+
+def test_a_failed_send_becomes_the_managers_task_once(env):
+    conn, _account = env
+    auto(conn)
+    card = done_order(conn)
+    made, sender = run(conn, "2026-12-01T12:00:00", Refused())
+    assert made["failed"] == 1 and made["sent"] == 0
+    task = ask_tasks(conn, card)[0]
+    assert task["status"] == "pending" and task["body"] == TEXT % card
+    assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (card,)).fetchone()[0] == "task"
+    assert any("не отправлена" in t for t in journal(conn, card))
+    made, again = run(conn, "2026-12-01T13:00:00", Refused())
+    assert made["failed"] == 0 and len(ask_tasks(conn, card)) == 1

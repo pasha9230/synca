@@ -328,3 +328,34 @@ def test_the_minute_sync_loads_only_the_accounts_with_the_load_on_and_once_an_ho
     reads = len(http.calls)
     cli._reviews_look(conn, box, "2026-12-01T12:30:00", reviews_http=http)
     assert len(http.calls) == reads                                     # the hour has not passed
+
+
+def test_asking_needs_the_load_and_the_page_says_so(tmp_path):
+    app, conn, http, account = setup(tmp_path)
+    owner = app.test_client()
+    login(owner)
+    owner.post("/reviews/account/%d" % account, data={"csrf": "tok", "ask_on": "1"})
+    assert reviews.account_flags(conn, account)["ask_on"] and reviews.ask_accounts(conn) == {}
+    page = owner.get("/reviews").get_data(as_text=True)
+    assert "data-ask-needs-load" in page and "не работает без «Загружать отзывы»" in page
+    owner.post("/reviews/account/%d" % account, data={"csrf": "tok", "ask_on": "1", "load_on": "1"})
+    assert list(reviews.ask_accounts(conn)) == [account]
+
+
+def test_a_network_miss_on_an_answer_is_a_message_not_a_500(tmp_path):
+    app, conn, http, account = setup(tmp_path)
+    owner = app.test_client()
+    login(owner)
+    owner.post("/reviews/account/%d" % account, data={"csrf": "tok", "load_on": "1", "answer_on": "1"})
+    owner.post("/reviews/refresh", data={"csrf": "tok"})
+    row = reviews.list_reviews(conn, account)[0]["id"]
+    real = http.__call__
+
+    def broken(method, url, headers, body):
+        if "/ratings/v1/answers" in url:
+            raise TimeoutError("timed out")
+        return real(method, url, headers, body)
+    app.config["AVITO_HTTP"] = broken
+    answered = owner.post("/reviews/%d/answer" % row, data={"csrf": "tok", "text": "Спасибо!"})
+    assert answered.status_code == 302
+    assert "Не удалось проверить" in owner.get("/reviews").get_data(as_text=True)

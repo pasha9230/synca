@@ -7,11 +7,13 @@ from flask import abort, current_app, flash, redirect, render_template, request
 
 from .. import avito_reviews as reviews, connections, review_ask
 from ..avito import AvitoClient
+from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .common import author, current_user, get_conn, login_required
 from .routes_orders import local_iso
 
 BACK = "/reviews"
+UNKNOWN = "Не удалось проверить, дошёл ли ответ до Авито (нет связи или ключи не читаются): нажмите «Обновить» и посмотрите отзыв, прежде чем отвечать снова."
 
 
 def _who() -> None:
@@ -67,6 +69,8 @@ def register(app):
                 got = reviews.sync_account(conn, _client(conn, account_id), account_id, local_iso())
             except reviews.ReviewError as err:
                 got = {"error": str(err)}
+            except SecretKeyError:
+                got = {"error": "ключи аккаунта не читаются"}
             if got["error"]:
                 failed.append("аккаунт %d: %s" % (account_id, got["error"]))
             else:
@@ -90,6 +94,8 @@ def register(app):
         changed = reviews.set_account_flags(conn, account_id, f.get("load_on") == "1", f.get("answer_on") == "1", f.get("ask_on") == "1",
                                             local_iso(), author())
         flash("Настройки аккаунта сохранены." if changed else "Настройки не менялись.", "ok")
+        if f.get("ask_on") == "1" and f.get("load_on") != "1":
+            flash(reviews.ASK_NEEDS_LOAD, "error")
         return redirect(BACK + "#acc-%d" % account_id)
 
     @app.route("/reviews/<int:row_id>/answer", methods=["POST"])
@@ -110,6 +116,8 @@ def register(app):
         except reviews.ReviewError as err:
             flash(str(err), "error")
             return redirect(BACK)
+        except (OSError, SecretKeyError):                              # a timeout too: the answer may have gone
+            flash(UNKNOWN, "error")
         return redirect(BACK + "#r-%d" % row_id)
 
     @app.route("/reviews/<int:row_id>/answer/delete", methods=["POST"])
@@ -125,6 +133,8 @@ def register(app):
             flash("Ответ удалён на Авито.", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
+        except (OSError, SecretKeyError):
+            flash(UNKNOWN.replace("дошёл ли ответ", "удалён ли ответ"), "error")
         return redirect(BACK + "#r-%d" % row_id)
 
     @app.route("/reviews/<int:row_id>/link", methods=["POST"])
