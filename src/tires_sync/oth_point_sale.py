@@ -220,7 +220,10 @@ def _source(conn, a: int, x: int, b: int, sold: int, now: str, who: str) -> None
 
 
 def _rules(conn, b: int, now: str, who: str) -> None:
-    """The rules of «Выполнено» for B (its sale); the messages they prepare are closed: nobody is written by the sale."""
+    """The sale of B written by itself (order_autosale: the same record as the button), then the rules of «Выполнено» for B; the messages
+    they prepare are closed: nobody is written by the sale."""
+    from . import order_autosale
+    order_autosale.on_enter(conn, b, now, who)
     orders._fire_rules(conn, b, now, ())
     try:
         from . import order_engine

@@ -67,7 +67,7 @@ SECTIONS = {"Главная", "Заказы", "Задачи", "Чаты", "Зв�
             "Финансы",                                                   # №50: «Аналитика → Финансы» (base.html)
             "Дашборд",                                                   # №56: «Аналитика → Дашборд» (base.html)
             "Календарь",                                                 # «Продажи → Календарь» (base.html, routes_calendar)
-            "Отзывы"}                                                    # №69: «Продажи → Отзывы» (base.html)
+            "Отзывы"}                                                    # №70: «Продажи → Отзывы» (base.html)
 # never in an item a point or a client reads (the owner 2026-11-05); and in no item at all, the repository is public
 NOT_FOR_POINT = re.compile(r"закуп|наценк|прибыл|маржа|логин|аккаунт", re.IGNORECASE)
 PUBLIC_NEVER = re.compile(r"\+?\d[\d ()-]{9,}\d|https?://|\b[\w-]+\.(?:ru|com|net|org)\b", re.IGNORECASE)

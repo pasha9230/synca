@@ -1450,7 +1450,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     gaps = missing_for(card, stage, _placed_stage(conn, stage))
     if gaps:
         raise _refuse_move(conn, card_id, now, author, "Чтобы перейти в «%s», заполните: %s." % (stage["name"], ", ".join(gaps)), journal)
-    if card["sale_ids"] and stage["kind"] not in ("won", "closed"):
+    unsold = (bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
+              and _reversible_in_move(conn, card))
+    if card["sale_ids"] and stage["kind"] not in ("won", "closed") and not unsold:
         raise _refuse_move(conn, card_id, now, author, "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
     if stage["code"] == "return" and card["stage"].get("code") != "return" and card["sale_ids"]:
         raise _refuse_move(conn, card_id, now, author, SALE_RETURN, journal)          # sold or returned, never both (the owner 2026-11-28)
@@ -1475,6 +1477,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     # «точка не передала статус» to «Отмена»: the point's fault, no mark; the tyres to «На ОТХ» (the owner 2026-11-28): the client did not buy, the mark
     refusal = (not no_status or requested_stage == "oth") and _closes_not_bought(conn, card, requested_stage, reason)
     refused_client = clients.client_of_order(conn, card_id) if refusal else None
+    if unsold:                                     # back from «Выполнено» (the owner 2026-12-01): its sale is reversed in this move's transaction
+        _reverse_in_move(conn, card, stage, now, author)
+        card = dict(card, sale_ids=[])
     stored = None                                                           # the record of storage this move makes (the owner 2026-11-10)
     try:
         if oth_split and stage["code"] == "oth" and card["stage"].get("code") not in RETURN_STAGES and oth_storage.splits(conn, card):
@@ -1548,6 +1553,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     if not commit:                                         # in the caller's transaction (order_merge): it saves, no rule wakes
         return True
     conn.commit()
+    if stage["kind"] == "won" and stored is None:  # «Выполнено» / «Отправлен в ТК»: the sale written by itself (the owner 2026-12-01)
+        from . import order_autosale
+        order_autosale.on_enter(conn, card_id, now, author)
     from . import order_call                     # an order without an Avito chat: «Позвонить…» to its responsible (the owner 2026-11-12)
     order_call.moved(conn, card_id, card["stage"].get("code"), stage["code"], now, make=fire_rules)
     if fire_rules and stored is not None:
@@ -1857,6 +1865,43 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
     add_event(conn, card_id, now, author, "sale", "Записана продажа: %d поз." % len(ids))
     conn.commit()
     return ids
+
+
+def _sale_ids_of(conn, card: dict) -> List[int]:
+    """The live sales of the order: its sale_ids, and for a record that never finished ([-1]) the ones written before the crash (by note)."""
+    ids = [i for i in card["sale_ids"] if i > 0]
+    if -1 in card["sale_ids"]:
+        for (sale_id,) in conn.execute("SELECT id FROM sale WHERE note = ? AND source = 'order' AND reversed_at IS NULL", ("Заказ №%d" % card["id"],)).fetchall():
+            if sale_id not in ids:
+                ids.append(sale_id)
+    return ids
+
+
+def _reversible_in_move(conn, card: dict) -> bool:
+    """The sale a move may reverse by itself (the review of 2026-12-02): written in full (no claim [-1] of a record in progress), every live
+    line from order_autosale.START on and none in a closed period of «Раздел прибыли». An older sale stays the person's step («Отменить
+    продажу»), as before."""
+    from . import order_autosale
+    if -1 in card["sale_ids"]:
+        return False
+    ids = [i for i in card["sale_ids"] if i > 0]
+    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)] if ids else []
+    return all(d >= order_autosale.START and not order_autosale.closed(conn, d) for d in days)
+
+
+def _reverse_in_move(conn, card: dict, stage: dict, now: str, author: str) -> int:
+    """The sale of an order that leaves «Выполнено» / «Отправлен в ТК» for a stage in work or «Отмена» (the owner 2026-12-01): reversed as
+    «Отменить продажу» does (reverse_sales: reversed_at, sale_ids emptied, the journal, the audit), in the caller's transaction — a refused
+    or lost move rolls the reversal back with it. Back on «Выполнено», order_autosale writes it again."""
+    ids = _sale_ids_of(conn, card)
+    count = 0
+    for sale_id in ids:
+        if conn.execute("UPDATE sale SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL", (now, author, sale_id)).rowcount:
+            count += 1
+            conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "sale_reversed", json.dumps({"id": sale_id})))
+    conn.execute("UPDATE order_card SET sale_ids = '[]', updated_at = ? WHERE id = ?", (now, card["id"]))
+    add_event(conn, card["id"], now, author, "sale", "Продажа сторнирована: %d поз. (заказ ушёл с «%s» на «%s»)" % (count, card["stage"]["name"], stage["name"]))
+    return count
 
 
 def reverse_sales(conn, card_id, now: str, author: str) -> int:

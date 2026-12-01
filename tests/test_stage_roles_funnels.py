@@ -13,6 +13,7 @@ from test_point_income_rules import DAY, card, issue_of
 from tires_sync import order_sheet, orders, store
 
 DONE_AT = "2026-12-12T10:00:00"
+SOLD_FEE = (300, False)     # «Выполнено» writes its sale (order_autosale, 2026-12-01): the fee of the issue comes with the sale, not the arrival
 
 
 def _roles_equal_codes(conn):
@@ -73,11 +74,11 @@ def test_renaming_a_stage_changes_neither_the_fee_nor_the_table(tmp_path):
     fee, rows = issue_of(conn, a)[before], _sheet(conn, before)
     for s in orders.list_stages(conn):
         orders.update_stage(conn, s["id"], "Этап " + s["role"] if s["role"] else s["name"], s["color"], s["kind"], s["hint"], s["limit_hours"])
-    assert issue_of(conn, a)[before] == fee == (300, True)
+    assert issue_of(conn, a)[before] == fee == SOLD_FEE
     assert _sheet(conn, before) == rows
     after = card(conn, a, phone="+7 900 000 00 02")                         # a new order on the renamed stages: the same
     _go(conn, after, "placed", "moving", "at_point", "done", when=DONE_AT)
-    assert issue_of(conn, a)[after] == (300, True)
+    assert issue_of(conn, a)[after] == SOLD_FEE
 
 
 # ---- a second funnel ------------------------------------------------------------------------------------------------------------------
@@ -98,7 +99,7 @@ def test_done_of_a_second_funnel_pays_the_point_as_the_standard_one(tmp_path):
     _go(conn, two, "placed", "moving", "at_point", "done", when=DONE_AT)
     got = orders.get_card(conn, two)
     assert got["stage"]["name"] == "Отгружено опту" and got["stage"]["pipeline_id"] == second and got["pipeline_id"] == second
-    assert issue_of(conn, a)[two] == issue_of(conn, a)[one] == (300, True)
+    assert issue_of(conn, a)[two] == issue_of(conn, a)[one] == SOLD_FEE
     assert _sheet(conn, two).keys() and [set(r) for r in _sheet(conn, two).values()] == [set(r) for r in _sheet(conn, one).values()]
 
 
@@ -116,7 +117,7 @@ def test_moving_between_funnels_keeps_the_role_and_writes_no_stage_move(tmp_path
     assert conn.execute("SELECT COUNT(*) FROM order_event WHERE order_id = ? AND kind = 'stage'", (cid,)).fetchone()[0] == stage_moves
     _go(conn, cid, "done", when=DONE_AT)                                    # the code's moves stay in the order's funnel
     assert orders.get_card(conn, cid)["stage"]["pipeline_id"] == second
-    assert issue_of(conn, a)[cid] == (300, True)
+    assert issue_of(conn, a)[cid] == SOLD_FEE
     with pytest.raises(orders.OrderError):
         orders.move_to_pipeline(conn, cid, second, DAY, "o")
 
@@ -131,7 +132,7 @@ def test_an_own_stage_without_a_role_touches_nothing(tmp_path):
     assert orders.move_card(conn, with_own, own, DAY, "o")                  # a stop on the own stage on the way
     _go(conn, with_own, "at_point", "done", when=DONE_AT)
     _go(conn, plain, "placed", "moving", "at_point", "done", when=DONE_AT)
-    assert issue_of(conn, a)[with_own] == issue_of(conn, a)[plain] == (300, True)
+    assert issue_of(conn, a)[with_own] == issue_of(conn, a)[plain] == SOLD_FEE
     assert not conn.execute("SELECT 1 FROM order_arrival WHERE order_id = ? AND undone_at IS NOT NULL", (with_own,)).fetchone()
 
 
