@@ -60,11 +60,11 @@
 {% set s = r.split %}
 <section class="card" style="margin-bottom:var(--s-4)" data-report-split><div class="card-head"><h3>Раздел прибыли</h3><span class="sub">как в «Разделе прибыли»</span></div><div class="card-body table-x">
 {% if r.split_error %}<p class="text-err" data-report-split-error>{{ r.split_error }}</p>{% elif s %}
-<table class="table"><thead><tr><th></th>{% for a in s.accounts %}<th>Аккаунт {{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th></th>{% for a in s.accounts %}<th>Аккаунт {{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
 {% for label, key, kind_ in (("Продано шин", "sold", "count"), ("Шин к оплате точкам", "pay", "count"), ("Наценка", "profit", "money"), ("− Свои расходы", "own", "money"), ("− Точки", "points", "money"), ("− Общие", "common", "money"), ("± Корректировки", "adjust", "money"), ("Чистая прибыль", "net", "money")) %}
-{% if key != "adjust" or s.total.adjust %}<tr{% if key == "net" %} style="font-weight:600"{% endif %}><td>{{ label }}</td>{% for a in s.accounts %}<td>{{ val(kind_, a[key]) }}</td>{% endfor %}<td>{{ val(kind_, s.total[key]) }}</td></tr>{% endif %}{% endfor %}</tbody></table>
-<table class="table" style="margin-top:var(--s-3)"><thead><tr><th>Кто</th><th>Доля прибыли</th><th>Вернуть расходы</th><th>На руках</th><th>Итог</th><th>Что сделать</th></tr></thead><tbody>
-{% for p in s.people %}<tr data-person="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td><b class="{{ 'text-ok' if p.result >= 0 else 'text-err' }}">{{ p.result|money }}</b></td><td>{{ p.todo }}</td></tr>{% endfor %}</tbody></table>
+{% if key != "adjust" or s.total.adjust %}<tr{% if key == "net" %} style="font-weight:600"{% endif %}><td>{{ label }}</td>{% for a in s.accounts %}<td>{{ val(kind_, a[key]) }}</td>{% endfor %}<td>{{ val(kind_, s.total[key]) }}</td></tr>{% endif %}{% endfor %}</tbody></table></div>
+<div class="table-x"><table class="table" style="margin-top:var(--s-3)"><thead><tr><th>Кто</th><th>Доля прибыли</th><th>Вернуть расходы</th><th>На руках</th><th>Итог</th><th>Что сделать</th></tr></thead><tbody>
+{% for p in s.people %}<tr data-person="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td><b class="{{ 'text-ok' if p.result >= 0 else 'text-err' }}">{{ p.result|money }}</b></td><td>{{ p.todo }}</td></tr>{% endfor %}</tbody></table></div>
 {% for p in s.problems %}<p class="text-err small">{{ p }}</p>{% endfor %}{% for n in s.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
 {% endif %}</div></section>
 

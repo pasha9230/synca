@@ -5,17 +5,16 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Карточки {{ c.short }}</title>
 <style>
-:root{--bg:#f4f6fa;--card:#fff;--line:#e3e8ef;--ink:#101828;--muted:#475467;--soft:#98a2b3;--ok:#18794e;--err:#c01c1c;--bar:#2e6fd8}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#101828;font:16px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
 .deck{max-width:540px;margin:0 auto;padding:16px}
-.sheet{background:var(--bg);padding:28px 22px 18px;margin:0 0 28px;border-bottom:1px dashed var(--line)}
-h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:var(--muted);margin:0 0 18px}
-.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 14px}
-.big{font-size:40px;font-weight:800;line-height:1.1;margin:6px 0}.ok{color:var(--ok)}.err{color:var(--err)}
-.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row b{white-space:nowrap}.row.in{padding-left:14px;color:var(--muted)}
+.sheet{background:#f4f6fa;padding:28px 22px 18px;margin:0 0 28px;border-bottom:1px dashed #e3e8ef}
+h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:#475467;margin:0 0 18px}
+.box{background:#fff;border:1px solid #e3e8ef;border-radius:16px;padding:18px 20px;margin:0 0 14px}
+.big{font-size:40px;font-weight:800;line-height:1.1;margin:6px 0}.ok{color:#18794e}.err{color:#c01c1c}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row b{white-space:nowrap}.row.in{padding-left:14px;color:#475467}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two .box{margin:0}.mid{font-size:26px;font-weight:800}
-.label{color:var(--muted);font-size:14px}.foot{display:flex;justify-content:space-between;color:var(--soft);font-size:12px;margin-top:10px}
-.bar{height:10px;background:var(--bar);border-radius:5px}.note{color:var(--soft);font-size:13px}
+.label{color:#475467;font-size:14px}.foot{display:flex;justify-content:space-between;color:#98a2b3;font-size:12px;margin-top:10px}
+.bar{height:10px;background:#2e6fd8;border-radius:5px}.note{color:#98a2b3;font-size:13px}
 .draft{background:#fff4e5;border:1px solid #f5c27a;border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:14px}
 </style></head><body><div class="deck">
 {% if draft %}<div class="draft">Черновик: период ещё не закрыт, цифры могут измениться.</div>{% endif %}
