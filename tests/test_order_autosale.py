@@ -179,3 +179,25 @@ def test_the_points_fee_of_the_issue_is_the_same_with_the_automatic_sale(tmp_pat
     after, some = run(tmp_path / "b.db", True)
     assert none == [] and len(some) == 1
     assert before == after and before and before[0][2:] == (300.0, 4, "2026-12-03")
+
+
+def test_a_november_sale_is_still_reversed_only_by_hand_before_the_move(tmp_path):
+    conn = db(tmp_path)
+    cid = order(conn, now=NOV)
+    orders.move_card(conn, cid, stage(conn, "done"), NOV, "owner")
+    orders.record_sales(conn, cid, "2026-11-28", NOV, "owner", "2026-11-28")        # the button in November
+    with pytest.raises(orders.OrderError, match="сторнируйте"):
+        orders.move_card(conn, cid, stage(conn, "at_point"), NOW, "owner")
+    assert len(live(conn, cid)) == 1 and orders.get_card(conn, cid)["stage"]["code"] == "done"
+
+
+def test_a_sale_of_a_closed_period_is_not_reversed_by_a_move(tmp_path):
+    conn = db(tmp_path)
+    cid = order(conn)
+    orders.move_card(conn, cid, stage(conn, "done"), NOW, "owner")
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?,?,?,?,?)",
+                 ("2026-12-01", "2026-12-02", "{}", NOW, "owner"))
+    conn.commit()
+    with pytest.raises(orders.OrderError, match="сторнируйте"):
+        orders.move_card(conn, cid, stage(conn, "at_point"), "2026-12-03T10:00:00", "owner")
+    assert len(live(conn, cid)) == 1

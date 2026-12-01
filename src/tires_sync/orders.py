@@ -1450,7 +1450,8 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     gaps = missing_for(card, stage, _placed_stage(conn, stage))
     if gaps:
         raise _refuse_move(conn, card_id, now, author, "Чтобы перейти в «%s», заполните: %s." % (stage["name"], ", ".join(gaps)), journal)
-    unsold = bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
+    unsold = (bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
+              and _reversible_in_move(conn, card))
     if card["sale_ids"] and stage["kind"] not in ("won", "closed") and not unsold:
         raise _refuse_move(conn, card_id, now, author, "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
     if stage["code"] == "return" and card["stage"].get("code") != "return" and card["sale_ids"]:
@@ -1874,6 +1875,18 @@ def _sale_ids_of(conn, card: dict) -> List[int]:
             if sale_id not in ids:
                 ids.append(sale_id)
     return ids
+
+
+def _reversible_in_move(conn, card: dict) -> bool:
+    """The sale a move may reverse by itself (the review of 2026-12-02): written in full (no claim [-1] of a record in progress), every live
+    line from order_autosale.START on and none in a closed period of «Раздел прибыли». An older sale stays the person's step («Отменить
+    продажу»), as before."""
+    from . import order_autosale
+    if -1 in card["sale_ids"]:
+        return False
+    ids = [i for i in card["sale_ids"] if i > 0]
+    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)] if ids else []
+    return all(d >= order_autosale.START and not order_autosale.closed(conn, d) for d in days)
 
 
 def _reverse_in_move(conn, card: dict, stage: dict, now: str, author: str) -> int:

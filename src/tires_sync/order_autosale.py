@@ -47,7 +47,7 @@ def _day(card: dict) -> str:
     return str(card.get("entered_at") or "")[:10]
 
 
-def _closed(conn, day: str) -> bool:
+def closed(conn, day: str) -> bool:
     try:
         return conn.execute("SELECT 1 FROM finance_period WHERE start_day <= ? AND end_day >= ? LIMIT 1", (day, day)).fetchone() is not None
     except Exception:                                                 # noqa: BLE001 - a base without «Раздел прибыли»: nothing is closed
@@ -80,7 +80,7 @@ def plan(conn, card: dict) -> dict:
         out["why"] = "не указана цена продажи"
     elif any(not float(it["supplier_price"]) > 0 for it in sold):
         out["why"] = "не указана закупка"
-    elif _closed(conn, out["day"]):
+    elif closed(conn, out["day"]):
         out["why"] = "день в закрытом периоде"
     else:
         out["write"] = True
@@ -89,7 +89,7 @@ def plan(conn, card: dict) -> dict:
 
 def on_enter(conn, card_id, now: str, author: str = AUTHOR) -> Optional[str]:
     """The card entered a stage just now (orders.move_card after its commit, oth_point_sale): its sale, if the stage sells. Never raises:
-    the move stands whatever happens to the sale. Returns what was done ("sold", "task", "had", "closed", None: nothing to do)."""
+    the move stands whatever happens to the sale. Returns what was done ("sold", "task", "had", "closed", "left", None: nothing to do)."""
     try:
         card = orders.get_card(conn, card_id)
         if not sells(card["stage"]) or _day(card) < START:
@@ -115,7 +115,7 @@ def _decide(conn, card: dict, now: str, author: str) -> str:
     if card["sale_ids"]:
         return "had"
     day = _day(card)
-    if _closed(conn, day):
+    if closed(conn, day):
         orders.add_event(conn, card["id"], now, AUTHOR, "sale", CLOSED_LINE % _shown(day))
         conn.commit()
         return "closed"
@@ -124,8 +124,11 @@ def _decide(conn, card: dict, now: str, author: str) -> str:
     except orders.OrderError as err:
         conn.rollback()
         text = str(err)
-        if "уже" in text:                                             # written meanwhile by a person or a rule: never twice
+        now_card = orders.get_card(conn, card["id"])
+        if "уже" in text or now_card["sale_ids"]:                     # written meanwhile by a person or a rule: never twice
             return "had"
+        if now_card["stage_id"] != card["stage_id"] or now_card["entered_at"] != card["entered_at"]:
+            return "left"                                             # moved on meanwhile: no task for a stage it is not on
         _task(conn, card, text, now)
         return "task"
     orders.add_event(conn, card["id"], now, AUTHOR, "sale", DONE_LINE % (card["stage"]["name"], _shown(day)))
