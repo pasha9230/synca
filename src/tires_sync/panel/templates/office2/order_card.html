@@ -60,7 +60,7 @@
 {% if can_post("order_arrived_told") %}<form method="post" action="/orders/{{ c.id }}/arrived-told" data-once data-confirm-title="Клиенту уже сообщили?" data-confirm="Сообщение «можно забирать» не будет отправлено, напоминания прекратятся." data-confirm-ok="Да, сообщили"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Клиенту сообщили</button></form>{% endif %}</div></div>{% endif %}
 {# no «Что делать сейчас» (audit 14, П14; the owner 08.11) #}
 {% if own_sale %}{% include "_point_sale.html" %}{% endif %}{# the point edits its own sale here; the window stays read-only for it #}
-{% include "_order_window.html" %}{% with where_ids=c["items"]|map(attribute="goods_id")|reject("equalto", "point")|unique|list, where_order=c.id %}{% if where_ids %}{% include "_stock_where.html" %}{% endif %}{% endwith %}
+{% include "_order_window.html" %}{% with where_ids=c["items"]|map(attribute="goods_id")|select|reject("equalto", "point")|unique|list, where_order=c.id %}{% if where_ids %}{% include "_stock_where.html" %}{% endif %}{% endwith %}
 {% include "_order_supplier.html" %}{# right under the window, as in the prototype of the audit #}
 {% include "_order_intercity.html" %}
 {% if messages %}{% call entity_ui.section("Сообщения по заказу", id="messages") %}<div class="card-body row" style="gap:var(--s-3);flex-wrap:wrap;align-items:center">

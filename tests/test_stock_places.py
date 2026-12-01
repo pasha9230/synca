@@ -188,3 +188,37 @@ def test_the_page_the_rights_and_the_switch(tmp_path):
     card_page = client.get("/orders/%d" % ids["placed"]).get_data(as_text=True)
     assert "data-stock-where" in card_page and "этот заказ" in card_page and "Свой склад · Склад" in card_page
     assert "data-stock-where" not in manager(app, conn, alpha, "gamma2").get("/orders/%d" % ids["moving"]).get_data(as_text=True)
+
+
+def test_return_stages_undone_take_test_point_and_shared_code(tmp_path):
+    app, client, tok, conn, alpha, test_point = setup(tmp_path)
+    back = card(conn, alpha, "Глеб", "return_given")
+    item(conn, back, G1, 2)
+    late = card(conn, alpha, "Дина", "placed")
+    undone = item(conn, late, G2, 1)
+    conn.execute("INSERT INTO order_item_oth (item_id, order_id, from_item, from_order, qty, at, author, undone_at) "
+                 "VALUES (?,?,0,0,1,?,'owner',?)", (undone, late, NOW, NOW))
+    hidden = card(conn, test_point, "Тест", "moving")
+    item(conn, hidden, G1, 5)
+    conn.commit()
+    rows = sp.rows(conn)
+    [oth] = [r for r in rows if r["kind"] == "oth"]
+    assert (oth["order_id"], oth["qty"], oth["sale"], oth["status"]) == (back, 2, 0, "На возврат")     # lies at the point, not on sale
+    assert by(rows, "transit") == [(G2, 1, late)] and not by(rows, "at_point")                        # a take undone: on the way again
+    assert sp.where(conn, [G2]) == {G2: [r for r in rows if r["goods_id"] == G2]}                    # the card reads the same rows
+    assert sp.where(conn, ["нет такой"]) == {}
+    conn.execute("INSERT INTO catalog_item (goods_id, supplier_id, data, first_seen, last_seen, last_stock, last_price, gone_since) "
+                 "VALUES ('s2-1', 2, ?, '', '', 1, 0, '')", (offer("s2-1", "C-1", "Дубль", "Alfa", "summer", 205, 55, 16),))
+    sp.set_own_on(conn, True, NOW, "owner")
+    place = sp.add_place(conn, "Склад", NOW, "owner")
+    try:
+        sp.move(conn, "in", place, "C-1", 1, NOW, "owner")
+        raise AssertionError("a code of two suppliers must be refused")
+    except sp.StockError as err:
+        assert "Id" in str(err)
+    assert sp.move(conn, "in", place, "s2-1", 1, NOW, "owner") == 1
+    try:
+        sp.add_place(conn, "склад", NOW, "owner")
+        raise AssertionError("the same name in another case")
+    except sp.StockError:
+        pass

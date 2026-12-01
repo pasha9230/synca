@@ -90,11 +90,13 @@ def _info_row(r) -> dict:
             "size": size_of(r[10], r[11], r[12])}
 
 
-def _catalog(conn, goods: Optional[Iterable[str]] = None) -> Dict[str, dict]:
-    """goods_id → what the supplier's card says of it (catalog_item); `goods` narrows (None: every position)."""
+def _catalog(conn, goods: Optional[Iterable[str]] = None, live: bool = False) -> Dict[str, dict]:
+    """goods_id → what the supplier's card says of it (catalog_item); `goods` narrows (None: every position; with `live` only those the
+    supplier lists now with stock — not the whole archive of the gone ones)."""
     try:
         if goods is None:
-            return {r[0]: _info_row(r) for r in conn.execute(_INFO_SQL)}
+            sql = _INFO_SQL + (" WHERE c.gone_since = '' AND c.last_stock > 0" if live else "")
+            return {r[0]: _info_row(r) for r in conn.execute(sql)}
         wanted = sorted({str(g) for g in goods if g})
         out = {}
         for at in range(0, len(wanted), 500):
@@ -127,14 +129,22 @@ def _supplier_rows(conn, cards: Dict[str, dict]) -> List[dict]:
     return out
 
 
+_OTH_ANY = ("SELECT 1 FROM order_item i JOIN order_card c ON c.id = i.order_id JOIN order_stage s ON s.id = c.stage_id "
+            "WHERE s.code IN ('oth', 'return_agree', 'return_given') AND i.qty >= 1 AND i.goods_id IN (%s) LIMIT 1")
+
+
 def _oth_rows(conn, goods, test) -> List[dict]:
     from . import order_oth, orders, oth_stock
     try:
-        stock = order_oth.stock(conn)["stock"]
+        wanted = sorted(goods or ())
+        if goods is not None and (not wanted or len(wanted) <= 500 and conn.execute(_OTH_ANY % ",".join("?" * len(wanted)), wanted).fetchone() is None):
+            stock = []                                     # a card: none of its positions is on ОТХ — the whole stock is not read
+        else:
+            stock = order_oth.stock(conn)["stock"]
     except sqlite3.OperationalError:
         return []
     sale: Dict[int, int] = {}
-    for r in oth_stock._rows(conn, manual=False):
+    for r in (oth_stock._rows(conn, manual=False) if stock else []):
         sale[r["item_id"]] = sale.get(r["item_id"], 0) + int(r["qty"])
     out = []
     for r in stock:
@@ -156,13 +166,20 @@ def _oth_rows(conn, goods, test) -> List[dict]:
 _ORDER_SQL = ("SELECT i.id, i.order_id, i.goods_id, i.code, i.name, i.brand_key, i.season, i.qty, c.point_id, COALESCE(p.name, ''), "
               "c.webmim_number, s.role, s.name, EXISTS (SELECT 1 FROM order_item_oth t WHERE t.item_id = i.id AND t.undone_at = '') "
               "FROM order_item i JOIN order_card c ON c.id = i.order_id JOIN order_stage s ON s.id = c.stage_id LEFT JOIN point p ON p.id = c.point_id "
-              "WHERE s.role IN (%s) AND i.qty >= 1 AND i.goods_id != ? ORDER BY c.id, i.id" % ",".join("?" * len(OPEN_ROLES)))
+              "WHERE s.role IN (%s) AND i.qty >= 1 AND i.goods_id != ?" % ",".join("?" * len(OPEN_ROLES)))
 
 
 def _order_rows(conn, goods, test) -> List[dict]:
     from . import orders
+    sql, args = _ORDER_SQL, list(OPEN_ROLES) + [orders.POINT_GOODS]
+    if goods is not None:
+        wanted = sorted(goods)
+        if not wanted:
+            return []
+        if len(wanted) <= 500:                             # a card: only its positions
+            sql, args = sql + " AND i.goods_id IN (%s)" % ",".join("?" * len(wanted)), args + wanted
     try:
-        rows = conn.execute(_ORDER_SQL, list(OPEN_ROLES) + [orders.POINT_GOODS]).fetchall()
+        rows = conn.execute(sql + " ORDER BY c.id, i.id", args).fetchall()
     except sqlite3.OperationalError:
         return []
     out = []
@@ -199,7 +216,7 @@ def rows(conn, goods: Optional[Iterable[str]] = None, kinds: Optional[Iterable[s
     kinds = set(kinds or KINDS)
     test = oth_stock._test_points(conn)
     found: List[dict] = []
-    cards = _catalog(conn, goods)
+    cards = _catalog(conn, goods, live=True) if "supplier" in kinds else {}
     if "supplier" in kinds:
         found += _supplier_rows(conn, cards)
     if "oth" in kinds:
@@ -208,6 +225,7 @@ def rows(conn, goods: Optional[Iterable[str]] = None, kinds: Optional[Iterable[s
         found += [r for r in _order_rows(conn, goods, test) if r["kind"] in kinds]
     if "own" in kinds and own_on(conn):
         found += _own_rows(conn, goods)
+    cards.update(_catalog(conn, {r["goods_id"] for r in found if r["goods_id"] not in cards}))
     for r in found:
         info = cards.get(r["goods_id"]) or {}
         r["code"] = r["code"] or info.get("code", "")
@@ -290,7 +308,11 @@ def add_place(conn, name, now: str, author: str) -> int:
         raise StockError("Название склада: от 1 до %d знаков." % NAME_MAX)
     if any(n.casefold() == name.casefold() for (n,) in conn.execute("SELECT name FROM stock_place")):
         raise StockError("Склад с таким названием уже есть.")
-    place_id = conn.execute("INSERT INTO stock_place (name, kind, created_at, created_by) VALUES (?, 'own', ?, ?)", (name, now, author)).lastrowid
+    try:
+        place_id = conn.execute("INSERT INTO stock_place (name, kind, created_at, created_by) VALUES (?, 'own', ?, ?)", (name, now, author)).lastrowid
+    except sqlite3.IntegrityError:                         # the same name a moment ago (another press)
+        conn.rollback()
+        raise StockError("Склад с таким названием уже есть.")
     store.write_audit(conn, now, author, "stock_place_added", {"id": place_id, "name": name})
     conn.commit()
     return place_id
@@ -302,13 +324,18 @@ def balance(conn, place_id, goods_id) -> int:
 
 
 def find_goods(conn, text) -> Optional[dict]:
-    """A position of the catalog by its id or its supplier's code (exactly): {goods_id, name} or None."""
+    """A position of the catalog by its id or its supplier's code (exactly): {goods_id, name} or None. A code two suppliers share is refused
+    (StockError: the Id tells them apart)."""
     text = str(text or "").strip()
     if not text:
         return None
-    row = conn.execute("SELECT goods_id, COALESCE(json_extract(data, '$.name_orig'), json_extract(data, '$.name'), '') FROM catalog_item "
-                       "WHERE goods_id = ? UNION ALL SELECT goods_id, COALESCE(json_extract(data, '$.name_orig'), json_extract(data, '$.name'), '') "
-                       "FROM catalog_item WHERE json_extract(data, '$.code') = ? LIMIT 1", (text, text)).fetchone()
+    name = "COALESCE(json_extract(data, '$.name_orig'), json_extract(data, '$.name'), '')"
+    row = conn.execute("SELECT goods_id, %s FROM catalog_item WHERE goods_id = ?" % name, (text,)).fetchone()
+    if row is None:
+        found = conn.execute("SELECT goods_id, %s FROM catalog_item WHERE json_extract(data, '$.code') = ? LIMIT 2" % name, (text,)).fetchall()
+        if len(found) > 1:
+            raise StockError("Код %s есть у нескольких поставщиков: укажите Id позиции." % text)
+        row = found[0] if found else None
     return {"goods_id": row[0], "name": row[1] or ""} if row else None
 
 

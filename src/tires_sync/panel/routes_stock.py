@@ -43,7 +43,7 @@ def register(app) -> None:
         f = sp.Filters(kind=kind if kind in kinds else "", point=_int("point"), brand=str(request.args.get("brand", ""))[:40],
                        size=str(request.args.get("size", ""))[:20], season=request.args.get("season", "") if request.args.get("season") in sp.SEASONS else "",
                        query=str(request.args.get("q", ""))[:80])
-        found = sp.narrow(sp.rows(conn), f)
+        found = sp.narrow(sp.rows(conn, kinds=[f.kind] if f.kind else None), f)
         page = max(_int("page") or 1, 1)
         shown = found[(page - 1) * PAGE:page * PAGE]
         keep = [(k, v) for k, v in (("kind", f.kind), ("point", f.point or ""), ("brand", f.brand), ("size", f.size), ("season", f.season),
