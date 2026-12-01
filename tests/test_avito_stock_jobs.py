@@ -251,6 +251,7 @@ def test_the_page_shows_the_preview_the_check_the_journal_and_the_accounts(tmp_p
     assert 'name="ad" value="100"' in html and "номер на Авито узнаем при отправке" in html
     assert "Остатки у аккаунта выключены" in html and "Передать выбранные" in html
     assert "Несколько аккаунтов сразу" in html and "Журнал отправок" in html
+    assert "Мастер-ключ недоступен" not in html                             # the key is there: no false alarm on this page
     card = c.get("/connections/avito/1").get_data(as_text=True)
     assert 'name="steps" value="0:4, 8:8, 30:12, 48:16, 62:20"' in card and 'href="/connections/avito/1/stock"' in card
 

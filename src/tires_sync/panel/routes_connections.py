@@ -746,7 +746,7 @@ def register(app) -> None:
         accounts = [dict(a, label=connections.display_name(conn, a["id"]), stock=avito_stock.config(conn, a["id"]),
                          summary=avito_stock.summary(conn, a["id"])) for a in connections.list_accounts(conn)]
         return render_template(
-            "conn_avito_stock.html", tabs=tabs(conn, "avito", account_id), a=dict(account, label=connections.display_name(conn, account_id)),
+            "conn_avito_stock.html", tabs=tabs(conn, "avito", account_id), box_ok=app.config.get("SECRET_BOX") is not None, a=dict(account, label=connections.display_name(conn, account_id)),
             preview=avito_stock.preview(conn, account, parsed, feed_root), check=avito_stock.last_check(conn, account_id),
             job=avito_stock.job_state(conn, account_id), journal=avito_stock.journal_rows(conn, account_id, failed=failed),
             failed=failed, summary=avito_stock.summary(conn, account_id), accounts=accounts, mode_labels=avito_stock.MODE_LABELS)
