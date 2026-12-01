@@ -185,7 +185,7 @@ def _reserves(conn, start, end, today, sc, f) -> List[dict]:
 def _oth(conn, start, end, today, sc, f) -> List[dict]:
     """The seventh day on «На ОТХ» (the day it entered is the first): ask_due's day, of the orders ask_seventh_day moves — those of
     order_oth._HELD_SQL (no agreed return, no pieces marked returned, not to another city) that entered since the first tick of the rule
-    (order_oth.SINCE_KEY; none before it ticked), with a point, not kept «не возвращаем»."""
+    (order_oth.SINCE_KEY; none before it ticked), with a point, not the point's own sale nor kept «не возвращаем»."""
     since = order_oth.store_value(conn, order_oth.SINCE_KEY)
     if not since:
         return []
@@ -193,10 +193,13 @@ def _oth(conn, start, end, today, sc, f) -> List[dict]:
     last = (_d(end) - timedelta(days=order_oth.HOLD_DAYS)).isoformat()
     rows = _orders(conn, sc, f, "c.id IN (SELECT h.id FROM (%s) h) AND c.point_id IS NOT NULL AND substr(c.entered_at, 1, 10) >= ? "
                    "AND substr(c.entered_at, 1, 10) <= ?" % order_oth._HELD_SQL, [since, first, last], "c.entered_at")
-    out = []
+    from . import order_points
+    out, own = [], {}
     for card in rows:
-        if order_oth._kept(conn, {"id": card["id"], "entered_at": card["more"][0]}):
-            continue
+        if card["point_id"] not in own:
+            own[card["point_id"]] = order_points.own_sales(conn, card["point_id"])
+        if card["id"] in own[card["point_id"]] or order_oth._kept(conn, {"id": card["id"], "entered_at": card["more"][0]}):
+            continue                                 # a point's own sale and «не возвращаем» never move
         day = (_d(card["more"][0]) + timedelta(days=order_oth.HOLD_DAYS)).isoformat()
         out.append(_of_order(day, "oth", card, "ОТХ 7-й день", sc, time=order_oth.ASK_AT, late=day < today,
                              note="Уходит в «Согласование возврата»; накануне — «Срок хранения ОТХ истекает завтра»"))
