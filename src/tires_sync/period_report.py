@@ -743,10 +743,13 @@ def settlements(conn, period_ids: Iterable[int]) -> List[dict]:
         period = finance_split.get_period(conn, pid)
         if period is None:
             continue
-        rows = conn.execute("SELECT s.id, s.op_id, s.payer, s.receiver, o.amount, s.day, s.author, s.at FROM period_settle s "
+        rows = conn.execute("SELECT s.id, s.op_id, o.wallet_from, o.wallet_to, o.amount, o.day, s.author, s.at FROM period_settle s "
                             "JOIN finance_op o ON o.id = s.op_id AND o.deleted_at = '' WHERE s.period_id = ? AND s.undone_at = '' "
                             "ORDER BY s.id", (pid,)).fetchall()            # a transfer deleted in the journal pays nothing
+        from . import finance_ledger
         pays = [dict(zip(("id", "op_id", "payer", "receiver", "amount", "day", "author", "at"), r)) for r in rows]
+        for x in pays:                                    # the wallets as the journal has them now (a transfer edited there counts so)
+            x["payer"], x["receiver"] = finance_ledger.member_of(x["payer"]), finance_ledger.member_of(x["receiver"])
         for p in period["result"]["people"]:
             if abs(p["result"]) < 1:
                 continue
