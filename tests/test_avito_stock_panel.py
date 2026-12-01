@@ -35,7 +35,7 @@ def test_the_list_of_one_code_and_the_ceiling_are_saved_and_shown(tmp_path):
     _, client, tok = setup(tmp_path)
     answer = post(client, "/connections/accounts/1/stock", tok, mode="list", codes="123456", cap="20")
     assert answer.status_code == 302
-    assert saved(tmp_path) == ({"mode": "list", "codes": ["123456"], "cap": 20}, 1)
+    assert saved(tmp_path) == ({"mode": "list", "codes": ["123456"], "cap": 20, "steps": [[0, 4], [8, 8], [30, 12], [48, 16], [62, 20]], "exclude": []}, 1)
     html = client.get("/connections/avito/1").get_data(as_text=True)
     assert 'name="mode" value="list" checked' in html and "123456</textarea>" in html and 'value="20"' in html
 
@@ -43,7 +43,7 @@ def test_the_list_of_one_code_and_the_ceiling_are_saved_and_shown(tmp_path):
 def test_a_wrong_form_changes_nothing_and_says_why(tmp_path):
     _, client, tok = setup(tmp_path)
     post(client, "/connections/accounts/1/stock", tok, mode="list", codes="", cap="")
-    assert saved(tmp_path) == ({"mode": "off", "codes": [], "cap": None}, 0)
+    assert saved(tmp_path) == ({"mode": "off", "codes": [], "cap": None, "steps": [[0, 4], [8, 8], [30, 12], [48, 16], [62, 20]], "exclude": []}, 0)
     assert "без кодов" in client.get("/connections/avito/1").get_data(as_text=True)
     post(client, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="ноль")
     assert saved(tmp_path)[0]["mode"] == "off"
@@ -69,4 +69,4 @@ def test_only_the_owner_switches_it_a_partner_or_a_manager_gets_403(tmp_path, mo
         answer = client.post("/connections/accounts/1/stock", data={"csrf": "tok", "mode": "all", "codes": "", "cap": ""})
         assert answer.status_code == 403, role
     conn.close()
-    assert saved(tmp_path) == ({"mode": "off", "codes": [], "cap": None}, 0)
+    assert saved(tmp_path) == ({"mode": "off", "codes": [], "cap": None, "steps": [[0, 4], [8, 8], [30, 12], [48, 16], [62, 20]], "exclude": []}, 0)
