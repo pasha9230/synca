@@ -3,8 +3,9 @@ economics («Юнит-экономика») read it, nothing else (the old suppl
 
 A term: a brand of the supplier, a season (any / winter / summer / all-season), a size (any / «до R17 вкл.» / «выше R17» / one R),
 «Условия поставщика %» and «ЁЖ %» (our own percent), «Действует с». The expected margin of a position = the purchase (supplier_price × qty)
-× (supplier % + ЁЖ %) / 100. The rows moved from supplier_terms keep their split (discount, bonus, markdown) so the unit economics and
-«Применить уценки к ценам» count exactly as before; a term typed here has no markdown and never reaches the prices.
+× (supplier % + ЁЖ %) / 100. The rows moved from supplier_terms keep their split (discount, bonus, markdown) so the unit economics
+count exactly as before. Terms are typed here by hand only (the owner 2026-12-01): the table upload and «Применить уценки к ценам» are gone;
+the rows they wrote stay as they are. A term never reaches the prices: those are typed in «Бренды и наценки».
 
 History: a term is never changed nor deleted. A new term of the same brand, season and size is a new version: the one whose «Действует с»
 is the latest on the day wins (on the same day, the one saved last). The day of an order: the day of the WebMIM invoice, else the day the order
@@ -118,7 +119,7 @@ def add_term(conn, row: dict, now: str, author: str, brand_keys: Optional[Iterab
 
 
 def list_terms(conn, with_replaced: bool = False) -> List[dict]:
-    """The terms that count; with_replaced: the page's history too (the rows a CSV of the same day replaced, terms.import_csv)."""
+    """The terms that count; with_replaced: the page's history too (the rows a CSV of the same day replaced, while the upload was there)."""
     names = [c.strip() for c in COLUMNS.split(",")]
     rows = conn.execute("SELECT %s FROM calc_terms%s ORDER BY brand_key, season, radius, size_class, valid_from DESC, id DESC"
                         % (COLUMNS, "" if with_replaced else " WHERE replaced = ''")).fetchall()
@@ -126,7 +127,7 @@ def list_terms(conn, with_replaced: bool = False) -> List[dict]:
 
 
 def as_unit(t: dict) -> dict:
-    """A term in the shape of the unit economics (economics.unit, order_item.terms, terms.pricing_from_terms): the split of a moved row as
+    """A term in the shape of the unit economics (economics.unit, order_item.terms): the split of a moved row as
     it was; a typed term is all bonus (the margin is the same: discount and bonus add up), no markdown."""
     discount = float(t["discount_pct"]) if t.get("discount_pct") is not None else 0.0
     bonus = float(t["bonus_pct"]) if t.get("bonus_pct") is not None else float(t["supplier_pct"]) - discount
