@@ -208,6 +208,20 @@ def test_the_profit_is_counted_by_the_terms_of_the_panel(table):
     assert {r["Прибыль ₽"] for r in sheet.rows_of(conn, other, NOW).values()} == {""}                  # «О»: none (the owner)
 
 
+def test_a_written_profit_is_never_made_empty_while_the_order_is_sold():
+    """The owner 28.11: never «value → empty» (the review 2026-12-01: a brand with no term). «О»/«Н»: the profit goes, as before."""
+    base = {c: "" for c in sheet.SENT}
+    written = {"tires:1:1": dict(base, **{"Артикул": "1", "Телефон": "89000000000", "Реализация": "Р", "Прибыль ₽": 3025.0,
+                                          "Прибыль %": 12.9, "Условие ₽": 3000.0, "ЕЖ ₽": 1180.0})}
+    now = {"tires:1:1": dict(base, **{"Артикул": "1", "Телефон": "89000000000", "Реализация": "Р", "Этап": "Выполнено",
+                                      "Прибыль ₽": "", "Прибыль %": "", "Условие ₽": "", "ЕЖ ₽": ""})}
+    [op] = sheet.changes(now, written)
+    assert op["fields"] == {"Этап": "Выполнено"} and "extra" not in op
+    gone = {"tires:1:1": dict(now["tires:1:1"], **{"Реализация": "Н"})}
+    [op] = sheet.changes(gone, written)
+    assert op["fields"]["Прибыль ₽"] == "" and op["fields"]["Реализация"] == "Н" and op["extra"] == {"Условие ₽": "", "ЕЖ ₽": ""}
+
+
 def test_the_notices_are_the_time_the_last_message_went(table):
     conn, box, fake = table
     templates.add_samples(conn)

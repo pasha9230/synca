@@ -596,6 +596,18 @@ def _differs(column: str, before, now) -> bool:
     return before != now
 
 
+PROFIT_CELLS = ("Прибыль ₽", "Прибыль %", "Условие ₽", "ЕЖ ₽")
+
+
+def _kept_profit(fields: dict, before: Optional[dict]) -> set:
+    """The profit cells written that the panel would make empty while the order is still sold («Р»/«Б»): never sent (the owner 28.11 —
+    never «value → empty»; the review 2026-12-01: a brand with no term in «Условия расчёта», a purchase of 0). An order no longer sold
+    («О»/«Н», back in work) takes its profit away as before."""
+    if not before or fields.get("Реализация") not in (REALIZED, FROM_STOCK):
+        return set()
+    return {c for c in PROFIT_CELLS if c in fields and fields[c] == "" and before.get(c, "") not in ("", None)}
+
+
 def changes(now_rows: Dict[str, dict], written: Dict[str, dict], follow=(), grey: bool = False) -> List[dict]:
     """What to send: a new position with every column (`create`), a written one with the columns of UPDATED that changed and the cells
     of CHECK as written (the script writes nothing into a row that no longer has them). A row marked `_missing` (rewritten by hand, or
@@ -607,13 +619,15 @@ def changes(now_rows: Dict[str, dict], written: Dict[str, dict], follow=(), grey
     for mark, fields in now_rows.items():
         before = written.get(mark)
         extra = {c: fields[c] for c in OPTIONAL if c in fields and fields[c] != (before or {}).get(c, "")}   # never «Примечание» (oth_note_ops)
+        kept = _kept_profit(fields, before)
+        extra = {c: v for c, v in extra.items() if c not in kept}
         if before is None:
             op = {"key": mark, "create": True, "fields": {c: fields[c] for c in SENT}}
             if grey:
                 op["shade"] = True
         elif not before.get("_missing") and not before.get("_removed"):  # a row removed before 2026-11-11 is never made again (the owner)
             base = dict(before, **({"Телефон": before[SEEN_PHONE]} if SEEN_PHONE in before else {}))   # a phone of before 24.11: not sent
-            diff = {c: fields[c] for c in UPDATED + (FOLLOWED if mark in follow else ()) if _differs(c, base.get(c), fields[c])}
+            diff = {c: fields[c] for c in UPDATED + (FOLLOWED if mark in follow else ()) if _differs(c, base.get(c), fields[c]) and c not in kept}
             shade = grey != bool(before.get("_grey"))
             if not diff and not extra and not shade:
                 continue
