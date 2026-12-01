@@ -193,7 +193,7 @@ def _agree_marked_oth(conn, card: dict, day: str, now: str, author: str) -> int:
         parts = {item_id: qty for item_id, qty in parts.items() if qty > 0}
         if not parts:
             raise order_oth.OthError("Отмеченных к возврату шин не осталось: обновите страницу.")
-        agreement = next((s for s in orders.list_stages(conn) if s["code"] == orders.RETURN_AGREE), None)
+        agreement = orders.role_stage(conn, orders.RETURN_AGREE, card)
         if agreement is None:
             raise order_oth.OthError("Этап согласования возврата не настроен.")
         if parts != held:

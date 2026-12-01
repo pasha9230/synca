@@ -196,7 +196,7 @@ def stage_codes(conn) -> Dict[str, Optional[str]]:
         out[_norm(name)] = code
     for code, name in orders.OLD_NAMES_2026_11_03.items():
         out.setdefault(_norm(name), code)
-    for s in orders.list_stages(conn):
+    for s in orders.all_stages(conn):
         out[_norm(s["name"])] = s["code"] or None
     return out
 

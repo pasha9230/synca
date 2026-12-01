@@ -361,6 +361,11 @@ CREATE TABLE IF NOT EXISTS order_stage (
     name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#98A2B3', position INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'open',
     hint TEXT NOT NULL DEFAULT '', limit_hours INTEGER NOT NULL DEFAULT 0
 );
+-- the funnels of the orders (the owner 2026-12-01, step 1 of the map): «Воронка 1» (id 1) is the one every order had before; a stage
+-- belongs to one funnel (order_stage.pipeline_id), an order to the funnel of its stage (order_card.pipeline_id, kept by a trigger)
+CREATE TABLE IF NOT EXISTS order_pipeline (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS order_card (
     id INTEGER PRIMARY KEY AUTOINCREMENT, pipeline_id INTEGER NOT NULL DEFAULT 1, stage_id INTEGER NOT NULL,
     client_name TEXT NOT NULL DEFAULT '', client_phone TEXT NOT NULL DEFAULT '', avito_chat TEXT NOT NULL DEFAULT '',
@@ -800,6 +805,30 @@ CREATE TABLE IF NOT EXISTS period_send (
 """
 
 
+def _migrate_stage_roles(conn) -> None:
+    """«Роль этапа» (the owner 2026-12-01): the system meaning of a stage, apart from its name — the code it had (1:1; the own stages have
+    none: «обычный этап»). The code and the role are always the same (orders.add_stage, orders.create_pipeline): the rules that look at the
+    code look at the role. «Воронка 1» (id 1): the funnel of every stage and order made before. An order's funnel is its stage's (trigger)."""
+    _add_column(conn, "order_stage", "role", "TEXT NOT NULL DEFAULT ''")
+    triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'order_%'")}
+    wanted = ("order_stage_role_insert", "order_stage_role_update", "order_card_pipeline_insert", "order_card_pipeline_move")
+    if (all(t in triggers for t in wanted)                       # nothing to do (every start after the first): no write, no lock
+            and conn.execute("SELECT 1 FROM order_pipeline WHERE id = 1").fetchone()
+            and not conn.execute("SELECT 1 FROM order_stage WHERE role IS NOT COALESCE(code, '') LIMIT 1").fetchone()):
+        return
+    conn.execute("UPDATE order_stage SET role = COALESCE(code, '') WHERE role IS NOT COALESCE(code, '')")
+    conn.execute("INSERT OR IGNORE INTO order_pipeline (id, name, position, created_at) VALUES (1, 'Воронка 1', 0, '')")
+    for event in ("INSERT", "UPDATE OF code"):                        # the role is the code, whoever writes the stage
+        conn.execute("CREATE TRIGGER IF NOT EXISTS order_stage_role_%s AFTER %s ON order_stage WHEN NEW.role IS NOT COALESCE(NEW.code, '') "
+                     "BEGIN UPDATE order_stage SET role = COALESCE(NEW.code, '') WHERE id = NEW.id; END" % (event.split()[0].lower(), event))
+    for event in ("INSERT", "UPDATE OF stage_id"):
+        name = "order_card_pipeline_" + ("insert" if event == "INSERT" else "move")
+        conn.execute("CREATE TRIGGER IF NOT EXISTS %s AFTER %s ON order_card BEGIN UPDATE order_card SET pipeline_id = "
+                     "COALESCE((SELECT pipeline_id FROM order_stage WHERE id = NEW.stage_id), NEW.pipeline_id) WHERE id = NEW.id "
+                     "AND pipeline_id IS NOT COALESCE((SELECT pipeline_id FROM order_stage WHERE id = NEW.stage_id), NEW.pipeline_id); END" % (name, event))
+    conn.commit()
+
+
 def _add_column(conn, table: str, column: str, ddl: str) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(%s)" % table)}
     if column in columns:
@@ -946,6 +975,7 @@ def _migrate(conn) -> None:
         conn.execute("INSERT OR IGNORE INTO client_terms (subject, brands_mode) VALUES ('*', 'own')")
         conn.commit()
     _add_column(conn, "order_stage", "on_board", "INTEGER NOT NULL DEFAULT 1")       # «Показывать на доске» (the owner 2026-11-03)
+    _migrate_stage_roles(conn)                                        # «Роль этапа» and «Воронка 1» (the owner 2026-12-01)
     from . import orders                                              # the owner 2026-11-03: the new names of the stages, once
     orders.rename_default_stages(conn, moscow_iso())
     orders.hide_default_off_board(conn, moscow_iso())

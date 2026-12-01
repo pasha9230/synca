@@ -167,7 +167,7 @@ def act(conn, card: dict, action: str, who: str, now: str, deliver, notify, tell
     if code not in sources:
         return ("не подходит: заказ на этапе «%s»" % card["stage"]["name"],
                 "Заказ №%s на этапе «%s»: эта отметка ему не подходит." % (mgr.label(card), card["stage"]["name"]), False)
-    stage_id = next(s["id"] for s in orders.list_stages(conn) if s["code"] == target)
+    stage_id = orders.role_stage(conn, target, card)["id"]
     outcome, answer = mgr.apply(conn, card, stage_id, who, now, deliver)
     return outcome, answer, not outcome.startswith("не ")
 
@@ -434,7 +434,7 @@ def _tab_of(row: dict) -> str:
 
 def _order_day(conn, card: dict) -> str:
     """«от ДД.ММ.ГГГГ» of the card: the day the order last entered «Заказ оформлен», else the day it was made (never «today» by default)."""
-    placed = next((s["name"] for s in orders.list_stages(conn) if s["code"] == "placed"), None)
+    placed = (orders.role_stage(conn, "placed", card) or {}).get("name")
     row = conn.execute("SELECT at FROM order_event WHERE order_id = ? AND kind = 'stage' AND text LIKE ? ORDER BY id DESC LIMIT 1",
                        (card["id"], "%→ «" + (placed or "") + "»")).fetchone() if placed else None
     day = str(row[0] if row else card["created_at"] or "")[:10]
@@ -534,7 +534,7 @@ def nav_counts(conn, point_id) -> dict:
         return {"mypoint": 0, "handed": 0, "orders": 0}
     since = (date.fromisoformat(local_iso()[:10]) - timedelta(days=HANDED_DAYS)).isoformat()
     mine = points.own_sales(conn, point_id)
-    stages = {st["id"]: st for st in orders.list_stages(conn)}
+    stages = {st["id"]: st for st in orders.all_stages(conn)}
     new = [cid for cid, sid in conn.execute("SELECT id, stage_id FROM order_card WHERE point_id = ?", (point_id,))
            if cid in mine and points.point_column(stages[sid]) == "new"]               # as the chip «Новый заказ» counts
     return {"mypoint": len(_cards(conn, point_id)) + len(order_oth.to_return(conn, point_id)),

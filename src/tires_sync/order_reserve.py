@@ -637,7 +637,7 @@ def _to_oth(conn, card: dict, now: str, reason: str, said: str, failed: str):
     """The order goes from «Товар на точке» to «На ОТХ» with one record `said` («… %s» takes the stage's name); a refusal of the move is
     the red record `failed`. Once per stay (OTH_MARK). Returns the stage, or None when nothing moved."""
     marker = OTH_MARK % (card["entered_at"] or "")
-    oth = next((s for s in orders.list_stages(conn) if s["code"] == "oth"), None)
+    oth = orders.role_stage(conn, "oth", card)
     if oth is None:
         return None
     try:

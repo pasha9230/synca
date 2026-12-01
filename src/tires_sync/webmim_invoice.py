@@ -181,7 +181,7 @@ def _targets(conn, server: str, rows: Dict[str, dict]) -> Dict[str, dict]:
     from . import oth_sale, webmim_match
     by_id = {o["id"]: o for o in rows.values()}
     by_number = {webmim_match.digits(o["number"]): o for o in rows.values() if webmim_match.digits(o["number"])}
-    kinds = {s["id"]: s["kind"] for s in orders.list_stages(conn)}
+    kinds = {s["id"]: s["kind"] for s in orders.all_stages(conn)}
     elsewhere = webmim_match.made_elsewhere(conn, server) | oth_sale.borrowed_ids(conn)
     snap = {o["id"]: o for o in webmim_match.snapshot(conn, server)}
     elsewhere |= webmim_match.foreign_cards(conn, list(snap.values()))   # the number of another customer's order: not theirs

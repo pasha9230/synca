@@ -479,7 +479,7 @@ def oth_offer(conn, card: dict, stage_id) -> Optional[dict]:
         return None
     if own_point() is not None and card["id"] in points.own_sales(conn, own_point()):
         return None                                                        # the point's own tyres: no «На ОТХ» (it lies at the point anyway)
-    stage = next((s for s in orders.list_stages(conn) if s["id"] == stage_id), None)
+    stage = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
     return stage if stage is not None and stage["code"] in OTH_OFFER else None
 
 
@@ -501,7 +501,7 @@ def back_offer(conn, card: dict, stage_id) -> Optional[dict]:
     the card — a new client (a new order takes the tyres) or the same one (as before); None: move as asked (a point, another stage)."""
     if card["stage"]["code"] != "oth" or own_point() is not None:
         return None
-    stage = next((s for s in orders.list_stages(conn) if s["id"] == stage_id), None)
+    stage = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
     return stage if stage is not None and stage["code"] == "at_point" else None
 
 
@@ -732,8 +732,13 @@ def register(app) -> None:
         view = "list" if request.args.get("v") == "list" else "board"
         point, tag, query = own_point() or _int(request.args.get("p")), request.args.get("t", "").strip()[:30], request.args.get("q", "").strip()[:80]
         returning = request.args.get("r", "") if request.args.get("r", "") in order_oth.FILTERS else ""     # «На возврат» (2026-11-03)
+        pipelines, funnel = ([], orders.DEFAULT_PIPELINE) if own_point() else (orders.list_pipelines(conn), _int(request.args.get("f")))
+        picked = next((s for s in orders.all_stages(conn) if s["id"] == _int(request.args.get("s"))), None) if pipelines else None
+        if funnel not in {p["id"] for p in pipelines}:                   # no funnel asked: the one of the stage asked (a link of «Рабочее место»)
+            funnel = picked["pipeline_id"] if picked else orders.DEFAULT_PIPELINE
         data = orders.board(conn, local_now(), point_id=point, tag=tag, query=query,          # a manager of a point: only the point (common.own_point),
-                            with_sums=own_point() is None, returning=returning)                  # and no sums (the owner 2026-10-26)
+                            with_sums=own_point() is None, returning=returning,                  # and no sums (the owner 2026-10-26);
+                            pipeline_id=funnel)                                                  # the funnel chosen (2026-12-01; «Воронка 1» by default)
         only = _int(request.args.get("s"))                     # one stage (the stages of «Рабочее место» lead here, the owner 2026-10-29)
         if only is not None and not own_point() and any(col["stage"]["id"] == only for col in data["columns"]):    # a point: its four
             data = dict(data, columns=[col for col in data["columns"] if col["stage"]["id"] == only])
@@ -765,14 +770,14 @@ def register(app) -> None:
             found = bool(query or tag or returning or flags)                   # unless a search or a tag found orders there (what was found shows, as the folded ones)
             data = dict(data, columns=[col for col in data["columns"] if col["stage"]["on_board"] or col["stage"]["id"] == only
                                        or (found and col["count"])])
-        extra = dict(date_from=start, date_to=end, bulk_targets=order_bulk.targets(conn), bulk_reason=order_bulk.DEFAULT_REASON, responsible_options=_responsible_options(app, conn)) if office_new() else {}
+        extra = dict(date_from=start, date_to=end, bulk_targets=order_bulk.targets(conn, funnel), bulk_reason=order_bulk.DEFAULT_REASON, responsible_options=_responsible_options(app, conn)) if office_new() else {}
         if office_new() and view == "board":                  # the card of the board (the owner 08.11): the tyres, the count, the account as a label
             known = set() if own_point() else orders.account_tags(conn)
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
                 {t for col in data["columns"] for c in col["cards"] for t in c["tags"] if t.lower() in known}))
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
-                               stages=[] if own_point() else orders.list_stages(conn),
+                               stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
                                flags=flags, flag_filters={} if own_point() else FLAG_FILTERS,
                                waiting={} if own_point() else engine.waiting_counts(conn), inbox_new=0 if own_point() else manager.new_count(conn),
@@ -1077,10 +1082,10 @@ def register(app) -> None:
                               "и проверьте наличие у поставщика." % row["name"][:120], "warning")
         return new_page(conn, {"source": "avito", "deal_kind": "webmim", "responsible": author()}, rows)
 
-    def wait_stage(conn, fields: dict, lines: int = 0) -> tuple:
+    def wait_stage(conn, fields: dict, lines: int = 0, card: Optional[dict] = None) -> tuple:
         """«Лист ожидания» of the new order's window (the owner 2026-11-26): «Поставить в ожидание» makes the order right on «Ожидает
         наличие». It needs the client (a name or a phone) and the wishes in words; the journal names them. (stage, events) or OrderError."""
-        stage = next((s for s in orders.list_stages(conn) if s["code"] == "wait"), None)
+        stage = orders.role_stage(conn, "wait", card)                     # an order of a funnel: its own (2026-12-01)
         if stage is None:
             raise orders.OrderError("В воронке нет этапа «Ожидает наличие».")
         wish = orders._clean("wait_wish", fields.get("wait_wish"), conn)
@@ -1102,11 +1107,15 @@ def register(app) -> None:
         conn = get_conn()
         stamp = local_iso()
         orders.ensure_pipeline(conn, stamp)
+        funnel = _int(request.form.get("f")) or orders.DEFAULT_PIPELINE       # the funnel of the board it was pressed on (2026-12-01)
+        if own_point() is not None or funnel not in {p["id"] for p in orders.list_pipelines(conn)}:
+            funnel = orders.DEFAULT_PIPELINE
         twin = conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.created_by = ? AND s.code = 'new' AND "
-                            + orders.EMPTY_SQL + " ORDER BY c.id DESC LIMIT 1", (author(),)).fetchone()
+                            "s.pipeline_id = ? AND " + orders.EMPTY_SQL + " ORDER BY c.id DESC LIMIT 1", (author(), funnel)).fetchone()
         if twin:
             return redirect("/orders/%d" % twin[0])
-        card_id = orders.create_card(conn, {"source": "avito", "deal_kind": "webmim", "responsible": author()}, stamp, author(), require_contact=False)
+        card_id = orders.create_card(conn, {"source": "avito", "deal_kind": "webmim", "responsible": author()}, stamp, author(), require_contact=False,
+                                     stage=orders._first_stage(conn, funnel))
         return redirect("/orders/%d" % card_id)
 
     @app.route("/orders/new", methods=["POST"])
@@ -1178,7 +1187,7 @@ def register(app) -> None:
                 flash(str(err), "error")
                 return back(card_id)
             changes["cancel_reason"] = reason
-        target = next((s for s in orders.list_stages(conn) if s["id"] == stage_id), None)
+        target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
         # «Шины физически не приезжали?» of «Отменить заказ» (the owner 2026-11-25, point_arrival): «да» — the fee of the order is taken off;
         # nothing to leave on «На ОТХ» then, the question of the point is not asked
         no_arrival = request.form.get("no_arrival") == "yes" and target is not None and target["code"] == "cancel" and has_right("money")
@@ -1275,8 +1284,8 @@ def register(app) -> None:
         asked = session.get("oth_offer") or {}
         if asked.get("card") != card["id"] or card["stage"]["code"] != "at_point":
             return None
-        stages = {s["id"]: s for s in orders.list_stages(conn)}
-        target, oth = stages.get(asked.get("stage_id")), next((s for s in stages.values() if s["code"] == "oth"), None)
+        stages = {s["id"]: s for s in orders.all_stages(conn)}
+        target, oth = stages.get(asked.get("stage_id")), orders.role_stage(conn, "oth", card)
         if target is None or oth is None:
             return None
         return {"target": target, "oth": oth, "cancel_reason": asked.get("cancel_reason", ""), "question": OTH_QUESTION}
@@ -1293,7 +1302,7 @@ def register(app) -> None:
         """The stage of the button «На возврат» of the card: the office, on «На ОТХ», the return not agreed."""
         if card["stage"]["code"] != "oth" or own_point() is not None or not can_post("order_move") or order_oth.return_plan(conn, card["id"]):
             return None
-        return next((s for s in orders.list_stages(conn) if s["code"] == orders.RETURN_AGREE), None)
+        return orders.role_stage(conn, orders.RETURN_AGREE, card)
 
     @app.route("/orders/<int:card_id>/oth-agreed", methods=["POST"])
     @login_required
@@ -1337,7 +1346,7 @@ def register(app) -> None:
         if card_id not in {c["id"] for c in found}:
             found.insert(0, card)
         found = [c for c in found if not order_merge_store.into(conn, c["id"]) and not order_merge_store.is_target(conn, c["id"])]
-        stages = [s for s in orders.list_stages(conn) if s["kind"] == "open" and s["code"] not in orders.RETURN_STAGES]
+        stages = [s for s in orders.list_stages(conn, card["stage"]["pipeline_id"]) if s["kind"] == "open" and s["code"] not in orders.RETURN_STAGES]
         return render_template("orders_merge.html", c=card, found=found, stages=stages, ref={c["id"]: order_merge_store._ref(c) for c in found},
                                label=manager.label)
 
@@ -1584,8 +1593,9 @@ def register(app) -> None:
             merge_items=order_merge_store.items_of(conn, card_id), merge_unordered=order_merge_store.unordered(conn, card),
             oth_at_point=oth_sale.all_from_oth(conn, card) and own_point() is None and can_post("order_oth_at_point"),
             arrival=dict(point_arrival.state(conn, card_id), money=has_right("money")),     # «Шины физически не приезжали?»
-            oth_back=oth_sale.why_not(conn, card) is None and own_point() is None and can_post("order_oth_untake"), oth_offers=oth_sale.offers(conn, card) if own_point() is None and can_post("order_oth_take") else {}, oth_ask=_oth_ask(conn, card), was=shown, part=part, tags=no_account_tags(conn, orders.tag_list(typed["tags"]) if typed and "tags" in typed else card["tags"]), known_tags=no_account_tags(conn, _known_tags(conn)), days=int(orders._seconds_on_stage(card["entered_at"], local_now()) // 86400), stage_day=orders.stage_day(orders.stage_since(conn, card)), stage_at=card["entered_at"] if orders.stage_day(card["entered_at"]) == orders.stage_day(orders.stage_since(conn, card)) else "", stages=orders.list_stages(conn), points=points.list_points(conn),
-            stage_ids={s["code"]: s["id"] for s in orders.list_stages(conn) if s["code"]},
+            oth_back=oth_sale.why_not(conn, card) is None and own_point() is None and can_post("order_oth_untake"), oth_offers=oth_sale.offers(conn, card) if own_point() is None and can_post("order_oth_take") else {}, oth_ask=_oth_ask(conn, card), was=shown, part=part, tags=no_account_tags(conn, orders.tag_list(typed["tags"]) if typed and "tags" in typed else card["tags"]), known_tags=no_account_tags(conn, _known_tags(conn)), days=int(orders._seconds_on_stage(card["entered_at"], local_now()) // 86400), stage_day=orders.stage_day(orders.stage_since(conn, card)), stage_at=card["entered_at"] if orders.stage_day(card["entered_at"]) == orders.stage_day(orders.stage_since(conn, card)) else "", stages=orders.list_stages(conn, card["stage"]["pipeline_id"]), points=points.list_points(conn),
+            pipelines=orders.list_pipelines(conn) if own_point() is None else [],
+            stage_ids={s["code"]: s["id"] for s in orders.list_stages(conn, card["stage"]["pipeline_id"]) if s["code"]},
             events=_with_stubs(events, links), totals=money, return_amount=_return_amount(values, money, card["items"], typed), return_kinds=orders.RETURN_KINDS, sources=orders.SOURCES, deal_kinds=orders.DEAL_KINDS if own_point() is None else POINT_DEAL_KINDS, marks=orders.MARKS,
             tasks=tasks, chat_links=links, order_chat=order_chat, chat_bind=bind, origin=origin, chat_sends=order_autosend.office_sends(chats_store.pending_sends(conn, [ch["id"] for ch in links], local_iso()), own_point() is not None),
             chat_ref=chat_ref, responsible_options=_responsible_options(app, conn, card["responsible"]),
@@ -1739,7 +1749,7 @@ def register(app) -> None:
                     args = order_offers.offer_args(conn, settings, parsed, ref, offer, stamp[:10], account_id)
                 lines.append(dict(args, qty=item["qty"], supplier_price=item["price"], name=item["name"] or args["name"]))
             awaiting_prices = any(line["sale_unit"] is None for line in lines)
-            if awaiting_prices and orders._needs_placed(latest["stage"], orders._placed_stage(conn)):
+            if awaiting_prices and orders._needs_placed(latest["stage"], orders._placed_stage(conn, latest["stage"])):
                 raise orders.OrderError("На этом этапе нельзя загрузить позиции без цены продажи.")
             for line in lines:
                 orders.add_item(conn, card_id, now=stamp, author=who, commit=False, awaiting_sale_price=awaiting_prices, **line)
@@ -1904,7 +1914,7 @@ def register(app) -> None:
         """«Поставить в ожидание» ticked in the card (the owner 2026-11-26: the same block whatever the order came from, a chat among them):
         the fields are saved, the order goes to «Ожидает наличие» (what it lacks for it: a red flash, the order stays)."""
         try:
-            stage, events = wait_stage(conn, orders._row(conn, card_id), len(order_wait.list_wants(conn, card_id)))
+            stage, events = wait_stage(conn, orders._row(conn, card_id), len(order_wait.list_wants(conn, card_id)), orders.get_card(conn, card_id))
             stamp = local_iso()
             if orders.move_card(conn, card_id, stage["id"], stamp, author()):
                 for kind, text in events:
@@ -2257,7 +2267,7 @@ def register(app) -> None:
                 stamp = local_iso()
                 oth_swap.take_client(conn, card_id, item_id, source, stamp, author())
                 flash("Клиент взял все шины заказа №%d: заказ продолжается там, этот ушёл в «Отмену»." % whole, "ok")
-                tell_at_point(conn, whole, next(s for s in orders.list_stages(conn) if s["code"] == "at_point"), stamp)
+                tell_at_point(conn, whole, orders.role_stage(conn, "at_point", orders.get_card(conn, whole)), stamp)
                 return redirect("/orders/%d" % whole)
             vk_before = point_before(conn, card_id)
             pieces = oth_sale.take(conn, card_id, item_id, source, local_iso(), author())
@@ -2301,7 +2311,7 @@ def register(app) -> None:
     def oth_to_point(conn, card_id) -> bool:
         """An order whose tyres all come from «На ОТХ» goes to «Товар на точке» past «Заказ оформлен» (no WebMIM): the client hears «можно
         забирать», the point its own text; the result is flashed. False: not moved."""
-        stage = next((s for s in orders.list_stages(conn) if s["code"] == "at_point"), None)
+        stage = orders.role_stage(conn, "at_point", orders.get_card(conn, card_id))
         now = local_iso()
         try:
             # no date of delivery is put: the tyres are at the point, «Товар в наличии на точке» is shown instead (the owner 2026-10-30)
@@ -2347,7 +2357,7 @@ def register(app) -> None:
             flash("Вернуть заказ клиенту нельзя: шины уже не в записи хранения этого заказа.", "error")
             return back(card_id)
         try:
-            stage = next(s for s in orders.list_stages(conn) if s["code"] == "at_point")
+            stage = orders.role_stage(conn, "at_point", orders.get_card(conn, order))
             stamp = local_iso()
             if orders.move_card(conn, order, stage["id"], stamp, author()):
                 flash("Заказ №%d возвращён клиенту: снова на «%s», номер WebMIM без «О»." % (order, stage["name"]))
@@ -2373,7 +2383,7 @@ def register(app) -> None:
         point (oth_sale.to_new_client, oth_to_point); the same — the old order moves as before."""
         conn = get_conn()
         card = card_or_404(conn, card_id)
-        if back_offer(conn, card, next((s["id"] for s in orders.list_stages(conn) if s["code"] == "at_point"), None)) is None:
+        if back_offer(conn, card, (orders.role_stage(conn, "at_point", card) or {}).get("id")) is None:
             session.pop("oth_back", None)
             flash("Заказ уже не на «На ОТХ».", "error")
             return back(card_id)
@@ -2383,7 +2393,7 @@ def register(app) -> None:
         if request.form.get("answer") == "same":
             session.pop("oth_back", None)
             try:
-                stage = next(s for s in orders.list_stages(conn) if s["code"] == "at_point")
+                stage = orders.role_stage(conn, "at_point", card)
                 stamp = local_iso()
                 if orders.move_card(conn, card_id, stage["id"], stamp, author()):
                     order_oth.moved_by_hand(conn, card, stamp, author())
@@ -2590,9 +2600,13 @@ def register(app) -> None:
         conn = get_conn()
         orders.ensure_pipeline(conn, local_iso())
         counts = {r[0]: r[1] for r in conn.execute("SELECT stage_id, COUNT(*) FROM order_card GROUP BY stage_id")}
-        stages = orders.list_stages(conn)
+        pipelines = orders.list_pipelines(conn)
+        funnel = _int(request.args.get("f"))
+        funnel = funnel if funnel in {p["id"] for p in pipelines} else orders.DEFAULT_PIPELINE
+        stages = orders.list_stages(conn, funnel)
         return render_template(
-            "orders_settings.html", stages=stages, counts=counts, removable=orders.REMOVABLE_SYSTEM, kinds=orders.KIND_NAMES, triggers=rules.TRIGGERS, actions=rules.ACTIONS,
+            "orders_settings.html", stages=stages, pipelines=pipelines, funnel=funnel, roles=orders.ROLES, no_role=orders.NO_ROLE,
+            pipeline_roles=orders.PIPELINE_ROLES, counts=counts, removable=orders.REMOVABLE_SYSTEM, kinds=orders.KIND_NAMES, triggers=rules.TRIGGERS, actions=rules.ACTIONS,
             modes=rules.MODES, templates=[t for t in templates.list_templates(conn) if t["name"] not in message_texts.CODE_NAMES],   # the code's texts: not for rules
             points=points.list_points(conn),
             rules_by_stage={s["id"]: rules.list_rules(conn, s["id"]) for s in stages},
@@ -2607,8 +2621,9 @@ def register(app) -> None:
         kept = order_reserve.words(conn)
         return [{"key": key, "name": name, "value": kept[key]} for key, name in order_reserve.OUTCOMES.items()]
 
-    def _settings_back():
-        return redirect("/orders/settings")
+    def _settings_back(funnel=None):
+        funnel = _int(funnel if funnel is not None else request.form.get("f"))
+        return redirect("/orders/settings" + ("?f=%d#funnels" % funnel if funnel and funnel != orders.DEFAULT_PIPELINE else ""))
 
     @app.route("/orders/settings/responsible", methods=["POST"])
     @login_required
@@ -2665,7 +2680,8 @@ def register(app) -> None:
     def orders_stage_add():
         f = request.form
         try:
-            orders.add_stage(get_conn(), f.get("name"), f.get("color"), f.get("kind"), f.get("hint"), f.get("limit_hours"))
+            orders.add_stage(get_conn(), f.get("name"), f.get("color"), f.get("kind"), f.get("hint"), f.get("limit_hours"),
+                             _int(f.get("f")) or orders.DEFAULT_PIPELINE)
             flash("Этап добавлен.")
         except orders.OrderError as err:
             flash(str(err))
@@ -2692,6 +2708,57 @@ def register(app) -> None:
         except orders.OrderError as err:
             flash(str(err))
         return _settings_back()
+
+    @app.route("/orders/settings/pipeline/add", methods=["POST"])
+    @login_required
+    def orders_pipeline_add():
+        """«Воронки и этапы» → «Создать воронку» (the owner 2026-12-01): every system role comes with it, named as in «Воронка 1» or as typed."""
+        f = request.form
+        try:
+            pid = orders.create_pipeline(get_conn(), f.get("name"), local_iso(),
+                                         {role: f.get("role_" + role, "") for role in orders.PIPELINE_ROLES})
+            flash("Воронка создана: в ней все системные этапы (без правил и команд «Воронки 1» — их добавьте сами). Переименуйте, "
+                  "перекрасьте, скройте лишние с доски, добавьте свои.", "ok")
+            return _settings_back(pid)
+        except orders.OrderError as err:
+            flash(str(err))
+        return _settings_back()
+
+    @app.route("/orders/settings/pipeline/<int:pipeline_id>/rename", methods=["POST"])
+    @login_required
+    def orders_pipeline_rename(pipeline_id):
+        try:
+            orders.rename_pipeline(get_conn(), pipeline_id, request.form.get("name"))
+            flash("Воронка переименована.")
+        except orders.OrderError as err:
+            flash(str(err))
+        return _settings_back(pipeline_id)
+
+    @app.route("/orders/settings/pipeline/<int:pipeline_id>/delete", methods=["POST"])
+    @login_required
+    def orders_pipeline_delete(pipeline_id):
+        try:
+            orders.delete_pipeline(get_conn(), pipeline_id)
+            flash("Воронка удалена.")
+        except orders.OrderError as err:
+            flash(str(err))
+            return _settings_back(pipeline_id)
+        return _settings_back(orders.DEFAULT_PIPELINE)
+
+    @app.route("/orders/<int:card_id>/pipeline", methods=["POST"])
+    @login_required
+    def order_pipeline_move(card_id):
+        """«Перенести в воронку» of the card (the office): the stage of the same role there, or its first stage for an own stage."""
+        conn = get_conn()
+        card_or_404(conn, card_id)
+        if own_point() is not None:
+            abort(403)
+        try:
+            stage = orders.move_to_pipeline(conn, card_id, _int(request.form.get("f")), local_iso(), author())
+            flash("Заказ перенесён в другую воронку: этап «%s»." % stage["name"], "ok")
+        except orders.OrderError as err:
+            flash(str(err), "error")
+        return back(card_id)
 
     @app.route("/orders/settings/stage/<int:stage_id>/delete", methods=["POST"])
     @login_required
