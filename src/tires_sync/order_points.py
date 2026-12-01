@@ -76,7 +76,7 @@ def own_sales(conn, point_id) -> set:
     mine, placed = account_orders(conn), orders._placed_stage(conn)
     merged = {r[0] for r in conn.execute("SELECT s.order_id FROM order_merge_source s JOIN order_merge m ON m.id = s.merge_id WHERE m.undone_at = '' "
                                          "UNION SELECT into_order FROM order_merge WHERE undone_at = ''")}     # a merge is the office's (2026-10-31)
-    stages = {st["id"]: st for st in orders.list_stages(conn)}
+    stages = {st["id"]: st for st in orders.all_stages(conn)}
 
     def ordered(stage_id, supplier_items) -> bool:                      # the supplier's tyres placed by hand without a number (4 Точки
         stage = stages.get(stage_id)                                    # before 2026-10-29): as order_merge._ordered — they are coming

@@ -512,7 +512,7 @@ def reconcile(conn, today: date, days: int = DAYS) -> dict:
     start = (today - timedelta(days=days)).isoformat()
     cards = [c for c in _cards(conn, "WHERE created_at >= ?", (start,))]
     goods = _goods(conn, {c["id"] for c in cards})
-    stages = {s["id"]: s for s in orders.list_stages(conn)}
+    stages = {s["id"]: s for s in orders.all_stages(conn)}
     unpaired, not_found = [], []
     from . import oth_sale
     elsewhere = made_elsewhere(conn, server) | oth_sale.borrowed_ids(conn)     # neither a pair of their own to look for

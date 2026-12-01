@@ -290,6 +290,7 @@ for _section, _endpoints in {
               "photos_agent_token", "orders_settings_page", "orders_duty", "orders_return_task", "orders_reserve_words",
               "orders_command_delete", "orders_command_add", "orders_default_responsible", "orders_rule_delete", "orders_rule_toggle",
               "orders_rule_add", "orders_stage_delete", "orders_stage_shift", "orders_stage_update", "orders_stage_add",
+              "orders_pipeline_add", "orders_pipeline_rename", "orders_pipeline_delete",     # «Воронки и этапы» (the owner 2026-12-01)
               "orders_templates_page", "orders_template_delete", "orders_template_samples", "orders_template_save",
               "orders_wait_autosend",                     # «Автоотправка предложений из листа ожидания»: the route lets the owner only
               "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates"),
@@ -322,7 +323,9 @@ for _section, _endpoints in {
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
 SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders")      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
+SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
+SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)
 SECTION_OF.update(order_item_mim="orders", order_item_mim_extra="orders")    # «Заказы WebMIM» (routes_order_webmim, 2026-11-07)
 SECTION_OF.update(order_autosend_add="orders", order_autosend_update="orders", order_autosend_cancel="orders")   # «Автосообщение клиенту»
@@ -443,6 +446,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "chat_stage", "chat_handoff", "alerts_go",   # positions of an order (items, «клиент ждёт»): not the point's (the owner did not say)
                          "calls_page", "call_record", "call_create_order", "call_handoff",            # the calls of the point's account (own_call)
                          "tasks_page", "task_new", "task_close",      # «Задачи»: its own only, to itself only (routes_tasks checks it)
+                         "calendar_page",                              # «Календарь»: its own point's orders and own tasks (due_calendar.Scope)
                          "order_unsent_by_hand",                       # «Отправил вручную» by its own orders (card_id of the address)
                          "mypoint_return_act",                         # «Скачать акт» of a return of its own point (2026-11-12)
                          "mypoint_not_taken",                          # «Водитель не забрал» of its own «Сегодня возврат!» (2026-11-12)
