@@ -352,10 +352,13 @@ def apply_refund(conn, card_id, changes: dict, now: str, author: str) -> dict:
     return rest
 
 
-def _returning_stage(conn, code=orders.RETURN_AGREE) -> dict:
+def _returning_stage(conn, code=orders.RETURN_AGREE, card: Optional[dict] = None) -> dict:
     orders._ensure_return_given_stage(conn)
     orders._ensure_return_agree_stage(conn)
-    return next(s for s in orders.list_stages(conn) if s["code"] == code)
+    found = orders.role_stage(conn, code, card)                       # of the order's funnel (2026-12-01)
+    if found is None:
+        raise StopIteration
+    return found
 
 
 def migrate_agreement_stage(conn, now: str) -> int:
@@ -706,12 +709,12 @@ def _agree_part(conn, card: dict, held: Dict[int, int], parts: Dict[int, int], d
     note = "на возврат едет меньше шин, чем в закупке: %d из %d" % (sent, offered) if sent < offered else ""
     try:
         if card["stage"]["code"] == "oth":                                            # «Согласовано» по позиции: the returning part leaves
-            new = _split_off(conn, card, parts, _returning_stage(conn, orders.RETURN_GIVEN), now, author, note or "согласован возврат части заказа")
+            new = _split_off(conn, card, parts, _returning_stage(conn, orders.RETURN_GIVEN, card), now, author, note or "согласован возврат части заказа")
             back = _agree_whole(conn, orders.get_card(conn, new), day, now, author, commit=False)
             target = new
         else:                                                                         # the rest is our stock again
             rest = {i: held[i] - parts.get(i, 0) for i in held if held[i] - parts.get(i, 0) > 0}
-            oth = next(s for s in orders.list_stages(conn) if s["code"] == "oth")
+            oth = orders.role_stage(conn, "oth", card)
             new = _split_off(conn, card, rest, oth, now, author, "поставщик примет не все шины, остаток на ОТХ")
             conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (NO_RETURN_KEY % (new, re.sub(r"\D", "", now)), json.dumps(
                 {"at": now, "by": author, "why": "поставщик не принял"})))      # the supplier refused these: the 7th day never sends them back again
@@ -732,7 +735,7 @@ def _agree_part(conn, card: dict, held: Dict[int, int], parts: Dict[int, int], d
 
 
 def _agree_whole(conn, card: dict, day: str, now: str, author: str, commit: bool = True) -> str:
-    stage = _returning_stage(conn, orders.RETURN_GIVEN) if card["stage"]["code"] in ("oth", orders.RETURN_AGREE) else None
+    stage = _returning_stage(conn, orders.RETURN_GIVEN, card) if card["stage"]["code"] in ("oth", orders.RETURN_AGREE) else None
     if conn.execute("INSERT OR IGNORE INTO oth_return_plan (order_id, agreed_at, agreed_by, return_date) VALUES (?,?,?,?)",
                     (card["id"], now, author, day)).rowcount != 1:
         conn.rollback()
@@ -804,7 +807,7 @@ def sign_act(conn, card: dict, point_name: str, now: str, author: str, by_office
     card = orders.get_card(conn, card["id"])                     # the stage and the refund as they are now (review 2026-11-03)
     if card["stage"]["code"] not in RETURNING:
         return ""
-    returning = _returning_stage(conn, orders.RETURN_GIVEN) if card["stage"]["code"] == "oth" else None
+    returning = _returning_stage(conn, orders.RETURN_GIVEN, card) if card["stage"]["code"] == "oth" else None
     if conn.execute("UPDATE oth_return_plan SET signed_at = ?, signed_by = ? WHERE order_id = ? AND signed_at IS NULL",
                     (now, author, card["id"])).rowcount != 1:
         conn.rollback()
@@ -814,7 +817,7 @@ def sign_act(conn, card: dict, point_name: str, now: str, author: str, by_office
     else:
         orders.add_event(conn, card["id"], now, author, "point", SIGNED_LINE % (point_name, ACT))     # saved with the move (move_card commits it all)
     _audit(conn, now, author, "oth_act_signed", {"order": int(card["id"])})
-    closed = next((s for s in orders.list_stages(conn) if s["code"] == "return"), None)
+    closed = orders.role_stage(conn, "return", card)
     changes = return_changes(card, RETURN_REASON)
     whole = closed is not None and not orders.missing_for(dict(card, **changes), closed)
     if not whole:
@@ -1128,7 +1131,7 @@ def answer_issued(conn, card: dict, who: str, now: str) -> tuple:
     if card["stage"]["code"] not in RETURNING or not _answer(conn, card, "issued", now):
         conn.rollback()
         return "уже отмечено", "Заказ №%s уже отмечен или ушёл с «На ОТХ»: обновите страницу." % label, False
-    done = next((s for s in orders.list_stages(conn) if s["code"] == "done"), None)
+    done = orders.role_stage(conn, "done", card)
     if done is None:
         conn.rollback()
         return "не выполнено: нет этапа «Выполнено»", "Не получилось: в воронке нет этапа «Выполнено».", False
@@ -1219,7 +1222,7 @@ def sell(conn, card: dict, who: str, now: str, office: bool = False) -> tuple:
         conn.rollback()
         return ("не выполнено: запись хранения не целиком", "Заказ №%s: запись на возврат поставщику продаётся только целиком, в ней %d из %d шт. "
                 "Отметить «Продать» нельзя: напишите офису." % ((label,) + part), False)
-    done = next((s for s in orders.list_stages(conn) if s["code"] == "done"), None)
+    done = orders.role_stage(conn, "done", card)
     if done is None:
         conn.rollback()
         return "не выполнено: нет этапа «Выполнено»", "Не получилось: в воронке нет этапа «Выполнено».", False
@@ -1392,7 +1395,7 @@ def _back_to_oth(conn, card: dict, task: dict, now: str, who: str) -> None:
     if return_plan(conn, card["id"]) is not None:
         return
     held, ordered = sum(pieces_here(conn, card).values()), sum(int(i["qty"]) for i in card["items"] if int(i["qty"]) >= 1)
-    oth = next((s for s in orders.list_stages(conn) if s["code"] == "oth"), None)
+    oth = orders.role_stage(conn, "oth", card)
     why = "часть шин уже отдана поставщику" if held < ordered else ("в воронке нет этапа «На ОТХ»" if oth is None else "")
     if not why:
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (NO_RETURN_KEY % (card["id"], re.sub(r"\D", "", now)),

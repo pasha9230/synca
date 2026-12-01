@@ -17,9 +17,10 @@ DEFAULT_REASON = "Не заказ (массовая чистка)"
 LIMIT = 900                                          # one form takes up to 1000 fields: more cards are closed in a second go
 
 
-def targets(conn) -> List[dict]:
-    """Where cards can be closed to in one go. «Возврат» needs a kind, a reason and a sum of its own for each card: not here."""
-    return [s for s in orders.list_stages(conn) if s["kind"] != "open" and s["code"] != "return"]
+def targets(conn, pipeline_id: int = orders.DEFAULT_PIPELINE) -> List[dict]:
+    """Where cards can be closed to in one go (the stages of the funnel `pipeline_id`). «Возврат» needs a kind, a reason and a sum of its
+    own for each card: not here."""
+    return [s for s in orders.list_stages(conn, pipeline_id) if s["kind"] != "open" and s["code"] != "return"]
 
 
 def open_cards(conn, from_stage=None) -> List[dict]:
@@ -34,7 +35,7 @@ def open_cards(conn, from_stage=None) -> List[dict]:
 
 def _target(conn, target_id) -> dict:
     stage = orders.get_stage(conn, target_id)
-    if stage["id"] not in {s["id"] for s in targets(conn)}:
+    if stage["id"] not in {s["id"] for s in targets(conn, stage["pipeline_id"])}:
         raise OrderError("На этап «%s» разом переводить нельзя." % stage["name"])
     return stage
 
@@ -158,7 +159,7 @@ def _before(conn, card_id, run: dict, by_name: dict):
 def undo_check(conn, audit_id) -> dict:
     """The cards of a bulk move with the stage each goes back to; a card moved again since, or whose old stage is gone, stays."""
     run = _run(conn, audit_id)
-    stages = orders.list_stages(conn)
+    stages = orders.all_stages(conn)
     by_name = {}
     for s in stages:
         by_name.setdefault(s["name"], s["id"])

@@ -527,7 +527,7 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
         found = _active(conn, into_order)
         start = conn.execute("SELECT COALESCE(MAX(id), 0) FROM order_event").fetchone()[0]
         cancel = next(s["id"] for s in orders.list_stages(conn) if s["code"] == "cancel")
-        stages = {s["id"]: s for s in orders.list_stages(conn)}
+        stages = {s["id"]: s for s in orders.all_stages(conn)}
         if conn.execute("UPDATE order_merge SET undone_at = ?, undone_by = ? WHERE id = ? AND undone_at = ''", (now, author, found["id"])).rowcount != 1:
             raise MergeError("Заказ только что разъединили в другой вкладке. Обновите страницу.")
         for item_id, from_item, qty, oth in conn.execute("SELECT item_id, from_item, qty, oth FROM order_merge_item WHERE merge_id = ?",

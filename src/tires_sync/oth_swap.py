@@ -127,8 +127,8 @@ def _audit(conn, now: str, author: str, detail: dict) -> None:
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, SWAP, json.dumps(detail, ensure_ascii=False)))
 
 
-def _at_point(conn) -> dict:
-    found = next((s for s in orders.list_stages(conn) if s["code"] == "at_point"), None)
+def _at_point(conn, card: Optional[dict] = None) -> dict:
+    found = orders.role_stage(conn, "at_point", card)                # of the order's funnel (2026-12-01)
     if found is None:
         raise _error("В воронке нет этапа «Товар на точке».")
     return found
@@ -137,7 +137,7 @@ def _at_point(conn) -> dict:
 def to_client(conn, card_id, name: str, phone: str, now: str, author: str) -> None:
     """«Новый клиент» of all the tyres of A: A takes the client and goes to «Товар на точке» by the ordinary move (its rules; the client of the
     phone is joined there, orders.move_card). One transaction; OthSaleError says why nothing changed. The messages are the caller's."""
-    stage = _at_point(conn)
+    stage = _at_point(conn, orders.get_card(conn, card_id))
     _begin(conn)
     try:
         card = orders.get_card(conn, card_id)

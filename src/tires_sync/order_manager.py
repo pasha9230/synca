@@ -513,7 +513,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
             return finish("уже отмечено" + ("; клиенту %s" % ("отправлено" if sent else "не отправлено") if note else ""),
                           ("Заказ №%s уже отмечен: %s. %s" % (label(card), ARRIVED if target == "at_point" else ISSUED, note)).strip())
         if code in sources:
-            command = {"to_stage_id": _stage_id(conn, target)}
+            command = {"to_stage_id": _stage_id(conn, target, card)}
         elif code == "new" and target == "at_point":                            # not placed yet: nothing can have come to the point
             return dispute(point, "«%s», а заказ ещё не оформлен" % word,
                            "Заказ №%s ещё не оформлен у поставщика; сообщение передано администратору." % label(card))     # a point: no WebMIM (2026-10-30)
@@ -638,7 +638,7 @@ def _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now: str
     if command is not None and command["to_stage_id"] is None:          # as _command: the owner's word that moves nothing on this stage
         return done("«да», но слово «%s» не подходит к этапу «%s»: ничего не изменено" % (asked.get("word"), card["stage"]["name"]),
                     "Для заказа №%s такая команда не нужна, ничего не изменено." % number)
-    target = command["to_stage_id"] if command is not None else _stage_id(conn, "done")
+    target = command["to_stage_id"] if command is not None else _stage_id(conn, "done", card)
     from . import order_intercity
     if order_intercity.on(card):                                        # marked to another city after the question: no «выдал» for it
         return done("«да», но заказ в другой город: ничего не изменено",
@@ -683,8 +683,10 @@ def _ship_fits(conn, card: dict) -> bool:
     return code in order_intercity.SHIP_FROM + (orders.SHIPPED,) or (code == "done" and order_intercity.was_shipped(conn, card))
 
 
-def _stage_id(conn, code) -> Optional[int]:
-    return next((s["id"] for s in orders.list_stages(conn) if s["code"] == code), None)
+def _stage_id(conn, code, card: Optional[dict] = None) -> Optional[int]:
+    """The stage of the role `code` in the order's funnel (2026-12-01; «Воронка 1» without the order)."""
+    found = orders.role_stage(conn, code, card)
+    return found["id"] if found else None
 
 
 def merged_reason(conn, command: Optional[dict]) -> str:
@@ -702,7 +704,7 @@ def _not_bought_oth(conn, card: dict, stage_id: int, reason: str) -> Optional[in
     from . import oth_sale
     if oth_sale.holds(conn, card["id"]):
         return None
-    return _stage_id(conn, "oth")
+    return _stage_id(conn, "oth", card)
 
 
 def apply(conn, card: dict, stage_id: int, who: str, now: str, deliver: Optional[Deliver], reason: str = "") -> Tuple[str, str]:
@@ -741,7 +743,7 @@ def returned(conn, card: dict, who: str, now: str) -> Tuple[str, str]:
     The client is never written to. (outcome for the log, answer for the point)."""
     from . import order_oth
     card = orders.get_card(conn, card["id"])                     # the stage as it is now (review 2026-11-03: a stale page)
-    stage = orders.get_stage(conn, _stage_id(conn, "return"))
+    stage = orders.get_stage(conn, _stage_id(conn, "return", card))
     ours = card["stage"]["code"] in order_oth.RETURNING
     changes = order_oth.return_changes(card, RETURN_REASON) if ours else {
         k: v for k, v in (("return_kind", "supplier"), ("return_reason", RETURN_REASON)) if not card[k]}
@@ -764,7 +766,7 @@ def returned(conn, card: dict, who: str, now: str) -> Tuple[str, str]:
                          "WHERE oth_return_plan.signed_at IS NULL", (card["id"], now, who, now[:10], now, who))
         if card["stage"]["code"] == "oth":
             try:
-                moved = orders.move_card(conn, card["id"], order_oth._returning_stage(conn)["id"], now, who)
+                moved = orders.move_card(conn, card["id"], order_oth._returning_stage(conn, orders.RETURN_AGREE, card)["id"], now, who)
             except OrderError as err:
                 return "не выполнено: %s" % err, "Не получилось: %s" % err
             if not moved:
@@ -862,7 +864,7 @@ def refuse(conn, card: dict, reason: str, who: str, now: str, notify: Optional[N
     if card["point_id"] is not None and card["id"] in points.own_sales(conn, card["point_id"]):
         return ("не подходит: продажа точки", "Заказ №%s — продажа точки: его этап меняется в «Заказах»." % label(card), False)
     point = (card.get("point") or {}).get("name") or "точка не указана"
-    oth = _stage_id(conn, "oth")
+    oth = _stage_id(conn, "oth", card)
     try:
         moved = orders.move_card(conn, card["id"], oth, now, who, changes={"cancel_reason": REFUSE_REASON % reason}, journal=False)
     except OrderError as err:
@@ -1399,7 +1401,7 @@ def confirm(conn, item_id, order_no, now: str, author: str, deliver: Optional[De
             outcome = "уже на «%s»%s" % (card["stage"]["name"], "; клиенту %s" % ("отправлено" if sent else "не отправлено") if note else "")
             reply = ("Заказ №%s — отмечено: %s. %s" % (label(card), ARRIVED if target == "at_point" else ISSUED, note)).strip()
         else:
-            outcome, reply = apply(conn, card, _stage_id(conn, target) if target else command["to_stage_id"], who, now, deliver,
+            outcome, reply = apply(conn, card, _stage_id(conn, target, card) if target else command["to_stage_id"], who, now, deliver,
                                    merged_reason(conn, None if target else command))
             if outcome.startswith("не "):
                 raise OrderError(reply)

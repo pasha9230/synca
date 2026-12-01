@@ -169,7 +169,7 @@ def undo_return(conn, card_id, now: str, author: str, reason: str = "") -> bool:
     why = why_not_undo_return(conn, card)
     if why:
         raise orders.OrderError(why)
-    oth = next((s for s in orders.list_stages(conn) if s["code"] == "oth"), None)
+    oth = orders.role_stage(conn, "oth", card)
     if oth is None:
         raise orders.OrderError("Нет этапа «На ОТХ».")
     text = " ".join(str(reason or "").split())[:300]
@@ -226,7 +226,7 @@ def split(conn, card: dict, oth_stage: dict, now: str, author: str) -> dict:
     """The client's order `card` goes to «На ОТХ»: the record of storage is made and takes its tyres and numbers; the order itself gets the
     reason and the letter. No commit and no move: orders.move_card moves the order to the stage returned («Отмена») in the same
     transaction. {"record": Х, "stage": «Отмена»}; OrderError says why not."""
-    cancel = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+    cancel = orders.role_stage(conn, "cancel", card)
     if cancel is None:
         raise orders.OrderError("В воронке нет этапа «Отмена»: заказ не перевести на «%s»." % oth_stage["name"])
     a = int(card["id"])
