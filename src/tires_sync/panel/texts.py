@@ -313,9 +313,34 @@ def _ui_state(key) -> str:
     return _pick(UI_STATES, key, _q(key))
 
 
-def _role(key) -> str:
+def _role(key, name=None) -> str:
+    """A role of a record: an own role by the name it had then (roles.py, «<name>» на основе «<built-in>»), else the built-in one."""
     from ..users import ROLES
+    if name:
+        return "«%s» (на основе «%s»)" % (name, _pick(ROLES, key, _q(key)))
     return _pick(ROLES, key, _q(key))
+
+
+def _level(value) -> str:
+    return {0: "нет", 1: "смотреть", 2: "менять"}.get(value if isinstance(value, int) else -1, "?")
+
+
+def _rights_change(d: dict) -> str:
+    """What a change of the rights did: «Заказы: смотреть → менять; + удалять; − видеть закупку и прибыль» (roles.py)."""
+    from ..users import RIGHTS, SECTIONS
+    parts = []
+    name = d.get("name")
+    if isinstance(name, list) and len(name) == 2:
+        parts.append("название «%s» → «%s»" % (_q(name[0]), _q(name[1])))
+    sections = d.get("sections")
+    if isinstance(sections, dict):
+        for key, pair in sections.items():
+            if isinstance(pair, list) and len(pair) == 2:
+                parts.append("%s: %s → %s" % (SECTIONS.get(key, key), _level(pair[0]), _level(pair[1])))
+    for key, sign in (("rights_on", "+"), ("rights_off", "−")):
+        for right in d.get(key) or []:
+            parts.append("%s %s" % (sign, RIGHTS.get(right, right)))
+    return "; ".join(parts) or "без изменений"
 
 
 def _on(value, on: str, off: str) -> str:
@@ -400,13 +425,19 @@ _MORE_TEXTS = {
     "login": lambda d: "Вход в панель с адреса %s" % _q(d.get("ip")),
     "login_failed": lambda d: "Неудачная попытка входа с адреса %s" % _q(d.get("ip")),
     "owner_login": lambda d: "Логин администратора для уведомлений: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
-    "user_added": lambda d: "Добавлен пользователь %s (%s)" % (_q(d.get("login")), _role(d.get("role"))),
+    "user_added": lambda d: "Добавлен пользователь %s (%s)" % (_q(d.get("login")), _role(d.get("role"), d.get("role_name"))),
     "user_removed": lambda d: "Удалён пользователь %s" % _q(d.get("login")),
-    "user_role": lambda d: "Роль пользователя %s: %s → %s" % (_q(d.get("login")), _role(d.get("from")), _role(d.get("to"))),
+    "user_role": lambda d: "Роль пользователя %s: %s → %s%s" % (_q(d.get("login")), _role(d.get("from"), d.get("from_name")),
+                                                               _role(d.get("to"), d.get("to_name")),
+                                                               "; личные галочки сброшены" if d.get("own_dropped") else ""),
+    "role_created": lambda d: "Создана роль «%s» копированием %s" % (_q(d.get("name")), _role(d.get("base"), None) if not d.get("from") else "«%s»" % d.get("from")),
+    "role_saved": lambda d: "Роль «%s» изменена: %s" % (_q(d.get("name") if not isinstance(d.get("name"), list) else d["name"][1]), _rights_change(d)),
+    "role_removed": lambda d: "Роль «%s» удалена" % _q(d.get("name")),
+    "user_perms": lambda d: "Личные права пользователя %s: %s" % (_q(d.get("login")), _rights_change(d) if (d.get("sections") or d.get("rights_on") or d.get("rights_off")) else "галочки изменены, итог тот же"),
     "user_on": lambda d: "Пользователь %s включён" % _q(d.get("login")),
     "user_off": lambda d: "Пользователь %s выключен" % _q(d.get("login")),
     "user_password": lambda d: ("Пользователь %s сменил свой пароль" if d.get("self") else "Пароль пользователя %s изменён") % _q(d.get("login")),
-    "invite_created": lambda d: "Создано приглашение: %s, действует до %s" % (_role(d.get("role")), _q(d.get("expires"))),
+    "invite_created": lambda d: "Создано приглашение: %s, действует до %s" % (_role(d.get("role"), d.get("role_name")), _q(d.get("expires"))),
     "invite_revoked": lambda d: "Приглашение №%s отозвано" % _q(d.get("id")),
     "login_reset_created": lambda d: "Сброс входа выдан для %s, действует до %s" % (_q(d.get("login")), _q(d.get("expires"))),
     "login_reset_revoked": lambda d: "Сброс входа №%s для %s отозван" % (_q(d.get("id")), _q(d.get("login"))),

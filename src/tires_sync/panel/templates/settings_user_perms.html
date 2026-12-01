@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{# a person's own ticks over the role (routes_roles.settings_user_perms_page): «как в роли» / a level; a right «как в роли» / да / нет #}
+{% block title %}Личные права · Роли и права · Tires Sync{% endblock %}
+{% block content %}
+{% include "_settings_head.html" %}
+<p><a href="/settings/roles">← Роли и права</a></p>
+<form method="post" action="/settings/roles/user/{{ person.login }}" class="stack-lg"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<section class="card"><div class="card-head"><h3>Личные права: {{ person.display_name or person.login }}</h3></div>
+<div class="card-body"><p class="muted" style="margin-top:0">Роль: <b>{{ role_name }}</b>. «Как в роли» — без личной галочки. Смена роли в «Пользователи» сбрасывает личные галочки.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Раздел</th><th>В роли</th><th>Как в роли</th><th>Нет</th><th>Смотреть</th><th>Менять</th><th>Итог</th></tr></thead><tbody>
+{% for s in shown %}{% set mine = own.sections.get(s) %}<tr><td>{{ sections[s] }}</td><td>{{ levels[of_role.sections.get(s, 0)] }}</td>
+<td><input type="radio" name="s_{{ s }}" value="" aria-label="{{ sections[s] }}: как в роли"{% if mine is none %} checked{% endif %}></td>
+{% for v in (0, 1, 2) %}<td><input type="radio" name="s_{{ s }}" value="{{ v }}" aria-label="{{ sections[s] }}: {{ levels[v] }}"{% if mine == v %} checked{% endif %}{% if s == "users" and v == 2 %} disabled title="Менять пользователей, роли и права может только «Администратор»"{% endif %}></td>{% endfor %}
+<td><b>{{ levels[now.sections.get(s, 0)] }}</b></td></tr>{% endfor %}
+</tbody></table></div></div></section>
+<section class="card"><div class="card-head"><h3>Особые права</h3></div>
+<div class="card-body"><div class="table-x"><table class="table"><thead><tr><th>Право</th><th>В роли</th><th>Как в роли</th><th>Да</th><th>Нет</th><th>Итог</th></tr></thead><tbody>
+{% for key, label in rights.items() %}{% set mine = own.rights.get(key) %}<tr><td>{{ label }}</td><td>{{ "да" if key in of_role.rights else "нет" }}</td>
+<td><input type="radio" name="r_{{ key }}" value="" aria-label="{{ label }}: как в роли"{% if mine is none %} checked{% endif %}></td>
+<td><input type="radio" name="r_{{ key }}" value="1" aria-label="{{ label }}: да"{% if mine == 1 %} checked{% endif %}></td>
+<td><input type="radio" name="r_{{ key }}" value="0" aria-label="{{ label }}: нет"{% if mine == 0 %} checked{% endif %}></td>
+<td><b>{{ "да" if key in now.rights else "нет" }}</b></td></tr>{% endfor %}
+</tbody></table></div></div></section>
+<div class="row"><button class="btn btn--primary">Сохранить</button><span class="small muted">Действует сразу, изменение — в журнале.</span></div>
+</form>
+{% endblock %}

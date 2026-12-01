@@ -209,7 +209,7 @@ def test_a_user_made_before_the_roles_is_an_owner_and_keeps_the_session(tmp_path
     conn = conn_of(app)
     conn.execute("INSERT INTO panel_user VALUES (?,?,?)", ("old", users._hash(PASSWORD), NOW))   # as the old code wrote it: no role row
     conn.commit()
-    assert users.get_role(conn, "old") == {"role": "owner", "active": True, "point_id": None, "display_name": ""}
+    assert users.get_role(conn, "old") == {"role": "owner", "active": True, "point_id": None, "display_name": "", "role_id": None, "own_perms": ""}
     assert [u["role"] for u in users.list_users(conn)] == ["owner"]
     client = app.test_client()
     with client.session_transaction() as session:                                          # a session opened before the update
@@ -429,7 +429,7 @@ def test_the_forms_of_the_client_are_only_the_own_password():
     from flask import Flask, g
     with Flask(__name__).test_request_context("/"):
         g.user_info = {"login": "client1", "role": "client", "point_id": None, "display_name": "",
-                       "real_role": "client", "as_point": None, "as_point_name": ""}       # common.current_user()
+                       "real_role": "client", "as_point": None, "as_point_name": "", "perms": users.MATRIX["client"]}   # common.current_user()
         allowed = {e for e in common.SECTION_OF if common.can_post(e)}
     # one address: the page and its form; and the mark of «Обзор» (the owner 2026-10-30, panel/tour.py): the client's own «пройден»
     # and the own cart and orders (the owner 2026-10-30, shop_cart.py): «shop» is EDIT, so its pages count too (the GET ones send nothing)

@@ -84,6 +84,8 @@
 /src/tires_sync/panel/routes_share.py @pasha9230
 /src/tires_sync/panel/wsgi.py @pasha9230
 /src/tires_sync/users.py @pasha9230
+/src/tires_sync/roles.py @pasha9230
+/src/tires_sync/panel/routes_roles.py @pasha9230
 /src/tires_sync/secretbox.py @pasha9230
 /src/tires_sync/share.py @pasha9230
 /src/tires_sync/vk_callback.py @pasha9230

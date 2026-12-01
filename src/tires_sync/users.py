@@ -57,10 +57,12 @@ def _check_password(password: str) -> None:
 
 
 def add_user(conn, login: str, password: str, now: str, role: str = "owner", point_id: Optional[int] = None, display_name: str = "",
-             author: str = "server", commit: bool = True) -> str:
-    """`commit=False`: inside the caller's transaction (accept_invite writes the user and a client's conditions at once)."""
+             author: str = "server", commit: bool = True, role_id: Optional[int] = None) -> str:
+    """`commit=False`: inside the caller's transaction (accept_invite writes the user and a client's conditions at once). `role_id`: an
+    own role (roles.py) on the основа `role`."""
     login = normalize(login)
     _check_role(None, role, point_id)
+    role_id = _check_own_role(conn, role, role_id)
     if not LOGIN.match(login):
         raise UserError("Логин: 2–32 символа, латинские буквы, цифры, точка, дефис, подчёркивание.")
     if login in RESERVED:
@@ -69,9 +71,9 @@ def add_user(conn, login: str, password: str, now: str, role: str = "owner", poi
     if conn.execute("SELECT 1 FROM panel_user WHERE login = ?", (login,)).fetchone():
         raise UserError("Пользователь «%s» уже есть." % login)
     conn.execute("INSERT INTO panel_user VALUES (?,?,?)", (login, _hash(password), now))
-    conn.execute("INSERT OR REPLACE INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,1,?,?,?,?)",
-                 (login, role, point_id if role == "point" else None, _name(display_name), now, author))
-    client_terms.audit(conn, now, author, "user_added", {"login": login, "role": role}, commit)
+    conn.execute("INSERT OR REPLACE INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, role_id, perms) "
+                 "VALUES (?,?,1,?,?,?,?,?,'')", (login, role, point_id if role == "point" else None, _name(display_name), now, author, role_id))
+    client_terms.audit(conn, now, author, "user_added", dict({"login": login, "role": role}, **_role_name_detail(conn, "role", role_id)), commit)
     return login
 
 
@@ -100,9 +102,12 @@ def remove_user(conn, login: str, now: str) -> None:
 
 
 def list_users(conn) -> List[dict]:
-    rows = conn.execute("SELECT u.login, u.created, COALESCE(r.role, 'owner'), COALESCE(r.active, 1), r.point_id, COALESCE(r.display_name, '') "
-                        "FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login ORDER BY u.login")
-    return [{"login": r[0], "created": r[1], "role": r[2], "active": bool(r[3]), "point_id": r[4], "display_name": r[5]} for r in rows]
+    """"role" is the built-in основа (what the code knows of the person); "role_id" the own role if any, "role_key" the choice of the select
+    («r<id>» or the built-in key), "own_perms" the person's own ticks (roles.py)."""
+    rows = conn.execute("SELECT u.login, u.created, COALESCE(r.role, 'owner'), COALESCE(r.active, 1), r.point_id, COALESCE(r.display_name, ''), "
+                        "r.role_id, COALESCE(r.perms, '') FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login ORDER BY u.login")
+    return [{"login": r[0], "created": r[1], "role": r[2], "active": bool(r[3]), "point_id": r[4], "display_name": r[5], "role_id": r[6],
+             "role_key": "r%d" % r[6] if r[6] else r[2], "own_perms": r[7]} for r in rows]
 
 
 def exists(conn, login: str) -> bool:
@@ -156,12 +161,63 @@ INVITE_HOURS = 48
 NAME_MAX = 60
 
 
-def level(role: str, section: str) -> int:
-    return MATRIX.get(role, {"sections": {}})["sections"].get(section, NONE)
+def _perms(role) -> dict:
+    """`role`: a built-in key (its row of MATRIX) or the rights of a person as roles.effective() gives them (an own role, own ticks)."""
+    if isinstance(role, dict):
+        return role
+    return MATRIX.get(role, {"sections": {}, "rights": set()})
 
 
-def has_right(role: str, right: str) -> bool:
-    return right in MATRIX.get(role, {"rights": set()})["rights"]
+def level(role, section: str) -> int:
+    return _perms(role)["sections"].get(section, NONE)
+
+
+def has_right(role, right: str) -> bool:
+    return right in _perms(role)["rights"]
+
+
+def _check_own_role(conn, role: str, role_id) -> Optional[int]:
+    """An own role (roles.py) on the основа `role`: there, not removed, of this основа; never on «owner». None: the built-in role."""
+    if role_id in (None, "", 0):
+        return None
+    from . import roles
+    row = roles.role_row(conn, role_id) if conn is not None else None
+    if role == "owner" or row is None or row["removed"] or row["base"] != role:
+        raise UserError("Нет такой роли.")
+    return row["id"]
+
+
+def _role_name_detail(conn, field: str, role_id) -> dict:
+    """{"<field>_name": the own role's name} for the journal (the built-in ones are named by their key, texts._role)."""
+    if not role_id:
+        return {}
+    from . import roles
+    return {field + "_name": roles.name_of(conn, "", role_id)}
+
+
+def _choice(conn, role, role_id=None):
+    """(основа, role_id) of `role`: a built-in key, or «r<id>» of an own role (the select of «Пользователи»)."""
+    if role_id is None and isinstance(role, str) and role.startswith("r") and role[1:].isdigit():
+        from . import roles
+        try:
+            return roles.resolve(conn, role)
+        except roles.RoleError:
+            raise UserError("Нет такой роли.")
+    return role, role_id
+
+
+def owners_left(conn, but: str) -> int:
+    """The active panel users with the built-in role «Администратор» other than `but` (a user without a row of roles is an owner)."""
+    return conn.execute("SELECT COUNT(*) FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login WHERE u.login != ? "
+                        "AND COALESCE(r.role, 'owner') = 'owner' AND COALESCE(r.active, 1) = 1", (normalize(but),)).fetchone()[0]
+
+
+def _keep_an_owner(conn, login: str) -> None:
+    """The last active «Администратор» of the panel stays one (the owner 2026-12-01: the system is never left without an owner; the shared
+    password of the server stays the emergency entrance anyway)."""
+    old = get_role(conn, login)
+    if old["role"] == "owner" and old["active"] and owners_left(conn, login) == 0:
+        raise UserError("Это последний администратор панели: сначала назначьте администратором другого пользователя.")
 
 
 def _check_role(conn, role: str, point_id) -> None:
@@ -241,11 +297,13 @@ def set_sheet_label(conn, login: str, label: str, now: str, author: str, main_lo
 
 
 def get_role(conn, login: str) -> dict:
-    """{"role", "active", "point_id", "display_name"} of a panel user; a user made before the roles is an active owner."""
-    row = conn.execute("SELECT role, active, point_id, display_name FROM panel_user_role WHERE login = ?", (normalize(login),)).fetchone()
+    """{"role", "active", "point_id", "display_name", "role_id", "own_perms"} of a panel user; a user made before the roles is an active
+    owner. "role" is the built-in основа; "role_id" an own role, "own_perms" the person's own ticks (roles.effective reads them)."""
+    row = conn.execute("SELECT role, active, point_id, display_name, role_id, perms FROM panel_user_role WHERE login = ?",
+                       (normalize(login),)).fetchone()
     if row is None:
-        return {"role": "owner", "active": True, "point_id": None, "display_name": ""}
-    return {"role": row[0], "active": bool(row[1]), "point_id": row[2], "display_name": row[3]}
+        return {"role": "owner", "active": True, "point_id": None, "display_name": "", "role_id": None, "own_perms": ""}
+    return {"role": row[0], "active": bool(row[1]), "point_id": row[2], "display_name": row[3], "role_id": row[4], "own_perms": row[5] or ""}
 
 
 def is_active(conn, login: str) -> bool:
@@ -266,19 +324,31 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
 
 
 def set_role(conn, login: str, role: str, point_id, display_name: str, now: str, author: str) -> None:
+    """`role`: a built-in key or «r<id>» of an own role (roles.py). A new role drops the person's own ticks (they were over the old one)."""
     login = normalize(login)
     if not exists(conn, login):
         raise UserError("Пользователя «%s» нет." % login)
+    role, role_id = _choice(conn, role)
     _check_role(conn, role, point_id)
+    role_id = _check_own_role(conn, role, role_id)
     old = get_role(conn, login)
-    if login == normalize(author) and role != old["role"]:
+    changed = role != old["role"] or role_id != old["role_id"]
+    if login == normalize(author) and changed:
         raise UserError("Свою роль поменять нельзя: попросите другого администратора или войдите общим паролем.")
-    conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,?,?,?,?,?) "
+    if changed and role != "owner":
+        _keep_an_owner(conn, login)
+    conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, role_id, perms) "
+                 "VALUES (?,?,?,?,?,?,?,?,'') "
                  "ON CONFLICT(login) DO UPDATE SET role = excluded.role, point_id = excluded.point_id, display_name = excluded.display_name, "
-                 "updated = excluded.updated, updated_by = excluded.updated_by",
-                 (login, role, int(old["active"]), point_id if role == "point" else None, _name(display_name), now, author))
-    store.write_audit(conn, now, author, "user_role", {"login": login, "from": old["role"], "to": role,
-                                                       "point_id": point_id if role == "point" else None})
+                 "updated = excluded.updated, updated_by = excluded.updated_by, role_id = excluded.role_id, "
+                 "perms = CASE WHEN ? THEN '' ELSE panel_user_role.perms END",
+                 (login, role, int(old["active"]), point_id if role == "point" else None, _name(display_name), now, author, role_id, int(changed)))
+    detail = {"login": login, "from": old["role"], "to": role, "point_id": point_id if role == "point" else None}
+    detail.update(_role_name_detail(conn, "from", old["role_id"]))
+    detail.update(_role_name_detail(conn, "to", role_id))
+    if changed and old["own_perms"]:
+        detail["own_dropped"] = True
+    store.write_audit(conn, now, author, "user_role", detail)
 
 
 def set_active(conn, login: str, active: bool, now: str, author: str) -> None:
@@ -288,10 +358,12 @@ def set_active(conn, login: str, active: bool, now: str, author: str) -> None:
         raise UserError("Пользователя «%s» нет." % login)
     if login == normalize(author) and not active:
         raise UserError("Себя выключить нельзя.")
+    if not active:
+        _keep_an_owner(conn, login)
     old = get_role(conn, login)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,?,?,?,?,?) "
                  "ON CONFLICT(login) DO UPDATE SET active = excluded.active, updated = excluded.updated, updated_by = excluded.updated_by",
-                 (login, old["role"], int(bool(active)), old["point_id"], old["display_name"], now, author))
+                 (login, old["role"], int(bool(active)), old["point_id"], old["display_name"], now, author))      # role_id, perms: kept
     store.write_audit(conn, now, author, "user_on" if active else "user_off", {"login": login})
     if not active:
         conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
@@ -314,25 +386,29 @@ def _token_hash(token: str) -> str:
 
 def create_invite(conn, role: str, point_id, display_name: str, now: str, author: str, terms: str = "") -> str:
     """A one-time link for 48 hours; only its hash is kept. Returns the token (shown once, the panel sends nothing). `terms`: a client's
-    conditions as client_terms.invite_terms made them (checked there); kept for a client's invitation only."""
+    conditions as client_terms.invite_terms made them (checked there); kept for a client's invitation only. `role`: a built-in key or
+    «r<id>» of an own role."""
+    role, role_id = _choice(conn, role)
     _check_role(conn, role, point_id)
+    role_id = _check_own_role(conn, role, role_id)
     terms = terms if role == "client" else ""
     if terms:
         client_terms.from_invite(terms)
     token = secrets.token_urlsafe(32)
     expires = (datetime.fromisoformat(now) + timedelta(hours=INVITE_HOURS)).isoformat(timespec="seconds")
-    conn.execute("INSERT INTO panel_invite (token_hash, role, point_id, display_name, created, expires, created_by, client_terms) "
-                 "VALUES (?,?,?,?,?,?,?,?)", (_token_hash(token), role, point_id if role == "point" else None, _name(display_name), now, expires,
-                                              author, terms))
-    store.write_audit(conn, now, author, "invite_created", {"role": role, "expires": expires})
+    conn.execute("INSERT INTO panel_invite (token_hash, role, point_id, display_name, created, expires, created_by, client_terms, role_id) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (_token_hash(token), role, point_id if role == "point" else None, _name(display_name), now, expires,
+                                                author, terms, role_id))
+    store.write_audit(conn, now, author, "invite_created", dict({"role": role, "expires": expires}, **_role_name_detail(conn, "role", role_id)))
     return token
 
 
 def find_invite(conn, token: str, now: str) -> Optional[dict]:
     """The invitation if the link is still good (not used, not revoked, not expired)."""
-    row = conn.execute("SELECT role, point_id, display_name, expires, client_terms FROM panel_invite WHERE token_hash = ? AND used_at IS NULL "
-                       "AND revoked_at IS NULL AND expires > ?", (_token_hash(str(token or "")), now)).fetchone()
-    return None if row is None else {"role": row[0], "point_id": row[1], "display_name": row[2], "expires": row[3], "client_terms": row[4]}
+    row = conn.execute("SELECT role, point_id, display_name, expires, client_terms, role_id FROM panel_invite WHERE token_hash = ? "
+                       "AND used_at IS NULL AND revoked_at IS NULL AND expires > ?", (_token_hash(str(token or "")), now)).fetchone()
+    return None if row is None else {"role": row[0], "point_id": row[1], "display_name": row[2], "expires": row[3], "client_terms": row[4],
+                                     "role_id": row[5]}
 
 
 def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
@@ -342,6 +418,7 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
     if invite is None:
         raise UserError("Ссылка недействительна: она уже использована, отозвана или истекла.")
     _check_role(conn, invite["role"], invite["point_id"])            # the point was deleted after the invitation: refused, the link stays
+    _check_own_role(conn, invite["role"], invite["role_id"])         # the own role was removed since: refused, the link stays
     try:
         terms = client_terms.from_invite(invite["client_terms"]) if invite["role"] == "client" else None
     except client_terms.TermsError as err:
@@ -357,7 +434,7 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
         raise UserError("Ссылка недействительна: она уже использована, отозвана или истекла.")
     try:
         add_user(conn, login, password, now, role=invite["role"], point_id=invite["point_id"], display_name=invite["display_name"],
-                 author=login, commit=False)
+                 author=login, commit=False, role_id=invite["role_id"])
         if terms is not None:
             try:
                 client_terms.save_rows(conn, login, terms["rows"], now, login, commit=False, whole=True)
@@ -378,11 +455,13 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
 
 
 def list_invites(conn, now: str) -> List[dict]:
-    rows = conn.execute("SELECT rowid, role, point_id, display_name, created, expires, created_by, client_terms FROM panel_invite "
-                        "WHERE used_at IS NULL AND revoked_at IS NULL AND expires > ? ORDER BY created DESC", (now,))
+    rows = conn.execute("SELECT rowid, role, point_id, display_name, created, expires, created_by, client_terms, role_id FROM panel_invite "
+                        "WHERE used_at IS NULL AND revoked_at IS NULL AND expires > ? ORDER BY created DESC", (now,)).fetchall()
     out = []
     for r in rows:
         item = dict(zip(("id", "role", "point_id", "display_name", "created", "expires", "created_by"), r[:7]))
+        item["role_id"] = r[8]
+        item["role_key"] = "r%d" % r[8] if r[8] else r[1]
         try:
             item["terms"] = client_terms.from_invite(r[7]) if r[1] == "client" else None
         except client_terms.TermsError:
