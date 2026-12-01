@@ -391,7 +391,7 @@ def issues(conn, start: str, end: str, f: Optional[dict] = None) -> List[dict]:
 # ---- the report ------------------------------------------------------------------------------------------------------------------------
 
 ADDITIVE = ("revenue", "profit", "expenses", "net", "pieces", "orders", "refuse_pieces", "refuse_sum", "cancel_pieces", "cancel_sum", "avito",
-            "point_fees")
+            "point_fees", "terms")
 
 
 def _scaled(got: dict, factor: float) -> dict:
@@ -414,8 +414,14 @@ def build(conn, kind: str, start: str, end: str) -> dict:
     fees_now = finance_dash._point_fees(conn, start, end)
     now = finance_dash.summary(f, start, end, None, avito_now, *fees_now)
     old = finance_dash.summary(f, p_start, p_end, None, avito_old, *finance_dash._point_fees(conn, p_start, p_end))
-    avg = _scaled(finance_dash.summary(f, a_start, a_end, None, avito_avg, *finance_dash._point_fees(conn, a_start, a_end)),
-                  finance_dash.days_of(start, end) / 28.0)
+    avg = finance_dash.summary(f, a_start, a_end, None, avito_avg, *finance_dash._point_fees(conn, a_start, a_end))
+    # «Доходность по условиям» (the owner 2026-12-01): the orders' line of «Условия расчёта», a figure of its own — «наценка», the net and
+    # the split stay as they are; a closed report keeps what it had (its snapshot), nothing is counted again
+    terms, terms_accounts = finance_dash.terms_by_account(conn, start, end)
+    for got, (a, b) in ((now, (start, end)), (old, (p_start, p_end)), (avg, (a_start, a_end))):
+        one = terms if got is now else finance_dash.orders_terms(conn, a, b)
+        got["terms"] = one["margin"] if one else None
+    avg = _scaled(avg, finance_dash.days_of(start, end) / 28.0)
     cards = finance_dash.compare(now, old)
     for c, a in zip(cards, finance_dash.compare(now, avg)):
         c["avg"], c["avg_delta"], c["avg_rel"], c["avg_good"] = a["before"], a["delta"], a["rel"], a["good"]
@@ -464,7 +470,7 @@ def build(conn, kind: str, start: str, end: str) -> dict:
             "points": points, "points_expense": split["by_kind"]["points"] if split else None, "signals": signals, "issues": found,
             "models": finance_dash.group(sales, "model", finance_dash.TOP), "sizes": finance_dash.group([r for r in sales if r["size"] != finance_dash.NONE], "size", finance_dash.TOP),
             "brands": brands, "accounts": finance_dash.account_lines(f, start, end, {}, avito_now), "imported": f["imported"],
-            "data": data_rows}
+            "data": data_rows, "terms": terms, "terms_accounts": terms_accounts}
 
 
 # ---- the reports kept: drafts, closing, history ----------------------------------------------------------------------------------------
@@ -870,6 +876,12 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
             ("Чистая прибыль с шины, ₽", "=IF(B4=0,0,B8/B4)", money)]
     if split:
         rows.append(("   в т.ч. выплаты точкам, ₽", split["by_kind"]["points"], money))
+    if "terms" in report["now"]:                     # a report closed before 2026-12-01 has none: it is not counted again
+        terms = report.get("terms")
+        rows.append(("Доходность по «Условиям расчёта», ₽ (отдельно, в прибыль не входит)",
+                     report["now"]["terms"] if report["now"]["terms"] is not None else "нет условий", money))
+        if terms and terms.get("missing"):
+            rows.append(("   заказов с позициями без условий", terms["missing"], "0"))
     for name, value, fmt in rows:
         ws.append([name, value])
         ws.cell(ws.max_row, 2).number_format = fmt
@@ -969,7 +981,7 @@ def cards(report: dict) -> dict:
                            "gets": p["result"] >= 0})
     total_tyres = now["pieces"] + now["refuse_pieces"] + now["cancel_pieces"]
     best = max(report["lines"], key=lambda l: l["net"]) if report["lines"] else None
-    return {"span": ru_span(report["start"], report["end"]), "short": "%s–%s" % (_ru_day(report["start"])[:5], _ru_day(report["end"])),
+    return {"has_terms": "terms" in now, "terms": now.get("terms"), "span": ru_span(report["start"], report["end"]), "short": "%s–%s" % (_ru_day(report["start"])[:5], _ru_day(report["end"])),
             "days": report["days"], "now": now, "net_per_day": round(now["net"] / report["days"], 2) if report["days"] else 0,
             "expenses": expenses, "points": points, "avito": avito, "other": round(max(0.0, expenses - points - avito), 2),
             "lines": report["lines"], "lines_max": max([abs(l["revenue"]) for l in report["lines"]] + [1.0]),

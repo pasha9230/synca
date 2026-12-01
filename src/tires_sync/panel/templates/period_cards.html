@@ -23,6 +23,7 @@ h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:#475467;margin:0 0 1
 <div class="box"><div class="label">Чистая прибыль</div><div class="big {{ 'ok' if n.net >= 0 else 'err' }}">{{ rub(n.net) }}</div>
 <div class="label">{{ rub(c.net_per_day) }} в день · {{ (n.net_margin|pct(1) ~ " %") if n.net_margin is not none else "—" }} от продаж</div></div>
 <div class="box"><div class="row"><span>Продажи клиентам</span><b>{{ rub(n.revenue) }}</b></div><div class="row"><span>Наценка (валовая прибыль)</span><b>{{ rub(n.profit) }}</b></div>
+{% if c.has_terms %}<div class="row" data-card-terms><span>Доходность по условиям (отдельно)</span><span>{{ rub(c.terms) if c.terms is not none else "нет условий" }}</span></div>{% endif %}
 <div class="row"><span>Расходы всего</span><b class="err">− {{ rub(c.expenses) }}</b></div><div class="row in"><span>выплаты точкам</span><span>{{ rub(c.points) }}</span></div>
 <div class="row in"><span>Авито</span><span>{{ rub(c.avito) }}</span></div><div class="row in"><span>подписки и прочее</span><span>{{ rub(c.other) }}</span></div></div>
 <div class="two"><div class="box"><div class="label">Наценка</div><div class="mid">{{ (n.margin|pct(1) ~ "%") if n.margin is not none else "—" }}</div></div>

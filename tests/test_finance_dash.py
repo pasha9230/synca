@@ -350,3 +350,117 @@ def test_working_as_a_point_sees_no_money(tmp_path, monkeypatch):
         session["as_point"] = 5
     assert owner.get("/dashboard").status_code == 403
     assert "data-finance-brief" not in owner.get("/orders/report?from=2026-11-16&to=2026-11-30").get_data(as_text=True)
+
+
+def _terms_orders(conn):
+    """Orders 1, 2 (Акк-1), 3 (Акк-2) of the period and 11 of the one before, with positions; a term for Альфатайр from 01.11 (5 % + ЁЖ 1 %),
+    a newer one from 25.11 (7 % + 1 %) that an order of 19.11 must not take; order 3 has one position of a brand without a term."""
+    from tires_sync import calc_terms
+    for oid, day in ((1, "2026-11-19"), (2, "2026-11-26"), (3, "2026-11-27"), (11, "2026-11-09")):
+        card(conn, oid, "done", day, [(4, 10000, "Шина")])
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, brand_key, season, diameter, qty, supplier_price, sale_unit) "
+                 "VALUES (3, 'y', 'Другая', 'S1:Гаммашина', 'summer', 15, 2, 5000, 6000)")
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфатайр", "season": "", "radius": "", "supplier_pct": "5", "our_pct": "1",
+                               "valid_from": "2026-11-01"}, NOW, "o")
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфатайр", "season": "", "radius": "", "supplier_pct": "7", "our_pct": "1",
+                               "valid_from": "2026-11-25"}, NOW, "o")
+    conn.commit()
+
+
+def _card_line(conn, oid):
+    """The line of the order's card (calc_terms.for_card), the one the dashboard and the report must give."""
+    from tires_sync import calc_terms
+    row = conn.execute("SELECT id, webmim_id, webmim_number, created_at FROM order_card WHERE id = ?", (oid,)).fetchone()
+    items = [dict(zip(("brand_key", "season", "diameter", "qty", "supplier_price"), r)) for r in conn.execute(
+        "SELECT brand_key, season, diameter, qty, supplier_price FROM order_item WHERE order_id = ?", (oid,))]
+    return calc_terms.for_card(conn, dict(zip(("id", "webmim_id", "webmim_number", "created_at"), row), items=items))
+
+
+def test_the_dashboard_shows_the_yield_by_the_terms_as_the_order_card(tmp_path, monkeypatch):
+    conn = db(tmp_path)
+    base(conn, monkeypatch)
+    plain = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30")
+    _terms_orders(conn)
+    d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30")
+    lines = {oid: _card_line(conn, oid) for oid in (1, 2, 3, 11)}
+    assert [lines[o]["margin"] for o in (1, 2, 3, 11)] == [1920.0, 2560.0, 2560.0, 1920.0]      # 19.11: 6 %; 26.11 and after: 8 %
+    cards = {c["key"]: c for c in d["cards"]}
+    assert cards["terms"]["value"] == lines[1]["margin"] + lines[2]["margin"] + lines[3]["margin"]
+    assert cards["terms"]["before"] == lines[11]["margin"] and cards["terms"]["delta"] == 7040 - 1920
+    assert d["terms"] == {"margin": 7040.0, "orders": 3, "missing": 1}
+    assert d["terms_accounts"]["Акк-1"]["margin"] == 4480 and d["terms_accounts"]["Акк-2"]["margin"] == 2560
+    # a figure of its own: «наценка», the expenses, the net and «Раздел прибыли» are what they were
+    for key in ("revenue", "profit", "expenses", "net", "margin", "net_margin"):
+        assert d["now"][key] == plain["now"][key], key
+    assert fs.compute(conn, "2026-11-16", "2026-11-30")["total"]["net"] == d["now"]["net"] == 15000
+    # by the account; not by a brand (the terms are the line of a whole order)
+    one = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"account": "Акк-2"})
+    assert {c["key"]: c for c in one["cards"]}["terms"]["value"] == 2560
+    brand = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"brand": "Альфатайр"})
+    assert "terms" not in {c["key"] for c in brand["cards"]} and brand["terms_accounts"] == {}
+
+
+def test_the_dashboard_page_and_the_analytics_line_show_the_yield(tmp_path, monkeypatch):
+    app, conn = app_of(tmp_path)
+    base(conn, monkeypatch)
+    _terms_orders(conn)
+    owner = app.test_client()
+    login(owner)
+    html = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30").get_data(as_text=True)
+    assert 'data-card="terms"' in html and "7\u00a0040\u00a0₽" in html and "data-account-terms" in html and "data-dash-terms-note" in html
+    html = owner.get("/analytics?from=2026-11-16&to=2026-11-30").get_data(as_text=True)
+    assert "data-finance-terms" in html and "7\u00a0040\u00a0₽" in html
+    viewer = as_user(app, conn, "viewer1", "viewer")
+    assert "data-finance-terms" not in viewer.get("/analytics?from=2026-11-16&to=2026-11-30").get_data(as_text=True)
+
+
+def test_the_period_report_shows_the_yield_and_a_closed_one_is_not_counted_again(tmp_path, monkeypatch):
+    import io
+    import openpyxl
+    from tires_sync import period_cards, period_report as pr
+    conn = db(tmp_path)
+    base(conn, monkeypatch)
+    plain = pr.build(conn, "custom", "2026-11-16", "2026-11-30")
+    _terms_orders(conn)
+    r = pr.build(conn, "custom", "2026-11-16", "2026-11-30")
+    assert r["now"]["terms"] == sum(_card_line(conn, o)["margin"] for o in (1, 2, 3)) == 7040
+    assert {c["key"]: c for c in r["cards"]}["terms"]["before"] == 1920
+    for key in ("revenue", "profit", "expenses", "net"):
+        assert r["now"][key] == plain["now"][key], key
+    assert r["split"]["total"] == plain["split"]["total"]                                     # «Раздел прибыли» to the rouble
+    book = openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(r)))
+    summary = {row[0]: row[1] for row in book["Сводка"].iter_rows(values_only=True) if row and row[0]}
+    assert summary["Доходность по «Условиям расчёта», ₽ (отдельно, в прибыль не входит)"] == 7040
+    assert summary["   заказов с позициями без условий"] == 1
+    c = pr.cards(r)
+    rows = [row[0] for row in period_cards.specs(c)[0]["rows"]]
+    assert c["has_terms"] and c["terms"] == 7040 and "Доходность по условиям (отдельно)" in rows
+    # a report kept before 2026-12-01 has no such figure: it shows none, nothing is counted again
+    old = dict(plain, now={k: v for k, v in plain["now"].items() if k != "terms"})
+    assert not any("Условиям расчёта" in str(row[0]) for row in openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(old)))["Сводка"].iter_rows(values_only=True))
+    assert not pr.cards(old)["has_terms"]
+    assert "Доходность по условиям (отдельно)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
+
+
+def test_an_order_sold_on_two_weeks_counts_once_and_the_weeks_sum_to_the_month(tmp_path, monkeypatch):
+    """No double count (ТЗ: the month = the sum of its weeks): the order counts on the week of its first sale only."""
+    from tires_sync import calc_terms
+    conn = db(tmp_path)
+    two_accounts(conn)
+    labels(monkeypatch, {7: "Акк-1", 8: "Акк-2"})
+    card(conn, 7, "done", "2026-11-05", [(4, 10000, "Шина")])
+    card(conn, 8, "done", "2026-11-12", [(4, 10000, "Шина")])
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфатайр", "season": "", "radius": "", "supplier_pct": "5", "our_pct": "1",
+                               "valid_from": "2026-11-01"}, NOW, "o")
+    sale(conn, "2026-11-08", 7, 20000, 4000, pieces=2)                 # Sunday of the 1st week
+    sale(conn, "2026-11-10", 7, 20000, 4000, pieces=2)                 # the rest on the 2nd week
+    first = sale(conn, "2026-11-09", 8, 40000, 8000)                   # order 8: its first sale reversed, sold again on the 3rd week
+    conn.execute("UPDATE sale SET reversed_at = ? WHERE id = ?", (NOW, first))
+    sale(conn, "2026-11-17", 8, 40000, 8000)
+    conn.commit()
+    weeks = [("2026-11-02", "2026-11-08"), ("2026-11-09", "2026-11-15"), ("2026-11-16", "2026-11-22"), ("2026-11-23", "2026-11-30")]
+    got = [fd.orders_terms(conn, a, b) for a, b in weeks]
+    assert [g["margin"] if g else None for g in got] == [1920.0, None, 1920.0, None]
+    month = fd.orders_terms(conn, "2026-11-01", "2026-11-30")
+    assert month["margin"] == sum(g["margin"] for g in got if g) == _card_line(conn, 7)["margin"] + _card_line(conn, 8)["margin"]
+    assert month["orders"] == 2
