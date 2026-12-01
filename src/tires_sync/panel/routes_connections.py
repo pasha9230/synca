@@ -748,7 +748,7 @@ def register(app) -> None:
         return render_template(
             "conn_avito_stock.html", tabs=tabs(conn, "avito", account_id), a=dict(account, label=connections.display_name(conn, account_id)),
             preview=avito_stock.preview(conn, account, parsed, feed_root), check=avito_stock.last_check(conn, account_id),
-            job=avito_stock.job_state(conn, account_id, feed_root), journal=avito_stock.journal_rows(conn, account_id, failed=failed),
+            job=avito_stock.job_state(conn, account_id), journal=avito_stock.journal_rows(conn, account_id, failed=failed),
             failed=failed, summary=avito_stock.summary(conn, account_id), accounts=accounts, mode_labels=avito_stock.MODE_LABELS)
 
     @app.route("/connections/avito/<int:account_id>/stock/check", methods=["POST"])
@@ -764,7 +764,7 @@ def register(app) -> None:
     def connections_stock_push(account_id):
         account = _account_or_404(account_id)
         kwargs = {"popen": app.config["POPEN"]} if app.config.get("POPEN") else {}
-        chosen = [value for value in request.form.getlist("ad") if value][:avito_stock.MAX_CHOSEN]
+        chosen = [value for value in request.form.getlist("ad") if re.fullmatch(r"[0-9A-Za-z._-]{1,80}", value)][:avito_stock.MAX_CHOSEN]
         flash(avito_stock.start_job(get_conn(), app.config, account, "push", author(), ad_ids=chosen, **kwargs))
         return _stock_back(account_id)
 
@@ -775,7 +775,7 @@ def register(app) -> None:
         conn = get_conn()
         kind = "check" if request.form.get("action") == "check" else "push_all"
         kwargs = {"popen": app.config["POPEN"]} if app.config.get("POPEN") else {}
-        ids = sorted({int(v) for v in request.form.getlist("account") if v.isdigit()})
+        ids = sorted({int(v) for v in request.form.getlist("account") if v.isascii() and v.isdigit() and len(v) < 10})
         if not ids:
             flash("Не выбрано ни одного аккаунта.")
         for account_id in ids:

@@ -79,7 +79,7 @@ def test_the_preview_shows_was_and_will_be_without_a_request_and_as_all_while_sw
     got = avito_stock.preview(world.conn, world.account, unload({"101": 7, "102": 3, "103": 20}), world.root, now=NOW)
     rows = {row["ad_id"]: row for row in got["rows"]}
     assert set(rows) == {"102", "103"} and got["same"] == 1                 # 101 stays 4
-    assert (rows["102"]["last"], rows["102"]["target"]) == (12, 3)
+    assert (rows["102"]["last"], rows["102"]["target"]) == (12, 4)      # 3 in stock (kept by hand): the first step, never 3
     assert rows["103"]["no_item"] and rows["103"]["target"] == 12
     assert got["cfg"]["mode"] == "off" and len(fake.calls) == calls
 
@@ -108,7 +108,7 @@ def test_a_send_is_refused_while_switched_off_unpublished_or_with_nothing_chosen
     avito_stock.save_config(world.conn, account["id"], "off", "", "", NOW_ISO, "owner")
     assert "проверка запущена" in avito_stock.start_job(world.conn, app_cfg(world), account, "check", "owner", NOW, popen=popen)
     assert "--check-all" in popen.started[0] and "--confirm" not in popen.started[0] and "--job" in popen.started[0]
-    assert avito_stock.job_state(world.conn, account["id"], world.root)["kind"] == "check"
+    assert avito_stock.job_state(world.conn, account["id"], now=NOW)["kind"] == "check"
 
 
 def test_a_send_of_the_chosen_keeps_the_choice_for_its_own_account_only(world):
@@ -133,7 +133,7 @@ def test_a_job_is_refused_while_another_pass_of_the_account_runs(world, monkeypa
 def test_a_process_that_does_not_start_leaves_the_job_ended_with_why(world):
     said = avito_stock.start_job(world.conn, app_cfg(world), world.account, "check", "owner", NOW, popen=Popen(fail=True))
     assert "не запустился" in said
-    assert avito_stock.job_state(world.conn, world.account["id"], world.root)["state"] == "done"
+    assert avito_stock.job_state(world.conn, world.account["id"], now=NOW)["state"] == "done"
 
 
 def test_the_cycles_pass_skips_an_account_whose_button_pass_runs(world, monkeypatch, capsys):
@@ -141,7 +141,7 @@ def test_the_cycles_pass_skips_an_account_whose_button_pass_runs(world, monkeypa
     feed(world, "101")
     ads(world, **{"101": 1})
     avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner")
-    monkeypatch.setattr(avito_stock, "lock", lambda root, account_id: None)
+    monkeypatch.setattr(avito_stock, "lock", lambda root, account_id, wait=0.0: None)
     fake = Avito(stock={1: 1})
     avito_stock.after_cycle(world.conn, box, world.root, unload({"101": 7}), [result(world)], http=fake, now=NOW, sleep=lambda s: None)
     assert fake.calls == [] and "кнопки панели" in capsys.readouterr().out
@@ -159,7 +159,7 @@ def _start(cmd, kind, ad_ids=None):
 def _job(cmd):
     conn = store.connect(cmd.world.tmp / "t.db")
     try:
-        return avito_stock.job_state(conn, cmd.world.account["id"], cmd.world.root)
+        return avito_stock.job_state(conn, cmd.world.account["id"], now=NOW)
     finally:
         conn.close()
 
@@ -193,9 +193,35 @@ def test_the_command_of_a_job_sends_nothing_while_switched_off_and_says_why(cmd,
 
 
 def test_the_command_refuses_while_another_pass_of_the_account_runs(cmd, monkeypatch, capsys):
-    monkeypatch.setattr(avito_stock, "lock", lambda root, account_id: None)
+    monkeypatch.setattr(avito_stock, "lock", lambda root, account_id, wait=0.0: None)
     assert main(cmd.base + ["--check-all"]) == 4
     assert cmd.fake.calls == []
+    _start(cmd, "check")                                                     # a button's job whose process found the lock taken ends with why
+    assert main(cmd.base + ["--check-all", "--job"]) == 4
+    assert _job(cmd)["state"] == "done" and "не запущено" in _job(cmd)["result"]
+
+
+def test_a_second_press_before_the_first_job_took_the_lock_is_refused_and_a_stopped_job_is_not_running(world):
+    popen = Popen()
+    assert "проверка запущена" in avito_stock.start_job(world.conn, app_cfg(world), world.account, "check", "owner", NOW, popen=popen)
+    assert avito_stock.job_state(world.conn, world.account["id"], now=NOW)["running"]
+    assert "уже идёт" in avito_stock.start_job(world.conn, app_cfg(world), world.account, "check", "owner", NOW, popen=popen)
+    assert len(popen.started) == 1
+    later = NOW + avito_stock.JOB_STALE
+    assert not avito_stock.job_state(world.conn, world.account["id"], now=later)["running"]
+    assert "проверка запущена" in avito_stock.start_job(world.conn, app_cfg(world), world.account, "check", "owner", later, popen=popen)
+
+
+def test_the_lock_is_given_back_when_the_pass_fails(world, monkeypatch):
+    box, _ = _keys(world)
+    feed(world, "101")
+    ads(world, **{"101": 1})
+    avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner")
+    closed = []
+    monkeypatch.setattr(avito_stock, "lock", lambda root, account_id, wait=0.0: SimpleNamespace(close=lambda: closed.append(account_id)))
+    monkeypatch.setattr(avito_stock, "push", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    avito_stock.after_cycle(world.conn, box, world.root, unload({"101": 7}), [result(world)], http=Avito(stock={1: 1}), now=NOW, sleep=lambda s: None)
+    assert closed == [world.account["id"]]
 
 
 # ---- the page --------------------------------------------------------------------------------------------------------------------------------
@@ -235,7 +261,16 @@ def test_the_buttons_start_the_jobs(tmp_path):
     assert post(c, "/connections/avito/1/stock/check", tok).status_code == 302
     assert "--check-all" in popen.started[-1]
     post(c, "/connections/avito/1/stock/push", tok, ad=["100"])
+    assert "--selected" not in popen.started[-1]                            # the check has not ended: a second job is refused
+    conn = store.connect(tmp_path / "t.db")
+    avito_stock.finish_job(conn, 1, "проверено")
+    conn.close()
+    post(c, "/connections/avito/1/stock/push", tok, ad=["100", "../x", "1²"])
     assert "--selected" in popen.started[-1]
+    conn = store.connect(tmp_path / "t.db")
+    assert avito_stock.chosen_ids(conn, 1) == ["100"]                       # what is not an Id never goes in
+    avito_stock.finish_job(conn, 1, "отправлено")
+    conn.close()
     count = len(popen.started)
     post(c, "/connections/avito-stock/accounts", tok, account=["1", "2"], action="push")
     assert len(popen.started) == count + 1                                  # «Второй» is switched off: refused

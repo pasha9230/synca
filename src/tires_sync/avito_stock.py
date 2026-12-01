@@ -72,12 +72,16 @@ def config(conn, account_id: int) -> dict:
 
 def shown(stock: int, pack: int, cfg: dict) -> int:
     """What Avito shows for a stock of `stock` pieces: never the supplier's exact count (the owner 2026-12-01: competitors would read
-    where we buy). The largest step not above the stock (steps in pieces, like the description's «более 4»); below the first step (an ad
-    kept by hand under the threshold) the count itself, as the description's {stock} shows it. A set of four: whole sets of that."""
-    stock = max(0, int(stock or 0))
-    below = [step for step in cfg.get("steps") or DEFAULT_STEPS if step <= stock]
-    pieces = below[-1] if below else stock
-    return min(pieces // max(1, int(pack or 1)), cfg.get("cap") or STOCK_MAX, STOCK_MAX)
+    where we buy; «должен быть выше 4 шт, если прошло в фид»). The largest step not above the stock (steps in pieces, like the
+    description's «более 4»); below the first step (an ad kept by hand under the threshold) the first step; none in stock: 0. A set of
+    four: whole sets of that."""
+    stock, pack = max(0, int(stock or 0)), max(1, int(pack or 1))
+    if stock < pack:                             # not one whole set: none
+        return 0
+    steps = list(cfg.get("steps") or DEFAULT_STEPS)
+    below = [step for step in steps if step <= stock]
+    pieces = 0 if stock == 0 else below[-1] if below else steps[0]
+    return min(max(1, pieces // pack), cfg.get("cap") or STOCK_MAX, STOCK_MAX)
 
 
 def parse_steps(text: str) -> List[int]:
@@ -712,7 +716,7 @@ def after_cycle(conn, box, feed_root, parsed, results, http, now: Optional[datet
             client = _client_for(conn, box, account, http, write=True)
             if client is None:
                 continue
-            held = lock(feed_root, account["id"])
+            held = lock(feed_root, account["id"], wait=5.0)
             if held is None:
                 print("%s: остатки на Авито не отправлены: идёт проверка или отправка с кнопки панели" % account["name"], file=out)
                 continue
@@ -740,10 +744,14 @@ SKIP_NOT_CHOSEN = "не выбрано"
 JOB_KINDS = ("check", "push", "push_all")
 
 
-def lock(feed_root, account_id: int):
-    """The account's lock, or None while another check or send of it runs."""
+JOB_STALE = timedelta(minutes=30)          # a job «started» longer ago and not ended: its process was stopped
+
+
+def lock(feed_root, account_id: int, wait: float = 0.0):
+    """The account's lock, or None while another check or send of it runs (tried again for up to `wait` seconds: a button's look at it
+    holds it for a moment)."""
     from .price_push import _try_lock          # fcntl: imported where it is used
-    return _try_lock(feed_root, LOCK_NAME % int(account_id))
+    return _try_lock(feed_root, LOCK_NAME % int(account_id), wait=wait)
 
 
 def busy(feed_root, account_id: int) -> bool:
@@ -767,11 +775,17 @@ def last_check(conn, account_id: int) -> Optional[dict]:
     return data if isinstance(data, dict) and data.get("at") else None
 
 
-def job_state(conn, account_id: int, feed_root) -> Optional[dict]:
+def job_state(conn, account_id: int, feed_root=None, now: Optional[datetime] = None) -> Optional[dict]:
+    """The last job of the account's buttons. «running» from the press until the job writes its end (not by the lock: the process takes it
+    a moment after the press, and a look at the lock would hold it from the cycle); a job not ended after JOB_STALE was stopped."""
     data = _json_state(conn, JOB_KEY % account_id, None)
     if not isinstance(data, dict) or not data.get("at"):
         return None
-    data["running"] = data.get("state") != "done" and bool(feed_root) and busy(feed_root, account_id)
+    try:
+        age = (now or moscow_now()) - datetime.fromisoformat(data["at"])
+    except (TypeError, ValueError):
+        age = JOB_STALE
+    data["running"] = data.get("state") != "done" and age < JOB_STALE
     return data
 
 
@@ -876,7 +890,8 @@ def start_job(conn, app_cfg: dict, account: dict, kind: str, author: str, now: O
             return "%s: публикация аккаунта выключена — остатки не отправляются." % name
         if kind == "push" and not ad_ids:
             return "%s: не выбрано ни одного объявления." % name
-    if busy(feed_root, account["id"]):
+    running = job_state(conn, account["id"], now=now)
+    if (running and running["running"]) or busy(feed_root, account["id"]):    # a second press before the first job took the lock: refused
         return "%s: уже идёт проверка или отправка остатков — дождитесь конца." % name
     args = [sys.executable, "-m", "tires_sync", "stock-push", "--db", str(app_cfg["DB_PATH"]), "--account", str(account["id"]),
             "--feed-root", str(feed_root), "--unload", str(app_cfg["UNLOAD_PATH"]), "--job"]

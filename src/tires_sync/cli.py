@@ -2556,9 +2556,12 @@ def _cmd_stock_push(args) -> int:
     import contextlib
     if not (args.job or args.check_all or (args.confirm and not args.dry_run and not args.info)):
         return _stock_push(args)
-    held = avito_stock.lock(args.feed_root, args.account)
+    held = avito_stock.lock(args.feed_root, args.account, wait=5.0)
     if held is None:
         print("ничего не сделано: у аккаунта уже идёт проверка или отправка остатков")
+        if args.job:                         # the button's job ends here (a second press is refused before it starts a process)
+            avito_stock.finish_job(store.connect(args.db), args.account,
+                                   "не запущено: у аккаунта шла другая отправка остатков (например, после цикла) — повторите позже")
         return 4
     tee = _Tee(sys.stdout)
     try:

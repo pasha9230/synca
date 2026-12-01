@@ -193,12 +193,12 @@ def test_a_step_of_the_stock_goes_never_the_exact_count_a_set_of_four_in_whole_s
     p = avito_stock.plan(world.conn, world.account, stock, world.root, cfg(steps=(4, 12)))
     got = {line.ad_id: (line.quantity, line.avito_id) for line in p.lines}
     assert got == {"101": (4, 1), "102": (4, 2), "102-x4": (1, 3), "103-x4_r20261001": (0, 4), "104": (12, 5), "105": (12, 6),
-                   "106": (3, 7)}                                              # below the first step (kept by hand): as the description shows it
+                   "106": (4, 7)}                                              # below the first step (kept by hand): the first step, never 3
     assert lines_by_id(p)["104"].stock == 120 and lines_by_id(p)["104"].target == 12
     capped = avito_stock.plan(world.conn, world.account, stock, world.root, cfg(steps=(4, 12), cap=2))
     assert lines_by_id(capped)["104"].quantity == 2 and lines_by_id(capped)["101"].quantity == 2
     assert avito_stock.shown(11, 1, {"steps": [4, 8, 12]}) == 8 and avito_stock.shown(12, 4, {"steps": [4, 8, 12]}) == 3
-    assert avito_stock.shown(0, 1, {"steps": [4]}) == 0
+    assert avito_stock.shown(0, 1, {"steps": [4]}) == 0 and avito_stock.shown(1, 1, {"steps": [4, 12]}) == 4
 
 
 def test_the_saved_steps_are_what_goes_by_default_4_and_12(world):
