@@ -78,18 +78,26 @@ def test_totals_count_only_what_is_in_the_feed_with_stock(tmp_path):
     assert economics_view.summarize([])["profit"] == 0
 
 
-def test_the_terms_page_points_to_the_one_table_and_the_csv_goes_into_it(tmp_path):
+def test_the_terms_page_points_to_the_one_table_and_has_no_upload_nor_apply_pricing(tmp_path):
+    """The owner 2026-12-01: the terms are typed by hand in «Условия расчёта» only — the table upload and «Применить уценки к ценам»
+    are gone (the brand percents are typed in «Бренды и наценки»); the rows the upload wrote stay and still count."""
     app, client, tok, conn = setup(tmp_path)
     html = client.get("/economics/terms").get_data(as_text=True)
     assert 'href="/settings/calc-terms"' in html and "Условия задаются в" in html
     assert "/economics/terms/save" not in html and "/economics/terms/delete" not in html             # the old list and form are gone
-    assert client.post("/economics/terms/save", data={"csrf": tok}).status_code == 404
-    from io import BytesIO
-    csv_text = "Бренд;Сезон;Диаметр;Уценка;Скидка;Бонус\nIkon;лето;все радиусы;-2;;5\n"
-    r = client.post("/economics/terms/import", data={"csrf": tok, "valid_from": "2026-09-01",
-                                                    "file": (BytesIO(csv_text.encode("utf-8")), "t.csv")}, content_type="multipart/form-data")
-    assert r.status_code == 302 and any(t["brand_key"] == "IKON TYRES" and t["season"] == "summer" for t in calc_terms.list_terms(conn))
-    assert "Загружено строк: 1" in client.get("/economics/terms").get_data(as_text=True)
+    assert "/economics/terms/import" not in html and "/economics/terms/apply-pricing" not in html and "Таблица CSV" not in html
+    assert "Применить уценки" not in html and "Загрузка и цены" not in html
+    for url in ("/economics/terms/save", "/economics/terms/import", "/economics/terms/apply-pricing"):
+        assert client.post(url, data={"csrf": tok}).status_code == 404
+    calc_terms._insert(conn, calc_terms.moved_row({"brand_key": "IKON TYRES", "season": "summer", "size_class": "all", "markdown_pct": -2,
+                                                   "discount_pct": 0, "bonus_pct": 5, "monthly_pct": 10, "valid_from": "2026-09-01"}),
+                       NOW, "owner", "csv")                                    # a row the old upload wrote: kept, counted
+    conn.execute("UPDATE calc_terms SET replaced = 'заменено загрузкой CSV 09.10' WHERE brand_key = 'IKON TYRES' AND season = 'winter'")
+    conn.commit()
+    assert any(t["source"] == "csv" and t["season"] == "summer" for t in calc_terms.list_terms(conn))
+    assert len(calc_terms.list_terms(conn, with_replaced=True)) > len(calc_terms.list_terms(conn))    # the replaced ones stay in the history
+    page = client.get("/settings/calc-terms").get_data(as_text=True)
+    assert "заменено загрузкой CSV 09.10" in page and "/settings/calc-terms/add" in page
 
 
 def test_costs_of_avito_change_the_margin(tmp_path):
@@ -100,20 +108,6 @@ def test_costs_of_avito_change_the_margin(tmp_path):
     assert "360" in html or "361" in html                                       # 700 - 7 % of 4850 (= 360.5)
     post(client, "/economics/params", tok, fee_pct="90", promo_pct="0")
     assert "допустимо от 0 до 50" in client.get("/economics/terms").get_data(as_text=True)
-
-
-def test_apply_pricing_sends_the_markdown_column_through_the_confirmation(tmp_path):
-    from tires_sync import staging
-    app, client, tok, conn = setup(tmp_path)
-    old_term(conn, brand_key="LAUFENN", season="summer", size_class="small", markdown_pct=-8.5, bonus_pct=13, valid_from="2026-09-01")
-    old_term(conn, brand_key="LAUFENN", season="summer", size_class="large", markdown_pct=-9.2, bonus_pct=13, valid_from="2026-09-01")
-    calc_terms.add_term(conn, {"brand_key": "LAUFENN", "season": "summer", "radius": "", "supplier_pct": "5", "our_pct": "10",
-                               "valid_from": "2026-10-01"}, NOW, "owner")          # typed in «Условия расчёта»: no markdown, never a price
-    r = post(client, "/economics/terms/apply-pricing", tok, day="2026-10-09")
-    assert r.headers["Location"].endswith("/economics/terms")  # the owner 2026-10-29: the change stays on its page (it waits in the draft); it went straight to /draft/N
-    pricing = staging.summary(conn)["changes"]["pricing"]
-    assert pricing["LAUFENN|summer"] == {"pct_small": -8.5, "pct_large": -9.2}
-    assert pricing["IKON TYRES|winter"] == {"pct_small": -3.82, "pct_large": -3.82} or "IKON TYRES|winter" in pricing
 
 
 def test_snapshots_record_one_row_per_brand_per_day_and_draw_a_series(tmp_path):

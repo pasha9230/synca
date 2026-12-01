@@ -9,9 +9,9 @@ import secrets
 
 from flask import Response, abort, flash, redirect, render_template, request, session
 
-from .. import connections, economics, sales as sales_store, staging, terms as terms_store
-from ..settings_store import StaleDraftError, get_active
-from .common import author, get_conn, local_today, login_required, now_iso, review_or_back, safe_path
+from .. import connections, economics, sales as sales_store, terms as terms_store
+from ..settings_store import get_active
+from .common import author, get_conn, local_today, login_required, now_iso, safe_path
 from .routes_main import context
 from . import economics_view, service
 
@@ -143,8 +143,9 @@ def register(app) -> None:
     @app.route("/economics/terms")
     @login_required
     def economics_terms():
-        """The terms themselves are «Настройки → Условия расчёта» since 2026-11-30 (calc_terms, the one table): here the link, the costs of
-        Avito, the owner's CSV (into «Условия расчёта») and «Применить уценки к ценам»."""
+        """The terms themselves are «Настройки → Условия расчёта» since 2026-11-30 (calc_terms, the one table, typed by hand only: the owner
+        2026-12-01 — no table upload, no «Применить уценки к ценам»; the brand percents are typed in «Бренды и наценки»): here the link and
+        the costs of Avito."""
         conn = get_conn()
         return render_template("economics_terms.html", params=terms_store.get_params(conn), today=local_today().isoformat(),
                                has_terms=bool(terms_store.list_terms(conn)))
@@ -161,58 +162,6 @@ def register(app) -> None:
         except ValueError as err:
             flash(str(err))
         return back_to_terms()
-
-    @app.route("/economics/terms/import", methods=["POST"])
-    @login_required
-    def economics_terms_import():
-        upload = request.files.get("file")
-        if upload is None or not upload.filename:
-            flash("Выберите файл CSV.")
-            return back_to_terms()
-        raw = upload.read(1_000_001)
-        if len(raw) > 1_000_000:
-            flash("Файл слишком большой (не более 1 МБ).")
-            return back_to_terms()
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            flash("Сохраните файл как CSV UTF-8.")
-            return back_to_terms()
-        conn, settings, parsed, ref = context(app)
-        keys = sorted({o.brand_key for o in parsed.offers.values()})
-        try:
-            done, errors = terms_store.import_csv(conn, text, request.form.get("valid_from", ""), keys, now_iso(), author())
-        except ValueError as err:
-            flash(str(err))
-            return back_to_terms()
-        message = "Загружено строк: %d (в «Условия расчёта»: условия таблицы на эту дату заменены, прежние — в истории), ошибок: %d." % (done, len(errors)) if done else \
-            "Ничего не загружено, ошибок: %d (прежние условия не тронуты)." % len(errors)
-        if errors:
-            message += " " + "; ".join(errors[:5])
-        flash(message)
-        return back_to_terms()
-
-    @app.route("/economics/terms/apply-pricing", methods=["POST"])
-    @login_required
-    def economics_apply_pricing():
-        conn = get_conn()
-        day = request.form.get("day") or local_today().isoformat()
-        if not _is_day(day):
-            flash("Дата: нужен формат ГГГГ-ММ-ДД.")
-            return back_to_terms()
-        rules, missing = terms_store.pricing_from_terms(terms_store.list_terms(conn), day)
-        if not rules:
-            flash("Нечего применять: нужны уценки и для «до R17», и для «выше R17» (или «все радиусы») на эту дату.")
-            return back_to_terms()
-        try:
-            staging.set_brand_state(conn, [(key.split("|")[0], key.split("|")[1], rule["pct_small"], rule["pct_large"], None)
-                                           for key, rule in sorted(rules.items())], now_iso())
-        except (ValueError, StaleDraftError) as err:
-            flash(str(err))
-            return back_to_terms()
-        if missing:
-            flash("Пропущено без полной пары размеров или ещё не действует: %s." % ", ".join(sorted(missing)))
-        return review_or_back(conn, "/economics/terms")
 
     # ---- sales ----------------------------------------------------------------------------------------------------------
     def filtered(conn, args, reversed_too=False):

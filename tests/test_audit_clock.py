@@ -24,7 +24,7 @@ UTC_AUDIT = frozenset({
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "settings_cancel",
     "settings_confirm", "settings_init", "settings_rollback", "share_created", "share_labels", "share_price_toggled", "share_revoked",
     "sheet_keep_from", "shop_responsible", "shop_tochki_stale", "supplier_created", "calc_term_added",
-    "terms_imported", "ui_new", "user_added", "user_off", "user_on", "user_password", "user_removed", "user_role", "user_sheet_label",
+    "ui_new", "user_added", "user_off", "user_on", "user_password", "user_removed", "user_role", "user_sheet_label",
     "vk_answer_failed", "vk_catchup",
     "sale_added", "sale_reversed",            # by both clocks, shown as UTC (panel.audit_dt): a sale typed by hand
     "ids_bound", "account_live",              # by both clocks, told by the author in panel.audit_dt

@@ -10,18 +10,6 @@
 </section>
 
 <section class="card">
-<div class="card-head"><h3>Загрузка и цены</h3></div>
-<div class="card-body row" style="gap:16px;flex-wrap:wrap;align-items:flex-end">
-{% if can_post("economics_terms_import") %}<form method="post" action="/economics/terms/import" enctype="multipart/form-data" class="row" style="gap:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<label class="field"><span class="label">Таблица CSV</span><input type="file" name="file" accept=".csv,text/csv"></label>
-<label class="field"><span class="label">Действует с</span><input class="input input--sm" style="width:140px" name="valid_from" value="{{ today[:8] }}01"></label>
-<button class="btn btn--secondary">{{ icon("upload") }}Загрузить</button></form>{% endif %}
-{% if can_post("economics_apply_pricing") %}<form method="post" action="/economics/terms/apply-pricing" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ today }}"><button class="btn btn--secondary" title="Проценты продажи «до R17» и «выше R17» из загруженных таблиц попадут в «Настройки → Бренды и наценки»; они лягут в черновик настроек и применятся кнопкой «Применить». Условия, введённые вручную в «Условия расчёта», на цены не влияют">Применить уценки к ценам</button></form>{% endif %}
-</div>
-<p class="small muted" style="padding:0 var(--s-5) var(--s-4)">Столбцы CSV: Бренд; Сезон (зима, лето, всесезонные); Диаметр (до R17 вкл., выше R17, все радиусы); Уценка; Скидка; Бонус; ЕЖ (если нет, берётся 10 %). Строки попадают в «Условия расчёта»: условия поставщика = скидка + бонус, ЁЖ = ЕЖ. Повторная загрузка на ту же дату заменяет строки таблицы этой даты (прежние остаются в истории с пометкой).</p>
-</section>
-
-<section class="card">
 <div class="card-head"><h3>Расходы Авито</h3><span class="sub">В процентах от цены продажи. Если Авито берёт с вас только за размещение, оставьте 0.</span></div>
 {% if can_post("economics_params") %}<form method="post" action="/economics/params" class="card-body row" style="gap:10px;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Комиссия Авито, %</span><input class="input input--sm input--num" style="width:110px" name="fee_pct" value="{{ params.fee_pct }}" inputmode="decimal"></label>
