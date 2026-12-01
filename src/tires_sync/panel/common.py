@@ -291,7 +291,6 @@ for _section, _endpoints in {
               "orders_command_delete", "orders_command_add", "orders_default_responsible", "orders_rule_delete", "orders_rule_toggle",
               "orders_rule_add", "orders_stage_delete", "orders_stage_shift", "orders_stage_update", "orders_stage_add",
               "orders_templates_page", "orders_template_delete", "orders_template_samples", "orders_template_save",
-              "orders_text_save", "orders_text_reset", "orders_text_preview",    # «Шаблоны сообщений»: the texts that go by themselves (message_texts)
               "orders_wait_autosend",                     # «Автоотправка предложений из листа ожидания»: the route lets the owner only
               "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates"),
     "users": ("users_page", "users_invite", "users_role", "users_active", "users_invite_revoke",
@@ -366,6 +365,10 @@ NEEDS.update(points_payouts_adjust_cancel="money", points_payouts_adjust_restore
 SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypoint_notify_ask="mypoint", mypoint_notify_answer="mypoint", mypoint_notices="mypoint",
                   mypoint_notice_task="mypoint", points_notify="orders",
                   settings_notify_page="orders")     # «Настройки → Уведомления» holds «Уведомления точек» (2026-11-26): «Заказы» opens it; the summary needs «Настройка»
+# «Шаблоны сообщений»: the texts that go by themselves (message_texts) — changed, reset and previewed by the owner and the partner (the owner
+# 2026-12-01): «Заказы» to change with the right «supplier» (exactly those two); the page stays «Настройка», the switch of the waitlist the owner's
+SECTION_OF.update(orders_text_save="orders", orders_text_reset="orders", orders_text_preview="orders")
+NEEDS.update(orders_text_save="supplier", orders_text_reset="supplier", orders_text_preview="supplier")
 SECTION_OF.update(feed_update_now="orders")
 NEEDS.update(feed_update_now="supplier")
 # «На возврат» of a position on the page «На ОТХ» (the owner 2026-11-07): the owner and the partner, as «Согласовано с поставщиком»; the page itself
