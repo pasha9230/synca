@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Отзывы · Tires Sync{% endblock %}
+{% block content %}
+{# «Отзывы» (avito_reviews, review_ask; the owner 2026-12-01): each Avito account on its own, three switches, all off by default #}
+<div class="row" style="gap:var(--s-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--s-4)">
+<h2 style="margin:0">Отзывы на Авито</h2>
+<form method="post" action="/reviews/refresh" class="inline ml-auto" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">{{ icon("undo") }}Обновить</button></form>
+</div>
+<p class="small muted">Для каждого аккаунта отдельно: загружать отзывы (раз в час и кнопкой «Обновить»), отвечать на них, просить отзыв после «Выполнено». По умолчанию всё выключено. Авито не сообщает, от какого заказа отзыв: привязка «возможно» — только догадка по объявлению и имени клиента в чате; точную привязку ставит человек номером заказа.</p>
+
+{% for a in accounts %}<section class="card" style="margin-bottom:var(--s-4)" id="acc-{{ a.id }}" data-review-account="{{ a.id }}">
+<div class="card-head"><div><h3>{{ a.name }}</h3>
+{% if a.flags.load_on %}<span class="sub" data-rating>{% if a.rating.score is not none %}Рейтинг <b>{{ "%.1f"|format(a.rating.score) }}</b> · {% endif %}отзывов {{ a.rating.reviews_count or 0 }}{% if a.rating.fetched_at %} · загружено {{ a.rating.fetched_at|replace("T", " ") }}{% endif %}</span>
+{% if a.rating.error %}<p class="small" style="margin:0;color:var(--err-700,#b42318)" data-review-error>Последняя загрузка не удалась: {{ a.rating.error }}</p>{% endif %}
+{% else %}<span class="sub" data-load-off>Загрузка отзывов выключена</span>{% endif %}</div></div>
+<div class="card-body stack">
+<form method="post" action="/reviews/account/{{ a.id }}" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% for key, label in flag_names.items() %}<label><input type="checkbox" name="{{ key }}" value="1"{% if a.flags[key] %} checked{% endif %}> {{ label }}</label>{% endfor %}
+<button class="btn btn--primary btn--sm">Сохранить</button></form>
+{% if a.flags.ask_on and a.flags.ask_since %}<p class="small muted" style="margin:0">Просьба об отзыве — для заказов, ставших «Выполнено» после {{ a.flags.ask_since|replace("T", " ") }}.</p>{% endif %}
+{% if a.flags.load_on %}{% if not a.reviews %}<p class="small muted">Отзывов пока нет{% if not a.rating.fetched_at %}: нажмите «Обновить»{% endif %}.</p>{% endif %}
+{% for r in a.reviews %}<div class="stack" id="r-{{ r.id }}" data-review="{{ r.review_id }}" style="gap:6px;border-top:1px solid var(--gray-200);padding-top:var(--s-3)">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><b data-score>{{ "★" * r.score }}{{ "☆" * (5 - r.score) if r.score <= 5 else "" }} {{ r.score }}</b>
+<span class="small">{{ r.sender_name or "Без имени" }}</span><span class="small muted">{{ r.created_at|replace("T", " ") }}</span>
+{% if r.item_title %}<span class="small muted">· {{ r.item_title }}</span>{% endif %}
+{% if r.order_id %}<span class="badge {{ 'badge--brand' if r.link_kind == 'manual' else 'badge--warn' }}" data-link="{{ r.link_kind }}"><a href="/orders/{{ r.order_id }}">Заказ №{{ r.order_id }}</a>{% if r.link_kind == "possible" %} — возможно{% endif %}</span>{% endif %}</div>
+{% if r.text %}<p style="margin:0;white-space:pre-line">{{ r.text }}</p>{% endif %}
+{% if r.answer_id %}<div class="small" style="padding-left:var(--s-3);border-left:3px solid var(--gray-200)" data-answer><b>Наш ответ</b>{% if r.answer_status %} <span class="muted">({{ {"moderation": "на проверке", "published": "опубликован", "rejected": "отклонён"}.get(r.answer_status, r.answer_status) }})</span>{% endif %}: <span style="white-space:pre-line">{{ r.answer_text }}</span>
+{% if a.flags.answer_on and r.answer_can_remove %}<form method="post" action="/reviews/{{ r.id }}/answer/delete" class="inline" data-once data-confirm-title="Удалить ответ?" data-confirm="Наш ответ на этот отзыв будет удалён на Авито." data-confirm-ok="Удалить ответ" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--xs" data-answer-delete>Удалить ответ</button></form>{% endif %}</div>
+{% elif a.flags.answer_on and r.can_answer %}<details><summary class="small">Ответить</summary>
+<form method="post" action="/reviews/{{ r.id }}/answer" class="stack" style="gap:6px" data-once data-confirm-title="Отправить ответ?" data-confirm="Ответ будет опубликован на Авито под отзывом." data-confirm-ok="Отправить"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% if templates %}<label class="field"><span class="label">Шаблон (если поле ниже пустое)</span><select class="select select--sm" name="template"><option value="">—</option>{% for t in templates %}<option value="{{ t.id }}">{{ t.body[:80] }}</option>{% endfor %}</select></label>{% endif %}
+<textarea class="textarea" name="text" rows="3" maxlength="{{ max_answer }}" placeholder="Текст ответа" data-answer-form></textarea>
+<button class="btn btn--primary btn--sm">Ответить</button></form></details>{% endif %}
+<form method="post" action="/reviews/{{ r.id }}/link" class="row" style="gap:6px;align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<input class="input input--sm" name="order_id" inputmode="numeric" maxlength="9" style="width:110px" placeholder="№ заказа" value="{{ r.order_id if r.link_kind == 'manual' else '' }}" aria-label="Номер заказа панели">
+<button class="btn btn--secondary btn--xs">{{ "Сохранить привязку" }}</button><span class="small muted">пусто — снять привязку</span></form>
+</div>{% endfor %}{% endif %}
+</div></section>{% else %}<p class="muted">Аккаунтов Авито нет.</p>{% endfor %}
+
+<section class="card" style="margin-bottom:var(--s-4)" id="ask"><div class="card-head"><h3>Просьба оставить отзыв</h3></div><div class="card-body stack">
+<p class="sub" style="margin:0">Заказ перешёл в «Выполнено» и у него есть чат Авито → через {{ ask.hours }} ч, с {{ ask.start }}:00 до {{ ask.end }}:00 МСК, в чат уходит текст «Клиенту: просьба оставить отзыв» (меняется в «Настройки заказов → Шаблоны сообщений»). Только для аккаунтов с включённым «Просить отзыв»; один раз на цепочку заказов; не уходит, если клиент уже оставил отзыв или заказ ушёл из «Выполнено». Сейчас: {{ "уходит само" if ask_auto else "не уходит само — менеджеру ставится задача с готовым текстом и кнопкой «Отправить»" }}.</p>
+{% if owner %}<form method="post" action="/reviews/ask/auto" class="row" style="gap:var(--s-3);align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label><input type="checkbox" name="on" value="1"{% if ask_auto %} checked{% endif %} data-ask-auto> Автозапрос отзывов</label><button class="btn btn--primary btn--sm">Сохранить</button></form>{% else %}<p class="small muted" style="margin:0">«Автозапрос отзывов» включает и выключает администратор.</p>{% endif %}
+<form method="post" action="/reviews/ask" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Через, часов</span><input class="input input--sm input--num" style="width:80px" name="hours" inputmode="numeric" value="{{ ask.hours }}"></label>
+<label class="field"><span class="label">Окно с, ч</span><input class="input input--sm input--num" style="width:80px" name="start" inputmode="numeric" value="{{ ask.start }}"></label>
+<label class="field"><span class="label">до, ч</span><input class="input input--sm input--num" style="width:80px" name="end" inputmode="numeric" value="{{ ask.end }}"></label>
+<button class="btn btn--primary btn--sm">Сохранить</button></form>
+</div></section>
+
+<section class="card" id="templates"><div class="card-head"><h3>Шаблоны ответов</h3></div><div class="card-body stack">
+{% for t in templates %}<div class="row" style="gap:6px;align-items:flex-start;flex-wrap:wrap" data-template="{{ t.id }}">
+<form method="post" action="/reviews/templates" class="row" style="gap:6px;align-items:flex-start;flex:1" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ t.id }}">
+<textarea class="textarea" name="body" rows="2" maxlength="1000" style="flex:1">{{ t.body }}</textarea><button class="btn btn--secondary btn--sm">Сохранить</button></form>
+<form method="post" action="/reviews/templates/{{ t.id }}/delete" class="inline" data-once data-confirm-title="Удалить шаблон?" data-confirm="Шаблон ответа исчезнет из списка." data-confirm-ok="Удалить" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить</button></form>
+</div>{% endfor %}
+<form method="post" action="/reviews/templates" class="row" style="gap:6px;align-items:flex-start" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<textarea class="textarea" name="body" rows="2" maxlength="1000" style="flex:1" placeholder="Новый шаблон ответа"></textarea><button class="btn btn--primary btn--sm">Добавить</button></form>
+</div></section>
+{% endblock %}
