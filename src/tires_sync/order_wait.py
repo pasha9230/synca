@@ -849,7 +849,7 @@ def _close_wait(conn, card: dict, stay: str, now: str) -> str:
     """«Нет» of the client (the owner 2026-11-27): the waiting is closed by the existing way of the panel, the stage «Отмена» with the reason
     NO_REASON («другое»: the client is not marked «Неблагонадёжный»), the rules of «Отмена» asleep (nothing more goes to the client); the task
     TITLE_NO (done) and the journal say so. "" when it moved, else why not (the caller gives the manager the task)."""
-    stage = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+    stage = orders.role_stage(conn, "cancel", card)
     if stage is None:
         return "в воронке нет этапа отмены"
     conn.execute("INSERT OR IGNORE INTO order_task (order_id, rule_id, entered_at, kind, arg, stage_id, status, title, body, result, created_at, done_at) "

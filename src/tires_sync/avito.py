@@ -36,7 +36,7 @@ class AvitoAuthError(AvitoError):
 
 
 class RateLimited(AvitoError):
-    pass
+    retry_after: Optional[str] = None       # Avito's `Retry-After` as it came (seconds), when the answer had one
 
 
 class WriteDisabled(Exception):
@@ -66,7 +66,9 @@ def _error_from(status: int, headers: Dict[str, str], body: bytes) -> AvitoError
     if status == 401:
         return AvitoAuthError(status, code, message, text)
     if status == 429:
-        return RateLimited(status, code, message, text)
+        limited = RateLimited(status, code, message, text)
+        limited.retry_after = {str(k).lower(): v for k, v in (headers or {}).items()}.get("retry-after")
+        return limited
     return AvitoError(status, code, message, text)
 
 

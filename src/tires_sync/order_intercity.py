@@ -194,8 +194,8 @@ def _label(card: dict) -> str:
     return str(card.get("webmim_number") or card["id"])
 
 
-def _stage(conn, code) -> Optional[dict]:
-    return next((s for s in orders.list_stages(conn) if s["code"] == code), None)
+def _stage(conn, code, card: Optional[dict] = None) -> Optional[dict]:
+    return orders.role_stage(conn, code, card)                       # of the order's funnel (2026-12-01)
 
 
 def was_shipped(conn, card: dict) -> bool:
@@ -218,7 +218,7 @@ def ship(conn, card: dict, who: str, now: str, deliver, tell: Optional[Tell] = N
     if code not in SHIP_FROM:
         return ("не подходит: заказ на этапе «%s»" % card["stage"]["name"],
                 "Заказ №%s на этапе «%s»: «Передал курьеру ТК» ему не подходит." % (number, card["stage"]["name"]))
-    stage = _stage(conn, orders.SHIPPED)
+    stage = _stage(conn, orders.SHIPPED, card)
     try:
         moved = orders.move_card(conn, card["id"], stage["id"], now, who)
     except OrderError as err:
@@ -278,7 +278,7 @@ def after_shipped(conn, card_id, whose: str, who: str, now: str, deliver, tell: 
 
 def _to_done(conn, card_id, now: str, who: str) -> None:
     """On to «Выполнено» with its rules; a refusal is a red record of the journal and the order stays on «Отправлен». Never raises."""
-    done = _stage(conn, "done")
+    done = _stage(conn, "done", orders.get_card(conn, card_id))
     try:
         if done is not None:
             orders.move_card(conn, card_id, done["id"], now, who)

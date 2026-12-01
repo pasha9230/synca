@@ -27,11 +27,25 @@
 {% endfor %}{% if can_post("orders_reserve_words") %}<div><button class="btn btn--primary">Сохранить</button></div>{% endif %}
 <p class="small muted">Панель читает ответ клиента 8 часов после напоминания о сроке резерва (оно уходит в последний день резерва в 12:30). Регистр не важен, слово может стоять внутри фразы. «Забрал»: этап не меняется, ответственному задача, точке сообщение на «Рабочем месте». «Продлить»: резерв сдвигается на 2 дня, один раз на заказ. «Отказ»: заказ сразу переводится на «На ОТХ»; так же срабатывает сообщение сотрудника в чате из одного слова «Отказ». Если в сообщении слова двух разных исходов или ни одного, панель ничего не делает; через 8 часов без исхода заказ сам переводится на «На ОТХ».</p>
 {% if can_post("orders_reserve_words") %}</form>{% else %}</div></fieldset>{% endif %}</section>
+<section class="card" id="funnels"><div class="card-head"><h3>Воронки и этапы<span class="help-q" tabindex="0" data-tip="Воронка — свой набор этапов для заказов (например, опт или сайт). У каждой воронки есть все системные этапы с ролями: от роли, а не от названия и не от воронки, зависят деньги (выплата точке), точки, ОТХ, отмена/невыкуп и Google-таблица. Название, цвет, порядок и «на доске» можно менять свободно. Свои этапы без роли ни на что не влияют.">?</span></h3></div>
+<div class="card-body row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center" data-funnels>{% for p in pipelines %}<a class="btn btn--sm {{ 'btn--primary' if p.id == funnel else 'btn--secondary' }}" href="/orders/settings{% if not p.default %}?f={{ p.id }}{% endif %}#funnels"{% if p.id == funnel %} aria-current="page"{% endif %}>{{ p.name }} · {{ p.orders }}</a>{% endfor %}</div>
+{% set current = pipelines|selectattr("id", "equalto", funnel)|first %}
+{% if current and not current.default %}<div class="card-body row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+{% if can_post("orders_pipeline_rename") %}<form method="post" action="/orders/settings/pipeline/{{ current.id }}/rename" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label class="field" style="width:230px"><span class="label">Название воронки</span><input class="input" name="name" value="{{ current.name }}" maxlength="60"></label><button class="btn btn--secondary btn--sm">Переименовать</button></form>{% endif %}
+{% if can_post("orders_pipeline_delete") and not current.orders %}<form method="post" action="/orders/settings/pipeline/{{ current.id }}/delete" class="ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--sm" title="Удалить можно только пустую воронку">Удалить воронку</button></form>{% endif %}
+</div>{% endif %}
+{% if can_post("orders_pipeline_add") %}<details class="card-body"><summary class="strong">Создать воронку</summary>
+<form method="post" action="/orders/settings/pipeline/add" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field" style="max-width:320px"><span class="label">Название</span><input class="input" name="name" maxlength="60" placeholder="Например: Опт" required></label>
+<p class="small muted">В новой воронке сразу будут все системные этапы (как в «Воронке 1»). Ниже можно дать им свои названия — пустое поле оставит название из «Воронки 1». Свои этапы добавьте после создания.</p>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% for role in pipeline_roles %}<label class="field" style="width:210px"><span class="label">{{ roles[role][0] }}<span class="help-q" tabindex="0" data-tip="{{ roles[role][1] }}">?</span></span><input class="input" name="role_{{ role }}" maxlength="60"></label>{% endfor %}</div>
+<div><button class="btn btn--primary btn--sm">{{ icon("plus") }}Создать воронку</button></div></form></details>{% endif %}
+</section>
 <section class="card">
 {% for s in stages %}
-<details class="stage-block" style="border-bottom:1px solid var(--gray-200)"><summary class="card-body row" style="gap:var(--s-3);align-items:center"><span class="dot" style="background:{{ s.color }};width:10px;height:10px;border-radius:50%;display:inline-block"></span><b>{{ s.name }}</b>{% if s.code %}<span class="badge badge--neutral">Системный</span>{% endif %}<span class="small muted">{{ kinds[s.kind] }} · заказов {{ counts.get(s.id, 0) }} · правил {{ rules_by_stage[s.id]|length }}, команд {{ commands_by_stage[s.id]|length }}{% if s.limit_hours %} · срок {{ s.limit_hours }} ч.{% endif %}</span></summary>
+<details class="stage-block" style="border-bottom:1px solid var(--gray-200)"><summary class="card-body row" style="gap:var(--s-3);align-items:center"><span class="dot" style="background:{{ s.color }};width:10px;height:10px;border-radius:50%;display:inline-block"></span><b>{{ s.name }}</b>{% set r = roles.get(s.role) or no_role %}<span class="badge badge--neutral" data-role="{{ s.role }}">Роль: {{ r[0] }}</span><span class="help-q" tabindex="0" data-tip="{{ r[1] }}">?</span><span class="small muted">{{ kinds[s.kind] }} · заказов {{ counts.get(s.id, 0) }} · правил {{ rules_by_stage[s.id]|length }}, команд {{ commands_by_stage[s.id]|length }}{% if s.limit_hours %} · срок {{ s.limit_hours }} ч.{% endif %}</span></summary>
 {% if can_post("orders_stage_update") %}<form method="post" action="/orders/settings/stage/{{ s.id }}/update" class="card-body stack">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ funnel }}">
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <label class="field" style="width:230px"><span class="label">Название {% if s.code %}<span class="badge badge--neutral">Системный</span>{% endif %}</span><input class="input" name="name" value="{{ s.name }}" maxlength="60"></label>
 <label class="field"><span class="label">Цвет</span><input class="input" type="color" name="color" value="{{ s.color }}" style="width:64px;padding:2px"></label>
@@ -71,8 +85,8 @@
 </details>
 {% endfor %}
 </section>
-<section class="card">{% if can_post("orders_stage_add") %}<form method="post" action="/orders/settings/stage/add">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<div class="card-head"><h3>Добавить этап</h3></div>
+<section class="card">{% if can_post("orders_stage_add") %}<form method="post" action="/orders/settings/stage/add">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ funnel }}">
+<div class="card-head"><h3>Добавить этап{% if pipelines|length > 1 %} в «{{ (pipelines|selectattr("id", "equalto", funnel)|first).name }}»{% endif %}<span class="help-q" tabindex="0" data-tip="{{ no_role[1] }}">?</span></h3></div>
 <div class="card-body row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <label class="field" style="width:230px"><span class="label">Название</span><input class="input" name="name" maxlength="60"></label>
 <label class="field"><span class="label">Цвет</span><input class="input" type="color" name="color" value="#7F56D9" style="width:64px;padding:2px"></label>

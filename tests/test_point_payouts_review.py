@@ -9,6 +9,15 @@ from test_mypoint import manager
 from test_point_income import END, NOW, START, TODAY, base, db, handed, panel, point, sell, switch
 
 from tires_sync import order_report, orders, point_payouts, sales
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _sale_by_the_button(monkeypatch):
+    """These tests write each sale by the button («Записать продажу») on the day they choose: the sale written by itself on «Выполнено»
+    (order_autosale, the owner 2026-12-01) is off here; it has its own tests (test_order_autosale)."""
+    from tires_sync import order_autosale
+    monkeypatch.setattr(order_autosale, "on_enter", lambda *a, **k: None)
 
 
 def test_a_sum_that_grew_after_the_payment_owes_a_doplata_paid_as_a_row_of_its_own(tmp_path):

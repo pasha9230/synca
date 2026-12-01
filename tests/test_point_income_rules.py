@@ -13,6 +13,15 @@ from test_point_income import handed, panel, point, switch
 from test_order_reserve import db as order_db, stage
 
 from tires_sync import analytics, order_report, orders, point_arrival, point_payouts, sales
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _sale_by_the_button(monkeypatch):
+    """These tests write each sale by the button («Записать продажу») on the day they choose: the sale written by itself on «Выполнено»
+    (order_autosale, the owner 2026-12-01) is off here; it has its own tests (test_order_autosale)."""
+    from tires_sync import order_autosale
+    monkeypatch.setattr(order_autosale, "on_enter", lambda *a, **k: None)
 
 NOW = "2026-12-15T12:00:00"
 DAY = "2026-12-10T10:00:00"
