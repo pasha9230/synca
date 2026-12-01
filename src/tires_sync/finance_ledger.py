@@ -226,6 +226,8 @@ def _check_op(conn, row: dict) -> dict:
             raise LedgerError("Приход приходит извне: «Откуда» оставьте пустым (для движения между кошельками — «перевод»).")
         out["wallet_from"] = OUTSIDE
         out["wallet_to"] = check_wallet(conn, row.get("to"))
+        if out["wallet_to"] == SUPPLIER:
+            raise LedgerError("Приход не идёт в «Поставщик»: это не наши деньги. Возврат от поставщика — «перевод» из «Поставщик» в кошелёк.")
     else:
         out["wallet_from"] = check_wallet(conn, row.get("from"))
         out["wallet_to"] = check_wallet(conn, row.get("to"))
@@ -693,22 +695,29 @@ def dds(conn, start: str, end: str, group: str = "day", now: str = "") -> dict:
     used = {r["from"] for r in rows} | {r["to"] for r in rows} | {o["wallet"] for o in opens}
     keys += sorted(k for k in used if k and k not in keys)
 
-    def balances(day: str) -> Dict[str, float]:
-        """Every wallet's balance at the start of the day: its last balance typed on or before the day + the rows from then."""
-        since, total = {}, {}
-        for o in opens:
-            if o["day"] <= day:
-                since[o["wallet"]], total[o["wallet"]] = o["day"], o["amount"]
-        for r in rows:
-            if r["day"] >= day:
-                continue
-            if r["from"] and r["day"] >= since.get(r["from"], ""):
-                total[r["from"]] = total.get(r["from"], 0.0) - r["amount"]
-            if r["to"] and r["day"] >= since.get(r["to"], ""):
-                total[r["to"]] = total.get(r["to"], 0.0) + r["amount"]
-        return total
+    timeline = sorted([(o["day"], 0, o["id"], o) for o in opens] + [(r["day"], 1, i, r) for i, r in enumerate(rows)], key=lambda t: t[:3])
+
+    def balances_at(days: List[str]) -> Dict[str, Dict[str, float]]:
+        """Every wallet's balance at the start of each day: its last balance typed on or before the day + the rows from then (one pass)."""
+        total: Dict[str, float] = {}
+        out, i = {}, 0
+        for day in sorted(set(days)):
+            while i < len(timeline) and (timeline[i][0] < day or (timeline[i][0] == day and timeline[i][1] == 0)):
+                _, typed, _, x = timeline[i]
+                if typed == 0:
+                    total[x["wallet"]] = x["amount"]
+                else:
+                    if x["from"]:
+                        total[x["from"]] = total.get(x["from"], 0.0) - x["amount"]
+                    if x["to"]:
+                        total[x["to"]] = total.get(x["to"], 0.0) + x["amount"]
+                i += 1
+            out[day] = dict(total)
+        return out
     period = [r for r in rows if start <= r["day"] <= end]
-    first, last = balances(start), balances(_next(end))
+    cuts = _buckets(start, end, group)
+    at = balances_at([start, _next(end)] + [a for _, a, _ in cuts] + [_next(b) for _, _, b in cuts])
+    first, last = at[start], at[_next(end)]
     table = []
     for key in keys:
         got_in = sum(r["amount"] for r in period if r["to"] == key)
@@ -730,11 +739,10 @@ def dds(conn, start: str, end: str, group: str = "day", now: str = "") -> dict:
     sup = next((t for t in table if t["key"] == SUPPLIER), None)
     supplier = {"start": sup["start"], "end": sup["end"], "typed": sup["typed"],
                 "bought": round(sum(r["amount"] for r in period if r["from"] == SUPPLIER and r["src"] == "auto"), 2),
-                "paid": round(sum(r["amount"] for r in period if r["to"] == SUPPLIER), 2),
+                "paid": round(sum(r["amount"] for r in period if r["to"] == SUPPLIER and is_money(r["from"])), 2),
                 "back": round(sum(r["amount"] for r in period if r["from"] == SUPPLIER and is_money(r["to"])), 2)}
     supplier["other"] = round(sup["out"] - supplier["bought"] - supplier["back"], 2)
     # by day / week / month: what came into the money, what went out, the moves between the wallets
-    cuts = _buckets(start, end, group)
     by_bucket = []
     for key, a, b in cuts:
         inside = lambda rs: [r for r in rs if a <= r["day"] <= b]          # noqa: E731
@@ -749,8 +757,8 @@ def dds(conn, start: str, end: str, group: str = "day", now: str = "") -> dict:
         k = bucket(r["day"], group)
         cell[k] = round(cell.get(k, 0.0) + amount, 2)
     cols = [{"key": k, "name": bucket_name(k, group), "first": a, "last": b} for k, a, b in cuts]
-    starts = {c["key"]: round(sum(v for w, v in balances(c["first"]).items() if is_money(w)), 2) for c in cols}
-    ends = {c["key"]: round(sum(v for w, v in balances(_next(c["last"])).items() if is_money(w)), 2) for c in cols}
+    starts = {c["key"]: round(sum(v for w, v in at[c["first"]].items() if is_money(w)), 2) for c in cols}
+    ends = {c["key"]: round(sum(v for w, v in at[_next(c["last"])].items() if is_money(w)), 2) for c in cols}
     report = {"cols": cols, "start": starts, "end": ends, "sections": []}
     for code, title in SECTIONS:
         items = sorted(((name, cells) for (s, name), cells in lines.items() if s == code), key=lambda x: sum(abs(v) for v in x[1].values()), reverse=True)

@@ -11,8 +11,9 @@ a row «Закупка у поставщика» from the wallet «Постав�
 above 0 is a deposit, below 0 a debt. The supplier is not money of the business: it is out of «Деньги» (finance_ledger.dds).
 
 Only the sales from the day of the settings («Считать с», by default 01.12.2026: all is counted anew from then, nothing of before is
-changed). The rows live in finance_auto: recounted on every look (refresh) while their day lies in an open period; a row of a closed period
-is never changed — a difference is shown in «Проверить» (a correction of the next period fixes it)."""
+changed; a prepayment of an order made before then is taken as in the balances typed for that day). The transfers and the prepayment of
+the orders merged into the sold one count with it. The rows live in finance_auto: recounted on every look (refresh) while their day lies in
+an open period; a row of a closed period is never changed — what changed after is a correction row on the first open day (refresh)."""
 from __future__ import annotations
 
 import json
@@ -97,63 +98,92 @@ def save_settings(conn, form: dict, now: str, author: str) -> bool:
 # ---- what the panel counts: the rows it wants ---------------------------------------------------------------------------------------------
 
 def _orders(conn, cfg: dict) -> Dict[int, dict]:
-    """Order → {day, revenue, cost, point, oth} of its live sales from `auto_from` on."""
+    """Order → {day, revenue, cost, point, oth} of its live sales from `auto_from` on (the day and the point of its first sale)."""
     from . import oth_sale, order_report, sales as sales_store
     rows = [r for r in sales_store.list_sales(conn, cfg["auto_from"], "") if r["source"] == "order"]
     from_oth = oth_sale.sale_ids(conn)
     out: Dict[int, dict] = {}
-    for r in order_report._counted(conn, rows):
+    for r in sorted(order_report._counted(conn, rows), key=lambda x: (x["day"], x["id"])):
         order_id = order_report._order_id(r["note"])
         if not order_id:
             continue
         got = out.setdefault(order_id, {"day": r["day"], "revenue": 0.0, "cost": 0.0, "point": r.get("point") or "", "oth": False})
-        got["day"] = min(got["day"], r["day"])
         got["revenue"] += float(r["sale_total"])
         got["cost"] += float(r["cost_total"])
         got["oth"] = got["oth"] or r["id"] in from_oth
     return out
 
 
-def _receipts(conn, order_ids) -> Dict[int, float]:
-    out: Dict[int, float] = {}
-    for order_id, amount in conn.execute("SELECT order_id, amount FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NOT NULL"):
-        if order_id in order_ids:
-            out[order_id] = out.get(order_id, 0.0) + float(amount)
+def _sources(conn) -> Dict[int, int]:
+    """An order merged into another (an active merge, its tyres moved) → the order it lives in now (through a chain of merges)."""
+    step = {r[0]: r[1] for r in conn.execute("SELECT s.order_id, m.into_order FROM order_merge_source s JOIN order_merge m ON m.id = s.merge_id "
+                                             "WHERE s.ref = 0 AND m.undone_at = ''")}
+    out = {}
+    for order_id in step:
+        target, seen = order_id, set()
+        while target in step and target not in seen:
+            seen.add(target)
+            target = step[target]
+        out[order_id] = target
     return out
 
 
-def _cards(conn, order_ids) -> Dict[int, dict]:
+def _receipts(conn, order_ids, sources: Optional[Dict[int, int]] = None) -> Dict[int, float]:
+    """The transfers on a card tied to each order, those of the orders merged into it counted with it (a merge moves no transfer)."""
+    sources = _sources(conn) if sources is None else sources
+    out: Dict[int, float] = {}
+    for order_id, amount in conn.execute("SELECT order_id, amount FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NOT NULL"):
+        target = sources.get(order_id, order_id)
+        if target in order_ids:
+            out[target] = out.get(target, 0.0) + float(amount)
+    return out
+
+
+def _cards(conn, order_ids, sources: Dict[int, int]) -> Dict[int, dict]:
+    """{prepay: the prepayment of the order and of the orders merged into it, early: one of them was made before the counting began,
+    tk: sent by a carrier}."""
     from . import order_intercity
     tk = order_intercity.enabled_ids(conn)
-    out = {}
-    for cid, prepay, amount, code in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code FROM order_card c "
-                                                  "LEFT JOIN order_stage s ON s.id = c.stage_id"):
-        if cid in order_ids:
-            out[cid] = {"prepay": float(amount or 0) if prepay else 0.0, "tk": cid in tk or code == "shipped"}
+    cfg_from = settings(conn)["auto_from"]
+    out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False} for i in order_ids}
+    for cid, prepay, amount, code, created in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
+                                                           "LEFT JOIN order_stage s ON s.id = c.stage_id"):
+        target = sources.get(cid, cid)
+        if target not in out:
+            continue
+        if prepay and float(amount or 0) > 0:
+            out[target]["prepay"] += float(amount)
+            out[target]["early"] = out[target]["early"] or str(created or "")[:10] < cfg_from
+        if cid == target:
+            out[target]["tk"] = cid in tk or code == "shipped"
     return out
 
 
 def wanted(conn, cfg: Optional[dict] = None) -> dict:
-    """{"rows": {key: row}, "overpaid": [{order_id, revenue, receipts}]}: the rows the sales ask for now."""
+    """{"rows": {key: row}, "overpaid": [{order_id, revenue, receipts}], "early": [{order_id, prepay}]}: the rows the sales ask for now.
+    A prepayment of an order made before the counting began is in the balances typed for that day: it lowers the cash, no row of its own."""
     from . import finance_ledger as fl
     cfg = cfg or settings(conn)
     orders = _orders(conn, cfg)
     ids = set(orders)
-    got = _receipts(conn, ids)
-    cards = _cards(conn, ids)
+    sources = _sources(conn)
+    got = _receipts(conn, ids, sources)
+    cards = _cards(conn, ids, sources)
     rows: Dict[str, dict] = {}
-    overpaid = []
+    overpaid, early = [], []
 
     def put(order_id: int, part: str, **row):
         key = "o:%d:%s" % (order_id, part)
         rows[key] = dict({"key": key, "order_id": order_id, "wallet_from": fl.OUTSIDE, "wallet_to": fl.OUTSIDE, "kind": "income"}, **row)
     for order_id, o in sorted(orders.items()):
-        card = cards.get(order_id, {"prepay": 0.0, "tk": False})
+        card = cards[order_id]
         revenue, receipts = round(o["revenue"], 2), round(got.get(order_id, 0.0), 2)
         prepay = round(max(0.0, min(card["prepay"], revenue) - receipts), 2)
         rest = round(revenue - receipts - prepay, 2)
         where = (" · точка «%s»" % o["point"]) if o["point"] else ""
-        if prepay >= CENT:
+        if prepay >= CENT and card["early"]:
+            early.append({"order_id": order_id, "prepay": prepay})
+        elif prepay >= CENT:
             put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
                 comment="предоплата по карточке заказа без записи «Получено на карту»")
         if rest >= CENT:
@@ -169,7 +199,7 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
         if cfg["supplier_auto"] and o["cost"] >= CENT:
             put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
                 comment="закупка проданных шин (долг поставщику)")
-    return {"rows": rows, "overpaid": overpaid}
+    return {"rows": rows, "overpaid": overpaid, "early": early}
 
 
 def _same(a: dict, b: dict) -> bool:
@@ -181,34 +211,65 @@ def stored(conn, start: str = "2000-01-01", end: str = "2100-01-01") -> List[dic
                                                        % ", ".join(FIELDS), (start, end))]
 
 
-def refresh(conn, now: str = "") -> dict:
-    """The rows of finance_auto made as the sales ask, except in a closed period. {"frozen": [{key, order_id, day, was, now}] — a row of a
-    closed period the sales would change; "overpaid": orders with more transfers than their sum}. Not committed: the caller does."""
-    want = wanted(conn)
-    have = {r["key"]: r for r in stored(conn)}
-    closed: Dict[str, bool] = {}
+def _base(key: str) -> str:
+    return ":".join(key.split(":")[:3])
 
-    def shut(day: str) -> bool:
+
+def refresh(conn, now: str = "") -> dict:
+    """The rows of finance_auto made as the sales ask. A row of a closed period is never changed: what the sales ask beyond it (a second
+    sale, a reversal, a sale written into a closed period) is a correction row «o:N:part:<day>» on the first open day — the correction of the
+    next period, made by itself. A change of the settings or of a name touches the open rows only. Not committed: the caller does.
+    {"changed": rows written, "fixes": [{key, order_id, day, article, amount}] — the corrections, "overpaid", "early"}."""
+    want = wanted(conn)
+    have: Dict[str, List[dict]] = {}
+    for r in stored(conn):
+        have.setdefault(_base(r["key"]), []).append(r)
+    closed: Dict[str, Optional[dict]] = {}
+
+    def shut(day: str) -> Optional[dict]:
         if day not in closed:
-            closed[day] = finance.closed_period(conn, day) is not None
+            closed[day] = finance.closed_period(conn, day)
         return closed[day]
-    frozen = []
-    for key in sorted(set(want["rows"]) | set(have)):
-        new, old = want["rows"].get(key), have.get(key)
-        if new and old and _same(new, old):
-            continue
-        if (old and shut(old["day"])) or (new and shut(new["day"])):
-            frozen.append({"key": key, "order_id": (new or old)["order_id"], "day": (old or new)["day"], "article": (new or old)["article"],
-                           "was": old["amount"] if old else 0.0, "now": new["amount"] if new else 0.0})
-            continue
-        if new is None:
-            conn.execute("DELETE FROM finance_auto WHERE key = ?", (key,))
+
+    def first_open(day: str) -> str:
+        for _ in range(1000):
+            found = shut(day)
+            if not found:
+                return day
+            day = (date.fromisoformat(found["end"]) + timedelta(days=1)).isoformat()
+        return day
+    changed, fixes = 0, []
+    for base in sorted(set(want["rows"]) | set(have)):
+        new, rows = want["rows"].get(base), have.get(base, [])
+        frozen = [r for r in rows if shut(r["day"])]
+        target = None
+        if not frozen and new and not shut(new["day"]):
+            target = new
         else:
-            conn.execute("INSERT INTO finance_auto (%s, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET day = excluded.day, "
-                         "kind = excluded.kind, amount = excluded.amount, article = excluded.article, wallet_from = excluded.wallet_from, "
-                         "wallet_to = excluded.wallet_to, order_id = excluded.order_id, comment = excluded.comment, updated_at = excluded.updated_at"
-                         % ", ".join(FIELDS), tuple(new[k] for k in FIELDS) + (now,))
-    return {"frozen": frozen, "overpaid": want["overpaid"]}
+            rest = round((new["amount"] if new else 0.0) - sum(r["amount"] for r in frozen), 2)
+            if abs(rest) >= CENT:
+                like = new or frozen[0]
+                day = first_open(like["day"])
+                key = base if not any(r["key"] == base for r in frozen) else "%s:%s" % (base, day)
+                target = dict(like, key=key, day=day, amount=rest, comment="поправка: период %s закрыт, изменилось после закрытия (%s)" % (
+                    _ru_day(like["day"]), like["article"]))
+                fixes.append({"key": key, "order_id": like["order_id"], "day": day, "article": like["article"], "amount": rest})
+        for r in rows:
+            if r in frozen or (target and r["key"] == target["key"]):
+                continue
+            conn.execute("DELETE FROM finance_auto WHERE key = ?", (r["key"],))
+            changed += 1
+        if target is None:
+            continue
+        old = next((r for r in rows if r["key"] == target["key"]), None)
+        if old and _same(old, target):
+            continue
+        conn.execute("INSERT INTO finance_auto (%s, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET day = excluded.day, "
+                     "kind = excluded.kind, amount = excluded.amount, article = excluded.article, wallet_from = excluded.wallet_from, "
+                     "wallet_to = excluded.wallet_to, order_id = excluded.order_id, comment = excluded.comment, updated_at = excluded.updated_at"
+                     % ", ".join(FIELDS), tuple(target[k] for k in FIELDS) + (now,))
+        changed += 1
+    return {"changed": changed, "fixes": fixes, "overpaid": want["overpaid"], "early": want["early"]}
 
 
 # ---- «Ожидается» and «Проверить» ----------------------------------------------------------------------------------------------------------
@@ -268,10 +329,18 @@ def checks(conn, result: dict, today: str) -> List[dict]:
     for o in result.get("auto", {}).get("overpaid", []):
         out.append({"level": "warn", "text": "Заказ №%d: переводов на карту %s больше суммы продажи %s." % (
             o["order_id"], _money(o["receipts"]), _money(o["revenue"])), "link": "/orders/%d" % o["order_id"]})
-    for f in result.get("auto", {}).get("frozen", []):
-        out.append({"level": "err", "text": "Заказ №%s: после закрытия периода изменилось «%s» за %s (было %s, стало бы %s). Закрытый период не "
-                    "меняется — внесите корректировку в следующий." % (f["order_id"], f["article"], _ru_day(f["day"]), _money(f["was"]),
-                                                                    _money(f["now"])), "link": "/finance/split"})
+    fixes = [f for f in result.get("auto", {}).get("fixes", []) if start <= f["day"] <= end]
+    if fixes:
+        out.append({"level": "warn", "text": "Поправки после закрытия периода — %d: %s. Закрытый период не меняется: разница записана в первый "
+                    "открытый день." % (len(fixes), "; ".join("заказ №%s, «%s» %s на %s" % (f["order_id"], f["article"], _money(f["amount"]) if
+                                                                                        f["amount"] >= 0 else "−" + _money(-f["amount"]), _ru_day(f["day"]))
+                                                         for f in fixes[:5]) + (" …" if len(fixes) > 5 else "")),
+                    "link": "/finance/ledger?from=%s&to=%s" % (start, end)})
+    early = result.get("auto", {}).get("early", [])
+    if early:
+        out.append({"level": "warn", "text": "Предоплата заказов, оформленных до %s, — %d заказ(ов) на %s: считается полученной раньше и вошедшей "
+                    "во введённые остатки (отдельной строки нет). Если её получили позже — внесите «Получено на карту» по заказу." % (
+                        _ru_day(cfg["auto_from"]), len(early), _money(sum(e["prepay"] for e in early))), "link": "/finance/card"})
     cash = next((w for w in result["wallets"] if w["key"] == cfg["cash_wallet"]), None)
     if cash and cash["end"] >= 1:
         last = conn.execute("SELECT MAX(day) FROM finance_op WHERE deleted_at = '' AND kind = 'transfer' AND wallet_from = ? AND day <= ?",

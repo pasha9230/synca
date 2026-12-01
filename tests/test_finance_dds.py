@@ -20,7 +20,7 @@ def stage(conn, code):
 def order(conn, oid, code="done", prepay=0.0, sale=None, day="2026-12-03", cost=None, point="Точка-1"):
     """An order of the stage `code`; `sale`: its sale (sum) written on `day` with the purchase `cost`."""
     conn.execute("INSERT INTO order_card (id, stage_id, created_at, created_by, entered_at, updated_at, prepay, prepay_amount, sale_ids) "
-                 "VALUES (?,?,?,?,?,?,?,?,?)", (oid, stage(conn, code), NOW, "o", day + "T12:00:00", NOW, 1 if prepay else 0, prepay,
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (oid, stage(conn, code), day + "T10:00:00", "o", day + "T12:00:00", NOW, 1 if prepay else 0, prepay,
                                                "[1]" if sale else "[]"))
     if sale:
         conn.execute("INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, "
@@ -142,21 +142,92 @@ def test_the_cash_handed_over_by_a_point_keeps_the_total_and_old_cash_is_flagged
     assert not any("Наличные у точек" in t for t in fd.checks(conn, r, "2026-12-08"))
 
 
-def test_a_closed_period_is_never_recounted(tmp_path, monkeypatch):
-    """Период 01.12–10.12 закрыт; продажу заказа в нём сторнировали → строки остаются как были, в «Проверить» — «изменилось после закрытия»."""
+def close(conn, start, end):
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?, ?, '{}', ?, 'owner')",
+                 (start, end, NOW))
+    conn.commit()
+
+
+def sell_more(conn, oid, sale, day, cost):
+    conn.execute("INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, "
+                 "bonus_total, monthly_total, fee_total, promo_total, margin_total, account_id, point, note, source, created, author) "
+                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,0,0,?,NULL,'Точка-1',?,'order',?,'o')",
+                 (day, "g2", "S1:Бренд", "winter", 16, "Бренд Модель 2", "single", 4, cost, sale, cost, sale - cost, "Заказ №%d" % oid, NOW))
+    conn.commit()
+
+
+def test_a_closed_period_is_never_recounted_a_change_goes_to_the_first_open_day(tmp_path, monkeypatch):
+    """Период 01.12–10.12 закрыт. Продажу заказа в нём сторнировали → строки периода остаются; в 11.12 — поправка −10 000 наличных и
+    −7 000 закупки, в «Проверить» — «Поправки после закрытия». Деньги на конец декабря 0."""
     conn, a, b, v = base(tmp_path, monkeypatch)
     order(conn, 1, sale=10000, cost=7000)
     fl.dds(conn, *DEC)
-    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES ('2026-12-01', '2026-12-10', '{}', ?, 'owner')",
-                 (NOW,))
+    close(conn, "2026-12-01", "2026-12-10")
     conn.execute("UPDATE sale SET reversed_at = ? WHERE note = 'Заказ №1'", (NOW,))
     conn.commit()
     r = fl.dds(conn, *DEC)
-    assert {x["key"] for x in fd.stored(conn)} == {"o:1:cash", "o:1:buy"} and wallets_of(r)["points"]["end"] == 10000
+    rows = {x["key"]: x for x in fd.stored(conn)}
+    assert (rows["o:1:cash"]["amount"], rows["o:1:cash"]["day"]) == (10000, "2026-12-03")
+    assert (rows["o:1:cash:2026-12-11"]["amount"], rows["o:1:buy:2026-12-11"]["amount"]) == (-10000, -7000)
+    assert wallets_of(r)["points"]["end"] == 0 and r["supplier"]["end"] == 0
+    assert wallets_of(fl.dds(conn, "2026-12-01", "2026-12-10"))["points"]["end"] == 10000          # the closed period as it was
     texts = [c["text"] for c in fd.checks(conn, r, "2026-12-31")]
-    assert any("после закрытия периода" in t and "№1" in t for t in texts)
+    assert any("Поправки после закрытия" in t and "№1" in t for t in texts)
     with pytest.raises(finance.FinanceError, match="закрыт"):
         fl.add_open(conn, "points", "2026-12-05", "1", "", NOW, "owner")
+
+
+def test_a_second_sale_after_the_close_and_a_new_setting_keep_the_closed_rows(tmp_path, monkeypatch):
+    """Первая продажа 03.12 (закрыт период 01.12–10.12), вторая 15.12 на 5 000 → поправка 5 000 на 11.12, итого наличных 15 000.
+    Смена кошелька наличных и переименование точки не трогают закрытые строки и не дают поправок."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, cost=7000)
+    fl.dds(conn, *DEC)
+    close(conn, "2026-12-01", "2026-12-10")
+    sell_more(conn, 1, 5000, "2026-12-15", 3000)
+    r = fl.dds(conn, *DEC)
+    assert wallets_of(r)["points"]["end"] == 15000 and r["supplier"]["bought"] == 10000
+    assert {x["key"]: x["amount"] for x in fd.stored(conn)}["o:1:cash:2026-12-11"] == 5000
+    order(conn, 2, sale=2000, day="2026-12-20")
+    fd.save_settings(conn, {"auto_from": "2026-12-01", "cash_wallet": "m:%d" % a, "tk_wallet": "none", "prepay_wallet": "none",
+                            "supplier_auto": "1", "cash_days": "7"}, NOW, "owner")
+    r = fl.dds(conn, *DEC)
+    w = wallets_of(r)
+    assert (w["points"]["end"], w["m:%d" % a]["end"]) == (10000, 7000)          # closed 10 000 stays; the open 5 000 + 2 000 move
+    assert len(r["auto"]["fixes"]) == 2 and {f["day"] for f in r["auto"]["fixes"]} == {"2026-12-11"}
+
+
+def test_the_transfers_and_the_prepayment_of_a_merged_order_count_with_it(tmp_path, monkeypatch):
+    """Заказ 1 (перевод 2 000) влит в заказ 2, продан за 10 000 → наличные 8 000, не 10 000."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, code="cancel")
+    order(conn, 2, sale=10000)
+    receipt(conn, 1, 2000)
+    mid = conn.execute("INSERT INTO order_merge (into_order, at, author) VALUES (2, ?, 'owner')", (NOW,)).lastrowid
+    conn.execute("INSERT INTO order_merge_source (merge_id, order_id, stage_id) VALUES (?, 1, ?)", (mid, stage(conn, "cancel")))
+    conn.commit()
+    r = fl.dds(conn, *DEC)
+    assert wallets_of(r)["points"]["end"] == 8000 and r["total"]["in"] == 10000
+
+
+def test_a_prepayment_of_an_order_made_before_the_counting_is_not_counted_twice(tmp_path, monkeypatch):
+    """Заказ оформлен 25.11 с предоплатой 3 000 (она в остатке на 01.12), продан 03.12 за 10 000 → наличные 7 000, строки «Предоплата»
+    нет, «Проверить» говорит об этом; деньги 3 000 + 7 000 = 10 000."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, prepay=3000, sale=10000)
+    conn.execute("UPDATE order_card SET created_at = '2026-11-25T10:00:00' WHERE id = 1")
+    conn.commit()
+    fl.add_open(conn, "m:%d" % a, "2026-12-01", "3000", "в нём предоплата", NOW, "owner")
+    r = fl.dds(conn, *DEC)
+    assert {x["key"] for x in fd.stored(conn)} == {"o:1:cash", "o:1:buy"} and r["total"]["end"] == 10000
+    assert any("Предоплата заказов, оформленных до" in c["text"] for c in fd.checks(conn, r, "2026-12-31"))
+
+
+def test_no_income_goes_into_the_supplier(tmp_path, monkeypatch):
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    with pytest.raises(fl.LedgerError, match="Поставщик"):
+        fl.add(conn, {"day": "2026-12-02", "amount": "1000", "kind": "income", "article": "Прочий приход", "from": "", "to": "supplier",
+                      "account": "", "order": "", "comment": ""}, NOW, "owner")
 
 
 def test_the_profit_and_the_money_are_explained_to_the_ruble(tmp_path, monkeypatch):
