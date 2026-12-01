@@ -4,7 +4,7 @@
 // но сохранённый выбор при этом не переписывается.
 (function () {
   "use strict";
-  var KEY = "ts-nav-closed", SECS = ["sales", "goods", "analytics", "setup"];
+  var KEY = "ts-nav-closed", SECS = ["sales", "org", "goods", "analytics", "setup"];
   var root = document.documentElement;
   var read = function () {
     try { return (localStorage.getItem(KEY) || "").split(" ").filter(function (k) { return SECS.indexOf(k) >= 0; }); } catch (e) { return []; }
