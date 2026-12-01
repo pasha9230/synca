@@ -906,7 +906,7 @@ def _deliver(conn, client, chat: dict, user_id, token: str, now: str, author: st
             raise (said if tries else _not_delivered(conn, chat, now, author, what, said)) from None
         if _definitely_not_sent(err):
             _mark(conn, token, "failed", record)
-            hint = ("Авито отказал %d раза подряд, система больше не повторяет: отправьте вручную позже; если повторяется — напишите владельцу."
+            hint = ("Авито отказал %d раза подряд, система больше не повторяет: отправьте вручную позже; если повторяется — напишите администратору."
                     % (tries + 1) if err.status == 402 else _refused_hint(err))
             said = ChatError("Авито не принял %s (%s). %s" % ("сообщение с фото" if photo else "сообщение", _avito_said(err, ours), hint))
             if not photo:                                                    # «Не дошло клиенту» of the order card: its text kept (never breaks the send)

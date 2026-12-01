@@ -393,7 +393,7 @@ def test_an_early_order_keeps_its_responsible_without_anybody_on_duty_and_no_lin
 
 
 def test_a_race_says_what_happened(w, monkeypatch):
-    """Д4: the order of the chat moved meanwhile: the manager reads that, not «напишите владельцу»."""
+    """Д4: the order of the chat moved meanwhile: the manager reads that, not «напишите администратору»."""
     conn = w["conn"]
     conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (w["mine"], w["petr"]["id"]))
     conn.commit()

@@ -521,7 +521,7 @@ def test_ch4_review_short_lines_quotes_slashes_and_emoji_of_ours_are_found_in_a_
 
 
 def test_ch3_review_a_404_at_the_upload_of_a_photo_names_no_chat(env):
-    """Review 1 (D3): the upload has no chat in it; its 404 is «повтор не поможет — напишите владельцу», not «чат не найден»."""
+    """Review 1 (D3): the upload has no chat in it; its 404 is «повтор не поможет — напишите администратору», not «чат не найден»."""
     from test_chat_send_refusal import refusal
     conn, chat_row, card = env
     sender = Refusing(refusal(404, {"error": {"message": "not found"}}))
