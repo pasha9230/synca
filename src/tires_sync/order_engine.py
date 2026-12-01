@@ -315,6 +315,9 @@ def _do_task(conn, task: dict, now: str, author: str, chain: Tuple[int, ...]) ->
             if not orders.move_card(conn, card["id"], target, now, author, None, chain=chain + (target,)):
                 raise OrderError("Заказ уже на этом этапе или его перенесли раньше.")
         elif action == "record_sale":
+            if card["sale_ids"]:                                       # written already (order_autosale, the button): never twice
+                _finish(conn, task, "skipped", "продажа уже записана", now, author)
+                return "skipped"
             orders.record_sales(conn, card["id"], now[:10], now, author, now[:10])
         else:
             raise OrderError("Неизвестное действие.")
