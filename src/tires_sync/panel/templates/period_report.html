@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{# «Финансы → Отчёт за период» (the owner 2026-12-01; routes_period_report, period_report.py). `r`: the report (a closed one: as it was
+   closed); `kept`: its row (a draft or closed) or None. The owner and the partner only. #}
+{% block title %}Отчёт за период · Tires Sync{% endblock %}
+{% macro val(kind, v) %}{% if v is none %}—{% elif kind == "money" %}{{ v|money }}{% elif kind == "pct" %}{{ v|pct(1) }} %{% elif kind == "count" %}{{ v }}{% else %}{{ v|pct(1) }}{% endif %}{% endmacro %}
+{% macro change(kind, delta, rel, good) %}{% if delta is none %}<span class="muted">—</span>{% elif not delta %}<span class="muted">без изменений</span>{% else %}<span class="{{ 'text-ok' if good else 'text-err' }}">{% if kind == "pct" %}{{ "+" if delta > 0 else "−" }}{{ delta|abs|pct(1) }} п.п.{% elif kind == "money" %}{{ delta|money_delta }}{% else %}{{ "+" if delta > 0 else "−" }}{{ delta|abs|pct(1) }}{% endif %}{% if rel is not none %} ({{ "+" if rel > 0 else "−" }}{{ rel|abs|pct(1) }} %){% endif %}</span>{% endif %}{% endmacro %}
+{% block content %}
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Отчёт за неделю (пн–вс) или месяц: главные цифры с изменением к прошлому периоду и к среднему за 4 недели, раздел прибыли, точкам, сигналы, «Требует решения» и закрытие периода. Цифры — те же, что в «Дашборде» и «Разделе прибыли». Видят только администратор и партнёр.">?</span></h1></div></header>
+<nav class="tabs" data-finance-tabs>
+<a href="/finance">Расходы</a>
+<a href="/finance/card">Получено на карту</a>
+<a href="/finance/ledger">Журнал операций</a>
+<a href="/finance/dds">ДДС</a>
+<a href="/finance/file">Расчёт по файлу</a>
+<a href="/finance/split">Раздел прибыли</a>
+<a href="/finance/report" class="is-active" aria-current="page">Отчёт за период</a>
+</nav>
+{% set post_ok = can_post("finance_report_close") %}
+{% set hidden %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if kept %}<input type="hidden" name="report_id" value="{{ kept.id }}">{% endif %}{% endset %}
+<form method="get" action="/finance/report" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-report-filters>
+<label class="field"><span class="label">Период</span><select class="select" name="kind">{% for key, label in kinds.items() %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">С (любой день недели / месяца)</span><input class="input" type="date" name="from" value="{{ start }}"></label>
+<label class="field"><span class="label">По (для своего)</span><input class="input" type="date" name="to" value="{{ end }}"></label>
+<button class="btn btn--primary">Показать</button>
+{% if prev %}<a class="btn btn--secondary" href="/finance/report?kind={{ kind }}&from={{ prev[0] }}">← Раньше</a>{% endif %}
+{% if next and next[0] <= today %}<a class="btn btn--secondary" href="/finance/report?kind={{ kind }}&from={{ next[0] }}">Позже →</a>{% endif %}</form>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-head><div class="card-body">
+<strong>{{ kinds[kind] }} {{ start|day }}–{{ end|day }}</strong> ({{ r.days }} дн.) ·
+{% if closed %}<span class="text-ok" data-report-status="closed">закрыт {{ kept.closed_at|short_dt }}, {{ names(kept.closed_by) }}</span> — ниже отчёт на момент закрытия, он не меняется.
+{% elif kept %}<span data-report-status="draft">черновик от {{ kept.made_at|short_dt }}</span> — цифры считаются заново при каждом открытии.
+{% else %}<span data-report-status="live">не закрыт</span> — цифры считаются заново при каждом открытии.{% endif %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)">
+{% set base = ("/finance/report/%d"|format(kept.id)) if closed else "/finance/report" %}{% set q = "" if closed else "?" ~ query %}
+<a class="btn btn--secondary btn--xs" href="{{ base }}/act.xlsx{{ q }}" data-report-act>Скачать акт (.xlsx)</a>
+<a class="btn btn--secondary btn--xs" href="{{ base }}/cards{{ q }}" target="_blank" rel="noopener" data-report-cards>Карточки для телефона</a>
+<a class="btn btn--secondary btn--xs" href="{{ base }}/cards{{ q ~ ('&' if q else '?') }}download=1" data-report-cards-download>Скачать карточки</a>
+<a class="btn btn--secondary btn--xs" href="/dashboard?p=custom&from={{ start }}&to={{ end }}">Дашборд периода</a>
+<a class="btn btn--secondary btn--xs" href="/finance/split?from={{ start }}&to={{ end }}">Раздел прибыли периода</a>
+{% if post_ok %}<form method="post" action="/finance/report/send" class="inline" data-once data-report-send>{{ hidden }}<button class="btn btn--primary btn--xs"{% if not chats[0] %} disabled{% endif %}>{{ "Отправить карточки ещё раз" if sends else "Отправить карточки в Telegram" }}</button></form>{% endif %}</div>
+{% if not chats[0] %}<p class="small muted" style="margin-top:var(--s-2)" data-report-no-recipients>Получатели карточек в Telegram не заданы — ничего не отправляется. Задайте их ниже, в «Настройках отчёта».</p>{% endif %}
+{% for w in chats[1] %}<p class="small text-err" style="margin-top:var(--s-2)">{{ w }}</p>{% endfor %}
+{% if sends %}<details style="margin-top:var(--s-2)" data-report-sends><summary class="small">Журнал отправок ({{ sends|length }})</summary><ul class="small">{% for x in sends %}<li>{{ x.at|short_dt }} · {{ names(x.author) }} → {{ x.recipient }}: {% if x.error %}<span class="text-err">не ушло ({{ x.error }}){% if x.sent %}, ушло карточек {{ x.sent }}{% endif %}</span>{% else %}карточек {{ x.sent }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+{% if r.imported %}<p class="small muted" style="margin-top:var(--s-2)">Проверенные периоды (импорт): {% for a, b in r.imported %}{{ a|day }}–{{ b|day }}{% if not loop.last %}, {% endif %}{% endfor %} — по строкам файла.</p>{% endif %}
+</div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-cards-table><div class="card-head"><h3>Главные цифры</h3><span class="sub">к прошлому периоду ({{ r.prev_start|day }}–{{ r.prev_end|day }}) и к среднему за 4 недели до периода (в пересчёте на {{ r.days }} дн.)</span></div>
+<div class="card-body table-x"><table class="table"><thead><tr><th>Показатель</th><th>Значение</th><th>К прошлому периоду</th><th>К среднему за 4 недели</th></tr></thead><tbody>
+{% for c in r.cards if c.key in ("revenue", "profit", "expenses", "net", "margin", "net_margin", "expense_share", "pieces", "per_day", "avg_price", "net_per_tyre", "refuse_pieces", "refuse_pct", "cancel_pieces", "avito_per_tyre", "point_per_tyre") %}
+<tr data-card="{{ c.key }}"><td>{{ c.name }}</td><td><b>{{ val(c.kind, c.value) }}</b></td><td>{{ change(c.kind, c.delta, c.rel, c.good) }}</td><td>{{ change(c.kind, c.avg_delta, c.avg_rel, c.avg_good) }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-issues><div class="card-head"><h3>Требует решения</h3><span class="sub">{% set open_n = r.issues|rejectattr("done")|list|length %}{{ open_n }} не решено из {{ r.issues|length }}</span><span class="help-q" tabindex="0" data-tip="То, что пришлось бы выяснять вручную: строки без аккаунта, точки, итога или шин, точка не из списка, повторная продажа шин отменённого заказа, диски, объединённые заказы, рекламации, не внесённые расходы и «на руках». Разберите пункт по ссылке и нажмите «Решено». Период закрывается, когда нерешённых нет.">?</span></div>
+<div class="card-body">{% if r.issues %}<ul class="stack" style="list-style:none;padding:0;margin:0">
+{% for i in r.issues %}<li data-issue="{{ i.key }}" style="margin-bottom:var(--s-3){% if i.done %};opacity:.6{% endif %}"><b class="{{ 'text-err' if i.level == 'warn' and not i.done else '' }}">{{ i.title }}</b>{% if i.done %} <span class="small text-ok" data-issue-done>решено {{ i.done.at|short_dt }}, {{ names(i.done.by) }}</span>{% endif %}<br><span class="small">{{ i.text }}</span>
+{% if i.link %} <a class="small" href="{{ i.link }}">{{ i.link_text or "Открыть" }}</a>{% endif %}
+{% if post_ok and not closed %}<form method="post" action="/finance/report/issue" class="inline" data-once>{{ hidden }}<input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="title" value="{{ i.title }}: {{ i.text[:200] }}"><input type="hidden" name="done" value="{{ '0' if i.done else '1' }}"><button class="btn btn--{{ 'secondary' if i.done else 'primary' }} btn--xs">{{ "Вернуть" if i.done else "Решено" }}</button></form>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">Ничего не требует решения.</p>{% endif %}</div></section>
+
+{% set s = r.split %}
+<section class="card" style="margin-bottom:var(--s-4)" data-report-split><div class="card-head"><h3>Раздел прибыли</h3><span class="sub">как в «Разделе прибыли»</span></div><div class="card-body table-x">
+{% if r.split_error %}<p class="text-err" data-report-split-error>{{ r.split_error }}</p>{% elif s %}
+<table class="table"><thead><tr><th></th>{% for a in s.accounts %}<th>Аккаунт {{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
+{% for label, key, kind_ in (("Продано шин", "sold", "count"), ("Шин к оплате точкам", "pay", "count"), ("Наценка", "profit", "money"), ("− Свои расходы", "own", "money"), ("− Точки", "points", "money"), ("− Общие", "common", "money"), ("± Корректировки", "adjust", "money"), ("Чистая прибыль", "net", "money")) %}
+{% if key != "adjust" or s.total.adjust %}<tr{% if key == "net" %} style="font-weight:600"{% endif %}><td>{{ label }}</td>{% for a in s.accounts %}<td>{{ val(kind_, a[key]) }}</td>{% endfor %}<td>{{ val(kind_, s.total[key]) }}</td></tr>{% endif %}{% endfor %}</tbody></table>
+<table class="table" style="margin-top:var(--s-3)"><thead><tr><th>Кто</th><th>Доля прибыли</th><th>Вернуть расходы</th><th>На руках</th><th>Итог</th><th>Что сделать</th></tr></thead><tbody>
+{% for p in s.people %}<tr data-person="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td><b class="{{ 'text-ok' if p.result >= 0 else 'text-err' }}">{{ p.result|money }}</b></td><td>{{ p.todo }}</td></tr>{% endfor %}</tbody></table>
+{% for p in s.problems %}<p class="text-err small">{{ p }}</p>{% endfor %}{% for n in s.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
+{% endif %}</div></section>
+
+{% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-report-settle><div class="card-head"><h3>Кто кому сколько</h3><span class="help-q" tabindex="0" data-tip="Итог раздела закрытого периода. «Выплачено» записывает перевод «Выплата участнику» в журнал операций (его видит ДДС). Точкам платят в «Пунктах выдачи».">?</span></div><div class="card-body table-x">
+{% if settle %}<table class="table"><thead><tr><th>Период</th><th>Кто</th><th>Сумма</th><th>Выплачено</th><th>Осталось</th><th></th></tr></thead><tbody>
+{% for l in settle %}<tr data-settle="{{ l.period_id }}-{{ l.member }}"><td>{{ l.start|day }}–{{ l.end|day }}</td><td>{{ l.name }} — {{ "получает" if l.gets else "отдаёт в оборот" }}</td><td>{{ l.amount|money }}</td>
+<td>{% for x in l.payments %}<div class="small">{{ x.day|day }} · {{ x.amount|money }} · {{ names(x.author) }}{% if post_ok %} <form method="post" action="/finance/report/settle/{{ x.id }}/undo" class="inline" data-once data-confirm="Отменить выплату {{ x.amount|money }}? Операция удалится из журнала.">{{ hidden }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</div>{% else %}—{% endfor %}</td>
+<td>{{ l.left|money }}</td><td>{% if post_ok and l.left > 0 %}<form method="post" action="/finance/report/settle" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-once>{{ hidden }}<input type="hidden" name="period_id" value="{{ l.period_id }}"><input type="hidden" name="member" value="{{ l.member }}">
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}" required></label>
+<label class="field"><span class="label">Сумма</span><input class="input" name="amount" inputmode="decimal" value="{{ '%.2f'|format(l.left) }}" style="width:8rem" required></label>
+<label class="field"><span class="label">{{ "Откуда" if l.gets else "Куда" }}</span><select class="select" name="wallet" required>{% for w in wallets if w.key != "m:%d"|format(l.member) %}<option value="{{ w.key }}">{{ w.name }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary btn--xs">Выплачено</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">Строк к выплате нет.</p>{% endif %}
+<p class="small">Точкам: {% if r.points_expense is not none %}{{ r.points_expense|money }} в расходах периода — {% endif %}<a href="/points/payouts">выплатить в «Пунктах выдачи»</a> (К выплате → Выплачено).</p></div></section>{% endif %}
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-points><div class="card-head"><h3>Точки</h3><span class="sub">шины к оплате — по итогу цепочки</span></div><div class="card-body table-x">
+{% if r.points %}<table class="table"><thead><tr><th>Точка</th><th>Шин к оплате</th><th>Продано</th><th>Невыкуп</th><th>Отмена</th><th>Невыкуп, %</th><th>По правилу дохода точек</th></tr></thead><tbody>
+{% for p in r.points %}<tr data-point="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.pay }}</td><td>{{ p.sold }}</td><td>{{ p.refused }}</td><td>{{ p.cancelled }}</td><td>{{ (p.refuse_pct|pct(1) ~ " %") if p.refuse_pct is not none else "—" }}</td><td>{{ p.fee|money }}</td></tr>{% endfor %}</tbody></table>
+<p class="small muted">«По правилу дохода точек» — дни вне проверенного периода (как «Пункты выдачи»). {% if r.points_expense is not none %}В расходах периода «Выплата точкам»: {{ r.points_expense|money }}.{% endif %}</p>
+{% else %}<p class="muted">Нет данных.</p>{% endif %}</div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-lines><div class="card-head"><h3>{{ "По дням" if kind == "week" else "По неделям" }}</h3><span class="sub">в сумме — весь период</span></div><div class="card-body table-x">
+<table class="table"><thead><tr><th>{{ "День" if kind == "week" else "Неделя" }}</th><th>Оборот</th><th>Наценка</th><th>Расходы</th><th>Чистая прибыль</th><th>Шин</th><th>Невыкуп</th><th>Отмена</th></tr></thead><tbody>
+{% for l in r.lines %}<tr data-line="{{ l.start }}"><td>{{ l.start|day }}{% if l.end != l.start %}–{{ l.end|day }}{% endif %}</td><td>{{ l.revenue|money }}</td><td>{{ l.profit|money }}</td><td>{{ l.expenses|money }}</td><td>{{ l.net|money }}</td><td>{{ l.pieces }}</td><td>{{ l.refuse_pieces }}</td><td>{{ l.cancel_pieces }}</td></tr>{% endfor %}
+<tr style="font-weight:600"><td>Итого</td><td>{{ r.lines|sum(attribute="revenue")|money }}</td><td>{{ r.lines|sum(attribute="profit")|money }}</td><td>{{ r.lines|sum(attribute="expenses")|money }}</td><td>{{ r.lines|sum(attribute="net")|money }}</td><td>{{ r.lines|sum(attribute="pieces") }}</td><td>{{ r.lines|sum(attribute="refuse_pieces") }}</td><td>{{ r.lines|sum(attribute="cancel_pieces") }}</td></tr></tbody></table></div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-signals><div class="card-head"><h3>Сигналы</h3><span class="sub">что сделать; пороги — в «Дашборде»</span></div>
+<div class="card-body">{% if r.signals %}<ul class="stack" style="list-style:none;padding:0;margin:0">{% for g in r.signals %}<li data-signal="{{ g.key }}" style="margin-bottom:var(--s-3)"><b class="{{ 'text-err' if g.level == 'warn' else '' }}">{{ g.title }}</b><br><span class="small">{{ g.text }}</span><br><span class="small"><b>Что сделать:</b> {{ g.advice }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">Сигналов нет: всё в пределах порогов.</p>{% endif %}</div></section>
+
+{% if not closed and post_ok %}<form method="post" action="/finance/report/close" class="card card-body" style="margin-bottom:var(--s-4)" data-once data-report-close data-confirm-title="Закрыть период {{ start|day }}–{{ end|day }}?" data-confirm="Раздел прибыли сохранится как есть, правки расходов и записей периода станут запрещены. Исправление — только корректировкой следующего периода." data-confirm-ok="Закрыть">{{ hidden }}
+{% set open_n = r.issues|rejectattr("done")|list|length %}
+<button class="btn btn--primary" {% if open_n or r.split_error or not can_close %}disabled{% endif %}>Закрыть период</button>
+<span class="small muted">{% if not can_close %}Период ещё не закончился.{% elif open_n %}Сначала разберите «Требует решения» ({{ open_n }}).{% elif r.split_error %}Раздел прибыли не посчитан.{% else %}Фиксирует раздел прибыли (как «Закрыть период» в «Разделе прибыли») и этот отчёт. Месяц из уже закрытых недель закрывается как их сводка.{% endif %}</span></form>{% endif %}
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-fixes><div class="card-head"><h3>Корректировки</h3><span class="sub">исправления закрытого периода в следующих</span></div><div class="card-body">
+{% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · аккаунт {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
+<p class="small">Добавить — в <a href="/finance/split">«Разделе прибыли» → «Корректировки»</a> датой после конца периода, с выбором «Исправляет период».</p></div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-report-history><div class="card-head"><h3>История отчётов</h3></div><div class="card-body table-x">
+{% if history %}<table class="table small"><thead><tr><th>Период</th><th>Вид</th><th>Состояние</th><th>Акт</th><th>Карточки</th></tr></thead><tbody>
+{% for h in history %}<tr data-history="{{ h.id }}"><td><a href="/finance/report/{{ h.id }}">{{ h.start|day }}–{{ h.end|day }}</a></td><td>{{ kinds[h.kind] }}</td>
+<td>{% if h.status == "closed" %}закрыт {{ h.closed_at|short_dt }}, {{ names(h.closed_by) }}{% if not h.period_id %} (сводка закрытых){% endif %}{% else %}черновик от {{ h.made_at|short_dt }}{% endif %}</td>
+<td><a href="/finance/report/{{ h.id }}/act.xlsx">.xlsx</a></td><td><a href="/finance/report/{{ h.id }}/cards" target="_blank" rel="noopener">открыть</a></td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">Отчётов ещё нет: отчёт недели появится в воскресенье вечером, месяца — в последний день месяца.</p>{% endif %}</div></section>
+
+<details class="card" style="margin-bottom:var(--s-4)" data-report-settings><summary class="card-body small">Настройки отчёта</summary><div class="card-body">
+{% if can_post("finance_report_settings") %}<form method="post" action="/finance/report/settings" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-once>{{ hidden }}
+<label class="field"><span class="label">Время отчёта (МСК)</span><input class="input" name="draft_time" value="{{ settings.draft_time }}" style="width:7rem"></label>
+<label class="field is-wide"><span class="label">Кому слать карточки в Telegram (по строке: логин пользователя панели или номер чата)</span><textarea class="input" name="recipients" rows="3">{{ settings.recipients|join("\n") }}</textarea></label>
+<button class="btn btn--secondary">Сохранить</button></form>{% endif %}
+<p class="small muted">Отчёт недели (пн–вс) формируется в воскресенье, месяца — в последний день месяца, не раньше этого времени (ближайшая ежечасная проверка): администраторам приходит запись в колокольчик, получателям — 6 карточек в Telegram. У пользователя панели берётся чат, сохранённый в «Настройки → Уведомления». Получатели не заданы — ничего не отправляется.</p></div></details>
+{% endblock %}

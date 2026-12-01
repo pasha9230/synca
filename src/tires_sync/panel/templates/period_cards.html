@@ -1,0 +1,66 @@
+<!doctype html>
+{# «Финансы → Отчёт за период → Карточки» (period_report.cards): six cards for a phone, one page with its own styles (it is downloaded and
+   opened without the panel). A screenshot of a card is the picture to send. #}
+{% macro rub(v) %}{% if v is none %}—{% else %}{{ v|money }}{% endif %}{% endmacro %}
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карточки {{ c.short }}</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--line:#e3e8ef;--ink:#101828;--muted:#475467;--soft:#98a2b3;--ok:#18794e;--err:#c01c1c;--bar:#2e6fd8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.deck{max-width:540px;margin:0 auto;padding:16px}
+.sheet{background:var(--bg);padding:28px 22px 18px;margin:0 0 28px;border-bottom:1px dashed var(--line)}
+h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:var(--muted);margin:0 0 18px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 14px}
+.big{font-size:40px;font-weight:800;line-height:1.1;margin:6px 0}.ok{color:var(--ok)}.err{color:var(--err)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row b{white-space:nowrap}.row.in{padding-left:14px;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two .box{margin:0}.mid{font-size:26px;font-weight:800}
+.label{color:var(--muted);font-size:14px}.foot{display:flex;justify-content:space-between;color:var(--soft);font-size:12px;margin-top:10px}
+.bar{height:10px;background:var(--bar);border-radius:5px}.note{color:var(--soft);font-size:13px}
+.draft{background:#fff4e5;border:1px solid #f5c27a;border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:14px}
+</style></head><body><div class="deck">
+{% if draft %}<div class="draft">Черновик: период ещё не закрыт, цифры могут измениться.</div>{% endif %}
+{% set n = c.now %}
+<section class="sheet" data-card="money"><h1>Деньги за период</h1><p class="sub">{{ c.span }} · {{ c.days }} дн.</p>
+<div class="box"><div class="label">Чистая прибыль</div><div class="big {{ 'ok' if n.net >= 0 else 'err' }}">{{ rub(n.net) }}</div>
+<div class="label">{{ rub(c.net_per_day) }} в день · {{ (n.net_margin|pct(1) ~ " %") if n.net_margin is not none else "—" }} от продаж</div></div>
+<div class="box"><div class="row"><span>Продажи клиентам</span><b>{{ rub(n.revenue) }}</b></div><div class="row"><span>Наценка (валовая прибыль)</span><b>{{ rub(n.profit) }}</b></div>
+<div class="row"><span>Расходы всего</span><b class="err">− {{ rub(c.expenses) }}</b></div><div class="row in"><span>выплаты точкам</span><span>{{ rub(c.points) }}</span></div>
+<div class="row in"><span>Авито</span><span>{{ rub(c.avito) }}</span></div><div class="row in"><span>подписки и прочее</span><span>{{ rub(c.other) }}</span></div></div>
+<div class="two"><div class="box"><div class="label">Наценка</div><div class="mid">{{ (n.margin|pct(1) ~ "%") if n.margin is not none else "—" }}</div></div>
+<div class="box"><div class="label">Расходы от наценки</div><div class="mid">{{ (n.expense_share|pct(1) ~ "%") if n.expense_share is not none else "—" }}</div></div></div>
+<div class="foot"><span>Период {{ c.short }}</span><span>1/6</span></div></section>
+
+<section class="sheet" data-card="tyres"><h1>Шины</h1><p class="sub">{{ c.span }}</p>
+<div class="box"><div class="label">Продано шин</div><div class="big">{{ n.pieces }}</div><div class="label">{{ n.per_day|pct(1) }} в день · заказов {{ n.orders }}</div></div>
+<div class="box"><div class="row"><span>Средняя цена шины</span><b>{{ rub(n.avg_price) }}</b></div><div class="row"><span>Наценка с шины</span><b>{{ rub(n.profit_per_tyre) }}</b></div>
+<div class="row"><span>Чистыми с шины</span><b class="ok">{{ rub(n.net_per_tyre) }}</b></div></div>
+<div class="two"><div class="box"><div class="label">Невыкуп</div><div class="mid">{{ n.refuse_pieces }} шт</div><div class="label">{{ (n.refuse_pct|pct(1) ~ " %") if n.refuse_pct is not none else "—" }} · {{ rub(n.refuse_sum) }}</div></div>
+<div class="box"><div class="label">Отмена</div><div class="mid">{{ n.cancel_pieces }} шт</div><div class="label">{{ (n.cancel_pct|pct(1) ~ " %") if n.cancel_pct is not none else "—" }} · {{ rub(n.cancel_sum) }}</div></div></div>
+<div class="foot"><span>Период {{ c.short }}</span><span>2/6</span></div></section>
+
+<section class="sheet" data-card="lines"><h1>{{ "По дням" if c.by_day else "По неделям" }}</h1><p class="sub">оборот и чистая прибыль</p>
+<div class="box">{% for l in c.lines %}<div style="margin:0 0 10px"><div class="row" style="padding:0"><span>{{ l.start|day }}{% if l.end != l.start %}–{{ l.end|day }}{% endif %}</span><b>{{ rub(l.revenue) }}</b></div>
+<div class="bar" style="width:{{ (100 * [l.revenue, 0]|max / c.lines_max)|round(1) }}%"></div><div class="label">чистая {{ rub(l.net) }} · {{ l.pieces }} шин</div></div>{% endfor %}</div>
+{% if c.best %}<p class="note">Лучшая {{ "неделя" if not c.by_day else "день" }} по прибыли: {{ c.best.start|day }}{% if c.best.end != c.best.start %}–{{ c.best.end|day }}{% endif %}.</p>{% endif %}
+<div class="foot"><span>Период {{ c.short }}</span><span>3/6</span></div></section>
+
+<section class="sheet" data-card="sold"><h1>Что продаём</h1><p class="sub">по проданным шинам</p>
+<div class="box"><div class="label">Бренды</div>{% for b in c.brands %}<div class="row"><span>{{ b.name }}</span><b>{{ b.pieces }} шт · {{ ((100 * b.pieces / n.pieces)|round|int) if n.pieces else 0 }}%</b></div>{% else %}<p class="note">Продаж нет.</p>{% endfor %}</div>
+<div class="box"><div class="label">Модели</div>{% for m in c.models %}<div class="row"><span>{{ m.name }}</span><b>{{ m.pieces }} шт</b></div>{% endfor %}</div>
+<div class="box"><div class="label">Размеры</div>{% for m in c.sizes %}<div class="row"><span>{{ m.name }}</span><b>{{ m.pieces }} шт · {{ rub(m.profit_per_tyre) }}/шт</b></div>{% endfor %}</div>
+<div class="foot"><span>Период {{ c.short }}</span><span>4/6</span></div></section>
+
+<section class="sheet" data-card="points"><h1>Точки</h1><p class="sub">шины к оплате — по итогу цепочки</p>
+{% for p in c.points_rows %}<div class="box"><div class="row" style="padding:0"><b>{{ p.name }}</b><span>{{ p.pay }} шт к оплате</span></div>
+<div class="label">продано {{ p.sold }} · невыкуп {{ p.refused }} · отмена {{ p.cancelled }} · невыкуп {{ (p.refuse_pct|pct(1) ~ " %") if p.refuse_pct is not none else "—" }}</div></div>{% else %}<div class="box note">Нет данных.</div>{% endfor %}
+<div class="box"><div class="row"><span>Точкам в расходах периода</span><b>{{ rub(c.points) }}</b></div></div>
+<div class="foot"><span>Период {{ c.short }}</span><span>5/6</span></div></section>
+
+<section class="sheet" data-card="split"><h1>Аккаунты и раздел прибыли</h1><p class="sub">кто сколько заработал за период</p>
+{% if c.accounts %}<div class="two">{% for a in c.accounts %}<div class="box"><b>Аккаунт {{ a.label }}</b><div class="mid">{{ a.sold }} шин</div>
+<div class="label">Наценка {{ rub(a.profit) }}</div><div class="label">Чистая {{ rub(a.net) }}</div><div class="mid {{ 'ok' if (a.per_tyre or 0) >= 0 else 'err' }}">{{ rub(a.per_tyre) }}</div><div class="note">чистыми с шины</div></div>{% endfor %}</div>
+<div class="box" style="margin-top:14px"><b>Итог раздела</b>{% for p in c.people %}<div class="row"><span><b>{{ p.name }}</b><br><span class="label">{{ p.shares or "—" }} · доля {{ rub(p.share) }}</span></span>
+<span style="text-align:right"><span class="label">{{ "получает" if p.gets else "отдаёт в оборот" }}</span><br><b class="{{ 'ok' if p.gets else 'err' }}">{{ rub(p.result|abs) }}</b></span></div>{% endfor %}</div>
+<p class="note">Итог = доля + возврат расходов − переводы клиентов на руках.</p>{% else %}<div class="box note">Раздел прибыли за этот период не посчитан.</div>{% endif %}
+<div class="foot"><span>Период {{ c.short }}</span><span>6/6</span></div></section>
+</div></body></html>

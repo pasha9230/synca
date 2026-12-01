@@ -414,6 +414,13 @@ NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_l
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
 SECTION_OF.update(finance_dash_page="analytics", finance_dash_settings="orders")
 NEEDS.update(finance_dash_settings="money")
+# «Финансы → Отчёт за период» (routes_period_report, the owner 2026-12-01): as the rest of «Финансы»
+SECTION_OF.update(finance_report_page="analytics", finance_report_view="analytics", finance_report_act="analytics",
+                  finance_report_saved_act="analytics", finance_report_cards="analytics", finance_report_saved_cards="analytics",
+                  finance_report_issue="orders", finance_report_close="orders", finance_report_settle="orders",
+                  finance_report_settle_undo="orders", finance_report_settings="orders", finance_report_send="orders")
+NEEDS.update(finance_report_issue="money", finance_report_close="money", finance_report_settle="money", finance_report_settle_undo="money",
+             finance_report_settings="money", finance_report_send="money")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

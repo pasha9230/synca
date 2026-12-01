@@ -764,6 +764,13 @@ def _pct(value: float) -> float:
 def act_xlsx(result: dict, title: str = "") -> bytes:
     """The act of the split as the sheet «Раздел прибыли» of the owner's file: the shares, the profit by accounts, who gets what; and the
     sheet «Расходы». Values, not formulas: it is the count as it was closed."""
+    out = io.BytesIO()
+    act_book(result, title).save(out)
+    return out.getvalue()
+
+
+def act_book(result: dict, title: str = ""):
+    """The workbook of act_xlsx (period_report adds its own sheets to it)."""
     import openpyxl
     from openpyxl.styles import Alignment, Font, PatternFill
     book = openpyxl.Workbook()
@@ -863,9 +870,7 @@ def act_xlsx(result: dict, title: str = "") -> bytes:
         for row in sheet.iter_rows():
             for cell in row:
                 cell.alignment = Alignment(vertical="top", wrap_text=cell.column == 1 and sheet is ws and cell.row > 2)
-    out = io.BytesIO()
-    book.save(out)
-    return out.getvalue()
+    return book
 
 
 # ---- the import of a checked period (the owner's file: «Данные», «Расходы», «Раздел прибыли») ------------------------------------------

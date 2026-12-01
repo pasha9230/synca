@@ -766,6 +766,30 @@ CREATE TABLE IF NOT EXISTS finance_file (
 CREATE TABLE IF NOT EXISTS finance_point_paid_wallet (
     pay_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
+-- «Финансы → Отчёт за период» (period_report.py, the owner 2026-12-01): new tables only. A report of a week / a month / a chosen period:
+-- a draft (made by the hourly tick) or closed (data_json: the report as it was closed; period_id: the finance_period it closed, NULL when
+-- its days were all closed before); never deleted
+CREATE TABLE IF NOT EXISTS period_report (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, start_day TEXT NOT NULL, end_day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
+    data_json TEXT NOT NULL DEFAULT '{}', made_at TEXT NOT NULL, made_by TEXT NOT NULL DEFAULT '', period_id INTEGER,
+    closed_at TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', UNIQUE (kind, start_day, end_day)
+);
+-- an item of «Требует решения» marked «Решено» (key: what it is about, the same in a week and its month)
+CREATE TABLE IF NOT EXISTS period_issue_done (
+    key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL, done_at TEXT NOT NULL
+);
+-- «Выплачено» of «Кто кому сколько»: the transfer of the journal (finance_op) paying a line of a closed period; cancelled softly
+CREATE TABLE IF NOT EXISTS period_settle (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, period_id INTEGER NOT NULL, op_id INTEGER NOT NULL, payer INTEGER, receiver INTEGER,
+    amount REAL NOT NULL, day TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS period_settle_period ON period_settle (period_id);
+-- a send of the cards of a report to a Telegram chat of the settings (the owner 2026-12-01): who, when, how many pictures went, the error
+CREATE TABLE IF NOT EXISTS period_send (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, report_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    recipient TEXT NOT NULL DEFAULT '', sent INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
+);
 """
 
 
