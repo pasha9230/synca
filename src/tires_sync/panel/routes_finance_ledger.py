@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 
 from flask import Response, abort, flash, redirect, render_template, request, session
 
-from .. import finance, finance_ledger as fl, finance_split as fs
+from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
 from .common import author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _names, _period, _who
 from .routes_orders import local_iso
@@ -23,7 +23,7 @@ def _filters(args) -> dict:
 
 
 def _back(page: str, form) -> str:
-    keep = {k: form.get(k, "") for k in FILTERS + ("g",) if form.get(k, "")}
+    keep = {k: form.get(k, "") for k in FILTERS + ("g", "v") if form.get(k, "")}
     return page + ("?" + urlencode(keep) if keep else "")
 
 
@@ -36,6 +36,13 @@ def _row(form, file_id=None) -> dict:
     elif form.get("drop_file"):
         row["file_id"] = None
     return row
+
+
+def _dds_period(args, today: str) -> tuple:
+    """The period chosen, else this month (on the 1st: the last month, finance_dds.default_period)."""
+    if not (args.get("from") or args.get("to")):
+        return finance_dds.default_period(today)
+    return _period(args, today)
 
 
 def _xlsx(data: bytes, name: str) -> Response:
@@ -58,6 +65,8 @@ def register(app) -> None:
         today = local_iso()[:10]
         start, end = _period(request.args, today)
         filters = _filters(request.args)
+        finance_dds.refresh(conn, local_iso())                       # the rows the panel counts, as the sales are now
+        conn.commit()
         rows = fl.filtered(fl.entries(conn, start, end), **filters)
         edit, history = None, []
         wanted = request.args.get("edit", "") or request.args.get("history", "")
@@ -168,13 +177,18 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         today = local_iso()[:10]
-        start, end = _period(request.args, today)
-        group = request.args.get("g", "day")
-        result = fl.dds(conn, start, end, group)
+        start, end = _dds_period(request.args, today)
+        group = request.args.get("g", "week")
+        view = request.args.get("v", "") if request.args.get("v", "") in ("report", "opens") else "summary"
+        result = fl.dds(conn, start, end, group, local_iso())
+        conn.commit()                                                 # the rows the panel counts (finance_dds.refresh)
         payments = [p for p in fl.point_payments(conn, end) if p["day"] >= start]
+        money_end = result["total"]["end"]
+        expected = finance_dds.expected(conn, today, money_end, result["supplier"]["end"]) if view == "summary" else None
         return render_template("finance_dds.html", tab="dds", start=start, end=end, today=today, r=result, wallets=fl.wallets(conn),
                                opens=fl.list_open(conn), wallet_label=lambda k: fl.wallet_label(conn, k), payments=payments,
-                               ledger=fl.settings(conn), names=_names(conn),
+                               ledger=fl.settings(conn), names=_names(conn), view=view, cfg=finance_dds.settings(conn),
+                               expected=expected, checks=finance_dds.checks(conn, result, today),
                                events=[e for e in finance.list_events(conn) if e["kind"] == "ledger"][:30])
 
     @app.route(DDS + "/open", methods=["POST"])
@@ -217,6 +231,8 @@ def register(app) -> None:
         try:
             if form.get("pay_key"):
                 fl.set_point_wallet(conn, form.get("pay_key"), form.get("wallet"), local_iso(), author())
+            elif form.get("auto"):
+                finance_dds.save_settings(conn, form, local_iso(), author())
             else:
                 fl.save_settings(conn, form.get("wallet"), local_iso(), author())
             conn.commit()
@@ -232,8 +248,9 @@ def register(app) -> None:
     def finance_dds_export():
         _who()
         conn = get_conn()
-        start, end = _period(request.args, local_iso()[:10])
-        result = fl.dds(conn, start, end, request.args.get("g", "day"))
+        start, end = _dds_period(request.args, local_iso()[:10])
+        result = fl.dds(conn, start, end, request.args.get("g", "week"), local_iso())
+        conn.commit()
         return _xlsx(fl.dds_xlsx(result), "dds_%s_%s.xlsx" % (start, end))
 
     @app.route("/finance/split/export.xlsx")

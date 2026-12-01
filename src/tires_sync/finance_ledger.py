@@ -15,6 +15,9 @@ for the expenses («a:<id>»); «наличные у точек» (the cash the 
 «Откуда деньги» of an expense decides who gets it back in the split: his own money — he does; the money given him — its giver does (as
 the rest of what he gave); the cash of the points or the supplier — nobody. A row without a wallet is counted as it always was.
 
+The money of the clients and the purchase from the supplier are counted by the panel from the sales of the orders (finance_dds, rows
+«auto»). The supplier is no money of the business: «Деньги» (the total) is the other wallets; a payment to the supplier goes out of them.
+
 ДДС of a period: per wallet the balance at the start and at the end (a balance typed by hand on a day is the balance at the start of that
 day), what came in and went out, by day / week / month and by article; the payments to the points come from «Пункты выдачи» only (an
 expense «Выплата точкам» is the split's accrual and stays out of the ДДС: one record, one source); «наценка ↔ деньги»: the profit of the
@@ -223,6 +226,8 @@ def _check_op(conn, row: dict) -> dict:
             raise LedgerError("Приход приходит извне: «Откуда» оставьте пустым (для движения между кошельками — «перевод»).")
         out["wallet_from"] = OUTSIDE
         out["wallet_to"] = check_wallet(conn, row.get("to"))
+        if out["wallet_to"] == SUPPLIER:
+            raise LedgerError("Приход не идёт в «Поставщик»: это не наши деньги. Возврат от поставщика — «перевод» из «Поставщик» в кошелёк.")
     else:
         out["wallet_from"] = check_wallet(conn, row.get("from"))
         out["wallet_to"] = check_wallet(conn, row.get("to"))
@@ -342,7 +347,7 @@ def delete(conn, src: str, row_id: int, now: str, author: str) -> None:
 
 
 def history(conn, src: str, row_id: int) -> List[dict]:
-    kind = {"expense": "expense", "advance": "advance", "op": "op", "receipt": "receipt"}.get(src)
+    kind = {"expense": "expense", "advance": "advance", "op": "op", "receipt": "receipt"}.get(src)      # «auto», «point»: no history here
     if not kind:
         return []
     return [{"at": r[0], "author": r[1], "action": r[2], "text": r[3]} for r in conn.execute(
@@ -571,6 +576,11 @@ def entries(conn, start: str, end: str) -> List[dict]:
         out.append({"src": "op", "id": r["id"], "day": r["day"], "kind": r["kind"], "amount": r["amount"], "article": r["article"],
                     "account": r["account"], "from": r["wallet_from"], "to": r["wallet_to"], "order_id": r["order_id"], "comment": r["comment"],
                     "file_id": r["file_id"], "author": r["author"], "in_dds": True, "note": ""})
+    from . import finance_dds
+    for a in finance_dds.stored(conn, start, end):
+        out.append({"src": "auto", "id": a["key"], "day": a["day"], "kind": a["kind"], "amount": a["amount"], "article": a["article"],
+                    "account": "", "from": a["wallet_from"], "to": a["wallet_to"], "order_id": a["order_id"], "comment": a["comment"],
+                    "file_id": None, "author": "", "in_dds": True, "note": "считает панель по продаже заказа"})
     for p in point_payments(conn, end):
         if p["day"] < start:
             continue
@@ -627,52 +637,142 @@ def bucket_name(key: str, group: str) -> str:
     return _ru_day(key)
 
 
-def dds(conn, start: str, end: str, group: str = "day") -> dict:
-    """ДДС of the period (see the module). Every sum in rubles rounded to kopecks."""
-    from . import finance_split
+def is_money(key: str) -> bool:
+    """The money of the business: the wallets of the participants, the points' cash, «Не указан». The supplier is a count, not money (the
+    owner 2026-12-01: «долг / депозит у поставщика»), the outside is the world."""
+    return key not in (OUTSIDE, SUPPLIER)
+
+
+SECTIONS = (("clients", "Поступления от клиентов"), ("work", "Выплаты по работе"), ("owners", "Деньги участников"))
+OWNER_ARTICLES = ("Вложения в оборот",)
+SUPPLIER_LINE = "Поставщику (оплата − возврат)"
+POINTS_LINE = "Точкам («Рассчитан» в «Пунктах выдачи»)"
+
+
+def _line(r: dict) -> Tuple[str, str, float]:
+    """(section, line, signed amount) of a row that comes into the money or goes out of it."""
+    if is_money(r["to"]):
+        if r["from"] == SUPPLIER:
+            return "work", SUPPLIER_LINE, r["amount"]
+        return ("owners" if r["article"] in OWNER_ARTICLES else "clients"), r["article"], r["amount"]
+    if r["to"] == SUPPLIER:
+        return "work", SUPPLIER_LINE, -r["amount"]
+    if r["src"] == "point":
+        return "work", POINTS_LINE, -r["amount"]
+    return "work", r["article"], -r["amount"]
+
+
+def _buckets(start: str, end: str, group: str) -> List[Tuple[str, str, str]]:
+    """[(key, first day, last day)] covering the period, each cut to it."""
+    out, day = [], start
+    while day <= end:
+        key = bucket(day, group)
+        if group == "month":
+            first = date.fromisoformat(key + "-01")
+            last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        elif group == "week":
+            first = date.fromisoformat(key)
+            last = first + timedelta(days=6)
+        else:
+            first = last = date.fromisoformat(day)
+        last_day = min(last.isoformat(), end)
+        out.append((key, max(first.isoformat(), start), last_day))
+        day = _next(last_day)
+    return out
+
+
+def dds(conn, start: str, end: str, group: str = "day", now: str = "") -> dict:
+    """ДДС of the period (see the module). Every sum in rubles rounded to kopecks. The rows the panel counts (finance_dds) are made anew
+    first (not committed: the caller commits)."""
+    from . import finance_dds, finance_split
     start, end = finance_split.check_period(start, end)
     group = group if group in ("day", "week", "month") else "day"
+    auto = finance_dds.refresh(conn, now)
     names = _members(conn)
     rows = [r for r in entries(conn, "2000-01-01", end) if r["in_dds"]]
-    opens = list_open(conn)
+    opens = sorted(list_open(conn), key=lambda o: (o["day"], o["id"]))
     keys = [w["key"] for w in wallets(conn, names)]
     used = {r["from"] for r in rows} | {r["to"] for r in rows} | {o["wallet"] for o in opens}
     keys += sorted(k for k in used if k and k not in keys)
 
-    def before(wallet: str, day: str) -> float:
-        """The balance of the wallet at the start of the day."""
-        mark = next((o for o in sorted(opens, key=lambda o: (o["day"], o["id"]), reverse=True) if o["wallet"] == wallet and o["day"] <= day), None)
-        since = mark["day"] if mark else ""
-        total = mark["amount"] if mark else 0.0
-        for r in rows:
-            if since <= r["day"] < day:
-                if r["from"] == wallet:
-                    total -= r["amount"]
-                if r["to"] == wallet:
-                    total += r["amount"]
-        return total
+    timeline = sorted([(o["day"], 0, o["id"], o) for o in opens] + [(r["day"], 1, i, r) for i, r in enumerate(rows)], key=lambda t: t[:3])
+
+    def balances_at(days: List[str]) -> Dict[str, Dict[str, float]]:
+        """Every wallet's balance at the start of each day: its last balance typed on or before the day + the rows from then (one pass)."""
+        total: Dict[str, float] = {}
+        out, i = {}, 0
+        for day in sorted(set(days)):
+            while i < len(timeline) and (timeline[i][0] < day or (timeline[i][0] == day and timeline[i][1] == 0)):
+                _, typed, _, x = timeline[i]
+                if typed == 0:
+                    total[x["wallet"]] = x["amount"]
+                else:
+                    if x["from"]:
+                        total[x["from"]] = total.get(x["from"], 0.0) - x["amount"]
+                    if x["to"]:
+                        total[x["to"]] = total.get(x["to"], 0.0) + x["amount"]
+                i += 1
+            out[day] = dict(total)
+        return out
     period = [r for r in rows if start <= r["day"] <= end]
+    cuts = _buckets(start, end, group)
+    at = balances_at([start, _next(end)] + [a for _, a, _ in cuts] + [_next(b) for _, _, b in cuts])
+    first, last = at[start], at[_next(end)]
     table = []
     for key in keys:
         got_in = sum(r["amount"] for r in period if r["to"] == key)
         got_out = sum(r["amount"] for r in period if r["from"] == key)
-        first, last = before(key, start), before(key, _next(end))
-        jump = last - first - got_in + got_out
-        if key == NONE and not any(abs(x) >= CENT for x in (first, last, got_in, got_out)):
+        a, b = first.get(key, 0.0), last.get(key, 0.0)
+        if key == NONE and not any(abs(x) >= CENT for x in (a, b, got_in, got_out)):
             continue
-        table.append({"key": key, "name": wallet_label(conn, key, names), "start": round(first, 2), "in": round(got_in, 2),
-                      "out": round(got_out, 2), "end": round(last, 2), "typed": round(jump, 2)})
-    total = {k: round(sum(t[k] for t in table), 2) for k in ("start", "end", "typed")}
-    # «Пришло» / «Ушло» of the whole business: only the money from outside and to outside; a transfer between the wallets is the «in» of
-    # one wallet and the «out» of another, summed it would show money that never came (the owner 2026-12-01: «ДДС не работает»)
-    total["in"] = round(sum(r["amount"] for r in period if r["from"] == OUTSIDE), 2)
-    total["out"] = round(sum(r["amount"] for r in period if r["to"] == OUTSIDE), 2)
-    buckets: Dict[str, dict] = {}
-    for r in period:
-        got = buckets.setdefault(bucket(r["day"], group), {"income": 0.0, "expense": 0.0, "transfer": 0.0})
-        got[r["kind"]] += r["amount"]
-    by_bucket = [{"key": k, "name": bucket_name(k, group), "income": round(v["income"], 2), "expense": round(v["expense"], 2),
-                  "transfer": round(v["transfer"], 2), "net": round(v["income"] - v["expense"], 2)} for k, v in sorted(buckets.items())]
+        table.append({"key": key, "name": wallet_label(conn, key, names), "start": round(a, 2), "in": round(got_in, 2),
+                      "out": round(got_out, 2), "end": round(b, 2), "typed": round(b - a - got_in + got_out, 2), "money": is_money(key)})
+    money = [t for t in table if t["money"]]
+    # «Деньги»: only the wallets of the business; a transfer between them is the «in» of one and the «out» of another, summed it would show
+    # money that never came; the supplier is apart (the owner 2026-12-01)
+    total = {k: round(sum(t[k] for t in money), 2) for k in ("start", "end", "typed")}
+    inflow = [r for r in period if is_money(r["to"]) and not is_money(r["from"])]
+    outflow = [r for r in period if is_money(r["from"]) and not is_money(r["to"])]
+    moves = [r for r in period if is_money(r["from"]) and is_money(r["to"])]
+    total["in"] = round(sum(r["amount"] for r in inflow), 2)
+    total["out"] = round(sum(r["amount"] for r in outflow), 2)
+    sup = next((t for t in table if t["key"] == SUPPLIER), None)
+    supplier = {"start": sup["start"], "end": sup["end"], "typed": sup["typed"],
+                "bought": round(sum(r["amount"] for r in period if r["from"] == SUPPLIER and r["src"] == "auto"), 2),
+                "paid": round(sum(r["amount"] for r in period if r["to"] == SUPPLIER and is_money(r["from"])), 2),
+                "back": round(sum(r["amount"] for r in period if r["from"] == SUPPLIER and is_money(r["to"])), 2)}
+    supplier["other"] = round(sup["out"] - supplier["bought"] - supplier["back"], 2)
+    # by day / week / month: what came into the money, what went out, the moves between the wallets
+    by_bucket = []
+    for key, a, b in cuts:
+        inside = lambda rs: [r for r in rs if a <= r["day"] <= b]          # noqa: E731
+        i, o, t = (round(sum(r["amount"] for r in inside(rs)), 2) for rs in (inflow, outflow, moves))
+        if i or o or t:
+            by_bucket.append({"key": key, "name": bucket_name(key, group), "income": i, "expense": o, "transfer": t, "net": round(i - o, 2)})
+    # «Отчёт по статьям»: the lines × the buckets
+    lines: Dict[Tuple[str, str], Dict[str, float]] = {}
+    for r in inflow + outflow:
+        section, name, amount = _line(r)
+        cell = lines.setdefault((section, name), {})
+        k = bucket(r["day"], group)
+        cell[k] = round(cell.get(k, 0.0) + amount, 2)
+    cols = [{"key": k, "name": bucket_name(k, group), "first": a, "last": b} for k, a, b in cuts]
+    starts = {c["key"]: round(sum(v for w, v in at[c["first"]].items() if is_money(w)), 2) for c in cols}
+    ends = {c["key"]: round(sum(v for w, v in at[_next(c["last"])].items() if is_money(w)), 2) for c in cols}
+    report = {"cols": cols, "start": starts, "end": ends, "sections": []}
+    for code, title in SECTIONS:
+        items = sorted(((name, cells) for (s, name), cells in lines.items() if s == code), key=lambda x: sum(abs(v) for v in x[1].values()), reverse=True)
+        sums = {c["key"]: round(sum(cells.get(c["key"], 0.0) for _, cells in items), 2) for c in cols}
+        report["sections"].append({"code": code, "title": title, "sums": sums, "total": round(sum(sums.values()), 2),
+                                   "lines": [{"name": n, "cells": cells, "total": round(sum(cells.values()), 2)} for n, cells in items]})
+    report["net"] = {c["key"]: round(sum(s["sums"][c["key"]] for s in report["sections"]), 2) for c in cols}
+    report["typed"] = {c["key"]: round(ends[c["key"]] - starts[c["key"]] - report["net"][c["key"]], 2) for c in cols}
+    pairs: Dict[Tuple[str, str, str], dict] = {}
+    for r in moves:
+        got = pairs.setdefault((r["article"], r["from"], r["to"]), {"article": r["article"], "from": wallet_label(conn, r["from"], names),
+                                                                     "to": wallet_label(conn, r["to"], names), "count": 0, "amount": 0.0})
+        got["count"] += 1
+        got["amount"] = round(got["amount"] + r["amount"], 2)
     arts: Dict[Tuple[str, str], dict] = {}
     for r in period:
         got = arts.setdefault((r["kind"], r["article"]), {"kind": r["kind"], "kind_name": KINDS[r["kind"]], "article": r["article"],
@@ -680,38 +780,45 @@ def dds(conn, start: str, end: str, group: str = "day") -> dict:
         got["count"] += 1
         got["amount"] = round(got["amount"] + r["amount"], 2)
     by_article = sorted(arts.values(), key=lambda a: (list(KINDS).index(a["kind"]), -a["amount"], a["article"]))
-    income = round(sum(r["amount"] for r in period if r["kind"] == "income"), 2)
-    points_paid = round(sum(r["amount"] for r in period if r["src"] == "point"), 2)
-    spent = round(sum(r["amount"] for r in period if r["kind"] == "expense" and r["src"] != "point"), 2)
-    spent_points = round(sum(r["amount"] for r in period if r["src"] == "expense" and r["account"] == "points"), 2)
-    flow = round(income - spent - points_paid, 2)
-    return {"start": start, "end": end, "group": group, "wallets": table, "total": total, "by_bucket": by_bucket, "by_article": by_article,
-            "income": income, "spent": spent, "points_paid": points_paid, "flow": flow,
-            "transfers": round(sum(r["amount"] for r in period if r["kind"] == "transfer"), 2),
-            "match": match(conn, start, end, income, spent, points_paid, flow, spent_points),
-            "out_of_dds": [r for r in entries(conn, start, end) if not r["in_dds"]]}
+    income = round(sum(r["amount"] for r in inflow if r["from"] == OUTSIDE), 2)
+    points_paid = round(sum(r["amount"] for r in outflow if r["src"] == "point"), 2)
+    spent = round(sum(r["amount"] for r in outflow if r["src"] == "expense"), 2)
+    spent_points = round(sum(r["amount"] for r in outflow if r["src"] == "expense" and r["account"] == "points"), 2)
+    supplier_net = round(supplier["paid"] - supplier["back"], 2)
+    flow = round(total["in"] - total["out"], 2)
+    result = {"start": start, "end": end, "group": group, "wallets": table, "total": total, "supplier": supplier, "by_bucket": by_bucket,
+              "by_article": by_article, "report": report, "moves": sorted(pairs.values(), key=lambda p: -p["amount"]),
+              "income": income, "spent": spent, "points_paid": points_paid, "supplier_paid": supplier_net, "flow": flow,
+              "transfers": round(sum(r["amount"] for r in moves), 2), "auto": auto,
+              "out_of_dds": [r for r in entries(conn, start, end) if not r["in_dds"]]}
+    result["match"] = match(conn, start, end, income, spent, points_paid, flow, spent_points, supplier_net, supplier["bought"])
+    return result
 
 
-def match(conn, start: str, end: str, income: float, spent: float, points_paid: float, flow: float, spent_points: float = 0.0) -> dict:
+def match(conn, start: str, end: str, income: float, spent: float, points_paid: float, flow: float, spent_points: float = 0.0,
+          supplier_paid: float = 0.0, bought: float = 0.0) -> dict:
     """«Наценка ↔ деньги»: the net profit of the split for the period against the change of the money (what came in − what went out; the
-    transfers between the wallets change nothing), the difference line by line. Each line is a sum that is in one and not in the other:
-    net − flow = (revenue − income) − cost − (expenses − paid) − (to the points − paid to the points) + corrections. An expense shared as
-    the points' (not «Выплата точкам») paid from a wallet is a payment to the points here (`spent_points`)."""
+    moves between the wallets change nothing), the difference line by line. Each line is a sum that is in one and not in the other:
+    net − flow = (revenue − income) − (bought − paid to the supplier) − (revenue − profit − bought) − (expenses − paid) − (to the points −
+    paid to the points) + corrections. An expense shared as the points' (not «Выплата точкам») paid from a wallet is a payment to the points
+    here (`spent_points`)."""
     from . import finance_split
     try:
         r = finance_split.compute(conn, start, end)
     except FinanceError as err:
         return {"error": str(err)}
     t = r["total"]
-    cost = round(t["revenue"] - t["profit"], 2)
     expenses = round(r["by_kind"]["account"] + r["by_kind"]["common"], 2)
     points = round(r["by_kind"]["points"], 2)
     lines = [
         {"name": "Выручка продаж − деньги клиентов в ДДС", "amount": round(t["revenue"] - income, 2),
-         "why": "выручка периода %s, приходов в ДДС %s: деньги клиентов, не внесённые в ДДС (наличные на точке, переводы), или "
-                "полученные в другом периоде" % (_money(t["revenue"]), _money(income))},
-        {"name": "Закупка проданного (себестоимость)", "amount": -cost,
-         "why": "уменьшает прибыль, а в ДДС оплата поставщику — перевод в кошелёк «Поставщик» (депозит), закупка из него не списывается"},
+         "why": "выручка периода %s, пришло извне %s: клиенты ещё не заплатили, заплатили в другом периоде (предоплата), или продажи до начала "
+                "авто-учёта денег клиентов" % (_money(t["revenue"]), _money(income))},
+        {"name": "Закупили у поставщика − оплатили ему", "amount": -round(bought - supplier_paid, 2),
+         "why": "закупка проданного %s, оплачено поставщику (за вычетом возвратов) %s: долг поставщику %s" % (
+             _money(bought), _money(supplier_paid), "вырос" if bought > supplier_paid else "уменьшился")},
+        {"name": "Прочее в наценке", "amount": -round(t["revenue"] - t["profit"] - bought, 2),
+         "why": "выручка − наценка − закупка: комиссии и бонусы в расчёте наценки, закупка продаж до начала авто-учёта"},
         {"name": "Расходы раздела − оплачено в ДДС", "amount": -round(expenses - (spent - spent_points), 2),
          "why": "расходы аккаунтов и общие %s, оплачено расходов в ДДС %s" % (_money(expenses), _money(spent - spent_points))},
         {"name": "Точкам по разделу − выплачено точкам", "amount": -round(points - points_paid - spent_points, 2),
@@ -769,9 +876,38 @@ def dds_xlsx(result: dict) -> bytes:
     ws.append(["ДДС %s–%s" % (_ru_day(result["start"]), _ru_day(result["end"]))])
     ws.append(["Кошелёк", "На начало, ₽", "Пришло, ₽", "Ушло, ₽", "Введён остаток, ₽", "На конец, ₽"])
     _bold(ws, 2)
-    for w in result["wallets"] + [dict(result["total"], name="Итого")]:
+    for w in [w for w in result["wallets"] if w["money"]] + [dict(result["total"], name="Итого деньги")]:
         ws.append([_cell(w["name"]), w["start"], w["in"], w["out"], w["typed"], w["end"]])
-    ws.column_dimensions["A"].width = 36
+    s = result["supplier"]
+    ws.append([])
+    ws.append(["Поставщик (не наши деньги, расчёт): больше 0 — депозит, меньше 0 — долг"])
+    ws.append(["На начало, ₽", s["start"]])
+    ws.append(["Закупили (по проданным заказам), ₽", -s["bought"]])
+    ws.append(["Оплатили, ₽", s["paid"]])
+    ws.append(["Вернул поставщик, ₽", -s["back"]])
+    ws.append(["На конец, ₽", s["end"]])
+    ws.column_dimensions["A"].width = 40
+    rep = result["report"]
+    wr = book.create_sheet("Отчёт по статьям")
+    wr.append(["Статья"] + [c["name"] for c in rep["cols"]] + ["Итого"])
+    _bold(wr, 1)
+    first, last = rep["cols"][0]["key"], rep["cols"][-1]["key"]
+    wr.append(["Деньги на начало"] + [rep["start"][c["key"]] for c in rep["cols"]] + [rep["start"][first]])
+    for sec in rep["sections"]:
+        wr.append([sec["title"]] + [sec["sums"][c["key"]] for c in rep["cols"]] + [sec["total"]])
+        _bold(wr, wr.max_row)
+        for line in sec["lines"]:
+            wr.append(["   " + _cell(line["name"])] + [line["cells"].get(c["key"], 0) for c in rep["cols"]] + [line["total"]])
+    wr.append(["Чистый поток"] + [rep["net"][c["key"]] for c in rep["cols"]] + [round(sum(rep["net"].values()), 2)])
+    if any(abs(v) >= CENT for v in rep["typed"].values()):
+        wr.append(["Введён остаток"] + [rep["typed"][c["key"]] for c in rep["cols"]] + [round(sum(rep["typed"].values()), 2)])
+    wr.append(["Деньги на конец"] + [rep["end"][c["key"]] for c in rep["cols"]] + [rep["end"][last]])
+    _bold(wr, wr.max_row)
+    wr.append([])
+    wr.append(["Перемещения между кошельками (итог не меняют)"])
+    for m in result["moves"]:
+        wr.append(["   %s: %s → %s" % (_cell(m["article"]), _cell(m["from"]), _cell(m["to"])), m["amount"]])
+    wr.column_dimensions["A"].width = 48
     ws2 = book.create_sheet("По периодам")
     ws2.append(["Период", "Поступления, ₽", "Выплаты, ₽", "Чистый поток, ₽", "Переводы между кошельками, ₽"])
     _bold(ws2, 1)
@@ -790,7 +926,7 @@ def dds_xlsx(result: dict) -> bytes:
         ws4.append([m["error"]])
     else:
         ws4.append(["Чистая прибыль периода (раздел прибыли), ₽", m["net"]])
-        ws4.append(["Изменение денег (приходы − расходы − выплаты точкам), ₽", m["flow"]])
+        ws4.append(["Изменение денег (пришло − ушло), ₽", m["flow"]])
         ws4.append(["Разница, ₽", m["diff"]])
         ws4.append([])
         ws4.append(["Из чего разница", "Сумма, ₽", "Пояснение"])

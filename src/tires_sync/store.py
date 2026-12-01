@@ -766,6 +766,13 @@ CREATE TABLE IF NOT EXISTS finance_file (
 CREATE TABLE IF NOT EXISTS finance_point_paid_wallet (
     pay_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
+-- «Финансы → ДДС»: the money of the clients and the purchase, counted by the panel from the sales of the orders (finance_dds.py, the owner
+-- 2026-12-01). One row a key («o:<order>:cash|prepay|buy»); recounted on every look while its day is in an open period, never in a closed one
+CREATE TABLE IF NOT EXISTS finance_auto (
+    key TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, article TEXT NOT NULL, wallet_from TEXT NOT NULL DEFAULT '',
+    wallet_to TEXT NOT NULL DEFAULT '', order_id INTEGER, comment TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_auto_day ON finance_auto (day);
 -- «Финансы → Отчёт за период» (period_report.py, the owner 2026-12-01): new tables only. A report of a week / a month / a chosen period:
 -- a draft (made by the hourly tick) or closed (data_json: the report as it was closed; period_id: the one finance_period it closed, NULL when
 -- none or several: data_json «covered» lists them); never deleted
