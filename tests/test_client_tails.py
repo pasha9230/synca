@@ -55,7 +55,7 @@ def test_user_add_takes_a_role(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
     assert cli.main(["user-add", "--login", "shop1", "--password-stdin", "--role", "client", "--name", "ООО Шины", "--db", str(db)]) == 0
     conn = store.connect(db)
-    assert users.get_role(conn, "shop1") == {"role": "client", "active": True, "point_id": None, "display_name": "ООО Шины"}
+    assert users.get_role(conn, "shop1") == {"role": "client", "active": True, "point_id": None, "display_name": "ООО Шины", "role_id": None, "own_perms": ""}
     assert "Клиент" in capsys.readouterr().out
     monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
     with pytest.raises(SystemExit):
