@@ -1,0 +1,80 @@
+/* «Календарь» (routes_calendar, 2026-12-01): the month grid, the week, the day and the lists «Сегодня» / «Просрочено». The colour of an
+   event is its type (the stages' palette); a late one red, a done one faded. No block scrolls by itself: the page scrolls. */
+.cal-page .cal-bar{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;justify-content:space-between;margin:var(--s-3) 0}
+.cal-page .cal-step{display:flex;gap:var(--s-1)}
+.cal-page .cal-filters{padding:var(--s-3);margin-bottom:var(--s-3)}
+.cal-page .cal-filters summary{cursor:pointer;font-weight:600}
+.cal-page .cal-filter-form{display:flex;flex-direction:column;gap:var(--s-3);margin-top:var(--s-3)}
+.cal-page .cal-types{display:flex;flex-wrap:wrap;gap:var(--s-2);border:0;padding:0;margin:0;align-items:center}
+.cal-page .cal-type{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--gray-200);border-radius:var(--r-full);font-size:var(--fs-sm);cursor:pointer}
+.cal-page .cal-selects{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.cal-page .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s-4);align-items:start}
+.cal-page .cal-side{display:flex;flex-direction:column;gap:var(--s-3)}
+.cal-page .cal-side h2,.cal-page .cal-new h2{font-size:var(--fs-md,16px);margin:0 0 var(--s-2)}
+.cal-page .cal-list{display:flex;flex-direction:column;gap:6px}
+.cal-page .cal-late-day{margin-top:4px}
+
+/* the colours of the types */
+.cal-ev--violet{--ev:var(--stage-violet)} .cal-ev--orange{--ev:var(--stage-orange)} .cal-ev--green{--ev:var(--stage-green)}
+.cal-ev--gray{--ev:var(--stage-gray)} .cal-ev--brown{--ev:var(--stage-brown)} .cal-ev--amber{--ev:var(--stage-amber)}
+.cal-ev--sky{--ev:var(--stage-sky)} .cal-ev--green-dark{--ev:var(--stage-green-dark)} .cal-ev--blue{--ev:var(--stage-blue)}
+.cal-ev--teal{--ev:var(--stage-teal)} .cal-ev--red{--ev:var(--stage-red)}
+.cal-page .cal-ev-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ev,var(--gray-400))}
+
+/* one event */
+.cal-page .cal-ev{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:6px 8px;border:1px solid var(--gray-200);border-left:3px solid var(--ev,var(--gray-400));
+  border-radius:var(--r-sm);background:var(--gray-0);color:var(--gray-800);text-decoration:none!important;font-size:var(--fs-sm);min-width:0}
+.cal-page .cal-ev:hover{border-color:var(--gray-300);border-left-color:var(--ev,var(--gray-400))}
+.cal-page .cal-ev.is-late{background:var(--err-50);border-color:var(--err-200);border-left-color:var(--err-600,#D92D20)}
+.cal-page .cal-ev.is-done{opacity:.65}
+.cal-page .cal-ev-time{font-weight:600;font-variant-numeric:tabular-nums}
+.cal-page .cal-ev-title{min-width:0;overflow-wrap:anywhere}
+.cal-page .cal-ev-meta,.cal-page .cal-ev-note{flex-basis:100%;color:var(--gray-500);font-size:var(--fs-xs)}
+
+/* the month */
+.cal-page .cal-grid{border:1px solid var(--gray-200);border-radius:var(--r-md);background:var(--gray-0)}
+.cal-page .cal-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.cal-page .cal-row+.cal-row{border-top:1px solid var(--gray-200)}
+.cal-page .cal-wd{padding:6px 8px;font-size:var(--fs-xs);font-weight:600;color:var(--gray-500);text-transform:uppercase}
+.cal-page .cal-cell{min-height:110px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.cal-page .cal-cell+.cal-cell{border-left:1px solid var(--gray-200)}
+.cal-page .cal-cell.is-other{background:var(--gray-50)}
+.cal-page .cal-cell.is-other .cal-date{color:var(--gray-400)}
+.cal-page .cal-cell.is-today .cal-date{color:var(--primary-700)}
+.cal-page .cal-date{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--gray-700);text-decoration:none!important}
+.cal-page .cal-count{font-size:var(--fs-xs);font-weight:600;padding:0 6px;border-radius:var(--r-full);background:var(--gray-100,#EAEEF2);color:var(--gray-600)}
+.cal-page .cal-count.is-late{background:var(--err-50);color:var(--err-700)}
+.cal-page .cal-items{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cal-page .cal-items .cal-ev{padding:2px 5px;flex-wrap:nowrap;overflow:hidden}
+.cal-page .cal-items .cal-ev-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-page .cal-more{font-size:var(--fs-xs);color:var(--primary-700)}
+
+/* the week */
+.cal-page .cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--s-2)}
+.cal-page .cal-wcol{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cal-page .cal-wday{font-weight:600;color:var(--gray-700);text-decoration:none!important;padding:4px 0;border-bottom:2px solid var(--gray-200)}
+.cal-page .cal-wcol.is-today .cal-wday{color:var(--primary-700);border-bottom-color:var(--primary-600)}
+.cal-page .cal-day{display:flex;flex-direction:column;gap:8px}
+.cal-page .cal-new{margin-top:var(--s-4)}
+
+@media (max-width:1023px){
+  .cal-page .cal-layout{grid-template-columns:minmax(0,1fr)}
+  .cal-page .cal-week{grid-template-columns:minmax(0,1fr)}
+  .cal-page .cal-wcol .cal-empty{display:none}
+}
+@media (max-width:760px){
+  /* a phone: the month is a grid of numbers with the count; a day opens by a tap */
+  .cal-page .cal-cell{min-height:52px;padding:4px}
+  .cal-page .cal-items{display:none}
+  .cal-page .cal-date{flex-direction:column;gap:2px;min-height:44px;justify-content:center}
+  .cal-page .cal-wd{padding:4px;text-align:center}
+  .cal-page .cal-ev{padding:10px;min-height:44px}
+  .cal-page .cal-step .btn,.cal-page .tabs2 a{min-height:44px}
+  .cal-page .cal-selects{flex-direction:column}
+  .cal-page .cal-selects .field,.cal-page .cal-selects select{width:100%}
+  .cal-page .cal-type{min-height:40px}
+  .cal-page .task-form{flex-direction:column;align-items:stretch}
+  .cal-page .task-form .field{width:100%}
+  .cal-page .task-form .btn{min-height:44px;justify-content:center}
+}
+@media (max-width:1023px){.pt-ui.cal-page .content{padding-bottom:84px}}
