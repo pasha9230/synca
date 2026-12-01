@@ -222,6 +222,23 @@ def audit_text(entry: dict) -> str:
         return "Вкладка «Другие точки» в «Сводках» точек: %s" % ("показывается" if d.get("on") else "скрыта")
     if action == "point_income_shown":
         return "Страница «Доход» у точек: %s" % ("показывается" if d.get("on") else "скрыта")
+    if action == "review_autosend":
+        return "Автозапрос отзывов: %s" % ("включён" if d.get("on") else "выключен")
+    if action == "review_ask_settings":
+        return "Просьба об отзыве: через %s ч после «Выполнено», окно %s–%s" % (d.get("hours", "?"), d.get("start", "?"), d.get("end", "?"))
+    if action == "review_account":
+        return "Отзывы, аккаунт №%s: загрузка %s, ответы %s, просьба об отзыве %s" % (
+            d.get("account_id", "?"), *("вкл" if d.get(k) else "выкл" for k in ("load_on", "answer_on", "ask_on")))
+    if action == "review_answer":
+        return "Ответ на отзыв №%s (аккаунт №%s): «%s»" % (d.get("review", "?"), d.get("account_id", "?"), d.get("text", ""))
+    if action == "review_answer_delete":
+        return "Удалён ответ на отзыв №%s (аккаунт №%s): «%s»" % (d.get("review", "?"), d.get("account_id", "?"), d.get("text", ""))
+    if action == "review_link":
+        return "Отзыв №%s: %s" % (d.get("review", "?"), ("привязан к заказу №%s" % d["order"]) if d.get("order") else "привязка к заказу снята")
+    if action == "review_template":
+        if d.get("deleted"):
+            return "Шаблон ответа на отзыв удалён: «%s»" % d.get("from", "")
+        return "Шаблон ответа на отзыв: «%s» → «%s»" % (d.get("from") or "—", d.get("to", ""))
     if action == "wait_autosend":
         return "Автоотправка предложений из листа ожидания: %s" % ("включена" if d.get("on") else "выключена")
     if action == "inquiry":

@@ -2914,6 +2914,38 @@ def _autosend(conn, box, now: str) -> None:
         print("предупреждение: автосообщения клиентам не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
+def _reviews_look(conn, box, now: str, reviews_http=None) -> None:
+    """«Отзывы» (avito_reviews, review_ask): every minute after the chats, the accounts with «Загружать отзывы» whose hourly load is due are
+    read (only reads at Avito), then the requests for a review that are due go or become tasks. Each part in its own guard: a failure here
+    is only a warning and never stops the reading of the chats."""
+    from . import avito_reviews, review_ask
+    try:
+        for account_id in avito_reviews.load_accounts(conn):
+            if not avito_reviews.due(conn, account_id, now):
+                continue
+            try:
+                client_id = connections.get_secret(conn, box, "avito", account_id, "client_id")
+                client_secret = connections.get_secret(conn, box, "avito", account_id, "client_secret")
+            except SecretKeyError:
+                print("отзывы: аккаунт %d: ключи не читаются, пропущен" % account_id, file=sys.stderr)
+                continue
+            if not client_id or not client_secret:
+                continue
+            got = avito_reviews.sync_account(conn, AvitoClient(client_id, client_secret, http=reviews_http or _http(), now=_epoch), account_id, now)
+            if got["error"]:
+                print("отзывы: аккаунт %d: не загружены (%s)" % (account_id, got["error"]), file=sys.stderr)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: отзывы не загружены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+    try:
+        made = review_ask.tick(conn, now, _chat_deliver(conn, box, now))
+        if any(made.values()):
+            print("просьбы об отзыве: отправлено %(sent)d, задач %(task)d, пропущено %(skipped)d, неизвестно %(unknown)d, не ушло %(failed)d" % made)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: просьбы об отзыве не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
 def _cmd_chats_sync(args) -> int:
     box = load_box(args.key_file)
     if box is None:
@@ -3138,6 +3170,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
     made = chat_deals.process_all(conn, now)
     _wait_replies(conn, box, now)
     _autosend(conn, box, now)
+    _reviews_look(conn, box, now)
     _handoff_look(conn, box, now)
     _inquiry_look(conn, box, now)
     _critical_look(conn, box, now)

@@ -802,6 +802,38 @@ CREATE TABLE IF NOT EXISTS period_send (
     id INTEGER PRIMARY KEY AUTOINCREMENT, report_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
     recipient TEXT NOT NULL DEFAULT '', sent INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
 );
+-- «Отзывы» (avito_reviews.py, the owner 2026-12-01): new tables only. The switches of an Avito account (all off until the owner or the
+-- partner turns them on): load the reviews, answer them, ask for a review after «Выполнено» (ask_since: the moment it was turned on)
+CREATE TABLE IF NOT EXISTS review_account (
+    account_id INTEGER PRIMARY KEY, load_on INTEGER NOT NULL DEFAULT 0, answer_on INTEGER NOT NULL DEFAULT 0, ask_on INTEGER NOT NULL DEFAULT 0,
+    ask_since TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+);
+-- the rating of an account as Avito gave it last (error: why the last load failed, the old numbers stay)
+CREATE TABLE IF NOT EXISTS review_rating (
+    account_id INTEGER PRIMARY KEY, score REAL, reviews_count INTEGER NOT NULL DEFAULT 0, scored_count INTEGER NOT NULL DEFAULT 0,
+    fetched_at TEXT NOT NULL DEFAULT '', tried_at TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+-- a published review of an account (review_id: Avito's); order_id + link_kind: «manual» (a person tied it), «possible» (the same ad and the
+-- same name as the chat of that order: a guess, shown as «возможно»)
+CREATE TABLE IF NOT EXISTS avito_review (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, review_id INTEGER NOT NULL, score INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', sender_name TEXT NOT NULL DEFAULT '', item_id TEXT NOT NULL DEFAULT '',
+    item_title TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT '', can_answer INTEGER NOT NULL DEFAULT 0, answer_id INTEGER,
+    answer_text TEXT NOT NULL DEFAULT '', answer_status TEXT NOT NULL DEFAULT '', answer_at TEXT NOT NULL DEFAULT '',
+    answer_can_remove INTEGER NOT NULL DEFAULT 0, order_id INTEGER, link_kind TEXT NOT NULL DEFAULT '', link_by TEXT NOT NULL DEFAULT '',
+    link_at TEXT NOT NULL DEFAULT '', fetched_at TEXT NOT NULL DEFAULT '', UNIQUE (account_id, review_id)
+);
+CREATE INDEX IF NOT EXISTS avito_review_order ON avito_review (order_id);
+-- «Шаблоны ответов» on reviews: plain texts, kept by the owner and the partner (deleted softly)
+CREATE TABLE IF NOT EXISTS review_template (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, created_at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+-- «Попросить отзыв» (review_ask.py): one row per order once it is settled (sent, a task, skipped, unknown); a chain is asked once
+CREATE TABLE IF NOT EXISTS review_ask (
+    order_id INTEGER PRIMARY KEY, chain INTEGER, chat_row INTEGER, account_id INTEGER, status TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
+    token TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
+);
 """
 
 

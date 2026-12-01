@@ -32,7 +32,8 @@ MOSCOW_AUDIT = frozenset({
     "oth_act_file_added", "oth_act_file_deleted", "oth_act_file_replaced", "oth_act_signed", "oth_buyer_found", "oth_not_taken", "oth_back_on_sale", "oth_sold_early", "oth_issued_early", "oth_return_cancelled", "oth_marks_back", "oth_client_swap", "oth_detach", "oth_item_to_return", "oth_manual_no_id", "oth_manual_no_price",
     "reserve_words", "oth_new_client", "oth_numbers", "oth_reattach", "oth_return_agreed", "oth_return_amount", "oth_return_unagreed", "oth_split", "oth_storage_back",
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
-    "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "shop_order_cancel", "staff_note",
+    "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "review_account", "review_answer", "review_answer_delete", "review_ask_settings", "review_autosend",
+    "review_link", "review_template", "shop_order_cancel", "staff_note",
     "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "stage_renamed", "unsent_by_hand"
 })
 
@@ -416,6 +417,8 @@ def create_app(config: dict) -> Flask:
     routes_finance_dash.register(app)
     from . import routes_period_report                                 # «Финансы → Отчёт за период» (2026-12-01)
     routes_period_report.register(app)
+    from . import routes_reviews                                       # «Отзывы» (2026-12-01)
+    routes_reviews.register(app)
     routes_avito_webhook.register(app)
     routes_search.register(app)
     routes_sheet.register(app)

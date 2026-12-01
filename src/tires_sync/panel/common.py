@@ -375,6 +375,14 @@ SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypo
 # 2026-12-01): «Заказы» to change with the right «supplier» (exactly those two); the page stays «Настройка», the switch of the waitlist the owner's
 SECTION_OF.update(orders_text_save="orders", orders_text_reset="orders", orders_text_preview="orders")
 NEEDS.update(orders_text_save="supplier", orders_text_reset="supplier", orders_text_preview="supplier")
+# «Отзывы» (routes_reviews, the owner 2026-12-01): the page is the analytics' (the owner and the partner), the writes «orders» with the right
+# «supplier» (exactly those two; answers go to Avito); each view checks the role itself, «Автозапрос отзывов» the owner only
+SECTION_OF.update(reviews_page="analytics", reviews_refresh="orders", reviews_account_save="orders", reviews_answer="orders",
+                  reviews_answer_delete="orders", reviews_link="orders", reviews_template_save="orders", reviews_template_delete="orders",
+                  reviews_ask_settings="orders", reviews_ask_auto="orders")
+NEEDS.update(reviews_refresh="supplier", reviews_account_save="supplier", reviews_answer="supplier", reviews_answer_delete="supplier",
+             reviews_link="supplier", reviews_template_save="supplier", reviews_template_delete="supplier", reviews_ask_settings="supplier",
+             reviews_ask_auto="supplier")
 SECTION_OF.update(feed_update_now="orders")
 NEEDS.update(feed_update_now="supplier")
 # «На возврат» of a position on the page «На ОТХ» (the owner 2026-11-07): the owner and the partner, as «Согласовано с поставщиком»; the page itself
