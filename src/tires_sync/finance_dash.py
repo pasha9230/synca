@@ -690,11 +690,18 @@ def brief(conn, start: str, end: str) -> dict:
 
 
 def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
-    """(order, its line by «Условия расчёта») of the orders sold on these days: calc_terms.order_margin on calc_terms.order_day — the
-    very line of the order's card (calc_terms.for_card); an order without a single position that has a term is left out."""
+    """(order, its line by «Условия расчёта») of the orders whose first sale (not reversed) is on these days: calc_terms.order_margin on
+    calc_terms.order_day — the very line of the order's card (calc_terms.for_card); an order without a single position that has a term is
+    left out. One order, one period: an order sold in parts on two weeks counts once, on the week of its first sale, so the weeks of a
+    month sum to the month (no double count)."""
     from . import calc_terms, order_report
-    ids = sorted({order_report._order_id(n) for (n,) in conn.execute(
-        "SELECT DISTINCT note FROM sale WHERE source = 'order' AND reversed_at IS NULL AND day BETWEEN ? AND ?", (start, end))} - {None})
+    first: Dict[int, str] = {}
+    for note, day in conn.execute("SELECT note, MIN(day) FROM sale WHERE source = 'order' AND reversed_at IS NULL AND day <= ? GROUP BY note",
+                                  (end,)):
+        oid = order_report._order_id(note)
+        if oid is not None and (oid not in first or day < first[oid]):
+            first[oid] = day
+    ids = sorted(oid for oid, day in first.items() if start <= day <= end)
     terms = calc_terms.list_terms(conn)
     out: List[Tuple[int, dict]] = []
     names = ("id", "webmim_id", "webmim_number", "created_at")

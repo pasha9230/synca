@@ -440,3 +440,27 @@ def test_the_period_report_shows_the_yield_and_a_closed_one_is_not_counted_again
     assert not any("Условиям расчёта" in str(row[0]) for row in openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(old)))["Сводка"].iter_rows(values_only=True))
     assert not pr.cards(old)["has_terms"]
     assert "Доходность по условиям (отдельно)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
+
+
+def test_an_order_sold_on_two_weeks_counts_once_and_the_weeks_sum_to_the_month(tmp_path, monkeypatch):
+    """No double count (ТЗ: the month = the sum of its weeks): the order counts on the week of its first sale only."""
+    from tires_sync import calc_terms
+    conn = db(tmp_path)
+    two_accounts(conn)
+    labels(monkeypatch, {7: "Акк-1", 8: "Акк-2"})
+    card(conn, 7, "done", "2026-11-05", [(4, 10000, "Шина")])
+    card(conn, 8, "done", "2026-11-12", [(4, 10000, "Шина")])
+    calc_terms.add_term(conn, {"brand_key": "S1:Альфатайр", "season": "", "radius": "", "supplier_pct": "5", "our_pct": "1",
+                               "valid_from": "2026-11-01"}, NOW, "o")
+    sale(conn, "2026-11-08", 7, 20000, 4000, pieces=2)                 # Sunday of the 1st week
+    sale(conn, "2026-11-10", 7, 20000, 4000, pieces=2)                 # the rest on the 2nd week
+    first = sale(conn, "2026-11-09", 8, 40000, 8000)                   # order 8: its first sale reversed, sold again on the 3rd week
+    conn.execute("UPDATE sale SET reversed_at = ? WHERE id = ?", (NOW, first))
+    sale(conn, "2026-11-17", 8, 40000, 8000)
+    conn.commit()
+    weeks = [("2026-11-02", "2026-11-08"), ("2026-11-09", "2026-11-15"), ("2026-11-16", "2026-11-22"), ("2026-11-23", "2026-11-30")]
+    got = [fd.orders_terms(conn, a, b) for a, b in weeks]
+    assert [g["margin"] if g else None for g in got] == [1920.0, None, 1920.0, None]
+    month = fd.orders_terms(conn, "2026-11-01", "2026-11-30")
+    assert month["margin"] == sum(g["margin"] for g in got if g) == _card_line(conn, 7)["margin"] + _card_line(conn, 8)["margin"]
+    assert month["orders"] == 2
