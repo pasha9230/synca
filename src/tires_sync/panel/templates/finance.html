@@ -11,6 +11,7 @@
 <a href="/finance/dds">ДДС</a>
 <a href="/finance/file">Расчёт по файлу</a>
 <a href="/finance/split">Раздел прибыли</a>
+<a href="/finance/report">Отчёт за период</a>
 <a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>{# the one table of the terms, «Настройки» (the owner 2026-11-30) #}
 </nav>
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if tab == "expenses" %}<input type="hidden" name="a" value="{{ article }}">{% else %}<input type="hidden" name="r" value="{{ receiver }}">{% endif %}{% endset %}

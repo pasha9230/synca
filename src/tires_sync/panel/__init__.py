@@ -414,6 +414,8 @@ def create_app(config: dict) -> Flask:
     routes_finance_ledger.register(app)
     from . import routes_finance_dash                                  # «Аналитика → Дашборд» (2026-11-30)
     routes_finance_dash.register(app)
+    from . import routes_period_report                                 # «Финансы → Отчёт за период» (2026-12-01)
+    routes_period_report.register(app)
     routes_avito_webhook.register(app)
     routes_search.register(app)
     routes_sheet.register(app)
