@@ -44,6 +44,9 @@ def _css() -> str:
 
 def test_the_phone_rules_of_the_later_pages():
     css = _css()
-    assert "body.ofc.table-x" in css                                       # a wide table of #114 scrolls in its own box, never the page
-    assert "body.ofcinput:not([type=checkbox]):not([type=radio]):not([type=hidden])" in css    # every field 16 px (iOS does not zoom)
-    assert "body.ofc.modal{max-width:none" in css                          # a window takes the width of the screen
+    assert "body.ofc.pageinput:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=color]){min-height:44px}" in css
+    assert "body.ofc.ig{height:auto;min-height:44px}" in css                  # a field with a unit grows with its field
+    assert "td>a:not(.badge):not(.btn),body.ofctable.m-cards.o2-crm-name{display:inline-block;padding-block:12px}" in css   # the link of a card
+    assert "body.ofc.crumbsa,body.ofc.page.row>a:not(.badge):not(.btn){display:inline-block;padding-block:12px}" in css   # never flex: «<b>№</b> текст» keeps its space
+    assert "body.ofc.pagedetails>summary{min-height:44px" in css            # «Дополнительно», «Ещё ⋯»: its display (the ▶) kept
+    assert "body.ofctable.m-cards>tbody>tr>td.t-c{width:auto" in css        # CRM: the counts take the card's width, not 90 px
