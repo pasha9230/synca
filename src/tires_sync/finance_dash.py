@@ -426,7 +426,9 @@ def summary(f: dict, start: str, end: str, chosen: Optional[Dict[str, str]] = No
 
 
 # the cards of the page: (key, name, kind: money / pct / count / num, «больше — лучше»)
-CARDS = (("revenue", "Оборот", "money", True), ("profit", "Наценка", "money", True), ("expenses", "Расходы", "money", False),
+CARDS = (("revenue", "Оборот", "money", True), ("profit", "Наценка", "money", True),
+         ("terms", "Доходность по условиям", "money", True),           # «Условия расчёта» (the owner 2026-12-01): only when the page adds it
+         ("expenses", "Расходы", "money", False),
          ("net", "Чистая прибыль", "money", True), ("margin", "Маржинальность", "pct", True), ("net_margin", "Чистая рентабельность", "pct", True),
          ("expense_share", "Доля расходов в наценке", "pct", False), ("pieces", "Шин продано", "count", True), ("per_day", "Шин в день", "num", True),
          ("avg_price", "Средняя цена шины", "money", True), ("profit_per_tyre", "Наценка на шину", "money", True),
@@ -655,6 +657,15 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
     fees_old = _point_fees(conn, p_start, p_end, point) if point is not None else (None, None)
     now = summary(f, start, end, chosen, avito_now, *fees_now)
     before = summary(f, p_start, p_end, chosen, avito_old, *fees_old)
+    terms, terms_accounts = None, {}
+    if set(chosen) <= {"account"}:                   # the terms are a line of a whole order: a brand, a size or a point is not one
+        total, terms_accounts = terms_by_account(conn, start, end)
+        old_total, old_accounts = terms_by_account(conn, p_start, p_end)
+        account = chosen.get("account")
+        terms = terms_accounts.get(account) if account else total
+        old_terms = old_accounts.get(account) if account else old_total
+        now["terms"] = terms["margin"] if terms else None              # a figure of its own: «наценка» and the net stay as they are
+        before["terms"] = old_terms["margin"] if old_terms else None
     sales = [r for r in _within(f["sales"], start, end) if matches(r, chosen)]
     settings = signal_settings(conn)
     return {"kind": kind, "start": start, "end": end, "prev_start": p_start, "prev_end": p_end, "chosen": chosen, "now": now,
@@ -662,7 +673,7 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
             "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
             "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
             "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)),
-            "imported": f["imported"], "fees_hidden": point is None}
+            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
 
 
 def brief(conn, start: str, end: str) -> dict:
@@ -678,14 +689,14 @@ def brief(conn, start: str, end: str) -> dict:
     return got
 
 
-def orders_terms(conn, start: str, end: str) -> Optional[dict]:
-    """«Доходность по «Условиям расчёта»» of the orders sold on these days (the order's line, calc_terms.for_card, summed):
-    {"margin", "orders", "missing" (orders with a position without a term)}; None — not a single order with a term."""
+def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
+    """(order, its line by «Условия расчёта») of the orders sold on these days: calc_terms.order_margin on calc_terms.order_day — the
+    very line of the order's card (calc_terms.for_card); an order without a single position that has a term is left out."""
     from . import calc_terms, order_report
     ids = sorted({order_report._order_id(n) for (n,) in conn.execute(
         "SELECT DISTINCT note FROM sale WHERE source = 'order' AND reversed_at IS NULL AND day BETWEEN ? AND ?", (start, end))} - {None})
     terms = calc_terms.list_terms(conn)
-    margin, counted, missing = 0.0, 0, 0
+    out: List[Tuple[int, dict]] = []
     names = ("id", "webmim_id", "webmim_number", "created_at")
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
@@ -694,11 +705,34 @@ def orders_terms(conn, start: str, end: str) -> Optional[dict]:
         for row in conn.execute("SELECT order_id, brand_key, season, diameter, qty, supplier_price FROM order_item WHERE order_id IN (%s)"
                                 % ",".join("?" * len(part)), part):
             items.setdefault(row[0], []).append(dict(zip(("brand_key", "season", "diameter", "qty", "supplier_price"), row[1:])))
-        for oid, card in cards.items():
+        for oid, card in sorted(cards.items()):
             got = calc_terms.order_margin(items.get(oid, []), terms, calc_terms.order_day(conn, card))
-            if got is None:
-                continue
-            margin += got["margin"]
-            counted += 1
-            missing += 1 if got["missing"] else 0
+            if got is not None:
+                out.append((oid, got))
+    return out
+
+
+def _terms_sum(lines: Iterable[Tuple[int, dict]]) -> Optional[dict]:
+    margin, counted, missing = 0.0, 0, 0
+    for _oid, got in lines:
+        margin += got["margin"]
+        counted += 1
+        missing += 1 if got["missing"] else 0
     return {"margin": round(margin, 2), "orders": counted, "missing": missing} if counted else None
+
+
+def orders_terms(conn, start: str, end: str) -> Optional[dict]:
+    """«Доходность по «Условиям расчёта»» of the orders sold on these days (the order's line, calc_terms.for_card, summed):
+    {"margin", "orders", "missing" (orders with a position without a term)}; None — not a single order with a term.
+    A figure of its own (the owner 2026-12-01): never added to «наценка», the net profit nor «Раздел прибыли»."""
+    return _terms_sum(_terms_of_orders(conn, start, end))
+
+
+def terms_by_account(conn, start: str, end: str) -> Tuple[Optional[dict], Dict[str, dict]]:
+    """orders_terms of the days and the same by the account of «Раздел прибыли» (as the sales of `facts`: «без аккаунта» when none)."""
+    lines = _terms_of_orders(conn, start, end)
+    labels = _labels(conn, finance_split.settings(conn), [oid for oid, _ in lines], {})
+    by: Dict[str, List[Tuple[int, dict]]] = {}
+    for oid, got in lines:
+        by.setdefault(labels.get(oid, "") or "без аккаунта", []).append((oid, got))
+    return _terms_sum(lines), {label: _terms_sum(part) for label, part in by.items()}
