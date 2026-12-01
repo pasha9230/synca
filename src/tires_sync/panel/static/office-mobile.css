@@ -319,3 +319,22 @@
   body.ofc .cols-move .btn{min-width:44px}
   body.ofc .cols-list li{min-height:44px}
 }
+
+/* ---- every page by a finger (the owner 2026-12-01, «все страницы панели удобны со смартфона»): what the audit at 375 px still found ---- */
+@media (max-width:760px){
+  /* a field without the class .input (the settings of an account, «Условия»): 44 px like the others; the field with a unit (.ig) grows */
+  body.ofc .page input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=color]){min-height:44px}
+  body.ofc .ig{height:auto;min-height:44px}
+  /* a wide table of «Финансы», «Пунктов выдачи», «Истории» left as a table (#114): its own scroll, never the page */
+  body.ofc .table-x{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  /* the link of a card (the order, the client, the task): the height of a finger, not of the line */
+  body.ofc table.m-cards>tbody>tr>td>a:not(.badge):not(.btn),body.ofc table.m-cards .o2-crm-name{display:inline-flex;align-items:center;min-height:44px}
+  /* «Дополнительно», «Ещё ⋯», «Пороги сигналов», a price that opens: a line to tap */
+  body.ofc .page details>summary{min-height:44px;box-sizing:border-box}       /* its display stays: the ▶ of a plain summary is kept */
+  body.ofc .page details>summary:is(:not([class]),.small){padding-block:12px}
+  /* the crumbs («Заказы ›»), a lone link of a line («Проверить снова»), the switch of the wheels' car */
+  body.ofc .crumbs a,body.ofc .page .row>a:not(.badge):not(.btn){display:inline-flex;align-items:center;min-height:44px}
+  body.ofc .wheel-car-toggle{min-height:44px}
+  /* CRM: «Заказы», «Чаты», «Звонки» keep the card's width (audit.css gives them 90 px of a column) */
+  body.ofc table.m-cards>tbody>tr>td.t-c{width:auto;text-align:right}
+}
