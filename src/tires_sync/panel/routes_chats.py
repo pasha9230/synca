@@ -59,7 +59,7 @@ def before_placed(conn, stage: dict) -> bool:
         return True
     if stage["code"] in orders.PLACED_CODES or stage["kind"] != "open" or stage["code"] in ("return", orders.RETURN_AGREE, orders.RETURN_GIVEN):
         return False
-    placed = orders._placed_stage(conn)
+    placed = orders._placed_stage(conn, stage)
     return placed is not None and stage["position"] < placed["position"]
 
 
@@ -360,7 +360,7 @@ def register(app) -> None:
         take = handed.get(current["id"]) if current and not mine and can("orders", "edit") else None
         can_send = bool(current) and any(a["id"] == current["account_id"] and a["chats_send"] and a["chats_enabled"] for a in connections.list_accounts(conn))
         offer = send_offer(conn, deal["id"], chat_row) if deal else None
-        stages = orders.list_stages(conn)
+        stages = orders.list_stages(conn, (deal.get("stage") or {}).get("pipeline_id") or orders.DEFAULT_PIPELINE) if deal else orders.list_stages(conn)
         if deal and own_point() is not None and deal["id"] in points.own_sales(conn, own_point()):     # its own sale: the four (and where it is)
             stages = [s for s in stages if s["code"] in points.POINT_STAGES or s["id"] == deal["stage_id"]]
         return render_template(office_page(point_page("chats.html")), deal_note=order_notes.person_text(deal["comment"]) if deal else "", offer=offer, handoff=handoff, handed=handed, take=take, can_send=can_send, live_sig=chats.signature(conn, chat_row), reply_token=secrets.token_hex(12), image_token=secrets.token_hex(12), sends=order_autosend.office_sends(chats.pending_sends(conn, [current["id"]], local_iso()), own_point() is not None) if current else [], draft=session.get("draft_%d" % chat_row, "") if chat_row else "", rows=rows, total=total, wait_n=len(waiting), kept=kept, current=current, messages=messages, deal=deal, flt=flt, filters=FILTERS, acc=acc, filter_menus=filter_menus,

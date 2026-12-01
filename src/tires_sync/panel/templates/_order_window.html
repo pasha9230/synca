@@ -32,6 +32,7 @@
 {% if card and (not ro or can_delete or (c.stage.code not in ("cancel", "return") and can_post("order_move"))) %}<details class="menu owin-menu"><summary>Ещё ⋯</summary><div class="menu-list">
 {% if c.stage.code not in ("cancel", "return") and can_post("order_move") %}<a class="menu-item menu-item--danger" href="#finish" data-open-modal="finish-window">Отменить заказ или оформить возврат…</a>{% endif %}
 {% for s in stages if not ro and s.kind not in ("open", "won") and s.code not in ("cancel", "return") and s.id != c.stage_id %}<button class="menu-item" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}">Перенести на этап «{{ s.name }}»</button>{% endfor %}
+{% if card and not ro and pipelines is defined and pipelines|length > 1 and can_post("order_pipeline_move") %}{% for p in pipelines if p.id != c.stage.pipeline_id %}<button class="menu-item" formaction="/orders/{{ c.id }}/pipeline" name="f" value="{{ p.id }}" data-to-funnel title="Тот же этап по роли в другой воронке: деньги и таблица не меняются">Перенести в воронку «{{ p.name }}»</button>{% endfor %}{% endif %}{# the owner 2026-12-01 #}
 {% if return_undo and can_post("order_return_undo") %}<button class="menu-item" form="ow-return-undo">Отменить возврат поставщику…</button>{% endif %}
 {% if can_delete %}<hr><button class="menu-item menu-item--danger" form="ow-delete">Удалить заказ…</button>
 <span class="small muted menu-note">Удаляется только из нашей базы: в Авито и WebMIM ничего не меняется. <a href="/deleted">Удалённые</a></span>{% endif %}

@@ -191,3 +191,16 @@ def test_the_settings_are_checked(env):
     for bad in ((-1, 10, 20), (2, 20, 10), (2, 10, 25), ("x", 10, 20)):
         with pytest.raises(reviews.ReviewError):
             review_ask.set_settings(conn, *bad, ON, "owner")
+
+
+def test_a_stage_of_the_role_done_of_another_funnel_and_name_counts_as_done(env):
+    conn, _account = env
+    auto(conn)
+    pipeline = orders.create_pipeline(conn, "Опт", ON, names={"done": "Продано"})
+    stage = next(s for s in orders.list_stages(conn, pipeline) if s["role"] == "done")
+    assert stage["name"] == "Продано"
+    card = orders.create_card(conn, {"client_name": "Татьяна"}, DONE, "w")
+    conn.execute("UPDATE order_card SET pipeline_id = ?, stage_id = ?, entered_at = ? WHERE id = ?", (pipeline, stage["id"], DONE, card))
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE chat_id = 'c1'", (card,))
+    conn.commit()
+    assert run(conn, "2026-12-01T12:00:00")[1].sent == [TEXT % card]

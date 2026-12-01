@@ -374,7 +374,7 @@ def why_not_delete(conn, card_id) -> Optional[str]:
 def why_not(conn, card: dict) -> Optional[str]:
     """Why the order can take nothing from «На ОТХ» (or give it back) now; None: it can."""
     stage = card["stage"]
-    if stage["kind"] != "open" or stage["code"] in orders.RETURN_STAGES or orders._needs_placed(stage, orders._placed_stage(conn)):
+    if stage["kind"] != "open" or stage["code"] in orders.RETURN_STAGES or orders._needs_placed(stage, orders._placed_stage(conn, stage)):
         return "Брать с ОТХ можно только до «Заказ оформлен»: заказ уже на этапе «%s»." % stage["name"]
     if card["sale_ids"]:
         return "По заказу записана продажа."
@@ -434,8 +434,8 @@ def find_hint(conn, goods_ids) -> Dict[str, str]:
     return {g: "на ОТХ: " + ", ".join("%s %d шт" % (p, n) for p, n in sorted(places.items())) for g, places in found.items()}
 
 
-def _stage(conn, code: str) -> dict:
-    found = next((s for s in orders.list_stages(conn) if s["code"] == code), None)
+def _stage(conn, code: str, card: Optional[dict] = None) -> dict:
+    found = orders.role_stage(conn, code, card)                      # of the order's funnel (2026-12-01)
     if found is None:
         raise OthSaleError("В воронке нет этапа «%s»: взять и вернуть шины с ОТХ нельзя." % {"cancel": "Отмена", "oth": "На ОТХ"}[code])
     return found
@@ -509,7 +509,7 @@ def _take_order(conn, card_id, line_id, from_item, now: str, author: str, commit
         return _take_manual(conn, card, line, source, pieces, before, now, author)
     old = orders.get_card(conn, source["order_id"])
     item = next(i for i in old["items"] if i["id"] == source["item_id"])
-    cancel = _stage(conn, "cancel")
+    cancel = _stage(conn, "cancel", old)
     if not card["point_id"]:                                        # the order's point is the one the tyres lie at (its time, its checks)
         try:
             orders.update_card(conn, card_id, {"point_id": source["point_id"]}, now, author, commit=False)
@@ -724,7 +724,7 @@ def _untake_order(conn, card_id, item_id, now: str, author: str, commit: bool = 
             conn.commit()                                             # a record's take dropped no mark «На возврат», its stock has none)
             _marks_back(conn, card_id, link, pieces, now, author)
         return pieces
-    oth = _stage(conn, "oth")
+    oth = _stage(conn, "oth", card)
     try:
         moved = orders.move_card(conn, link["from_order"], oth["id"], now, author, fire_rules=False, journal=False, oth_split=False, commit=commit)
     except orders.OrderError as err:

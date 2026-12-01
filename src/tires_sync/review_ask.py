@@ -1,4 +1,4 @@
-"""«Попросить отзыв» (the owner 2026-12-01): an order that came to «Выполнено» and has an Avito chat gets, N hours later (setting, 2 by
+"""«Попросить отзыв» (the owner 2026-12-01): an order that came to «Выполнено» (a stage of the role «done» in any funnel, orders.ROLES) and has an Avito chat gets, N hours later (setting, 2 by
 default) and inside the window of sending (10–20 Moscow by default), the text «Клиенту: просьба оставить отзыв» of «Шаблоны сообщений»
 in that chat — once per chain of orders (order_chain), never twice to one chat.
 
@@ -112,7 +112,7 @@ def _close_left(conn, now: str) -> int:
     closed = 0
     for task_id, order_id, entered in conn.execute(
             "SELECT t.id, t.order_id, t.entered_at FROM order_task t WHERE t.rule_id = ? AND t.status IN ('pending', 'error')", (REVIEW_RULE,)).fetchall():
-        row = conn.execute("SELECT c.entered_at, s.code FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
+        row = conn.execute("SELECT c.entered_at, s.role FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
         if row is not None and row[1] == "done" and row[0] == entered:
             continue
         conn.execute("UPDATE order_task SET status = 'skipped', result = ?, done_at = ? WHERE id = ?", ("заказ ушёл из «Выполнено»", now, task_id))
@@ -145,7 +145,7 @@ def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, 
         return made
     rules = settings(conn)
     oldest = (when - MAX_AGE).isoformat(timespec="seconds")
-    rows = conn.execute("SELECT c.id, c.entered_at FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code = 'done' "
+    rows = conn.execute("SELECT c.id, c.entered_at FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.role = 'done' "
                         "AND c.entered_at >= ? AND c.id NOT IN (SELECT order_id FROM review_ask) ORDER BY c.entered_at, c.id", (oldest,)).fetchall()
     sends = 0
     for order_id, entered in rows:
