@@ -269,18 +269,39 @@ def test_the_owners_text_from_the_settings_goes(env):
 
 
 def test_the_settings_refuse_a_variable_the_text_cannot_have():
-    assert mt.BY_KEY[mt.WAIT_FOUND]["to"] == "client" and set(mt.BY_KEY[mt.WAIT_FOUND]["variables"]) == {"name", "price"}
+    # 2026-12-01 (the owner: the order's data in the messages to the client): the order's variables are allowed too, a stranger is not
+    assert mt.BY_KEY[mt.WAIT_FOUND]["to"] == "client" and {"name", "price", "order_no", "order_label"} <= set(mt.BY_KEY[mt.WAIT_FOUND]["variables"])
+    assert mt.check(mt.entry(mt.WAIT_FOUND), "Есть {name} за {price}, заказ {order_no}")[0] == "Есть {name} за {price}, заказ {order_no}"
     with pytest.raises(orders.OrderError):
-        mt.check(mt.entry(mt.WAIT_FOUND), "Есть {name} за {price}, заказ {order_no}")
+        mt.check(mt.entry(mt.WAIT_FOUND), "Есть {name} за {price}, заказ {foo}")
 
 
-@pytest.mark.parametrize("body", ("Есть {name}, спросите цену.", "Цена {price}.", "Есть {name} за {price}, {client_name}.", "Просто текст."))
+@pytest.mark.parametrize("body", ("Есть {name}, спросите цену.", "Цена {price}.", "Есть {name} за {price}, {foo}.", "Просто текст."))
 def test_a_template_without_both_values_or_with_a_stranger_never_goes(env, body):
     conn, _row = env
     card, sender = waiting(env), Sender()
     owners_row(conn, body)
     run(conn, sender, [tire()])
     assert sender.sent == [] and "{name} и {price}" in tasks(conn, card)[0]["body"]
+
+
+def test_an_orders_variable_goes_filled(env):
+    # 2026-12-01: {client_name} was a stranger before; now it is the order's value, and a value the order lacks stops the send
+    conn, _row = env
+    card, sender = waiting(env), Sender()
+    owners_row(conn, "Есть {name} за {price}, {client_name}.")
+    run(conn, sender, [tire()])
+    assert sender.sent == ["Есть Ikon Autograph 205/55 R16 за 8 500 ₽, Иван."]
+
+
+def test_an_orders_variable_the_order_lacks_never_goes(env):
+    conn, _row = env
+    owners_row(conn, "Есть {name} за {price}, {client_name}.")
+    card, sender = waiting(env), Sender()
+    conn.execute("UPDATE order_card SET client_name = '' WHERE id = ?", (card,))
+    conn.commit()
+    run(conn, sender, [tire()])
+    assert sender.sent == [] and "не хватает: Клиент" in tasks(conn, card)[0]["body"]
 
 
 @pytest.mark.parametrize("changes, price, words", (
