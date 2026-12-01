@@ -132,6 +132,15 @@ def _header_index(header: List[str], *needles: str) -> Optional[int]:
     return None
 
 
+def _monthly_index(header: List[str]) -> Optional[int]:
+    """«ЕЖ» is a column of its own («ЕЖ», «ЁЖ, %», «monthly»): a column only mentioning it («Сумма (+ЕЖ), %») is a total, never our %."""
+    for i, cell in enumerate(header):
+        words = re.findall(r"[a-zа-я]+", cell.strip().lower().replace("ё", "е"))
+        if words and words[0] in ("еж", "monthly"):
+            return i
+    return None
+
+
 def import_csv(conn, text: str, valid_from: str, brand_keys: List[str], now: str, author: str, monthly_default: float = 10.0) -> Tuple[int, List[str]]:
     """Terms from a table into «Условия расчёта» as new versions of that start date (one transaction, one journal entry; on the same day
     the newer row wins, the earlier stay in the history); rows with mistakes are listed and skipped."""
@@ -146,7 +155,7 @@ def import_csv(conn, text: str, valid_from: str, brand_keys: List[str], now: str
     idx = {"brand": _header_index(header, "бренд", "brand"), "season": _header_index(header, "сезон", "season"),
            "size": _header_index(header, "диаметр", "радиус", "размер", "size"), "markdown": _header_index(header, "уценка", "наценка", "markdown"),
            "discount": _header_index(header, "скидка", "discount"), "bonus": _header_index(header, "бонус", "bonus"),
-           "monthly": _header_index(header, "еж", "monthly")}
+           "monthly": _monthly_index(header)}
     if None in (idx["brand"], idx["season"], idx["size"], idx["markdown"]):
         raise ValueError("Нужны столбцы: Бренд, Сезон, Диаметр, Уценка (и по желанию Скидка, Бонус, ЕЖ).")
     if len(reader) < 2:
