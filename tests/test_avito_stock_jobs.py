@@ -43,7 +43,7 @@ def test_the_check_reads_every_ad_beside_ours_keeps_it_for_the_page_and_writes_n
     got = avito_stock.check(world.conn, client(fake, write=False), world.account, unload({"101": 7, "102": 30, "103": 9}), world.root, now=NOW)
     rows = {row["ad_id"]: row for row in got["rows"]}
     assert (rows["101"]["ours"], rows["101"]["avito"], rows["101"]["differ"]) == (4, 4, False)
-    assert (rows["102"]["ours"], rows["102"]["avito"], rows["102"]["differ"]) == (12, 50, True)      # 30 in stock: the step 12
+    assert (rows["102"]["ours"], rows["102"]["avito"], rows["102"]["differ"]) == (8, 50, True)       # 30 in stock: more than 8 → 8
     assert rows["103"]["note"] == avito_stock.SKIP_EXCLUDED                                          # shown, never sent
     assert got["differ"] == 2 and fake.writes() == []
     assert avito_stock.last_check(world.conn, world.account["id"])["differ"] == 2
@@ -73,14 +73,14 @@ def test_the_preview_shows_was_and_will_be_without_a_request_and_as_all_while_sw
     fake = Avito(stock={1: 1, 2: 1})
     avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner")
     p = avito_stock.plan(world.conn, world.account, unload({"101": 7, "102": 30}), world.root, avito_stock.config(world.conn, 1), now=NOW)
-    avito_stock.push(world.conn, client(fake), world.account, p.lines, NOW)  # sent: 101 → 4, 102 → 12
+    avito_stock.push(world.conn, client(fake), world.account, p.lines, NOW)  # sent: 101 → 4, 102 → 8
     avito_stock.save_config(world.conn, world.account["id"], "off", "", "", NOW_ISO, "owner")
     calls = len(fake.calls)
     got = avito_stock.preview(world.conn, world.account, unload({"101": 7, "102": 3, "103": 20}), world.root, now=NOW)
     rows = {row["ad_id"]: row for row in got["rows"]}
     assert set(rows) == {"102", "103"} and got["same"] == 1                 # 101 stays 4
-    assert (rows["102"]["last"], rows["102"]["target"]) == (12, 4)      # 3 in stock (kept by hand): the first step, never 3
-    assert rows["103"]["no_item"] and rows["103"]["target"] == 12
+    assert (rows["102"]["last"], rows["102"]["target"]) == (8, 4)      # 3 in stock (kept by hand): the first step, never 3
+    assert rows["103"]["no_item"] and rows["103"]["target"] == 8
     assert got["cfg"]["mode"] == "off" and len(fake.calls) == calls
 
 
@@ -252,12 +252,12 @@ def test_the_page_shows_the_preview_the_check_the_journal_and_the_accounts(tmp_p
     assert "Остатки у аккаунта выключены" in html and "Передать выбранные" in html
     assert "Несколько аккаунтов сразу" in html and "Журнал отправок" in html
     card = c.get("/connections/avito/1").get_data(as_text=True)
-    assert 'name="steps" value="4, 12"' in card and 'href="/connections/avito/1/stock"' in card
+    assert 'name="steps" value="0:4, 8:8, 30:12, 48:16, 62:20"' in card and 'href="/connections/avito/1/stock"' in card
 
 
 def test_the_buttons_start_the_jobs(tmp_path):
     _, c, tok, popen = panel(tmp_path)
-    post(c, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="", steps="4, 12", exclude="")
+    post(c, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="", steps="0:4, 8:8, 30:12, 48:16, 62:20", exclude="")
     assert post(c, "/connections/avito/1/stock/check", tok).status_code == 302
     assert "--check-all" in popen.started[-1]
     post(c, "/connections/avito/1/stock/push", tok, ad=["100"])
@@ -280,9 +280,9 @@ def test_the_buttons_start_the_jobs(tmp_path):
 
 def test_the_steps_and_the_exclusions_are_saved_from_the_card(tmp_path):
     _, c, tok, _ = panel(tmp_path)
-    post(c, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="", steps="12, 4, 8", exclude="101\n100-x4")
+    post(c, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="", steps="30:12, 0:4\n8 → 8", exclude="101\n100-x4")
     conn = store.connect(tmp_path / "t.db")
-    assert avito_stock.config(conn, 1)["steps"] == [4, 8, 12] and avito_stock.config(conn, 1)["exclude"] == ["101", "100-x4"]
+    assert avito_stock.config(conn, 1)["steps"] == [[0, 4], [8, 8], [30, 12]] and avito_stock.config(conn, 1)["exclude"] == ["101", "100-x4"]
     conn.close()
     post(c, "/connections/accounts/1/stock", tok, mode="all", codes="", cap="", steps="", exclude="")
     assert "точный остаток на Авито не уходит" in c.get("/connections/avito/1").get_data(as_text=True)

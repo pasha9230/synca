@@ -29,8 +29,10 @@ KIND = "avito_stock"
 MODES = ("off", "list", "all")
 MODE_LABELS = {"off": "выключено", "list": "только позиции из списка", "all": "все объявления"}
 MAX_CODES = 500
-DEFAULT_STEPS = (4, 12)      # pieces: Avito shows 4 or 12, never the exact stock (the owner 2026-12-01: «Более 4 шт», «Более 12 шт»)
-MAX_STEPS = 6
+# (above, shown) in pieces: a stock above `above` shows `shown`, never the exact stock (the owner 2026-12-01: more than 8 and up to 30 → 8,
+# more than 30 → 12, more than 48 → 16, more than 62 → 20; up to 8 (in the feed from 4) → 4, as the description's «более 4»)
+DEFAULT_STEPS = ((0, 4), (8, 8), (30, 12), (48, 16), (62, 20))
+MAX_STEPS = 8
 RATE_RETRIES = 2             # a write answered 429 goes again after the pause, at most so many times; then the pass stops (as before)
 RATE_PAUSE = 20.0            # seconds after a 429 without a usable Retry-After
 RATE_PAUSE_MAX = 60.0
@@ -64,10 +66,24 @@ def config(conn, account_id: int) -> dict:
     raw = connections.get_config(conn, KIND, account_id)
     mode = raw.get("mode") if raw.get("mode") in MODES else "off"
     cap = _int(raw.get("cap"))
-    steps = sorted({_int(s) for s in raw.get("steps") or [] if _int(s) is not None and 1 <= _int(s) <= STOCK_MAX})
+    steps = _steps(raw.get("steps"))
     return {"mode": mode, "codes": [str(c) for c in raw.get("codes") or []],
             "cap": cap if cap is not None and 1 <= cap <= STOCK_MAX else None,
-            "steps": steps or list(DEFAULT_STEPS), "exclude": [str(c) for c in raw.get("exclude") or []]}
+            "steps": steps or [list(step) for step in DEFAULT_STEPS], "exclude": [str(c) for c in raw.get("exclude") or []]}
+
+
+def _steps(raw) -> List[List[int]]:
+    """The saved bands [[above, shown], ...] in order; anything else (an old list of numbers, a broken value): none (the default then)."""
+    out = []
+    for step in raw if isinstance(raw, list) else []:
+        if not (isinstance(step, list) and len(step) == 2):
+            return []
+        above, show = _int(step[0]), _int(step[1])
+        if above is None or show is None or not 0 <= above <= STOCK_MAX or not 1 <= show <= STOCK_MAX:
+            return []
+        out.append([above, show])
+    out.sort()
+    return out if len({above for above, _ in out}) == len(out) else []
 
 
 def shown(stock: int, pack: int, cfg: dict) -> int:
@@ -76,28 +92,36 @@ def shown(stock: int, pack: int, cfg: dict) -> int:
     description's «более 4»); below the first step (an ad kept by hand under the threshold) the first step; none in stock: 0. A set of
     four: whole sets of that."""
     stock, pack = max(0, int(stock or 0)), max(1, int(pack or 1))
-    if stock < pack:                             # not one whole set: none
+    if stock < pack:                             # not one whole set (or none at all): 0
         return 0
-    steps = list(cfg.get("steps") or DEFAULT_STEPS)
-    below = [step for step in steps if step <= stock]
-    pieces = 0 if stock == 0 else below[-1] if below else steps[0]
+    steps = sorted(cfg.get("steps") or DEFAULT_STEPS)
+    passed = [show for above, show in steps if stock > above]
+    pieces = passed[-1] if passed else steps[0][1]
     return min(max(1, pieces // pack), cfg.get("cap") or STOCK_MAX, STOCK_MAX)
 
 
-def parse_steps(text: str) -> List[int]:
-    steps = []
-    for part in re.split(r"[\s,;]+", str(text or "").strip()):
+def steps_text(steps) -> str:
+    return ", ".join("%d:%d" % (above, show) for above, show in steps)
+
+
+def parse_steps(text: str) -> List[List[int]]:
+    """«больше X шт. → показывать Y» as «X:Y» pairs: «0:4, 8:8, 30:12, 48:16, 62:20»."""
+    steps = {}
+    for part in re.split(r"[,;\n]+", str(text or "").strip()):
+        part = part.strip()
         if not part:
             continue
-        if not re.fullmatch(r"\d{1,6}", part) or not 1 <= int(part) <= STOCK_MAX:
-            raise ValueError("Ступень «%s»: целое число шт. от 1 до %d." % (part[:10], STOCK_MAX))
-        steps.append(int(part))
-    steps = sorted(set(steps))
+        found = re.fullmatch(r"(\d{1,6})\s*(?::|=|->|→)\s*(\d{1,6})", part)
+        if not found or not 1 <= int(found.group(2)) <= STOCK_MAX or int(found.group(1)) > STOCK_MAX:
+            raise ValueError("Ступень «%s»: нужно «остаток больше : показывать», например «30:12»." % part[:20])
+        if int(found.group(1)) in steps:
+            raise ValueError("Порог %s указан дважды." % found.group(1))
+        steps[int(found.group(1))] = int(found.group(2))
     if not steps:
-        raise ValueError("Ступени: впишите хотя бы одно число (например «4, 12»): точный остаток на Авито не уходит.")
+        raise ValueError("Ступени: впишите хотя бы одну (например «0:4, 8:8, 30:12»): точный остаток на Авито не уходит.")
     if len(steps) > MAX_STEPS:
         raise ValueError("Ступеней больше %d." % MAX_STEPS)
-    return steps
+    return [[above, steps[above]] for above in sorted(steps)]
 
 
 def parse_exclude(text: str) -> List[str]:
