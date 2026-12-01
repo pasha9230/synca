@@ -139,7 +139,7 @@ def test_the_page_lists_saves_resets_and_journals_and_only_the_owner_changes(tmp
     said = [texts.audit_text(e) for e in entries]
     assert any(s.startswith("Шаблону «%s» возвращён исходный текст: «Заказ {order_label} ушёл на ОТХ» → «Заказ №" % mt.BY_KEY[mt.MOVED_NOTE]["name"]) for s in said)
     assert any(s.startswith("Шаблон «%s» изменён: «Заказ №{order_label} переведён" % mt.BY_KEY[mt.MOVED_NOTE]["name"]) for s in said)
-    for role in ("partner", "point", "chats"):                                # «Настройка» to change: the owner only (setup EDIT)
+    for role in ("point", "chats"):                                # the owner and the partner change (the owner 2026-12-01), not these
         users.add_user(conn, role + "1", "длинный-пароль-1", NOW, role=role,
                        point_id=conn.execute("INSERT INTO point (name) VALUES ('Т')").lastrowid if role == "point" else None)
         conn.commit()
@@ -148,11 +148,13 @@ def test_the_page_lists_saves_resets_and_journals_and_only_the_owner_changes(tmp
             session.update(user=role + "1", epoch=store.get_session_epoch(conn, role + "1"), csrf="tok")
         assert other.post("/orders/templates/text", data={"csrf": "tok", "key": mt.MOVED_NOTE, "body": "x"}).status_code in (302, 403), role
         assert mt.body(conn, mt.MOVED_NOTE) == mt.BY_KEY[mt.MOVED_NOTE]["default"], role
-    partner = app.test_client()
-    with partner.session_transaction() as session:
-        session.update(user="partner1", epoch=store.get_session_epoch(conn, "partner1"), csrf="tok")
-    shown = partner.get("/orders/templates").get_data(as_text=True)          # the partner looks (setup VIEW), the forms are closed
-    assert 'id="t-%s"' % mt.MOVED_NOTE in shown and 'action="/orders/templates/text"' not in shown
+    viewer = app.test_client()
+    users.add_user(conn, "viewer1", "длинный-пароль-1", NOW, role="viewer")
+    conn.commit()
+    with viewer.session_transaction() as session:
+        session.update(user="viewer1", epoch=store.get_session_epoch(conn, "viewer1"), csrf="tok")
+    assert viewer.post("/orders/templates/text", data={"csrf": "tok", "key": mt.MOVED_NOTE, "body": "x"}).status_code in (302, 403)
+    assert mt.body(conn, mt.MOVED_NOTE) == mt.BY_KEY[mt.MOVED_NOTE]["default"]
 
 
 def test_the_moved_note_goes_to_nobody_even_with_the_owners_text(tmp_path):
