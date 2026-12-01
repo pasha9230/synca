@@ -153,6 +153,10 @@ def _build_parser() -> argparse.ArgumentParser:
     ot = sub.add_parser("orders-tick", help="часовая проверка заказов: задачи по правилам «завис на этапе» и оповещение ответственному об окончании резерва на точке (клиентам ничего не отправляет)")
     ot.add_argument("--db", required=True)
     ot.add_argument("--key-file", default=os.environ.get("TIRES_SECRET_KEY_FILE", ""))
+    asl = sub.add_parser("orders-autosale", help="продажи заказов, вошедших в «Выполнено» / «Отправлен в ТК» с 01.12.2026 без записанной продажи: "
+                         "записать датой входа в этап (как «Записать продажу»); без --apply только показывает (№, дата, шт, сумма); повторный запуск ничего не дублирует")
+    asl.add_argument("--db", required=True)
+    asl.add_argument("--apply", action="store_true", help="записать; без него ничего не пишется")
     fr = sub.add_parser("orders-fill-responsible", help="один раз: заказам без ответственного поставить его по правилам нового заказа (аккаунт Авито, каталог клиента, кто создал); без --apply только показывает")
     fr.add_argument("--db", required=True)
     fr.add_argument("--apply", action="store_true", help="записать (сделайте копию базы до этого); без него ничего не пишется")
@@ -1291,12 +1295,42 @@ def _cmd_orders_tick(args) -> int:
     made = order_engine.fire_stale(conn, moscow_now().isoformat(timespec="seconds"))
     print("новых задач по правилам «завис на этапе»: %d" % made)
     _call_tasks(conn)
+    _auto_sales(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
     _period_reports(conn, args.key_file)
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
+    return 0
+
+
+def _auto_sales(conn) -> None:
+    """The sales of the orders on «Выполнено» / «Отправлен в ТК» since 01.12.2026 no move wrote (order_autosale.sweep: each stay once, the first
+    pass after the update writes those before it). A failure is only a warning."""
+    try:
+        from . import order_autosale
+        done = order_autosale.sweep(conn, moscow_now().isoformat(timespec="seconds"))
+        print("продаж записано автоматически: %d" % sum(1 for d in done if d.get("done") == "sold"))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: автозапись продаж не проверена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _cmd_orders_autosale(args) -> int:
+    """orders-autosale: what order_autosale.sweep writes (or would write without --apply): one line per order."""
+    from . import order_autosale
+    conn = store.connect(args.db)
+    try:
+        done = order_autosale.sweep(conn, moscow_now().isoformat(timespec="seconds"), apply=args.apply)
+    finally:
+        conn.close()
+    for d in done:
+        what = {"sold": "записано", "task": "не записано, задача менеджеру", "had": "уже была", "closed": "закрытый период"}.get(d.get("done"), "")
+        print("№%s  %s  %d шт  %.2f ₽  %s" % (d["label"], d["day"], d["pieces"], d["sum"],
+                                            what or ("будет записано" if d["write"] else "не будет записано: %s" % d["why"])))
+    print("%s: %d из %d" % ("записано" if args.apply else "будет записано (ничего не записано, нужен --apply)",
+                           sum(1 for d in done if (d.get("done") == "sold" if args.apply else d["write"])), len(done)))
     return 0
 
 
@@ -3497,6 +3531,8 @@ def main(argv=None) -> int:
             return _cmd_alerts_clear_all(args)
         if args.command == "orders-fill-responsible":
             return _cmd_orders_fill_responsible(args)
+        if args.command == "orders-autosale":
+            return _cmd_orders_autosale(args)
         if args.command == "sheet-enroll":
             return _cmd_sheet_enroll(args)
         if args.command == "sheet-cancel-remove":
