@@ -96,6 +96,8 @@ def test_the_periods_week_month_custom(tmp_path):
     assert fd.period("month", "2026-11-30") == ("month", "2026-11-01", "2026-11-30")
     assert fd.period("custom", "2026-11-30", "2026-11-20", "2026-11-10") == ("custom", "2026-11-10", "2026-11-20")
     assert fd.period("custom", "2026-11-30", "плохо", "") == ("month", "2026-11-01", "2026-11-30")
+    assert fd.period("", "2026-12-01", "2026-11-23", "2026-11-29") == ("custom", "2026-11-23", "2026-11-29")   # ?from=…&to=… with no p
+    assert fd.period("", "2026-12-01", "2026-11-23", "") == ("month", "2026-12-01", "2026-12-01")
     assert fd.previous("2026-11-01", "2026-11-30") == ("2026-10-02", "2026-10-31")
 
 
