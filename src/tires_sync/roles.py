@@ -8,7 +8,8 @@ catalog, «Работать как точка», who hears what), `role_id` the 
 What a person may open = the sections and the rights below (effective()); the checks of the code that name a built-in role keep naming the
 «основа», so an own role never opens more than its ticks AND its основа allow. Guards (here, whatever the form sent):
 - the built-in roles are not changed nor removed; «Администратор» is never an основа of an own role and never gets own ticks;
-- «Пользователи → менять» (who changes the users, the roles and the rights) is the built-in owner's only;
+- «Пользователи → менять» (who changes the users, the roles and the rights) and «менять подключения и ключи» (the keys of Avito,
+  Telegram, WebMIM…) are the built-in owner's only (OWNER_ONLY_RIGHTS);
 - «Каталог для клиента» only with the основа «Клиент»; «Свой пароль» always.
 Every change is in the journal (audit: role_created, role_saved, role_removed, user_perms; the role of a person: user_role)."""
 from __future__ import annotations
@@ -23,6 +24,7 @@ BASES = ("partner", "chats", "viewer", "point", "client")      # what an own rol
 NAME_MAX = 40
 ACTIONS = ("role_created", "role_saved", "role_removed", "user_perms", "user_role")
 LEVEL_NAMES = {users.NONE: "нет", users.VIEW: "смотреть", users.EDIT: "менять"}
+OWNER_ONLY_RIGHTS = frozenset({"connections"})                 # never in an own role nor in own ticks
 
 
 class RoleError(users.UserError):
@@ -58,7 +60,7 @@ def cap(base: str, sections: dict, rights) -> dict:
             lv = users.EDIT                               # one's own password, always
         if lv:
             out[section] = lv
-    return {"sections": out, "rights": frozenset(r for r in rights if r in users.RIGHTS)}
+    return {"sections": out, "rights": frozenset(r for r in rights if r in users.RIGHTS and r not in OWNER_ONLY_RIGHTS)}
 
 
 def _builtin(key: str) -> dict:
@@ -280,7 +282,7 @@ def set_user_perms(conn, login: str, sections: dict, rights: dict, now: str, aut
         if s in users.SECTIONS and lv is not None and str(lv) in ("0", "1", "2") and s != "self":
             own["sections"][s] = min(int(lv), users.VIEW) if s == "users" else int(lv)
     for r, on in (rights or {}).items():
-        if r in users.RIGHTS and on is not None:
+        if r in users.RIGHTS and r not in OWNER_ONLY_RIGHTS and on is not None:
             own["rights"][r] = 1 if on else 0
     old = overrides(info.get("own_perms", ""))
     if old == own:

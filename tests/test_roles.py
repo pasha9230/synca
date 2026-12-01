@@ -229,7 +229,7 @@ def test_the_invitation_is_hashed_one_time_and_expires_in_48_hours(tmp_path):
     with pytest.raises(users.UserError):
         users.accept_invite(conn, token, "late", PASSWORD, "2026-10-09T12:00:01")
     assert users.accept_invite(conn, token, "alexey", PASSWORD, NOW) == "alexey"
-    assert users.get_role(conn, "alexey") == {"role": "point", "active": True, "point_id": pid, "display_name": "Алексей"}
+    assert users.get_role(conn, "alexey") == {"role": "point", "active": True, "point_id": pid, "display_name": "Алексей", "role_id": None, "own_perms": ""}
     with pytest.raises(users.UserError):
         users.accept_invite(conn, token, "second", PASSWORD, NOW)
     assert not users.exists(conn, "second")
@@ -485,7 +485,7 @@ def test_the_point_of_a_client_invitation_is_ignored(tmp_path):
     token = users.create_invite(conn, "client", pid, "ООО Шины", NOW, "owner")
     assert users.find_invite(conn, token, NOW)["point_id"] is None
     users.accept_invite(conn, token, "buyer", PASSWORD, NOW)
-    assert users.get_role(conn, "buyer") == {"role": "client", "active": True, "point_id": None, "display_name": "ООО Шины"}
+    assert users.get_role(conn, "buyer") == {"role": "client", "active": True, "point_id": None, "display_name": "ООО Шины", "role_id": None, "own_perms": ""}
     users.add_user(conn, "buyer2", PASSWORD, NOW, role="client", point_id=pid)
     assert users.get_role(conn, "buyer2")["point_id"] is None
 

@@ -54,7 +54,8 @@ def register(app) -> None:
             abort(404)
         people = [u for u in users.list_users(conn) if u["role_id"] == role["id"]]
         return render_template("settings_role.html", tab="roles", role=role, sections=users.SECTIONS, shown=_sections_of(role["base"]),
-                               rights=users.RIGHTS, roles_names=users.ROLES, people=people, levels=roles.LEVEL_NAMES)
+                               rights=users.RIGHTS, roles_names=users.ROLES, people=people, levels=roles.LEVEL_NAMES,
+                               owner_only=roles.OWNER_ONLY_RIGHTS)
 
     @app.route("/settings/roles/<int:role_id>", methods=["POST"])
     def settings_role_save(role_id):
@@ -95,7 +96,8 @@ def register(app) -> None:
         base_info = dict(info, own_perms="")
         return render_template("settings_user_perms.html", tab="roles", person=person, info=info, role_name=roles.name_of(conn, info["role"], info["role_id"]),
                                own=roles.overrides(info["own_perms"]), of_role=roles.effective(conn, base_info), now=roles.effective(conn, info),
-                               sections=users.SECTIONS, shown=_sections_of(info["role"]), rights=users.RIGHTS, levels=roles.LEVEL_NAMES)
+                               sections=users.SECTIONS, shown=_sections_of(info["role"]), rights=users.RIGHTS, levels=roles.LEVEL_NAMES,
+                               owner_only=roles.OWNER_ONLY_RIGHTS)
 
     @app.route("/settings/roles/user/<login>", methods=["POST"])
     def settings_user_perms_save(login):

@@ -161,7 +161,7 @@ def test_the_new_login_keeps_the_users_things_and_the_journal_keeps_the_old_logi
     token = users.create_login_reset(conn, "zamantyres", NOW, "owner", "owner")
     assert users.use_login_reset(conn, token, "zaman", NEW_PASSWORD, NOW, "owner") == "zaman"
     assert not users.exists(conn, "zamantyres") and users.verify(conn, "zaman", NEW_PASSWORD) == "zaman"
-    assert users.get_role(conn, "zaman") == {"role": "owner", "active": True, "point_id": None, "display_name": "Заман"}
+    assert users.get_role(conn, "zaman") == {"role": "owner", "active": True, "point_id": None, "display_name": "Заман", "role_id": None, "own_perms": ""}
     assert dict(conn.execute("SELECT login, value FROM user_pref").fetchall()) == {"zaman": '["a"]', "olya": '["b"]'}
     assert connections.get_problems_to(conn, 1) == "zaman" and connections.get_responsible(conn, 1) == "zaman"
     assert connections.get_config(conn, "avito", 1)["name"] == "x" and connections.get_problems_to(conn, 2) == "olya"

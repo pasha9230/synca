@@ -237,7 +237,8 @@ def test_an_own_role_never_gets_users_to_change_and_never_the_shop(tmp_path):
     role_id = roles.create(conn, "Почти админ", "partner", NOW, "owner")
     roles.save(conn, role_id, "Почти админ", {s: 2 for s in users.SECTIONS}, list(users.RIGHTS), NOW, "owner")
     perms = roles.role_row(conn, role_id)["perms"]
-    assert perms["sections"]["users"] == users.VIEW and "shop" not in perms["sections"] and perms["rights"] == frozenset(users.RIGHTS)
+    assert perms["sections"]["users"] == users.VIEW and "shop" not in perms["sections"]
+    assert perms["rights"] == frozenset(users.RIGHTS) - {"connections"}          # the keys: the built-in owner's only
     users.add_user(conn, "almost", PASSWORD, NOW, role="partner", role_id=role_id)
     assert users.add_user(conn, "victim", PASSWORD, NOW, role="viewer")
     client = app.test_client()
@@ -252,6 +253,9 @@ def test_an_own_role_never_gets_users_to_change_and_never_the_shop(tmp_path):
     assert client.post("/settings/roles/new", data={"csrf": "tok", "name": "x", "copy_from": "partner"}).status_code == 403
     assert client.post("/settings/roles/%d" % role_id, data={"csrf": "tok", "name": "y", "s_users": "2"}).status_code == 403
     assert client.post("/settings/roles/user/victim", data={"csrf": "tok", "s_users": "2"}).status_code == 403
+    assert common.NEEDS["connections_account_keys"] == "connections"                  # «Настройка: менять», but the keys: never
+    keys = next(r for r in app.url_map.iter_rules() if r.endpoint == "connections_account_keys")
+    assert _decision(app, "almost", _sample_url(keys), "POST") == 403
     assert users.get_role(conn, "victim")["role"] == "viewer"
     # a row written by hand with «менять» is still read as «смотреть»
     conn.execute("UPDATE panel_role SET sections = '{\"users\": 2, \"shop\": 2}' WHERE id = ?", (role_id,))
@@ -301,14 +305,18 @@ def test_own_ticks_over_a_built_in_role_and_a_new_role_drops_them(tmp_path):
                and "− отправлять клиенту" in t for t in texts), texts
 
 
-def test_own_ticks_never_give_users_to_change_and_never_touch_an_owner(tmp_path):
+def test_own_ticks_never_give_users_to_change_nor_the_keys_and_never_touch_an_owner(tmp_path):
     app = make_app(tmp_path)
     conn = conn_of(app)
     users.add_user(conn, "boss", PASSWORD, NOW, role="owner")
     users.add_user(conn, "boss2", PASSWORD, NOW, role="owner")
     users.add_user(conn, "vera", PASSWORD, NOW, role="viewer")
-    roles.set_user_perms(conn, "vera", {"users": 2}, {}, NOW, "owner")
-    assert roles.perms_of(conn, "vera")["sections"]["users"] == users.VIEW
+    roles.set_user_perms(conn, "vera", {"users": 2, "setup": 2}, {"connections": True}, NOW, "owner")
+    perms = roles.perms_of(conn, "vera")
+    assert perms["sections"]["users"] == users.VIEW and perms["sections"]["setup"] == users.EDIT and "connections" not in perms["rights"]
+    conn.execute("UPDATE panel_user_role SET perms = '{\"rights\": {\"connections\": 1}}' WHERE login = 'vera'")
+    conn.commit()
+    assert "connections" not in roles.perms_of(conn, "vera")["rights"]
     with pytest.raises(users.UserError):
         roles.set_user_perms(conn, "boss", {"orders": 0}, {}, NOW, "boss2")
     conn.execute("UPDATE panel_user_role SET perms = '{\"sections\": {\"orders\": 0}, \"rights\": {\"money\": 0}}' WHERE login = 'boss'")
@@ -339,20 +347,23 @@ def test_the_built_in_roles_are_not_changed_nor_removed_and_the_owner_is_not_cop
         users.add_user(conn, "x1", PASSWORD, NOW, role="owner", role_id=roles.create(conn, "Копия", "partner", NOW, "owner"))
 
 
-def test_the_last_owner_of_the_panel_stays_an_owner(tmp_path):
+def test_the_system_is_never_without_an_owner(tmp_path):
+    """An owner never changes nor switches off oneself (so a panel owner never removes the last other one by mistake); the shared login of
+    the server is always the owner, whatever the table says."""
     app = make_app(tmp_path)
     conn = conn_of(app)
     users.add_user(conn, "boss", PASSWORD, NOW, role="owner")
-    users.add_user(conn, "zam", PASSWORD, NOW, role="partner")
-    with pytest.raises(users.UserError, match="последний администратор"):
-        users.set_role(conn, "boss", "partner", None, "", NOW, "owner")
-    with pytest.raises(users.UserError, match="последний администратор"):
-        users.set_active(conn, "boss", False, NOW, "owner")
-    users.set_role(conn, "boss", "owner", None, "Босс", NOW, "owner")         # the name only: fine
-    users.set_role(conn, "zam", "owner", None, "", NOW, "owner")
-    users.set_role(conn, "boss", "partner", None, "", NOW, "owner")           # another owner is there
-    with pytest.raises(users.UserError, match="последний администратор"):
-        users.set_active(conn, "zam", False, NOW, "owner")
+    with pytest.raises(users.UserError, match="Свою роль"):
+        users.set_role(conn, "boss", "partner", None, "", NOW, "boss")
+    with pytest.raises(users.UserError, match="Себя"):
+        users.set_active(conn, "boss", False, NOW, "boss")
+    role_id = roles.create(conn, "Копия", "partner", NOW, "owner")
+    with pytest.raises(users.UserError, match="Свою роль"):
+        users.set_role(conn, "boss", "r%d" % role_id, None, "", NOW, "boss")
+    conn.execute("UPDATE panel_role SET builtin = 0, base = 'viewer' WHERE key = 'owner'")      # even a table broken by hand
+    conn.commit()
+    assert roles.perms_of(conn, app.config["AUTHOR"], app.config["AUTHOR"])["sections"] == users.MATRIX["owner"]["sections"]
+    assert _decision(app, app.config["AUTHOR"], "/settings/roles") == 200 and _decision(app, app.config["AUTHOR"], "/users/boss/role", "POST") == 200
 
 
 def test_an_own_role_with_people_or_an_invitation_is_not_removed_and_a_removed_one_closes_everything(tmp_path):

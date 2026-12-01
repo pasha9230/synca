@@ -206,20 +206,6 @@ def _choice(conn, role, role_id=None):
     return role, role_id
 
 
-def owners_left(conn, but: str) -> int:
-    """The active panel users with the built-in role «Администратор» other than `but` (a user without a row of roles is an owner)."""
-    return conn.execute("SELECT COUNT(*) FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login WHERE u.login != ? "
-                        "AND COALESCE(r.role, 'owner') = 'owner' AND COALESCE(r.active, 1) = 1", (normalize(but),)).fetchone()[0]
-
-
-def _keep_an_owner(conn, login: str) -> None:
-    """The last active «Администратор» of the panel stays one (the owner 2026-12-01: the system is never left without an owner; the shared
-    password of the server stays the emergency entrance anyway)."""
-    old = get_role(conn, login)
-    if old["role"] == "owner" and old["active"] and owners_left(conn, login) == 0:
-        raise UserError("Это последний администратор панели: сначала назначьте администратором другого пользователя.")
-
-
 def _check_role(conn, role: str, point_id) -> None:
     """The role is known; a manager of a point gets a point, and with `conn` a point that is there (an invitation, accepting it and a
     change of the role: a deleted point is refused, the owner 2026-10-26; the server's own add_user does not look)."""
@@ -335,8 +321,6 @@ def set_role(conn, login: str, role: str, point_id, display_name: str, now: str,
     changed = role != old["role"] or role_id != old["role_id"]
     if login == normalize(author) and changed:
         raise UserError("Свою роль поменять нельзя: попросите другого администратора или войдите общим паролем.")
-    if changed and role != "owner":
-        _keep_an_owner(conn, login)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, role_id, perms) "
                  "VALUES (?,?,?,?,?,?,?,?,'') "
                  "ON CONFLICT(login) DO UPDATE SET role = excluded.role, point_id = excluded.point_id, display_name = excluded.display_name, "
@@ -358,8 +342,6 @@ def set_active(conn, login: str, active: bool, now: str, author: str) -> None:
         raise UserError("Пользователя «%s» нет." % login)
     if login == normalize(author) and not active:
         raise UserError("Себя выключить нельзя.")
-    if not active:
-        _keep_an_owner(conn, login)
     old = get_role(conn, login)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,?,?,?,?,?) "
                  "ON CONFLICT(login) DO UPDATE SET active = excluded.active, updated = excluded.updated, updated_by = excluded.updated_by",

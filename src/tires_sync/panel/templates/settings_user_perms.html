@@ -12,12 +12,13 @@
 <td><input type="radio" name="s_{{ s }}" value="" aria-label="{{ sections[s] }}: как в роли"{% if mine is none %} checked{% endif %}></td>
 {% for v in (0, 1, 2) %}<td><input type="radio" name="s_{{ s }}" value="{{ v }}" aria-label="{{ sections[s] }}: {{ levels[v] }}"{% if mine == v %} checked{% endif %}{% if s == "users" and v == 2 %} disabled title="Менять пользователей, роли и права может только «Администратор»"{% endif %}></td>{% endfor %}
 <td><b>{{ levels[now.sections.get(s, 0)] }}</b></td></tr>{% endfor %}
-</tbody></table></div></div></section>
+</tbody></table></div>
+<p class="small muted">«Пользователи → Смотреть» открывает и список людей, и условия клиентов, и «Каталог глазами клиента», и «История → Точки». «Пользователи → Менять» — только у «Администратора».</p></div></section>
 <section class="card"><div class="card-head"><h3>Особые права</h3></div>
 <div class="card-body"><div class="table-x"><table class="table"><thead><tr><th>Право</th><th>В роли</th><th>Как в роли</th><th>Да</th><th>Нет</th><th>Итог</th></tr></thead><tbody>
 {% for key, label in rights.items() %}{% set mine = own.rights.get(key) %}<tr><td>{{ label }}</td><td>{{ "да" if key in of_role.rights else "нет" }}</td>
 <td><input type="radio" name="r_{{ key }}" value="" aria-label="{{ label }}: как в роли"{% if mine is none %} checked{% endif %}></td>
-<td><input type="radio" name="r_{{ key }}" value="1" aria-label="{{ label }}: да"{% if mine == 1 %} checked{% endif %}></td>
+<td><input type="radio" name="r_{{ key }}" value="1" aria-label="{{ label }}: да"{% if mine == 1 %} checked{% endif %}{% if key in owner_only %} disabled title="Только у «Администратора»"{% endif %}></td>
 <td><input type="radio" name="r_{{ key }}" value="0" aria-label="{{ label }}: нет"{% if mine == 0 %} checked{% endif %}></td>
 <td><b>{{ "да" if key in now.rights else "нет" }}</b></td></tr>{% endfor %}
 </tbody></table></div></div></section>

@@ -15,9 +15,9 @@
 {% for s in shown %}{% set lv = role.perms.sections.get(s, 0) %}<tr><td>{{ sections[s] }}</td>
 {% for v in (0, 1, 2) %}<td><input type="radio" name="s_{{ s }}" value="{{ v }}" aria-label="{{ sections[s] }}: {{ levels[v] }}"{% if lv == v %} checked{% endif %}{% if s == "users" and v == 2 %} disabled title="Менять пользователей, роли и права может только «Администратор»"{% endif %}></td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
-<p class="small muted">«Смотреть» — открывать страницы раздела, «Менять» — ещё и нажимать кнопки и сохранять. «Аналитика (деньги)» открывается только вместе с правом «видеть закупку и прибыль». «Пользователи → Менять» есть только у «Администратора».</p></div></section>
+<p class="small muted">«Смотреть» — открывать страницы раздела, «Менять» — ещё и нажимать кнопки и сохранять. «Аналитика (деньги)» открывается только вместе с правом «видеть закупку и прибыль». «Пользователи → Менять» есть только у «Администратора». «Пользователи → Смотреть» открывает и список людей, и условия клиентов, и «Каталог глазами клиента», и «История → Точки».</p></div></section>
 <section class="card"><div class="card-head"><h3>Особые права</h3></div>
-<div class="card-body stack-sm">{% for key, label in rights.items() %}<label><input type="checkbox" name="r_{{ key }}" value="1"{% if key in role.perms.rights %} checked{% endif %}> {{ label }}</label>{% endfor %}</div></section>
+<div class="card-body stack-sm">{% for key, label in rights.items() %}<label><input type="checkbox" name="r_{{ key }}" value="1"{% if key in role.perms.rights %} checked{% endif %}{% if key in owner_only %} disabled title="Только у «Администратора»"{% endif %}> {{ label }}{% if key in owner_only %} <span class="small muted">— только у «Администратора»</span>{% endif %}</label>{% endfor %}</div></section>
 <div class="row"><button class="btn btn--primary">Сохранить</button><span class="small muted">Права людей с этой ролью меняются сразу, все изменения — в журнале.</span></div>
 </form>
 <section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Люди с этой ролью</h3></div>
