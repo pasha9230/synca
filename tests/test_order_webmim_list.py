@@ -307,7 +307,7 @@ def test_a_new_first_number_takes_an_empty_second_order_back(tmp_path, monkeypat
     orders.update_card(conn, cid, {"webmim_number": OWN, "transfer_number": OWN_TRANSFER}, LATER, "o")
     parts(conn, cid)
     item = orders.get_card(conn, cid)["items"][0]["id"]
-    monkeypatch.setattr(order_sheet, "_profits", lambda conn, card: {item: (1200.0, 20.0)})
+    monkeypatch.setattr(order_sheet, "_profits", lambda conn, card, sold: {item: (1200.0, 20.0, 0.0, 0.0)})
     orders.update_item(conn, item, 6, 6000, LATER, "o")
     assert [p for p in parts(conn, cid) if p["kind"] == "extra"][0]["needs_numbers"]
     written = rows(conn, cid)
@@ -341,7 +341,7 @@ def test_the_second_row_never_goes_away_and_the_profit_is_counted_once(tmp_path,
     conn = db(tmp_path)
     cid = new_order(conn, qty=4)
     item = second_order(conn, cid)
-    monkeypatch.setattr(order_sheet, "_profits", lambda conn_, card: {item: (1200.0, 20.0)})   # the position's profit, as the sale gives it
+    monkeypatch.setattr(order_sheet, "_profits", lambda conn_, card, sold: {item: (1200.0, 20.0, 0.0, 0.0)})   # the position's profit, as the sale gives it
     whole = 1200.0
     assert profit_of_rows(conn, cid) == whole
     assert order_sheet.extra_key(cid, item) in order_sheet.followed(conn, cid)         # its pieces and sums follow the order
@@ -458,5 +458,5 @@ def test_the_profit_of_the_two_rows_is_exact(tmp_path, monkeypatch):
     parts(conn, cid)
     item = orders.get_card(conn, cid)["items"][0]["id"]
     orders.update_item(conn, item, 2, 6000, LATER, "o")                     # 1 + 1: each half of 1.15 rounds to 0.57
-    monkeypatch.setattr(order_sheet, "_profits", lambda conn_, card: {item: (1.15, 10.0)})
+    monkeypatch.setattr(order_sheet, "_profits", lambda conn_, card, sold: {item: (1.15, 10.0, 0.0, 0.0)})
     assert round(sum(float(r["Прибыль ₽"] or 0) for r in rows(conn, cid).values()), 2) == 1.15

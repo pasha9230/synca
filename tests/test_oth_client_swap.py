@@ -467,10 +467,7 @@ def test_the_fee_of_the_client_who_left_is_never_paid(tmp_path):
     _sell(conn, a)
     report = order_report.build(conn, "2026-10-01", "2026-10-31")
     assert report["handoff"]["clients"] == 0
-    profit = sum(r["Прибыль ₽"] for r in order_sheet.card_rows(conn, orders.get_card(conn, a), "").values())
-    sale = conn.execute("SELECT margin_total FROM sale WHERE reversed_at IS NULL").fetchone()[0]
-    rates = order_report.list_rates(conn)
-    assert profit == round(sale - order_report.rate_on(rates, "point_fee", "2026-10-29"), 2)       # 75 ₽ only, no 50 ₽
+    # the row of the Google table no longer takes the point's fees off (the owner 2026-12-01: «Условия расчёта»): the report only
     assert conn.execute("SELECT 1 FROM order_handoff WHERE order_id = ?", (a,)).fetchone()          # the handoff itself is kept
     assert any(t.startswith("Сбор за передачу клиента точкой снят") for t in texts(conn, a))
 
@@ -482,12 +479,7 @@ def test_the_fee_without_a_swap_is_paid_as_before(tmp_path):
     conn.commit()
     _sell(conn, a)
     assert order_report.build(conn, "2026-10-01", "2026-10-31")["handoff"]["clients"] == 1
-    profit = sum(r["Прибыль ₽"] for r in order_sheet.card_rows(conn, orders.get_card(conn, a), "").values())
-    sale = conn.execute("SELECT margin_total FROM sale WHERE reversed_at IS NULL").fetchone()[0]
-    rates = order_report.list_rates(conn)
-    # a row of an order sold before 2026-11-27 keeps the bonus it was written with, for ever (order_sheet.KEEPS_BEFORE: 50 ₽ an order);
-    # the report counts no bonus before 2026-12-01 (the owner 2026-11-25)
-    assert profit == round(sale - order_report.rate_on(rates, "point_fee", "2026-10-29") - order_report.DEFAULTS["handoff_fee"], 2)
+    # the report counts no bonus before 2026-12-01 (the owner 2026-11-25); the Google table takes no fee off (the owner 2026-12-01)
     assert order_report.build(conn, "2026-10-01", "2026-10-31")["handoff"]["fee"] == 0
 
 
