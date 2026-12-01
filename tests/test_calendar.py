@@ -56,6 +56,7 @@ def world(conn, alpha, beta):
     ids["moving"] = card(conn, alpha, "Пётр", "moving", delivery_date="2026-12-12", delivery_time="14:00", responsible="zaman")
     ids["late_moving"] = card(conn, beta, "Ольга", "placed", delivery_date="2026-12-08")
     ids["reserve"] = card(conn, alpha, "Анна", "at_point", reserve_until="2026-12-11")
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('oth_ask_since', '2026-12-01T00:00:00')")   # the rule of the 7th day ticks
     ids["oth"] = card(conn, beta, "Борис", "oth", entered_at="2026-12-05T10:00:00")             # the 7th day: 11.12
     ids["return"] = card(conn, alpha, "Вера", "return_given")
     conn.execute("INSERT INTO oth_return_plan (order_id, agreed_at, agreed_by, return_date) VALUES (?, ?, 'owner', '2026-12-14')",
@@ -198,3 +199,47 @@ def test_the_menu_has_the_calendar_for_the_office_and_the_point(tmp_path):
     assert 'href="/calendar"' in client.get("/tasks").get_data(as_text=True)
     gamma = manager(app, conn, alpha)
     assert 'href="/calendar"' in gamma.get("/my-point").get_data(as_text=True)
+
+
+def test_the_seventh_day_of_oth_only_for_what_the_rule_moves(tmp_path):
+    app, client, tok, conn, alpha, beta = setup(tmp_path)
+    old = card(conn, alpha, "Старый", "oth", entered_at="2026-11-20T10:00:00")
+    span = ("2026-11-20", "2026-12-31")
+    assert on(cal.events(conn, *span, NOW, office()), "oth") == []                           # the rule never ticked: nothing moves
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('oth_ask_since', '2026-11-25T00:00:00')")
+    fresh = card(conn, alpha, "Новый", "oth", entered_at="2026-12-01T10:00:00")
+    kept = card(conn, alpha, "Оставлен", "oth", entered_at="2026-12-02T10:00:00")
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, '1')", ("oth_no_return:%d:20261202100000" % kept,))
+    nopoint = card(conn, None, "Без точки", "oth", entered_at="2026-12-02T10:00:00")
+    conn.commit()
+    found = [(e["order_id"], e["day"], e["late"]) for e in cal.events(conn, *span, NOW, office()) if e["type"] == "oth"]
+    assert found == [(fresh, "2026-12-07", True)], (old, kept, nopoint)
+
+
+def test_a_closing_of_the_payouts_is_shown_once(tmp_path):
+    app, client, tok, conn, alpha, beta = setup(tmp_path)
+    for item in ("order:1", "order:2"):
+        conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?, ?, 300, '2026-12-05', "
+                     "'2026-12-05T18:00:00', 'owner')", (alpha, item))
+    conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES ('2026-11-30', ?, '2026-12-05T18:00:00', "
+                 "'owner', 600, 2, '{\"ids\": [1, 2]}')", (alpha,))
+    conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?, 'order:3', 300, '2026-12-05', "
+                 "'2026-12-05T19:00:00', 'owner')", (alpha,))
+    conn.commit()
+    titles = [t for _, t in on(cal.events(conn, "2026-12-01", "2026-12-07", NOW, office()), "payout")]
+    assert titles == ["Закрыт расчёт по 30.11: точка «Альфа» — 600 ₽", "Рассчитан: точка «Альфа» — 300 ₽"]
+
+
+def test_the_owner_working_as_a_point_sees_that_point_only(tmp_path):
+    app, client, tok, conn, alpha, beta = setup(tmp_path)
+    ids = world(conn, alpha, beta)
+    manager(app, conn, alpha)
+    task(conn, "2026-12-12T10:00", "Задача менеджера точки", "gamma", ids["moving"])
+    with client.session_transaction() as session:
+        session["as_point"] = alpha
+    html = client.get("/calendar?day=2026-12-10").get_data(as_text=True)
+    assert "Пётр" in html and "Задача менеджера точки" in html
+    for hidden in ("Ольга", "Борис", "Позвонить поставщику", "Сверить остатки", "Рассчитан", "Отчёт за", "Аккаунт Авито"):
+        assert hidden not in html, hidden
+    html = client.get("/calendar?view=day&day=2026-12-08").get_data(as_text=True)
+    assert "Ольга" not in html and "офису — задача" not in html

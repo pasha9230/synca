@@ -25,6 +25,7 @@ orders and only the own tasks. The filters (type, person, point, account) narrow
 falls out when that filter is on."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
@@ -48,6 +49,7 @@ TYPES = {
 OFFICE_TYPES = frozenset({"stage", "autosend"})     # never a point's
 MONEY_TYPES = frozenset({"payout", "adjust"})       # the money right («Пункты выдачи»)
 FINANCE_TYPES = frozenset({"report"})               # «Финансы»: the owner and the partner with the money right
+CAN_BE_LATE = frozenset({"task", "delivery", "reserve", "oth", "return", "stage", "autosend", "report"})
 OVERDUE_DAYS = 365                                   # «Просрочено» looks back this far
 MAX_DAYS = 62                                        # one request reads at most this many days
 WAY = ("placed", "moving")
@@ -165,7 +167,7 @@ def _deliveries(conn, start, end, today, sc, f) -> List[dict]:
         planned, at, arrived = card["more"]
         if card["code"] in WAY:
             late = planned[:10] < today
-            note = "Не отмечен «Приехал»: точке напоминается, офису — задача через 3 дня" if late else ""
+            note = ("Не отмечен «Приехал»" + ("" if sc.point is not None else ": точке напоминается, офису — задача через 3 дня")) if late else ""
             out.append(_of_order(planned, "delivery", card, "Доставка", sc, time=_hm(at), late=late,
                                  **({"note": note} if note else {})))
         elif arrived and card["kind"] != "lost":
@@ -181,15 +183,20 @@ def _reserves(conn, start, end, today, sc, f) -> List[dict]:
 
 
 def _oth(conn, start, end, today, sc, f) -> List[dict]:
-    """The seventh day on «На ОТХ» (the day it entered is the first): ask_due's day; not an order whose return is agreed already, nor
-    one to another city (order_oth._HELD_SQL)."""
+    """The seventh day on «На ОТХ» (the day it entered is the first): ask_due's day, of the orders ask_seventh_day moves — those of
+    order_oth._HELD_SQL (no agreed return, no pieces marked returned, not to another city) that entered since the first tick of the rule
+    (order_oth.SINCE_KEY; none before it ticked), with a point, not kept «не возвращаем»."""
+    since = order_oth.store_value(conn, order_oth.SINCE_KEY)
+    if not since:
+        return []
     first = (_d(start) - timedelta(days=order_oth.HOLD_DAYS)).isoformat()
     last = (_d(end) - timedelta(days=order_oth.HOLD_DAYS)).isoformat()
-    rows = _orders(conn, sc, f, "s.code = 'oth' AND c.entered_at >= ? AND substr(c.entered_at, 1, 10) <= ? "
-                   "AND NOT EXISTS (SELECT 1 FROM oth_return_plan r WHERE r.order_id = c.id) "
-                   "AND NOT EXISTS (SELECT 1 FROM order_intercity i WHERE i.order_id = c.id AND i.enabled = 1)", [first, last], "c.entered_at")
+    rows = _orders(conn, sc, f, "c.id IN (SELECT h.id FROM (%s) h) AND c.point_id IS NOT NULL AND substr(c.entered_at, 1, 10) >= ? "
+                   "AND substr(c.entered_at, 1, 10) <= ?" % order_oth._HELD_SQL, [since, first, last], "c.entered_at")
     out = []
     for card in rows:
+        if order_oth._kept(conn, {"id": card["id"], "entered_at": card["more"][0]}):
+            continue
         day = (_d(card["more"][0]) + timedelta(days=order_oth.HOLD_DAYS)).isoformat()
         out.append(_of_order(day, "oth", card, "ОТХ 7-й день", sc, time=order_oth.ASK_AT, late=day < today,
                              note="Уходит в «Согласование возврата»; накануне — «Срок хранения ОТХ истекает завтра»"))
@@ -290,11 +297,23 @@ def _payouts(conn, start, end, sc, f) -> List[dict]:
     if f.person or f.account is not None:
         return []
     names, out = _point_names(conn), []
+    closed = set()                                   # «Закрыть расчёт по дату» writes point_paid rows too: shown once, as the closing
+    for (detail,) in conn.execute("SELECT detail FROM point_close WHERE cancelled_at IS NULL"):
+        try:
+            closed.update(int(i) for i in (json.loads(detail or "{}").get("ids") or []))
+        except (ValueError, TypeError, AttributeError):
+            continue
     more, args = ("AND point_id = ? ", [f.point]) if f.point is not None else ("", [])
     nxt = (_d(end) + timedelta(days=1)).isoformat()
-    for pid, at, total, count in conn.execute(
-            "SELECT point_id, paid_at, SUM(amount), COUNT(*) FROM point_paid WHERE cancelled_at IS NULL AND paid_at >= ? AND paid_at < ? %s"
-            "GROUP BY point_id, paid_at ORDER BY paid_at" % more, [start, nxt] + args):
+    sums: Dict[tuple, list] = {}
+    for row_id, pid, at, amount in conn.execute(
+            "SELECT id, point_id, paid_at, amount FROM point_paid WHERE cancelled_at IS NULL AND paid_at >= ? AND paid_at < ? %s"
+            "ORDER BY paid_at, id" % more, [start, nxt] + args):
+        if row_id not in closed:
+            got = sums.setdefault((pid, at), [0.0, 0])
+            got[0] += float(amount)
+            got[1] += 1
+    for (pid, at), (total, count) in sums.items():
         out.append(_event(at, "payout", "Рассчитан: точка «%s» — %s" % (names.get(pid, pid), _rub(total)), time=str(at)[11:16], done=True,
                           note="Позиций: %d" % count, href="/points/payouts?tab=history&from=%s&to=%s" % (at[:10], at[:10]), point_id=pid))
     for pid, upto, at, total in conn.execute(
@@ -386,7 +405,9 @@ def events(conn, start: str, end: str, now: str, sc: Scope, f: Optional[Filters]
 def overdue(conn, now: str, sc: Scope, f: Optional[Filters] = None) -> List[dict]:
     """«Просрочено»: what is late now (red), the oldest first, over the last OVERDUE_DAYS days."""
     today = _d(now[:10])
-    return [e for e in events(conn, (today - timedelta(days=OVERDUE_DAYS)).isoformat(), today.isoformat(), now, sc, f) if e["late"]]
+    f = f or Filters()
+    late = Filters(types=[t for t in (f.types or list(TYPES)) if t in CAN_BE_LATE] or ["-"], person=f.person, point=f.point, account=f.account)
+    return [e for e in events(conn, (today - timedelta(days=OVERDUE_DAYS)).isoformat(), today.isoformat(), now, sc, late) if e["late"]]
 
 
 # ---- the grid --------------------------------------------------------------------------------------------------------------------------

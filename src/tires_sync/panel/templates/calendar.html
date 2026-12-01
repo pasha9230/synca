@@ -57,7 +57,7 @@
 <section class="card card-body"><h2>Сегодня <span class="small muted">{{ today[8:10] }}.{{ today[5:7] }}</span></h2>
 <div class="cal-list" data-list="today">{% for e in today_list %}{{ ev(e) }}{% else %}<p class="small muted cal-empty">На сегодня ничего.</p>{% endfor %}</div></section>
 <section class="card card-body"><h2>Просрочено{% if late %} <span class="badge badge--err">{{ late|length }}</span>{% endif %}</h2>
-<div class="cal-list" data-list="late">{% for e in late %}<div class="cal-late-day small muted">{{ e.day[8:10] }}.{{ e.day[5:7] }}.{{ e.day[:4] }}</div>{{ ev(e) }}{% else %}<p class="small muted cal-empty">Просроченного нет.</p>{% endfor %}</div></section>
+<div class="cal-list" data-list="late">{% if late|length > 30 %}<p class="small muted">Показаны последние 30 из {{ late|length }}: сузьте фильтрами.</p>{% endif %}{% for e in late[-30:] %}<div class="cal-late-day small muted">{{ e.day[8:10] }}.{{ e.day[5:7] }}.{{ e.day[:4] }}</div>{{ ev(e) }}{% else %}<p class="small muted cal-empty">Просроченного нет.</p>{% endfor %}</div></section>
 </aside>
 </div>
 {% block point_nav %}{% if point %}{% with section="calendar" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}{% endblock %}
