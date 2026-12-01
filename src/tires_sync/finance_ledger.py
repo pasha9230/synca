@@ -662,7 +662,11 @@ def dds(conn, start: str, end: str, group: str = "day") -> dict:
             continue
         table.append({"key": key, "name": wallet_label(conn, key, names), "start": round(first, 2), "in": round(got_in, 2),
                       "out": round(got_out, 2), "end": round(last, 2), "typed": round(jump, 2)})
-    total = {k: round(sum(t[k] for t in table), 2) for k in ("start", "in", "out", "end", "typed")}
+    total = {k: round(sum(t[k] for t in table), 2) for k in ("start", "end", "typed")}
+    # «Пришло» / «Ушло» of the whole business: only the money from outside and to outside; a transfer between the wallets is the «in» of
+    # one wallet and the «out» of another, summed it would show money that never came (the owner 2026-12-01: «ДДС не работает»)
+    total["in"] = round(sum(r["amount"] for r in period if r["from"] == OUTSIDE), 2)
+    total["out"] = round(sum(r["amount"] for r in period if r["to"] == OUTSIDE), 2)
     buckets: Dict[str, dict] = {}
     for r in period:
         got = buckets.setdefault(bucket(r["day"], group), {"income": 0.0, "expense": 0.0, "transfer": 0.0})
