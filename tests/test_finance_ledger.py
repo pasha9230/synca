@@ -71,6 +71,9 @@ def test_a_transfer_moves_money_between_wallets_and_keeps_the_total(tmp_path, mo
     assert before == r["total"]["end"] == 20000
     assert (w["points"]["end"], w["supplier"]["end"], w["m:%d" % a]["end"], w["a:%d" % b]["end"]) == (8000, 12000, -3000, 3000)
     assert r["transfers"] == 15000 and r["flow"] == 20000
+    # «Итого»: пришло — только деньги клиентов (20 000), ушло — 0; переводы 15 000 не «приходят» и не «уходят» из бизнеса
+    assert (r["total"]["in"], r["total"]["out"]) == (20000, 0)
+    assert sum(x["in"] for x in r["wallets"]) == 35000                     # по кошелькам перевод виден, как и был
     assert fs.list_advances(conn, "2026-11-01", "2026-11-30")[0]["amount"] == 3000           # one source: «Выдано на расходы»
     with pytest.raises(fl.LedgerError, match="только на расходы"):
         add(conn, kind="transfer", article="Возврат", to="m:%d" % a, **{"from": "a:%d" % b})

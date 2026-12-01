@@ -201,6 +201,8 @@ def audit_text(entry: dict) -> str:
         return "Расчёт с точкой №%s отменён: %s (%s ₽ снова к выплате)" % (d.get("point", "?"), d.get("item", "?"), d.get("amount", "?"))
     if action == "point_adjust":
         return "Корректировка выплаты точке №%s: %s ₽ — %s" % (d.get("point", "?"), d.get("amount", "?"), d.get("reason") or "без причины")
+    if action == "point_adjust_cancel":
+        return "Корректировка выплаты отменена (%s шт.) — %s" % (len(d.get("items") or []), d.get("reason") or "без причины")
     if action == "point_item_fix":
         return "Начисление точке №%s изменено: %s (%s) → %s ₽ — %s" % (d.get("point", "?"), d.get("item", "?"), d.get("part", "?"),
                                                                      d.get("amount", "?"), d.get("reason") or "без причины")

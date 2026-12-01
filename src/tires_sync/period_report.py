@@ -319,7 +319,8 @@ def _panel_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
                               "Заказ №%d — шины с ОТХ заказа №%d. Точке одна выплата на цепочку (считает правило дохода точек)." % (oid, frm),
                               link, text))
     for adj in conn.execute("SELECT a.id, a.day, a.amount, a.reason, p.name FROM point_adjust a LEFT JOIN point p ON p.id = a.point_id "
-                            "WHERE a.amount < 0 AND a.day BETWEEN ? AND ?", (start, end)):
+                            "WHERE a.amount < 0 AND a.day BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM point_item_fix f WHERE f.point_id = a.point_id "
+                            "AND f.item = 'adj:' || a.id AND f.part = 'adj' AND f.undone_at IS NULL)", (start, end)):
         if inside(adj[1]) is None:
             out.append(_issue("minus:adj%d" % adj[0], "minus", "info", "Минус у точки вручную",
                               "Точка «%s», %s: %s (%s). Например «не приехало» — проверьте комплекты." % (adj[4] or "—", _ru_day(adj[1]), _money(adj[2]), adj[3]),
