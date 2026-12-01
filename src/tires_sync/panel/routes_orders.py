@@ -1082,10 +1082,10 @@ def register(app) -> None:
                               "и проверьте наличие у поставщика." % row["name"][:120], "warning")
         return new_page(conn, {"source": "avito", "deal_kind": "webmim", "responsible": author()}, rows)
 
-    def wait_stage(conn, fields: dict, lines: int = 0) -> tuple:
+    def wait_stage(conn, fields: dict, lines: int = 0, card: Optional[dict] = None) -> tuple:
         """«Лист ожидания» of the new order's window (the owner 2026-11-26): «Поставить в ожидание» makes the order right on «Ожидает
         наличие». It needs the client (a name or a phone) and the wishes in words; the journal names them. (stage, events) or OrderError."""
-        stage = next((s for s in orders.list_stages(conn) if s["code"] == "wait"), None)
+        stage = orders.role_stage(conn, "wait", card)                     # an order of a funnel: its own (2026-12-01)
         if stage is None:
             raise orders.OrderError("В воронке нет этапа «Ожидает наличие».")
         wish = orders._clean("wait_wish", fields.get("wait_wish"), conn)
@@ -1285,7 +1285,7 @@ def register(app) -> None:
         if asked.get("card") != card["id"] or card["stage"]["code"] != "at_point":
             return None
         stages = {s["id"]: s for s in orders.all_stages(conn)}
-        target, oth = stages.get(asked.get("stage_id")), next((s for s in stages.values() if s["code"] == "oth"), None)
+        target, oth = stages.get(asked.get("stage_id")), orders.role_stage(conn, "oth", card)
         if target is None or oth is None:
             return None
         return {"target": target, "oth": oth, "cancel_reason": asked.get("cancel_reason", ""), "question": OTH_QUESTION}
@@ -1914,7 +1914,7 @@ def register(app) -> None:
         """«Поставить в ожидание» ticked in the card (the owner 2026-11-26: the same block whatever the order came from, a chat among them):
         the fields are saved, the order goes to «Ожидает наличие» (what it lacks for it: a red flash, the order stays)."""
         try:
-            stage, events = wait_stage(conn, orders._row(conn, card_id), len(order_wait.list_wants(conn, card_id)))
+            stage, events = wait_stage(conn, orders._row(conn, card_id), len(order_wait.list_wants(conn, card_id)), orders.get_card(conn, card_id))
             stamp = local_iso()
             if orders.move_card(conn, card_id, stage["id"], stamp, author()):
                 for kind, text in events:
@@ -2717,7 +2717,8 @@ def register(app) -> None:
         try:
             pid = orders.create_pipeline(get_conn(), f.get("name"), local_iso(),
                                          {role: f.get("role_" + role, "") for role in orders.PIPELINE_ROLES})
-            flash("Воронка создана: в ней все системные этапы. Переименуйте, перекрасьте, скройте лишние с доски, добавьте свои.", "ok")
+            flash("Воронка создана: в ней все системные этапы (без правил и команд «Воронки 1» — их добавьте сами). Переименуйте, "
+                  "перекрасьте, скройте лишние с доски, добавьте свои.", "ok")
             return _settings_back(pid)
         except orders.OrderError as err:
             flash(str(err))

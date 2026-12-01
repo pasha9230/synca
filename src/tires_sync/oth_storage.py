@@ -325,7 +325,7 @@ def restore(conn, a_id, now: str, author: str) -> int:
     for old, new in (mark.get("items") or {}).items():                 # the tyres taken from «На ОТХ» before the split: the order's again
         conn.execute("UPDATE order_item_oth SET item_id = ?, order_id = ? WHERE item_id = ?", (int(old), a_id, int(new)))
         conn.execute("UPDATE order_item_mim SET item_id = ?, order_id = ? WHERE item_id = ?", (int(old), a_id, int(new)))
-    cancel = next(s for s in orders.list_stages(conn) if s["code"] == "cancel")
+    cancel = orders.role_stage(conn, "cancel", orders.get_card(conn, x))        # of the record's funnel (2026-12-01)
     if not orders.move_card(conn, x, cancel["id"], now, author, changes={"cancel_reason": BACK_REASON % a_id}, fire_rules=False, journal=False,
                             commit=False):
         raise orders.OrderError("Запись хранения №%d только что изменили: обновите страницу." % x)

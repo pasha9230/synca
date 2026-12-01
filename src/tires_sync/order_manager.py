@@ -2097,7 +2097,7 @@ def cancel_handoff(conn, order_id, point: dict, who: str, now: str, notify: Opti
     Returns the answer for the point; raises OrderError when it cannot be cancelled. The client hears nothing."""
     if not cancellable(conn, order_id, point["id"]):
         raise OrderError("Передачу уже не отменить: клиента взяли в работу, заказ перенесли или он не из этой передачи.")
-    cancel = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+    cancel = orders.role_stage(conn, "cancel", orders.get_card(conn, order_id))      # of the order's funnel (2026-12-01)
     if cancel is None:
         raise OrderError("В воронке нет этапа «Отмена»: напишите администратору.")
     conn.execute("INSERT OR IGNORE INTO order_handoff_source (order_id, kind) VALUES (?, '')", (order_id,))      # a handoff made before the source was kept

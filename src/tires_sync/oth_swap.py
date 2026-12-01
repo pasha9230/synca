@@ -206,10 +206,10 @@ def take_target(conn, card_id, line_id, from_item) -> Optional[int]:
 def take_client(conn, card_id, line_id, from_item, now: str, author: str) -> int:
     """«Взять с ОТХ» of all the tyres of A into B holding nothing else: the client, the chats and the calls of B go to A, B goes to «Отмена»
     (CLIENT_TOOK: no message, no rule), A to «Товар на точке». One transaction. Returns A; the messages are the caller's."""
-    cancel = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+    cancel = orders.role_stage(conn, "cancel", orders.get_card(conn, card_id))     # B: of its funnel (2026-12-01)
     if cancel is None:
         raise _error("В воронке нет этапа «Отмена».")
-    stage = _at_point(conn)
+    stage = _at_point(conn, orders.get_card(conn, card_id))                       # A takes the client of B: on B's funnel
     _begin(conn)
     try:
         a_id = take_target(conn, card_id, line_id, from_item)

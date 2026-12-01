@@ -409,7 +409,7 @@ def merge(conn, ids, stage_id, now: str, author: str, client_from=None, client_n
         if intercity:
             _carry_intercity(conn, moving, new, now, author)             # before the reservation: such an order has none
         merge_id = conn.execute("INSERT INTO order_merge (into_order, at, author) VALUES (?,?,?)", (new, now, author)).lastrowid
-        cancel = next((s for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+        cancel = orders.role_stage(conn, "cancel", pipeline_id=stage["pipeline_id"] if stage else None)
         if cancel is None:
             raise MergeError("В воронке нет этапа «Отмена»: объединить нельзя.")
         chats_of = {}
@@ -418,7 +418,8 @@ def merge(conn, ids, stage_id, now: str, author: str, client_from=None, client_n
             saved = {"chats": [], "calls": [], "callbacks": []}
             if not ref:
                 _items_in(conn, card, new, merge_id, now, author)
-                if not orders.move_card(conn, card["id"], cancel["id"], now, author, changes={"cancel_reason": REASON % new}, fire_rules=False,
+                if not orders.move_card(conn, card["id"], (orders.role_stage(conn, "cancel", card) or cancel)["id"], now, author,   # its own funnel's
+                                        changes={"cancel_reason": REASON % new}, fire_rules=False,
                                         journal=False, commit=False):
                     raise MergeError("Заказ №%s только что изменили: ничего не объединено. Обновите страницу." % _label(card))
                 conn.execute("UPDATE order_task SET status = 'skipped', result = 'заказ объединён', done_at = ? WHERE order_id = ? "
@@ -509,10 +510,10 @@ def why_not_unmerge(conn, into_order) -> Optional[str]:
         home = conn.execute("SELECT qty FROM order_item WHERE id = ? AND order_id = ?", (from_item, from_order)).fetchone()     # where they go back
         if row is None or int(row[0]) != int(qty) or given_on or (oth and not link) or home is None or int(home[0]) != 0:
             return "Позиции, пришедшие из заказов, изменили (количество, удаление или передача дальше): верните как было, чтобы разъединить."
-    cancel = next((s["id"] for s in orders.list_stages(conn) if s["code"] == "cancel"), None)
+    cancel = {s["id"] for s in orders.all_stages(conn) if s["code"] == "cancel"}       # «Отмена» of any funnel (2026-12-01)
     for order_id, in conn.execute("SELECT order_id FROM order_merge_source WHERE merge_id = ? AND ref = 0", (found["id"],)).fetchall():
         row = conn.execute("SELECT stage_id, cancel_reason, webmim_number FROM order_card WHERE id = ?", (order_id,)).fetchone()
-        if row is None or row[0] != cancel or row[1] != REASON % into_order:
+        if row is None or row[0] not in cancel or row[1] != REASON % into_order:
             return "Заказ №%s после объединения сняли с «Отмены» или изменили: разъединить нельзя." % ((row[2] if row else "") or order_id)
     return None
 
@@ -526,8 +527,8 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
             raise MergeError(why)
         found = _active(conn, into_order)
         start = conn.execute("SELECT COALESCE(MAX(id), 0) FROM order_event").fetchone()[0]
-        cancel = next(s["id"] for s in orders.list_stages(conn) if s["code"] == "cancel")
         stages = {s["id"]: s for s in orders.all_stages(conn)}
+        cancels = [sid for sid, s in stages.items() if s["code"] == "cancel"]      # «Отмена» of any funnel (2026-12-01)
         if conn.execute("UPDATE order_merge SET undone_at = ?, undone_by = ? WHERE id = ? AND undone_at = ''", (now, author, found["id"])).rowcount != 1:
             raise MergeError("Заказ только что разъединили в другой вкладке. Обновите страницу.")
         for item_id, from_item, qty, oth in conn.execute("SELECT item_id, from_item, qty, oth FROM order_merge_item WHERE merge_id = ?",
@@ -548,7 +549,8 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
                 orders.add_event(conn, order_id, now, author, "merge", "Разъединено: заказ больше не входит в заказ №%d." % into_order, level="grey")
                 continue
             if conn.execute("UPDATE order_card SET stage_id = ?, entered_at = ?, cancel_reason = ?, reserve_until = ?, updated_at = ? "
-                            "WHERE id = ? AND stage_id = ?", (stage_id, entered_at, reason, reserve, now, order_id, cancel)).rowcount != 1:
+                            "WHERE id = ? AND stage_id IN (%s)" % ",".join("?" * len(cancels)),
+                            [stage_id, entered_at, reason, reserve, now, order_id] + cancels).rowcount != 1:
                 raise MergeError("Заказ №%s только что изменили: ничего не разъединено. Обновите страницу." % _label(card))
             from . import point_arrival                                 # back on its stage: on the point again, its day of the fee goes
             point_arrival.back_from_merge(conn, order_id, stages.get(stage_id, {}).get("code", ""), stages.get(stage_id, {}).get("kind", ""))
@@ -565,7 +567,8 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
         point_arrival.recount(conn, into_order)                         # the tyres went back: its arrival holds what is left, or none (review 2026-11-26)
         card = orders.get_card(conn, into_order)
         if not left and card["stage"]["kind"] == "open":                # only what came: the new order is closed; with its own positions it stays
-            if not orders.move_card(conn, into_order, cancel, now, author, changes={"cancel_reason": (UNDONE_REASON % ", ".join(labels))[:300]},
+            if not orders.move_card(conn, into_order, orders.role_stage(conn, "cancel", card)["id"], now, author,
+                                    changes={"cancel_reason": (UNDONE_REASON % ", ".join(labels))[:300]},
                                     fire_rules=False, journal=False, commit=False):
                 raise MergeError("Заказ только что изменили: ничего не разъединено. Обновите страницу.")
         orders.add_event(conn, into_order, now, author, "merge", "Разъединён на заказы %s. Ничего не отправлено." % ", ".join(labels), level="grey")

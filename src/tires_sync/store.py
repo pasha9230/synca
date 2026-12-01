@@ -810,7 +810,13 @@ def _migrate_stage_roles(conn) -> None:
     none: «обычный этап»). The code and the role are always the same (orders.add_stage, orders.create_pipeline): the rules that look at the
     code look at the role. «Воронка 1» (id 1): the funnel of every stage and order made before. An order's funnel is its stage's (trigger)."""
     _add_column(conn, "order_stage", "role", "TEXT NOT NULL DEFAULT ''")
-    conn.execute("UPDATE order_stage SET role = COALESCE(code, '') WHERE role != COALESCE(code, '')")
+    triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'order_%'")}
+    wanted = ("order_stage_role_insert", "order_stage_role_update", "order_card_pipeline_insert", "order_card_pipeline_move")
+    if (all(t in triggers for t in wanted)                       # nothing to do (every start after the first): no write, no lock
+            and conn.execute("SELECT 1 FROM order_pipeline WHERE id = 1").fetchone()
+            and not conn.execute("SELECT 1 FROM order_stage WHERE role IS NOT COALESCE(code, '') LIMIT 1").fetchone()):
+        return
+    conn.execute("UPDATE order_stage SET role = COALESCE(code, '') WHERE role IS NOT COALESCE(code, '')")
     conn.execute("INSERT OR IGNORE INTO order_pipeline (id, name, position, created_at) VALUES (1, 'Воронка 1', 0, '')")
     for event in ("INSERT", "UPDATE OF code"):                        # the role is the code, whoever writes the stage
         conn.execute("CREATE TRIGGER IF NOT EXISTS order_stage_role_%s AFTER %s ON order_stage WHEN NEW.role IS NOT COALESCE(NEW.code, '') "

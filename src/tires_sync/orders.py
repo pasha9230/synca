@@ -495,6 +495,13 @@ def delete_pipeline(conn, pipeline_id) -> None:
     if found["orders"]:
         raise OrderError("В воронке есть заказы: сначала перенесите их в другую воронку.")
     ids = [r[0] for r in conn.execute("SELECT id FROM order_stage WHERE pipeline_id = ?", (found["id"],))]
+    for (data,) in conn.execute("SELECT data FROM deleted_record WHERE kind = 'order' AND COALESCE(restored_at, '') = ''").fetchall():
+        try:
+            stage_id = (json.loads(data).get("card") or {}).get("stage_id")
+        except (ValueError, AttributeError):
+            continue
+        if stage_id in ids:
+            raise OrderError("В «Удалённых» есть заказы этой воронки: их можно восстановить — сначала удалите их навсегда или восстановите и перенесите.")
     marks = ",".join("?" * len(ids))
     if ids and (conn.execute("SELECT 1 FROM order_rule WHERE action = 'move' AND arg IN (%s) AND stage_id NOT IN (%s)" % (marks, marks),
                              [str(i) for i in ids] + ids).fetchone()
@@ -562,7 +569,8 @@ def update_stage(conn, stage_id, name, color, kind, hint, limit_hours) -> None:
     name, color, kind, hint, limit = _check_stage(name, color, kind, hint, limit_hours)
     if old["code"] and kind != old["kind"]:
         raise OrderError("Тип системного этапа менять нельзя: от него зависят правила (продажа, отмена, возврат).")
-    _check_name_role(conn, name, old["role"], old["id"])
+    if name.casefold() != " ".join(str(old["name"]).split()).casefold():       # a name kept as it was is never refused
+        _check_name_role(conn, name, old["role"], old["id"])
     conn.execute("UPDATE order_stage SET name = ?, color = ?, kind = ?, hint = ?, limit_hours = ? WHERE id = ?",
                  (name, color, kind, hint, limit, stage_id))
     conn.commit()
@@ -1716,7 +1724,10 @@ def move_to_pipeline(conn, card_id, pipeline_id, now: str, author: str) -> dict:
     stage = role_stage(conn, role, pipeline_id=target["id"])
     if stage is None or stage["pipeline_id"] != target["id"]:
         raise OrderError("В воронке «%s» нет этапа с ролью «%s»." % (target["name"], role_info(role)[0]))
-    conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?", (stage["id"], now, card_id, card["stage_id"]))
+    if conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?",
+                    (stage["id"], now, card_id, card["stage_id"])).rowcount != 1:
+        conn.rollback()
+        raise OrderError("Заказ только что перенесли: обновите страницу.")
     add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (та же роль, правила не меняются)."
               % (target["name"], card["stage"]["name"], stage["name"]), level="grey")
     conn.commit()

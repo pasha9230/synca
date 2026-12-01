@@ -201,3 +201,13 @@ def test_the_settings_make_a_funnel_and_show_the_roles(tmp_path):
     assert any(s["name"] == "Отгрузка" and s["role"] == "" for s in orders.list_stages(conn, second))
     post(client, "/orders/settings/pipeline/%d/delete" % second, tok)
     assert [p["id"] for p in orders.list_pipelines(conn)] == [1]
+
+
+def test_a_funnel_with_a_deleted_order_cannot_be_deleted(tmp_path):
+    from tires_sync import trash
+    conn = order_db(tmp_path)
+    second = orders.create_pipeline(conn, "Опт", DAY)
+    cid = orders.create_card(conn, {"client_name": "Иван"}, DAY, "o", stage=orders._first_stage(conn, second))
+    trash.delete_order(conn, cid, DAY, "o")
+    with pytest.raises(orders.OrderError):                                  # it could come back onto a stage that is gone
+        orders.delete_pipeline(conn, second)
