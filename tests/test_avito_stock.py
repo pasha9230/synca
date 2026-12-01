@@ -118,8 +118,11 @@ def unload(stock=None, issues=()):
                            issues={code: ["bad"] for code in issues})
 
 
-def cfg(mode="all", codes=(), cap=None):
-    return {"mode": mode, "codes": list(codes), "cap": cap}
+FINE = list(range(1, 1001))      # a step for every count up to 1000: the tests of sending see each change (the steps have tests of their own)
+
+
+def cfg(mode="all", codes=(), cap=None, steps=FINE, exclude=()):
+    return {"mode": mode, "codes": list(codes), "cap": cap, "steps": list(steps), "exclude": list(exclude)}
 
 
 def lines_by_id(p):
@@ -161,7 +164,7 @@ def test_set_stocks_needs_a_writing_client_and_is_made_once_whatever_the_answer(
 # ---- the switch ----------------------------------------------------------------------------------------------------------------------------
 
 def test_the_switch_is_off_by_default_and_checked_when_saved(world):
-    assert avito_stock.config(world.conn, world.account["id"]) == {"mode": "off", "codes": [], "cap": None}
+    assert avito_stock.config(world.conn, world.account["id"]) == {"mode": "off", "codes": [], "cap": None, "steps": [4, 12], "exclude": []}
     with pytest.raises(ValueError):
         avito_stock.save_config(world.conn, world.account["id"], "list", "", "", NOW_ISO, "owner")          # a list without codes
     with pytest.raises(ValueError):
@@ -170,22 +173,58 @@ def test_the_switch_is_off_by_default_and_checked_when_saved(world):
         avito_stock.save_config(world.conn, world.account["id"], "all", "12 <b>", "", NOW_ISO, "owner")
     with pytest.raises(ValueError):
         avito_stock.save_config(world.conn, world.account["id"], "on", "", "", NOW_ISO, "owner")
+    for steps in ("", "0", "4 x", "1 2 3 4 5 6 7"):                         # no step would send the exact count; at most 6 steps
+        with pytest.raises(ValueError):
+            avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner", steps_text=steps)
+    with pytest.raises(ValueError):
+        avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner", exclude_text="101 <b>")
     saved = avito_stock.save_config(world.conn, world.account["id"], "list", "101, 102\n101", "20", NOW_ISO, "owner")
-    assert saved == {"mode": "list", "codes": ["101", "102"], "cap": 20}
+    assert saved == {"mode": "list", "codes": ["101", "102"], "cap": 20, "steps": [4, 12], "exclude": []}
     assert avito_stock.config(world.conn, world.account["id"]) == saved
     assert world.conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'avito_stock_config'").fetchone()[0] == 1
 
 
 # ---- what each ad should show -------------------------------------------------------------------------------------------------------------
 
-def test_the_supplier_stock_goes_as_it_is_a_set_of_four_in_whole_sets_and_the_ceiling_holds(world):
-    feed(world, "101", "102", "102-x4", "103-x4_r20261001", "104", "105")
-    ads(world, **{"101": 1, "102": 2, "102-x4": 3, "103-x4_r20261001": 4, "104": 5, "105": 6})
-    p = avito_stock.plan(world.conn, world.account, unload({"101": 7, "102": 11, "103": 3, "104": 120, "105": 1500000}), world.root, cfg())
+def test_a_step_of_the_stock_goes_never_the_exact_count_a_set_of_four_in_whole_sets_and_the_ceiling_holds(world):
+    feed(world, "101", "102", "102-x4", "103-x4_r20261001", "104", "105", "106")
+    ads(world, **{"101": 1, "102": 2, "102-x4": 3, "103-x4_r20261001": 4, "104": 5, "105": 6, "106": 7})
+    stock = unload({"101": 7, "102": 11, "103": 3, "104": 120, "105": 1500000, "106": 3})
+    p = avito_stock.plan(world.conn, world.account, stock, world.root, cfg(steps=(4, 12)))
     got = {line.ad_id: (line.quantity, line.avito_id) for line in p.lines}
-    assert got == {"101": (7, 1), "102": (11, 2), "102-x4": (2, 3), "103-x4_r20261001": (0, 4), "104": (120, 5), "105": (999999, 6)}
-    capped = avito_stock.plan(world.conn, world.account, unload({"101": 7, "102": 11, "103": 3, "104": 120}), world.root, cfg(cap=20))
-    assert lines_by_id(capped)["104"].quantity == 20 and lines_by_id(capped)["101"].quantity == 7
+    assert got == {"101": (4, 1), "102": (4, 2), "102-x4": (1, 3), "103-x4_r20261001": (0, 4), "104": (12, 5), "105": (12, 6),
+                   "106": (3, 7)}                                              # below the first step (kept by hand): as the description shows it
+    assert lines_by_id(p)["104"].stock == 120 and lines_by_id(p)["104"].target == 12
+    capped = avito_stock.plan(world.conn, world.account, stock, world.root, cfg(steps=(4, 12), cap=2))
+    assert lines_by_id(capped)["104"].quantity == 2 and lines_by_id(capped)["101"].quantity == 2
+    assert avito_stock.shown(11, 1, {"steps": [4, 8, 12]}) == 8 and avito_stock.shown(12, 4, {"steps": [4, 8, 12]}) == 3
+    assert avito_stock.shown(0, 1, {"steps": [4]}) == 0
+
+
+def test_the_saved_steps_are_what_goes_by_default_4_and_12(world):
+    feed(world, "101", "102")
+    ads(world, **{"101": 1, "102": 2})
+    avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner")
+    cfg_saved = avito_stock.config(world.conn, world.account["id"])
+    p = lines_by_id(avito_stock.plan(world.conn, world.account, unload({"101": 37, "102": 9}), world.root, cfg_saved))
+    assert (p["101"].quantity, p["102"].quantity) == (12, 4)
+    avito_stock.save_config(world.conn, world.account["id"], "all", "", "", NOW_ISO, "owner", steps_text="8, 20")
+    p = lines_by_id(avito_stock.plan(world.conn, world.account, unload({"101": 37, "102": 9}), world.root,
+                                     avito_stock.config(world.conn, world.account["id"])))
+    assert (p["101"].quantity, p["102"].quantity) == (20, 8)
+
+
+def test_an_excluded_code_or_id_gets_nothing_not_even_0_when_it_leaves(world):
+    feed(world, "101", "102", "103")
+    ads(world, **{"101": 1, "102": 2, "103": 3})
+    fake = Avito(stock={1: 1, 2: 1, 3: 1})
+    c = client(fake)
+    p = avito_stock.plan(world.conn, world.account, unload({"101": 5, "102": 5, "103": 5}), world.root, cfg(), now=NOW)
+    avito_stock.push(world.conn, c, world.account, p.lines, NOW)
+    feed(world, "101")
+    p = lines_by_id(avito_stock.plan(world.conn, world.account, unload({"101": 9}), world.root, cfg(exclude=["101", "102"]), now=NOW))
+    assert (p["101"].skip, p["101"].quantity) == (avito_stock.SKIP_EXCLUDED, None)
+    assert [ad for ad, line in p.items() if line.gone] == ["103"]              # 102 left the feed too, but it is excluded: no 0
 
 
 def test_an_unknown_stock_or_an_own_point_sends_nothing(world):
@@ -297,15 +336,33 @@ def test_batches_of_200_with_a_pause_between_requests(world):
     assert len(sleeps) == info_calls + 2 - 1                                   # a pause before every request but the first
 
 
-def test_429_stops_the_pass_and_leaves_the_rest_not_sent(world):
+LIMITED = (429, {"retry-after": "5"}, b'{"error": {"code": 429, "message": "too many"}}')
+
+
+def test_a_429_goes_again_after_avitos_pause_and_then_everything_is_sent(world):
     ids = [str(1000 + i) for i in range(250)]
     feed(world, *ids)
     ads(world, **{code: int(code) for code in ids})
-    fake = Avito(stock={int(code): 1 for code in ids}, put=[(429, {"retry-after": "5"}, b'{"error": {"code": 429, "message": "too many"}}')])
+    fake = Avito(stock={int(code): 1 for code in ids}, put=[LIMITED])
+    sleeps = []
     p = avito_stock.plan(world.conn, world.account, unload({code: 5 for code in ids}), world.root, cfg(), now=NOW)
-    counts = avito_stock.push(world.conn, client(fake), world.account, p.lines, NOW)
+    counts = avito_stock.push(world.conn, client(fake), world.account, p.lines, NOW, sleep=sleeps.append)
+    assert counts == {"sent": 250, "failed": 0, "unknown": 0, "not_sent": 0}
+    assert [len(batch) for batch in fake.puts] == [200, 200, 50]               # the batch Avito limited, once more, then the rest
+    assert 5.0 in sleeps
+
+
+def test_429_again_and_again_stops_the_pass_and_leaves_the_rest_not_sent(world):
+    ids = [str(1000 + i) for i in range(250)]
+    feed(world, *ids)
+    ads(world, **{code: int(code) for code in ids})
+    fake = Avito(stock={int(code): 1 for code in ids}, put=[LIMITED] * (avito_stock.RATE_RETRIES + 1))
+    sleeps = []
+    p = avito_stock.plan(world.conn, world.account, unload({code: 5 for code in ids}), world.root, cfg(), now=NOW)
+    counts = avito_stock.push(world.conn, client(fake), world.account, p.lines, NOW, sleep=sleeps.append)
     assert counts == {"sent": 0, "failed": 0, "unknown": 0, "not_sent": 250}
-    assert len(fake.writes()) == 1                                             # neither the 429 nor the next batch was tried again
+    assert len(fake.writes()) == avito_stock.RATE_RETRIES + 1                 # the batch a few times, the next batch never
+    assert sleeps.count(5.0) == avito_stock.RATE_RETRIES
     assert world.conn.execute("SELECT COUNT(*) FROM avito_stock WHERE status = 'not_sent'").fetchone()[0] == 250
     again = avito_stock.plan(world.conn, world.account, unload({code: 5 for code in ids}), world.root, cfg(), now=NOW)
     assert sum(1 for line in again.lines if line.quantity is not None) == 250  # the next pass sends them
@@ -472,7 +529,7 @@ def test_after_a_cycle_the_list_of_one_code_sends_one_number(world, capsys):
     avito_stock.save_config(world.conn, world.account["id"], "list", "102", "", NOW_ISO, "owner")
     fake = Avito(stock={1: 1, 2: 1})
     avito_stock.after_cycle(world.conn, box, world.root, unload({"101": 7, "102": 6}), [result(world)], http=fake, now=NOW, sleep=lambda s: None)
-    assert fake.puts == [[(2, 6)]]
+    assert fake.puts == [[(2, 4)]]                                              # 6 in stock: the step 4, never 6
     assert "остатки на Авито" in capsys.readouterr().out
     fake.calls.clear()
     avito_stock.after_cycle(world.conn, box, world.root, unload({"101": 7, "102": 3}), [result(world, tripped=True)], http=fake, now=NOW)
@@ -528,7 +585,7 @@ def cmd(world, monkeypatch):
 def test_the_command_without_confirm_only_shows_even_for_an_account_switched_off(cmd, capsys):
     assert main(cmd.base) == 0
     out = capsys.readouterr().out
-    assert "выключено" in out and "item_id 1" in out and "→ 9" in out and "ничего не отправлено" in out
+    assert "выключено" in out and "item_id 1" in out and "→ 4" in out and "ничего не отправлено" in out
     assert cmd.fake.writes() == []
     assert main(cmd.base + ["--dry-run", "--confirm"]) == 0
     assert cmd.fake.writes() == []
@@ -542,13 +599,13 @@ def test_the_command_with_confirm_sends_nothing_while_switched_off_and_sends_onc
     conn.commit()
     conn.close()
     assert main(cmd.base + ["--confirm"]) == 0
-    assert cmd.fake.puts == [[(2, 5)]]
+    assert cmd.fake.puts == [[(2, 4)]]
 
 
 def test_the_command_info_only_reads(cmd, capsys):
     assert main(cmd.base + ["--info", "--limit", "1", "--confirm"]) == 0
     out = capsys.readouterr().out
-    assert "is_multiple" in out and "наш остаток 9" in out
+    assert "is_multiple" in out and "наш остаток 4" in out
     assert cmd.fake.writes() == [] and ("POST", "/stock-management/1/info") in cmd.fake.calls
 
 
@@ -641,7 +698,7 @@ def _cycle_args(tmp, key_file, rest="10"):
 def test_run_cycle_sends_the_numbers_only_when_it_publishes(world, monkeypatch):
     _, key_file = _keys(world)
     _cabinet(world)
-    avito_stock.save_config(world.conn, world.account["id"], "list", "100", "", NOW_ISO, "owner")
+    avito_stock.save_config(world.conn, world.account["id"], "list", "100", "", NOW_ISO, "owner", steps_text="4, 7, 10")
     ads(world, **{"100": 1})
     world.conn.commit()
     fake = Avito(stock={1: 1})
@@ -750,7 +807,7 @@ def _pass_world(world, monkeypatch, mode):
     _, key_file = _keys(world)
     _cabinet(world)
     if mode != "off":
-        avito_stock.save_config(world.conn, world.account["id"], mode, "", "", NOW_ISO, "owner")
+        avito_stock.save_config(world.conn, world.account["id"], mode, "", "", NOW_ISO, "owner", steps_text="4, 7, 10")
     ads(world, **{str(n): n for n in range(101, 106)})
     world.conn.commit()
     fake = Avito(stock={n: 1 for n in range(101, 106)})
