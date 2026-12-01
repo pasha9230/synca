@@ -110,7 +110,7 @@
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="card-head"><h3>Количество «в наличии» на Авито</h3><span class="ml-auto"><span class="badge badge--{{ 'neutral' if a.stock.mode == 'off' else 'ok' }} badge--dot">{{ {"off": "выключено", "list": "только список", "all": "все объявления"}[a.stock.mode] }}</span></span></div>
 <div class="card-body stack">
-<p class="small muted">После каждого цикла Авито получает число шт. в наличии по остатку поставщика (набор из 4: число комплектов; снятое объявление: 0). Сначала проверьте на одном объявлении: режим «только из списка» и один код.</p>
+<p class="small muted">После каждого цикла Авито получает число шт. «в наличии» — не точный остаток поставщика, а ступень из списка ниже (наибольшая, не больше остатка; набор из 4: в комплектах; снятое объявление: 0). Сначала проверьте на одном объявлении: режим «только из списка» и один код. <a href="/connections/avito/{{ a.id }}/stock">Проверка, предпросмотр и журнал →</a></p>
 <div class="stack">
 <label class="row" style="gap:var(--s-2)"><input type="radio" name="mode" value="off"{% if a.stock.mode == 'off' %} checked{% endif %}> Выключено: на Авито ничего не уходит</label>
 <label class="row" style="gap:var(--s-2)"><input type="radio" name="mode" value="list"{% if a.stock.mode == 'list' %} checked{% endif %}> Только позиции из списка</label>
@@ -118,7 +118,9 @@
 </div>
 <div class="grid-2">
 <label class="field"><span class="label">Коды позиций</span><textarea class="input" name="codes" rows="2" placeholder="Например: 123456">{{ a.stock.codes|join("\n") }}</textarea><span class="hint">Через пробел, запятую или с новой строки.</span></label>
-<label class="field"><span class="label">Потолок</span><div class="ig" style="width:100%"><input style="flex:1;text-align:left" name="cap" value="{{ a.stock.cap if a.stock.cap else '' }}" placeholder="без потолка" inputmode="numeric"><span class="ig-addon">шт.</span></div><span class="hint">Пусто: показываем остаток как есть.</span></label>
+<label class="field"><span class="label">Потолок</span><div class="ig" style="width:100%"><input style="flex:1;text-align:left" name="cap" value="{{ a.stock.cap if a.stock.cap else '' }}" placeholder="без потолка" inputmode="numeric"><span class="ig-addon">шт.</span></div><span class="hint">Пусто: без потолка.</span></label>
+<label class="field"><span class="label">Ступени, шт.</span><input class="input" name="steps" value="{{ a.stock.steps|join(', ') }}" placeholder="4, 12"><span class="hint">Что видит покупатель: остаток 7 → 4, остаток 30 → 12. Меньше первой ступени (объявление включено вручную) — как в описании, само число.</span></label>
+<label class="field"><span class="label">Исключить</span><textarea class="input" name="exclude" rows="2" placeholder="Коды позиций или Id объявлений">{{ a.stock.exclude|join("\n") }}</textarea><span class="hint">Этим объявлениям число не отправляется совсем.</span></label>
 </div>
 {% set ss = a.stock_summary %}{% if ss.last_at %}<p class="small">Последняя отправка: {{ ss.last_at|dt }} · принято {{ ss.counts.get("sent", 0) }} · отказ {{ ss.counts.get("failed", 0) }} · без ответа {{ ss.counts.get("unknown", 0) }} · не отправлено {{ ss.counts.get("not_sent", 0) }}{% if ss.counts.get("restored") %} · возвращено {{ ss.counts.get("restored") }}{% endif %}</p>
 {% for r in ss.refused %}<p class="small muted">Отказ Авито: {{ r.code }} ({{ r.ad_id }}): {{ r.error }}</p>{% endfor %}{% endif %}

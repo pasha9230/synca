@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Остатки на Авито · {{ a.label }}{% endblock %}
+{% block content %}
+{% include "_conn_tabs.html" %}
+{% set p = preview %}{% set cfg = p.cfg %}{% set can_send = can_post("connections_stock_push") %}
+<section class="card" id="top">
+<div class="card-head"><h3>Остатки на Авито · {{ a.label }}</h3><span class="ml-auto"><span class="badge badge--{{ 'neutral' if cfg.mode == 'off' else 'ok' }} badge--dot">{{ mode_labels[cfg.mode] }}</span></span></div>
+<div class="card-body stack">
+<p class="small muted">На Авито уходит не точный остаток поставщика, а ступень: {{ cfg.steps|join(" или ") }} шт. (наибольшая, не больше остатка; набор из 4 — в комплектах){% if cfg.cap %}, не больше {{ cfg.cap }}{% endif %}. Снятое из фида объявление получает 0. Исключено вручную: {{ cfg.exclude|length }}. Меняется в <a href="/connections/avito/{{ a.id }}#stock">карточке аккаунта</a>. После каждого цикла включённый аккаунт отправляется сам.</p>
+{% if summary.last_at %}<p class="small">Последняя отправка: {{ summary.last_at|dt }} · принято {{ summary.counts.get("sent", 0) }} · отказ {{ summary.counts.get("failed", 0) }} · без ответа {{ summary.counts.get("unknown", 0) }} · не отправлено {{ summary.counts.get("not_sent", 0) }}</p>{% endif %}
+{% if job %}<p class="small">{% if job.running %}<b>Идёт {{ "проверка" if job.kind == "check" else "отправка" }}</b> с {{ job.at|dt }}{% if job.author %} ({{ job.author }}){% endif %} — обновите страницу позже.{% elif job.state == "done" %}{{ "Проверка" if job.kind == "check" else "Отправка" }} {{ job.at|dt }}: {{ job.result }}{% else %}{{ "Проверка" if job.kind == "check" else "Отправка" }} {{ job.at|dt }} не завершилась (процесс остановлен) — запустите заново.{% endif %}</p>{% endif %}
+</div>
+<div class="card-foot">
+{% if can_post("connections_stock_check") %}<form method="post" action="/connections/avito/{{ a.id }}/stock/check" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary"{% if job and job.running %} disabled{% endif %}>Проверить остатки на Авито</button></form>{% endif %}
+<span class="small muted">Только чтение: что показывает Авито у каждого нашего объявления, рядом с нашим числом.</span>
+</div>
+</section>
+
+<section class="card" id="preview">
+<div class="card-head"><h3>Предпросмотр: было → станет</h3></div>
+<div class="card-body stack">
+{% if p.note %}<p>Ничего не уйдёт: {{ p.note }}.</p>
+{% else %}
+{% if cfg.mode == "off" %}<p class="small">Остатки у аккаунта выключены: показано, что ушло бы в режиме «все объявления». Отправка — после включения в карточке аккаунта.</p>{% endif %}
+{% if p.stale %}<p class="small"><b>Внимание:</b> последний цикл собирал не опубликованный сейчас файл — отправка откажет, дождитесь цикла с публикацией.</p>{% endif %}
+<p class="small muted">Без изменений: {{ p.same }}{% for reason, n in p.skipped %} · {{ reason }}: {{ n }}{% endfor %}</p>
+{% if p.rows %}
+<form method="post" action="/connections/avito/{{ a.id }}/stock/push" id="stock-push">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="table-x"><table class="table">
+<thead><tr><th><input type="checkbox" checked data-check-all="ad" title="Выбрать все" aria-label="Выбрать все"></th><th>Код</th><th>Id объявления</th><th>На Авито (проверка)</th><th>Отправляли</th><th>Станет</th></tr></thead>
+<tbody>{% for r in p.rows %}<tr><td><input type="checkbox" name="ad" value="{{ r.ad_id }}" checked></td><td>{{ r.code }}</td><td>{{ r.ad_id }}{% if r.no_item %} <span class="small muted">(номер на Авито узнаем при отправке)</span>{% endif %}</td>
+<td>{% if r.unlimited %}без ограничения{% elif r.avito is not none %}{{ r.avito }}{% else %}—{% endif %}</td><td>{{ r.last if r.last is not none else "—" }}</td><td><b>{{ r.target }}</b>{% if r.gone %} <span class="small muted">(снято из фида)</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if can_send %}<div class="row" style="gap:var(--s-2);margin-top:var(--s-3)"><button class="btn btn--primary"{% if cfg.mode == "off" or p.stale or (job and job.running) %} disabled{% endif %}>Передать выбранные</button><span class="small muted">Уходит только число «в наличии», объявления не меняются. Число берётся на момент отправки.</span></div>{% endif %}
+</form>
+{% else %}<p>Отправлять нечего: всё уже совпадает с последней отправкой.</p>{% endif %}
+{% endif %}
+</div>
+</section>
+
+<section class="card" id="check">
+<div class="card-head"><h3>Последняя проверка</h3></div>
+<div class="card-body stack">
+{% if not check %}<p class="small muted">Проверки ещё не было.</p>
+{% else %}
+<p class="small">{{ check.at|dt }} · проверено {{ check.rows|length }} · расходится с нашим {{ check.differ }}{% if check.note %} · {{ check.note }}{% endif %}{% if check.error %} · {{ check.error }}{% endif %}</p>
+{% set odd = check.rows|selectattr("differ")|list + check.rows|rejectattr("differ")|selectattr("error")|list %}
+{% if odd %}<div class="table-x"><table class="table">
+<thead><tr><th>Код</th><th>Id объявления</th><th>Номер на Авито</th><th>У нас</th><th>На Авито</th><th>Примечание</th></tr></thead>
+<tbody>{% for r in odd[:300] %}<tr><td>{{ r.code }}</td><td>{{ r.ad_id }}</td><td>{{ r.item_id }}</td><td>{{ r.ours }}</td><td>{% if r.unlimited %}без ограничения{% elif r.avito is not none %}{{ r.avito }}{% else %}—{% endif %}</td><td class="small">{{ r.note }}{% if r.note and r.error %} · {% endif %}{{ r.error }}</td></tr>{% endfor %}</tbody>
+</table></div>{% if odd|length > 300 %}<p class="small muted">Показаны первые 300 из {{ odd|length }}.</p>{% endif %}
+{% else %}<p class="small">Всё совпадает.</p>{% endif %}
+{% endif %}
+</div>
+</section>
+
+<section class="card" id="journal">
+<div class="card-head"><h3>Журнал отправок</h3><span class="ml-auto small"><a href="?{{ '' if failed else 'failed=1' }}#journal">{{ "Все" if failed else "Только ошибки" }}</a></span></div>
+<div class="card-body">
+{% if journal %}<div class="table-x"><table class="table">
+<thead><tr><th>Когда</th><th>Код</th><th>Id объявления</th><th>Номер на Авито</th><th>Число</th><th>Итог</th><th>Ошибка</th></tr></thead>
+<tbody>{% for r in journal %}<tr><td>{{ r.at|short_dt }}</td><td>{{ r.code }}</td><td>{{ r.ad_id }}</td><td>{{ r.avito_id }}</td><td>{{ r.quantity if r.quantity is not none else "—" }}</td>
+<td>{{ {"sent": "принято", "failed": "отказ Авито", "unknown": "без ответа", "not_sent": "не отправлено", "restored": "возвращено"}.get(r.status, r.status) }}</td><td class="small">{{ r.error }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="small muted">{{ "Ошибок нет." if failed else "Отправок ещё не было." }}</p>{% endif %}
+</div>
+</section>
+
+{% if accounts|length > 1 and can_post("connections_stock_accounts") %}
+<section class="card" id="accounts">
+<form method="post" action="/connections/avito-stock/accounts">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="/connections/avito/{{ a.id }}/stock#accounts">
+<div class="card-head"><h3>Несколько аккаунтов сразу</h3></div>
+<div class="card-body"><div class="table-x"><table class="table">
+<thead><tr><th></th><th>Аккаунт</th><th>Остатки</th><th>Последняя отправка</th></tr></thead>
+<tbody>{% for acc in accounts %}<tr><td><input type="checkbox" name="account" value="{{ acc.id }}"{% if acc.stock.mode != "off" %} checked{% endif %}></td><td><a href="/connections/avito/{{ acc.id }}/stock">{{ acc.label }}</a></td><td>{{ mode_labels[acc.stock.mode] }}{% if not acc.live %} · публикация выключена{% endif %}</td><td>{{ acc.summary.last_at|short_dt if acc.summary.last_at else "—" }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<div class="card-foot"><button class="btn btn--secondary" name="action" value="check">Проверить выбранные</button><button class="btn btn--primary" name="action" value="push">Передать остатки выбранным</button><span class="small muted">Отправка — только включённым аккаунтам и только изменившиеся числа.</span></div>
+</form>
+</section>
+{% endif %}
+{% endblock %}

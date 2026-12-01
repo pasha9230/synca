@@ -722,11 +722,68 @@ def register(app) -> None:
         _account_or_404(account_id)
         try:
             cfg = avito_stock.save_config(get_conn(), account_id, request.form.get("mode", ""), request.form.get("codes", ""),
-                                          request.form.get("cap", ""), now_iso(), author())
+                                          request.form.get("cap", ""), now_iso(), author(), exclude_text=request.form.get("exclude"),
+                                          steps_text=request.form.get("steps"))
             flash("Остатки на Авито: %s. Применится после ближайшего цикла." % avito_stock.MODE_LABELS[cfg["mode"]])
         except ValueError as err:
             flash(str(err))
         return redirect("/connections/avito/%d#stock" % account_id)
+
+    # «Остатки на Авито» (the owner 2026-12-01): preview «было → станет», the check, the chosen ads, the journal, several accounts
+    def _stock_back(account_id: int):
+        target = request.form.get("back", "")
+        return redirect(target if target.startswith("/connections/avito/") else "/connections/avito/%d/stock" % account_id)
+
+    @app.route("/connections/avito/<int:account_id>/stock")
+    @login_required
+    def connections_stock_page(account_id):
+        from .data import load_merged
+        conn = get_conn()
+        account = _account_or_404(account_id)
+        feed_root = app.config.get("FEED_ROOT") or ""
+        parsed = load_merged(conn, active_settings(conn), app.config["UNLOAD_PATH"])
+        failed = request.args.get("failed") == "1"
+        accounts = [dict(a, label=connections.display_name(conn, a["id"]), stock=avito_stock.config(conn, a["id"]),
+                         summary=avito_stock.summary(conn, a["id"])) for a in connections.list_accounts(conn)]
+        return render_template(
+            "conn_avito_stock.html", tabs=tabs(conn, "avito", account_id), a=dict(account, label=connections.display_name(conn, account_id)),
+            preview=avito_stock.preview(conn, account, parsed, feed_root), check=avito_stock.last_check(conn, account_id),
+            job=avito_stock.job_state(conn, account_id, feed_root), journal=avito_stock.journal_rows(conn, account_id, failed=failed),
+            failed=failed, summary=avito_stock.summary(conn, account_id), accounts=accounts, mode_labels=avito_stock.MODE_LABELS)
+
+    @app.route("/connections/avito/<int:account_id>/stock/check", methods=["POST"])
+    @login_required
+    def connections_stock_check(account_id):
+        account = _account_or_404(account_id)
+        kwargs = {"popen": app.config["POPEN"]} if app.config.get("POPEN") else {}
+        flash(avito_stock.start_job(get_conn(), app.config, account, "check", author(), **kwargs))
+        return _stock_back(account_id)
+
+    @app.route("/connections/avito/<int:account_id>/stock/push", methods=["POST"])
+    @login_required
+    def connections_stock_push(account_id):
+        account = _account_or_404(account_id)
+        kwargs = {"popen": app.config["POPEN"]} if app.config.get("POPEN") else {}
+        chosen = [value for value in request.form.getlist("ad") if value][:avito_stock.MAX_CHOSEN]
+        flash(avito_stock.start_job(get_conn(), app.config, account, "push", author(), ad_ids=chosen, **kwargs))
+        return _stock_back(account_id)
+
+    @app.route("/connections/avito-stock/accounts", methods=["POST"])
+    @login_required
+    def connections_stock_accounts():
+        """Several accounts at once: «Проверить выбранные» (reads) or «Передать остатки выбранным» (what the cycle would send)."""
+        conn = get_conn()
+        kind = "check" if request.form.get("action") == "check" else "push_all"
+        kwargs = {"popen": app.config["POPEN"]} if app.config.get("POPEN") else {}
+        ids = sorted({int(v) for v in request.form.getlist("account") if v.isdigit()})
+        if not ids:
+            flash("Не выбрано ни одного аккаунта.")
+        for account_id in ids:
+            account = connections.get_account(conn, account_id)
+            if account is not None:
+                flash(avito_stock.start_job(conn, app.config, account, kind, author(), **kwargs))
+        back = request.form.get("back", "")
+        return redirect(back if back.startswith("/connections/avito/") else "/connections/avito")
 
     @app.route("/connections/accounts/<int:account_id>/price-push", methods=["POST"])
     @login_required
