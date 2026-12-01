@@ -4,7 +4,6 @@ office's operations on every item (a sum set by hand, «Отменить нач�
 report, the analytics, the ledger, the point's page and the row of the Google table."""
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 
@@ -244,41 +243,6 @@ def test_the_arrival_keeps_its_point_and_tyres_and_the_day_it_left(tmp_path):
     assert not order_report.point_income(conn, START, "2026-12-19", a)["orders"]          # the day it left, not the day it came
 
 
-def test_old_rows_of_the_table_keep_their_sums(tmp_path):
-    from test_order_sheet import placed, stage as sheet_stage
-    from tires_sync import order_sheet as sheet
-    conn = order_db(tmp_path)
-    pid = point(conn, "Альфа")
-    mine = placed(conn, goods=(("111", 4),))
-    conn.execute("UPDATE order_card SET point_id = ? WHERE id = ?", (pid, mine))
-    handed(conn, mine, pid)
-    orders.move_card(conn, mine, sheet_stage(conn, "done")["id"], NOW, "owner")
-    orders.record_sales(conn, mine, "2026-11-28", NOW, "owner", "2026-11-28")
-    report = order_report.build(conn, "2026-11-28", "2026-11-28")
-    assert report["handoff"]["fee"] == 0                                                   # the report: no bonus before 01.12
-    for _ in range(2):                                                                     # sent twice: the same profit, the report's
-        rows = sheet.rows_of(conn, mine, NOW)
-        assert round(sum(r["Прибыль ₽"] for r in rows.values()), 2) == report["total"]["net"]
-        conn.execute("INSERT OR IGNORE INTO sheet_order (order_id, placed_at) VALUES (?, ?)", (mine, NOW))
-        conn.execute("UPDATE sheet_order SET rows = ? WHERE order_id = ?", (json.dumps(rows), mine))
-        conn.commit()
-    old = placed(conn, goods=(("222", 4),))                                                # sold 20.11: the old sums, for ever
-    conn.execute("UPDATE order_card SET point_id = ? WHERE id = ?", (pid, old))
-    handed(conn, old, pid)
-    orders.move_card(conn, old, sheet_stage(conn, "done")["id"], NOW, "owner")
-    orders.record_sales(conn, old, "2026-11-20", NOW, "owner", "2026-11-20")
-    margin = order_report.build(conn, "2026-11-20", "2026-11-20")["total"]["margin"]
-    for _ in range(2):
-        rows = sheet.rows_of(conn, old, NOW)
-        assert round(sum(r["Прибыль ₽"] for r in rows.values()), 2) == round(margin - 75 - 50, 2)  # 75 + 50 ₽ an order, as written
-        conn.execute("INSERT OR IGNORE INTO sheet_order (order_id, placed_at) VALUES (?, ?)", (old, NOW))
-        conn.execute("UPDATE sheet_order SET rows = ? WHERE order_id = ?", (json.dumps(rows), old))
-        conn.commit()
-    point_payouts.fix_items(conn, [(pid, "order:%d" % old)], "issue", 0, "ошибка", NOW, "owner", "2026-11-01", "2026-11-30")
-    rows = list(sheet.rows_of(conn, old, NOW).values())                                    # a sum set by the office: as everywhere
-    assert round(sum(r["Прибыль ₽"] for r in rows), 2) == order_report.build(conn, "2026-11-20", "2026-11-20")["total"]["net"]
-
-
 def test_only_the_money_right_says_the_tyres_never_came_and_takes_it_back(tmp_path):
     from tires_sync import store, users
     app, owner, tok, conn, a, b = panel(tmp_path)
@@ -469,9 +433,8 @@ def test_the_ledger_page_operations(tmp_path):
 
 # ---- 3. one count: the row of the Google table ---------------------------------------------------------------------------------------
 
-def test_the_row_of_the_table_follows_a_sum_set_by_hand(tmp_path):
+def test_a_sum_set_by_hand_counts_in_the_report(tmp_path):
     from test_order_sheet import placed, stage as sheet_stage
-    from tires_sync import order_sheet as sheet
     conn = order_db(tmp_path)
     pid = point(conn, "Альфа")
     mine = placed(conn, goods=(("111", 4),))
@@ -480,10 +443,8 @@ def test_the_row_of_the_table_follows_a_sum_set_by_hand(tmp_path):
     orders.move_card(conn, mine, sheet_stage(conn, "done")["id"], NOW, "owner")
     orders.record_sales(conn, mine, "2026-12-10", NOW, "owner", "2026-12-10")
     point_payouts.fix_items(conn, [(pid, "order:%d" % mine)], "handoff", 10, "часть бонуса", NOW, "owner")
-    rows = list(sheet.rows_of(conn, mine, NOW).values())
     report = order_report.build(conn, "2026-12-10", "2026-12-10")
-    assert report["handoff"]["fee"] == 10
-    assert round(sum(r["Прибыль ₽"] for r in rows), 2) == report["total"]["net"]
+    assert report["handoff"]["fee"] == 10                    # the Google table no longer follows the report (the owner 2026-12-01: «Условия расчёта»)
 
 
 # ---- 5, 6. the point's pages -------------------------------------------------------------------------------------------------------
@@ -567,13 +528,6 @@ def _income(conn, pid, start, end):
     return {e["order"]: (e["issue"], e["oth"]) for e in order_report.point_income(conn, start, end, pid)["orders"]}
 
 
-def _sheet_matches(conn, b, start, end):
-    from tires_sync import order_sheet as sheet
-    rows = sheet.rows_of(conn, b, NOW)
-    margin = sum(r["margin_total"] for r in order_report._counted(conn, sales.list_sales(conn, start, end)) if r["note"] == "Заказ №%d" % b)
-    return round(sum(r["Прибыль ₽"] for r in rows.values()), 2), round(margin, 2)
-
-
 def test_the_point_sold_from_oth_after_the_first_of_december_gets_the_issue_and_the_bonus(tmp_path, monkeypatch):
     conn = order_db(tmp_path)
     a = point(conn, "Альфа")
@@ -585,8 +539,6 @@ def test_the_point_sold_from_oth_after_the_first_of_december_gets_the_issue_and_
     assert order_report.waiting(conn, "2026-12-12", a) == []                     # the chain ended: nothing «к начислению»
     rep = order_report.build(conn, START, END)
     assert rep["oth"]["pieces"] == 4 and rep["oth"]["fee"] == 200 and rep["fees"]["issue"] == 300
-    profit, margin = _sheet_matches(conn, b, START, END)
-    assert profit == round(margin - 300 - 200, 2)                                 # the row of the table: the same sums as the report
 
 
 def test_the_point_sold_from_oth_before_the_first_of_december_gets_the_issue_only(tmp_path, monkeypatch):
@@ -595,8 +547,6 @@ def test_the_point_sold_from_oth_before_the_first_of_december_gets_the_issue_onl
     first, x = _on_oth(conn, monkeypatch, a, "2026-11-28T10:00:00")
     b = _point_sells(conn, x, "2026-11-29", "менеджер Альфа")
     assert _income(conn, a, "2026-11-01", "2026-11-30") == {b: (300, 0)}         # the bonus of «На ОТХ» from 01.12
-    profit, margin = _sheet_matches(conn, b, "2026-11-01", "2026-11-30")
-    assert profit == round(margin - 300, 2)
 
 
 def test_the_office_sold_from_oth_gets_the_point_the_issue_without_the_bonus(tmp_path, monkeypatch):
@@ -607,8 +557,6 @@ def test_the_office_sold_from_oth_gets_the_point_the_issue_without_the_bonus(tmp
     assert any(e["kind"] == "point" and e["text"].startswith(order_report.OTH_SOLD_EVENT) for e in orders.list_events(conn, b))
     assert _income(conn, a, START, END) == {b: (300, 0)}                         # one issue, no bonus
     assert order_report.build(conn, START, END)["oth"]["fee"] == 0
-    profit, margin = _sheet_matches(conn, b, START, END)
-    assert profit == round(margin - 300, 2)
     other, y = _on_oth(conn, monkeypatch, a, DAY)                                 # the office moves a record to «Выполнено»
     assert orders.move_card(conn, y, stage(conn, "done"), "2026-12-13T10:00:00", "owner")
     orders.record_sales(conn, y, "2026-12-13", NOW, "owner", "2026-12-13")
@@ -631,8 +579,6 @@ def test_the_old_way_sold_from_oth_is_one_item_on_the_day_of_the_sale(tmp_path):
     got = order_report.point_income(conn, START, END, a)["orders"]
     assert [(e["item"], e["day"], e["issue"], e["oth"]) for e in got] == [("order:%d" % cid, "2026-12-12", 300, 200)]
     assert order_report.build(conn, START, END)["fees"]["issue"] == 300
-    profit, margin = _sheet_matches(conn, cid, START, END)
-    assert profit == round(margin - 300 - 200, 2)                                 # the row of the table: the report's sums
     assert [e["status"] for e in point_payouts.items(conn, START, END, a)] == ["unpaid"]
 
 
@@ -685,8 +631,6 @@ def test_the_bonuses_never_add_up_on_the_tyres_from_the_points_own_oth(tmp_path,
     assert (entry["order"], entry["issue"], entry["oth"], entry["handoff"]) == (b, 300, 200, 0)
     rep = order_report.build(conn, START, END)
     assert rep["handoff"]["fee"] == 0 and rep["oth"]["fee"] == 200
-    profit, margin = _sheet_matches(conn, b, START, END)
-    assert profit == round(margin - 300 - 200, 2)
     conn.execute("UPDATE order_handoff SET point_id = ? WHERE order_id = ?", (q, b))     # handed by another point: its bonus stays
     conn.commit()
     assert {e["order"]: e["handoff"] for e in order_report.point_income(conn, START, END, q)["orders"]} == {b: 200}

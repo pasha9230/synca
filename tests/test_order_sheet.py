@@ -187,22 +187,25 @@ def test_realization_follows_the_legend(table, code, kind, letter):
     assert {r["Реализация"] for r in sheet.rows_of(conn, mine, NOW).values()} == {letter}
 
 
-def test_the_profit_is_the_analytics_one_and_the_rows_add_up_to_the_net(table):
+def test_the_profit_is_counted_by_the_terms_of_the_panel(table):
+    """The owner 2026-12-01: profit = (sale − MIM) + MIM × (условие % + ЕЖ %), no payment to the point; «Условие ₽» and «ЕЖ ₽» apart;
+    profit % = the margin (over the sale); only a sold order («Р»/«Б»); no term for the brand: nothing (never a made-up 0)."""
     conn, box, fake = table
-    mine = placed(conn, goods=(("111", 4), ("222", 2)))
+    from tires_sync import calc_terms
+    mine = placed(conn, goods=(("111", 4), ("222", 2)))                  # MIM 4000, sale 5000 a tyre; brand «b», summer, R16
     orders.move_card(conn, mine, stage(conn, "done")["id"], NOW, "owner")
-    assert {r["Прибыль ₽"] for r in sheet.rows_of(conn, mine, NOW).values()} == {""}                  # no sale written: no profit
-    orders.record_sales(conn, mine, "2026-10-23", NOW, "owner", "2026-10-23")
+    assert {r["Прибыль ₽"] for r in sheet.rows_of(conn, mine, NOW).values()} == {""}                  # no term: no profit
+    calc_terms.add_term(conn, {"brand_key": "b", "season": "", "radius": "", "supplier_pct": "15", "our_pct": "2",
+                               "valid_from": "2026-10-01"}, NOW, "owner")
     rows = list(sheet.rows_of(conn, mine, NOW).values())
-    report = order_report.build(conn, "2026-10-23", "2026-10-23")
-    # the owner 2026-11-26: the report counts 75 ₽ a tyre from 23.10; a row of the table of before 27.11 keeps the sum it was written with
-    assert report["total"]["fee"] == 450.0
-    assert round(sum(r["Прибыль ₽"] for r in rows), 2) == round(report["total"]["margin"] - 75, 2)
-    for r in rows:
-        assert r["Прибыль %"] == round(r["Прибыль ₽"] * 100.0 / r["Сумма продажи"], 1)
-    assert rows[0]["Прибыль ₽"] != rows[1]["Прибыль ₽"]                                               # the fee is shared by the sum of the sale
-    orders.reverse_sales(conn, mine, NOW, "owner")
-    assert {r["Прибыль ₽"] for r in sheet.rows_of(conn, mine, NOW).values()} == {""}
+    assert [(r["Прибыль ₽"], r["Прибыль %"], r["Условие ₽"], r["ЕЖ ₽"]) for r in rows] == [
+        (6720.0, 33.6, 2400.0, 320.0),                                    # 20000 − 16000 + 16000 × 15 % + 16000 × 2 %
+        (3360.0, 33.6, 1200.0, 160.0)]
+    assert not orders.get_card(conn, mine)["sale_ids"]                    # no sale written: the terms count all the same
+    other = placed(conn, goods=(("111", 4),))                             # not sold yet: no profit
+    assert {(r["Прибыль ₽"], r["Условие ₽"], r["ЕЖ ₽"]) for r in sheet.rows_of(conn, other, NOW).values()} == {("", "", "")}
+    orders.move_card(conn, other, stage(conn, "cancel")["id"], NOW, "owner", {"cancel_reason": "отказ"})
+    assert {r["Прибыль ₽"] for r in sheet.rows_of(conn, other, NOW).values()} == {""}                  # «О»: none (the owner)
 
 
 def test_the_notices_are_the_time_the_last_message_went(table):
@@ -963,7 +966,7 @@ def test_a_sheet_without_the_account_column_takes_the_rows_and_the_check_warns(t
     assert events(conn, mine) == ["Записано в Google-таблицу: 2 стр."]
     said = sheet.check(conn, box, fake)
     assert said.startswith("Таблица отвечает") and "Нет колонки «Аккаунт»" in said
-    assert fake.posts[-1]["optional"] == ["Аккаунт"] and "Строк с меткой" not in said     # an older script: no word of the marks
+    assert fake.posts[-1]["optional"] == ["Аккаунт", "Условие ₽", "ЕЖ ₽"] and "Строк с меткой" not in said     # an older script: no word of the marks
     fake.marks = {"marked": 2, "moved": 0, "blocked": 0, "filter_outside": True, "optional": True}
     said = sheet.check(conn, box, fake)                                    # the script of 2026-11-02 looks at the marks all the same
     assert "Нет колонки «Аккаунт»" in said and "Строк с меткой (скрытая колонка «tires_id»): 2" in said and "Фильтр на листе" in said

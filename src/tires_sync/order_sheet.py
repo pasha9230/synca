@@ -23,17 +23,17 @@ import urllib.parse
 from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import connections, order_engine as engine, order_merge, order_report, orders, oth_sale, sales as sales_store, store, users
+from . import connections, order_engine as engine, order_merge, order_report, orders, oth_sale, store, users
 
 KIND = "gsheet"
 SHEET = "Заказы"
 COLUMNS = ("Дата счета", "№ заказа MIM", "Перемещение MIM", "Артикул", "Наименование", "Кол-во", "Цена MIM", "Сумма MIM",
            "Цена продажи", "Сумма продажи", "Имя", "Телефон", "ПВЗ", "Этап", "Реализация", "Списание", "Прибыль %", "Прибыль ₽",
-           "Уведомление точке", "Уведомление клиенту", "Аккаунт", "Примечание")
+           "Уведомление точке", "Уведомление клиенту", "Аккаунт", "Условие ₽", "ЕЖ ₽", "Примечание")
 OWNERS = ("Примечание",)                    # never filled (the owner 2026-10-30): «Примечание» is the people's; «Дата» is gone (2026-11-01)
 NOTE_FLAG = "_oth_sold"                     # an order whose tyres were sold from «На ОТХ» (part D): «N шт продали с ОТХ, осталось M шт» (the owner
                                             # 28.11, over the comment of 13.11) is APPENDED to «Примечание» (oth_note_ops), never written over it
-OPTIONAL = ("Аккаунт",)                     # the owner 2026-11-02: sent apart («extra»), written only where the sheet has the column; a sheet
+OPTIONAL = ("Аккаунт", "Условие ₽", "ЕЖ ₽")  # the owner 2026-11-02 (the two parts of the terms: 2026-12-01): sent apart («extra»), written only where the sheet has the column; a sheet
                                             # without it (or a script before 2026-11-02, which never reads «extra») takes the rest all the same.
                                             # Not written once: when the value changes (changes) a written row follows it, over a correction in the cell
                                             # (the owner 2026-11-10: the responsible changed — the written rows are theirs; here the panel wins)
@@ -284,50 +284,32 @@ def _sent(conn, card_id: int) -> Dict[str, str]:
     return out
 
 
-# the rows of the orders sold before this day keep the bonuses they were written with (order_report.legacy_fee: 50 ₽ for a handed client,
-# the bonus of «На ОТХ» to the owner working as the point too) — for ever, whatever is sent when: the move of the bonuses to 2026-12-01 (the owner 2026-11-25) sends no recount of
-# old rows (the review 2026-11-26); from this day the rows are counted as the report; a sum the office sets counts as everywhere
-KEEPS_BEFORE = "2026-11-27"
+TERMS_PART, OWN_PART = "Условие ₽", "ЕЖ ₽"              # the owner 2026-12-01: the two parts of the supplier's money, each a column of its own
 
 
-def _profits(conn, card: dict) -> Dict[int, Tuple[float, float]]:
-    """Position → (profit ₽, profit %) as the analytics counts it (order_report): the margin of the position's sale (at WebMIM's price where
-    there is one) less its share of the order's fixed sums (order_report.fee_parts — the fee of the issue, the bonus of a handed-over client
-    and of the tyres sold from «На ОТХ» — with the sums the office set, order_report.fixes), shared by the sum of
-    the sale, so the rows add up to the net profit of the order. None before the sale is written and after it is reversed."""
-    ids = [i for i in card["sale_ids"] if i > 0]
-    if not ids or len(ids) != len(card["sale_ids"]):
+def _profits(conn, card: dict, sold: bool) -> Dict[int, Tuple[float, float, float, float]]:
+    """Position → (profit ₽, profit %, «Условие ₽», «ЕЖ ₽») by «Условия расчёта» (the owner 2026-12-01): the sale less the purchase at WebMIM's
+    price, plus the supplier's money the terms bring for it — the condition (calc_terms «Условия поставщика %») and ЕЖ («ЁЖ %») of the
+    purchase: profit = (Сумма продажи − Сумма MIM) + Сумма MIM × (условие % + ЕЖ %) / 100. The owner sells below the supplier's price on
+    purpose: the bonus comes after the marking codes of the done orders are written off. No payment to the point is taken off (the owner:
+    the manual count of the table). Profit % = the margin: the profit over the sale. Only an order sold (`sold`: «Р»/«Б»); a position with
+    no purchase or no term in force: none (never a made-up 0)."""
+    if not sold:
         return {}
-    names = [c.strip() for c in sales_store.COLUMNS.split(",")]
-    rows = {r[0]: dict(zip(names, r)) for r in conn.execute("SELECT %s FROM sale WHERE id IN (%s) AND reversed_at IS NULL"
-                                                             % (sales_store.COLUMNS, ",".join("?" * len(ids))), ids)}
-    if len(rows) != len(ids):
-        return {}
-    counted = {r["id"]: r for r in order_report._counted(conn, [rows[i] for i in ids])}
-    # the report's one count (the owner 2026-11-28): the fees, the bonuses, the sums the office set and the KPI the order closes; the rows
-    # of the orders sold before KEEPS_BEFORE keep the bonuses they were written with (no recount of old rows)
-    fee = order_report.order_fee(conn, int(card["id"]), list(counted.values()), keeps_before=KEEPS_BEFORE)
-    total = sum(r["sale_total"] for r in counted.values())
-    pairs = _pair(card["items"], [counted[i] for i in ids])
+    from . import calc_terms
+    terms, day = calc_terms.list_terms(conn), calc_terms.order_day(conn, card)
     out = {}
-    for item_id, sale in pairs.items():
-        share = fee * (sale["sale_total"] / total if total else 1.0 / len(ids))
-        profit = round(sale["margin_total"] - share, 2)
-        out[item_id] = (profit, round(profit * 100.0 / sale["sale_total"], 1) if sale["sale_total"] else 0.0)
-    return out
-
-
-def _pair(items: List[dict], sales: List[dict]) -> Dict[int, dict]:
-    """The sale of each position: written one per position in the order of the positions (orders.record_sales); a position changed since
-    is paired by its code and pieces."""
-    if len(items) == len(sales) and all(str(i["goods_id"]) == str(s["goods_id"]) for i, s in zip(items, sales)):
-        return {i["id"]: s for i, s in zip(items, sales)}
-    left, out = list(sales), {}
-    for i in items:
-        found = next((s for s in left if str(s["goods_id"]) == str(i["goods_id"]) and int(s["pieces"]) == int(i["qty"])), None)
-        if found is not None:
-            left.remove(found)
-            out[i["id"]] = found
+    for item in card["items"]:
+        qty, buy, sell = int(item["qty"]), round(float(item["supplier_price"]), 2), round(float(item["sale_unit"]), 2)
+        if qty < 1 or buy <= 0:
+            continue
+        term = calc_terms.pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day)
+        if term is None:
+            continue
+        purchase, sale = round(buy * qty, 2), round(sell * qty, 2)
+        cond, own = round(purchase * term["supplier_pct"] / 100.0, 2), round(purchase * term["our_pct"] / 100.0, 2)
+        profit = round(sale - purchase + cond + own, 2)
+        out[item["id"]] = (profit, round(profit * 100.0 / sale, 1) if sale else 0.0, cond, own)
     return out
 
 
@@ -362,7 +344,7 @@ def rows_of(conn, card_id: int, placed_at: str, with_note: bool = False) -> Dict
     script makes them dates); the phone is sheet_phone. «Список» of the panel shows card_rows (the comment, the panel's phone)."""
     card = orders.get_card(conn, card_id)
     phone, account = sheet_phone(card["client_phone"]), account_label(conn, card)
-    return {mark: dict({c: row[c] for c in SENT}, **{"Телефон": phone, "Аккаунт": account},
+    return {mark: dict({c: row[c] for c in SENT}, **{"Телефон": phone, "Аккаунт": account, TERMS_PART: row[TERMS_PART], OWN_PART: row[OWN_PART]},
                        **({NOTE_FLAG: True, "Примечание": row[OTH_NOTE]} if row.get(NOTE_FLAG) else {}),      # the note of a sale from OTH (28.11)
                        **({"_note": row.get("Примечание") or ""} if with_note else {}))      # «Примечание» of the panel (resync)
             for mark, row in card_rows(conn, card, placed_at, _sent(conn, card_id)).items()}
@@ -383,8 +365,9 @@ def account_label(conn, card: dict) -> str:
 def card_rows(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] = None) -> Dict[str, dict]:
     """rows_of of a card already read; the list of «Заказы» (orders_list) shows the same values. `sent` None: the columns of the
     notifications are empty (not looked up)."""
-    card_id, profits = card["id"], _profits(conn, card)
+    card_id = card["id"]
     common = common_of(conn, card, placed_at, sent)
+    profits = _profits(conn, card, common["Реализация"] in (REALIZED, FROM_STOCK))     # sold: «Р»/«Б» (the owner 2026-12-01)
     from_oth = oth_sale.from_number(conn, card_id)                 # the positions taken from «На ОТХ»: «Б», the WebMIM order they came from
     merged = order_merge.items_of(conn, card_id)                   # a merge (the owner 2026-10-30); its links are in the panel's history only
     from . import order_webmim
@@ -398,15 +381,17 @@ def card_rows(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] =
         if extra:
             whole, qty = qty, qty - extra["qty"]                     # the first part keeps its pieces; the profit is shared by the pieces
             share = (lambda value, n: round(value * n / whole, 2)) if whole else (lambda value, n: 0.0)    # no pieces: no profit in either
+            parts = [share(v, extra["qty"]) for v in (profit[0], profit[2], profit[3])] if profit else None
             out[extra_key(card_id, item["id"])] = dict(common, **{
                 "№ заказа MIM": extra["webmim_number"], "Перемещение MIM": extra["transfer_number"], "Дата счета": day_of_number(conn, extra["webmim_number"]),
                 "Артикул": item["code"] or item["goods_id"], "Наименование": item["name"], "Кол-во": extra["qty"], "Цена MIM": buy,
                 "Сумма MIM": round(buy * extra["qty"], 2), "Цена продажи": sell, "Сумма продажи": round(sell * extra["qty"], 2),
-                "Прибыль ₽": share(profit[0], extra["qty"]) if profit else "", "Прибыль %": profit[1] if profit else "",
+                "Прибыль ₽": parts[0] if profit else "", "Прибыль %": profit[1] if profit else "",
+                TERMS_PART: parts[1] if profit else "", OWN_PART: parts[2] if profit else "",
                 "Примечание": " ".join(("добавлено к заказу. %s" % (common["Примечание"] or "")).split())})
             if profit:                                               # the first row: what the second does not have (the sum is exact)
-                second = out[extra_key(card_id, item["id"])]["Прибыль ₽"]
-                profit = (round(profit[0] - second, 2) if whole else 0.0, profit[1])
+                profit = ((round(profit[0] - parts[0], 2), profit[1], round(profit[2] - parts[1], 2), round(profit[3] - parts[2], 2))
+                          if whole else (0.0, profit[1], 0.0, 0.0))
             if qty < 1 and not extra["in_base"]:                    # a new position: it never had a row of the first order
                 continue
         if item["id"] in from_oth:
@@ -420,7 +405,8 @@ def card_rows(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] =
         out[key(card_id, item["id"])] = dict(row, **{
             "Артикул": item["code"] or item["goods_id"], "Наименование": item["name"], "Кол-во": qty, "Цена MIM": buy,
             "Сумма MIM": round(buy * qty, 2), "Цена продажи": sell, "Сумма продажи": round(sell * qty, 2),
-            "Прибыль ₽": profit[0] if profit else "", "Прибыль %": profit[1] if profit else ""})
+            "Прибыль ₽": profit[0] if profit else "", "Прибыль %": profit[1] if profit else "",
+            TERMS_PART: profit[2] if profit else "", OWN_PART: profit[3] if profit else ""})
     return out
 
 
@@ -1263,7 +1249,7 @@ def _repair_write(conn, http: Transport, url: str, secret: str, now: str, author
 # sending only what changed since it wrote (`written`), would never set them right. The owner 28.11: nobody changes the sheet by hand, the
 # panel is the truth. `python -m tires_sync sheet-resync` (and «Сверить таблицу с панелью» of the owner) sends every row written of every
 # order followed («Вести заказы, оформленные с», any stage) whole: every column the panel writes into a new row (SENT and «Аккаунт»), as
-# it would write it now — but the profit of the rows of orders placed before KEEPS_BEFORE stays what was written (no recount). The script
+# it would write it now (the profit too: «Условия расчёта», the owner 2026-12-01 — the old rows are counted the same way). The script
 # of 28.11 compares each cell and writes the ones that differ (a row cleared by hand is filled again; a row whose «Артикул» or «Телефон»
 # is not what the panel wrote too, said apart: the owner 28.11, only the panel changes them). «Примечание»: the owner's text
 # stays, the panel's is put after it once (« · »), an empty one gets the panel's; the fill grey before «Заказ оформлен», our grey taken off after.
@@ -1277,7 +1263,6 @@ def _repair_write(conn, http: Transport, url: str, secret: str, now: str, author
 # `written` is what the sheet has: the row is followed again (no `_missing`, no baseline of the phone). A script before 28.11 writes
 # nothing (REPAIR_CHECK) and the panel says a new deployment is needed.
 
-PROFIT = ("Прибыль ₽", "Прибыль %")
 RESYNCED = "Google-таблица сверена с панелью: исправлено %d стр. (%s)."
 EDITED_RESYNC = "артикул/телефон в строке не совпадал с панелью"
 KEEP_SAID = "не трогаем (решите вручную)"
@@ -1287,11 +1272,8 @@ UNSURE = "не подтверждено (%s) — повторите сверку
 
 
 def _sync_values(c: dict) -> dict:
-    """The row as the panel writes it now (SENT, «Аккаунт»; «Примечание» goes apart, as «note»); the profit of an order placed before KEEPS_BEFORE as
-    written (KEEPS_BEFORE: no recount of old rows)."""
+    """The row as the panel writes it now (SENT and OPTIONAL; «Примечание» goes apart, as «note»)."""
     values = dict(c["op"]["fields"], **c["op"].get("extra", {}))
-    if c["placed_at"][:10] < KEEPS_BEFORE:
-        values.update({k: c["written"][k] for k in PROFIT if k in c["written"]})
     values.pop("Примечание", None)
     return values
 

@@ -40,6 +40,9 @@ def heads(html):
 
 
 def sold(conn, card_id):
+    from tires_sync import calc_terms
+    if not calc_terms.list_terms(conn):                  # the profit of the list: by «Условия расчёта» (the owner 2026-12-01)
+        calc_terms.add_term(conn, {"brand_key": "b", "season": "", "radius": "", "supplier_pct": "10", "our_pct": "2", "valid_from": "2026-10-01"}, NOW, "owner")
     stage = next(s for s in orders.list_stages(conn) if s["code"] == "done")
     orders.move_card(conn, card_id, stage["id"], NOW, "owner")
     orders.record_sales(conn, card_id, "2026-10-23", NOW, "owner", "2026-10-23")
@@ -68,7 +71,7 @@ def test_a_row_is_what_goes_to_the_google_table(panel):
     table = list(sheet.rows_of(conn, mine, NOW).values())                        # the table: the same values, but no «Дата» nor «Примечание»
     assert [{c: t[c] for c in sheet.SENT if c != "Телефон"} for t in table] == [{c: e[c] for c in sheet.SENT if c != "Телефон"} for e in expected]
     assert table[0]["Телефон"] == sheet.sheet_phone(orders.get_card(conn, mine)["client_phone"])      # and the phone as 89… (2026-10-30)
-    assert all(isinstance(r["values"]["Прибыль ₽"], float) for r in got)                       # the sale is written: the analytics' profit
+    assert all(isinstance(r["values"]["Прибыль ₽"], float) for r in got)                       # sold: the profit by «Условия расчёта»
     html = client.get("/orders?v=list").get_data(as_text=True)
     assert 'data-href="/orders/%d"' % mine in html and "26R-922352" in html and "Шина 222" in html
     assert rub(expected[0]["Сумма MIM"]) in html and rub(expected[0]["Прибыль ₽"]) in html
