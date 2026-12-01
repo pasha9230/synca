@@ -399,6 +399,8 @@ def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, 
         fee, counted = order_report.issue_fee(rates, by_point, int(point_id), day, pieces)
         if not counted:                                                        # a day of the count once an order: no rate a tyre
             raise PayoutError("Количество по ручному подсчёту: в этот день выплата считалась за заказ, укажите сумму.")
+        if amount is not None and float(amount) < 0 and not hold:
+            raise PayoutError("Сумма без минуса: удержание — «Удержать».")
         if amount is not None and round(abs(float(amount)), 2) != fee:
             raise PayoutError("Укажите сумму или количество: по ставке %s × %d шт. = %s." % (_money(fee / pieces), pieces, _money(fee)))
         amount = fee
@@ -821,7 +823,10 @@ def close_period(conn, upto, point_id, now: str, author: str, expect: Optional[D
         keep = ("point", "count", "amount", "waiting_count", "waiting_pieces", "waiting_sum")
         groups = [(p["point_id"], [p], [e for e in found["picked"] if e["point_id"] == p["point_id"]]) for p in found["points"]] \
             if found["point_ids"] else [(found["point_id"], found["points"], found["picked"])]
+        covered = {pid for c in closings(conn) if not c["cancelled_at"] and c["upto"] >= found["upto"] for pid in c["points"]}
         for owner, rows, picked in groups:
+            if found["point_ids"] and not picked and owner in covered:      # several points: one already closed gets no empty closing
+                continue
             ids: List[int] = []
             amount, count = round(sum(e["due"] for e in picked), 2), len(picked)
             if picked:

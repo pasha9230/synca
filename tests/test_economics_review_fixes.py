@@ -8,7 +8,7 @@ import pytest
 from helpers import catalog_xml, commodity_xml
 from panel_helpers import login, make_app, post
 from test_economics_pages import NOW, ROWS, setup
-from tires_sync import sales, store, terms
+from tires_sync import sales, store
 
 OK_FORM = dict(goods_id="1", ad_kind="single", pieces="4", sale_total="19240", day="2026-10-05", account_id="", point="", note="")
 
@@ -93,56 +93,8 @@ def test_period_links_keep_the_other_filters_and_the_window_stays_sliding(tmp_pa
     assert 'name="from"' in custom and 'name="p"' not in custom
 
 
-# --- terms: tolerant numbers, sizes, brands, replacement ----------------------------------------------------------------------
-
-@pytest.mark.parametrize("text,expected", [
-    ("до R17 вкл.", "small"), ("от R15 до R17 вкл.", "small"), ("выше R17", "large"), ("R18+", "large"), ("R18-R22", "large"), ("≥R18", "large"),
-    ("R18 и более", "large"), ("R16", "small"), ("R20", "large"), ("все радиусы", "all"), ("small", "small"), ("large", "large"),
-    ("от R15 до R22", "all"), ("", None), ("что-то", None)])
-def test_sizes_of_the_table_are_understood(text, expected):
-    assert terms._size(text) == expected
-
-
-def test_percent_signs_minus_signs_and_blank_markdown(tmp_path):
-    conn = store.connect(tmp_path / "t.db")
-    csv_text = "Бренд;Сезон;Диаметр;Уценка;Скидка;Бонус\nIKON;зима;все радиусы;-8,50%;;13 %\nIKON;лето;все радиусы;−5;;7\nIKON;зима;до R17;;;7\n"
-    done, errors = terms.import_csv(conn, csv_text, "2026-09-01", ["IKON TYRES"], "2026-10-09T10:00:00", "owner")
-    assert done == 2 and len(errors) == 1 and "не заполнена уценка" in errors[0]
-    got = {(t["season"]): t for t in terms.list_terms(conn)}
-    assert got["winter"]["markdown_pct"] == -8.5 and got["winter"]["bonus_pct"] == 13.0 and got["summer"]["markdown_pct"] == -5.0
-
-
-def test_a_new_import_of_the_same_date_replaces_that_date_and_a_failed_one_changes_nothing(tmp_path):
-    from tires_sync import economics
-    conn = store.connect(tmp_path / "t.db")
-    first = "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-5\nIKON;лето;все радиусы;-4\n"
-    terms.import_csv(conn, first, "2026-09-01", ["IKON TYRES"], "2026-10-09T10:00:00", "owner")
-    terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nIKON;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T11:00:00", "owner")
-    from tires_sync import calc_terms
-    rows = terms.list_terms(conn)
-    assert len(rows) == 3                         # the new file only («все радиусы» also written for «до R17» and «выше R17»)
-    assert economics.pick_terms(rows, "IKON TYRES", "winter", 16, "2026-09-02")["markdown_pct"] == -6.0
-    assert economics.pick_terms(rows, "IKON TYRES", "summer", 16, "2026-09-02") is None             # summer of the old file no longer counts
-    assert len(calc_terms.list_terms(conn, with_replaced=True)) == 9                               # …but it is kept, marked
-    done, errors = terms.import_csv(conn, "Бренд;Сезон;Диаметр;Уценка\nNobody;зима;все радиусы;-6\n", "2026-09-01", ["IKON TYRES"], "2026-10-09T12:00:00", "owner")
-    assert done == 0 and errors and len(terms.list_terms(conn)) == 3                                       # nothing valid: nothing replaced
-    assert [e["action"] for e in store.list_audit(conn, 10)] == ["terms_imported", "terms_imported"]
-
-
-def test_brand_names_are_matched_without_the_noise_words_and_across_suppliers():
-    keys = ["IKON TYRES", "S2:IKON TYRES", "PIRELLI", "PIRELLI FORMULA", "S2:PIRELLI FORMULA"]
-    assert terms.resolve_brand("Tyres", keys) is None
-    assert terms.resolve_brand("Ikon Tyres", keys) == "IKON TYRES"
-    assert terms.resolve_brand("Ikon", keys) == "IKON TYRES"                       # the first supplier's key wins over S2:
-    assert terms.resolve_brand("Formula", keys) == "PIRELLI FORMULA"
-    assert terms.resolve_brand("Pirelli", keys) == "PIRELLI"
-    assert terms.resolve_brand("", keys) is None and terms.resolve_brand("Nope", keys) is None
-
-
-def test_apply_pricing_refuses_a_bad_day_and_the_journal_speaks_russian(tmp_path):
+def test_the_journal_speaks_russian(tmp_path):
     app, client, tok, conn = setup(tmp_path)
-    post(client, "/economics/terms/apply-pricing", tok, day="yesterday")
-    assert "ГГГГ-ММ-ДД" in client.get("/economics/terms").get_data(as_text=True)
     post(client, "/economics/sales/add", tok, **OK_FORM)
     post(client, "/economics/params", tok, fee_pct="5", promo_pct="1")
     history = client.get("/history").get_data(as_text=True)

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS calc_terms (
     id INTEGER PRIMARY KEY AUTOINCREMENT, brand_key TEXT NOT NULL, season TEXT NOT NULL DEFAULT '', radius INTEGER NOT NULL DEFAULT 0,
     size_class TEXT NOT NULL DEFAULT '', supplier_pct REAL NOT NULL, our_pct REAL NOT NULL, discount_pct REAL, bonus_pct REAL,
     markdown_pct REAL, valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
-    replaced TEXT NOT NULL DEFAULT ''          -- «заменено загрузкой CSV ДД.ММ»: no longer counts, kept for the history (terms.import_csv)
+    replaced TEXT NOT NULL DEFAULT ''          -- «заменено загрузкой CSV ДД.ММ»: no longer counts, kept for the history (the CSV upload, removed 2026-12-01)
 );
 CREATE INDEX IF NOT EXISTS calc_terms_brand ON calc_terms (brand_key, valid_from);
 CREATE TABLE IF NOT EXISTS sale (

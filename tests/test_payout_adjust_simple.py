@@ -52,6 +52,8 @@ def test_add_and_hold_a_sum_to_several_points_preview_then_write(tmp_path):
     for bad in ([], [999]):
         with pytest.raises(point_payouts.PayoutError):
             point_payouts.adjust_plan(conn, bad, "add", 100, None, "2026-12-14", "x", TODAY)
+    with pytest.raises(point_payouts.PayoutError):                                     # the old call: a minus with the tyres, not «Удержать»
+        point_payouts.adjust(conn, a, -150, "x", "2026-12-14", NOW, "owner", pieces=2)
     with pytest.raises(point_payouts.PayoutError):                                     # after today
         point_payouts.adjust_plan(conn, [a], "add", 100, None, "2026-12-16", "x", TODAY)
 
@@ -178,3 +180,6 @@ def test_settle_the_checked_points_fully_one_closing_each(tmp_path):
     point_payouts.cancel_close(conn, [x for x in found if x["point_id"] == b][0]["id"], NOW, "owner")
     conn.commit()
     assert (point_payouts.balance(conn, a, TODAY)["total"], point_payouts.balance(conn, b, TODAY)["total"]) == (0, 300)
+    # again with Альфа (all closed already) and Бета: no empty closing for Альфа
+    post(owner, "/points/payouts/close", tok, upto=TODAY, p=[str(a), str(b)], confirm="1", **{"expect_%d" % a: "0.00", "expect_%d" % b: "300.00"})
+    assert sorted(x["point_id"] for x in point_payouts.closings(conn) if not x["cancelled_at"]) == [a, b]
