@@ -41,6 +41,14 @@ def _back(start: str, end: str, point: str, pay: str, tab: str = "") -> str:
     return PAGE + "?" + urlencode(query)
 
 
+def _close_points(src):
+    """The points of a closing: none («Все точки»), one (an int) or several checked (a list; «Полностью рассчитать выбранные точки»)."""
+    ids = sorted({int(p) for p in src.getlist("p") if p.strip().isascii() and p.strip().isdigit()})
+    if not ids:
+        return None
+    return ids[0] if len(ids) == 1 else ids
+
+
 def _cards(conn, ids, cards: dict) -> None:
     """Order → {label, client}; an order deleted after its tyres came (the owner 2026-11-28): «заказ удалён»."""
     more = sorted(set(ids) - set(cards))
@@ -64,6 +72,56 @@ def _shown(found: list, pay: str) -> list:
     if pay in ("unpaid", "extra", "over"):
         return [e for e in found if e["due"] and e["status"] == pay]
     return [e for e in found if e["due"]]
+
+
+ADJUST_FIELDS = ("mode", "how", "amount", "pieces", "day", "period_from", "period_to", "reason_kind", "reason")
+
+
+def _adjust_fields(src) -> dict:
+    """The fields of the form «Корректировка» as typed (the window and «Изменить» keep them): the points checked (`points`; one `point_id`
+    of the old form too) and ADJUST_FIELDS."""
+    out = {k: str(src.get(k, "") or "").strip() for k in ADJUST_FIELDS}
+    out["points"] = [p.strip() for p in src.getlist("points") if p.strip()] or ([src.get("point_id", "").strip()] if src.get("point_id", "").strip() else [])
+    return out
+
+
+def _adjust_query(fields: dict) -> str:
+    from urllib.parse import urlencode
+    pairs = [("points", p) for p in fields.get("points", [])] + [(k, fields.get(k) or "") for k in ADJUST_FIELDS if fields.get(k)]
+    return urlencode(pairs)
+
+
+def _adjust_input(fields: dict) -> dict:
+    """The form's fields → adjust_plan's: the points, «Начислить»/«Удержать» (the old form: «−» before the sum is «Удержать»), a sum OR the
+    tyres (the choice «how»; the old form: the tyres if typed), the day, the reason (adjust_reason). PayoutError for the person."""
+    from ..amounts import parse_amount
+    points = []
+    for p in fields["points"]:
+        if not (p.isascii() and p.isdigit()):
+            raise point_payouts.PayoutError("Точка выбрана неверно.")
+        points.append(int(p))
+    typed, counted, mode = fields["amount"], fields["pieces"], fields["mode"]
+    how = fields["how"] if fields["how"] in ("sum", "count") else ("count" if counted else "sum")
+    amount = pieces = None
+    if how == "count":
+        if not (counted.isascii() and counted.isdigit()):                      # «²» and the like are digits for str.isdigit
+            raise point_payouts.PayoutError("Количество шин: целое число.")
+        pieces = int(counted)
+    elif typed:
+        try:
+            amount = parse_amount(typed)
+        except ValueError:
+            raise point_payouts.PayoutError("Сумма: нужно число.")
+        if mode not in point_payouts.MODES:
+            mode = "hold" if amount < 0 else "add"
+        elif amount < 0:
+            raise point_payouts.PayoutError("Сумма без минуса: удержание — переключатель «Удержать».")
+        amount = abs(amount)
+    if mode not in point_payouts.MODES:
+        mode = "add"
+    day = fields["day"] or local_iso()[:10]
+    reason = point_payouts.adjust_reason(fields["reason_kind"], fields["reason"], (fields["period_from"], fields["period_to"]))
+    return {"points": points, "mode": mode, "amount": amount, "pieces": pieces, "day": day, "reason": reason}
 
 
 def register(app) -> None:
@@ -118,6 +176,8 @@ def register(app) -> None:
                                close_day=point_payouts.default_close_day(today),
                                requests=point_payouts.open_requests(conn, today, report), ledger_from=point_payouts.LEDGER_FROM,
                                back=_back(start, end, str(point_id or ""), pay, tab), fix_parts=order_report.FIX_PARTS,
+                               adj=_adjust_fields(request.args), rates=point_payouts.rates_on(conn, today) if tab == "adjust" else {},
+                               reasons=point_payouts.REASONS, cancelled_word=point_payouts.CANCELLED,
                                filtered=start != point_payouts.LEDGER_FROM or end != today or point_id is not None or pay != "active")
 
     def _done():
@@ -131,15 +191,18 @@ def register(app) -> None:
         stays («К начислению», owed after the day); nothing is written until «Подтвердить» (POST)."""
         conn = get_conn()
         today = local_iso()[:10]
-        chosen = request.args.get("p", "").strip()
-        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) else None
-        upto = request.args.get("upto", "") or point_payouts.default_close_day(today)
+        point_id = _close_points(request.args)
+        full = request.args.get("full") == "1"
+        if full and not point_id:
+            flash("Отметьте точки, которые рассчитать полностью.")
+            return redirect(PAGE)
+        upto = today if full else request.args.get("upto", "") or point_payouts.default_close_day(today)
         try:
             found = point_payouts.close_preview(conn, upto, point_id, today)
         except point_payouts.PayoutError as err:
             flash(str(err))
             return redirect(PAGE)
-        return render_template("points_payouts_close.html", found=found, today=today, back=PAGE)
+        return render_template("points_payouts_close.html", found=found, today=today, back=PAGE, full=full)
 
     @app.route(PAGE + "/close", methods=["POST"])
     @login_required
@@ -147,8 +210,7 @@ def register(app) -> None:
         """«Подтвердить» of the window: the sums of each point (`expect_<point>`) the person saw; the server counts again, another sum
         refuses it all and shows the window again."""
         conn = get_conn()
-        chosen = request.form.get("p", "").strip()
-        point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) else None
+        point_id = _close_points(request.form)
         upto = request.form.get("upto", "")
         expect = None
         if request.form.get("confirm") == "1":
@@ -169,11 +231,12 @@ def register(app) -> None:
             conn.rollback()
             flash(str(err))
             from urllib.parse import urlencode
-            return redirect(PAGE + "/close?" + urlencode({"upto": upto, "p": chosen}))
+            ids = point_id if isinstance(point_id, list) else [point_id] if point_id else []
+            return redirect(PAGE + "/close?" + urlencode([("upto", upto)] + [("p", str(i)) for i in ids]))
         flash("Расчёт закрыт по %s: «Рассчитан» %d поз. на %s. Текущий период с %s." % (
             point_payouts.ru_day(done["upto"]), done["count"], point_payouts._money(done["amount"]),
             point_payouts.ru_day(point_payouts._next_day(done["upto"]))))
-        return redirect(PAGE + "?tab=history" + ("&p=%d" % point_id if point_id else ""))
+        return redirect(PAGE + "?tab=history" + ("&p=%d" % point_id if isinstance(point_id, int) else ""))
 
     @app.route(PAGE + "/close/<int:close_id>/cancel", methods=["POST"])
     @login_required
@@ -295,27 +358,91 @@ def register(app) -> None:
     @app.route(PAGE + "/adjust", methods=["POST"])
     @login_required
     def points_payouts_adjust():
-        """«Корректировка» (the owner 2026-11-25): ± to what a point is paid, with a reason; the counted sums stay."""
+        """«Записать» of the window «было → станет» (the owner 2026-12-01): the corrections of the points checked; the sums the person saw
+        (`expect_<point>`) are counted again on the server — another sum refuses it all and shows the window again. Sent without the
+        window («confirm» missing): nothing is written, the window opens."""
         conn = get_conn()
         today = local_iso()[:10]
-        from ..amounts import parse_amount
-        typed = request.form.get("amount", "").strip()
-        counted = request.form.get("pieces", "").strip()                  # «по ручному подсчёту»: tyres × the rate
+        fields = _adjust_fields(request.form)
+        if request.form.get("confirm") != "1":
+            return redirect(PAGE + "/adjust/preview?" + _adjust_query(fields))
+        expect = {}
+        for key in request.form:
+            if key.startswith("expect_"):
+                pid = key[len("expect_"):]
+                try:
+                    if not (pid.isascii() and pid.isdigit()):
+                        raise ValueError
+                    expect[int(pid)] = float(request.form.get(key, ""))
+                except ValueError:
+                    abort(400)
         try:
-            amount = parse_amount(typed) if typed or not counted else None
-            pieces = None
-            if counted:
-                if not (counted.isascii() and counted.isdigit()):              # «²» and the like are digits for str.isdigit
-                    raise point_payouts.PayoutError("Количество по ручному подсчёту: целое число шин.")
-                pieces = int(counted)
-            day = _period({"from": request.form.get("day", ""), "to": today}, today)[0]
-            point_payouts.adjust(conn, int(request.form.get("point_id", "0") or 0), amount, request.form.get("reason", ""), day,
-                                 local_iso(), author(), pieces=pieces)
+            plan_in = _adjust_input(fields)
+            done = point_payouts.adjust_many(conn, plan_in["points"], plan_in["mode"], plan_in["amount"], plan_in["pieces"], plan_in["day"],
+                                             plan_in["reason"], local_iso(), author(), expect, today=today)
             conn.commit()
-            flash("Корректировка записана.")
-        except ValueError as err:
-            flash(str(err) if isinstance(err, point_payouts.PayoutError) else "Корректировка: нужно число.")
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+            return redirect(PAGE + "/adjust/preview?" + _adjust_query(fields))
+        flash("Корректировка записана: %d %s, всего %s." % (done["count"], "точка" if done["count"] == 1 else "точки" if done["count"] < 5 else "точек",
+                                                            point_payouts._money(done["total"])))
+        return redirect(PAGE + "?tab=adjust")
+
+    @app.route(PAGE + "/adjust/preview")
+    @login_required
+    def points_payouts_adjust_preview():
+        """The window «было → станет» of a correction: point by point the sum, what the office owes the point now and after; nothing is
+        written until «Записать» (POST /adjust). A closed period of «Раздел прибыли»: the button «Отнести к следующему периоду»."""
+        conn = get_conn()
+        today = local_iso()[:10]
+        fields = _adjust_fields(request.args)
+        plan, error, next_day = None, "", None
+        try:
+            plan_in = _adjust_input(fields)
+            plan = point_payouts.adjust_plan(conn, plan_in["points"], plan_in["mode"], plan_in["amount"], plan_in["pieces"], plan_in["day"],
+                                             plan_in["reason"], today)
+        except point_payouts.ClosedPeriod as err:
+            error, next_day = str(err), err.next_day
+        except point_payouts.PayoutError as err:
+            error = str(err)
+        moved = _adjust_query(dict(fields, day=next_day)) if next_day else ""
+        return render_template("points_payouts_adjust.html", plan=plan, error=error, next_day=next_day, moved=moved, fields=fields,
+                               back=PAGE + "?tab=adjust&" + _adjust_query(fields))
+
+    def _adjust_change(action):
+        conn = get_conn()
+        chosen = []
+        for text in request.form.getlist("item"):
+            point, _, item = text.partition("|")
+            if not (point.isascii() and point.isdigit()) or not item:
+                abort(400)
+            chosen.append((int(point), item))
+        try:
+            if action == "cancel":
+                done = point_payouts.cancel_adjust(conn, chosen, request.form.get("reason", ""), local_iso(), author())
+                text = "Корректировка отменена: %d шт." % done
+            else:
+                done = point_payouts.restore_adjust(conn, chosen, local_iso(), author())
+                text = "Корректировка снова действует: %d шт." % done
+            conn.commit()
+            flash(text)
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
         return _done()
+
+    @app.route(PAGE + "/adjust/cancel", methods=["POST"])
+    @login_required
+    def points_payouts_adjust_cancel():
+        """«Отменить корректировку» of the checked ones: the sum becomes 0 with a reason (kept, «Вернуть корректировку» takes it back)."""
+        return _adjust_change("cancel")
+
+    @app.route(PAGE + "/adjust/restore", methods=["POST"])
+    @login_required
+    def points_payouts_adjust_restore():
+        """«Вернуть корректировку»: a cancelled correction counts again with its own sum."""
+        return _adjust_change("restore")
 
     @app.route(PAGE + "/request/<int:request_id>/close", methods=["POST"])
     @login_required

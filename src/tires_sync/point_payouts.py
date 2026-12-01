@@ -291,6 +291,8 @@ def fix_items(conn, chosen: Iterable[Tuple[int, str]], part: str, amount: float,
         entry = known.get((point_id, item))
         if entry is None:
             raise PayoutError("Позиции «%s» нет в расчёте точки «%s» за период." % (item, names[point_id]))
+        if entry["kind"] == "adj":                     # a correction of a closed period of «Раздел прибыли» never changes (2026-12-01)
+            _check_open_day(conn, entry["day"], today, "Изменение корректировки")
         has = _existing_parts(entry)
         parts = [p for p in _item_parts(item) if p in has] if part == "all" else [part]
         if part != "all" and part not in has:
@@ -317,6 +319,12 @@ def unfix_items(conn, chosen: Iterable[Tuple[int, str]], now: str, author: str) 
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     done = 0
     for point_id, item in sorted({(int(p), str(i)) for p, i in chosen}):
+        bits = item.split(":")
+        if bits[0] == "adj" and len(bits) == 2 and bits[1].isascii() and bits[1].isdigit():     # a closed period: the correction stays
+            row = conn.execute("SELECT day FROM point_adjust WHERE id = ?", (int(bits[1]),)).fetchone()
+            if row and conn.execute("SELECT 1 FROM point_item_fix WHERE point_id = ? AND item = ? AND undone_at IS NULL",
+                                    (point_id, item)).fetchone():
+                _check_open_day(conn, row[0], now[:10], "Возврат корректировки")
         cur = conn.execute("UPDATE point_item_fix SET undone_at = ?, undone_by = ? WHERE point_id = ? AND item = ? AND undone_at IS NULL",
                            (now, author, point_id, item))
         if not cur.rowcount:
@@ -338,13 +346,48 @@ ADJUST_PIECES_MAX = 10000
 COUNTED = "по ручному подсчёту %d шт."           # the start of the reason of a correction by the count (the journal, the ledger, the point)
 
 
-def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, now: str, author: str, pieces: Optional[int] = None) -> int:
+class ClosedPeriod(PayoutError):
+    """A correction dated in a closed period of «Раздел прибыли» (the owner 2026-12-01: refused, «отнести к следующему периоду»):
+    `next_day` — the first open day after it (None: none up to today)."""
+
+    def __init__(self, text: str, next_day: Optional[str]):
+        super().__init__(text)
+        self.next_day = next_day
+
+
+def _check_open_day(conn, day: str, today: Optional[str] = None, what: str = "Корректировку") -> None:
+    """A correction (or its cancel) dated in a closed period of the profit split is refused: the closed numbers never change; the next
+    open day is offered."""
+    from . import finance
+    found = finance.closed_period(conn, day)
+    if not found:
+        return
+    nxt = _next_day(found["end"])
+    for _ in range(400):                                                   # the periods closed one after the other
+        more = finance.closed_period(conn, nxt)
+        if not more:
+            break
+        nxt = _next_day(more["end"])
+    if today and nxt > today[:10]:
+        nxt = None
+    raise ClosedPeriod("Период раздела прибыли %s–%s закрыт: %s с датой %s записать нельзя. %s" % (
+        ru_day(found["start"]), ru_day(found["end"]), what.lower(), ru_day(day),
+        "Отнесите её к следующему периоду — дата %s." % ru_day(nxt) if nxt else "Открытого периода до сегодняшнего дня нет."), nxt)
+
+
+def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, now: str, author: str, pieces: Optional[int] = None,
+           hold: bool = False) -> int:
     """«Корректировка» of what a point is paid (the owner 2026-11-25): a sum ± with a reason, on `day`; the counted sums stay as they are, the
     correction is an item of its own (owed until «Рассчитан»), shown to the point. Audited.
     `pieces` (the owner 2026-11-26, «по ручному подсчёту»): the tyres counted by hand — the sum is the point's fee of the issue for `day`
-    a tyre × pieces (order_report.issue_fee: 75 ₽ a tyre), the reason starts with COUNTED; a sum typed too must be that sum."""
+    a tyre × pieces (order_report.issue_fee: 75 ₽ a tyre), the reason starts with COUNTED; a sum typed too must be that sum.
+    `hold` (the owner 2026-12-01, «Удержать»): the sum (typed or counted) is taken from the point — written below 0.
+    A day before LEDGER_FROM (not in the ledger) or in a closed period of «Раздел прибыли» (ClosedPeriod) is refused."""
     if not conn.execute("SELECT 1 FROM point WHERE id = ?", (int(point_id),)).fetchone():
         raise PayoutError("Такой точки нет.")
+    if str(day) < LEDGER_FROM:
+        raise PayoutError("Учёт ведётся с %s: дата корректировки не раньше." % ru_day(LEDGER_FROM))
+    _check_open_day(conn, str(day), now[:10])
     reason = " ".join(str(reason or "").split())[:ADJUST_REASON_MAX]
     if not reason:
         raise PayoutError("Напишите причину корректировки.")
@@ -356,7 +399,7 @@ def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, 
         fee, counted = order_report.issue_fee(rates, by_point, int(point_id), day, pieces)
         if not counted:                                                        # a day of the count once an order: no rate a tyre
             raise PayoutError("Количество по ручному подсчёту: в этот день выплата считалась за заказ, укажите сумму.")
-        if amount is not None and round(float(amount), 2) != fee:
+        if amount is not None and round(abs(float(amount)), 2) != fee:
             raise PayoutError("Укажите сумму или количество: по ставке %s × %d шт. = %s." % (_money(fee / pieces), pieces, _money(fee)))
         amount = fee
         reason = (COUNTED % pieces + ": " + reason)[:ADJUST_REASON_MAX]
@@ -365,6 +408,8 @@ def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, 
     amount = round(float(amount), 2)
     if not amount or abs(amount) > 1000000 or amount != amount:
         raise PayoutError("Корректировка: сумма не 0 и не больше 1 000 000 ₽.")
+    if hold:
+        amount = -abs(amount)
     adj_id = conn.execute("INSERT INTO point_adjust (point_id, day, amount, reason, at, author) VALUES (?,?,?,?,?,?)",
                           (int(point_id), day, amount, reason, now, author)).lastrowid
     detail = {"point": int(point_id), "amount": amount, "reason": reason, "day": day, "id": adj_id}
@@ -372,6 +417,172 @@ def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, 
         detail["pieces"] = pieces
     store.write_audit(conn, now, author, "point_adjust", detail)
     return adj_id
+
+
+# ---- «Корректировка» of the page, one form (the owner 2026-12-01: «упрости и сделай понятней») ----------------------------------------
+# the points checked (one, several, all), «Начислить» or «Удержать», a sum or the tyres × the point's rate, the day, the period it is for
+# (optional, in the reason), a short reason picked + its own text; a preview «было → станет» by point before anything is written.
+REASONS = {"bonus": "Разовый бонус", "count": "Ручной подсчёт шин", "short": "Недостача / не приехало", "error": "Ошибка в расчёте",
+           "other": "Другое"}
+MODES = {"add": "Начислить", "hold": "Удержать"}
+CANCELLED = "Корректировка отменена"         # the start of the reason of fix_items when a correction is cancelled (its sum is 0)
+
+
+def adjust_reason(kind: str, text: str, period: Tuple[str, str] = ("", "")) -> str:
+    """The reason of a correction: the short one picked («Разовый бонус»…) and the text typed («Другое»: the text alone, required), and
+    «за ДД.ММ.ГГГГ–ДД.ММ.ГГГГ» of the period it is for, if one is given."""
+    text = " ".join(str(text or "").split())
+    kind = str(kind or "")
+    if kind and kind not in REASONS:
+        raise PayoutError("Причина выбрана неверно.")
+    if kind in ("", "other") and not text:
+        raise PayoutError("Напишите причину корректировки.")
+    reason = text if kind in ("", "other") else REASONS[kind] + (": " + text if text else "")
+    start, end = (str(period[0] or "")[:10], str(period[1] or "")[:10]) if period else ("", "")
+    if start or end:
+        try:
+            start = date.fromisoformat(start or end).isoformat()
+            end = date.fromisoformat(end or start).isoformat()
+        except ValueError:
+            raise PayoutError("Период корректировки: укажите даты.")
+        if start > end:
+            start, end = end, start
+        reason += " (за %s)" % (ru_day(start) if start == end else "%s–%s" % (ru_day(start), ru_day(end)))
+    return reason[:ADJUST_REASON_MAX]
+
+
+def rates_on(conn, day: str, point_ids: Optional[Iterable[int]] = None) -> Dict[int, Optional[float]]:
+    """Point → its fee of the issue a tyre on `day` (order_report.issue_fee, the rates of the settings, a point's own first); None — the day
+    was counted once an order (no rate a tyre)."""
+    rates = order_report.list_rates(conn)
+    by_point = order_report._by_point(order_report.list_point_rates(conn))
+    ids = [r[0] for r in conn.execute("SELECT id FROM point ORDER BY name")] if point_ids is None else [int(i) for i in point_ids]
+    out: Dict[int, Optional[float]] = {}
+    for pid in ids:
+        fee, counted = order_report.issue_fee(rates, by_point, pid, day, 1)
+        out[pid] = fee if counted else None
+    return out
+
+
+def adjust_plan(conn, point_ids: Iterable[int], mode: str, amount: Optional[float], pieces: Optional[int], day: str, reason: str,
+                today: str, report: Optional[dict] = None) -> dict:
+    """What «Корректировка» writes, point by point, nothing written: {day, mode, mode_name, reason, pieces, amount (typed, > 0, or None),
+    points: [{point_id, point, rate, pieces, amount (signed: below 0 — «Удержать»), before (owed to the point now: balance().total), after}],
+    total}. The sum: typed (the same to each point) or the tyres × the point's own rate of `day`. `reason`: adjust_reason. Refused: no
+    point, a day not of the ledger or after today, a closed period (ClosedPeriod, its next open day offered)."""
+    ids = sorted({int(p) for p in point_ids})
+    if not ids:
+        raise PayoutError("Отметьте точки.")
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
+    if set(ids) - set(names):
+        raise PayoutError("Такой точки нет.")
+    if mode not in MODES:
+        raise PayoutError("Выберите: начислить или удержать.")
+    try:
+        day = date.fromisoformat(str(day or "")[:10]).isoformat()
+    except ValueError:
+        raise PayoutError("Укажите дату корректировки.")
+    if day < LEDGER_FROM:
+        raise PayoutError("Учёт ведётся с %s: дата корректировки не раньше." % ru_day(LEDGER_FROM))
+    if day > today[:10]:
+        raise PayoutError("Дата корректировки не может быть позже сегодняшней.")
+    if not reason:
+        raise PayoutError("Напишите причину корректировки.")
+    _check_open_day(conn, day, today)
+    if pieces is not None:
+        if pieces != int(pieces) or not 1 <= int(pieces) <= ADJUST_PIECES_MAX:
+            raise PayoutError("Количество шин: целое число от 1 до %d." % ADJUST_PIECES_MAX)
+        pieces, amount = int(pieces), None
+    elif amount is None:
+        raise PayoutError("Укажите сумму или количество шин.")
+    else:
+        amount = round(float(amount), 2)
+        if amount != amount or amount <= 0 or amount > 1000000:
+            raise PayoutError("Сумма: больше 0 и не больше 1 000 000 ₽ (знак задаёт «Начислить» / «Удержать»).")
+    rates = rates_on(conn, day, ids)
+    report = report if report is not None else ledger_report(conn, LEDGER_FROM, today[:10], today[:10])
+    sign = -1 if mode == "hold" else 1
+    rows = []
+    for pid in sorted(ids, key=lambda i: names[i]):
+        if pieces is not None:
+            if rates[pid] is None:
+                raise PayoutError("Количество шин: в этот день выплата считалась за заказ, укажите сумму.")
+            value = round(rates[pid] * pieces, 2)
+        else:
+            value = amount
+        before = balance(conn, pid, today[:10], report)["total"]
+        rows.append({"point_id": pid, "point": names[pid], "rate": rates[pid], "pieces": pieces or 0, "amount": round(sign * value, 2),
+                     "before": before, "after": round(before + sign * value, 2)})
+    return {"day": day, "mode": mode, "mode_name": MODES[mode], "reason": reason, "pieces": pieces, "amount": amount, "points": rows,
+            "total": round(sum(r["amount"] for r in rows), 2)}
+
+
+def adjust_many(conn, point_ids: Iterable[int], mode: str, amount: Optional[float], pieces: Optional[int], day: str, reason: str,
+                now: str, author: str, expect: Optional[Dict[int, float]], today: Optional[str] = None) -> dict:
+    """«Записать» of the preview: one correction a point (adjust: its item «adj:<id>», the audit), the sums counted again here; `expect`
+    (point → the signed sum the person saw) is required — another sum now refuses it all. One write (BEGIN IMMEDIATE): all the points or
+    none. Returns {ids, count, total}."""
+    today = (today or now)[:10]
+    if expect is None:
+        raise PayoutError("Сначала проверьте корректировку в окне «было → станет» и нажмите «Записать».")
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        plan = adjust_plan(conn, point_ids, mode, amount, pieces, day, reason, today)
+        if {int(k): round(float(v), 2) for k, v in expect.items()} != {r["point_id"]: r["amount"] for r in plan["points"]}:
+            raise PayoutError("Суммы изменились (ставка или точки): проверьте и подтвердите ещё раз.")
+        ids = []
+        for r in plan["points"]:                     # by the count adjust() starts the reason with COUNTED itself
+            ids.append(adjust(conn, r["point_id"], None if plan["pieces"] else abs(r["amount"]), plan["reason"], plan["day"], now, author,
+                              pieces=plan["pieces"], hold=mode == "hold"))
+    except Exception:
+        conn.rollback()
+        raise
+    return {"ids": ids, "count": len(ids), "total": plan["total"]}
+
+
+def _adjust_items(conn, chosen: Iterable[Tuple[int, str]]) -> List[Tuple[int, str, str]]:
+    """(point, «adj:<id>», its day) of the chosen corrections; anything else is refused."""
+    out = []
+    for pid, item in sorted({(int(p), str(i)) for p, i in chosen}):
+        bits = item.split(":")
+        if bits[0] != "adj" or len(bits) != 2 or not (bits[1].isascii() and bits[1].isdigit()):
+            raise PayoutError("Отметьте только корректировки.")
+        row = conn.execute("SELECT day FROM point_adjust WHERE id = ? AND point_id = ?", (int(bits[1]), pid)).fetchone()
+        if row is None:
+            raise PayoutError("Такой корректировки нет.")
+        out.append((pid, item, row[0]))
+    if not out:
+        raise PayoutError("Отметьте корректировки.")
+    return out
+
+
+def cancel_adjust(conn, chosen: Iterable[Tuple[int, str]], reason: str, now: str, author: str) -> int:
+    """«Отменить корректировку» (the owner 2026-12-01): its sum becomes 0 (fix_items: the row stays, the sum set is kept and taken back by
+    restore_adjust) — everywhere: the ledger, the report, the analytics, the point's page; a correction already «Рассчитан» shows
+    «Переплата / к удержанию». A reason is required; a correction of a closed period of «Раздел прибыли» is refused. Audited."""
+    reason = " ".join(str(reason or "").split())
+    if not reason:
+        raise PayoutError("Напишите, почему отменяете корректировку.")
+    found = _adjust_items(conn, chosen)
+    fixed = order_report.fixes(conn)
+    for pid, item, day in found:
+        _check_open_day(conn, day, now[:10], "Отмену корректировки")
+        if ((fixed.get((pid, item)) or {}).get("adj") or {}).get("amount", None) == 0:
+            raise PayoutError("Корректировка уже отменена.")
+    done = fix_items(conn, [(p, i) for p, i, _ in found], "all", 0, CANCELLED + ": " + reason, now, author, today=now[:10])
+    store.write_audit(conn, now, author, "point_adjust_cancel", {"items": ["%d|%s" % (p, i) for p, i, _ in found], "reason": reason})
+    return done
+
+
+def restore_adjust(conn, chosen: Iterable[Tuple[int, str]], now: str, author: str) -> int:
+    """«Вернуть корректировку»: the sum set by the office (a cancel or a sum changed) is taken back (unfix_items); the correction counts with
+    its own sum again. A closed period of «Раздел прибыли» refuses it."""
+    found = _adjust_items(conn, chosen)
+    for pid, item, day in found:
+        _check_open_day(conn, day, now[:10], "Возврат корректировки")
+    return unfix_items(conn, [(p, i) for p, i, _ in found], now, author)
 
 
 def set_source_point(conn, order_id: int, value, was, now: str, author: str) -> bool:
@@ -509,22 +720,36 @@ def _check_upto(upto, today: str) -> str:
     return day
 
 
-def _scope(conn, point_id: Optional[int]) -> Dict[int, str]:
+def _one(point_id) -> Optional[int]:
+    """The point of a closing: an int, None (all the points), or a list of the points checked (the owner 2026-12-01, «Полностью рассчитать
+    выбранные точки») — one of them is that point, several are None here (each gets its own closing)."""
+    if isinstance(point_id, (list, tuple, set, frozenset)):
+        ids = sorted({int(p) for p in point_id})
+        return ids[0] if len(ids) == 1 else None
+    return None if point_id is None else int(point_id)
+
+
+def _scope(conn, point_id) -> Dict[int, str]:
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
     if point_id is None:
         return names
-    if int(point_id) not in names:
+    ids = sorted({int(p) for p in point_id}) if isinstance(point_id, (list, tuple, set, frozenset)) else [int(point_id)]
+    if not ids:
+        return names
+    if set(ids) - set(names):
         raise PayoutError("Такой точки нет.")
-    return {int(point_id): names[int(point_id)]}
+    return {pid: names[pid] for pid in ids}
 
 
-def close_preview(conn, upto, point_id: Optional[int], today: str, report: Optional[dict] = None) -> dict:
+def close_preview(conn, upto, point_id, today: str, report: Optional[dict] = None) -> dict:
     """What «Закрыть расчёт по `upto`» marks, point by point (all of them with `point_id` None): {upto, since, points: [{point_id,
     point, count, amount (the sum of the rows to write: a hold-back below 0), unpaid, extra, over, later_count, later_amount (owed after
     `upto`: stays), waiting_count, waiting_pieces, waiting_sum («К начислению»: stays)}], count, amount, waiting_*, later_*, picked (the
-    items to mark)}."""
+    items to mark), point_ids (the points checked, if several: each gets its own closing)}. `point_id`: a point, None (all), a list."""
     upto = _check_upto(upto, today)
     names = _scope(conn, point_id)
+    several = sorted(names) if isinstance(point_id, (list, tuple, set, frozenset)) and len(names) > 1 and len(point_id) else []
+    point_id = _one(point_id) if not several else None
     report = report if report is not None else ledger_report(conn, LEDGER_FROM, upto, today[:10])
     per = {pid: {"point_id": pid, "point": name, "count": 0, "amount": 0.0, "unpaid": 0.0, "extra": 0.0, "over": 0.0, "later_count": 0,
                  "later_amount": 0.0, "waiting_count": 0, "waiting_pieces": 0, "waiting_sum": 0.0} for pid, name in names.items()}
@@ -548,7 +773,7 @@ def close_preview(conn, upto, point_id: Optional[int], today: str, report: Optio
             got["waiting_pieces"] += int(w["pieces"] or 0)
             got["waiting_sum"] = round(got["waiting_sum"] + w["expected"], 2)
     rows = sorted(per.values(), key=lambda p: p["point"])
-    out = {"upto": upto, "since": _next_day(upto), "point_id": None if point_id is None else int(point_id), "points": rows, "picked": picked}
+    out = {"upto": upto, "since": _next_day(upto), "point_id": point_id, "point_ids": several, "points": rows, "picked": picked}
     for key in ("count", "later_count", "waiting_count", "waiting_pieces"):
         out[key] = sum(p[key] for p in rows)
     for key in ("amount", "later_amount", "waiting_sum"):
@@ -564,12 +789,14 @@ def _finance_open(conn, day: str) -> None:
         raise PayoutError(str(err))
 
 
-def close_period(conn, upto, point_id: Optional[int], now: str, author: str, expect: Optional[Dict[int, float]],
+def close_period(conn, upto, point_id, now: str, author: str, expect: Optional[Dict[int, float]],
                  today: Optional[str] = None) -> dict:
     """«Закрыть расчёт по дату»: «Рассчитан» of every item owed with its day up to `upto` of the point (all points with None) — settle's
     rows, the sums counted here. `expect` (point → the sum the person confirmed in the window) is required: no window, no closing; another
     sum now refuses it all (the window asks again). One write at a time (BEGIN IMMEDIATE). The closing (point_close) keeps its rows, the sums
-    of each point and of «К начислению» left; the audit and the orders' journal get it. Returns {id, count, amount, upto, points}."""
+    of each point and of «К начислению» left; the audit and the orders' journal get it. Returns {id, count, amount, upto, points}.
+    `point_id` a list of several points («Полностью рассчитать выбранные точки», the owner 2026-12-01): the same, one closing a point (each
+    cancelled on its own), all of them in the one write; `id` is the last one's."""
     today = (today or now)[:10]
     if expect is None:
         raise PayoutError("Сначала проверьте суммы в окне подтверждения и нажмите «Подтвердить».")
@@ -591,17 +818,20 @@ def close_period(conn, upto, point_id: Optional[int], now: str, author: str, exp
         for e in found["picked"]:
             if _paid_now(conn, e["point_id"], e["item"]) != round(e["paid_sum"], 2):
                 raise PayoutError("Эту позицию только что рассчитали: обновите страницу.")
-        ids: List[int] = []
-        if found["picked"]:
-            _write_settle(conn, found["picked"], found["amount"], now, author, ids)
         keep = ("point", "count", "amount", "waiting_count", "waiting_pieces", "waiting_sum")
-        detail = {"points": {str(p["point_id"]): {k: p[k] for k in keep} for p in found["points"]}, "ids": ids}
-        close_id = conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
-                                (found["upto"], found["point_id"], now, author, found["amount"], found["count"],
-                                 json.dumps(detail, ensure_ascii=False))).lastrowid
-        store.write_audit(conn, now, author, "point_close", {"id": close_id, "upto": found["upto"], "count": found["count"],
-                                                             "amount": found["amount"], "waiting": found["waiting_sum"],
-                                                             "points": {p["point"]: p["amount"] for p in found["points"]}})
+        groups = [(p["point_id"], [p], [e for e in found["picked"] if e["point_id"] == p["point_id"]]) for p in found["points"]] \
+            if found["point_ids"] else [(found["point_id"], found["points"], found["picked"])]
+        for owner, rows, picked in groups:
+            ids: List[int] = []
+            amount, count = round(sum(e["due"] for e in picked), 2), len(picked)
+            if picked:
+                _write_settle(conn, picked, amount, now, author, ids)
+            detail = {"points": {str(p["point_id"]): {k: p[k] for k in keep} for p in rows}, "ids": ids}
+            close_id = conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
+                                    (found["upto"], owner, now, author, amount, count, json.dumps(detail, ensure_ascii=False))).lastrowid
+            store.write_audit(conn, now, author, "point_close", {"id": close_id, "upto": found["upto"], "count": count, "amount": amount,
+                                                                 "waiting": round(sum(p["waiting_sum"] for p in rows), 2),
+                                                                 "points": {p["point"]: p["amount"] for p in rows}})
     except Exception:
         conn.rollback()
         raise

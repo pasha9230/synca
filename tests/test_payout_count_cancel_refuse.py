@@ -41,6 +41,10 @@ def test_the_ledger_page_takes_the_count(tmp_path):
     page = owner.get("/points/payouts?tab=adjust").get_data(as_text=True)                  # the form: the tab «Корректировки» (2026-12-01)
     assert "data-adjust-pieces" in page and "по ручному подсчёту" in page
     keep = {"from": "2026-12-01", "to": "2026-12-31", "pay": "all"}
+    # 2026-12-01: the form writes only from its window «было → станет» (confirm + the sums seen)
+    post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="", pieces="4", reason="сверка", day="2026-12-10", **keep)
+    assert not conn.execute("SELECT COUNT(*) FROM point_adjust").fetchone()[0]
+    keep.update({"confirm": "1", "expect_%d" % a: "300.00"})
     post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="", pieces="4", reason="сверка", day="2026-12-10", **keep)
     assert conn.execute("SELECT amount, reason FROM point_adjust").fetchall() == [(300.0, "по ручному подсчёту 4 шт.: сверка")]
     post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="", pieces="4.5", reason="сверка", day="2026-12-10", **keep)

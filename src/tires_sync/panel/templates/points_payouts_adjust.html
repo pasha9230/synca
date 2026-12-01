@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{# «Корректировка» — the window «было → станет» (routes_point_payouts.points_payouts_adjust_preview, point_payouts.adjust_plan; the owner
+   2026-12-01): point by point the sum, what the office owes the point now and after. Nothing is written until «Записать». #}
+{% block title %}Корректировка · Пункты выдачи · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Корректировка: проверьте</h1><p class="sub">ничего не записано, пока не нажата «Записать»</p></div></header>
+{% if error %}<section class="card" style="margin-bottom:var(--s-4)" data-adjust-error><div class="card-body"><p><b>{{ error }}</b></p>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% if next_day %}<a class="btn btn--primary" href="/points/payouts/adjust/preview?{{ moved }}" data-adjust-move>Отнести к следующему периоду: {{ next_day|short_dt }}</a>{% endif %}
+<a class="btn btn--secondary" href="{{ back }}">Изменить</a></div></div></section>
+{% elif plan %}<section class="card" style="margin-bottom:var(--s-4)" data-adjust-preview-card><div class="card-head"><h3>{{ plan.mode_name }}{% if plan.pieces %} за {{ plan.pieces }} шт. по ставке точки{% endif %} · {{ plan.day|short_dt }}</h3><span class="sub">{{ plan.reason }}</span></div>
+<div class="card-body table-x"><table class="table" data-adjust-preview><thead><tr><th>Точка</th>{% if plan.pieces %}<th>Ставка</th>{% endif %}<th>Корректировка</th><th>Должны точке сейчас<span class="help-q" tabindex="0" data-tip="Что точке должны по ведомости сегодня: не рассчитано, доплаты, минус переплаты к удержанию.">?</span></th><th>Станет</th></tr></thead><tbody>
+{% for r in plan.points %}<tr data-adjust-row="{{ r.point_id }}"><td>{{ r.point }}</td>{% if plan.pieces %}<td>{{ r.rate|money }} × {{ r.pieces }} шт.</td>{% endif %}<td data-adjust-sum><b>{{ "+" if r.amount > 0 else "−" }}{{ r.amount|abs|money }}</b></td><td data-adjust-before>{{ r.before|money }}</td><td data-adjust-after><b>{{ r.after|money }}</b></td></tr>{% endfor %}
+{% if plan.points|length > 1 %}<tr class="strong"><td>Итого</td>{% if plan.pieces %}<td></td>{% endif %}<td>{{ "+" if plan.total > 0 else "−" }}{{ plan.total|abs|money }}</td><td>{{ plan.points|sum(attribute="before")|money }}</td><td>{{ plan.points|sum(attribute="after")|money }}</td></tr>{% endif %}
+</tbody></table></div>
+<div class="card-body" style="border-top:1px solid var(--gray-200)"><p class="sub">Каждой точке запишется своя строка корректировки с этой датой и причиной. Точка увидит её в «Доходе». Отменить можно во вкладке «Корректировки» → «Отменить корректировку».</p>
+<form method="post" action="/points/payouts/adjust" class="row" style="gap:var(--s-3);flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="1">
+{% for p in fields.points %}<input type="hidden" name="points" value="{{ p }}">{% endfor %}{% for k in ("mode", "how", "amount", "pieces", "day", "period_from", "period_to", "reason_kind", "reason") %}<input type="hidden" name="{{ k }}" value="{{ plan.day if k == 'day' else fields[k] }}">{% endfor %}
+{% for r in plan.points %}<input type="hidden" name="expect_{{ r.point_id }}" value="{{ '%.2f'|format(r.amount) }}">{% endfor %}
+{% if can_post("points_payouts_adjust") %}<button class="btn btn--primary" data-adjust-confirm>Записать: {{ "+" if plan.total > 0 else "−" }}{{ plan.total|abs|money }}</button>{% endif %}
+<a class="btn btn--secondary" href="{{ back }}">Изменить</a></form></div></section>{% endif %}
+{% endblock %}
