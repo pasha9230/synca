@@ -366,17 +366,19 @@ def test_a_sale_is_recorded_only_on_the_successful_stage_and_only_once_even_if_a
     assert orders.get_card(conn, cid)["sale_ids"] == []                                                          # a failure gives the claim back
 
 
-def test_an_order_with_a_recorded_sale_is_cancelled_with_its_sale_reversed(tmp_path):
-    """The owner 2026-12-01: leaving «Выполнено» for «Отмена» reverses the sale in the same move (was: refused until reversed by hand)."""
+def test_an_order_with_a_recorded_sale_cannot_be_cancelled_before_the_sale_is_reversed(tmp_path):
     conn = db(tmp_path)
     cid = card(conn)
     item(conn, cid)
     ready(conn, cid)
     orders.move_card(conn, cid, stage_id(conn, "done"), NOW, "owner")
-    ids = orders.record_sales(conn, cid, "2026-10-12", NOW, "owner", "2026-10-12")
+    orders.record_sales(conn, cid, "2026-10-12", NOW, "owner", "2026-10-12")
+    with pytest.raises(orders.OrderError) as err:
+        orders.move_card(conn, cid, stage_id(conn, "cancel"), NOW, "owner", {"cancel_reason": "передумал"})
+    assert "сторнируйте" in str(err.value) and orders.get_card(conn, cid)["stage"]["code"] == "done"
+    assert orders.get_card(conn, cid)["cancel_reason"] == ""                                                     # the refused move saved nothing
+    orders.reverse_sales(conn, cid, NOW, "owner")
     assert orders.move_card(conn, cid, stage_id(conn, "cancel"), NOW, "owner", {"cancel_reason": "передумал"}) is True
-    assert orders.get_card(conn, cid)["sale_ids"] == []
-    assert all(conn.execute("SELECT reversed_at FROM sale WHERE id = ?", (i,)).fetchone()[0] for i in ids)
 
 
 def test_the_kind_of_a_system_stage_is_fixed(tmp_path):
@@ -414,10 +416,15 @@ def test_positions_are_frozen_while_a_sale_is_recorded(tmp_path):
     assert orders.get_card(conn, cid)["items"][0]["qty"] == 2
 
 
-def test_with_a_live_sale_a_card_goes_back_to_the_supplier_only_after_the_sale_is_reversed(tmp_path):
-    """In work or «Отмена»: the move reverses the sale itself (the owner 2026-12-01, test_order_autosale); «Вернули поставщику»: refused."""
+def test_with_a_live_sale_a_card_may_leave_the_successful_stage_only_for_a_closing_one(tmp_path):
     conn = db(tmp_path)
     cid = sold_card(conn)
+    refusal = orders.add_stage(conn, "Отказ клиента", "#D92D20", "lost", "", 0)
+    for target in (stage_id(conn, "talk"), refusal, stage_id(conn, "moving")):
+        with pytest.raises(orders.OrderError) as err:
+            orders.move_card(conn, cid, target, NOW, "owner")
+        assert "сторнируйте" in str(err.value)
+    assert orders.get_card(conn, cid)["stage"]["code"] == "done"
     returned = {"return_kind": "client", "return_reason": "не подошли", "return_amount": "38400"}
     with pytest.raises(orders.OrderError, match="Сначала отмените продажу"):        # the owner 2026-11-28: sold or returned, never both
         orders.move_card(conn, cid, stage_id(conn, "return"), NOW, "owner", returned)
