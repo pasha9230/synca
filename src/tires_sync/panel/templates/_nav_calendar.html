@@ -1,0 +1,2 @@
+{# «Календарь» in the menu (routes_calendar, 2026-12-01): the office in «Продажи», a point in its own group #}
+{% if can("orders") %}<a class="sb-link{% if path.startswith('/calendar') %} is-active{% endif %}" href="/calendar">{{ icon("calendar") }}Календарь</a>{% endif %}

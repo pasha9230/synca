@@ -1,0 +1,5 @@
+{% extends "calendar.html" %}
+{# «Календарь» of a point in «Новый вид»: the page itself is calendar.html; only the look of «Строгий» (point2.css) and the sections of the new design at the bottom. #}
+{% block body_class %}{{ super() }} p2{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static', filename='point2.css') }}">{% endblock %}
+{% block point_nav %}{% with section="calendar" %}{% include "point2/_nav.html" %}{% endwith %}{% endblock %}
