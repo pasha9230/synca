@@ -493,8 +493,15 @@ _MORE_TEXTS = {
     "mirror_reissue": lambda d: "%s: новые Id для удалённых объявлений (%s)" % (_acc(d).capitalize(), _count(d.get("ids"))),
     "mirror_reissue_own": lambda d: "%s: позиции переизданы под новыми Id (%s)" % (_acc(d).capitalize(), _count(d.get("ids"))),
     "mirror_unreissue_own": lambda d: "%s: переиздание отменено, прежние Id (%s)" % (_acc(d).capitalize(), _count(d.get("codes"))),
-    "avito_stock_config": lambda d: "Остатки на Авито, %s: %s, позиций в списке %s, предел %s" % (
-        _acc(d), _pick(STOCK_MODES, d.get("mode")), _count(d.get("codes")), d.get("cap") if d.get("cap") not in (None, "") else "нет"),
+    "avito_stock_config": lambda d: "Остатки на Авито, %s: %s, позиций в списке %s, предел %s%s%s" % (
+        _acc(d), _pick(STOCK_MODES, d.get("mode")), _count(d.get("codes")), d.get("cap") if d.get("cap") not in (None, "") else "нет",
+        ", ступени %s" % ", ".join("больше %s → %s" % tuple(s) if isinstance(s, list) and len(s) == 2 else str(s) for s in d["steps"])
+        if isinstance(d.get("steps"), list) and d.get("steps") else "",
+        ", исключено %s" % _count(d.get("exclude")) if d.get("exclude") else ""),
+    "avito_stock_check": lambda d: "Проверка остатков на Авито, %s: объявлений %s, расходится %s" % (_acc(d), _count(d.get("rows")), _count(d.get("differ"))),
+    "avito_stock_job": lambda d: "Остатки на Авито, %s: %s%s" % (
+        _acc(d), _pick({"check": "запущена проверка", "push": "запущена отправка выбранных", "push_all": "запущена отправка"}, d.get("kind")),
+        " (объявлений %s)" % _count(d.get("ads")) if d.get("ads") else ""),
     "avito_stock_push": lambda d: _stock_text("Остатки отправлены на Авито", d),
     "avito_stock_restore": lambda d: _stock_text("Остатки на Авито возвращены", d),
     "avito_price_config": lambda d: "Цены сразу через API, %s: %s" % (_acc(d), _pick({"off": "выключено", "dry": "проверка", "on": "включено"}, d.get("mode"))),
