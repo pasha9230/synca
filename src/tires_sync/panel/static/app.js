@@ -1818,3 +1818,46 @@
     });
   })();
 })();
+
+(function () {
+  // «Пункты выдачи → Корректировки» (the owner 2026-12-01): the form shows the sum OR the tyres (by «Как считать») and its total at once:
+  // the sum × the points checked, or the tyres × each point's rate (data-rate); the server counts it again in the window «было → станет».
+  function money(v) { return (Math.round(v * 100) / 100).toLocaleString("ru-RU") + " ₽"; }
+  function update(form) {
+    var how = form.querySelector("input[name=how]:checked");
+    var count = how && how.value === "count";
+    var sum = form.querySelector("[data-adjust-sum]"), cnt = form.querySelector("[data-adjust-count]");
+    if (sum) sum.hidden = count;
+    if (cnt) cnt.hidden = !count;
+    var hold = (form.querySelector("input[name=mode]:checked") || {}).value === "hold";
+    var boxes = Array.prototype.filter.call(form.querySelectorAll("input[name=points]"), function (b) { return b.checked; });
+    var out = form.querySelector("[data-adjust-total]");
+    if (!out) return;
+    var word = hold ? "Удержать" : "Начислить";
+    if (!boxes.length) { out.textContent = "Отметьте точки."; return; }
+    if (count) {
+      var n = parseInt((form.querySelector("[data-adjust-pieces]") || {}).value, 10);
+      if (!(n > 0)) { out.textContent = "Укажите количество шин."; return; }
+      var total = 0, parts = [];
+      for (var i = 0; i < boxes.length; i++) {
+        var rate = parseFloat(boxes[i].getAttribute("data-rate"));
+        if (isNaN(rate)) { out.textContent = "Для этой даты ставки за шину нет — укажите сумму."; return; }
+        total += rate * n;
+        parts.push(money(rate) + " × " + n);
+      }
+      out.textContent = word + ": " + (boxes.length > 1 ? parts.join(" + ") + " = " : money(total / n) + " × " + n + " шт. = ") + money(total);
+    } else {
+      var v = parseFloat(String((form.querySelector("[data-adjust-amount]") || {}).value || "").replace(/\s/g, "").replace(",", "."));
+      if (!(v > 0)) { out.textContent = "Укажите сумму (без минуса)."; return; }
+      out.textContent = word + ": " + money(v) + (boxes.length > 1 ? " × " + boxes.length + " точки = " + money(v * boxes.length) : "");
+    }
+  }
+  function all() { document.querySelectorAll("form[data-adjust-calc]").forEach(update); }
+  ["input", "change"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      var form = e.target.closest && e.target.closest("form[data-adjust-calc]");
+      if (form) update(form);
+    });
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", all); else all();
+})();

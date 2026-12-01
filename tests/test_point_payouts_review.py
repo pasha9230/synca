@@ -76,7 +76,10 @@ def test_an_adjustment_with_a_reason_is_an_item_the_point_sees(tmp_path):
     app, owner, tok, conn, a, b = panel(tmp_path)
     assert post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="-100", day=TODAY, reason="").status_code == 302
     assert not conn.execute("SELECT COUNT(*) FROM point_adjust").fetchone()[0]             # a reason is required
-    post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="-100", day=TODAY, reason="недостача в кассе")
+    post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="-100", day=TODAY, reason="недостача в кассе")     # no window: nothing
+    assert not conn.execute("SELECT COUNT(*) FROM point_adjust").fetchone()[0]
+    post(owner, "/points/payouts/adjust", tok, point_id=str(a), amount="-100", day=TODAY, reason="недостача в кассе", confirm="1",
+         **{"expect_%d" % a: "-100.00"})
     debt = point_payouts.balance(conn, a, TODAY)
     assert (debt["adj"], debt["total"]) == (-100, 1450)
     report = order_report.build(conn, START, END)
