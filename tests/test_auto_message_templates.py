@@ -172,3 +172,42 @@ def test_the_owner_saves_a_client_text_with_the_orders_variables(tmp_path):
     body = CLIENT_DEFAULTS["reserve_client"] + " Заказ №{order_label}, {items}, {total} ₽, {point}, {point_address}, до {hold_until}."
     client.post("/orders/templates/text", data={"csrf": tok, "key": "reserve_client", "body": body})
     assert mt.body(conn, "reserve_client") == body
+
+
+def _as(app, conn, role):
+    users.add_user(conn, role + "1", "длинный-пароль-1", NOW, role=role)
+    conn.commit()
+    other = app.test_client()
+    with other.session_transaction() as session:
+        session.update(user=role + "1", epoch=store.get_session_epoch(conn, role + "1"), csrf="tok", pw=shared_mark_of(app))
+    return other
+
+
+def test_the_partner_changes_resets_and_previews_the_texts_like_the_owner(tmp_path):
+    """The owner 2026-12-01: the partner changes «Шаблоны сообщений» and looks at «Предпросмотр»; the switch of the waitlist stays the owner's."""
+    app, conn = _app(tmp_path)
+    partner = _as(app, conn, "partner")
+    card = _card(conn, webmim="5550001")
+    page = partner.get("/orders/templates").get_data(as_text=True)
+    assert 'action="/orders/templates/text"' in page and "data-preview" in page and 'id="tpl-preview-order"' in page
+    assert 'action="/orders/templates/wait-auto"' not in page and "Включает и выключает администратор." in page
+    body = CLIENT_DEFAULTS[mt.RESERVE_CLARIFY] + " №{order_label}"
+    assert partner.post("/orders/templates/text", data={"csrf": "tok", "key": mt.RESERVE_CLARIFY, "body": body}).status_code == 302
+    assert mt.body(conn, mt.RESERVE_CLARIFY) == body
+    r = partner.post("/orders/templates/text/preview", data={"csrf": "tok", "key": mt.RESERVE_CLARIFY, "body": "Заказ №{order_label}",
+                                                             "order": str(card["id"])})
+    assert r.get_json()["ok"] is True and r.get_json()["text"] == "Заказ №5550001"
+    partner.post("/orders/templates/text/reset", data={"csrf": "tok", "key": mt.RESERVE_CLARIFY})
+    assert mt.body(conn, mt.RESERVE_CLARIFY) == CLIENT_DEFAULTS[mt.RESERVE_CLARIFY]
+    was = order_wait.auto_on(conn)
+    assert partner.post("/orders/templates/wait-auto", data={"csrf": "tok", "on": "0" if was else "1"}).status_code == 403
+    assert order_wait.auto_on(conn) == was
+
+
+def test_the_viewer_neither_saves_nor_previews(tmp_path):
+    app, conn = _app(tmp_path)
+    viewer = _as(app, conn, "viewer")
+    body = CLIENT_DEFAULTS[mt.RESERVE_CLARIFY] + " №{order_label}"
+    assert viewer.post("/orders/templates/text", data={"csrf": "tok", "key": mt.RESERVE_CLARIFY, "body": body}).status_code == 403
+    assert mt.body(conn, mt.RESERVE_CLARIFY) == CLIENT_DEFAULTS[mt.RESERVE_CLARIFY]
+    assert viewer.post("/orders/templates/text/preview", data={"csrf": "tok", "key": mt.RESERVE_CLARIFY, "body": "x"}).status_code == 403
