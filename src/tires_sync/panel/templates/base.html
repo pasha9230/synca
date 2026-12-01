@@ -42,13 +42,15 @@
 </nav>{% endif %}
 {% if can("orders") or can("chats") or can("calls") or can("alerts") %}{% call sb_section("sales", "Продажи") %}
 {% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/orders') and not path.startswith(('/orders/report', '/orders/settings', '/orders/templates')) %} is-active{% endif %}" href="/orders">{{ icon("clipboard") }}Заказы</a>{% endif %}{# the point: hidden (the owner 2026-11-02) #}
-{% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% endif %}
 {% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
 {% if can("clients") %}<a class="sb-link{% if path.startswith('/clients') %} is-active{% endif %}" href="/clients">{{ icon("users") }}CRM</a>{% endif %}
-{% if can("analytics") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/reviews') %} is-active{% endif %}" href="/reviews">{{ icon("sparkle") }}Отзывы</a>{% endif %}{# «Отзывы» (routes_reviews, 2026-12-01) #}
-{% if can("alerts") %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% if can("chats") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/shares') %} is-active{% endif %}" href="/shares">{{ icon("send") }}Ссылки для клиентов</a>{% endif %}
+{% endcall %}{% endif %}
+{% if (can("orders") and current_user().role != "point") or can("alerts") or (can("analytics") and current_user().role in ("owner", "partner")) %}{% call sb_section("org", "Организация") %}{# «Организация» (the owner 2026-12-02): the office's own work, apart from «Продажи» #}
+{% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% endif %}
+{% if can("alerts") %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
+{% if can("analytics") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/reviews') %} is-active{% endif %}" href="/reviews">{{ icon("sparkle") }}Отзывы</a>{% endif %}{# «Отзывы» (routes_reviews, 2026-12-01) #}
 {% endcall %}{% endif %}
 {% if can("catalog") %}{% call sb_section("goods", "Товар и фид") %}
 <a class="sb-link{% if path.startswith('/catalog') or path.startswith('/draft') or path.startswith('/publish') %} is-active{% endif %}" href="/catalog">{{ icon("tire") }}Каталог<span class="sb-count sb-count--pend" id="navpend" title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span></a>
