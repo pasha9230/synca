@@ -396,6 +396,31 @@ class AvitoClient:
             raise AvitoError(200, err.get("code"), str(err.get("message") or "calltracking error"))
         return list(data.get("calls") or []) if isinstance(data, dict) else []
 
+    # «Рейтинги и отзывы» (ratings:read / ratings:write; the owner 2026-12-01, avito_reviews): only these four; Avito has no method to ask a
+    # buyer for a review.
+    REVIEWS_PAGE = 50                                                  # the most /ratings/v1/reviews gives at once
+
+    def rating_info(self, retry: bool = True) -> dict:
+        """The account's rating and the number of its reviews (a plain read)."""
+        data = self._request("GET", "/ratings/v1/info", retry=retry)
+        return data if isinstance(data, dict) else {}
+
+    def reviews(self, offset: int = 0, limit: int = REVIEWS_PAGE, retry: bool = True) -> dict:
+        """A page of the account's published reviews {"total", "reviews": [...]} (a plain read; `limit` at most 50)."""
+        limit = max(1, min(int(limit), self.REVIEWS_PAGE))
+        data = self._request("GET", "/ratings/v1/reviews", {"offset": max(0, int(offset)), "limit": limit}, retry=retry)
+        return data if isinstance(data, dict) else {}
+
+    def answer_review(self, review_id: int, message: str) -> dict:
+        """Our answer to a review; Avito returns its id (a write: never retried, a retry could answer twice)."""
+        self._require_write()
+        return self._request("POST", "/ratings/v1/answers", payload={"message": str(message), "reviewId": int(review_id)}, retry=False)
+
+    def delete_review_answer(self, answer_id: int) -> dict:
+        """Delete our answer to a review (a write: never retried)."""
+        self._require_write()
+        return self._request("DELETE", "/ratings/v1/answers/%d" % int(answer_id), retry=False)
+
     def call_record(self, call_id: int, retry: bool = True) -> bytes:
         """The recording of one call (audio/mpeg bytes). Not ready yet: AvitoError 425 or code 1005; no access to the records: 403 code 1002."""
         return self._request("GET", "/calltracking/v1/getRecordByCallId/", {"callId": int(call_id)}, retry=retry, binary=True)
