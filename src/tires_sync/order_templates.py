@@ -14,7 +14,8 @@ VARIABLES = {
     "point_address": "Адрес точки", "manager": "Менеджер", "delivery_date": "Дата доставки", "delivery_time": "Время доставки",
     "items_full": "Позиции подробно", "webmim_number": "Номер заказа WebMIM", "transfer_number": "Номер перемещения", "hold_until": "Резерв до", "order_date": "Дата оформления",
     "point_hours": "График точки", "point_map": "Точка на Яндекс Картах", "oth_orders": "Заказ, с ОТХ которого шины",
-    "items_lines": "Позиции построчно", "oth_source": "Откуда шины с ОТХ"}
+    "items_lines": "Позиции построчно", "oth_source": "Откуда шины с ОТХ",
+    "order_label": "Номер заказа: WebMIM, если есть, иначе панели"}     # never empty (the owner 2026-12-01: № of the order in every message)
 HOLD_DAYS = 3                                    # the point keeps the reservation three days from the arrival of the goods
 SAMPLES = (
     ("Клиенту: заказ оформлен", "client",
@@ -174,6 +175,7 @@ def values(conn, card: dict, now=None) -> dict:
     total = totals(items)["sale"] if items else 0
     return {
         "client_name": card.get("client_name", ""), "client_phone": card.get("client_phone", ""), "order_no": str(card["id"]),
+        "order_label": str(card.get("webmim_number") or card["id"]),
         "items": "; ".join("%s × %d" % (i["name"], i["qty"]) for i in items), "total": money(total) if items else "",
         "point": point.get("name", ""), "point_address": address, "manager": point.get("name", ""),
         "delivery_date": _date(card.get("delivery_date", "")) or (IN_STOCK if card.get("in_stock") else ""), "delivery_time": card.get("delivery_time") or point.get("default_time") or "",
