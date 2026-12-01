@@ -834,6 +834,27 @@ CREATE TABLE IF NOT EXISTS review_ask (
     order_id INTEGER PRIMARY KEY, chain INTEGER, chat_row INTEGER, account_id INTEGER, status TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
     token TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
+-- «Свои поля» (custom_fields.py, step 6 of the map, the owner 2026-12-02): the fields an admin adds to the card of an order or a client.
+-- kind text|number|date|bool|list; options: JSON list (a list's values); pipeline_id NULL = every funnel, stages: JSON list of stage ids
+-- (empty = every stage); hidden: not shown anywhere, its values kept. A field is never deleted. custom_value: one value of one field of one
+-- order or client (entity order|client); no row = empty. Nothing else reads them: the columns and the rules of the orders stay as they are.
+CREATE TABLE IF NOT EXISTS custom_field (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
+    required INTEGER NOT NULL DEFAULT 0, pipeline_id INTEGER, stages TEXT NOT NULL DEFAULT '[]', position INTEGER NOT NULL DEFAULT 0,
+    hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS custom_value (
+    entity TEXT NOT NULL, entity_id INTEGER NOT NULL, field_id INTEGER NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '', PRIMARY KEY (entity, entity_id, field_id)
+);
+CREATE INDEX IF NOT EXISTS custom_value_field ON custom_value (field_id, value);
+-- «Виды задач» (tasks.py, the same step): code = a built-in kind of tasks.KINDS (its name and rules stay the code's; only the colour and
+-- the default term are kept here) or '' for an own kind (callback_task.type_id; such a task's kind is «other»)
+CREATE TABLE IF NOT EXISTS task_type (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, color TEXT NOT NULL DEFAULT 'violet',
+    default_hours INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -986,6 +1007,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_event", "level", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "callback_task", "kind", "TEXT NOT NULL DEFAULT 'callback'")   # «Задачи» (2026-10-31): the old rows are «перезвонить»
     _add_column(conn, "callback_task", "title", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "callback_task", "type_id", "INTEGER")           # an own kind of «Виды задач» (2026-12-02); NULL: a built-in kind
     for column in ("way", "place"):                                   # «Получение» of «Мои заказы»: as the client chose it at the checkout
         _add_column(conn, "shop_order", column, "TEXT NOT NULL DEFAULT ''")
     for column in ("address", "hours", "map_url"):                     # what the client is told on the arrival (order_templates)

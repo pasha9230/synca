@@ -33,6 +33,7 @@
 <label class="field"><span class="label">Комментарий</span><textarea class="input" name="note" rows="3" maxlength="2000">{{ c.note }}</textarea></label>
 <div><button class="btn btn--primary">Сохранить</button></div></form>
 {% else %}<p>{{ c.note or "Комментария нет." }}</p>{% endif %}</section>{% endif %}
+{% if not narrow %}{% with cf_entity="client", cf_rows=custom_card("client", c.id), cf_action="/clients/%d/fields"|format(c.id), cf_edit=can_post("client_fields_save") %}{% include "_custom_fields.html" %}{% endwith %}{% endif %}{# «Свои поля» (2026-12-02) #}
 {% if edit %}{% call entity_ui.section("Теги", sub="«передан точкой» ставится сам, когда точка передаёт клиента") %}<div class="card-body crm-tags">
 {% set has_pragmatic = PRAGMATIC in entity.tags %}
 <form method="post" action="/clients/{{ c.id }}/tag">{{ csrf }}<input type="hidden" name="tag" value="{{ PRAGMATIC }}"><input type="hidden" name="on" value="{{ '0' if has_pragmatic else '1' }}"><button class="btn {{ 'btn--secondary' if has_pragmatic else 'btn--danger' }} btn--xs">{{ "Снять «Прагматик»" if has_pragmatic else "Поставить «Прагматик»" }}</button></form>

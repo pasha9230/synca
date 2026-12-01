@@ -13,6 +13,8 @@ lives, never copied into a table of its own, nothing written. The sources (TYPES
 - won: a deal closed — the order entered a «успешный» stage («Выполнено», «Отправлен в ТК») that day;
 - report: the end of a week / a month: «Финансы → Отчёт за период» (period_report), closed or a draft to close (the owner and the
   partner with the money right, as «Финансы»);
+- field: the date of an own field of an order or a client («Настройки заказов → Поля и задачи», custom_fields; the office only, a hidden
+  field not shown; a client's date falls out when a filter of a person, a point or an account is on);
 - payout, adjust: the payments to the points («Рассчитан», «Закрыть расчёт по дату») and the office's «Корректировка» of «Пункты выдачи»
   (the money right, as «Пункты выдачи»).
 
@@ -45,8 +47,9 @@ TYPES = {
     "report": ("Отчёт за период", "blue"),
     "payout": ("Выплата точке", "teal"),
     "adjust": ("Корректировка точке", "red"),
+    "field": ("Дата из поля", "violet-light"),
 }
-OFFICE_TYPES = frozenset({"stage", "autosend"})     # never a point's
+OFFICE_TYPES = frozenset({"stage", "autosend", "field"})     # never a point's («Свои поля» are the office's)
 MONEY_TYPES = frozenset({"payout", "adjust"})       # the money right («Пункты выдачи»)
 FINANCE_TYPES = frozenset({"report"})               # «Финансы»: the owner and the partner with the money right
 CAN_BE_LATE = frozenset({"task", "delivery", "reserve", "oth", "return", "stage", "autosend", "report"})
@@ -268,7 +271,7 @@ def _tasks(conn, start, end, now, sc, f) -> List[dict]:
                      % ACCOUNT_OF)
         args += [f.account, f.account]
     out = []
-    for row in conn.execute("SELECT %s FROM callback_task WHERE %s ORDER BY due_at, id" % (", ".join(tasks.FIELDS), " AND ".join(where)), args):
+    for row in conn.execute("SELECT %s FROM callback_task WHERE %s ORDER BY due_at, id" % (tasks.COLUMNS, " AND ".join(where)), args):
         t = tasks._row(row)
         done = bool(t["done_at"])
         if t["order_id"]:
@@ -280,8 +283,28 @@ def _tasks(conn, start, end, now, sc, f) -> List[dict]:
         else:
             href = "/tasks" + ("?view=done" if done else "")
         title = t["kind_label"] + (": " + t["title"] if t["title"] else "")
-        out.append(_event(t["due_at"], "task", title, time=t["due_at"][11:16], note=t["note"], href=href, done=done,
+        out.append(_event(t["due_at"], "task", title, time=t["due_at"][11:16], note=t["note"], href=href, done=done, color=t["color"],
                           late=not done and t["due_at"] < now[:16], order_id=t["order_id"], person=t["assignee"], task_id=t["id"]))
+    return out
+
+
+# ---- the own fields --------------------------------------------------------------------------------------------------------------------
+
+def _fields(conn, start, end, sc, f) -> List[dict]:
+    from . import custom_fields
+    found = custom_fields.date_values(conn, start, end)
+    orders_ids = sorted({v["entity_id"] for v in found if v["entity"] == "order"})
+    cards = {c["id"]: c for c in _orders(conn, sc, f, "c.id IN (%s)" % ",".join("?" * len(orders_ids)), orders_ids)} if orders_ids else {}
+    client_ids = sorted({v["entity_id"] for v in found if v["entity"] == "client"}) if not f.narrows() else []
+    names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM client WHERE merged_into IS NULL AND id IN (%s)"
+                                             % ",".join("?" * len(client_ids)), client_ids)} if client_ids else {}
+    out = []
+    for v in found:
+        if v["entity"] == "order" and v["entity_id"] in cards:
+            out.append(_of_order(v["day"], "field", cards[v["entity_id"]], "«%s»:" % v["field"]["name"], sc))
+        elif v["entity"] == "client" and v["entity_id"] in names:
+            out.append(_event(v["day"], "field", "«%s»: клиент №%d" % (v["field"]["name"], v["entity_id"]), note=names[v["entity_id"]] or "",
+                              href="/clients/%d" % v["entity_id"]))
     return out
 
 
@@ -397,6 +420,7 @@ def events(conn, start: str, end: str, now: str, sc: Scope, f: Optional[Filters]
         "report": lambda: _reports(conn, start, end, today, sc, f),
         "payout": lambda: _payouts(conn, start, end, sc, f),
         "adjust": lambda: _adjusts(conn, start, end, sc, f),
+        "field": lambda: _fields(conn, start, end, sc, f),
     }
     for kind in wanted:
         found += readers[kind]()

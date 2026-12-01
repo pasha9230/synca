@@ -887,3 +887,6 @@ tr[data-href].is-link:hover td,li[data-href].is-link:hover{background:var(--gray
   .mp-return-row, .mp-return-controls { grid-template-columns: minmax(0, 1fr); }
   .mp-return-controls > .mp-handover { grid-column: auto; }
 }
+
+/* «Дополнительные поля» (_custom_fields.html, 2026-12-02): an empty «обязательное» field is lit, nothing is blocked */
+.field.is-error .input,.field.is-error .select{border-color:var(--err-600,#D92D20)}

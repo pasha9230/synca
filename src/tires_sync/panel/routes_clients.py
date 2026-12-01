@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import clients, connections, order_manager
+from .. import clients, connections, custom_fields, order_manager
 from .common import author, can, get_conn, has_right, now_iso, own_point, point_account
 from .routes_design import office_page
 
@@ -27,6 +27,7 @@ def register(app) -> None:
             return render_template("clients.html", rows=clients.list_clients_for_point(conn, own_point(), point_account(), query), query=query,
                                    tag="", tags=[], narrow=True, PRAGMATIC=clients.PRAGMATIC, HANDED=clients.HANDED)
         f = clients.list_filter(request.args)
+        f.fields = custom_fields.read_filters(conn, "client", request.args)      # «Свои поля» (2026-12-02): the lists and yes/no
         found = clients.list_page(conn, f)
         rest = f.pairs(page=False)
         page_url = lambda n: _url("/clients", rest + ([("p", str(n))] if n > 1 else []))

@@ -63,6 +63,7 @@
 {% include "_order_window.html" %}
 {% include "_order_supplier.html" %}{# right under the window, as in the prototype of the audit #}
 {% include "_order_intercity.html" %}
+{% with cf_entity="order", cf_rows=custom_card("order", c.id, c.stage.pipeline_id, c.stage.id), cf_action="/orders/%d/fields"|format(c.id), cf_edit=can_post("order_fields_save") %}{% include "_custom_fields.html" %}{% endwith %}{# «Свои поля» (2026-12-02) #}
 {% if messages %}{% call entity_ui.section("Сообщения по заказу", id="messages") %}<div class="card-body row" style="gap:var(--s-3);flex-wrap:wrap;align-items:center">
 <span>Ждут отправки: {{ messages|length }} ({% for m in messages %}{{ m.task.title }}{% if not loop.last %}; {% endif %}{% endfor %}).</span>{% if messages|selectattr("lacking")|list %}<span class="small text-err">Не хватает данных: см. в окне.</span>{% endif %}
 <button type="button" class="btn btn--primary btn--sm ml-auto" data-open-modal="order-messages">Открыть сообщения</button></div>{% endcall %}
