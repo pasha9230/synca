@@ -275,17 +275,6 @@ def test_the_unit_economics_count_the_same_before_and_after_the_move(tmp_path):
                         assert after["markdown_pct"] == before["markdown_pct"]
                         checked += 1
     assert checked > 50
-    for day in ("2026-10-02", "2026-11-25", "2026-12-05"):                                   # «Применить уценки к ценам» the same too
-        assert terms.pricing_from_terms(new, day)[0] == _old_pricing(old, day)
-
-
-def _old_pricing(old, day):
-    out = {}
-    for brand, season in sorted({(r["brand_key"], r["season"]) for r in old}):
-        small, large = _old_pick(old, brand, season, 15, day), _old_pick(old, brand, season, 18, day)
-        if small and large:
-            out["%s|%s" % (brand, season)] = {"pct_small": float(small["markdown_pct"]), "pct_large": float(large["markdown_pct"])}
-    return out
 
 
 def test_the_move_is_made_once_keeps_the_old_table_and_reports_was_and_will_be(tmp_path):
@@ -307,13 +296,6 @@ def test_the_move_is_made_once_keeps_the_old_table_and_reports_was_and_will_be(t
 def test_an_old_row_without_a_day_takes_the_day_it_was_made_else_the_first_of_october():
     assert calc_terms.moved_row({"brand_key": "A", "season": "winter", "valid_from": "", "created": "2026-10-05T10:00:00"})["valid_from"] == "2026-10-05"
     assert calc_terms.moved_row({"brand_key": "A", "season": "winter", "valid_from": "", "created": ""})["valid_from"] == "2026-10-01"
-
-
-def test_a_typed_term_never_reaches_the_prices(tmp_path):
-    conn = store.connect(tmp_path / "t.db")
-    calc_terms.add_term(conn, {"brand_key": "IKON", "season": "winter", "radius": "", "supplier_pct": "7", "our_pct": "10",
-                               "valid_from": "2026-11-01"}, "2026-11-01T10:00:00", "o")
-    assert terms.pricing_from_terms(terms.list_terms(conn), "2026-11-15") == ({}, [])
 
 
 def test_the_page_groups_by_brand_now_planned_history_and_finds_a_brand(tmp_path, monkeypatch):

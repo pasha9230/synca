@@ -270,8 +270,7 @@ for _section, _endpoints in {
                 "feed_update_page", "feed_update_confirm", "feed_update_fetch",
                 "history_ads", "history_catalog", "photos_feed", "photos_frame_action", "photos_generate", "photos_priority", "photos_queue_switch", "photos_ref", "photos_review", "photos_switch"),
     "analytics": ("economics_page", "economics_brand", "economics_params", "economics_sales", "economics_sale_add", "economics_sales_export",
-                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_apply_pricing",
-                  "economics_terms_import", "economics_funnel", "orders_report", "orders_settings_money",
+                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle",      # a draft shows the markups: the owner's
@@ -340,7 +339,7 @@ SECTION_OF.update(ui_new_page="setup",                           # «Новый 
 NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
-         "connections_account_live": "publish", "connections_account_stock": "publish", "economics_apply_pricing": "publish",
+         "connections_account_live": "publish", "connections_account_stock": "publish",
          "order_sale_reverse": "delete", "order_webmim_create": "supplier", "order_webmim_resolve": "supplier", "order_webmim_cabinet": "supplier", "order_tochki_placed": "supplier",
          "order_arrived_message": "send",                 # it prepares a message to the client: who may send them (review 2026-10-30)
          "order_oth_agreed": "supplier",                  # «Согласовано с поставщиком»: the owner and the partner (the owner 2026-10-29)
