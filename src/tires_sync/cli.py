@@ -153,6 +153,10 @@ def _build_parser() -> argparse.ArgumentParser:
     ot = sub.add_parser("orders-tick", help="часовая проверка заказов: задачи по правилам «завис на этапе» и оповещение ответственному об окончании резерва на точке (клиентам ничего не отправляет)")
     ot.add_argument("--db", required=True)
     ot.add_argument("--key-file", default=os.environ.get("TIRES_SECRET_KEY_FILE", ""))
+    asl = sub.add_parser("orders-autosale", help="продажи заказов, вошедших в «Выполнено» / «Отправлен в ТК» с 01.12.2026 без записанной продажи: "
+                         "записать датой входа в этап (как «Записать продажу»); без --apply только показывает (№, дата, шт, сумма); повторный запуск ничего не дублирует")
+    asl.add_argument("--db", required=True)
+    asl.add_argument("--apply", action="store_true", help="записать; без него ничего не пишется")
     fr = sub.add_parser("orders-fill-responsible", help="один раз: заказам без ответственного поставить его по правилам нового заказа (аккаунт Авито, каталог клиента, кто создал); без --apply только показывает")
     fr.add_argument("--db", required=True)
     fr.add_argument("--apply", action="store_true", help="записать (сделайте копию базы до этого); без него ничего не пишется")
@@ -301,6 +305,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--info", action="store_true", help="только чтение: остатки нескольких наших объявлений, как их показывает Авито")
     sp.add_argument("--limit", type=int, default=5, help="сколько объявлений читать с --info")
     sp.add_argument("--restore", action="store_true", help="вернуть числа, которые Авито показывал до нашей первой отправки (аккаунт должен быть выключен)")
+    sp.add_argument("--check-all", action="store_true", help="только чтение: остатки всех наших объявлений на Авито рядом с нашими, итог — на странице панели")
+    sp.add_argument("--selected", action="store_true", help="с --confirm: только объявления, выбранные в предпросмотре панели")
+    sp.add_argument("--job", action="store_true", help="запуск кнопкой панели: итог пишется на страницу «Остатки на Авито»")
     sp.add_argument("--confirm", action="store_true")
     pp = sub.add_parser("price-push", help="отправить на Авито цены из очереди после «Применить» (только аккаунты с включённым «Цены сразу через API»); --show только показывает очередь")
     pp.add_argument("--db", required=True)
@@ -1291,12 +1298,42 @@ def _cmd_orders_tick(args) -> int:
     made = order_engine.fire_stale(conn, moscow_now().isoformat(timespec="seconds"))
     print("новых задач по правилам «завис на этапе»: %d" % made)
     _call_tasks(conn)
+    _auto_sales(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
     _period_reports(conn, args.key_file)
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
+    return 0
+
+
+def _auto_sales(conn) -> None:
+    """The sales of the orders on «Выполнено» / «Отправлен в ТК» since 01.12.2026 no move wrote (order_autosale.sweep: each stay once, the first
+    pass after the update writes those before it). A failure is only a warning."""
+    try:
+        from . import order_autosale
+        done = order_autosale.sweep(conn, moscow_now().isoformat(timespec="seconds"))
+        print("продаж записано автоматически: %d" % sum(1 for d in done if d.get("done") == "sold"))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: автозапись продаж не проверена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _cmd_orders_autosale(args) -> int:
+    """orders-autosale: what order_autosale.sweep writes (or would write without --apply): one line per order."""
+    from . import order_autosale
+    conn = store.connect(args.db)
+    try:
+        done = order_autosale.sweep(conn, moscow_now().isoformat(timespec="seconds"), apply=args.apply)
+    finally:
+        conn.close()
+    for d in done:
+        what = {"sold": "записано", "task": "не записано, задача менеджеру", "had": "уже была", "closed": "закрытый период"}.get(d.get("done"), "")
+        print("№%s  %s  %d шт  %.2f ₽  %s" % (d["label"], d["day"], d["pieces"], d["sum"],
+                                            what or ("будет записано" if d["write"] else "не будет записано: %s" % d["why"])))
+    print("%s: %d из %d" % ("записано" if args.apply else "будет записано (ничего не записано, нужен --apply)",
+                           sum(1 for d in done if (d.get("done") == "sold" if args.apply else d["write"])), len(done)))
     return 0
 
 
@@ -2534,8 +2571,52 @@ def _cmd_ids_alias(args) -> int:
     return 0
 
 
+class _Tee:
+    """stdout as it was, and the last line printed (the result a job of the panel shows)."""
+
+    def __init__(self, out):
+        self.out, self.lines = out, []
+
+    def write(self, text):
+        self.lines.extend(part for part in str(text).splitlines() if part.strip())
+        return self.out.write(text)
+
+    def flush(self):
+        self.out.flush()
+
+
 def _cmd_stock_push(args) -> int:
-    write = args.confirm and not args.dry_run and not args.info
+    """With --confirm or --check-all one pass at a time per account (avito_stock.lock: the cycle's pass and the panel's buttons take it too)."""
+    import contextlib
+    if not (args.job or args.check_all or (args.confirm and not args.dry_run and not args.info)):
+        return _stock_push(args)
+    held = avito_stock.lock(args.feed_root, args.account, wait=5.0)
+    if held is None:
+        print("ничего не сделано: у аккаунта уже идёт проверка или отправка остатков")
+        if args.job:                         # the button's job ends here (a second press is refused before it starts a process)
+            avito_stock.finish_job(store.connect(args.db), args.account,
+                                   "не запущено: у аккаунта шла другая отправка остатков (например, после цикла) — повторите позже")
+        return 4
+    tee = _Tee(sys.stdout)
+    try:
+        with contextlib.redirect_stdout(tee):
+            code = _stock_push(args)
+        text = tee.lines[-1] if tee.lines else ""
+    except Exception as err:                 # noqa: BLE001 - the panel's job must end with its reason; the command still fails
+        if not args.job:
+            raise
+        code, text = 1, "ошибка: %s" % str(err)[:300]
+        print(text, file=sys.stderr)
+    finally:
+        held.close()
+    if args.job:
+        conn = store.connect(args.db)
+        avito_stock.finish_job(conn, args.account, text or "готово")
+    return code
+
+
+def _stock_push(args) -> int:
+    write = args.confirm and not args.dry_run and not args.info and not args.check_all
     conn, account, client = _avito_client(args, write=write)
     if write and not args.restore and not account["live"]:
         print("ничего не отправлено: публикация аккаунта «%s» выключена" % account["name"])
@@ -2557,6 +2638,14 @@ def _cmd_stock_push(args) -> int:
     parsed, _, notes = load_all_parsed(conn, active_settings(conn), Path(args.unload))
     for note in notes:
         print(note)
+    if args.check_all:
+        result = avito_stock.check(conn, client, account, parsed, args.feed_root, now=now)
+        if result["note"]:
+            print("%s: %s" % (account["name"], result["note"]))
+            return 3
+        print("%s: проверено объявлений %d, расходится с нашим %d%s" % (account["name"], len(result["rows"]), result["differ"],
+              "; " + result["error"] if result["error"] else ""))
+        return 0
     if args.info:
         rows, note = avito_stock.info(conn, client, account, parsed, args.feed_root, limit=args.limit)
         if note:
@@ -2578,6 +2667,8 @@ def _cmd_stock_push(args) -> int:
     if p.note:
         print("ничего не отправлено: %s" % p.note)
         return 3
+    if args.selected:
+        avito_stock.keep_chosen(p.lines, avito_stock.chosen_ids(conn, account["id"]))
     if p.stale:
         print("внимание: последний цикл собирал не опубликованный сейчас файл: коды части Id установлены без его записи")
         if write:
@@ -2595,7 +2686,13 @@ def _cmd_stock_push(args) -> int:
     if not write:
         print("ничего не отправлено (нужен --confirm)")
         return 0
-    print(json.dumps(avito_stock.push(conn, client, account, p.lines, now, author="cli"), ensure_ascii=False))
+    counts = avito_stock.push(conn, client, account, p.lines, now, author="панель" if args.job else "cli")
+    print(json.dumps(counts, ensure_ascii=False))
+    if args.selected:
+        store.set_state(conn, avito_stock.SELECTED_KEY % account["id"], "[]")
+        conn.commit()
+    print("%s: отправлено — принято %d, отказ %d, без ответа %d, не отправлено %d" % (
+        account["name"], counts["sent"], counts["failed"], counts["unknown"], counts["not_sent"]))
     return 0
 
 
@@ -2815,6 +2912,38 @@ def _autosend(conn, box, now: str) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: автосообщения клиентам не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _reviews_look(conn, box, now: str, reviews_http=None) -> None:
+    """«Отзывы» (avito_reviews, review_ask): every minute after the chats, the accounts with «Загружать отзывы» whose hourly load is due are
+    read (only reads at Avito), then the requests for a review that are due go or become tasks. Each part in its own guard: a failure here
+    is only a warning and never stops the reading of the chats."""
+    from . import avito_reviews, review_ask
+    try:
+        for account_id in avito_reviews.load_accounts(conn):
+            if not avito_reviews.due(conn, account_id, now):
+                continue
+            try:
+                client_id = connections.get_secret(conn, box, "avito", account_id, "client_id")
+                client_secret = connections.get_secret(conn, box, "avito", account_id, "client_secret")
+            except SecretKeyError:
+                print("отзывы: аккаунт %d: ключи не читаются, пропущен" % account_id, file=sys.stderr)
+                continue
+            if not client_id or not client_secret:
+                continue
+            got = avito_reviews.sync_account(conn, AvitoClient(client_id, client_secret, http=reviews_http or _http(), now=_epoch), account_id, now)
+            if got["error"]:
+                print("отзывы: аккаунт %d: не загружены (%s)" % (account_id, got["error"]), file=sys.stderr)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: отзывы не загружены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+    try:
+        made = review_ask.tick(conn, now, _chat_deliver(conn, box, now))
+        if any(made.values()):
+            print("просьбы об отзыве: отправлено %(sent)d, задач %(task)d, пропущено %(skipped)d, неизвестно %(unknown)d, не ушло %(failed)d" % made)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: просьбы об отзыве не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _cmd_chats_sync(args) -> int:
@@ -3041,6 +3170,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
     made = chat_deals.process_all(conn, now)
     _wait_replies(conn, box, now)
     _autosend(conn, box, now)
+    _reviews_look(conn, box, now)
     _handoff_look(conn, box, now)
     _inquiry_look(conn, box, now)
     _critical_look(conn, box, now)
@@ -3497,6 +3627,8 @@ def main(argv=None) -> int:
             return _cmd_alerts_clear_all(args)
         if args.command == "orders-fill-responsible":
             return _cmd_orders_fill_responsible(args)
+        if args.command == "orders-autosale":
+            return _cmd_orders_autosale(args)
         if args.command == "sheet-enroll":
             return _cmd_sheet_enroll(args)
         if args.command == "sheet-cancel-remove":

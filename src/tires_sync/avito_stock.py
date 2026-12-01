@@ -2,11 +2,14 @@
 
 The tire category takes no Quantity in the feed, so the number goes through Avito's stock API (stock-management/1): `info` reads it,
 `stocks` sets it. Off unless switched on per account (connection kind `avito_stock`: mode off / list / all, the codes of the list, an
-optional ceiling); with the switch off not a single request is made. What goes: the supplier's stock as it is (a set of four: whole sets),
-0 for an ad that left the feed; an ad whose stock is unknown (no row in the unload, a row with an error, its own point) gets nothing.
+optional ceiling, the steps, the exclusions); with the switch off not a single request is made. What goes: a step of the supplier's stock,
+never the exact count (`shown`, the owner 2026-12-01; a set of four: whole sets), 0 for an ad that left the feed; an ad whose stock is
+unknown (no row in the unload, a row with an error, its own point) or excluded by hand gets nothing.
 Only a number that changed is sent; the journal `avito_stock` keeps the last one and how it went, and what Avito showed before our first
-send (`--restore` puts that back). A write is made once: 429 leaves the rest «not sent», a failure without an answer marks the batch
-«unknown»; either goes again in the next pass (the number is absolute, so sending it again changes nothing)."""
+send (`--restore` puts that back). A write answered 429 goes again after a pause (RATE_RETRIES), then the rest is «not sent»; a failure
+without an answer marks the batch «unknown»; either goes again in the next pass (the number is absolute, so sending it again changes
+nothing). The panel's buttons (check, send the chosen ads) run `stock-push` apart from the web request (`start_job`), one at a time per
+account (a lock the cycle's pass takes too)."""
 from __future__ import annotations
 
 import json
@@ -26,6 +29,13 @@ KIND = "avito_stock"
 MODES = ("off", "list", "all")
 MODE_LABELS = {"off": "выключено", "list": "только позиции из списка", "all": "все объявления"}
 MAX_CODES = 500
+# (above, shown) in pieces: a stock above `above` shows `shown`, never the exact stock (the owner 2026-12-01: more than 8 and up to 30 → 8,
+# more than 30 → 12, more than 48 → 16, more than 62 → 20; up to 8 (in the feed from 4) → 4, as the description's «более 4»)
+DEFAULT_STEPS = ((0, 4), (8, 8), (30, 12), (48, 16), (62, 20))
+MAX_STEPS = 8
+RATE_RETRIES = 2             # a write answered 429 goes again after the pause, at most so many times; then the pass stops (as before)
+RATE_PAUSE = 20.0            # seconds after a 429 without a usable Retry-After
+RATE_PAUSE_MAX = 60.0
 PAUSE = 1.0                  # seconds between two requests: at most 60 a minute, Avito allows 100 for each method
 FAILED_PAUSE = timedelta(days=1)   # an ad Avito refused is offered the same number again after a day, not every cycle
 MAPPING_CHUNK = 50           # our Ids per request that finds their Avito ids
@@ -40,6 +50,7 @@ SKIP_MANY_ITEMS = "у Id несколько живых объявлений на
 SKIP_SAME = "без изменений"
 SKIP_NO_CODE = "код позиции по Id не установлен"
 SKIP_REFUSED = "Авито отказал, повтор через сутки"
+SKIP_EXCLUDED = "исключено вручную"
 GONE = "снято из фида"
 
 
@@ -47,12 +58,85 @@ def moscow_now() -> datetime:
     return datetime.utcnow() + timedelta(hours=3)
 
 
+def _int(value) -> Optional[int]:
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def config(conn, account_id: int) -> dict:
     raw = connections.get_config(conn, KIND, account_id)
     mode = raw.get("mode") if raw.get("mode") in MODES else "off"
-    cap = raw.get("cap")
+    cap = _int(raw.get("cap"))
+    steps = _steps(raw.get("steps"))
     return {"mode": mode, "codes": [str(c) for c in raw.get("codes") or []],
-            "cap": int(cap) if isinstance(cap, int) and not isinstance(cap, bool) and 1 <= cap <= STOCK_MAX else None}
+            "cap": cap if cap is not None and 1 <= cap <= STOCK_MAX else None,
+            "steps": steps or [list(step) for step in DEFAULT_STEPS], "exclude": [str(c) for c in raw.get("exclude") or []]}
+
+
+def _steps(raw) -> List[List[int]]:
+    """The saved bands [[above, shown], ...] in order; anything else (an old list of numbers, a broken value): none (the default then)."""
+    out = []
+    for step in raw if isinstance(raw, list) else []:
+        if not (isinstance(step, list) and len(step) == 2):
+            return []
+        above, show = _int(step[0]), _int(step[1])
+        if above is None or show is None or not 0 <= above <= STOCK_MAX or not 1 <= show <= STOCK_MAX:
+            return []
+        out.append([above, show])
+    out.sort()
+    return out if len({above for above, _ in out}) == len(out) else []
+
+
+def shown(stock: int, pack: int, cfg: dict) -> int:
+    """What Avito shows for a stock of `stock` pieces: never the supplier's exact count (the owner 2026-12-01: competitors would read
+    where we buy; «должен быть выше 4 шт, если прошло в фид»). The largest step not above the stock (steps in pieces, like the
+    description's «более 4»); below the first step (an ad kept by hand under the threshold) the first step; none in stock: 0. A set of
+    four: whole sets of that."""
+    stock, pack = max(0, int(stock or 0)), max(1, int(pack or 1))
+    if stock < pack:                             # not one whole set (or none at all): 0
+        return 0
+    steps = sorted(cfg.get("steps") or DEFAULT_STEPS)
+    passed = [show for above, show in steps if stock > above]
+    pieces = passed[-1] if passed else steps[0][1]
+    return min(max(1, pieces // pack), cfg.get("cap") or STOCK_MAX, STOCK_MAX)
+
+
+def steps_text(steps) -> str:
+    return ", ".join("%d:%d" % (above, show) for above, show in steps)
+
+
+def parse_steps(text: str) -> List[List[int]]:
+    """«больше X шт. → показывать Y» as «X:Y» pairs: «0:4, 8:8, 30:12, 48:16, 62:20»."""
+    steps = {}
+    for part in re.split(r"[,;\n]+", str(text or "").strip()):
+        part = part.strip()
+        if not part:
+            continue
+        found = re.fullmatch(r"(\d{1,6})\s*(?::|=|->|→)\s*(\d{1,6})", part)
+        if not found or not 1 <= int(found.group(2)) <= STOCK_MAX or int(found.group(1)) > STOCK_MAX:
+            raise ValueError("Ступень «%s»: нужно «остаток больше : показывать», например «30:12»." % part[:20])
+        if int(found.group(1)) in steps:
+            raise ValueError("Порог %s указан дважды." % found.group(1))
+        steps[int(found.group(1))] = int(found.group(2))
+    if not steps:
+        raise ValueError("Ступени: впишите хотя бы одну (например «0:4, 8:8, 30:12»): точный остаток на Авито не уходит.")
+    if len(steps) > MAX_STEPS:
+        raise ValueError("Ступеней больше %d." % MAX_STEPS)
+    return [[above, steps[above]] for above in sorted(steps)]
+
+
+def parse_exclude(text: str) -> List[str]:
+    """Codes of positions or Ids of ads that never get a number from us."""
+    out = []
+    for value in re.split(r"[\s,;]+", str(text or "").strip()):
+        if not value:
+            continue
+        if not re.fullmatch(r"[0-9A-Za-z._-]{1,80}", value):
+            raise ValueError("Исключение «%s» не похоже на код позиции или Id объявления." % value[:40])
+        if value not in out:
+            out.append(value)
+    if len(out) > MAX_CODES:
+        raise ValueError("Исключений больше %d." % MAX_CODES)
+    return out
 
 
 def parse_codes(text: str) -> List[str]:
@@ -78,16 +162,22 @@ def parse_cap(text: str) -> Optional[int]:
     return int(text)
 
 
-def save_config(conn, account_id: int, mode: str, codes_text: str, cap_text: str, now: str, author: str) -> dict:
-    """Check and keep the switch of an account; ValueError with a message for the owner when something is wrong."""
+def save_config(conn, account_id: int, mode: str, codes_text: str, cap_text: str, now: str, author: str,
+                exclude_text: Optional[str] = None, steps_text: Optional[str] = None) -> dict:
+    """Check and keep the switch of an account; ValueError with a message for the owner when something is wrong. The exclusions and the
+    steps left out (None) stay as they were."""
     if mode not in MODES:
         raise ValueError("Неизвестный режим остатков.")
     codes, cap = parse_codes(codes_text), parse_cap(cap_text)
     if mode == "list" and not codes:
         raise ValueError("Режим «только из списка» без кодов: впишите хотя бы один код.")
-    cfg = {"mode": mode, "codes": codes, "cap": cap}
+    before = config(conn, account_id)
+    exclude = before["exclude"] if exclude_text is None else parse_exclude(exclude_text)
+    steps = before["steps"] if steps_text is None else parse_steps(steps_text)
+    cfg = {"mode": mode, "codes": codes, "cap": cap, "steps": steps, "exclude": exclude}
     connections.set_config(conn, KIND, account_id, cfg, now, author)
-    store.write_audit(conn, now, author, "avito_stock_config", {"account_id": account_id, "mode": mode, "codes": len(codes), "cap": cap})
+    store.write_audit(conn, now, author, "avito_stock_config", {"account_id": account_id, "mode": mode, "codes": len(codes), "cap": cap,
+                                                                "steps": steps, "exclude": len(exclude)})
     return cfg
 
 
@@ -102,6 +192,7 @@ class Line:
     last: Optional[int] = None          # the last number Avito took
     skip: str = ""                      # why nothing goes
     gone: bool = False                  # the ad left the feed: 0
+    target: Optional[int] = None        # the number we would show, kept when nothing goes (the preview, the check)
 
 
 @dataclass
@@ -168,6 +259,7 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
     codes, recorded = _codes_of(conn, account, Path(feed_root) / account["feed_token"] / "avito_feed.xml", ids, parsed)
     own = {gid for gid, item in store.load_published(conn, account["id"]).items() if item.location == "own"}
     listed = set(cfg["codes"]) if cfg["mode"] == "list" else None
+    excluded = set(cfg.get("exclude") or [])
     journal = _journal(conn, account["id"])
     items = _items_of(conn, account["id"])
     lines: List[Line] = []
@@ -175,6 +267,9 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
         code = codes.get(ad_id, "")
         line = Line(ad_id, code, pack=_pack(ad_id))
         lines.append(line)
+        if ad_id in excluded or (code and code in excluded):
+            line.skip = SKIP_EXCLUDED
+            continue
         if not code:
             line.skip = SKIP_NO_CODE
             continue
@@ -188,7 +283,7 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
             line.skip = SKIP_UNKNOWN
         else:
             line.stock = max(0, int(offer.stock))
-            line.quantity = min(line.stock // line.pack, cfg["cap"] or STOCK_MAX, STOCK_MAX)
+            line.quantity = line.target = shown(line.stock, line.pack, cfg)
     _bind(lines, items, client)
     in_feed = set(ids)
     codes_in_feed = {line.code for line in lines if line.code}
@@ -200,7 +295,9 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
             continue
         if listed is not None and code not in listed:
             continue
-        lines.append(Line(ad_id, code, quantity=0, avito_id=avito_id, gone=True))
+        if ad_id in excluded or (code and code in excluded):
+            continue
+        lines.append(Line(ad_id, code, quantity=0, avito_id=avito_id, gone=True, target=0))
     now = now or moscow_now()
     for line in lines:
         if line.skip or line.avito_id is None:
@@ -290,8 +387,8 @@ def _mark(conn, account_id: int, line: Line, quantity: Optional[int], status: st
 
 
 def _keep_before(conn, account_id: int, line: Line, answer: dict, now: str) -> None:
-    unlimited = bool(answer.get("is_unlimited"))
-    quantity = answer.get("quantity")
+    unlimited = bool(_field(answer, "is_unlimited", "isUnlimited"))
+    quantity = _field(answer, "quantity", "quantity")
     before = int(quantity) if isinstance(quantity, int) and not isinstance(quantity, bool) and not unlimited else None
     conn.execute(
         "INSERT INTO avito_stock (account_id, avito_id, ad_id, code, before_quantity, before_at) VALUES (?,?,?,?,?,?) "
@@ -444,7 +541,7 @@ def push(conn, client: AvitoClient, account: dict, lines: List[Line], now: datet
             continue
         pace()
         try:
-            answers = client.set_stocks([(line.avito_id, line.quantity) for line in chunk])
+            answers = _set_stocks(client, [(line.avito_id, line.quantity) for line in chunk], sleep)
         except (AvitoError, OSError) as err:
             outcome = _outcome(err)
             if outcome == "failed" and len(chunk) > 1:          # a refused batch changed nothing: one ad at a time finds the one Avito refuses
@@ -479,10 +576,33 @@ def push(conn, client: AvitoClient, account: dict, lines: List[Line], now: datet
     return counts
 
 
+def _set_stocks(client: AvitoClient, pairs: List[Tuple[int, int]], sleep: Callable[[float], None]) -> List[dict]:
+    """One write; a 429 (Avito took nothing) goes again after Avito's Retry-After (within RATE_PAUSE_MAX), at most RATE_RETRIES times."""
+    from .reliability import retry_after
+    for attempt in range(RATE_RETRIES + 1):
+        try:
+            return client.set_stocks(pairs)
+        except RateLimited as err:
+            if attempt >= RATE_RETRIES:
+                raise
+            sleep(retry_after(getattr(err, "retry_after", None), RATE_PAUSE_MAX, RATE_PAUSE))
+    raise AssertionError("unreachable")
+
+
+def _field(entry, snake: str, camel: str):
+    """A field of Avito's answer by either spelling (the method's schema writes `item_id`, a part of its text `itemId`)."""
+    if not isinstance(entry, dict):
+        return None
+    return entry[snake] if snake in entry else entry.get(camel)
+
+
 def _item_id(entry) -> Optional[int]:
+    value = _field(entry, "item_id", "itemId")
+    if value is None or isinstance(value, bool):
+        return None
     try:
-        return int(entry["item_id"]) if isinstance(entry, dict) and not isinstance(entry.get("item_id"), bool) else None
-    except (KeyError, TypeError, ValueError):
+        return int(value)
+    except (TypeError, ValueError):
         return None
 
 
@@ -538,7 +658,7 @@ def restore(conn, client: AvitoClient, account: dict, now: datetime, sleep: Call
             continue
         pace()
         try:
-            answers = client.set_stocks([(line.avito_id, line.quantity) for line in chunk])
+            answers = _set_stocks(client, [(line.avito_id, line.quantity) for line in chunk], sleep)
         except (AvitoError, OSError) as err:
             outcome = _outcome(err)
             if outcome == "failed" and len(chunk) > 1:          # one deleted ad fails the batch: one ad at a time gives the others back
@@ -571,7 +691,7 @@ def info(conn, client: AvitoClient, account: dict, parsed, feed_root, limit: int
     """`stock-push --info`: what Avito shows as the stock of a few of our live ads (reads only; the codes of the account's list first).
     Rows: code, ad_id, item_id, ours (the number we would send), answer (Avito's entry as it came) or error."""
     cfg = config(conn, account["id"])
-    p = plan(conn, account, parsed, feed_root, {"mode": "all", "codes": [], "cap": cfg["cap"]}, client=client)
+    p = plan(conn, account, parsed, feed_root, dict(cfg, mode="all", codes=[], exclude=[]), client=client)
     if p.note:
         return [], p.note
     listed = set(cfg["codes"])
@@ -583,7 +703,7 @@ def info(conn, client: AvitoClient, account: dict, parsed, feed_root, limit: int
     found, refused = read_info(client, [line.avito_id for line in chosen], _Pacer(sleep))
     rows = []
     for line in chosen:
-        ours = None if line.stock is None else min(line.stock // line.pack, cfg["cap"] or STOCK_MAX)
+        ours = None if line.stock is None else shown(line.stock, line.pack, cfg)
         rows.append({"code": line.code, "ad_id": line.ad_id, "item_id": line.avito_id, "ours": ours,
                      "answer": found.get(line.avito_id), "error": refused.get(line.avito_id, "")})
     return rows, ""
@@ -620,12 +740,217 @@ def after_cycle(conn, box, feed_root, parsed, results, http, now: Optional[datet
             client = _client_for(conn, box, account, http, write=True)
             if client is None:
                 continue
-            p = plan(conn, account, parsed, feed_root, cfg, client=client, now=now)
-            if p.note:
-                print("%s: остатки на Авито не отправлены: %s" % (account["name"], p.note), file=out)
+            held = lock(feed_root, account["id"], wait=5.0)
+            if held is None:
+                print("%s: остатки на Авито не отправлены: идёт проверка или отправка с кнопки панели" % account["name"], file=out)
                 continue
-            counts = push(conn, client, account, p.lines, now, sleep=sleep)
+            try:
+                p = plan(conn, account, parsed, feed_root, cfg, client=client, now=now)
+                if p.note:
+                    print("%s: остатки на Авито не отправлены: %s" % (account["name"], p.note), file=out)
+                    continue
+                counts = push(conn, client, account, p.lines, now, sleep=sleep)
+            finally:
+                held.close()
             print("%s: остатки на Авито: %s" % (account["name"], ", ".join("%s %d" % (k, v) for k, v in counts.items())), file=out)
         except Exception as error:      # noqa: BLE001 - the numbers on Avito must never fail a cycle
             conn.rollback()
             print("предупреждение: остатки на Авито не отправлены (%s: %s)" % (type(error).__name__, str(error)[:120]), file=err)
+
+
+# ---- the panel: preview, check, the buttons' jobs (the owner 2026-12-01) ----
+
+CHECK_KEY = "avito_stock_check:%d"        # app_state: the last «Проверить остатки на Авито» of an account (JSON)
+JOB_KEY = "avito_stock_job:%d"            # app_state: the last job a button started (JSON)
+SELECTED_KEY = "avito_stock_selected:%d"  # app_state: the Ids chosen for «Передать выбранные» (JSON list), read by the job
+LOCK_NAME = ".avito-stock-%d.lock"        # one check or send at a time per account (the cycle's pass takes it too)
+SKIP_NOT_CHOSEN = "не выбрано"
+JOB_KINDS = ("check", "push", "push_all")
+
+
+JOB_STALE = timedelta(minutes=30)          # a job «started» longer ago and not ended: its process was stopped
+
+
+def lock(feed_root, account_id: int, wait: float = 0.0):
+    """The account's lock, or None while another check or send of it runs (tried again for up to `wait` seconds: a button's look at it
+    holds it for a moment)."""
+    from .price_push import _try_lock          # fcntl: imported where it is used
+    return _try_lock(feed_root, LOCK_NAME % int(account_id), wait=wait)
+
+
+def busy(feed_root, account_id: int) -> bool:
+    held = lock(feed_root, account_id)
+    if held is None:
+        return True
+    held.close()
+    return False
+
+
+def _json_state(conn, key: str, default):
+    try:
+        value = json.loads(store.get_state(conn, key) or "null")
+    except (TypeError, ValueError):
+        return default
+    return default if value is None else value
+
+
+def last_check(conn, account_id: int) -> Optional[dict]:
+    data = _json_state(conn, CHECK_KEY % account_id, None)
+    return data if isinstance(data, dict) and data.get("at") else None
+
+
+def job_state(conn, account_id: int, feed_root=None, now: Optional[datetime] = None) -> Optional[dict]:
+    """The last job of the account's buttons. «running» from the press until the job writes its end (not by the lock: the process takes it
+    a moment after the press, and a look at the lock would hold it from the cycle); a job not ended after JOB_STALE was stopped."""
+    data = _json_state(conn, JOB_KEY % account_id, None)
+    if not isinstance(data, dict) or not data.get("at"):
+        return None
+    try:
+        age = (now or moscow_now()) - datetime.fromisoformat(data["at"])
+    except (TypeError, ValueError):
+        age = JOB_STALE
+    data["running"] = data.get("state") != "done" and age < JOB_STALE
+    return data
+
+
+def finish_job(conn, account_id: int, text: str, now: Optional[datetime] = None) -> None:
+    data = _json_state(conn, JOB_KEY % account_id, {})
+    data = data if isinstance(data, dict) else {}
+    stamp = (now or moscow_now()).isoformat(timespec="seconds")
+    data.setdefault("at", stamp)                 # a job run by hand (`--job` without a button) is shown too
+    data.update(state="done", done_at=stamp, result=str(text)[:500])
+    store.set_state(conn, JOB_KEY % account_id, json.dumps(data, ensure_ascii=False))
+    conn.commit()
+
+
+def chosen_ids(conn, account_id: int) -> List[str]:
+    data = _json_state(conn, SELECTED_KEY % account_id, [])
+    return [str(i) for i in data] if isinstance(data, list) else []
+
+
+def keep_chosen(lines: List[Line], chosen: Iterable[str]) -> None:
+    """Only the chosen Ids go: every other line gets nothing (an Id chosen in the preview that left the plan since sends nothing)."""
+    wanted = set(chosen)
+    for line in lines:
+        if line.ad_id not in wanted and line.quantity is not None:
+            line.quantity, line.skip = None, line.skip or SKIP_NOT_CHOSEN
+
+
+def preview(conn, account: dict, parsed, feed_root, now: Optional[datetime] = None) -> dict:
+    """«было → станет» without a request to Avito: what the next send would change. With the switch off: as if «все объявления» (shown,
+    never sent). An ad whose Avito number is not in the base yet is shown too: the send asks Avito for it."""
+    cfg = config(conn, account["id"])
+    p = plan(conn, account, parsed, feed_root, cfg if cfg["mode"] != "off" else dict(cfg, mode="all"), client=None, now=now)
+    checked = {row.get("ad_id"): row for row in (last_check(conn, account["id"]) or {}).get("rows") or []}
+    rows, skipped, same = [], {}, 0
+    for line in p.lines:
+        if line.skip == SKIP_SAME:
+            same += 1
+            continue
+        if line.target is not None and (line.quantity is not None or line.skip == SKIP_NO_ITEM):
+            seen = checked.get(line.ad_id) or {}
+            rows.append({"ad_id": line.ad_id, "code": line.code, "last": line.last, "target": line.target, "gone": line.gone,
+                         "no_item": line.avito_id is None, "avito": seen.get("avito"), "unlimited": bool(seen.get("unlimited"))})
+        elif line.skip:
+            skipped[line.skip] = skipped.get(line.skip, 0) + 1
+    return {"cfg": cfg, "note": p.note, "stale": p.stale, "rows": rows, "same": same, "skipped": sorted(skipped.items())}
+
+
+def check(conn, client: AvitoClient, account: dict, parsed, feed_root, now: Optional[datetime] = None,
+          sleep: Callable[[float], None] = time.sleep) -> dict:
+    """«Проверить остатки на Авито» (reads only): Avito's number for every ad of the feed that has one from us, beside ours; kept for the page."""
+    now = now or moscow_now()
+    cfg = config(conn, account["id"])
+    result = {"at": now.isoformat(timespec="seconds"), "rows": [], "note": "", "error": "", "differ": 0}
+    p = plan(conn, account, parsed, feed_root, dict(cfg, mode="all", codes=[], exclude=[]), client=client, now=now)
+    chosen = [line for line in p.lines if line.avito_id is not None and line.target is not None]
+    result["note"] = p.note or ("" if chosen else "ни одно объявление фида не связано с номером на Авито")
+    found: Dict[int, dict] = {}
+    refused: Dict[int, str] = {}
+    unread: Dict[int, str] = {}
+    if chosen:
+        try:
+            found, refused = read_info(client, [line.avito_id for line in chosen], _Pacer(sleep), unread)
+        except (AvitoError, OSError) as err:
+            result["error"] = "чтение остатков остановлено: %s" % _describe(err)
+    listed = set(cfg["codes"]) if cfg["mode"] == "list" else None
+    excluded = set(cfg["exclude"])
+    for line in chosen:
+        entry = found.get(line.avito_id)
+        unlimited = bool(_field(entry, "is_unlimited", "isUnlimited"))
+        quantity = _int(_field(entry, "quantity", "quantity"))
+        note = (SKIP_EXCLUDED if line.ad_id in excluded or line.code in excluded
+                else SKIP_NOT_LISTED if listed is not None and line.code not in listed else GONE if line.gone else "")
+        missing = "" if entry is not None or result["error"] else "нет ответа"
+        row = {"code": line.code, "ad_id": line.ad_id, "item_id": line.avito_id, "ours": line.target,
+               "avito": None if unlimited else quantity, "unlimited": unlimited, "note": note,
+               "error": refused.get(line.avito_id) or unread.get(line.avito_id) or missing}
+        row["differ"] = entry is not None and (unlimited or quantity != line.target)
+        result["rows"].append(row)
+    result["differ"] = sum(1 for row in result["rows"] if row["differ"])
+    store.set_state(conn, CHECK_KEY % account["id"], json.dumps(result, ensure_ascii=False))
+    store.write_audit(conn, result["at"], "система", "avito_stock_check",
+                      {"account_id": account["id"], "rows": len(result["rows"]), "differ": result["differ"]})
+    conn.commit()
+    return result
+
+
+def start_job(conn, app_cfg: dict, account: dict, kind: str, author: str, now: Optional[datetime] = None,
+              ad_ids: Optional[List[str]] = None, popen=None) -> str:
+    """A button of the panel: `stock-push` in a process of its own (check: reads only; push: the chosen Ids; push_all: what the cycle would
+    send). The text for the owner. Refused while the account's check or send runs, and a send with the switch or the publication off."""
+    from .price_push import start
+    if kind not in JOB_KINDS:
+        raise ValueError(kind)
+    now = now or moscow_now()
+    feed_root = app_cfg.get("FEED_ROOT")
+    name = account["name"]
+    if not feed_root:
+        return "%s: каталог фидов не задан (TIRES_FEED_ROOT), ничего не запущено." % name
+    if kind != "check":
+        if config(conn, account["id"])["mode"] == "off":
+            return "%s: остатки на Авито выключены — сначала включите их в карточке аккаунта." % name
+        if not account["live"]:
+            return "%s: публикация аккаунта выключена — остатки не отправляются." % name
+        if kind == "push" and not ad_ids:
+            return "%s: не выбрано ни одного объявления." % name
+    running = job_state(conn, account["id"], now=now)
+    if (running and running["running"]) or busy(feed_root, account["id"]):    # a second press before the first job took the lock: refused
+        return "%s: уже идёт проверка или отправка остатков — дождитесь конца." % name
+    args = [sys.executable, "-m", "tires_sync", "stock-push", "--db", str(app_cfg["DB_PATH"]), "--account", str(account["id"]),
+            "--feed-root", str(feed_root), "--unload", str(app_cfg["UNLOAD_PATH"]), "--job"]
+    if app_cfg.get("SECRET_KEY_FILE"):
+        args += ["--key-file", str(app_cfg["SECRET_KEY_FILE"])]
+    if kind == "check":
+        args.append("--check-all")
+    else:
+        args.append("--confirm")
+        if kind == "push":
+            store.set_state(conn, SELECTED_KEY % account["id"], json.dumps(sorted(set(str(i) for i in ad_ids)), ensure_ascii=False))
+            args.append("--selected")
+    now_iso = now.isoformat(timespec="seconds")
+    store.set_state(conn, JOB_KEY % account["id"], json.dumps(
+        {"kind": kind, "at": now_iso, "author": author, "state": "started", "ads": len(ad_ids or [])}, ensure_ascii=False))
+    conn.commit()                               # the job reads the choice and writes its end: both are there before it starts
+    pid = start(args, popen) if popen is not None else start(args)
+    if pid is None:
+        finish_job(conn, account["id"], "процесс не запустился", now)
+        return "%s: процесс не запустился, ничего не отправлено." % name
+    store.write_audit(conn, now_iso, author, "avito_stock_job", {"account_id": account["id"], "kind": kind, "ads": len(ad_ids or [])})
+    conn.commit()
+    if kind == "check":
+        return "%s: проверка запущена — Авито читается пачками по %d, обновите страницу через минуту-другую." % (name, STOCK_INFO_CHUNK)
+    return "%s: отправка запущена — итог появится на странице через минуту-другую." % name
+
+
+MAX_CHOSEN = 5000                         # Ids one «Передать выбранные» takes
+JOURNAL_ROWS = 300
+
+
+def journal_rows(conn, account_id: int, failed: bool = False, limit: int = JOURNAL_ROWS) -> List[dict]:
+    """The journal of the page: the last number and how it went for each ad, newest first; `failed`: Avito's refusals and the rest not taken."""
+    where = " AND status IN ('failed', 'unknown', 'not_sent')" if failed else ""
+    return [{"avito_id": row[0], "ad_id": row[1], "code": row[2], "quantity": row[3], "status": row[4], "error": row[5] or "", "at": row[6] or "",
+             "before": row[7]} for row in conn.execute(
+        "SELECT avito_id, ad_id, code, quantity, status, error, at, before_quantity FROM avito_stock WHERE account_id = ? AND status != ''"
+        + where + " ORDER BY at DESC, avito_id LIMIT ?", (account_id, int(limit)))]

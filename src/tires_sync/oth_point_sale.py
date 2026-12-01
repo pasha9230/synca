@@ -166,7 +166,7 @@ def _sell(conn, x: int, pieces: Dict[int, int], name: str, phone: str, number, t
     number = _clean_number(number if number is not None else card["webmim_number"], NUMBER_MAX, "Номер заказа")
     transfer = _clean_number(transfer if transfer is not None else card["transfer_number"], TRANSFER_MAX, "Номер перемещения")
     a = oth_storage.source_of(conn, x)
-    done = next((s for s in orders.list_stages(conn) if s["code"] == "done"), None)
+    done = orders.role_stage(conn, "done", card)
     if done is None:
         raise SaleError("В воронке нет этапа «Выполнено».")
     b = orders.create_card(conn, {"client_name": name, "client_phone": phone, "point_id": card["point_id"], "responsible": card.get("responsible") or "",
@@ -220,7 +220,10 @@ def _source(conn, a: int, x: int, b: int, sold: int, now: str, who: str) -> None
 
 
 def _rules(conn, b: int, now: str, who: str) -> None:
-    """The rules of «Выполнено» for B (its sale); the messages they prepare are closed: nobody is written by the sale."""
+    """The sale of B written by itself (order_autosale: the same record as the button), then the rules of «Выполнено» for B; the messages
+    they prepare are closed: nobody is written by the sale."""
+    from . import order_autosale
+    order_autosale.on_enter(conn, b, now, who)
     orders._fire_rules(conn, b, now, ())
     try:
         from . import order_engine

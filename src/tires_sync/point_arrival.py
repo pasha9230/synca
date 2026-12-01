@@ -318,7 +318,7 @@ def got_tyres(conn, order_id: int) -> bool:
     row = _row(conn, order_id)
     if row is not None:
         return _active(row)
-    names = {code: name for code, name in conn.execute("SELECT code, name FROM order_stage")}
+    names = {code: name for code, name in conn.execute("SELECT code, name FROM order_stage WHERE pipeline_id = 1")}   # the journal of before the funnels
     here, before = names.get(HERE), {names[c] for c in BEFORE if c in names}
     came = False
     for kind, text in conn.execute("SELECT kind, text FROM order_event WHERE order_id = ? AND kind IN ('stage', 'created') ORDER BY at, id",
@@ -342,7 +342,7 @@ def _journal_arrivals(conn, skip: set, gone: Optional[Dict[int, dict]] = None) -
     поставщику» or its closing. The point is the order's now (none written then); the tyres — those of the record (its split), else the
     order's own now. Nothing is guessed: no move to «На точке» in the journal — no arrival."""
     from . import oth_storage
-    stages = list(conn.execute("SELECT code, name, kind FROM order_stage"))
+    stages = list(conn.execute("SELECT code, name, kind FROM order_stage WHERE pipeline_id = 1"))   # the journal of before the funnels (2026-12-01)
     names = {code: name for code, name, _kind in stages}
     kinds = {name: kind for _code, name, kind in stages}
     here = names.get(HERE)

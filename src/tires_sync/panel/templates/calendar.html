@@ -1,0 +1,64 @@
+{# «Календарь» (routes_calendar, the owner 2026-12-01): every date the panel keeps — tasks, deliveries, reservations, ОТХ, returns, the
+   limits of stages, autosends, closed deals, the reports and the payments to the points — in a month, a week or a day, and the lists
+   «Сегодня» / «Просрочено». Only reads: «Новая задача» is the form of «Задачи». A point sees its own only. #}
+{% extends "base.html" %}
+{% import "_inquiry.html" as inq_ui %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block body_class %}cal-page{% if point %} pt-ui{% endif %}{% endblock %}
+{% block head %}{% if point %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}<link rel="stylesheet" href="{{ url_for('static', filename='calendar.css') }}">{% endblock %}
+{% block title %}Календарь · Tires Sync{% endblock %}
+{% macro ev(e, full=true) -%}
+<a class="cal-ev cal-ev--{{ e.color }}{% if e.late %} is-late{% endif %}{% if e.done %} is-done{% endif %}" href="{{ e.href or '#' }}" data-type="{{ e.type }}" title="{{ e.type_label }}: {{ e.title }}{% if e.note %} — {{ e.note }}{% endif %}">
+<span class="cal-ev-dot" aria-hidden="true"></span>{% if e.time %}<span class="cal-ev-time">{{ e.time }}</span>{% endif %}<span class="cal-ev-title">{{ e.title }}</span>
+{%- if full %}<span class="cal-ev-meta">{{ e.type_label }}{% if e.late %} · <b class="text-err">просрочено</b>{% elif e.done %} · сделано{% endif %}{% if e.person and names.get(e.person) %} · {{ names[e.person] }}{% endif %}</span>{% if e.note %}<span class="cal-ev-note">{{ e.note }}</span>{% endif %}{% endif -%}
+</a>
+{%- endmacro %}
+{% block content %}
+<header class="page-head"><div><h1>Календарь<span class="help-q" tabindex="0" data-tip="Все сроки панели в одном месте: задачи, доставка, резерв, ОТХ, возвраты поставщику{% if not point %}, сроки этапов, автосообщения, закрытые сделки, отчёты и выплаты точкам{% else %} и закрытые сделки вашей точки{% endif %}. Календарь ничего не меняет: даты берутся из заказов, задач и расчётов. Своё событие (встреча, звонок) — «Новая задача» с датой.">?</span></h1>
+<p class="sub">{{ heading }}</p></div></header>
+<nav class="cal-bar" aria-label="Период">
+<div class="tabs2">{% for key, name in views.items() %}<a href="{{ link(view=key) }}"{% if key == view %} class="is-active" aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</div>
+<div class="cal-step"><a class="btn btn--secondary btn--sm" href="{{ prev }}" aria-label="Назад">{{ icon("arrow-left") }}</a><a class="btn btn--secondary btn--sm" href="{{ link(day=today) }}">Сегодня</a><a class="btn btn--secondary btn--sm" href="{{ next }}" aria-label="Вперёд">{{ icon("arrow-right") }}</a></div>
+</nav>
+<details class="card cal-filters"{% if chosen or f.narrows() %} open{% endif %}><summary>Фильтры{% if chosen or f.narrows() %} <span class="badge badge--brand">включены</span>{% endif %}</summary>
+<form method="get" action="/calendar" class="cal-filter-form"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="day" value="{{ day }}">
+<fieldset class="cal-types"><legend class="label">Что показывать</legend>{% for key, t in types.items() %}<label class="cal-type cal-ev--{{ t[1] }}"><input type="checkbox" name="t" value="{{ key }}"{% if key in chosen %} checked{% endif %}><span class="cal-ev-dot" aria-hidden="true"></span>{{ t[0] }}</label>{% endfor %}<span class="small muted">Ничего не отмечено — всё.</span></fieldset>
+{% if not point %}<div class="cal-selects">
+<label class="field"><span class="label">Менеджер / ответственный</span><select class="select select--sm" name="who"><option value="">Все</option>{% for p in people %}<option value="{{ p.login }}"{% if p.login == f.person %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Точка</span><select class="select select--sm" name="point"><option value="">Все</option>{% for p in points %}<option value="{{ p.id }}"{% if p.id == f.point %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Аккаунт Авито</span><select class="select select--sm" name="account"><option value="">Все</option>{% for a in accounts %}<option value="{{ a.id }}"{% if a.id == f.account %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+</div>{% endif %}
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--primary btn--sm">Показать</button><a class="btn btn--secondary btn--sm" href="/calendar?view={{ view }}&amp;day={{ day }}">Сбросить</a></div>
+{% if f.narrows() %}<p class="small muted">Отчёты и выплаты без менеджера, точки или аккаунта при таком фильтре не показываются.</p>{% endif %}
+</form></details>
+<div class="cal-layout">
+<section class="cal-main" aria-label="{{ views[view] }}">
+{% if view == "month" %}
+<div class="cal-grid" role="grid">
+<div class="cal-row cal-head" role="row">{% for w in weekdays %}<div class="cal-wd" role="columnheader">{{ w }}</div>{% endfor %}</div>
+{% for week in days.items()|list|batch(7) %}<div class="cal-row" role="row">{% for d, items in week %}
+<div class="cal-cell{% if d == today %} is-today{% endif %}{% if d[5:7]|int != month %} is-other{% endif %}{% if items|selectattr('late')|list %} has-late{% endif %}" role="gridcell" data-day="{{ d }}">
+<a class="cal-date" href="{{ link(view='day', day=d) }}" aria-label="{{ d[8:10] }}.{{ d[5:7] }}: событий {{ items|length }}">{{ d[8:10]|int }}{% if items %}<span class="cal-count{% if items|selectattr('late')|list %} is-late{% endif %}">{{ items|length }}</span>{% endif %}</a>
+<div class="cal-items">{% for e in items[:3] %}{{ ev(e, false) }}{% endfor %}{% if items|length > 3 %}<a class="cal-more" href="{{ link(view='day', day=d) }}">ещё {{ items|length - 3 }}</a>{% endif %}</div>
+</div>{% endfor %}</div>{% endfor %}
+</div>
+{% elif view == "week" %}
+<div class="cal-week">{% for d, items in days.items() %}<div class="cal-wcol{% if d == today %} is-today{% endif %}" data-day="{{ d }}">
+<a class="cal-wday" href="{{ link(view='day', day=d) }}">{{ weekdays[loop.index0] }}, {{ d[8:10] }}.{{ d[5:7] }}</a>
+{% for e in items %}{{ ev(e) }}{% else %}<p class="small muted cal-empty">Нет событий</p>{% endfor %}
+</div>{% endfor %}</div>
+{% else %}
+{% set items = days[day] %}
+<div class="cal-day card card-body" data-day="{{ day }}">{% for e in items %}{{ ev(e) }}{% else %}<p class="muted cal-empty">На этот день событий нет.</p>{% endfor %}</div>
+{% endif %}
+{% if may_task() %}<section class="card card-body cal-new"><h2>Новая задача{% if view == "day" %} на {{ day[8:10] }}.{{ day[5:7] }}{% endif %}</h2><p class="small muted">Встреча, звонок, своё дело — обычная задача с датой: она появится в «Задачах» и здесь.</p>{{ inq_ui.task_form(back=back, label="Поставить", day=day if view == "day" else "") }}</section>{% endif %}
+</section>
+<aside class="cal-side">
+<section class="card card-body"><h2>Сегодня <span class="small muted">{{ today[8:10] }}.{{ today[5:7] }}</span></h2>
+<div class="cal-list" data-list="today">{% for e in today_list %}{{ ev(e) }}{% else %}<p class="small muted cal-empty">На сегодня ничего.</p>{% endfor %}</div></section>
+<section class="card card-body"><h2>Просрочено{% if late %} <span class="badge badge--err">{{ late|length }}</span>{% endif %}</h2>
+<div class="cal-list" data-list="late">{% if late|length > 30 %}<p class="small muted">Показаны последние 30 из {{ late|length }}: сузьте фильтрами.</p>{% endif %}{% for e in late[-30:] %}<div class="cal-late-day small muted">{{ e.day[8:10] }}.{{ e.day[5:7] }}.{{ e.day[:4] }}</div>{{ ev(e) }}{% else %}<p class="small muted cal-empty">Просроченного нет.</p>{% endfor %}</div></section>
+</aside>
+</div>
+{% block point_nav %}{% if point %}{% with section="calendar" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}{% endblock %}
+{% endblock %}

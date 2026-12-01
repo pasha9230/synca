@@ -135,6 +135,7 @@ def fire_stale(conn, now: str) -> int:
 
 PLACED_RULE = -2                                                   # the «rule» number of the messages after «Оформить в WebMIM» (order_placed)
 ARRIVED_RULE = -3                                                  # «можно забирать» that did not go by itself (order_manager._tell_arrived)
+REVIEW_RULE = -7                                                   # «Клиенту: просьба оставить отзыв» as a task (review_ask; −5, −6 order_wait)
 PLACED_SKIP = "подготовлено после оформления в WebMIM"
 SENT_SKIP = "это сообщение по заказу уже отправлено"
 INTERCITY_SKIP = "заказ в другой город: у него свои сообщения клиенту"
@@ -154,6 +155,9 @@ def message_body(conn, task: dict, card: dict) -> Optional[str]:
     if task["rule_id"] == ARRIVED_RULE:
         from . import order_manager as mgr
         return mgr._oth_arrived_body(conn, card) or mgr._arrived_body(conn)
+    if task["rule_id"] == REVIEW_RULE:                             # the text of «Шаблоны сообщений» as it is now
+        from . import message_texts
+        return message_texts.body(conn, message_texts.REVIEW_ASK)
     return None
 
 
@@ -315,6 +319,9 @@ def _do_task(conn, task: dict, now: str, author: str, chain: Tuple[int, ...]) ->
             if not orders.move_card(conn, card["id"], target, now, author, None, chain=chain + (target,)):
                 raise OrderError("Заказ уже на этом этапе или его перенесли раньше.")
         elif action == "record_sale":
+            if card["sale_ids"]:                                       # written already (order_autosale, the button): never twice
+                _finish(conn, task, "skipped", "продажа уже записана", now, author)
+                return "skipped"
             orders.record_sales(conn, card["id"], now[:10], now, author, now[:10])
         else:
             raise OrderError("Неизвестное действие.")
@@ -332,7 +339,7 @@ SENT_TO_CLIENT = "отправлено клиенту"
 def audience(conn, task: dict) -> str:
     """Who a message task is for: the audience of its template («client», «manager»); empty for another task or a template gone.
     «Можно забирать» that waited (ARRIVED_RULE) is the client's always, with the owner's template or with the sample."""
-    if task["kind"] == "message" and task.get("rule_id") == ARRIVED_RULE:
+    if task["kind"] == "message" and task.get("rule_id") in (ARRIVED_RULE, REVIEW_RULE):
         return "client"
     if task["kind"] != "message" or not str(task["arg"]).isdigit():
         return ""

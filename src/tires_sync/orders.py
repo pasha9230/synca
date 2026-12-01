@@ -72,7 +72,8 @@ def _closes_not_bought(conn, card: dict, code: str, reason) -> bool:
 
 OLD_CANCEL_NAME = "Отмена"                      # the name of «cancel» before the merge: renamed only while the owner kept it
 COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
-STAGE_FIELDS = "id, code, name, color, position, kind, hint, limit_hours, on_board"
+STAGE_FIELDS = "id, code, name, color, position, kind, hint, limit_hours, on_board, pipeline_id, role"
+DEFAULT_PIPELINE = 1                            # «Воронка 1»: the funnel of every order made before the funnels (store._migrate_stage_roles)
 OFF_BOARD = ("cancel", "return")                # the owner 2026-11-03: «Отмена» and «Вернули поставщику» have no column on the board by default
 BOARD_KEY = "stage_board_2026_11_03"            # app_state: OFF_BOARD were taken off the board of an existing pipeline (once)
 
@@ -95,8 +96,10 @@ def set_default_responsible(conn, login) -> None:
 
 
 def stage_name(conn, code) -> str:
-    """The current name of the stage `code` (the owner may rename it), else its default name: for the texts that name a stage."""
-    row = conn.execute("SELECT name FROM order_stage WHERE code = ? ORDER BY position, id LIMIT 1", (code,)).fetchone()
+    """The current name of the stage `code` (the owner may rename it), else its default name: for the texts that name a stage. The stage of
+    «Воронка 1» first (the texts named it before the funnels)."""
+    row = conn.execute("SELECT name FROM order_stage WHERE code = ? ORDER BY pipeline_id != ?, pipeline_id, position, id LIMIT 1",
+                       (code, DEFAULT_PIPELINE)).fetchone()
     if row:
         return row[0]
     return next((d[1] for d in DEFAULT_STAGES + (FROM_POINT,) if d[0] == code), code)
@@ -174,7 +177,7 @@ def old_name_templates(conn) -> List[dict]:
 
 
 def _stage_dict(row) -> dict:
-    return dict(zip(("id", "code", "name", "color", "position", "kind", "hint", "limit_hours", "on_board"), row))
+    return dict(zip(("id", "code", "name", "color", "position", "kind", "hint", "limit_hours", "on_board", "pipeline_id", "role"), row))
 
 
 def ensure_pipeline(conn, now: str) -> None:
@@ -193,15 +196,15 @@ def ensure_pipeline(conn, now: str) -> None:
 
 def _ensure_wait_stage(conn) -> None:
     """A pipeline made before «Ожидает наличие» existed gets it once, right after «Переговоры» (a system stage: it cannot be deleted, so it never comes back)."""
-    if conn.execute("SELECT 1 FROM order_stage WHERE code = 'wait'").fetchone():
+    if conn.execute("SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = 'wait'").fetchone():
         return
-    talk = conn.execute("SELECT position FROM order_stage WHERE code = 'talk'").fetchone()
-    at = (talk[0] + 1) if talk else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage").fetchone()[0])
+    talk = conn.execute("SELECT position FROM order_stage WHERE pipeline_id = 1 AND code = 'talk'").fetchone()
+    at = (talk[0] + 1) if talk else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage WHERE pipeline_id = 1").fetchone()[0])
     code, name, color, kind = next(d for d in DEFAULT_STAGES if d[0] == "wait")
-    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE code = 'wait')",
+    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = 'wait')",
                        (code, name, color, at, kind))                  # one statement: a second request at the same moment adds nothing and shifts nothing
     if cur.rowcount == 1:
-        conn.execute("UPDATE order_stage SET position = position + 1 WHERE position >= ? AND code != 'wait'", (at,))
+        conn.execute("UPDATE order_stage SET position = position + 1 WHERE pipeline_id = 1 AND position >= ? AND code != 'wait'", (at,))
     conn.commit()
 
 
@@ -211,17 +214,17 @@ def _merge_refused_stage(conn, now: str) -> None:
     it), their time on the stage kept, a record in each journal; its tasks, the commands and the moves of rules pointing to it point to «cancel»;
     its own rules come over switched off (a message of «невыкуп» must not go on an ordinary cancel; the owner switches them on); the stage goes.
     «cancel» is renamed «Отмена / невыкуп» only while it is still called «Отмена». A pipeline without «cancel»: «refused» becomes it."""
-    if not conn.execute("SELECT 1 FROM order_stage WHERE code = 'refused'").fetchone():
+    if not conn.execute("SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = 'refused'").fetchone():
         return
     conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
-        refused = conn.execute("SELECT id FROM order_stage WHERE code = 'refused'").fetchone()
+        refused = conn.execute("SELECT id FROM order_stage WHERE pipeline_id = 1 AND code = 'refused'").fetchone()
         if refused is None:                                     # another request merged it meanwhile
             conn.rollback()
             return
         old = refused[0]
-        cancel = conn.execute("SELECT id, name FROM order_stage WHERE code = 'cancel'").fetchone()
+        cancel = conn.execute("SELECT id, name FROM order_stage WHERE pipeline_id = 1 AND code = 'cancel'").fetchone()
         name = next(d[1] for d in DEFAULT_STAGES if d[0] == "cancel")
         if cancel is None:
             conn.execute("UPDATE order_stage SET code = 'cancel', name = ? WHERE id = ?", (name, old))
@@ -247,7 +250,7 @@ def _merge_refused_stage(conn, now: str) -> None:
         conn.execute("DELETE FROM order_stage WHERE id = ?", (old,))
         if cancel[1] == OLD_CANCEL_NAME:
             conn.execute("UPDATE order_stage SET name = ? WHERE id = ?", (name, new))
-        for position, sid in enumerate(r[0] for r in conn.execute("SELECT id FROM order_stage ORDER BY position, id").fetchall()):
+        for position, sid in enumerate(r[0] for r in conn.execute("SELECT id FROM order_stage WHERE pipeline_id = 1 ORDER BY position, id").fetchall()):
             conn.execute("UPDATE order_stage SET position = ? WHERE id = ?", (position, sid))
     except Exception:
         conn.rollback()
@@ -305,29 +308,29 @@ def _ensure_return_given_stage(conn) -> None:
     """A pipeline made before «На возврат» existed (the owner 2026-10-29, «Возврат передан» then; 2026-11-03: the tyres of «На ОТХ» the
     point keeps for the return, order_oth) gets it once, right after «На ОТХ» (one statement, like «Ожидает наличие»). An open stage: the act
     МХ-3 closes the order in «Вернули поставщику»."""
-    if conn.execute("SELECT 1 FROM order_stage WHERE code = ?", (RETURN_GIVEN,)).fetchone():
+    if conn.execute("SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?", (RETURN_GIVEN,)).fetchone():
         return
-    oth = conn.execute("SELECT position FROM order_stage WHERE code = 'oth'").fetchone()
-    at = (oth[0] + 1) if oth else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage").fetchone()[0])
+    oth = conn.execute("SELECT position FROM order_stage WHERE pipeline_id = 1 AND code = 'oth'").fetchone()
+    at = (oth[0] + 1) if oth else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage WHERE pipeline_id = 1").fetchone()[0])
     code, name, color, kind = next(d for d in DEFAULT_STAGES if d[0] == RETURN_GIVEN)
-    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE code = ?)",
+    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?)",
                        (code, name, color, at, kind, code))
     if cur.rowcount == 1:                                       # the owner's own stages have no code: «code != …» alone would skip them
-        conn.execute("UPDATE order_stage SET position = position + 1 WHERE position >= ? AND (code IS NULL OR code != ?)", (at, code))
+        conn.execute("UPDATE order_stage SET position = position + 1 WHERE pipeline_id = 1 AND position >= ? AND (code IS NULL OR code != ?)", (at, code))
     conn.commit()
 
 
 def _ensure_return_agree_stage(conn) -> None:
     """Add the agreement column after OTH to an existing pipeline, preserving custom stage names and order."""
-    if conn.execute("SELECT 1 FROM order_stage WHERE code = ?", (RETURN_AGREE,)).fetchone():
+    if conn.execute("SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?", (RETURN_AGREE,)).fetchone():
         return
-    oth = conn.execute("SELECT position FROM order_stage WHERE code = 'oth'").fetchone()
-    at = oth[0] + 1 if oth else conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage").fetchone()[0]
+    oth = conn.execute("SELECT position FROM order_stage WHERE pipeline_id = 1 AND code = 'oth'").fetchone()
+    at = oth[0] + 1 if oth else conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage WHERE pipeline_id = 1").fetchone()[0]
     code, name, color, kind = next(d for d in DEFAULT_STAGES if d[0] == RETURN_AGREE)
-    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE code = ?)",
+    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?)",
                        (code, name, color, at, kind, code))
     if cur.rowcount == 1:
-        conn.execute("UPDATE order_stage SET position = position + 1 WHERE position >= ? AND (code IS NULL OR code != ?)", (at, code))
+        conn.execute("UPDATE order_stage SET position = position + 1 WHERE pipeline_id = 1 AND position >= ? AND (code IS NULL OR code != ?)", (at, code))
     conn.commit()
 
 
@@ -338,15 +341,15 @@ def _ensure_shipped_stage(conn) -> None:
     """A pipeline made before «Отправлен» existed (the owner 2026-11-02: an order to another city, handed by the point to the courier of the
     transport company) gets it once, right after «Товар на точке» (one statement, like «Ожидает наличие»). A successful stage («won»): the
     order is done for the sales, the reports and the Google table, as «Выполнено»."""
-    if conn.execute("SELECT 1 FROM order_stage WHERE code = ?", (SHIPPED,)).fetchone():
+    if conn.execute("SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?", (SHIPPED,)).fetchone():
         return
-    here = conn.execute("SELECT position FROM order_stage WHERE code = 'at_point'").fetchone()
-    at = (here[0] + 1) if here else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage").fetchone()[0])
+    here = conn.execute("SELECT position FROM order_stage WHERE pipeline_id = 1 AND code = 'at_point'").fetchone()
+    at = (here[0] + 1) if here else (conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM order_stage WHERE pipeline_id = 1").fetchone()[0])
     code, name, color, kind = next(d for d in DEFAULT_STAGES if d[0] == SHIPPED)
-    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE code = ?)",
+    cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?)",
                        (code, name, color, at, kind, code))
     if cur.rowcount == 1:
-        conn.execute("UPDATE order_stage SET position = position + 1 WHERE position >= ? AND (code IS NULL OR code != ?)", (at, code))
+        conn.execute("UPDATE order_stage SET position = position + 1 WHERE pipeline_id = 1 AND position >= ? AND (code IS NULL OR code != ?)", (at, code))
     conn.commit()
 
 
@@ -358,18 +361,168 @@ def ensure_from_point_stage(conn) -> dict:
     board stays with «Новый заказ», where _first_stage makes the orders), made once when the first client comes (one statement, like
     «Ожидает наличие»: two requests at once add one). The other stages and the cards are not touched except for their order."""
     code, name, color, kind = FROM_POINT
-    new = conn.execute("SELECT position FROM order_stage WHERE code = 'new'").fetchone()
+    new = conn.execute("SELECT position FROM order_stage WHERE pipeline_id = 1 AND code = 'new'").fetchone()
     at = new[0] if new else 0
     cur = conn.execute("INSERT INTO order_stage (code, name, color, position, kind) SELECT ?,?,?,?,? WHERE NOT EXISTS "
-                       "(SELECT 1 FROM order_stage WHERE code = ?)", (code, name, color, at, kind, code))
+                       "(SELECT 1 FROM order_stage WHERE pipeline_id = 1 AND code = ?)", (code, name, color, at, kind, code))
     if cur.rowcount == 1:                                       # the owner's own stages have no code: «code != …» alone would skip them
-        conn.execute("UPDATE order_stage SET position = position + 1 WHERE position >= ? AND (code IS NULL OR code != ?)", (at, code))
+        conn.execute("UPDATE order_stage SET position = position + 1 WHERE pipeline_id = 1 AND position >= ? AND (code IS NULL OR code != ?)", (at, code))
     conn.commit()
-    return _stage_dict(conn.execute("SELECT %s FROM order_stage WHERE code = ?" % STAGE_FIELDS, (code,)).fetchone())
+    return _stage_dict(conn.execute("SELECT %s FROM order_stage WHERE pipeline_id = 1 AND code = ?" % STAGE_FIELDS, (code,)).fetchone())
 
 
-def list_stages(conn) -> List[dict]:
-    return [_stage_dict(r) for r in conn.execute("SELECT %s FROM order_stage ORDER BY position, id" % STAGE_FIELDS)]
+def list_stages(conn, pipeline_id: int = DEFAULT_PIPELINE) -> List[dict]:
+    """The stages of one funnel in their order («Воронка 1» by default: what the code saw before the funnels)."""
+    return [_stage_dict(r) for r in conn.execute("SELECT %s FROM order_stage WHERE pipeline_id = ? ORDER BY position, id" % STAGE_FIELDS,
+                                                 (int(pipeline_id),))]
+
+
+def all_stages(conn) -> List[dict]:
+    """Every stage of every funnel («Воронка 1» first): for the maps by the stage's id (an order of any funnel is found in them)."""
+    return [_stage_dict(r) for r in conn.execute("SELECT %s FROM order_stage ORDER BY pipeline_id != ?, pipeline_id, position, id"
+                                                 % STAGE_FIELDS, (DEFAULT_PIPELINE,))]
+
+
+def role_stage(conn, role: str, card: Optional[dict] = None, pipeline_id: Optional[int] = None) -> Optional[dict]:
+    """The stage of the role `role` in the funnel of `card` (or `pipeline_id`); a funnel without it — the stage of «Воронка 1» (as before
+    the funnels); None: no such stage at all. The moves of the code to a stage of a meaning (done, oth, cancel…) go through it."""
+    if pipeline_id is None and card is not None:
+        pipeline_id = (card.get("stage") or {}).get("pipeline_id") or card.get("pipeline_id")
+    pipeline_id = int(pipeline_id or DEFAULT_PIPELINE)
+    row = conn.execute("SELECT %s FROM order_stage WHERE role = ? AND pipeline_id IN (?, ?) ORDER BY pipeline_id != ?, position, id LIMIT 1"
+                       % STAGE_FIELDS, (role, pipeline_id, DEFAULT_PIPELINE, pipeline_id)).fetchone()
+    return _stage_dict(row) if row else None
+
+
+# «Роль этапа» (the owner 2026-12-01): what the system does on a stage, whatever its name and funnel. A stage without a role is «обычный»:
+# nothing of the money, the points or the Google table looks at it. The role is the stage's code (store._migrate_stage_roles: always equal).
+ROLES = {
+    "from_point": ("Передано с точки", "Сюда приходят клиенты, которых передала точка (бонус точке за передачу)."),
+    "new": ("Новый заказ", "Первый этап: сюда попадают новые заказы; пустые заказы отсюда убирает «Удалить пустые заказы»."),
+    "talk": ("Переговоры", "Обычный этап переговоров; пустой можно удалить."),
+    "wait": ("Ожидает наличие", "Лист ожидания: предложения клиенту, когда появились шины или аналоги."),
+    "placed": ("Заказ оформлен", "Заказ оформлен у поставщика: с этого этапа заказ попадает в Google-таблицу."),
+    "moving": ("Едет на точку", "Шины едут: напоминания точке «отметьте приезд», задача офису при просрочке доставки."),
+    "at_point": ("На точке", "Шины приехали на точку: от приезда считается выплата точке (75 ₽ за шину по итогу); после приезда отказ — «Невыкуп» (Н), а не «Отмена» (О)."),
+    "shipped": ("Отправлен в ТК", "Успешный итог, как «Выполнено»: продажа, выплата точке, строка таблицы."),
+    "oth": ("На ОТХ", "Шины остались на хранении у точки: запись ОТХ, продажа с ОТХ, срок хранения, «Н» в таблице."),
+    "return_agree": ("Согласование возврата", "Возврат поставщику ждёт согласования."),
+    "return_given": ("На возврат", "Точка отдаёт шины на возврат (акт МХ-3)."),
+    "done": ("Выполнено", "Успешный итог: продажа, выплата точке по итогу цепочки, строка таблицы."),
+    "cancel": ("Отмена", "Отмена (О) или невыкуп (Н) с причиной; выплата точке — по правилу приезда."),
+    "return": ("Вернули поставщику", "Итог возврата: выплата точке по итогу цепочки, закрытие записи ОТХ."),
+}
+NO_ROLE = ("Обычный этап", "Свой этап без роли: деньги, точки и таблица его не видят; работают только его порядок и правила этапа.")
+PIPELINE_ROLES = tuple(d[0] for d in DEFAULT_STAGES)     # every new funnel has them all: no automatic move of the code is left without its stage
+
+
+def role_info(role) -> tuple:
+    """(name, what depends on it) of a role, for «?» of «Воронки и этапы»."""
+    return ROLES.get(str(role or ""), NO_ROLE)
+
+
+def list_pipelines(conn) -> List[dict]:
+    rows = conn.execute("SELECT p.id, p.name, p.position, (SELECT COUNT(*) FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
+                        "WHERE s.pipeline_id = p.id) FROM order_pipeline p ORDER BY p.position, p.id").fetchall()
+    return [{"id": r[0], "name": r[1], "position": r[2], "orders": r[3], "default": r[0] == DEFAULT_PIPELINE} for r in rows]
+
+
+def get_pipeline(conn, pipeline_id) -> dict:
+    try:
+        wanted = int(pipeline_id)
+    except (TypeError, ValueError):
+        wanted = None
+    found = next((p for p in list_pipelines(conn) if p["id"] == wanted), None)
+    if found is None:
+        raise OrderError("Такой воронки нет.")
+    return found
+
+
+def _pipeline_name(conn, name, besides: Optional[int] = None) -> str:
+    name = " ".join(str(name or "").split())
+    if not name or len(name) > 60:
+        raise OrderError("Название воронки: от 1 до 60 знаков.")
+    if any(other.casefold() == name.casefold() for (other,) in conn.execute("SELECT name FROM order_pipeline WHERE id IS NOT ?", (besides,))):
+        raise OrderError("Воронка с таким названием уже есть.")
+    return name
+
+
+def create_pipeline(conn, name, now: str, names: Optional[Dict[str, str]] = None) -> int:
+    """A new funnel (the owner 2026-12-01): every system role of «Воронка 1» comes with it (its name, colour, type, hint, limit, «на доске»;
+    `names` {role: name}: the owner's names), so every automatic move of an order of it has its stage; the own stages are added after.
+    The roles drive the money and the table, never the funnel."""
+    name = _pipeline_name(conn, name)
+    names = {k: v for k, v in (names or {}).items() if str(v or "").strip()}
+    ensure_pipeline(conn, now)
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        position = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM order_pipeline").fetchone()[0]
+        pid = conn.execute("INSERT INTO order_pipeline (name, position, created_at) VALUES (?,?,?)", (name, position, now)).lastrowid
+        base = {s["role"]: s for s in list_stages(conn) if s["role"]}
+        for at, role in enumerate(r for r in PIPELINE_ROLES if r in base or r != "talk"):     # «Переговоры» only if «Воронка 1» kept it
+            src = base.get(role)
+            default = next(d for d in DEFAULT_STAGES if d[0] == role)
+            title = " ".join(str(names.get(role) or (src["name"] if src else default[1])).split())
+            _check_stage(title, "#7F56D9", "open", "", 0)
+            _check_name_role(conn, title, role)
+            conn.execute("INSERT INTO order_stage (pipeline_id, code, name, color, position, kind, hint, limit_hours, on_board) "
+                         "VALUES (?,?,?,?,?,?,?,?,?)",
+                         (pid, role, title, src["color"] if src else default[2], at, src["kind"] if src else default[3],
+                          src["hint"] if src else "", src["limit_hours"] if src else 0,
+                          src["on_board"] if src else (0 if role in OFF_BOARD else 1)))
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                     (now, "system", "pipeline_created", json.dumps({"id": pid, "name": name}, ensure_ascii=False)))
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    return pid
+
+
+def rename_pipeline(conn, pipeline_id, name) -> None:
+    found = get_pipeline(conn, pipeline_id)
+    conn.execute("UPDATE order_pipeline SET name = ? WHERE id = ?", (_pipeline_name(conn, name, found["id"]), found["id"]))
+    conn.commit()
+
+
+def delete_pipeline(conn, pipeline_id) -> None:
+    """An empty funnel goes with its stages, their rules and commands; «Воронка 1» stays always. An order in it (or a deleted one of it,
+    which could come back) blocks it."""
+    found = get_pipeline(conn, pipeline_id)
+    if found["default"]:
+        raise OrderError("«Воронку 1» удалить нельзя.")
+    if found["orders"]:
+        raise OrderError("В воронке есть заказы: сначала перенесите их в другую воронку.")
+    ids = [r[0] for r in conn.execute("SELECT id FROM order_stage WHERE pipeline_id = ?", (found["id"],))]
+    for (data,) in conn.execute("SELECT data FROM deleted_record WHERE kind = 'order' AND COALESCE(restored_at, '') = ''").fetchall():
+        try:
+            stage_id = (json.loads(data).get("card") or {}).get("stage_id")
+        except (ValueError, AttributeError):
+            continue
+        if stage_id in ids:
+            raise OrderError("В «Удалённых» есть заказы этой воронки: их можно восстановить — сначала удалите их навсегда или восстановите и перенесите.")
+    marks = ",".join("?" * len(ids))
+    if ids and (conn.execute("SELECT 1 FROM order_rule WHERE action = 'move' AND arg IN (%s) AND stage_id NOT IN (%s)" % (marks, marks),
+                             [str(i) for i in ids] + ids).fetchone()
+                or conn.execute("SELECT 1 FROM order_command WHERE to_stage_id IN (%s) AND stage_id NOT IN (%s)" % (marks, marks),
+                                ids + ids).fetchone()):
+        raise OrderError("На этапы воронки ссылаются правила или команды других воронок: сначала уберите их.")
+    if ids:
+        conn.execute("DELETE FROM order_rule WHERE stage_id IN (%s)" % marks, ids)
+        conn.execute("DELETE FROM order_command WHERE stage_id IN (%s)" % marks, ids)
+        conn.execute("DELETE FROM order_stage WHERE id IN (%s)" % marks, ids)
+    conn.execute("DELETE FROM order_pipeline WHERE id = ?", (found["id"],))
+    conn.commit()
+
+
+def _check_name_role(conn, name: str, role: str, stage_id: Optional[int] = None) -> None:
+    """The name of a stage is not the name of a stage of another role in any funnel: the journal of the orders names the stages, and the
+    arrivals and the reports of before read it by the name (point_arrival, analytics)."""
+    for other_role, other_name in conn.execute("SELECT role, name FROM order_stage WHERE id IS NOT ?", (stage_id,)).fetchall():
+        if (other_role or "") != (role or "") and " ".join(str(other_name).split()).casefold() == name.casefold():
+            raise OrderError("Название «%s» уже у этапа с другой ролью («%s»): журнал заказов их спутает — выберите другое."
+                             % (name, role_info(other_role)[0]))
 
 
 def get_stage(conn, stage_id) -> dict:
@@ -399,11 +552,14 @@ def _check_stage(name, color, kind, hint, limit_hours):
     return name, str(color).upper(), kind, hint, limit
 
 
-def add_stage(conn, name, color, kind, hint, limit_hours) -> int:
+def add_stage(conn, name, color, kind, hint, limit_hours, pipeline_id: int = DEFAULT_PIPELINE) -> int:
+    """An own stage (no role: «обычный этап») at the end of the funnel `pipeline_id`."""
     name, color, kind, hint, limit = _check_stage(name, color, kind, hint, limit_hours)
-    last = conn.execute("SELECT COALESCE(MAX(position), -1) FROM order_stage").fetchone()[0]
-    cur = conn.execute("INSERT INTO order_stage (name, color, position, kind, hint, limit_hours) VALUES (?,?,?,?,?,?)",
-                       (name, color, last + 1, kind, hint, limit))
+    pipeline_id = get_pipeline(conn, pipeline_id)["id"]
+    _check_name_role(conn, name, "")
+    last = conn.execute("SELECT COALESCE(MAX(position), -1) FROM order_stage WHERE pipeline_id = ?", (pipeline_id,)).fetchone()[0]
+    cur = conn.execute("INSERT INTO order_stage (pipeline_id, name, color, position, kind, hint, limit_hours) VALUES (?,?,?,?,?,?,?)",
+                       (pipeline_id, name, color, last + 1, kind, hint, limit))
     conn.commit()
     return cur.lastrowid
 
@@ -413,6 +569,8 @@ def update_stage(conn, stage_id, name, color, kind, hint, limit_hours) -> None:
     name, color, kind, hint, limit = _check_stage(name, color, kind, hint, limit_hours)
     if old["code"] and kind != old["kind"]:
         raise OrderError("Тип системного этапа менять нельзя: от него зависят правила (продажа, отмена, возврат).")
+    if name.casefold() != " ".join(str(old["name"]).split()).casefold():       # a name kept as it was is never refused
+        _check_name_role(conn, name, old["role"], old["id"])
     conn.execute("UPDATE order_stage SET name = ?, color = ?, kind = ?, hint = ?, limit_hours = ? WHERE id = ?",
                  (name, color, kind, hint, limit, stage_id))
     conn.commit()
@@ -420,7 +578,7 @@ def update_stage(conn, stage_id, name, color, kind, hint, limit_hours) -> None:
 
 def shift_stage(conn, stage_id, direction: int) -> None:
     """Move one stage up (-1) or down (+1); at the edge nothing happens. Positions stay 0..n-1."""
-    ids = [s["id"] for s in list_stages(conn)]
+    ids = [s["id"] for s in list_stages(conn, get_stage(conn, stage_id)["pipeline_id"])]
     if stage_id not in ids:
         raise OrderError("Такого этапа нет.")
     index = ids.index(stage_id)
@@ -448,7 +606,7 @@ def delete_stage(conn, stage_id) -> None:
     conn.execute("DELETE FROM order_rule WHERE stage_id = ?", (stage_id,))
     conn.execute("DELETE FROM order_command WHERE stage_id = ?", (stage_id,))
     conn.execute("DELETE FROM order_stage WHERE id = ?", (stage_id,))
-    for position, sid in enumerate(s["id"] for s in list_stages(conn)):
+    for position, sid in enumerate(s["id"] for s in list_stages(conn, stage["pipeline_id"])):
         conn.execute("UPDATE order_stage SET position = ? WHERE id = ?", (position, sid))
     conn.commit()
 
@@ -644,8 +802,8 @@ def list_events(conn, card_id) -> List[dict]:
     return events
 
 
-def _first_stage(conn) -> dict:
-    stages = list_stages(conn)
+def _first_stage(conn, pipeline_id: int = DEFAULT_PIPELINE) -> dict:
+    stages = list_stages(conn, pipeline_id)
     for stage in stages:
         if stage["code"] == "new":
             return stage
@@ -754,20 +912,21 @@ def card_view(card: dict, conn=None) -> dict:
             "crumbs": [{"label": "Заказы", "href": "/orders"}, {"label": "№%d" % card["id"]}]}
 
 
-def _placed_stage(conn) -> Optional[dict]:
-    return next((st for st in list_stages(conn) if st["code"] == "placed"), None)
+def _placed_stage(conn, stage: Optional[dict] = None) -> Optional[dict]:
+    """«Заказ оформлен» of the funnel of `stage` («Воронка 1» without it): an own stage after it needs the data of placing."""
+    return role_stage(conn, "placed", pipeline_id=(stage or {}).get("pipeline_id"))
 
 
 def gaps_to_place(conn, card: dict) -> List[str]:
     """What the card lacks for «Заказ оформлен» and every stage after it (the same check the move makes)."""
-    placed = _placed_stage(conn)
+    placed = _placed_stage(conn, card["stage"])
     return missing_for(card, placed, placed) if placed else []
 
 
 def _stage_gaps(conn, card_id) -> List[str]:
     """What the card's CURRENT stage needs and the card lacks."""
     card = get_card(conn, card_id)
-    return missing_for(card, card["stage"], _placed_stage(conn))
+    return missing_for(card, card["stage"], _placed_stage(conn, card["stage"]))
 
 
 def _guard_stage(conn, card_id, before: List[str]) -> None:
@@ -1067,7 +1226,8 @@ def _needs_placed(stage: dict, placed: Optional[dict]) -> bool:
         return True
     if stage["code"] in ("new", "talk", "wait", "cancel", "refused", "return", RETURN_AGREE, RETURN_GIVEN, FROM_POINT[0]):
         return False
-    return placed is not None and stage["position"] >= placed["position"]
+    return placed is not None and placed.get("pipeline_id", stage.get("pipeline_id")) == stage.get("pipeline_id", placed.get("pipeline_id")) \
+        and stage["position"] >= placed["position"]
 
 
 def missing_for(card: dict, stage: dict, placed: Optional[dict] = None) -> List[str]:
@@ -1287,10 +1447,12 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
             raise _refuse_move(conn, card_id, now, author, "Сначала согласуйте возврат с поставщиком на этапе «%s»." % stage_name(conn, RETURN_AGREE), journal)
     if stage["code"] == RETURN_AGREE and card["stage"].get("code") not in RETURN_STAGES and not internal_return_restore:
         raise _refuse_move(conn, card_id, now, author, "Сначала переведите шины на этап «%s»." % stage_name(conn, "oth"), journal)
-    gaps = missing_for(card, stage, _placed_stage(conn))
+    gaps = missing_for(card, stage, _placed_stage(conn, stage))
     if gaps:
         raise _refuse_move(conn, card_id, now, author, "Чтобы перейти в «%s», заполните: %s." % (stage["name"], ", ".join(gaps)), journal)
-    if card["sale_ids"] and stage["kind"] not in ("won", "closed"):
+    unsold = (bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
+              and _reversible_in_move(conn, card))
+    if card["sale_ids"] and stage["kind"] not in ("won", "closed") and not unsold:
         raise _refuse_move(conn, card_id, now, author, "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
     if stage["code"] == "return" and card["stage"].get("code") != "return" and card["sale_ids"]:
         raise _refuse_move(conn, card_id, now, author, SALE_RETURN, journal)          # sold or returned, never both (the owner 2026-11-28)
@@ -1315,6 +1477,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     # «точка не передала статус» to «Отмена»: the point's fault, no mark; the tyres to «На ОТХ» (the owner 2026-11-28): the client did not buy, the mark
     refusal = (not no_status or requested_stage == "oth") and _closes_not_bought(conn, card, requested_stage, reason)
     refused_client = clients.client_of_order(conn, card_id) if refusal else None
+    if unsold:                                     # back from «Выполнено» (the owner 2026-12-01): its sale is reversed in this move's transaction
+        _reverse_in_move(conn, card, stage, now, author)
+        card = dict(card, sale_ids=[])
     stored = None                                                           # the record of storage this move makes (the owner 2026-11-10)
     try:
         if oth_split and stage["code"] == "oth" and card["stage"].get("code") not in RETURN_STAGES and oth_storage.splits(conn, card):
@@ -1382,13 +1547,15 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
             _attach_client(conn, card_id, now, author)                          # a new phone, or one typed on «На ОТХ» (review of З15);
                                                                                 # an order left unlinked on purpose elsewhere stays so,
                                                                                 # a finished stage after «На ОТХ» stays unlinked
-    placed = _placed_stage(conn)
-    if _needs_placed(stage, placed) and not _needs_placed(card["stage"], placed):
+    if _needs_placed(stage, _placed_stage(conn, stage)) and not _needs_placed(card["stage"], _placed_stage(conn, card["stage"])):
         from . import order_sheet
         order_sheet.enroll(conn, card_id, now)            # placed now (not a later move of an order placed before): its rows go to the Google table
     if not commit:                                         # in the caller's transaction (order_merge): it saves, no rule wakes
         return True
     conn.commit()
+    if stage["kind"] == "won" and stored is None:  # «Выполнено» / «Отправлен в ТК»: the sale written by itself (the owner 2026-12-01)
+        from . import order_autosale
+        order_autosale.on_enter(conn, card_id, now, author)
     from . import order_call                     # an order without an Avito chat: «Позвонить…» to its responsible (the owner 2026-11-12)
     order_call.moved(conn, card_id, card["stage"].get("code"), stage["code"], now, make=fire_rules)
     if fire_rules and stored is not None:
@@ -1549,17 +1716,45 @@ EMPTY_SQL = ("c.client_name = '' AND c.client_phone = '' AND c.avito_chat = '' A
              "AND NOT EXISTS (SELECT 1 FROM order_want w WHERE w.order_id = c.id) AND NOT EXISTS (SELECT 1 FROM avito_chat a WHERE a.order_id = c.id)")
 
 
+def move_to_pipeline(conn, card_id, pipeline_id, now: str, author: str) -> dict:
+    """«Перенести в воронку» (the owner 2026-12-01). An order on a stage with a role goes to the stage of the same role of the funnel
+    `pipeline_id`: the role is the same, so the money, the points and the Google table see no change (its time on the stage is kept, no
+    rule of a stage fires); an order on an own stage (no role) goes to the first stage of the funnel by an ordinary move. Returns the stage."""
+    target = get_pipeline(conn, pipeline_id)
+    card = get_card(conn, card_id)
+    if card["stage"]["pipeline_id"] == target["id"]:
+        raise OrderError("Заказ уже в этой воронке.")
+    role = card["stage"]["role"]
+    if not role:
+        stage = _first_stage(conn, target["id"])
+        move_card(conn, card_id, stage["id"], now, author)
+        return stage
+    stage = role_stage(conn, role, pipeline_id=target["id"])
+    if stage is None or stage["pipeline_id"] != target["id"]:
+        raise OrderError("В воронке «%s» нет этапа с ролью «%s»." % (target["name"], role_info(role)[0]))
+    if conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?",
+                    (stage["id"], now, card_id, card["stage_id"])).rowcount != 1:
+        conn.rollback()
+        raise OrderError("Заказ только что перенесли: обновите страницу.")
+    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (та же роль, правила не меняются)."
+              % (target["name"], card["stage"]["name"], stage["name"]), level="grey")
+    conn.commit()
+    return stage
+
+
 def empty_ids(conn) -> set:
     """The empty orders of «Новый заказ» (the review 2026-11-26): «Новый заказ» of «Заказы» makes the card at once; until a name, a phone,
     a chat, a position or a line «Что нужно клиенту» is in it, it is on no board and in no count of the analytics."""
     return {r[0] for r in conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code = 'new' AND " + EMPTY_SQL)}
 
 
-def board(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", query: str = "", with_sums: bool = True, returning: str = "") -> dict:
+def board(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", query: str = "", with_sums: bool = True, returning: str = "",
+          pipeline_id: int = DEFAULT_PIPELINE) -> dict:
     """The board: the cards by stage with their sums of sale, the columns' sums and «Сумма в работе»; `with_sums=False` (the manager of a point,
     the owner 2026-10-26): every sum is None — not counted, not given. A card of «На возврат» has its label (order_oth.label_of);
-    `returning` (order_oth.FILTERS: «agree», «agreed»; the owner 2026-11-03) keeps only the cards of «На возврат» in that state."""
-    stages = list_stages(conn)
+    `returning` (order_oth.FILTERS: «agree», «agreed»; the owner 2026-11-03) keeps only the cards of «На возврат» in that state.
+    `pipeline_id`: the funnel shown (the owner 2026-12-01; «Воронка 1» by default), its stages are the columns."""
+    stages = list_stages(conn, pipeline_id)
     names = {p["id"]: p["name"] for p in points_store.list_points(conn)}
     sums: Dict[int, float] = {}
     first: Dict[int, str] = {}
@@ -1670,6 +1865,43 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
     add_event(conn, card_id, now, author, "sale", "Записана продажа: %d поз." % len(ids))
     conn.commit()
     return ids
+
+
+def _sale_ids_of(conn, card: dict) -> List[int]:
+    """The live sales of the order: its sale_ids, and for a record that never finished ([-1]) the ones written before the crash (by note)."""
+    ids = [i for i in card["sale_ids"] if i > 0]
+    if -1 in card["sale_ids"]:
+        for (sale_id,) in conn.execute("SELECT id FROM sale WHERE note = ? AND source = 'order' AND reversed_at IS NULL", ("Заказ №%d" % card["id"],)).fetchall():
+            if sale_id not in ids:
+                ids.append(sale_id)
+    return ids
+
+
+def _reversible_in_move(conn, card: dict) -> bool:
+    """The sale a move may reverse by itself (the review of 2026-12-02): written in full (no claim [-1] of a record in progress), every live
+    line from order_autosale.START on and none in a closed period of «Раздел прибыли». An older sale stays the person's step («Отменить
+    продажу»), as before."""
+    from . import order_autosale
+    if -1 in card["sale_ids"]:
+        return False
+    ids = [i for i in card["sale_ids"] if i > 0]
+    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)] if ids else []
+    return all(d >= order_autosale.START and not order_autosale.closed(conn, d) for d in days)
+
+
+def _reverse_in_move(conn, card: dict, stage: dict, now: str, author: str) -> int:
+    """The sale of an order that leaves «Выполнено» / «Отправлен в ТК» for a stage in work or «Отмена» (the owner 2026-12-01): reversed as
+    «Отменить продажу» does (reverse_sales: reversed_at, sale_ids emptied, the journal, the audit), in the caller's transaction — a refused
+    or lost move rolls the reversal back with it. Back on «Выполнено», order_autosale writes it again."""
+    ids = _sale_ids_of(conn, card)
+    count = 0
+    for sale_id in ids:
+        if conn.execute("UPDATE sale SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL", (now, author, sale_id)).rowcount:
+            count += 1
+            conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "sale_reversed", json.dumps({"id": sale_id})))
+    conn.execute("UPDATE order_card SET sale_ids = '[]', updated_at = ? WHERE id = ?", (now, card["id"]))
+    add_event(conn, card["id"], now, author, "sale", "Продажа сторнирована: %d поз. (заказ ушёл с «%s» на «%s»)" % (count, card["stage"]["name"], stage["name"]))
+    return count
 
 
 def reverse_sales(conn, card_id, now: str, author: str) -> int:

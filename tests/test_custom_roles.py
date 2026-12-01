@@ -144,7 +144,7 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
     who = _people(app)
     conn = conn_of(app)
     rules = list(app.url_map.iter_rules())
-    checked = 0
+    checked, seen = 0, set()
     for login, as_point in who:
         for rule in rules:
             url = _sample_url(rule)
@@ -158,6 +158,7 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
                     old = _outcome(_old_check_access)
                 assert new == old, (login, as_point, method, rule.endpoint, new, old)
                 checked += 1
+                seen.add(rule.endpoint)
         with app.test_request_context("/"):
             _sign(app, conn, login, as_point)
             user = common.current_user()
@@ -173,6 +174,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
             assert dict(user["perms"]["sections"]) == dict(users.MATRIX[role]["sections"])
             assert set(user["perms"]["rights"]) == set(users.MATRIX[role]["rights"])
     assert checked > 1000                     # every page of the panel, for 9 people
+    assert seen == {r.endpoint for r in rules}  # the pages added since too (the calendar, the pipelines, the reviews, the Avito stock…)
+    assert {"calendar_page", "orders_pipeline_add", "reviews_page", "connections_stock_push"} <= seen
 
 
 def test_the_built_in_roles_are_rows_of_the_table_once(tmp_path):
