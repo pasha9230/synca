@@ -422,6 +422,8 @@ def create_app(config: dict) -> Flask:
     routes_inquiry.register(app)
     from . import routes_tasks
     routes_tasks.register(app)
+    from . import routes_calendar                                      # «Календарь» (due_calendar, 2026-12-01)
+    routes_calendar.register(app)
     from . import routes_unsent
     routes_unsent.register(app)
     from . import routes_order_webmim
