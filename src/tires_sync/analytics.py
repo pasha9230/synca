@@ -307,7 +307,7 @@ def my_day(conn, login: str, now: datetime, limit: int = 10) -> dict:
     """«Мои дела на сегодня»: the open orders the person answers for (overdue first, then the longest on their stage) and their chats where
     a client waits."""
     from . import chats
-    stages = {s["id"]: s for s in orders.list_stages(conn)}
+    stages = {s["id"]: s for s in orders.all_stages(conn)}
     mine = []
     gone = orders.unlinked_orders(conn)                             # «На ОТХ», «На возврат»: the client is unlinked, no name (the owner 2026-11-09)
     for card_id, name, phone, stage_id, entered in conn.execute(

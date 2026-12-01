@@ -150,13 +150,13 @@ def listed(conn, card_id: int) -> bool:
     (moving a stage in the pipeline turns no row grey, the review of 2026-11-02), an own stage of the owner by its place after «Заказ
     оформлен» (orders._needs_placed decides so too). An order back on an earlier stage keeps its rows, filled grey (send_order), and loses
     the fill when it is placed again. A pipeline without «Заказ оформлен»: every own stage."""
-    row = conn.execute("SELECT s.code, s.position, s.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (int(card_id),)).fetchone()
+    row = conn.execute("SELECT s.code, s.position, s.id, s.pipeline_id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (int(card_id),)).fetchone()
     if row is None:
         return False
-    code, position, stage_id = row
+    code, position, stage_id, pipeline_id = row
     if code in LISTED_CODES or code in BEFORE_CODES:
         return code in LISTED_CODES
-    placed = orders._placed_stage(conn)
+    placed = orders._placed_stage(conn, {"pipeline_id": pipeline_id})              # of the order's own funnel (2026-12-01)
     return placed is None or (position, stage_id) >= (placed["position"], placed["id"])          # the order of list_stages
 
 

@@ -456,7 +456,7 @@ def _targets(conn, server: str) -> Dict[str, int]:
     """WebMIM number → the open order of the panel without a transfer number (not one of another server, nor a borrowed number; a number
     of two orders is left alone: a person sorts it). The key as after_save reads it (_typed): «5001/2» is no number of WebMIM's."""
     from . import oth_sale, webmim_match
-    kinds = {s["id"]: s["kind"] for s in orders.list_stages(conn)}
+    kinds = {s["id"]: s["kind"] for s in orders.all_stages(conn)}
     elsewhere = webmim_match.made_elsewhere(conn, server) | oth_sale.borrowed_ids(conn) | _foreign(conn, server)
     seen: Dict[str, List[int]] = {}
     for card_id, number, transfer, stage in conn.execute(
