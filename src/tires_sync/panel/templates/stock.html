@@ -1,0 +1,41 @@
+{# «Товар и фид → Остатки по местам» (routes_stock, stock_places, the owner 2026-12-02): position × place, read from the unload, ОТХ, the
+   orders by the role of their stage and (with «Модуль: Свой склад» on) the own warehouse; only the own warehouse's moves write #}
+{% extends "base.html" %}
+{% block title %}Остатки по местам · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Остатки по местам<span class="help-q" tabindex="0" data-tip="Где лежит товар: у поставщика (остаток последней выгрузки), на ОТХ у точек, в пути (заказ оформлен или едет), на точке под заказ{% if own %}, на своём складе{% endif %}. Страница только показывает: данные берутся из выгрузки, ОТХ и заказов, ничего в них не меняется. Фид и цены от неё не зависят.">?</span></h1>
+<p class="sub">Найдено строк: {{ total }}</p></div></header>
+<form method="get" action="/stock" class="filters" data-stock-filters>
+<label class="field" style="flex:1 1 220px"><span class="label">Поиск</span><input class="input" type="search" name="q" value="{{ f.query }}" maxlength="80" placeholder="название, код, № заказа"></label>
+<label class="field"><span class="label">Место</span><select class="select" name="kind"><option value="">Все</option>{% for k, v in kinds.items() %}<option value="{{ k }}"{% if k == f.kind %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Точка</span><select class="select" name="point"><option value="">Все</option>{% for p in points %}<option value="{{ p.id }}"{% if p.id == f.point %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Бренд</span><input class="input" name="brand" value="{{ f.brand }}" maxlength="40" style="width:130px"></label>
+<label class="field"><span class="label">Размер</span><input class="input" name="size" value="{{ f.size }}" maxlength="20" placeholder="205/55 R16" style="width:120px"></label>
+<label class="field"><span class="label">Сезон</span><select class="select" name="season"><option value="">Все</option>{% for k, v in seasons.items() %}<option value="{{ k }}"{% if k == f.season %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<button class="btn btn--secondary btn--sm">Найти</button>{% if f.on() %} <a class="btn btn--ghost btn--sm" href="/stock">Сбросить</a>{% endif %}</form>
+<section class="card"><div class="table-wrap"><table class="table" data-stock-totals><thead><tr><th>Место</th><th class="num">Шт.</th><th class="num">Позиций</th></tr></thead><tbody>
+{% for t in totals %}<tr><td>{% if t.kind %}<a href="/stock?kind={{ t.kind }}">{{ t.label }}</a>{% else %}<b>{{ t.label }}</b>{% endif %}</td><td class="num">{{ t.qty }}</td><td class="num">{{ t.positions }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card">{% if rows %}<div class="table-x"><table class="table" data-stock-rows><thead><tr><th>Позиция</th><th>Размер</th><th>Сезон</th><th>Место</th><th class="num">Шт.</th><th>Подробно</th></tr></thead><tbody>
+{% for r in rows %}<tr data-kind="{{ r.kind }}"><td>{% if r.goods_id %}<a href="/catalog/item/{{ r.goods_id|urlencode }}">{{ r.name or r.goods_id }}</a>{% else %}{{ r.name }}{% endif %}{% if r.code %} <span class="muted xs mono">{{ r.code }}</span>{% endif %}{% if r.brand %}<br><span class="muted xs">{{ r.brand }}</span>{% endif %}</td>
+<td>{{ r.size }}</td><td>{{ r.season_label }}</td><td>{{ r.place }}</td><td class="num"><b>{{ r.qty }}</b></td>
+<td class="small">{% if r.order_id and can("orders") %}<a href="/orders/{{ r.order_id }}">заказ №{{ r.number or r.order_id }}</a> · {% elif r.order_id %}заказ №{{ r.number or r.order_id }} · {% endif %}{{ r.status }}{% if r.kind == "oth" and r.sale is not none %} · {% if r.sale %}в продаже {{ r.sale }} шт.{% else %}не в продаже{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if pages > 1 %}<div class="toolbar">{% if page > 1 %}<a class="btn btn--secondary btn--sm" href="{{ link(page - 1) }}">Назад</a>{% endif %}<span class="small muted">Страница {{ page }} из {{ pages }}</span>{% if page < pages %}<a class="btn btn--secondary btn--sm" href="{{ link(page + 1) }}">Дальше</a>{% endif %}</div>{% endif %}
+{% else %}<div class="card-body"><p class="muted">Ничего не найдено.</p></div>{% endif %}</section>
+{% if own %}<section class="card" id="own" data-own-stock><div class="card-head"><div><h3>Свой склад</h3><span class="sub">приход, расход, перемещение, инвентаризация; фид, цены и деньги не меняются</span></div></div><div class="card-body stack">
+<p class="small">Склады: {% for p in places %}<b>{{ p.name }}</b>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">пока нет</span>{% endfor %}</p>
+{% if can_move %}<form method="post" action="/stock/own/place" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label class="field"><span class="label">Новый склад</span><input class="input input--sm" name="name" maxlength="60" required></label><button class="btn btn--secondary btn--sm">Добавить склад</button></form>
+{% if places %}<form method="post" action="/stock/own/move" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-own-move><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Движение</span><select class="select select--sm" name="kind">{% for k, v in move_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Склад</span><select class="select select--sm" name="place">{% for p in places if p.active %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Куда (перемещение)</span><select class="select select--sm" name="to_place"><option value="">—</option>{% for p in places if p.active %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Код или Id позиции</span><input class="input input--sm" name="goods" required maxlength="80"></label>
+<label class="field"><span class="label">Шт. (инвентаризация — сколько есть)</span><input class="input input--sm input--num" name="qty" inputmode="numeric" required style="width:90px"></label>
+<label class="field"><span class="label">Заметка</span><input class="input input--sm" name="note" maxlength="200"></label>
+<button class="btn btn--primary btn--sm">Провести</button></form>{% endif %}{% endif %}
+{% if moves %}<details><summary class="small">Последние движения</summary><div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Кто</th><th>Движение</th><th>Склад</th><th>Позиция</th><th class="num">Шт.</th><th>Заметка</th></tr></thead><tbody>
+{% for m in moves %}<tr><td class="small">{{ m.at }}</td><td class="small">{{ m.author }}</td><td>{{ m.kind_label }}</td><td>{{ m.place }}</td><td>{{ m.name or m.goods_id }}</td><td class="num">{{ "%+d"|format(m.delta) }}</td><td class="small">{{ m.note }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}
+</div></section>{% endif %}
+{% endblock %}
