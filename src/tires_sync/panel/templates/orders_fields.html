@@ -36,7 +36,7 @@
 <section class="card" id="task-types"><div class="card-head"><h3>Виды задач</h3></div><div class="card-body stack">
 <p class="small muted" style="margin:0">Вид выбирается в «Что сделать» при постановке задачи, по нему фильтрует «Задачи», его цвет — в «Календаре». Срок по умолчанию: если дату и время задачи не указать, срок = сейчас + столько часов (0 — дату нужно указать). Встроенные виды панель ставит сама (задачи офису и точкам): у них меняются только цвет и срок.</p>
 {% for t in task_types %}<{{ tag }}{% if edit %} method="post" action="/orders/settings/task-types/save"{% endif %} class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--gray-200);padding-bottom:var(--s-2)" data-task-type="{{ t.key }}">{{ csrf }}<input type="hidden" name="key" value="{{ t.key }}">
-<span class="cal-ev-dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--stage-{{ t.color }})" aria-hidden="true"></span>
+<span class="kind-dot kind--{{ t.color }}" aria-hidden="true"></span>
 {% if t.built_in %}<span class="field" style="min-width:180px"><span class="label">Название</span><b>{{ t.name }}</b> <span class="small muted">встроенный</span></span>
 {% else %}<label class="field grow" style="min-width:180px"><span class="label">Название</span><input class="input" name="name" value="{{ t.name }}" maxlength="60" required{% if not edit %} disabled{% endif %}></label>{% endif %}
 <label class="field"><span class="label">Цвет</span><select class="select" name="color"{% if not edit %} disabled{% endif %}>{% for k, v in colors.items() %}<option value="{{ k }}"{% if t.color == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>

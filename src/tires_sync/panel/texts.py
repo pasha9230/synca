@@ -547,6 +547,11 @@ _MORE_TEXTS = {
     "chat_handover_taken": lambda d: "Клиент из чата Ч-%s взят в работу (%s)" % (
         _q(d.get("chat")), {"take": "кнопкой в чате", "task": "закрыта задача №%s" % _q(d.get("task"))}.get(d.get("how"), _q(d.get("how")))),
     "client_saved": lambda d: "Изменена карточка клиента №%s" % _q(d.get("client")),
+    "client_field": lambda d: "Клиент №%s: %s" % (_q(d.get("client")), _q(d.get("text"))),     # «Свои поля» (custom_fields, 2026-12-02)
+    "custom_field": lambda d: "%s поле «%s» (%s)" % ("Добавлено" if d.get("new") else "Изменено", _q(d.get("name")),
+                                                    "заказ" if d.get("entity") == "order" else "клиент"),
+    "custom_field_order": lambda d: "Изменён порядок своих полей (%s)" % ("заказ" if d.get("entity") == "order" else "клиент"),
+    "task_type": lambda d: "Вид задач «%s» сохранён" % _q(d.get("name") or d.get("kind")),
     "client_tagged": lambda d: "Клиент №%s: метка «%s» %s" % (_q(d.get("client")), _q(d.get("tag")), _on(d.get("on"), "поставлена", "снята")),
     "client_pair_skipped": lambda d: "Клиенты №%s и №%s отмечены как разные люди" % (_q(d.get("client")), _q(d.get("to"))),
     "client_merged": lambda d: "Клиент №%s объединён с клиентом №%s" % (_q(d.get("from")), _q(d.get("into"))),

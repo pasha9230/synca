@@ -20,7 +20,7 @@
 {% if view %}{% include "_tasks_done.html" %}{% else %}<section class="card o2-tk-list"><div class="table-wrap">
 <table class="table"><thead><tr><th>Тип</th><th>Что сделать</th><th>Кому</th><th>Поставил</th><th>Срок</th><th>Заказ / клиент</th><th></th></tr></thead><tbody>
 {% for t in rows %}<tr data-task="{{ t.id }}"{% if t.late %} class="is-late o2-tk-late"{% endif %}>
-<td class="nowrap"><span class="badge badge--neutral" style="box-shadow:inset 3px 0 0 var(--stage-{{ t.color or 'violet' }})" data-task-kind="{{ t.kind_key }}">{{ t.kind_label }}</span></td>
+<td class="nowrap"><span class="badge badge--neutral">{{ t.kind_label }}</span></td>
 <td class="o2-tk-what">{% if t.title %}<div>{{ t.title }}</div>{% endif %}{% if t.note %}<div class="small muted">{{ t.note }}</div>{% endif %}{% if not t.title and not t.note %}<span class="muted">—</span>{% endif %}</td>
 <td class="nowrap">{{ names[t.assignee] }}</td><td class="nowrap small muted">{{ names[t.created_by] }}</td>
 <td class="nowrap">{% if t.late %}<span class="badge badge--err">{{ (t.due_at ~ ':00')|short_dt }}</span>{% else %}{{ (t.due_at ~ ':00')|short_dt }}{% endif %}</td>
