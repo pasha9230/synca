@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import flash, redirect, render_template, request, session
 
-from .. import client_terms, order_points as points, store, users
+from .. import client_terms, order_points as points, roles, store, users
 from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
 
 
@@ -34,7 +34,8 @@ def register(app) -> None:
         """«Пользователи»; `typed`: a refused invitation of a client comes back with the corrections typed (routes_client_terms.rows_of)."""
         from .routes_client_terms import brand_choices, rows_of
         return render_template("users.html", users_list=users.list_users(conn), invites=users.list_invites(conn, now_iso()),
-                               points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=users.ROLES, sections=users.SECTIONS,
+                               points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=roles.choices(conn),
+                               builtin_roles=users.ROLES, sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
                                invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_"),
                                invite_typed=bool(typed), invite_form=typed, invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
@@ -105,9 +106,11 @@ def register(app) -> None:
     @app.route("/users/<login>/role", methods=["POST"])
     def users_role(login):
         try:
-            users.set_role(get_conn(), login, request.form.get("role", ""), _point(request.form.get("point_id")), request.form.get("display_name", ""),
+            conn = get_conn()
+            had = users.get_role(conn, login).get("own_perms") if users.exists(conn, login) else ""
+            users.set_role(conn, login, request.form.get("role", ""), _point(request.form.get("point_id")), request.form.get("display_name", ""),
                            now_iso(), author())
-            flash("Роль сохранена.", "ok")
+            flash("Роль сохранена." + (" Личные галочки сброшены." if had and not users.get_role(conn, login)["own_perms"] else ""), "ok")
         except users.UserError as err:
             flash(str(err))
         return redirect("/users")

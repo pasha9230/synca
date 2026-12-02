@@ -38,18 +38,20 @@ class Scope:
     money: bool = False                  # the purchase price may be shown
 
 
-def scope_for(role: str, point_id: Optional[int] = None, point_account: Optional[int] = None) -> Scope:
+def scope_for(role: str, point_id: Optional[int] = None, point_account: Optional[int] = None, perms: Optional[dict] = None) -> Scope:
     """What a role finds: the groups of the sections it may look at; the manager of a point the orders of the point, the chats of its
-    account (no account chosen: no chat; no point: nothing) and the clients of its own part, never the positions."""
-    groups = {g for g in GROUPS if users.level(role, SECTION[g]) >= users.VIEW}
+    account (no account chosen: no chat; no point: nothing) and the clients of its own part, never the positions. `perms`: the person's
+    sections and rights (an own role, own ticks: roles.effective); else the built-in role's."""
+    rights = perms if perms is not None else role
+    groups = {g for g in GROUPS if users.level(rights, SECTION[g]) >= users.VIEW}
     if role != "point":
-        return Scope(frozenset(groups), money=users.has_right(role, "money"))
+        return Scope(frozenset(groups), money=users.has_right(rights, "money"))
     groups &= {"orders", "chats", "clients"}
     if not point_id:
         groups = set()
     if point_account is None:
         groups.discard("chats")
-    return Scope(frozenset(groups), point=point_id or None, account=point_account, money=users.has_right(role, "money"))
+    return Scope(frozenset(groups), point=point_id or None, account=point_account, money=users.has_right(rights, "money"))
 
 
 def parse(q) -> dict:

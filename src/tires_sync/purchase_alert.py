@@ -19,17 +19,17 @@ PAGE = "/prices/purchase"
 def people(conn) -> List[str]:
     """Who is told: the owner's login of the alerts and every active panel user whose role may see the purchase (the right «money»: the owner
     and the partner). No login is written in the code."""
-    from . import order_notify, users
+    from . import order_notify, roles, users
     found = {order_notify.get_owner_login(conn)}
-    found |= {u["login"] for u in users.list_users(conn) if u["active"] and users.has_right(u["role"], "money")}
+    found |= {u["login"] for u in users.list_users(conn) if u["active"] and users.has_right(roles.perms_of(conn, u["login"]), "money")}
     return sorted(found)
 
 
 def may_see(conn, login: str) -> bool:
     """The bell row and the page: a signed-in person whose role may see the purchase."""
-    from . import users
+    from . import roles, users
     role = users.get_role(conn, login)
-    return bool(login) and role["active"] and users.has_right(role["role"], "money")
+    return bool(login) and role["active"] and users.has_right(roles.effective(conn, role), "money")
 
 
 def _changes(conn, after: int, upto: int) -> List[dict]:
