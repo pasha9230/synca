@@ -239,13 +239,13 @@ def problems_reader(conn, login: str, author: str) -> bool:
     """The person chosen in «Кому сообщать о проблемах аккаунта» still sees them: the shared owner (`author`), or a person of the panel who
     is active and has the right to the catalog (the cards are shown with it). Else the problems go to everybody, as when nobody is chosen:
     a problem of money never reaches nobody."""
-    from .. import users
+    from .. import roles, users
     if login == author:
         return True
     if conn.execute("SELECT 1 FROM panel_user WHERE login = ?", (login,)).fetchone() is None:
         return False
     role = users.get_role(conn, login)
-    return role["active"] and users.level(role["role"], "catalog") >= users.VIEW
+    return role["active"] and users.level(roles.effective(conn, role), "catalog") >= users.VIEW
 
 
 def dashboard_data(conn, settings, parsed, ref, unload_path="", feed_root="", now=None, catalog=None, login=None, author="owner") -> dict:

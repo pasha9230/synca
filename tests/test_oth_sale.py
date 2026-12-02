@@ -323,6 +323,8 @@ def test_the_table_lowers_the_old_row_and_marks_the_new_one(tmp_path):
     assert order_sheet.changes(order_sheet.rows_of(conn, old, T), other) == [op for op in order_sheet.changes(
         order_sheet.rows_of(conn, old, T), other) if "Кол-во" not in op["fields"]]                   # without `follow`: written once, as before
     done_with_sale(conn, cid)
+    from tires_sync import calc_terms
+    calc_terms.add_term(conn, {"brand_key": "nokian", "season": "", "radius": "", "supplier_pct": "10", "our_pct": "2", "valid_from": "2026-10-01"}, T, "owner")   # the profit: «Условия расчёта» (2026-12-01)
     rows = order_sheet.rows_of(conn, cid, LATER)
     row = rows[order_sheet.key(cid, orders.get_card(conn, cid)["items"][0]["id"])]
     assert row["Реализация"] == "Б" and row["№ заказа MIM"] == orders.get_card(conn, old)["webmim_number"] and row["Цена MIM"] == BUY_OLD

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from panel_helpers import login, make_app
 
-SECTIONS = {"sales": "Продажи", "goods": "Товар и фид", "analytics": "Аналитика", "setup": "Настройка"}
+SECTIONS = {"sales": "Продажи", "org": "Организация", "goods": "Товар и фид", "analytics": "Аналитика", "setup": "Настройка"}
 NAVFOLD = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static" / "navfold.js"
 
 

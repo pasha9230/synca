@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{# «Настройки → Роли и права» (the owner 2026-12-01, routes_roles / roles.py): the built-in «Администратор» only #}
+{% block title %}Роли и права · Настройки · Tires Sync{% endblock %}
+{% block content %}
+{% include "_settings_head.html" %}
+<section class="card"><div class="card-head"><h3>Роли</h3></div>
+<div class="card-body">
+<p class="muted small" style="margin-top:0">Встроенные роли не меняются и не удаляются: их права заданы в системе. Нужна другая роль — скопируйте встроенную и поправьте галочки. «Администратор» не копируется: только у него право менять пользователей, роли и права. Своя роль работает на основе встроенной: особые правила основы (страницы точки, каталог клиента, кому приходят уведомления, «Работать как точка») сохраняются, а разделы и права — по галочкам.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Роль</th><th>Основа</th>{% for key, label in sections.items() if key != "self" %}<th>{{ label }}</th>{% endfor %}<th>Особые права</th><th>Людей</th><th></th></tr></thead><tbody>
+{% for r in roles_list %}<tr data-role="{{ r.key }}"><td><b>{{ r.name }}</b>{% if r.builtin %} <span class="badge badge--neutral">встроенная</span>{% endif %}</td>
+<td>{{ "—" if r.builtin else (r.base|role_label) }}</td>
+{% for s in sections if s != "self" %}{% set lv = r.perms.sections.get(s, 0) %}<td>{{ levels[lv] if lv else "—" }}</td>{% endfor %}
+<td>{% for x in rights if x in r.perms.rights %}{{ rights[x] }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+<td>{{ r.people }}</td>
+<td>{% if not r.builtin %}<a class="btn btn--secondary btn--sm" href="/settings/roles/{{ r.id }}">Изменить</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div></section>
+
+<section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Новая роль</h3></div>
+<div class="card-body"><form method="post" action="/settings/roles/new" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Название</span><input class="input" name="name" maxlength="40" required placeholder="например, Старший менеджер"></label>
+<label class="field"><span class="label">Скопировать права роли</span><select class="select" name="copy_from">{% for key, name in choices.items() if key != "owner" %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary">Создать</button></form>
+<p class="small muted">Новая роль получает те же разделы и права, что и выбранная; затем откроется её страница с галочками.</p></div></section>
+
+<section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Личные права</h3></div>
+<div class="card-body"><p class="small muted" style="margin-top:0">Галочки поверх роли для одного человека: добавить или убрать раздел или право. Смена роли сбрасывает личные галочки. Администратору личные галочки не ставятся.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Личные галочки</th><th></th></tr></thead><tbody>
+{% for u in people %}<tr{% if not u.active %} class="muted"{% endif %}><td>{{ u.display_name or u.login }}{% if u.display_name %} <span class="small muted">{{ u.login }}</span>{% endif %}</td>
+<td>{{ choices.get(u.role_key, u.role|role_label) }}</td><td>{{ "есть" if u.own_perms else "—" }}</td>
+<td>{% if u.role != "owner" %}<a class="btn btn--secondary btn--sm" href="/settings/roles/user/{{ u.login }}">Личные права</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">Пользователей нет.</td></tr>{% endfor %}
+</tbody></table></div></div></section>
+
+<section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Журнал изменений прав</h3></div>
+<div class="card-body"><ul class="log">{% for a in journal %}<li><time>{{ audit_dt(a) }}</time><span>{{ author_label(a.author) }} · {{ audit_text(a) }}</span></li>{% else %}<li><span class="muted">Пока пусто.</span></li>{% endfor %}</ul></div></section>
+{% endblock %}
