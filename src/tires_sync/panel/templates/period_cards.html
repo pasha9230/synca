@@ -34,8 +34,8 @@ h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:#475467;margin:0 0 1
 <div class="box"><div class="label">Продано шин</div><div class="big">{{ n.pieces }}</div><div class="label">{{ n.per_day|pct(1) }} в день · заказов {{ n.orders }}</div></div>
 <div class="box"><div class="row"><span>Средняя цена шины</span><b>{{ rub(n.avg_price) }}</b></div><div class="row"><span>Наценка с шины</span><b>{{ rub(n.profit_per_tyre) }}</b></div>
 <div class="row"><span>Чистыми с шины</span><b class="ok">{{ rub(n.net_per_tyre) }}</b></div></div>
-<div class="two"><div class="box"><div class="label">Невыкуп</div><div class="mid">{{ n.refuse_pieces }} шт</div><div class="label">{{ (n.refuse_pct|pct(1) ~ " %") if n.refuse_pct is not none else "—" }} · {{ rub(n.refuse_sum) }}</div></div>
-<div class="box"><div class="label">Отмена</div><div class="mid">{{ n.cancel_pieces }} шт</div><div class="label">{{ (n.cancel_pct|pct(1) ~ " %") if n.cancel_pct is not none else "—" }} · {{ rub(n.cancel_sum) }}</div></div></div>
+<div class="two"><div class="box"><div class="label">Невыкуп</div><div class="mid">{{ n.refuse_pieces }} шт</div><div class="label">{{ (n.refuse_pct|pct(1) ~ " %") if n.refuse_pct is not none else ("— (нет продаж за период)" if not n.pieces else "—") }} · {{ rub(n.refuse_sum) }}</div></div>
+<div class="box"><div class="label">Отмена</div><div class="mid">{{ n.cancel_pieces }} шт</div><div class="label">{{ (n.cancel_pct|pct(1) ~ " %") if n.cancel_pct is not none else ("— (нет продаж за период)" if not n.pieces else "—") }} · {{ rub(n.cancel_sum) }}</div></div></div>
 <div class="foot"><span>Период {{ c.short }}</span><span>2/6</span></div></section>
 
 <section class="sheet" data-card="lines"><h1>{{ "По дням" if c.by_day else "По неделям" }}</h1><p class="sub">оборот и чистая прибыль</p>

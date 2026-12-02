@@ -164,6 +164,11 @@ CREATE TABLE IF NOT EXISTS panel_user_role (
     login TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'owner', active INTEGER NOT NULL DEFAULT 1, point_id INTEGER,
     display_name TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS panel_role (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE, name TEXT NOT NULL, base TEXT NOT NULL, sections TEXT NOT NULL DEFAULT '',
+    rights TEXT NOT NULL DEFAULT '', builtin INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '',
+    updated TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', removed TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS order_handoff (
     order_id INTEGER PRIMARY KEY, message_id TEXT NOT NULL UNIQUE, point_id INTEGER, sender TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
     need TEXT NOT NULL DEFAULT '', voice INTEGER NOT NULL DEFAULT 0, responsible TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, overdue_at TEXT
@@ -1039,6 +1044,24 @@ def _migrate(conn) -> None:
     _add_column(conn, "finance_expense", "order_id", "INTEGER")
     _add_column(conn, "finance_expense", "file_id", "INTEGER")
     _add_column(conn, "finance_advance", "file_id", "INTEGER")
+    # «Настройки → Роли и права» (the owner 2026-12-01, roles.py): the own role of a person and the person's own ticks over the role;
+    # NULL / '' = the built-in role as before (its rights: users.MATRIX). The old code reads `role` only: the основа of an own role.
+    _add_column(conn, "panel_user_role", "role_id", "INTEGER")
+    _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "panel_invite", "role_id", "INTEGER")
+    _seed_builtin_roles(conn)
+
+
+def _seed_builtin_roles(conn) -> None:
+    """The six built-in roles as rows of panel_role (builtin=1; their rights stay users.MATRIX, the rows name them). Once; a role the code
+    adds later gets its row on the next start."""
+    from . import users
+    have = {row[0] for row in conn.execute("SELECT key FROM panel_role WHERE builtin = 1")}
+    missing = [(key, name) for key, name in users.ROLES.items() if key not in have]
+    if missing:
+        conn.executemany("INSERT OR IGNORE INTO panel_role (key, name, base, builtin, created, created_by) VALUES (?,?,?,1,'','server')",
+                         [(key, name, key) for key, name in missing])
+        conn.commit()
 
 
 BUSY_SECONDS = 15.0          # how long a connection waits for another one's write before «database is locked»

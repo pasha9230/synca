@@ -133,6 +133,43 @@ def test_refusals_and_cancels(tmp_path, monkeypatch):
     assert points["Точка-1"]["refused"] == 6 and points["Точка-1"]["refuse_pct"] == pytest.approx(100 * 6 / 14, abs=0.1)
 
 
+def test_no_sales_no_shares_and_no_signal(tmp_path, monkeypatch):
+    """2026-12-02: a period with refusals and cancels but nothing sold showed «Невыкуп 62,7 %» and false signals → «—», no signal."""
+    app, conn = app_of(tmp_path)
+    labels(monkeypatch, {})
+    conn.execute("INSERT INTO point (id, name) VALUES (1, 'Точка-1'), (2, 'Точка-2')")
+    for i in range(3):
+        card(conn, 40 + i, "oth", "2026-11-21", [(4, 5000, "Альфатайр 205/55 R16")], point_id=1)   # Точка-1: 12 refused, 0 sold
+    card(conn, 50, "cancel", "2026-11-20", [(4, 5000, "Альфатайр 205/55 R16")], point_id=2)        # Точка-2: 4 cancelled
+    d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30")
+    now = d["now"]
+    assert now["pieces"] == 0 and now["refuse_pieces"] == 12 and now["cancel_pieces"] == 4                    # the pieces as they are
+    assert now["refuse_pct"] is None and now["cancel_pct"] is None and now["loss_pct"] is None
+    pts = {p["name"]: p for p in d["points"]}
+    assert pts["Точка-1"]["refused"] == 12 and pts["Точка-1"]["refuse_pct"] is None
+    assert "refuse" not in _sig(conn, min_point_tyres=1, refuse_pp=1)
+    owner = app.test_client()
+    login(owner)
+    html = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30").get_data(as_text=True)
+    assert html.count('title="нет продаж за период"') == 4 and "62,7" not in html                          # 2 cards + 2 points
+    assert "Точка «" not in html
+
+
+def test_a_point_with_no_sales_has_no_share_beside_the_others(tmp_path, monkeypatch):
+    conn = db(tmp_path)
+    labels(monkeypatch, {})
+    conn.execute("INSERT INTO point (id, name) VALUES (1, 'Точка-1'), (2, 'Точка-2')")
+    for i in range(5):
+        sale(conn, "2026-11-20", 300 + i, 20000, 4000, point="Точка-1")                                 # Точка-1 sells 20
+    for i in range(3):
+        card(conn, 60 + i, "oth", "2026-11-21", [(4, 5000, "Альфатайр 205/55 R16")], point_id=2)       # Точка-2: 12 refused, 0 sold
+    d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30")
+    assert d["now"]["refuse_pct"] == pytest.approx(100 * 12 / 32, abs=0.1)                                # the whole still has a share
+    pts = {p["name"]: p for p in d["points"]}
+    assert pts["Точка-2"]["refuse_pct"] is None and pts["Точка-1"]["refuse_pct"] == 0
+    assert "refuse" not in _sig(conn, min_point_tyres=1, refuse_pp=1)
+
+
 def _sig(conn, start="2026-11-16", end="2026-11-30", **settings):
     f = fd.facts(conn, "2026-10-01", end)
     s = dict(fd.DEFAULTS, **settings)

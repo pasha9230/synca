@@ -84,9 +84,9 @@ def kind(role: str) -> str:
     return role if role in ("point", "client") else "staff"
 
 
-def steps_for(role: str) -> list:
-    """The steps of the role: only those about a section the role may open."""
-    return [s for s in STEPS[kind(role)] if users.level(role, s["need"]) >= users.VIEW]
+def steps_for(role: str, perms: dict = None) -> list:
+    """The steps of the role: only those about a section the person may open (`perms`: an own role, own ticks; else the role's)."""
+    return [s for s in STEPS[kind(role)] if users.level(perms if perms is not None else role, s["need"]) >= users.VIEW]
 
 
 def on_page(steps: list, has: dict) -> list:
@@ -124,7 +124,7 @@ def register(app) -> None:
                 return []
             if request.endpoint != START[kind(role)] or done(get_conn(), login):
                 return []
-            return on_page(steps_for(role), has or {})
+            return on_page(steps_for(role, current_user()["perms"]), has or {})
         return {"tour": tour, "tour_phone": PHONE}
 
     @app.route("/tour/done", methods=["POST"])

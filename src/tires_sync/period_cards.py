@@ -40,8 +40,8 @@ def specs(c: dict) -> List[dict]:
                 "big": ("Продано шин", str(n["pieces"]), INK, "%s в день · заказов %d" % (("%.1f" % n["per_day"]).replace(".", ","), n["orders"])),
                 "rows": [("Средняя цена шины", _rub(n["avg_price"]), INK, False, None), ("Наценка с шины", _rub(n["profit_per_tyre"]), INK, False, None),
                          ("Чистыми с шины", _rub(n["net_per_tyre"]), OK, False, None),
-                         ("Невыкуп", "%d шт · %s" % (n["refuse_pieces"], _pct(n["refuse_pct"])), INK, False, None),
-                         ("Отмена", "%d шт · %s" % (n["cancel_pieces"], _pct(n["cancel_pct"])), INK, False, None)]})
+                         ("Невыкуп", "%d шт · %s" % (n["refuse_pieces"], _pct(n["refuse_pct"]) if n["pieces"] else "— нет продаж за период"), INK, False, None),
+                         ("Отмена", "%d шт · %s" % (n["cancel_pieces"], _pct(n["cancel_pct"]) if n["pieces"] else "— нет продаж за период"), INK, False, None)]})
     top = c["lines_max"] or 1.0
     out.append({"title": "По дням" if c["by_day"] else TITLES[2], "sub": "оборот и чистая прибыль", "big": None,
                 "rows": [("%s%s · %d шин" % (l["start"][8:10] + "." + l["start"][5:7], ("–" + l["end"][8:10] + "." + l["end"][5:7]) if l["end"] != l["start"] else "",
