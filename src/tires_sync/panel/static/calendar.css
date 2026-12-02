@@ -19,6 +19,7 @@
 .cal-ev--gray{--ev:var(--stage-gray)} .cal-ev--brown{--ev:var(--stage-brown)} .cal-ev--amber{--ev:var(--stage-amber)}
 .cal-ev--sky{--ev:var(--stage-sky)} .cal-ev--green-dark{--ev:var(--stage-green-dark)} .cal-ev--blue{--ev:var(--stage-blue)}
 .cal-ev--teal{--ev:var(--stage-teal)} .cal-ev--red{--ev:var(--stage-red)}
+.cal-ev--violet-light{--ev:var(--stage-violet-light)} .cal-ev--amber-dark{--ev:var(--stage-amber-dark)} .cal-ev--gray-light{--ev:var(--stage-gray-light)}   /* «Виды задач» (2026-12-02) */
 .cal-page .cal-ev-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ev,var(--gray-400))}
 
 /* one event */

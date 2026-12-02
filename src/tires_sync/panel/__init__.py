@@ -21,6 +21,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
+    "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved",       # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
@@ -428,6 +429,8 @@ def create_app(config: dict) -> Flask:
     routes_tasks.register(app)
     from . import routes_calendar                                      # «Календарь» (due_calendar, 2026-12-01)
     routes_calendar.register(app)
+    from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
+    routes_fields.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)
     routes_stock.register(app)
     from . import routes_unsent

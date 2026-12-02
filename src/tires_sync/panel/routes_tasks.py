@@ -89,8 +89,13 @@ def register(app) -> None:
             return next(iter(_mine_as_point(conn, to_set=True)), "")
         return tasks.default_assignee(conn, _owner(conn), me, order_id, chat_row)
 
+    def task_kinds(with_hidden: bool = False) -> dict:
+        """«Что сделать» of the form (the built-in kinds and the own ones of «Виды задач», hidden ones left out) and the filter «Тип»
+        (`with_hidden`: the tasks of a hidden kind are still found)."""
+        return tasks.kind_choices(get_conn(), with_hidden)
+
     app.jinja_env.globals.update(tasks_for=tasks_for, may_task=may_set, task_people=task_people, task_default=task_default,
-                                 task_kinds=tasks.KINDS)
+                                 task_kinds=task_kinds)
 
     @app.route("/tasks/feed")
     @login_required
@@ -114,7 +119,7 @@ def register(app) -> None:
         due = request.args.get("due", "")
         due = due if due in DUES else ""
         kind = request.args.get("kind", "")
-        kind = kind if kind in tasks.KINDS else ""
+        kind = kind if tasks.known_kind(conn, kind) else ""
         view = "done" if request.args.get("view") == "done" else ""
         done = None
         if view:

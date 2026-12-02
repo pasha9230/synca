@@ -52,14 +52,17 @@ def build(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", qu
     hidden = frozenset() if money else frozenset(orders.account_tags(conn))
     # the file of a point: no tag with an account's name (the owner 2026-10-29)
     keep = [i for i, name in enumerate(HEAD) if money or name not in MONEY | WEBMIM]      # a point: no WebMIM either (the owner 2026-10-30)
-    sheet.append([HEAD[i] for i in keep])
+    from . import custom_fields                                          # «Свои поля» (2026-12-02): a column each, after the others;
+    extra = custom_fields.export_columns(conn, "order") if money else []    # the office's only (a point never sees them)
+    extra_values = custom_fields.export_values(conn, "order", ids) if extra else {}
+    sheet.append([HEAD[i] for i in keep] + [f["name"] for f in extra])
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for card_id in ids:
         card = orders.get_card(conn, card_id)
         if not money:                                                    # a point: the comment without an account's name either
             card = dict(card, comment=orders.without_account_names(conn, card["comment"]))
-        values = [_row(card, hidden)[i] for i in keep]
+        values = [_row(card, hidden)[i] for i in keep] + [extra_values.get(card_id, {}).get(f["id"], "") for f in extra]
         sheet.append([None] * len(values))
         for column, value in enumerate(values, start=1):
             cell = sheet.cell(row=sheet.max_row, column=column)
@@ -68,7 +71,7 @@ def build(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", qu
             else:
                 cell.value = _text(value)
                 cell.data_type = "s"                                    # a text, never a formula, whatever it starts with
-    for index, width in enumerate([WIDTHS[i] for i in keep], start=1):
+    for index, width in enumerate([WIDTHS[i] for i in keep] + [20] * len(extra), start=1):
         sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = width
     sheet.freeze_panes = "A2"
     out = io.BytesIO()

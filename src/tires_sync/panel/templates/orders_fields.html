@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Поля и задачи · Настройка · Tires Sync{% endblock %}
+{# «Настройки заказов → Поля и задачи» (routes_fields, the owner 2026-12-02): the own fields of the cards and «Виды задач». `edit`: «Настройка»
+   to change (the admin); the partner looks. One form a row: nothing is saved by itself. #}
+{% macro stage_boxes(f) %}<details class="small"><summary>Этапы{% if f and f.stages %}: {% for s in f.stages %}{{ stage_names.get(s, s) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}: все{% endif %}</summary>
+<div class="stack" style="margin-top:var(--s-2)">{% for p in pipelines %}<b>{{ p.name }}</b><div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% for s in stages if s.pipeline_id == p.id %}<label class="check"><input type="checkbox" name="stages" value="{{ s.id }}"{% if f and s.id in f.stages %} checked{% endif %}{% if not edit %} disabled{% endif %}> {{ s.name }}</label>{% endfor %}</div>{% endfor %}</div></details>{% endmacro %}
+{% block content %}
+{% set tab = "fields" %}{% include "_orders_settings_head.html" %}
+{% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endset %}
+<section class="card" id="fields" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Свои поля</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">Поля появляются в карточке заказа или клиента (блок «Дополнительные поля»), в выгрузке заказов в Excel и в журнале карточки. По полям «Список значений» и «Да/нет» можно фильтровать «Заказы» и CRM. Поле с типом «Дата» показывается в «Календаре». «Обязательное» только подсвечивается, сохранять не мешает. Точки эти поля не видят.</p>
+{% set tag = "form" if edit else "div" %}{# who only looks gets no form (test_buttons_by_rights) #}
+{% for f in fields %}<{{ tag }}{% if edit %} method="post" action="/orders/settings/fields/save"{% endif %} class="stack" style="border-bottom:1px solid var(--gray-200);padding-bottom:var(--s-3)" data-field-row="{{ f.id }}">{{ csrf }}<input type="hidden" name="field_id" value="{{ f.id }}">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+<span class="badge badge--neutral">{{ entities[f.entity] }}</span><span class="badge badge--neutral">{{ f.kind_label }}</span>{% if f.hidden %}<span class="badge badge--warn">скрыто</span>{% endif %}
+<label class="field grow" style="min-width:180px"><span class="label">Название</span><input class="input" name="name" value="{{ f.name }}" maxlength="60" required{% if not edit %} disabled{% endif %}></label>
+{% if f.kind == "list" %}<label class="field grow" style="min-width:180px"><span class="label">Значения (по одному в строке)</span><textarea class="textarea" name="options" rows="2"{% if not edit %} disabled{% endif %}>{{ f.options|join("\n") }}</textarea></label>{% endif %}
+{% if f.entity == "order" %}<label class="field"><span class="label">Воронка</span><select class="select" name="pipeline_id"{% if not edit %} disabled{% endif %}><option value="">Все</option>{% for p in pipelines %}<option value="{{ p.id }}"{% if f.pipeline_id == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>{% endif %}
+<label class="check"><input type="checkbox" name="required" value="1"{% if f.required %} checked{% endif %}{% if not edit %} disabled{% endif %}> Обязательное</label>
+<label class="check"><input type="checkbox" name="hidden" value="1"{% if f.hidden %} checked{% endif %}{% if not edit %} disabled{% endif %}> Скрыть</label>
+{% if edit %}<button class="btn btn--secondary btn--sm">Сохранить</button>{% endif %}</div>
+{% if f.entity == "order" %}{{ stage_boxes(f) }}{% endif %}</{{ tag }}>
+{% if edit %}<div class="row" style="gap:var(--s-1)"><form method="post" action="/orders/settings/fields/{{ f.id }}/shift" class="inline">{{ csrf }}<input type="hidden" name="to" value="up"><button class="btn btn--secondary btn--xs" aria-label="Выше">↑</button></form><form method="post" action="/orders/settings/fields/{{ f.id }}/shift" class="inline">{{ csrf }}<input type="hidden" name="to" value="down"><button class="btn btn--secondary btn--xs" aria-label="Ниже">↓</button></form></div>{% endif %}
+{% else %}<p class="muted" style="margin:0">Своих полей пока нет.</p>{% endfor %}
+{% if edit %}<form method="post" action="/orders/settings/fields/save" class="stack" data-field-new>{{ csrf }}<b>Новое поле</b>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Для чего</span><select class="select" name="entity">{% for k, v in entities.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:180px"><span class="label">Название</span><input class="input" name="name" maxlength="60" required></label>
+<label class="field"><span class="label">Тип</span><select class="select" name="kind">{% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:180px"><span class="label">Значения списка (по одному в строке)</span><textarea class="textarea" name="options" rows="2" placeholder="Только для типа «Список значений»"></textarea></label>
+<label class="field"><span class="label">Воронка (для заказа)</span><select class="select" name="pipeline_id"><option value="">Все</option>{% for p in pipelines %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label class="check"><input type="checkbox" name="required" value="1"> Обязательное</label>
+<button class="btn btn--primary btn--sm">Добавить поле</button></div>
+{{ stage_boxes(none) }}<p class="small muted" style="margin:0">Этапы — только для поля заказа; не выбрано — поле видно на всех этапах. Тип и «для чего» после создания не меняются.</p></form>{% endif %}
+</div></section>
+<section class="card" id="task-types"><div class="card-head"><h3>Виды задач</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">Вид выбирается в «Что сделать» при постановке задачи, по нему фильтрует «Задачи», его цвет — в «Календаре». Срок по умолчанию: если дату и время задачи не указать, срок = сейчас + столько часов (0 — дату нужно указать). Встроенные виды панель ставит сама (задачи офису и точкам): у них меняются только цвет и срок.</p>
+{% for t in task_types %}<{{ tag }}{% if edit %} method="post" action="/orders/settings/task-types/save"{% endif %} class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--gray-200);padding-bottom:var(--s-2)" data-task-type="{{ t.key }}">{{ csrf }}<input type="hidden" name="key" value="{{ t.key }}">
+<span class="kind-dot kind--{{ t.color }}" aria-hidden="true"></span>
+{% if t.built_in %}<span class="field" style="min-width:180px"><span class="label">Название</span><b>{{ t.name }}</b> <span class="small muted">встроенный</span></span>
+{% else %}<label class="field grow" style="min-width:180px"><span class="label">Название</span><input class="input" name="name" value="{{ t.name }}" maxlength="60" required{% if not edit %} disabled{% endif %}></label>{% endif %}
+<label class="field"><span class="label">Цвет</span><select class="select" name="color"{% if not edit %} disabled{% endif %}>{% for k, v in colors.items() %}<option value="{{ k }}"{% if t.color == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="width:150px"><span class="label">Срок по умолчанию, ч</span><input class="input" type="number" name="default_hours" min="0" max="1440" value="{{ t.default_hours }}"{% if not edit %} disabled{% endif %}></label>
+{% if not t.built_in %}<label class="check"><input type="checkbox" name="hidden" value="1"{% if t.hidden %} checked{% endif %}{% if not edit %} disabled{% endif %}> Скрыть</label>{% endif %}
+{% if edit %}<button class="btn btn--secondary btn--sm">Сохранить</button>{% endif %}</{{ tag }}>{% endfor %}
+{% if edit %}<form method="post" action="/orders/settings/task-types/save" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-task-type-new>{{ csrf }}<input type="hidden" name="key" value="">
+<label class="field grow" style="min-width:180px"><span class="label">Новый вид</span><input class="input" name="name" maxlength="60" placeholder="Встреча, доставка, напоминание…" required></label>
+<label class="field"><span class="label">Цвет</span><select class="select" name="color">{% for k, v in colors.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="width:150px"><span class="label">Срок по умолчанию, ч</span><input class="input" type="number" name="default_hours" min="0" max="1440" value="0"></label>
+<button class="btn btn--primary btn--sm">Добавить вид</button></form>{% endif %}
+</div></section>
+{% endblock %}

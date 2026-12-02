@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -149,7 +149,8 @@ def card_view(conn, client: dict, accounts: Dict[int, str], bought: Optional[flo
             "inquiries": asked_rows, "events": events}
 
 
-_EVENT_ACTIONS = ("client_saved", "client_merged", "client_split", "client_unmerged", "client_tagged", "client_pair_skipped")
+_EVENT_ACTIONS = ("client_saved", "client_merged", "client_split", "client_unmerged", "client_tagged", "client_pair_skipped",
+                  "client_field")                     # «Свои поля» (custom_fields, 2026-12-02): the line is written with the change
 
 
 def _moscow(at: str) -> str:
@@ -176,6 +177,8 @@ def client_events(conn, client: dict, limit: int = 50) -> List[dict]:
         what = "заказ №%s" % d["order"] if d.get("order") else ("чат Ч-%s" % d["chat"] if d.get("chat") else "")
         if action == "client_saved":
             text = "Имя, комментарий или автомобиль изменены"
+        elif action == "client_field":
+            text = str(d.get("text") or "Поле изменено")
         elif action == "client_tagged":
             text = "Тег «%s» %s" % (d.get("tag"), "поставлен" if d.get("on") else "снят")
         elif action == "client_merged":
@@ -420,16 +423,17 @@ class ListFilter:
     date_from: str = ""               # YYYY-MM-DD, both ends included
     date_to: str = ""
     page: int = 1
+    fields: dict = field(default_factory=dict)   # «Свои поля» (custom_fields.read_filters): {«cf<id>»: value}; the route reads them
 
     @property
     def active(self) -> bool:
-        return bool(self.query or self.tag or self.origin or self.named or self.orders or self.date_from or self.date_to)
+        return bool(self.query or self.tag or self.origin or self.named or self.orders or self.date_from or self.date_to or self.fields)
 
     def pairs(self, page: bool = True) -> list:
         """The GET parameters of this view (the empty ones left out): the links of the pages, of the tabs and the way back."""
         out = [("q", self.query), ("tag", self.tag), ("src", self.origin), ("nm", self.named), ("ord", self.orders),
                ("dk", self.date_kind if self.date_kind != "first" else ""), ("df", self.date_from), ("dt", self.date_to),
-               ("p", str(self.page) if page and self.page > 1 else "")]
+               ("p", str(self.page) if page and self.page > 1 else "")] + sorted(self.fields.items())
         return [(k, v) for k, v in out if v]
 
 
@@ -560,6 +564,10 @@ def list_page(conn, f: ListFilter) -> dict:
         ids = [i for i in ids if i in first and (not f.origin or first[i][1] == f.origin)
                and (f.date_kind != "first" or ((not f.date_from or first[i][0][:10] >= f.date_from)
                                                and (not f.date_to or first[i][0][:10] <= f.date_to)))]
+    if f.fields:
+        from . import custom_fields
+        kept = custom_fields.matching(conn, "client", f.fields)
+        ids = [i for i in ids if kept is None or i in kept]
     pages = max(1, -(-len(ids) // LIST_PAGE))
     page = min(f.page, pages)
     return {"rows": _describe(conn, ids[(page - 1) * LIST_PAGE:page * LIST_PAGE]), "total": len(ids), "page": page, "pages": pages}

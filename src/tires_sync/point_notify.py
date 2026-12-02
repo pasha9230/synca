@@ -177,7 +177,7 @@ def office_tasks(conn, point_id, today: str) -> List[dict]:
         return []
     marks = ",".join("?" * len(managers))
     rows = conn.execute("SELECT %s FROM callback_task WHERE done_at IS NULL AND cancelled_at IS NULL AND assignee IN (%s) AND created_by NOT IN (%s) "
-                        "ORDER BY due_at, id" % (", ".join(tasks.FIELDS), marks, marks), managers + managers).fetchall()
+                        "ORDER BY due_at, id" % (tasks.COLUMNS, marks, marks), managers + managers).fetchall()
     found = []
     for row in rows:
         task = tasks._row(row)

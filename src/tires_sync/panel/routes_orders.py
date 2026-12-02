@@ -554,6 +554,17 @@ def flag_ids(conn, args) -> Optional[set]:
     return found
 
 
+def custom_kept(conn, kept: Optional[set], flags: dict) -> tuple:
+    """«Фильтры» of «Заказы» by the own fields (custom_fields, the owner 2026-12-02; the office only — the caller asks for a point never):
+    (the orders kept — `kept` narrowed, None: no filter at all; the flags with the fields' filters added, for the links and the pages)."""
+    from .. import custom_fields
+    chosen = custom_fields.read_filters(conn, "order", request.args)
+    found = custom_fields.matching(conn, "order", chosen)
+    if found is not None:
+        kept = found if kept is None else kept & found
+    return kept, dict(flags, **chosen)
+
+
 def only_ids(data: dict, ids: Optional[set]) -> dict:
     """The board of only the cards `ids` (None: all), as in_dates: the counts and sums of what is left."""
     if ids is None:
@@ -757,6 +768,8 @@ def register(app) -> None:
             rows = [r for r in rows if (not start or r["card"]["created"] >= start) and (not end or r["card"]["created"] <= end)]
         flags = {k: "1" for k in FLAG_FILTERS if request.args.get(k) == "1"} if own_point() is None else {}   # «Отправка ТК», «Предоплата»: the office's
         kept = flag_ids(conn, flags)
+        if own_point() is None:                                          # «Свои поля» of «Фильтры» (cf<id>, 2026-12-02): the office's, kept
+            kept, flags = custom_kept(conn, kept, flags)                  # across the pages as the flags
         if kept is not None:
             data = only_ids(data, kept)
             rows = [r for r in rows if r["card"]["id"] in kept]
@@ -909,6 +922,8 @@ def register(app) -> None:
             new = office_new()                                       # «Excel» of the selected and «Дата создания»: the new view's only
             ids = ({i for i in (_int(x) for x in request.args.get("ids", "").split(",")) if i} or None) if new else None
             kept = flag_ids(conn, request.args) if own_point() is None else None       # «Отправка ТК», «Предоплата» of «Фильтры»
+            if own_point() is None:
+                kept = custom_kept(conn, kept, {})[0]                                 # «Свои поля» of «Фильтры» (2026-12-02)
             if kept is not None:
                 ids = kept if ids is None else ids & kept
             data = orders_export.build(conn, stamp, point_id=own_point() or _int(request.args.get("p")), tag=request.args.get("t", "").strip()[:30],
