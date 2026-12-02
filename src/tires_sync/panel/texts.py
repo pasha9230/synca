@@ -220,6 +220,13 @@ def audit_text(entry: dict) -> str:
         return "Заказ №%s: откуда клиент — точка %s" % (d.get("order", "?"), d.get("name") or "не указана")
     if action == "point_compare_shown":
         return "Вкладка «Другие точки» в «Сводках» точек: %s" % ("показывается" if d.get("on") else "скрыта")
+    if action == "stock_own_module":
+        return "Модуль «Свой склад»: %s" % ("включён" if d.get("on") else "выключен")
+    if action == "stock_place_added":
+        return "Свой склад: добавлен склад «%s»" % d.get("name", "?")
+    if action == "stock_move":
+        kinds = {"in": "приход", "out": "расход", "move": "перемещение", "count": "инвентаризация"}
+        return "Свой склад: %s, позиция %s, %+d шт." % (kinds.get(d.get("kind"), d.get("kind") or "движение"), d.get("goods", "?"), int(d.get("delta") or 0))
     if action == "point_income_shown":
         return "Страница «Доход» у точек: %s" % ("показывается" if d.get("on") else "скрыта")
     if action == "review_autosend":

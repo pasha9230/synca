@@ -61,6 +61,28 @@ def test_the_report_gives_the_figures_of_the_split_and_the_dashboard(tmp_path):
     assert "net" in keys and all("avg" in c for c in rep["cards"])
 
 
+def test_no_sales_in_the_report_no_shares_and_no_signal(tmp_path, monkeypatch):
+    """2026-12-02: refusals with nothing sold — the pieces as they are, the shares «—» (нет продаж за период), no signal."""
+    from test_finance_dash import card
+    monkeypatch.setattr(fs, "_order_labels", lambda conn, ids: {o: "" for o in ids})
+    app, conn = app_of(tmp_path)
+    setup(conn)
+    conn.execute("INSERT INTO point (id, name) VALUES (1, 'Точка-1')")
+    for i in range(3):
+        card(conn, 70 + i, "oth", "2026-11-18", [(4, 5000, "Альфатайр 205/55 R16")], point_id=1)
+    rep = pr.build(conn, "week", "2026-11-16", "2026-11-22")
+    now = rep["now"]
+    assert now["pieces"] == 0 and now["refuse_pieces"] == 12 and now["refuse_pct"] is None and now["cancel_pct"] is None
+    assert [p["refuse_pct"] for p in rep["points"] if p["name"] == "Точка-1"] == [None]
+    assert not [s for s in rep.get("signals", []) if s["key"].startswith("refuse:")]
+    client = app.test_client()
+    login(client)
+    html = client.get("/finance/report?kind=week&from=2026-11-18").get_data(as_text=True)
+    assert 'title="нет продаж за период"' in html and "Точка «Точка-1»: невыкуп" not in html
+    cards = client.get("/finance/report/cards?kind=week&from=2026-11-18").get_data(as_text=True)
+    assert "нет продаж за период" in cards
+
+
 def test_the_weeks_of_a_month_sum_to_the_month(tmp_path):
     conn = db(tmp_path)
     setup(conn)

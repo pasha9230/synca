@@ -330,6 +330,8 @@ SECTION_OF.update(calendar_page="orders")                        # «Кален�
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
+SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
+                  settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)

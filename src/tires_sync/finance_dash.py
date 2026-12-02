@@ -14,7 +14,8 @@ The figures come from the counts that are already in the panel, never a formula 
 - the net profit = «наценка» − the expenses + the corrections (= «чистая прибыль» of «Раздел прибыли» for the same days);
 - «невыкуп» and «отмена»: the orders of the panel whose stage is «Отмена» or «На ОТХ», by «Реализация» of the table (order_sheet.realization:
   «Н» — the tyres came and the client refused, «О» — cancelled before), on the day they entered that stage; an imported day — the rows of the
-  file («Невыкуп», «Отмена»). The share is of the tyres of the period: sold + refused + cancelled;
+  file («Невыкуп», «Отмена»). The share is of the tyres of the period: sold + refused + cancelled; none sold (in the period, the slice or
+  the point) — no share («—», «нет продаж за период») and no signal of it;
 - Avito by account: what Avito took (ad_spend_day, «Аналитика рекламы»), by «Подпись в таблице заказов» of the account; an account without
   any reading of Avito — the expenses of the articles «Авито…» that lie on it;
 - the payments to the points: by the rule of the points' income (order_report.build: issue, bonuses, KPI, corrections), per tyre sold.
@@ -404,7 +405,8 @@ def summary(f: dict, start: str, end: str, chosen: Optional[Dict[str, str]] = No
     refuse = [r for r in losses if r["kind"] == "refuse"]
     cancel = [r for r in losses if r["kind"] == "cancel"]
     refuse_pcs, cancel_pcs = sum(r["pieces"] for r in refuse), sum(r["pieces"] for r in cancel)
-    base = pieces + refuse_pcs + cancel_pcs
+    # the shares of «невыкуп» / «отмена» only when something was sold (2026-12-02: with 0 sold «невыкуп 62,7 %» meant nothing): «—»
+    base = pieces + refuse_pcs + cancel_pcs if pieces else 0
     out = {"revenue": revenue, "profit": profit, "expenses": expenses, "net": net, "margin": _pct(profit, revenue),
            "net_margin": _pct(net, revenue), "expense_share": _pct(expenses, profit) if profit > 0 else None,
            "pieces": pieces, "per_day": round(pieces / days_of(start, end), 2), "avg_price": _div(revenue, pieces),
@@ -503,7 +505,7 @@ def point_lines(f: dict, start: str, end: str, chosen: Dict[str, str]) -> List[d
                                            "refused": 0, "cancelled": 0})
         line["refused" if r["kind"] == "refuse" else "cancelled"] += r["pieces"]
     for line in got.values():
-        line["refuse_pct"] = _pct(line["refused"], line["pieces"] + line["refused"] + line["cancelled"])
+        line["refuse_pct"] = _pct(line["refused"], line["pieces"] + line["refused"] + line["cancelled"]) if line["pieces"] else None  # 0 sold: «—»
     return sorted(got.values(), key=lambda x: (-x["pieces"], x["name"]))
 
 
@@ -583,7 +585,7 @@ def signals(conn, f: dict, start: str, end: str, avito_now: Dict[str, float], av
     # 2. the refusals of a point above the average
     lines = [l for l in point_lines(f, start, end, {}) if l["name"] != NONE]
     total = sum(l["pieces"] + l["refused"] + l["cancelled"] for l in lines)
-    avg = _pct(sum(l["refused"] for l in lines), total)
+    avg = _pct(sum(l["refused"] for l in lines), total) if any(l["pieces"] for l in lines) else None   # nothing sold: no share, no signal
     if avg is not None:
         for l in lines:
             seen = l["pieces"] + l["refused"] + l["cancelled"]

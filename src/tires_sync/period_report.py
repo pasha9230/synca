@@ -904,7 +904,7 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
     for c in pt[1]:
         c.font, c.fill = bold, head
     for i, p in enumerate(report["points"], start=2):
-        pt.append([cell(p["name"]), p["pay"], p["sold"], p["refused"], p["cancelled"], "=IF(C%d+D%d=0,0,D%d/(C%d+D%d))" % (i, i, i, i, i), p["fee"]])
+        pt.append([cell(p["name"]), p["pay"], p["sold"], p["refused"], p["cancelled"], "=IF(C%d=0,\"—\",D%d/(C%d+D%d))" % (i, i, i, i), p["fee"]])
         pt.cell(i, 6).number_format = "0.0%"
         pt.cell(i, 7).number_format = money
     n = pt.max_row
