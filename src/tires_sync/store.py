@@ -217,6 +217,15 @@ CREATE TABLE IF NOT EXISTS oth_manual (id INTEGER PRIMARY KEY AUTOINCREMENT, goo
 CREATE TABLE IF NOT EXISTS oth_manual_log (id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, point_id INTEGER NOT NULL,
     before INTEGER NOT NULL, after INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS oth_manual_log_goods ON oth_manual_log (goods_id);
+-- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
+-- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
+-- the sum. Nothing of the feed, the prices, the money or the points reads them.
+CREATE TABLE IF NOT EXISTS stock_place (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL DEFAULT 'own',
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS stock_move (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL, kind TEXT NOT NULL,
+    place_id INTEGER NOT NULL, goods_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', delta INTEGER NOT NULL, pair INTEGER,
+    note TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS stock_move_place ON stock_move (place_id, goods_id);
 -- «Объединить заказы» (order_merge, the owner 2026-10-30): a merge of sources into a new order; each source as it stood (for «Разъединить»);
 -- each position given (oth: through order_item_oth, the source stood on «На ОТХ»)
 CREATE TABLE IF NOT EXISTS order_merge (id INTEGER PRIMARY KEY AUTOINCREMENT, into_order INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL,

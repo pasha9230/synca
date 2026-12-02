@@ -1,0 +1,7 @@
+{# «Где лежит» of a card (routes_stock.stock_where, the owner 2026-12-02): `where_ids` the goods, `where_order` the order (its rows marked) #}
+{% import "_entity.html" as entity_ui %}
+{% set sw = stock_where(where_ids, where_order) %}{% if sw is not none %}{% call entity_ui.section("Где лежит", sub="поставщик, ОТХ у точек, в пути, на точке" ~ (", свой склад" if stock_own_on() else "") ~ " — только показ", fold=where_order is not none) %}<div class="card-body" data-stock-where>
+{% set ns = namespace(any=false) %}<div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th>Место</th><th class="num">Шт.</th><th>Подробно</th></tr></thead><tbody>
+{% for g in where_ids %}{% for r in sw.get(g, []) %}{% set ns.any = true %}<tr><td>{{ r.name or r.goods_id }}</td><td>{{ r.place }}</td><td class="num">{{ r.qty }}</td><td class="small">{% if r.this %}<b>этот заказ</b> · {% elif r.order_id %}<a href="/orders/{{ r.order_id }}">заказ №{{ r.number or r.order_id }}</a> · {% endif %}{{ r.status }}{% if r.kind == "oth" and r.sale is not none %} · {% if r.sale %}в продаже {{ r.sale }} шт.{% else %}не в продаже{% endif %}{% endif %}</td></tr>{% endfor %}{% endfor %}
+{% if not ns.any %}<tr><td colspan="4" class="muted">Нигде не лежит: у поставщика нет, на точках и в заказах нет.</td></tr>{% endif %}
+</tbody></table></div><p class="small"><a href="/stock">Все остатки по местам</a></p></div>{% endcall %}{% endif %}
