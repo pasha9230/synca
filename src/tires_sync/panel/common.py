@@ -10,7 +10,7 @@ from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
 
-from .. import store, users
+from .. import roles, store, users
 
 
 def get_conn():
@@ -301,6 +301,8 @@ for _section, _endpoints in {
               "users_sheet_label",                      # «Подпись в таблице заказов» of a person (users.SHEET_LABEL_PREF)
               "users_clients_page", "users_client_page", "users_client_save",     # the conditions of the clients
               "users_client_preview",                   # «Каталог глазами клиента»
+              "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
+              "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
              "orders_hint_fold",                        # «Что делать сейчас» folded: one's own setting
@@ -481,23 +483,27 @@ VIEW_POSTS = frozenset({"chats_refresh"})
 
 
 def current_user() -> dict:
-    """{"login", "role", "point_id", "display_name", "real_role", "as_point", "as_point_name"} of the person signed in (the shared password
-    is the owner). «Работать как точка» (session as_point, checked here on every request): the role is «point» of that point, `real_role`
+    """{"login", "role", "point_id", "display_name", "real_role", "as_point", "as_point_name", "perms", "role_id"} of the person signed in
+    (the shared password is the owner). "role" is the built-in role (an own role's основа, roles.py): what the code knows of the person;
+    "perms" the sections and the rights the person has now (roles.effective: the built-in role as users.MATRIX, or the own role, plus the
+    person's own ticks) — every check of a section or a right reads them. «Работать как точка» (session as_point, checked here on every
+    request): the role is «point» of that point, the rights the point's but never more than the person's own (roles.as_point), `real_role`
     is the person's own; a mode that no longer holds (the role was changed, the point deleted) ends here."""
     if "user_info" not in g:
         login = session.get("user") or ""
         if login and login == current_app.config["AUTHOR"]:
-            info = {"role": "owner", "point_id": None, "display_name": ""}
+            info = {"role": "owner", "point_id": None, "display_name": "", "role_id": None, "own_perms": ""}
         else:
-            info = users.get_role(get_conn(), login) if login else {"role": "", "point_id": None, "display_name": ""}
+            info = users.get_role(get_conn(), login) if login else {"role": "", "point_id": None, "display_name": "", "role_id": None, "own_perms": ""}
+        perms = roles.effective(get_conn(), info) if login else dict(roles.NOTHING)
         user = {"login": login, "role": info["role"], "point_id": info["point_id"], "display_name": info["display_name"],
-                "real_role": info["role"], "as_point": None, "as_point_name": ""}
+                "real_role": info["role"], "as_point": None, "as_point_name": "", "perms": perms, "role_id": info.get("role_id")}
         if login and session.get("as_point") is not None:
             point = acting_point(get_conn(), info["role"], session.get("as_point"))
             if point is None:
                 end_as_point(login, "invalid")
             else:
-                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"])
+                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms))
         g.user_info = user
     return g.user_info
 
@@ -560,30 +566,30 @@ def drop_session(why: str = "signed_out") -> None:
 
 
 def can(section: str, need: str = "view") -> bool:
-    return users.level(current_user()["role"], section) >= (users.EDIT if need == "edit" else users.VIEW)
+    return users.level(current_user()["perms"], section) >= (users.EDIT if need == "edit" else users.VIEW)
 
 
 def has_right(right: str) -> bool:
-    return users.has_right(current_user()["role"], right)
+    return users.has_right(current_user()["perms"], right)
 
 
 def can_post(endpoint: str) -> bool:
     """For the templates: the person may send this form (the same tables as check_access for a POST; the server still checks)."""
-    role = current_user()["role"]
+    role, perms = current_user()["role"], current_user()["perms"]
     section = SECTION_OF.get(endpoint)
     if endpoint in OPEN:
         return True
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
-    if section is None or users.level(role, section) < (users.VIEW if role == "point" and endpoint in VIEW_POSTS else users.EDIT):
+    if section is None or users.level(perms, section) < (users.VIEW if role == "point" and endpoint in VIEW_POSTS else users.EDIT):
         return False
     if role == "point" and endpoint not in POINT_PAGES:
         return False
     if role == "client" and endpoint not in CLIENT_PAGES:
         return False
-    if section == "analytics" and not users.has_right(role, "money"):
+    if section == "analytics" and not users.has_right(perms, "money"):
         return False
-    return endpoint not in NEEDS or users.has_right(role, NEEDS[endpoint])
+    return endpoint not in NEEDS or users.has_right(perms, NEEDS[endpoint])
 
 
 def own_point():
@@ -681,11 +687,12 @@ def check_access():
                 or (request.method == "POST" and "chat_row" in args and chat_of_other_point(args["chat_row"])) \
                 or (endpoint in POINT_SALE_PAGES and not _own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
-    if users.level(role, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in VIEW_POSTS) else users.VIEW):
+    perms = user["perms"]
+    if users.level(perms, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in VIEW_POSTS) else users.VIEW):
         abort(403)
-    if section == "analytics" and not users.has_right(role, "money"):
+    if section == "analytics" and not users.has_right(perms, "money"):
         abort(403)
     right = NEEDS.get(endpoint)
-    if right and request.method == "POST" and not users.has_right(role, right):
+    if right and request.method == "POST" and not users.has_right(perms, right):
         abort(403)
     return None

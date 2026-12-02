@@ -86,8 +86,8 @@ def register(app) -> None:
     @login_required
     def ads_analytics_columns():
         """«Колонки»: the columns shown, kept for the person; back to the page with the same choice."""
-        role = current_user()["role"]
-        if users.level(role, "analytics") < users.VIEW or not users.has_right(role, "money"):     # one's own setting of a page one sees
+        perms = current_user()["perms"]
+        if users.level(perms, "analytics") < users.VIEW or not users.has_right(perms, "money"):     # one's own setting of a page one sees
             abort(403)
         ads_tree.save_columns(get_conn(), current_user()["login"], request.form.getlist("show"), now_iso())
         back = safe_path(request.form.get("back", ""))

@@ -18,7 +18,7 @@ PAGE_LIMIT = 20                 # the page of Enter shows more of each group tha
 def register(app) -> None:
     def scope():
         user = current_user()
-        return search.scope_for(user["role"], user["point_id"], point_account())
+        return search.scope_for(user["role"], user["point_id"], point_account(), perms=user["perms"])
 
     fields = {}                 # goods_id -> (the offer, its Avito brand, offer_fields): the same offer object while the unload is the same
 
