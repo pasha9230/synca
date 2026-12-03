@@ -1,0 +1,232 @@
+"""«Частичная выдача» (№78, step 3 of the system map; the owner 2026-12-03): the client at the point took a part of the tyres of the order.
+
+The order keeps its numbers (the panel's, WebMIM's, the transfer), its client and its chat, holds the pieces given and goes to the stage of
+the role «Выполнено» — its sale is written by itself on the pieces given (order_autosale). The rest is split off into a new order of the
+same point on the stage of the role «На ОТХ» (it lives by the rules of «На ОТХ» from then on: the seventh day, the agreement of the return,
+the act МХ-3): a copy of the positions with their purchase and price, the WebMIM number and the transfer of the order (never the WebMIM id),
+the client only when typed in the window (none by default, the owner 2026-12-04), no chat. Both orders get the tag
+«Частично продан», one chain of orders (order_chain: the links of the card), a line in the journal of each and the audit.
+
+The fee of the point (75 ₽ a tyre at the end of the chain, point_arrival): the sale of the order pays the pieces given; its arrival is
+counted again on them (point_arrival.recount); the rest gets an arrival of its own with its pieces (the day the order came, else now): it
+waits «к начислению» on «На ОТХ», pays on its return to the supplier, and a sale of it pays as any sale from «На ОТХ» (its arrival then
+pays nothing). Each tyre once. No message to anybody, no rule of a stage is run (the sale is written by itself)."""
+from __future__ import annotations
+
+import json
+from typing import Dict, List, Optional
+
+from . import orders
+
+TAG = "Частично продан"
+KEY = "partial_issue:%d"            # app_state: the order given in part → {"rest", "given", "total", "at", "by"}
+REST_KEY = "partial_rest:%d"        # app_state: the order of the rest → {"from", "pieces", "at", "by"}
+NOTE_GIVEN = "Купили часть заказа: выдано %d шт из %d, остаток %d шт на ОТХ (заказ №%d)"   # «Примечание» of the Google table (appended)
+NOTE_REST = "Остаток заказа №%s: %d шт на ОТХ"
+ALL_GIVEN = "Клиент забрал все шины: нажмите «Выдал»."
+NONE_GIVEN = "Клиент не забрал ни одной шины: это не частичная выдача (отказ — кнопка «ОТКАЗ»)."
+
+
+class PartialError(orders.OrderError):
+    pass
+
+
+def _label(card: dict) -> str:
+    return str(card.get("webmim_number") or card["id"])
+
+
+def held(card: dict) -> List[dict]:
+    """The positions of the order with pieces: [{item_id, name, qty}]."""
+    return [{"item_id": int(i["id"]), "name": i["name"], "qty": int(i["qty"])} for i in card["items"] if int(i["qty"]) >= 1]
+
+
+def why_not(conn, card: dict) -> Optional[str]:
+    """Why the order cannot be given in part now; None: it can. The same stages as «Выдал» (order_manager.ISSUE_FROM)."""
+    from . import order_intercity, order_manager, order_merge, oth_sale, oth_storage
+    if card["stage"].get("code") not in order_manager.ISSUE_FROM:
+        return "Частичная выдача — для заказа на этапе «%s» (или в пути к точке): этот заказ на этапе «%s»." % (
+            orders.stage_name(conn, "at_point"), card["stage"]["name"])
+    if order_intercity.on(card):
+        return "Заказ — в другой город: клиент за ним не придёт, частичной выдачи нет."
+    if card.get("sale_ids"):
+        return "По заказу уже записана продажа."
+    if card.get("prepay") or float(card.get("prepay_amount") or 0) > 0 or str(card.get("special_terms") or "").strip():
+        return "По заказу предоплата или особые условия: частичную выдачу отметит офис вручную (сумма клиента изменится)."
+    if not card.get("point_id"):
+        return "У заказа не указана точка."
+    if oth_storage.is_record(conn, card["id"]):
+        return "Это запись хранения: её шины продают кнопкой «Продать»."
+    if order_merge.is_target(conn, card["id"]) or conn.execute("SELECT 1 FROM order_mim_extra WHERE order_id = ? LIMIT 1", (card["id"],)).fetchone():
+        return "У заказа шины нескольких заказов WebMIM (объединение или доп. номер): частичную выдачу отметит офис вручную."
+    if oth_sale.taken_ids(conn, card["id"]):
+        return "В заказе шины, взятые с ОТХ: частичную выдачу отметит офис вручную."
+    if sum(line["qty"] for line in held(card)) < 2:
+        return "В заказе одна шина: частичной выдачи нет."
+    if orders.role_stage(conn, "done", card) is None or orders.role_stage(conn, "oth", card) is None:
+        return "В воронке нет этапа «Выполнено» или «На ОТХ»."
+    return None
+
+
+def _given(card: dict, given: Dict) -> Dict[int, int]:
+    """Position → the pieces the client took, checked against the order (every position of the order; one not sent: all of it)."""
+    lines = {line["item_id"]: line["qty"] for line in held(card)}
+    out = {}
+    for item_id, qty in lines.items():
+        raw = given.get(item_id, given.get(str(item_id), qty))
+        text = str(raw).strip()
+        if not (text.isascii() and text.isdigit()):
+            raise PartialError("Количество — целое число от 0 до %d." % qty)
+        pieces = int(text)
+        if pieces > qty:
+            raise PartialError("Позиция заказа: не больше %d шт." % qty)
+        out[item_id] = pieces
+    unknown = {int(k) for k in given if str(k).isdigit()} - set(lines)
+    if unknown:
+        raise PartialError("Такой позиции в заказе нет: обновите страницу.")
+    if sum(out.values()) == 0:
+        raise PartialError(NONE_GIVEN)
+    if sum(out.values()) == sum(lines.values()):
+        raise PartialError(ALL_GIVEN)
+    return out
+
+
+def _columns(conn) -> List[str]:
+    return [r[1] for r in conn.execute("PRAGMA table_info(order_item)") if r[1] not in ("id", "order_id", "qty")]
+
+
+def _add_tag(conn, card_id: int) -> None:
+    row = conn.execute("SELECT tags FROM order_card WHERE id = ?", (card_id,)).fetchone()
+    tags = orders.tag_list(row[0] if row else "")
+    if TAG not in tags and len(tags) < orders.MAX_TAGS:
+        conn.execute("UPDATE order_card SET tags = ? WHERE id = ?", (",".join(tags + [TAG]), card_id))
+
+
+def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None) -> int:
+    """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
+    `client_phone`: the client of the rest, only when typed in the window (the owner 2026-12-04: none by default; a sale from «На ОТХ»
+    needs no buyer's name nor phone, orders.missing_for). A phone typed holds the client's new orders of the point while the rest is open
+    (orders.open_order_conflict). All in one transaction; then the sale of the order is written
+    by itself (order_autosale). Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
+    from . import order_autosale, order_chain, order_manager, order_sheet, point_arrival
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                                  # a second press waits for this one, then sees the order closed
+    try:
+        try:
+            card = orders.get_card(conn, card_id)
+        except orders.OrderError:
+            raise PartialError("Заказ не найден: обновите страницу.") from None
+        why = why_not(conn, card)
+        if why:
+            raise PartialError(why)
+        parts = _given(card, given)
+        lines = {line["item_id"]: line for line in held(card)}
+        rest = {i: lines[i]["qty"] - n for i, n in parts.items() if lines[i]["qty"] - n > 0}
+        total, got, left = sum(line["qty"] for line in lines.values()), sum(parts.values()), sum(rest.values())
+        oth, done = orders.role_stage(conn, "oth", card), orders.role_stage(conn, "done", card)
+        label = _label(card)
+        new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": card.get("responsible") or "",
+                                        "deal_kind": card.get("deal_kind") or "webmim",
+                                        "comment": "Остаток заказа №%s: клиент забрал %d шт из %d (частичная выдача)" % (label, got, total)},
+                                 now, author, require_contact=False, commit=False, stage=oth, many_open=True)
+        name = orders._clean("client_name", client_name or "", conn)          # none by default (the owner 2026-12-04): our stock on «На ОТХ»
+        phone = orders._clean("client_phone", client_phone or "", conn)
+        conn.execute("UPDATE order_card SET client_name = ?, client_phone = ?, webmim_number = ?, transfer_number = ?, delivery_date = ?, "
+                     "delivery_time = ?, updated_at = ? WHERE id = ?",     # the day the tyres came by: «Выполнено» of a sale from «На ОТХ» needs it
+                     (name, phone, card.get("webmim_number") or "", card.get("transfer_number") or "", card.get("delivery_date") or "",
+                      card.get("delivery_time") or "", now, new))
+        columns = _columns(conn)
+        names = []
+        for item_id, pieces in rest.items():
+            if conn.execute("UPDATE order_item SET qty = qty - ? WHERE id = ? AND order_id = ? AND qty >= ?",
+                            (pieces, item_id, card["id"], pieces)).rowcount != 1:
+                raise PartialError("Позицию только что изменили: обновите страницу.")
+            conn.execute("INSERT INTO order_item (order_id, qty, %s) SELECT ?, ?, %s FROM order_item WHERE id = ?" % (
+                ", ".join(columns), ", ".join(columns)), (new, pieces, item_id))
+            names.append("%s × %d" % (lines[item_id]["name"], pieces))
+        gave = ["%s × %d" % (lines[i]["name"], n) for i, n in parts.items() if n]
+        # the fee of the point: the order's arrival is its pieces given now; the rest has an arrival of its own (point_arrival)
+        came = conn.execute("SELECT arrived_at FROM order_arrival WHERE order_id = ? AND arrived_at != '' AND undone_at IS NULL AND none_at IS NULL",
+                            (card["id"],)).fetchone()
+        point_arrival.recount(conn, card["id"])
+        since = came[0] if came and str(came[0])[:10] >= point_arrival.ARRIVAL_FROM else now
+        conn.execute("INSERT INTO order_arrival (order_id, arrived_at, author, point_id, pieces) VALUES (?,?,?,?,?)",
+                     (new, since, author, card["point_id"], left))
+        order_chain.link(conn, card["id"], new, now, author, commit=False)     # not «made_from»: the rest never writes to the order's chat
+        _add_tag(conn, card["id"])
+        _add_tag(conn, new)
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (KEY % card["id"], json.dumps(
+            {"rest": new, "given": got, "total": total, "at": now, "by": author}, ensure_ascii=False)))
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (REST_KEY % new, json.dumps(
+            {"from": int(card["id"]), "pieces": left, "at": now, "by": author}, ensure_ascii=False)))
+        orders.add_event(conn, card["id"], now, author, "field", "Частичная выдача: клиент забрал %d шт из %d (%s). Остаток %d шт выделен в заказ №%d "
+                         "на «%s» (%s)." % (got, total, "; ".join(gave), left, new, oth["name"], "; ".join(names)), level="yellow")
+        orders.add_event(conn, new, now, author, "field", "Остаток заказа №%s после частичной выдачи: %s. Клиент забрал %d шт из %d." % (
+            label, "; ".join(names), got, total))
+        orders.add_event(conn, new, now, author, "field", orders.OTH_ENTERED)       # the stay on «На ОТХ» starts now (order_oth._oth_since)
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_partial_issue", json.dumps(
+            {"order": int(card["id"]), "rest": new, "given": {str(k): v for k, v in parts.items()}, "moved": {str(k): v for k, v in rest.items()},
+             "client": bool(name or phone)}, ensure_ascii=False)))
+        if card["stage"]["code"] in order_manager.ARRIVE_FROM:       # given straight from the way (as order_manager.apply says)
+            orders.add_event(conn, card["id"], now, author, "point", "Заказ выдан, минуя «%s» (был на этапе «%s»)" % (
+                orders.stage_name(conn, "at_point"), card["stage"]["name"]))
+        if not orders.move_card(conn, card["id"], done["id"], now, author, fire_rules=False, commit=False):
+            raise PartialError("Заказ только что перенесли: обновите страницу.")
+        order_sheet.enroll(conn, new, now)
+    except orders.OrderError as err:
+        if conn.in_transaction:
+            conn.rollback()
+        raise PartialError(str(err)) from None
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    conn.commit()
+    from . import order_call
+    order_call.moved(conn, card["id"], card["stage"]["code"], "done", now, make=False)     # «Позвонить…» of «На точке» closes, as for «Выдал»
+    order_autosale.on_enter(conn, card["id"], now, author)          # the sale of the pieces given, as for any «Выполнено» (the owner 2026-12-01)
+    return new
+
+
+def _state(conn, key: str) -> Optional[dict]:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (key,)).fetchone()
+    if not row:
+        return None
+    try:
+        value = json.loads(row[0])
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def of(conn, card_id: int) -> Optional[dict]:
+    """The partial issue the order took part in: {"role": "given"|"rest", "other": the other order, ...}; None: none."""
+    given = _state(conn, KEY % int(card_id))
+    if given and str(given.get("rest", "")).isdigit():
+        return dict(given, role="given", other=int(given["rest"]))
+    rest = _state(conn, REST_KEY % int(card_id))
+    if rest and str(rest.get("from", "")).isdigit():
+        return dict(rest, role="rest", other=int(rest["from"]))
+    return None
+
+
+def given_items(conn, card_id: int) -> set:
+    """The positions of an order given in part (order_sheet.followed: their rows take the pieces given, not the old count)."""
+    if _state(conn, KEY % int(card_id)) is None:
+        return set()
+    return {r[0] for r in conn.execute("SELECT id FROM order_item WHERE order_id = ?", (int(card_id),))}
+
+
+def sheet_note(conn, card_id: int) -> str:
+    """The panel's words for «Примечание» of the Google table (appended after the owner's text, order_sheet.oth_note_ops); "" — none.
+    An order that is a rest and was given in part itself says both."""
+    out = []
+    rest = _state(conn, REST_KEY % int(card_id))
+    if rest and str(rest.get("from", "")).isdigit():
+        row = conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (int(rest["from"]),)).fetchone()
+        out.append(NOTE_REST % ((row[0] if row and row[0] else rest["from"]), int(rest.get("pieces") or 0)))
+    given = _state(conn, KEY % int(card_id))
+    if given and str(given.get("rest", "")).isdigit():
+        out.append(NOTE_GIVEN % (int(given.get("given") or 0), int(given.get("total") or 0),
+                                 int(given.get("total") or 0) - int(given.get("given") or 0), int(given["rest"])))
+    return "; ".join(out)
