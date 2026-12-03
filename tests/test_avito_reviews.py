@@ -306,8 +306,9 @@ def test_the_others_get_403(tmp_path, role):
     point_id = points.save_point(conn, {"name": "Точка А", "manager_name": "А", "channel": "panel"}) if role == "point" else None
     other = as_user(app, conn, "u" + role, role, point_id)
     assert other.get("/reviews").status_code == 403
-    for path in ("/reviews/refresh", "/reviews/account/%d" % account, "/reviews/templates", "/reviews/ask", "/reviews/ask/auto"):
-        assert other.post(path, data={"csrf": "tok", "load_on": "1", "body": "x", "on": "1"}).status_code == 403
+    for path in ("/reviews/refresh", "/reviews/account/%d" % account, "/reviews/accounts", "/reviews/templates", "/reviews/ask", "/reviews/ask/auto"):
+        assert other.post(path, data={"csrf": "tok", "load_on": "1", "body": "x", "on": "1", "ids": str(account),
+                                      "load_on-%d" % account: "1"}).status_code == 403
     assert not reviews.account_flags(conn, account)["load_on"] and reviews.templates(conn) == [] and http.calls == []
     assert 'href="/reviews"' not in other.get("/whats-new").get_data(as_text=True)
 
@@ -359,3 +360,33 @@ def test_a_network_miss_on_an_answer_is_a_message_not_a_500(tmp_path):
     answered = owner.post("/reviews/%d/answer" % row, data={"csrf": "tok", "text": "Спасибо!"})
     assert answered.status_code == 302
     assert "Не удалось проверить" in owner.get("/reviews").get_data(as_text=True)
+
+
+def test_the_table_of_accounts_saves_at_once_and_a_column_for_all(tmp_path):
+    """The owner 2026-12-04: no «Сохранить» in every row — a tick saves itself (fetch → JSON), «всем»/«никому» set a column."""
+    app, conn, http, account = setup(tmp_path)
+    second = connections.create_account(conn, "Второй", NOW, "o")
+    owner = app.test_client()
+    login(owner)
+    page = owner.get("/reviews?tab=settings").get_data(as_text=True)
+    assert 'action="/reviews/accounts"' in page and 'name="load_on-%d"' % second in page and 'value="ask_on:1"' in page
+    assert 'action="/reviews/account/' not in page                      # no form per row any more
+    ids = [("ids", str(account)), ("ids", str(second))]
+    got = owner.post("/reviews/accounts", data=dict(ids + [("csrf", "tok"), ("ask_on-%d" % second, "1")]),
+                     headers={"X-Requested-With": "fetch"})
+    assert got.status_code == 200 and got.get_json()["needs_load"] == [second] and got.get_json()["changed"] == 1
+    assert reviews.account_flags(conn, second)["ask_on"] and not reviews.account_flags(conn, account)["ask_on"]
+    from werkzeug.datastructures import MultiDict
+    form = MultiDict(ids + [("csrf", "tok"), ("ask_on-%d" % second, "1"), ("all", "load_on:1")])
+    assert owner.post("/reviews/accounts", data=form).status_code == 302
+    assert all(reviews.account_flags(conn, a)["load_on"] for a in (account, second))
+    assert reviews.account_flags(conn, second)["ask_on"] and not reviews.account_flags(conn, account)["answer_on"]
+    form = MultiDict(ids + [("csrf", "tok"), ("load_on-%d" % account, "1"), ("load_on-%d" % second, "1"), ("all", "load_on:0")])
+    owner.post("/reviews/accounts", data=form)
+    assert not any(reviews.account_flags(conn, a)["load_on"] for a in (account, second))
+    assert reviews.account_flags(conn, second)["ask_on"]               # a column for all keeps the other columns as saved
+    owner.post("/reviews/accounts", data=MultiDict([("csrf", "tok"), ("ids", str(account)), ("answer_on-%d" % account, "1")]),
+               headers={"X-Requested-With": "fetch"})                  # the script sends one row: the other account is not touched
+    assert reviews.account_flags(conn, account)["answer_on"] and reviews.account_flags(conn, second)["ask_on"]
+    owner.post("/reviews/accounts", data=MultiDict([("csrf", "tok"), ("ids", "999"), ("load_on-999", "1")]))
+    assert conn.execute("SELECT COUNT(*) FROM review_account WHERE account_id = 999").fetchone()[0] == 0

@@ -193,13 +193,16 @@
 <div class="rv-settings">
 <section class="card" id="accounts"><div class="card-head"><div><h3>Аккаунты Авито</h3><span class="sub">У каждого аккаунта отдельно, по умолчанию всё выключено</span></div></div>
 {% if accounts %}<div class="table-x"><table class="table rv-table rv-flags">
-<thead><tr><th>Аккаунт</th><th>Загружать</th><th>Отвечать</th><th>Просить</th><th></th></tr></thead>
+<thead><tr><th>Аккаунт</th>{% for key, label in flag_names.items() %}<th>{{ {"load_on": "Загружать", "answer_on": "Отвечать", "ask_on": "Просить"}[key] }}
+<div class="rv-colall"><button class="btn btn--link-gray btn--xs" name="all" value="{{ key }}:1" form="flags-all" title="{{ label }} — у всех аккаунтов">всем</button><button class="btn btn--link-gray btn--xs" name="all" value="{{ key }}:0" form="flags-all" title="{{ label }} — выключить у всех">никому</button></div></th>{% endfor %}<th></th></tr></thead>
 <tbody>{% for a in accounts %}<tr id="acc-{{ a.id }}" data-flags="{{ a.id }}">
 <td><span class="rv-chan"><span class="rv-logo rv-logo--avito">A</span><b>{{ a.name }}</b></span>
-{% if a.flags.ask_on and not a.flags.load_on %}<div class="small rv-err" data-ask-needs-load>«Просить» не работает без «Загружать»</div>{% endif %}</td>
-{% for key, label in flag_names.items() %}<td><label class="check"><input type="checkbox" name="{{ key }}" value="1" form="flags-{{ a.id }}"{% if a.flags[key] %} checked{% endif %}><span class="sr-only">{{ label }}</span></label></td>{% endfor %}
-<td><form method="post" action="/reviews/account/{{ a.id }}" id="flags-{{ a.id }}" class="inline" data-once>{{ hidden() }}<button class="btn btn--secondary btn--sm">Сохранить</button></form></td>
+<div class="small rv-err" data-ask-needs-load{% if not (a.flags.ask_on and not a.flags.load_on) %} hidden{% endif %}>«Просить» не работает без «Загружать»</div></td>
+{% for key, label in flag_names.items() %}<td><label class="check"><input type="checkbox" name="{{ key }}-{{ a.id }}" value="1" form="flags-all" data-flag{% if a.flags[key] %} checked{% endif %}><span class="sr-only">{{ label }}</span></label></td>{% endfor %}
+<td><span class="small muted" data-saved aria-live="polite"></span></td>
 </tr>{% endfor %}</tbody></table></div>
+<form method="post" action="/reviews/accounts" id="flags-all" class="card-body rv-flags-save" data-flags-form>{{ hidden() }}{% for a in accounts %}<input type="hidden" name="ids" value="{{ a.id }}">{% endfor %}
+<button class="btn btn--primary btn--sm" data-save-all>Сохранить всё</button> <span class="small muted" data-autosave-note hidden>Галочка сохраняется сразу</span></form>
 <div class="card-foot small muted">Загружать — раз в час и по «Обновить» · Отвечать — кнопка «Ответить» под отзывом · Просить — после «Выполнено»</div>
 {% else %}<div class="card-body"><p class="muted" style="margin:0">Аккаунтов Авито нет.</p></div>{% endif %}
 </section>
