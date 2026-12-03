@@ -109,11 +109,12 @@ def test_only_the_owner_and_the_partner_attach_and_delete(tmp_path):
     app, owner, conn, pid, card = setup(tmp_path)
     assert upload(person(app, conn, "partner1", "partner"), pid).status_code == 302
     [(act, *_)] = rows(conn)
-    for login, role in (("chats1", "chats"), ("viewer1", "viewer")):
-        other = person(app, conn, login, role)
-        assert upload(other, pid, data=PDF2).status_code == 403
-        assert other.post("/oth/return-act/%d/delete" % act, data={"csrf": "tok"}).status_code == 403
-        assert 'action="/oth/return-act"' not in other.get("/oth").get_data(as_text=True)
+    viewer = person(app, conn, "viewer1", "viewer")
+    assert upload(viewer, pid, data=PDF2).status_code == 403
+    assert viewer.post("/oth/return-act/%d/delete" % act, data={"csrf": "tok"}).status_code == 403
+    assert 'action="/oth/return-act"' not in viewer.get("/oth").get_data(as_text=True)
+    office = person(app, conn, "chats1", "chats")          # the operator (2026-12-04, right «oth_return»): attaches, never deletes
+    assert office.post("/oth/return-act/%d/delete" % act, data={"csrf": "tok"}).status_code == 403
     mine = manager(app, conn, pid)
     assert upload(mine, pid, data=PDF2).status_code == 403
     assert mine.post("/oth/return-act/%d/delete" % act, data={"csrf": "tok"}).status_code == 403
@@ -121,6 +122,8 @@ def test_only_the_owner_and_the_partner_attach_and_delete(tmp_path):
     assert bytes(rows(conn)[0][5]) == PDF and journal(conn) == ["oth_act_file_added"]
     assert owner.post("/oth/return-act/%d/delete" % act, data={}).status_code in (400, 403)      # no CSRF: nothing
     assert len(rows(conn)) == 1
+    assert upload(office, pid, data=PDF2).status_code == 302                          # the operator's act: written
+    assert bytes(rows(conn)[-1][5]) == PDF2
 
 
 def test_a_point_downloads_the_act_of_its_own_point_only(tmp_path):
