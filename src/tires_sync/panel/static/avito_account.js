@@ -86,6 +86,13 @@
     next.focus();
   });
 
+  function matches(block, words) {                         // the words in the text of a block, its hints and the placeholders of its fields
+    if (!words.length) return true;
+    var text = (block.textContent + " " + [].slice.call(block.querySelectorAll("[placeholder],[aria-label],[data-tip]")).map(function (el) {
+      return (el.getAttribute("placeholder") || "") + " " + (el.getAttribute("aria-label") || "") + " " + (el.getAttribute("data-tip") || "");
+    }).join(" ")).toLowerCase().replace(/ё/g, "е");
+    return words.every(function (w) { return text.indexOf(w) >= 0; });
+  }
   function filter() {                                       // the blocks of every tab with the words; empty field: the chosen tab again
     var words = (search.value || "").toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
     root.classList.toggle("acc-searching", words.length > 0);
@@ -94,15 +101,14 @@
       var any = false;
       [].slice.call(p.children).forEach(function (block) {
         if (block.hasAttribute("data-acc-title")) return;
-        var text = (block.textContent + " " + [].slice.call(block.querySelectorAll("[placeholder],[aria-label],[data-tip]")).map(function (el) {
-          return (el.getAttribute("placeholder") || "") + " " + (el.getAttribute("aria-label") || "") + " " + (el.getAttribute("data-tip") || "");
-        }).join(" ")).toLowerCase().replace(/ё/g, "е");
-        var hit = !words.length || words.every(function (w) { return text.indexOf(w) >= 0; });
+        var hit = matches(block, words);
         block.classList.toggle("acc-miss", !hit);
-        if (hit && words.length) {
-          any = true;
-          if (block.tagName === "DETAILS") block.open = true;
+        if (block.tagName === "DETAILS") {                  // a folded part: open it and show only its blocks with the words
+          var inner = [].slice.call(block.querySelectorAll(":scope > section")), some = inner.filter(function (b) { return matches(b, words); });
+          inner.forEach(function (b) { b.classList.toggle("acc-miss", hit && some.length > 0 && some.indexOf(b) < 0); });   // only its title: all
+          if (hit && words.length) block.open = true;
         }
+        if (hit && words.length) any = true;
       });
       if (words.length) { p.hidden = !any; if (any) found++; }
     });

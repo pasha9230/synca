@@ -171,16 +171,16 @@ def test_the_top_card_shows_the_last_report_of_avito(tmp_path):
     assert "ещё не проверялось" in page and "не добавлены" in page
 
 
-def test_a_person_without_the_right_to_change_sees_the_tabs_without_forms(tmp_path):
+def test_the_partner_sees_the_tabs_and_every_form_read_only(tmp_path):
     app, conn, client = setup(tmp_path)
-    users.add_user(conn, "viewer1", "длинный-пароль-1", NOW, role="viewer")
+    users.add_user(conn, "partner1", "длинный-пароль-1", NOW, role="partner")        # «Настройка»: смотреть, не менять
     conn.commit()
     other = app.test_client()
     with other.session_transaction() as s:
-        s["user"], s["epoch"], s["csrf"] = "viewer1", store.get_session_epoch(conn, "viewer1"), "tok"
+        s["user"], s["epoch"], s["csrf"] = "partner1", store.get_session_epoch(conn, "partner1"), "tok"
     reply = other.get("/connections/avito/1")
-    if reply.status_code != 200:                                                       # the page is closed to this role: as before
-        assert reply.status_code in (302, 403)
-        return
+    assert reply.status_code == 200
     page = reply.get_data(as_text=True)
-    assert "data-acc-tabs" in page and 'method="post"' not in page.split("data-acc-page", 1)[1].split('id="add"', 1)[0]
+    tabs = page.split("data-acc-page", 1)[1].split('id="add"', 1)[0]
+    assert "data-acc-tabs" in page and 'method="post"' not in tabs and tabs.count('<fieldset disabled class="ro-form"') >= 15
+    assert 'id="feed-url"' not in page                                                   # the feed address: with the right «connections» only

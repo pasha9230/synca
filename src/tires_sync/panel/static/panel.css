@@ -905,8 +905,6 @@ a.acc-sum-item:hover{border-color:var(--gray-300);background:var(--gray-50)}
 .acc-pane{display:flex;flex-direction:column;gap:var(--s-4)}
 .acc-pane[hidden]{display:none}
 .acc-pane-intro{margin:0}
-.acc-js .acc-pane-intro{display:none}
-.acc-js.acc-searching .acc-pane-intro{display:block}
 .acc-miss{display:none!important}
 .acc-searching .acc-tabs a.is-active{color:var(--gray-500);border-bottom-color:transparent}
 .acc-fold{border:1px dashed var(--gray-300);border-radius:var(--r-lg);padding:var(--s-3) var(--s-4);background:var(--gray-0)}
