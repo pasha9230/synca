@@ -620,6 +620,42 @@
   // 9) Заказы: перетаскивание карточек между колонками доски
   (function () {
     var board = document.getElementById("board");
+    if (board && document.body.classList.contains("o2-orders")) {
+      var mobileBoard = window.matchMedia("(max-width: 760px)");
+      var boardColumns = Array.from(board.querySelectorAll(".col"));
+      boardColumns.forEach(function (col) {
+        var head = col.querySelector(".col-head");
+        if (!head) return;
+        col.dataset.desktopFolded = col.classList.contains("is-folded") ? "1" : "0";
+        head.dataset.desktopToggle = head.hasAttribute("data-fold-toggle") ? "1" : "0";
+        if (head.tagName !== "BUTTON") {
+          head.addEventListener("keydown", function (event) {
+            if (mobileBoard.matches && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); head.click(); }
+          });
+        }
+      });
+      var setBoardLayout = function () {
+        boardColumns.forEach(function (col) {
+          var head = col.querySelector(".col-head");
+          if (!head) return;
+          var folded = mobileBoard.matches || col.dataset.desktopFolded === "1";
+          col.classList.toggle("is-folded", folded);
+          if (mobileBoard.matches || head.dataset.desktopToggle === "1") {
+            head.setAttribute("data-fold-toggle", "");
+            head.setAttribute("aria-expanded", folded ? "false" : "true");
+          } else {
+            head.removeAttribute("data-fold-toggle");
+            head.removeAttribute("aria-expanded");
+          }
+          if (head.tagName !== "BUTTON") {
+            if (mobileBoard.matches) { head.setAttribute("role", "button"); head.setAttribute("tabindex", "0"); }
+            else { head.removeAttribute("role"); head.removeAttribute("tabindex"); }
+          }
+        });
+      };
+      setBoardLayout();
+      mobileBoard.addEventListener("change", setBoardLayout);
+    }
     if (!board) return;
     var dragged = null, LEFT = "tires.board-left", keepLeft = false, was = null;
     // the board scrolls sideways: after a card is moved (the page loads again) it stays on the same columns (2026-11-28), not back to the first

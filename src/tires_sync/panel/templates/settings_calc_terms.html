@@ -5,7 +5,7 @@
 {% set tab = "calc_terms" %}{% include "_settings_head.html" %}
 {# «Условия расчёта» (calc_terms.py, the owner 2026-11-30): the one table of the terms; a save adds a version, nothing is changed nor deleted.
    By brand: «Действует сейчас», «Запланировано», «История» folded (the owner 2026-11-30) #}
-<p class="small" data-calc-terms-rule>Доходность = закупка MIM × (поставщик % + ЁЖ %). Точное условие (бренд + сезон / радиус) главнее общего. Действует с выбранной даты.</p>
+<p class="small" data-calc-terms-rule>Доходность = закупка MIM × (поставщик % + ЁЖ %) — для брендов с уценкой в «Брендах и наценках» (бонус). У брендов с наценкой скидка уже в цене MIM: считается только ЁЖ %. Если % бренда 0 или бренда нет в «Брендах и наценках» — как бонус. Точное условие (бренд + сезон / радиус) главнее общего. Действует с выбранной даты.{% if is_owner %} <a href="/settings/calc-terms/recount" data-terms-recount-link>Пересчитать продажи с 01.12 по этому правилу</a>{% endif %}</p>
 
 <section class="card" id="calc-terms-new">
 <details{% if brand %} open{% endif %} data-calc-terms-add>

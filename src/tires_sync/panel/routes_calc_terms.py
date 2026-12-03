@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from flask import abort, current_app, flash, redirect, render_template, request
 
-from .. import calc_terms, connections
+from .. import calc_terms, connections, terms_recount
 from .common import author, current_user, get_conn, local_today, login_required, now_iso
+from .routes_orders import local_iso
 from . import service
 
 
@@ -50,7 +51,33 @@ def register(app):
         return render_template("settings_calc_terms.html", groups=calc_terms.grouped(terms, today, query), count=len(terms), query=query,
                                brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]), seasons=calc_terms.SEASONS,
                                radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today), today=today,
-                               brand=request.args.get("brand", ""))
+                               brand=request.args.get("brand", ""), is_owner=current_user()["role"] == "owner")
+
+    # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only; the preview reads only, the write needs the
+    # token of the very list shown
+    def _owner() -> None:
+        if current_user()["role"] != "owner":
+            abort(403)
+
+    @app.route("/settings/calc-terms/recount")
+    @login_required
+    def settings_calc_terms_recount_page():
+        _owner()
+        return render_template("settings_calc_terms_recount.html", found=terms_recount.plan(get_conn()))
+
+    @app.route("/settings/calc-terms/recount", methods=["POST"])
+    @login_required
+    def settings_calc_terms_recount():
+        _owner()
+        if request.form.get("confirm") != "1":
+            flash("Пересчёт не подтверждён: ничего не записано.", "error")
+            return redirect("/settings/calc-terms/recount")
+        try:
+            done = terms_recount.apply(get_conn(), request.form.get("token", ""), local_iso(), author())
+            flash("Пересчитано продаж: %d, прибыль изменилась на %s ₽. Запись в журнале." % (done["changed"], done["diff"]), "ok")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/settings/calc-terms/recount")
 
     @app.route("/settings/calc-terms/add", methods=["POST"])
     @login_required

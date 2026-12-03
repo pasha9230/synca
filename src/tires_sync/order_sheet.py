@@ -293,21 +293,22 @@ def _profits(conn, card: dict, sold: bool) -> Dict[int, Tuple[float, float, floa
     purchase: profit = (Сумма продажи − Сумма MIM) + Сумма MIM × (условие % + ЕЖ %) / 100. The owner sells below the supplier's price on
     purpose: the bonus comes after the marking codes of the done orders are written off. No payment to the point is taken off (the owner:
     the manual count of the table). Profit % = the margin: the profit over the sale. Only an order sold (`sold`: «Р»/«Б»); a position with
-    no purchase or no term in force: none (never a made-up 0)."""
+    no purchase or no term in force: none (never a made-up 0). A discount brand (calc_terms.counted, the owner 2026-12-03: its discount is
+    inside «Цена MIM» already): the condition is not added and «Условие ₽» is 0 — profit = (Сумма продажи − Сумма MIM) + ЕЖ."""
     if not sold:
         return {}
     from . import calc_terms
-    terms, day = calc_terms.list_terms(conn), calc_terms.order_day(conn, card)
+    terms, day, pricing = calc_terms.list_terms(conn), calc_terms.order_day(conn, card), calc_terms.pricing_of(conn)
     out = {}
     for item in card["items"]:
         qty, buy, sell = int(item["qty"]), round(float(item["supplier_price"]), 2), round(float(item["sale_unit"]), 2)
         if qty < 1 or buy <= 0:
             continue
-        term = calc_terms.pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day)
+        term = calc_terms.pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing)
         if term is None:
             continue
         purchase, sale = round(buy * qty, 2), round(sell * qty, 2)
-        cond, own = round(purchase * term["supplier_pct"] / 100.0, 2), round(purchase * term["our_pct"] / 100.0, 2)
+        cond, own = round(purchase * term["supplier_counted"] / 100.0, 2), round(purchase * term["our_pct"] / 100.0, 2)
         profit = round(sale - purchase + cond + own, 2)
         out[item["id"]] = (profit, round(profit * 100.0 / sale, 1) if sale else 0.0, cond, own)
     return out

@@ -38,7 +38,9 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
              account_id: Optional[int], point: str, note: str, now: str, author: str, today: Optional[str] = None,
              source: str = "manual", point_id: Optional[int] = None) -> int:
     """`point` is the name at the time of the sale (kept as it was); `point_id` ties the sale to the point. Without it, the point with
-    exactly that name, if any (a manual sale names its point by hand)."""
+    exactly that name, if any (a manual sale names its point by hand). `terms`: as picked or as the order's position keeps them; counted
+    here by the one rule (calc_terms.counted: a discount brand adds only ЁЖ), so a term kept on an order before 2026-12-03 never counts
+    its discount twice."""
     day = _check_day(day, today)
     if not str(goods_id).strip() or not str(brand_key).strip():
         raise ValueError("Не указана позиция.")
@@ -61,6 +63,8 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
     if point_id is None and point:
         found = conn.execute("SELECT id FROM point WHERE name = ?", (point,)).fetchone()
         point_id = found[0] if found else None
+    from . import calc_terms
+    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter)    # bonus or discount brand (2026-12-03)
     money = economics.unit(float(supplier_price), float(sale_total) / pieces, terms, fee_pct, promo_pct, pieces)
     cur = conn.execute(
         "INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, bonus_total,"

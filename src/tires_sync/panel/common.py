@@ -385,12 +385,17 @@ SECTION_OF.update(orders_text_save="orders", orders_text_reset="orders", orders_
 NEEDS.update(orders_text_save="supplier", orders_text_reset="supplier", orders_text_preview="supplier")
 # «Отзывы» (routes_reviews, the owner 2026-12-01): the page is the analytics' (the owner and the partner), the writes «orders» with the right
 # «supplier» (exactly those two; answers go to Avito); each view checks the role itself, «Автозапрос отзывов» the owner only
-SECTION_OF.update(reviews_page="analytics", reviews_refresh="orders", reviews_account_save="orders", reviews_answer="orders",
+SECTION_OF.update(reviews_page="analytics", reviews_refresh="orders", reviews_account_save="orders", reviews_accounts_save="orders", reviews_answer="orders",
                   reviews_answer_delete="orders", reviews_link="orders", reviews_template_save="orders", reviews_template_delete="orders",
                   reviews_ask_settings="orders", reviews_ask_auto="orders")
-NEEDS.update(reviews_refresh="supplier", reviews_account_save="supplier", reviews_answer="supplier", reviews_answer_delete="supplier",
+NEEDS.update(reviews_refresh="supplier", reviews_account_save="supplier", reviews_accounts_save="supplier", reviews_answer="supplier", reviews_answer_delete="supplier",
              reviews_link="supplier", reviews_template_save="supplier", reviews_template_delete="supplier", reviews_ask_settings="supplier",
              reviews_ask_auto="supplier")
+# the mock-up 2026-12-03: «Верно»/«Не тот», the reviews of Yandex Maps, «Попросить» by a person — the same rights as the other writes
+_REVIEW_WRITES = ("reviews_links", "reviews_yandex_add", "reviews_yandex_edit", "reviews_yandex_delete", "reviews_yandex_answer",
+                  "reviews_yandex_link", "reviews_ask_send")
+SECTION_OF.update({name: "orders" for name in _REVIEW_WRITES})
+NEEDS.update({name: "supplier" for name in _REVIEW_WRITES})
 SECTION_OF.update(feed_update_now="orders")
 NEEDS.update(feed_update_now="supplier")
 # «На возврат» of a position on the page «На ОТХ» (the owner 2026-11-07): the owner and the partner, as «Согласовано с поставщиком»; the page itself
@@ -414,6 +419,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 # «Настройки → Условия расчёта» (routes_calc_terms, the owner 2026-11-30): the owner and the partner, as «Изменить цену просмотра» above
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
+# «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
+SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
+NEEDS.update(settings_calc_terms_recount="money")
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
 # money right, as «Пункты выдачи»; each view checks the role (owner, partner) itself as well
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
