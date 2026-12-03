@@ -99,6 +99,8 @@ def audit_text(entry: dict) -> str:
         return "Чат Ч-%s: ответственный по умолчанию — %s (ответственный аккаунта №%s)" % (d.get("chat", "?"), d.get("to", "?"), d.get("account", "?"))
     if action == "oth_detach":
         return "Заказ №%s на ОТХ: клиент №%s отвязан" % (d.get("order", "?"), d.get("client", "?"))
+    if action == "order_partial_issue":
+        return "Заказ №%s: частичная выдача, остаток выделен в заказ №%s на ОТХ" % (d.get("order", "?"), d.get("rest", "?"))
     if action == "oth_split":
         return "Заказ №%s: часть шин выделена в заказ №%s (%s)" % (d.get("order", "?"), d.get("new", "?"), "на возврат" if d.get("stage") == "return_given" else "остаток на ОТХ")
     if action == "oth_storage_split":

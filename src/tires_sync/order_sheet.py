@@ -495,13 +495,15 @@ def oth_sold_note(conn, card_id: int) -> str:
         records.add(int(oth_storage.record_of(conn, a)))
     sources = sorted({a} | records)
     marks = ",".join("?" * len(sources))
+    from . import order_partial
+    partial = order_partial.sheet_note(conn, a)                 # «Частичная выдача» (№78, the owner 2026-12-03): the same appended note
     sold = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item_oth WHERE undone_at = '' AND from_order IN (%s)" % marks, sources).fetchone()[0]
     if not sold:
-        return ""
+        return partial
     holders = sorted(records) or [a]
     left = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item WHERE qty > 0 AND order_id IN (%s)" % ",".join("?" * len(holders)),
                         holders).fetchone()[0]
-    return OTH_NOTE_TEXT % (int(sold), int(left or 0))
+    return "; ".join(t for t in (partial, OTH_NOTE_TEXT % (int(sold), int(left or 0))) if t)
 
 
 def common_of(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] = None) -> dict:
