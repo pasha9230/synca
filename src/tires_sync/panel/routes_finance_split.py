@@ -1,5 +1,5 @@
 """«Финансы → Раздел прибыли» (the owner 2026-11-30; finance_split.py): the count of a period, «Закрыть период» with the act (.xlsx), the
-settings (participants, shares by account, articles), the corrections and the import of a period the owner checked. The owner and the
+settings (channels, participants, the shares of a channel by «Действует с», articles), the corrections and the import of a period the owner checked. The owner and the
 partner only, as the rest of «Финансы» (routes_finance): the pages in «analytics», the posts in «orders» with the money right, every
 view checks the role itself. The file of an import is read in the request and never kept: what it holds rides back in a hidden field."""
 from __future__ import annotations
@@ -60,8 +60,14 @@ def register(app) -> None:
     def finance_split_settings():
         _who()
         conn = get_conn()
-        return render_template("finance_split_settings.html", tab="split", data=fs.settings(conn), roles=fs.ROLES, staff=_staff(conn),
-                               articles=finance.articles(conn), rule_names=fs.RULE_NAMES)
+        from .. import connections, orders
+        data = fs.settings(conn)
+        known = {fs._norm(x) for c in data["channels"] for x in [c["label"]] + c["aliases"]}
+        free = sorted({label for label in (connections.get_sheet_label(conn, a["id"]) for a in connections.list_accounts(conn))
+                       if label and fs._norm(label) not in known})
+        return render_template("finance_split_settings.html", tab="split", data=data, roles=fs.ROLES, kinds=fs.KINDS, sources=orders.SOURCES,
+                               staff=_staff(conn), articles=finance.articles(conn), rule_names=fs.RULE_NAMES, free=free,
+                               last_closed=fs._last_closed_end(conn))
 
     @app.route(PAGE + "/settings", methods=["POST"])
     @login_required
@@ -70,23 +76,31 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         part = form.get("part", "")
+        now = local_iso()
         try:
             if part == "members":
                 rows = []
                 for i, (mid, name, role) in enumerate(zip(form.getlist("m_id"), form.getlist("m_name"), form.getlist("m_role"))):
                     rows.append({"id": int(mid) if mid.isdigit() else None, "name": name, "role": role,
-                                 "logins": form.getlist("m_logins_%d" % i)})
-                fs.save_members(conn, rows, local_iso(), author())
-            elif part == "accounts":
-                members = [m["id"] for m in fs.settings(conn)["members"]]
-                rows = []
-                for i, (label, aliases) in enumerate(zip(form.getlist("a_label"), form.getlist("a_aliases"))):
-                    rows.append({"label": label, "aliases": aliases,
-                                 "shares": {mid: form.getlist("a_share_%d" % mid)[i] if i < len(form.getlist("a_share_%d" % mid)) else ""
-                                            for mid in members}})
-                fs.save_accounts(conn, rows, local_iso(), author())
+                                 "logins": form.getlist("m_logins_%d" % i), "active": not form.get("m_off_%d" % i)})
+                fs.save_members(conn, rows, now, author())
+            elif part == "member_add":
+                fs.add_member(conn, form.get("name"), form.get("role"), now, author())
+            elif part == "channels":
+                rows = [{"id": cid, "label": label, "aliases": aliases, "source": source, "hidden": bool(form.get("c_hidden_%s" % cid))}
+                        for cid, label, aliases, source in zip(form.getlist("c_id"), form.getlist("c_label"), form.getlist("c_aliases"),
+                                                               form.getlist("c_source"))]
+                fs.save_channels(conn, rows, now, author())
+            elif part == "channel_add":
+                fs.add_channel(conn, form.get("label"), form.get("kind"), now, author())
+            elif part == "share":
+                shares = {k[len("share_"):]: v for k, v in form.items() if k.startswith("share_")}
+                fs.save_share_version(conn, form.get("channel_id"), form.get("valid_from"), shares, now, author())
+            elif part == "share_delete":
+                version_id = form.get("version_id", "")
+                fs.delete_share_version(conn, int(version_id) if version_id.isdigit() else 0, now, author())
             elif part == "rules":
-                fs.save_rules(conn, list(zip(form.getlist("r_article"), form.getlist("r_account"))), local_iso(), author())
+                fs.save_rules(conn, list(zip(form.getlist("r_article"), form.getlist("r_account"))), now, author())
             else:
                 abort(400)
             conn.commit()
