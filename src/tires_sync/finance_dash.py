@@ -444,19 +444,18 @@ CARDS = (("revenue", "Оборот", "money", True), ("profit", "Наценка"
 
 def compare(now: dict, before: dict) -> List[dict]:
     """The cards: the value, the one before, the change (in % of money and counts, in п.п. of shares) and whether it is good."""
-    out = []
-    for key, name, kind, up_good in CARDS:
-        if key not in now:
-            continue
-        value, old = now.get(key), before.get(key)
-        delta, rel = None, None
-        if value is not None and old is not None:
-            delta = round(value - old, 2)
-            if kind != "pct" and old:
-                rel = round(100.0 * delta / abs(old), 1)
-        good = None if not delta else (delta > 0) == up_good
-        out.append({"key": key, "name": name, "kind": kind, "value": value, "before": old, "delta": delta, "rel": rel, "good": good})
-    return out
+    return [change(key, name, kind, up_good, now.get(key), before.get(key)) for key, name, kind, up_good in CARDS if key in now]
+
+
+def change(key: str, name: str, kind: str, up_good: Optional[bool], value, old) -> dict:
+    """One card of `compare`: the change in % of money and counts, in п.п. of shares; `up_good` None — neither good nor bad."""
+    delta, rel = None, None
+    if value is not None and old is not None:
+        delta = round(value - old, 2)
+        if kind != "pct" and old:
+            rel = round(100.0 * delta / abs(old), 1)
+    good = None if not delta or up_good is None else (delta > 0) == up_good
+    return {"key": key, "name": name, "kind": kind, "value": value, "before": old, "delta": delta, "rel": rel, "good": good}
 
 
 def _monday(day: str) -> date:
@@ -472,7 +471,8 @@ def weeks(f: dict, start: str, end: str, chosen: Dict[str, str]) -> List[dict]:
     while first <= last:
         a, b = first.isoformat(), min(first + timedelta(days=6), date.fromisoformat(end)).isoformat()
         got = summary(f, a, b, chosen)
-        out.append({"start": a, "end": b, "revenue": got["revenue"], "net": got["net"], "pieces": got["pieces"]})
+        out.append({"start": a, "end": b, "revenue": got["revenue"], "net": got["net"], "pieces": got["pieces"], "profit": got["profit"],
+                    "orders": got["orders"], "avg_order": got["avg_order"], "loss_pct": got["loss_pct"]})
         first += timedelta(weeks=1)
     top = max([abs(w["revenue"]) for w in out] + [abs(w["net"]) for w in out] + [1.0])
     for w in out:
@@ -647,7 +647,10 @@ def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] =
     return report["total"]["fee"], report["total"]["pieces"]
 
 
-def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chosen: Optional[Dict[str, str]] = None) -> dict:
+def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chosen: Optional[Dict[str, str]] = None,
+              visual: bool = False) -> dict:
+    """The page's figures; `visual` — the data of its charts as well (finance_dash_charts.build: the same figures arranged, no formula
+    of their own)."""
     kind, start, end = period(kind, today, start, end)
     chosen = {k: str(v) for k, v in (chosen or {}).items() if k in SLICES and v}
     p_start, p_end = previous(start, end)
@@ -672,12 +675,16 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
         before["terms"] = old_terms["margin"] if old_terms else None
     sales = [r for r in _within(f["sales"], start, end) if matches(r, chosen)]
     settings = signal_settings(conn)
-    return {"kind": kind, "start": start, "end": end, "prev_start": p_start, "prev_end": p_end, "chosen": chosen, "now": now,
-            "cards": compare(now, before), "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
-            "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
-            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
-            "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)),
-            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
+    out = {"kind": kind, "start": start, "end": end, "prev_start": p_start, "prev_end": p_end, "chosen": chosen, "now": now,
+           "before": before, "cards": compare(now, before), "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
+           "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
+           "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
+           "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)),
+           "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
+    if visual:
+        from . import finance_dash_charts
+        out["charts"] = finance_dash_charts.build(conn, f, out, today)
+    return out
 
 
 def brief(conn, start: str, end: str) -> dict:

@@ -39,8 +39,9 @@ def test_a_computer_sees_nothing_of_the_phone_styles():
     blocks = _top_level(_css())
     assert blocks
     outside = [head for head, _ in blocks if not head.startswith("@media")]
-    assert outside == [".mnav-btn,.mnav-shade"], outside                         # only: the «бургер» and its shade hidden
+    assert outside == [".mnav-btn,.mnav-shade", ".mobile-bottom-nav"], outside  # mobile navigation is hidden on desktop
     assert re.sub(r"\s", "", dict(blocks)[".mnav-btn,.mnav-shade"]) == "display:none"
+    assert re.sub(r"\s", "", dict(blocks)[".mobile-bottom-nav"]) == "display:none"
     for head, _ in blocks:
         if head.startswith("@media"):
             widths = [int(w) for w in re.findall(r"max-width:\s*(\d+)px", head)]
@@ -79,7 +80,8 @@ def test_the_phone_rules_people_asked_for():
     assert "body.ofc{--fs-xs:14px;--fs-sm:14px;" in css                           # the small print: 14 px
     assert "table.m-cards" in css and "content:attr(data-mlabel)" in css          # the tables as cards
     assert ".modal-foot{position:sticky" in css                                   # the buttons of a window in sight
-    assert ".o2-cl-comp{position:sticky;bottom:0" in css                          # the answer of a chat at the bottom, in the page
+    assert ".o2-cl-comp{position:sticky;bottom:calc(56px+env(safe-area-inset-bottom))" in css  # above the mobile navigation
+    assert "bottom:calc(56px+env(safe-area-inset-bottom));z-index:35" in css      # bulk actions stay above it too
 
 
 def test_the_script_labels_the_cells_and_opens_the_menu():
