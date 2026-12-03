@@ -4,6 +4,7 @@
 {% block content %}
 {% set tab = "brands" %}{% include "_settings_head.html" %}
 {% for pt in pricing_tables %}{% with supplier=pt.supplier, rows=pt.rows, stale=pt.stale, tochki_off=pt.tochki_off, multi=pricing_tables|length > 1 %}{% include "_pricing.html" %}{% endwith %}{% endfor %}
+{% include "_brand_history.html" %}
 <section class="card" id="pricing-wheels">
 <div class="card-head"><h3>Диски: калькуляция и публикация</h3><span class="sub">Наценка к цене МИМ по бренду и диаметру; изменения сохраняются в черновик. Диски попадут в фид после включения бренда, выбора адреса и применения изменений.</span></div>
 <div class="card-body"><div class="table-wrap"><table class="table"><thead><tr><th>Бренд</th><th>Позиций</th><th>До R17, %</th><th>От R18, %</th><th>Публикация</th><th></th></tr></thead><tbody>

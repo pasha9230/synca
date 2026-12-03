@@ -42,7 +42,7 @@ def plan(conn) -> dict:
             "SELECT id, day, note, name, brand_key, season, diameter, pieces, price_total, sale_total, cost_total, bonus_total, monthly_total,"
             " fee_total, promo_total, margin_total FROM sale WHERE day >= ? AND reversed_at IS NULL ORDER BY day, id", (START,)).fetchall():
         (sid, day, note, name, brand, season, diameter, pieces, price, sale, cost, bonus, monthly, fee, promo, margin) = r
-        if calc_terms.kind_of(pricing, brand, season, diameter) != calc_terms.DISCOUNT:
+        if calc_terms.kind_of(pricing, brand, season, diameter, day) != calc_terms.DISCOUNT:    # the brand's % on the sale's day
             continue
         new_cost, new_bonus = round(float(price), 2), 0.0
         new_margin = round(float(sale) - float(price) + float(monthly) - float(fee) - float(promo), 2)

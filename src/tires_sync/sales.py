@@ -64,7 +64,7 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
         found = conn.execute("SELECT id FROM point WHERE name = ?", (point,)).fetchone()
         point_id = found[0] if found else None
     from . import calc_terms
-    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter)    # bonus or discount brand (2026-12-03)
+    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter, day)    # bonus or discount brand on the sale's day
     money = economics.unit(float(supplier_price), float(sale_total) / pieces, terms, fee_pct, promo_pct, pieces)
     cur = conn.execute(
         "INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, bonus_total,"

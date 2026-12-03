@@ -75,6 +75,8 @@ def init_settings(conn, raw: dict, now: str, author: str = "system") -> int:
     with conn:
         vid = _insert_version(conn, raw, now, author, "initial")
         conn.execute("INSERT INTO settings_active (id, version_id) VALUES (1, ?)", (vid,))
+        from . import brand_history                              # «Бренды и наценки»: the journal begins with these values
+        brand_history.seed(conn, raw.get("pricing") or {}, now, author)
         _audit(conn, now, author, "settings_init", {"version": vid})
     return vid
 
@@ -132,6 +134,8 @@ def confirm_draft(conn, draft_id: int, now: str, author: str, strong: bool = Fal
         settings_from_dict(merged, enforce_pct_limit=False)
         from . import client_terms                               # the clients' % follow ours: stopped when one would leave −50…300
         client_terms.follow_check(conn, raw.get("pricing"), merged.get("pricing"), now, author)
+        from . import brand_history                              # «Бренды и наценки»: every changed % into the journal, from today
+        brand_history.record(conn, raw.get("pricing"), merged.get("pricing"), brand_history.msk_day(now), now, author, "draft %d" % draft_id)
         vid = _insert_version(conn, merged, now, author, note or "draft %d" % draft_id)
         conn.execute("UPDATE settings_active SET version_id = ? WHERE id = 1", (vid,))
         conn.execute("DELETE FROM app_state WHERE key = 'nav_pending_pairs'")
@@ -160,6 +164,9 @@ def rollback(conn, to_version: int, now: str, author: str) -> int:
     with conn:
         from . import client_terms                               # as «Применить»: the clients' % follow, never out of −50…300
         client_terms.follow_check(conn, old_raw.get("pricing"), json.loads(row[0]).get("pricing"), now, author)
+        from . import brand_history
+        brand_history.record(conn, old_raw.get("pricing"), json.loads(row[0]).get("pricing"), brand_history.msk_day(now), now, author,
+                             "rollback to %d" % to_version)
         vid = _insert_version(conn, json.loads(row[0]), now, author, "rollback to %d" % to_version)
         conn.execute("UPDATE settings_active SET version_id = ? WHERE id = 1", (vid,))
         conn.execute("DELETE FROM app_state WHERE key = 'nav_pending_pairs'")
