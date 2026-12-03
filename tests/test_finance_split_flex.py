@@ -214,3 +214,22 @@ def test_the_pages_of_the_settings_and_the_steps(tmp_path):
     for mark in ("data-split-people", "data-split-accounts", "data-split-costs", "data-split-shares", "data-split-back", "data-split-hand",
                  "data-split-result", "Корректировки и импорт"):
         assert mark in page
+
+
+def test_a_channel_with_shares_from_a_later_day(tmp_path, monkeypatch):
+    """«Опт» добавлен с долями с 15.11 (А 100): общий расход 3 000 от 01.11 ложится и на него по проданным шинам — дни до 15.11 делятся
+    по первой версии (никому не потеряно, закрыть можно). Период, который кончился до первой версии, без прибыли «Опт» — закрывается."""
+    conn = db(tmp_path)
+    a, b, v = setup(conn)
+    opt = fs.add_channel(conn, "Опт", "own", NOW, "owner")
+    fs.save_share_version(conn, opt, "2026-11-15", {a: "100"}, NOW, "owner")
+    fake_panel(monkeypatch, {"Опт": [("2026-11-20", 2, 2, 4000.0)], "Акк-1": [("2026-11-05", 2, 2, 6000.0)]})
+    finance.add_expense(conn, "2026-11-01", "Домен", "3000", "", NOW, "owner")
+    r = fs.compute(conn, "2026-11-01", "2026-11-30")
+    assert not r["problems"] and r["check"] == 0
+    assert {x["label"]: x["net"] for x in r["accounts"]} == {"Акк-1": 4500, "Акк-2": 0, "Опт": 2500}
+    assert people(r) == {"Партнёр А": 4750, "Партнёр Б": 1350, "Партнёр В": 900}
+    fake_panel(monkeypatch, {"Акк-1": [("2026-11-05", 2, 2, 6000.0)]})
+    with_zero = fs.compute(conn, "2026-11-01", "2026-11-10")
+    assert not with_zero["problems"]
+    fs.close_period(conn, "2026-11-01", "2026-11-10", NOW, "owner")

@@ -342,7 +342,8 @@ def _money_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
     for a in data["accounts"]:
         if a.get("kind", "avito") != "avito" or a.get("hidden"):
             continue                                   # «Сайт», own channels, hidden ones: no Avito of their own (2026-12-03)
-        has = any(finance_dash.AVITO_ARTICLE.match(e["article"]) and finance_split.target(e, data) == ("account", a["label"]) for e in expenses)
+        has = any(finance_dash.AVITO_ARTICLE.match(e["article"]) and finance_split.target(e, data)[0] == "account"
+                  and finance_split.account_of(data, finance_split.target(e, data)[1]) == a["label"] for e in expenses)
         if not has and not avito.get(a["label"]):
             out.append(_issue("noexp:%s:avito:%s" % (key, a["label"]), "noexp", "warn", "Расходы не внесены",
                               "Авито аккаунта «%s» за период не внесено в «Расходы»." % a["label"], "/finance", "Расходы"))

@@ -294,7 +294,7 @@ def facts(conn, start: str, end: str) -> dict:
                for a in finance_split.list_adjusts(conn, start, end)]
     return {"sales": out_sales, "losses": out_losses, "expenses": expenses, "adjusts": adjusts, "pay": pay, "file_sold": file_sold,
             "report": report, "span": (start, end),
-            "accounts": [a["label"] for a in data["accounts"]], "imported": [(b["start"], b["end"]) for b in batches]}
+            "accounts": [a["label"] for a in data["accounts"] if not a.get("hidden")], "imported": [(b["start"], b["end"]) for b in batches]}
 
 
 def avito_spend(conn, start: str, end: str) -> Dict[str, float]:

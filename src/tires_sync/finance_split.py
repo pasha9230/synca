@@ -814,12 +814,15 @@ def compute(conn, start: str, end: str) -> dict:
     conf_of = {c["label"]: c for c in data["channels"]}
     accounts: Dict[str, dict] = {}
     # the net profit of a channel by the version of its shares in force on the day (the owner 2026-12-03): {label: {version id: ₽}};
-    # None — a day before the first version of the channel
+    # None — a channel without shares
     parts: Dict[str, Dict[Optional[int], float]] = {}
 
     def version(label: str, day: str) -> Optional[int]:
-        found = None
-        for v in (conf_of[label]["versions"] if label in conf_of else []):
+        """The version in force on the day; a day before the first version of the channel takes the first one (a channel added inside an
+        open period: its days before the shares were set are shared by them; a closed period is never counted again)."""
+        versions = conf_of[label]["versions"] if label in conf_of else []
+        found = versions[0]["id"] if versions else None
+        for v in versions:
             if v["from"] <= day:
                 found = v["id"]
         return found
@@ -929,11 +932,7 @@ def compute(conn, start: str, end: str) -> dict:
             problems.append("Канал «%s» без долей в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
             continue
         for x in a["slices"]:
-            if x["version"] is None:
-                first = conf["versions"][0]["from"]
-                problems.append("Канал «%s»: до %s долей нет — прибыль %s этих дней никому не распределена." % (
-                    a["label"], _ru_day(first), _money(x["net"])))
-            elif abs(sum(x["shares"].values()) - 100) > 0.01:
+            if abs(sum(x["shares"].values()) - 100) > 0.01:
                 problems.append("Канал «%s»: доли %s не дают 100 %%." % (a["label"], ("с " + _ru_day(x["from"])) if x["from"] else "с начала"))
     # the participants. «Откуда деньги» of an expense (finance_ledger, a wallet): his own money («m:<id>») is paid back to him in full;
     # the money given to him for the expenses («a:<id>») is spent of what its givers gave him; the points' cash, the supplier: nobody's.
