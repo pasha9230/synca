@@ -37,7 +37,10 @@ def _old_level(role, section):
 
 
 def _old_right(role, right):
-    return right in users.MATRIX.get(role, {"rights": set()})["rights"]
+    rights = users.MATRIX.get(role, {"rights": set()})["rights"]
+    if isinstance(right, tuple):                   # a route two rights open (common.NEEDS, 2026-12-04): any of them
+        return any(r in rights for r in right)
+    return right in rights
 
 
 def _old_check_access():
@@ -443,3 +446,19 @@ def test_the_journal_of_the_rights_says_who_when_what(tmp_path):
     assert "Роль пользователя kostya: Наблюдатель → «Склад» (на основе «Наблюдатель»)" in texts
     page = owner.get("/settings/roles").get_data(as_text=True)
     assert "Журнал изменений прав" in page and "«Склад» изменена" in page
+
+
+def test_the_operator_got_exactly_the_two_routes_of_the_return(monkeypatch):
+    """A conscious change of the built-in «Менеджер чатов» (2026-12-04, the audit: the office takes a return to its end): the right
+    «oth_return» opens «Согласовано с поставщиком» and «Вернули поставщику» and nothing else; the partner and the owner keep them."""
+    def allowed(rights):
+        return {e for e, need in common.NEEDS.items()
+                if any(r in rights for r in (need if isinstance(need, tuple) else (need,)))}
+    chats = set(users.MATRIX["chats"]["rights"])
+    assert "oth_return" in chats
+    assert allowed(chats) - allowed(chats - {"oth_return"}) == {"order_oth_agreed", "oth_sent_back"}
+    for role in ("owner", "partner"):
+        assert {"order_oth_agreed", "oth_sent_back"} <= allowed(set(users.MATRIX[role]["rights"]))
+    assert not {"order_oth_agreed", "oth_sent_back"} & allowed(set(users.MATRIX["viewer"]["rights"]) | set(users.MATRIX["point"]["rights"]))
+    own_partner_copy = {"money", "delete", "bulk", "send", "supplier", "listen"}        # an own role copied from the partner before it
+    assert {"order_oth_agreed", "oth_sent_back"} <= allowed(own_partner_copy)

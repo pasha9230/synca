@@ -198,6 +198,6 @@ def test_a_sale_of_a_closed_period_is_not_reversed_by_a_move(tmp_path):
     conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?,?,?,?,?)",
                  ("2026-12-01", "2026-12-02", "{}", NOW, "owner"))
     conn.commit()
-    with pytest.raises(orders.OrderError, match="сторнируйте"):
+    with pytest.raises(orders.OrderError, match="закрыт: сторно продажи"):     # the closed period named (2026-12-04), not «сторнируйте»
         orders.move_card(conn, cid, stage(conn, "at_point"), "2026-12-03T10:00:00", "owner")
     assert len(live(conn, cid)) == 1

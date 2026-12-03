@@ -1458,7 +1458,8 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     unsold = (bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
               and _reversible_in_move(conn, card))
     if card["sale_ids"] and stage["kind"] not in ("won", "closed") and not unsold:
-        raise _refuse_move(conn, card_id, now, author, "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
+        closed = closed_sale_text(conn, card, now[:10])
+        raise _refuse_move(conn, card_id, now, author, closed or "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
     if stage["code"] == "return" and card["stage"].get("code") != "return" and card["sale_ids"]:
         raise _refuse_move(conn, card_id, now, author, SALE_RETURN, journal)          # sold or returned, never both (the owner 2026-11-28)
     if stage["code"] == "done" and not card["items"]:
@@ -1843,6 +1844,9 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
     unknown = [it["name"] for it in sold if not float(it["supplier_price"]) > 0]      # a point tyre before its purchase: never a made-up profit
     if unknown:
         raise OrderError("Не указана закупка: «%s». Впишите «Закупка за 1 шт» в позиции и запишите продажу снова." % "», «".join(unknown))
+    closed = sales_store._closed_text(conn, day, "запись продажи", today, "Запишите продажу датой первого открытого дня.")
+    if closed:                                         # a closed period never changes (the audit 2026-12-04)
+        raise OrderError(closed)
     point = card["point"]["name"] if card["point"] else ""
     claim = conn.execute("UPDATE order_card SET sale_ids = '[-1]', updated_at = ? WHERE id = ? AND sale_ids = '[]' AND stage_id = ?",
                          (now, card_id, card["stage_id"]))
@@ -1909,8 +1913,26 @@ def _reverse_in_move(conn, card: dict, stage: dict, now: str, author: str) -> in
     return count
 
 
+def closed_sale_text(conn, card: dict, today: str) -> Optional[str]:
+    """The refusal of the reversal of the order's sale when a live line of it lies in a closed period of «Раздел прибыли» (the audit
+    2026-12-04: the closed report, the act, the Dashboard and the ДДС never part); None — every line is open."""
+    ids = _sale_ids_of(conn, card)
+    days = sorted({r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)}) \
+        if ids else []
+    for day in days:
+        text = sales_store._closed_text(conn, day, "сторно продажи", today, "Продажа остаётся в закрытом периоде; возврат денег или "
+                                        "шин оформите корректировкой следующего периода («Раздел прибыли» → «Корректировка»).")
+        if text:
+            return text
+    return None
+
+
 def reverse_sales(conn, card_id, now: str, author: str) -> int:
+    """«Отменить продажу» of the order: every live sale line reversed. A line in a closed period refuses it all (OrderError)."""
     card = get_card(conn, card_id)
+    closed = closed_sale_text(conn, card, now[:10])
+    if closed:
+        raise OrderError(closed)
     count = 0
     ids = [i for i in card["sale_ids"] if i > 0]
     if -1 in card["sale_ids"]:                         # a record that never finished: the sales written before the crash are found by their note

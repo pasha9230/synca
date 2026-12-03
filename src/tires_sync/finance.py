@@ -13,7 +13,7 @@ The other way round, a ticked «Предоплата» never makes a receipt: on
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 
 from . import orders
@@ -122,6 +122,44 @@ def check_open(conn, *days) -> None:
         if found:
             raise FinanceError("Период %s–%s закрыт: запись с датой %s не меняется. Исправьте корректировкой следующего периода "
                                "(«Раздел прибыли» → «Корректировка»)." % (_ru_day(found["start"]), _ru_day(found["end"]), _ru_day(day)))
+
+
+def next_open_day(conn, day: str, today: Optional[str] = None) -> Optional[str]:
+    """The first day from `day` on that lies in no closed period (the periods closed one after the other are skipped); None: none up to
+    `today`. The one place «отнести к первому открытому дню» is counted (point_payouts, the guards of the sales and the payments)."""
+    found = closed_period(conn, day)
+    if not found:
+        return day
+    nxt = day
+    for _ in range(400):
+        nxt = (date.fromisoformat(found["end"]) + timedelta(days=1)).isoformat()
+        found = closed_period(conn, nxt)
+        if not found:
+            break
+    if today and nxt > today[:10]:
+        return None
+    return nxt
+
+
+def closed_text(conn, day: str, what: str, today: Optional[str] = None, fix: str = "") -> Optional[str]:
+    """The one refusal of a change of money dated in a closed period (the owner: a closed period never changes, a correction of the next
+    one fixes it): None — the day is open. `what` — the action («сторно продажи»), `fix` — how to fix it instead (default: the correction
+    of «Раздел прибыли»); the first open day is named."""
+    found = closed_period(conn, day) if day else None
+    if not found:
+        return None
+    nxt = next_open_day(conn, day, today)
+    return "Период %s–%s закрыт: %s с датой %s нельзя — закрытые цифры не меняются. %s%s" % (
+        _ru_day(found["start"]), _ru_day(found["end"]), what, _ru_day(day),
+        fix or "Исправьте корректировкой следующего периода («Раздел прибыли» → «Корректировка»).",
+        " Первый открытый день — %s." % _ru_day(nxt) if nxt else " Открытого дня до сегодняшнего нет.")
+
+
+def check_open_day(conn, day: str, what: str, today: Optional[str] = None, fix: str = "") -> None:
+    """closed_text as a refusal (FinanceError)."""
+    text = closed_text(conn, day, what, today, fix)
+    if text:
+        raise FinanceError(text)
 
 
 def _split_fields(conn, split_to, payer) -> dict:

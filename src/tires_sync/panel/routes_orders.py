@@ -2531,7 +2531,11 @@ def register(app) -> None:
     def order_sale_reverse(card_id):
         conn = get_conn()
         card_or_404(conn, card_id)
-        count = orders.reverse_sales(conn, card_id, local_iso(), author())
+        try:
+            count = orders.reverse_sales(conn, card_id, local_iso(), author())
+        except orders.OrderError as err:
+            flash(str(err), "error")
+            return back(card_id, "money")
         flash("Продажа сторнирована." if count else "Записанной продажи нет.")
         return back(card_id, "money")
 
