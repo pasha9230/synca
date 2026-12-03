@@ -1,11 +1,19 @@
-"""«Отзывы» (the owner 2026-12-01, avito_reviews, review_ask): the owner and the partner. The page is in «analytics» (the owner and the
-partner see it), the writes in «orders» with the right «supplier» (exactly those two), and each view checks the role itself as well.
-«Автозапрос отзывов» is the owner's own switch (messages to clients), as «Автоотправка предложений из листа ожидания»."""
+"""«Отзывы» (the owner 2026-12-01, avito_reviews, yandex_reviews, review_ask): the owner and the partner. The page is in «analytics» (the
+owner and the partner see it), the writes in «orders» with the right «supplier» (exactly those two), and each view checks the role itself.
+«Автозапрос отзывов» is the owner's own switch (messages to clients), as «Автоотправка предложений из листа ожидания».
+
+The page (the owner 2026-12-03, by the mock-up): three tabs — «Отзывы» (a sub-tab per Avito account and «Яндекс Карты»: the cards of the
+numbers, the filters, pages of 30, «Верно»/«Не тот» one by one and many at once), «Попросить отзыв» («Не оставили» / «Запрошено», the press
+«Попросить» with a window that shows the text), «Настройки» (the switches, the request, the templates of answers). Every POST goes back to
+the tab, filter and page it was made on (the form's «back»)."""
 from __future__ import annotations
+
+from urllib.parse import urlencode
 
 from flask import abort, current_app, flash, redirect, render_template, request
 
-from .. import avito_reviews as reviews, connections, review_ask
+from .. import avito_reviews as reviews, chats as chats_store, connections, message_texts, order_points, order_templates, orders, review_ask
+from .. import yandex_reviews as yandex
 from ..avito import AvitoClient
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
@@ -14,6 +22,10 @@ from .routes_orders import local_iso
 
 BACK = "/reviews"
 UNKNOWN = "Не удалось проверить, дошёл ли ответ до Авито (нет связи или ключи не читаются): нажмите «Обновить» и посмотрите отзыв, прежде чем отвечать снова."
+TABS = ("reviews", "ask", "settings")
+PER_PAGE = 30
+VIEWS = ("noans", "bad")
+LINKS = ("confirmed", "possible", "none")
 
 
 def _who() -> None:
@@ -39,20 +51,141 @@ def _client(conn, account_id: int, write: bool = False) -> AvitoClient:
     return AvitoClient(client_id, client_secret, http=current_app.config.get("AVITO_HTTP") or urllib_transport, allow_write=write)
 
 
+def _deliver(conn, stamp: str):
+    """deliver(chat row, text, token) for a request of a person: chats.send_reply from the chat's account; None without the master key."""
+    box = current_app.config.get("SECRET_BOX")
+    if box is None:
+        return None
+
+    def deliver(chat_row, text, token):
+        chat = chats_store.get_chat(conn, chat_row)
+        client_id = connections.get_secret(conn, box, "avito", chat["account_id"], "client_id")
+        client_secret = connections.get_secret(conn, box, "avito", chat["account_id"], "client_secret")
+        if not client_id or not client_secret:
+            raise chats_store.ChatError("У аккаунта не заданы ключи Авито.")
+        client = AvitoClient(client_id, client_secret, http=current_app.config.get("AVITO_HTTP") or urllib_transport, allow_write=True)
+        chats_store.send_reply(conn, client, chat_row, text, token, stamp, author())
+    return deliver
+
+
+def _back(default: str, anchor: str = "") -> str:
+    """Where a press goes back to (2026-12-03): the same tab, filter and page of «Отзывы» it was made on (the form's «back»), else `default`."""
+    raw = str(request.form.get("back") or "")
+    ok = (raw == BACK or raw.startswith(BACK + "?")) and not any(ch in raw for ch in "#\\\r\n") and "//" not in raw
+    return (raw if ok else default) + anchor
+
+
+def _day(value) -> str:
+    """«2026-12-02T14:05:00» -> «02.12.2026»."""
+    text = str(value or "")
+    return "%s.%s.%s" % (text[8:10], text[5:7], text[:4]) if len(text) >= 10 and text[4] == "-" else text
+
+
+def _pages(total: int, page: int):
+    pages = max(1, -(-total // PER_PAGE))
+    return pages, min(page, pages)
+
+
+def _ids(name: str = "ids") -> list:
+    return [i for i in (_int(v) for v in request.form.getlist(name)) if i is not None]
+
+
 def register(app):
     @app.route("/reviews")
     @login_required
     def reviews_page():
         _who()
         conn = get_conn()
+        args, now = request.args, local_iso()
+        tab = "settings" if args.get("tab") == "templates" else (args.get("tab") if args.get("tab") in TABS else "reviews")
         accounts = []
         for account in connections.list_accounts(conn):
             flags = reviews.account_flags(conn, account["id"])
             accounts.append({"id": account["id"], "name": account["name"], "flags": flags, "rating": reviews.rating(conn, account["id"]),
-                             "reviews": reviews.list_reviews(conn, account["id"]) if flags["load_on"] else []})
-        return render_template("reviews.html", accounts=accounts, flag_names=reviews.FLAGS, templates=reviews.templates(conn),
-                               ask=review_ask.settings(conn), ask_auto=review_ask.auto_on(conn), owner=current_user()["role"] == "owner",
-                               max_answer=reviews.MAX_ANSWER)
+                             "counts": reviews.counts(conn, account["id"], now)})
+        by_id = {a["id"]: a for a in accounts}
+        loaded = [a["id"] for a in accounts if a["flags"]["load_on"]]
+        sources = ["a%d" % a["id"] for a in accounts] + ["yandex"]
+        default_src = "a%d" % loaded[0] if loaded else sources[0]
+        src = args.get("src") if args.get("src") in sources else default_src
+        flt = {"view": args.get("view") if args.get("view") in VIEWS else "", "link": args.get("link") if args.get("link") in LINKS else "",
+               "q": str(args.get("q") or "").strip()[:100], "r": _int(args.get("r")), "p": _int(args.get("p"))}
+        page = max(1, _int(args.get("page")) or 1)
+        values = {"tab": tab, "accounts": accounts, "loaded": loaded, "src": src, "flt": flt, "now": now, "back": request.full_path.rstrip("?"),
+                  "flag_names": reviews.FLAGS, "templates": reviews.templates(conn), "ask": review_ask.settings(conn),
+                  "ask_auto": review_ask.auto_on(conn), "owner": current_user()["role"] == "owner", "max_answer": reviews.MAX_ANSWER,
+                  "points": order_points.list_points(conn), "unanswered": sum(a["counts"]["unanswered"] for a in accounts if a["flags"]["load_on"])}
+        keep = {k: v for k, v in (("src", src), ("view", flt["view"]), ("link", flt["link"]), ("q", flt["q"]),
+                                  ("p", flt["p"] if src == "yandex" and flt["p"] else "")) if v}
+        values["filtered"] = any((flt["view"], flt["link"], flt["q"], flt["r"], src == "yandex" and flt["p"]))
+        values["page_link"] = lambda n: BACK + "?" + urlencode(dict(keep, page=n) if n > 1 else keep)
+        values["filter_link"] = lambda **change: BACK + "?" + urlencode({k: v for k, v in dict(keep, **change).items() if v})
+        if tab == "reviews" and src == "yandex":
+            yandex.relink_all(conn)
+        values["ya"] = yandex.stats(conn, now)
+        values["unanswered"] += values["ya"]["all"]["unanswered"]
+        if tab == "reviews" and src == "yandex":
+            run = lambda n: yandex.find(conn, flt["p"], flt["view"], flt["link"], flt["q"], PER_PAGE, (n - 1) * PER_PAGE)    # noqa: E731
+            found, total = run(page)
+            if flt["r"]:                                                   # one review (a link from «Запрошено»)
+                try:
+                    found, total = [yandex.get(conn, flt["r"])], 1
+                except reviews.ReviewError:
+                    found, total = [], 0
+            pages, fixed = _pages(total, page)
+            if fixed != page:
+                page = fixed
+                found, total = run(page)
+            for r in found:
+                r["shown_day"] = _day(r["day"])
+            values.update(found=found, total=total, page=page, pages=pages)
+        elif tab == "reviews":
+            account = by_id[int(src[1:])]
+            values["account"] = account
+
+            def run(n: int):
+                if not account["flags"]["load_on"]:
+                    return [], 0
+                return reviews.find_reviews(conn, [account["id"]], score="bad" if flt["view"] == "bad" else None,
+                                            answered=False if flt["view"] == "noans" else None, link=flt["link"], text=flt["q"],
+                                            limit=PER_PAGE, offset=(n - 1) * PER_PAGE, row_id=flt["r"])
+            found, total = run(page)
+            pages, fixed = _pages(total, page)
+            if fixed != page:
+                page = fixed
+                found, total = run(page)
+            for r in found:
+                r["day"] = _day(r["created_at"])
+            values.update(found=found, total=total, page=page, pages=pages)
+        elif tab == "ask":
+            values["ask_list"] = "done" if args.get("list") == "done" else "not"
+            waiting = review_ask.not_asked(conn, now)
+            asked = review_ask.requested(conn, now)
+            for item in waiting:
+                item["day"] = _day(item["done_at"])
+            for item in asked:
+                item["day"] = item["at"][8:10] + "." + item["at"][5:7] + " " + item["at"][11:16] if item["at"] else ""
+            values.update(waiting=waiting, asked=asked, window_open=review_ask.window_open(conn, now),
+                          next_window=review_ask.next_window(conn, now), max_manual=review_ask.MAX_MANUAL,
+                          asked_counts={"got": sum(1 for a in asked if a["kind"] == "ok"),
+                                        "wait": sum(1 for a in asked if a["state"].startswith("ждём")),
+                                        "none": sum(1 for a in asked if a["state"].startswith("нет отзыва"))})
+            chosen = [o for o in (_int(v) for v in args.getlist("o")) if o is not None]
+            if args.get("confirm") and chosen:
+                pick = [w for w in waiting if w["order_id"] in chosen][:review_ask.MAX_MANUAL]
+                sample = ""
+                if pick:
+                    sample = order_templates.render(conn, orders.get_card(conn, pick[0]["order_id"]),
+                                                    message_texts.body(conn, message_texts.REVIEW_ASK), now)[0]
+                values.update(confirm=pick, confirm_text=sample, confirm_dropped=len(chosen) - len(pick))
+        ids = sorted({r["order_id"] for r in values.get("found", []) if r.get("order_id")})
+        info = {}
+        if ids:                                                            # «Похоже: заказ №N (имя, выдан ДД.ММ)»
+            for order_id, client, entered, mim in conn.execute("SELECT id, client_name, entered_at, webmim_number FROM order_card WHERE id IN (%s)"
+                                                               % ",".join("?" * len(ids)), ids):
+                info[order_id] = {"client": client, "day": entered[8:10] + "." + entered[5:7] if entered else "", "mim": mim}
+        values["order_info"] = info
+        return render_template("reviews.html", **values)
 
     @app.route("/reviews/refresh", methods=["POST"])
     @login_required
@@ -81,7 +214,7 @@ def register(app):
             flash("Отзывы обновлены: аккаунтов %d." % done, "ok")
         for line in failed:
             flash("Не загружено — %s" % line, "error")
-        return redirect(BACK)
+        return redirect(_back(BACK))
 
     @app.route("/reviews/account/<int:account_id>", methods=["POST"])
     @login_required
@@ -96,7 +229,7 @@ def register(app):
         flash("Настройки аккаунта сохранены." if changed else "Настройки не менялись.", "ok")
         if f.get("ask_on") == "1" and f.get("load_on") != "1":
             flash(reviews.ASK_NEEDS_LOAD, "error")
-        return redirect(BACK + "#acc-%d" % account_id)
+        return redirect(_back(BACK + "?tab=settings", "#acc-%d" % account_id))
 
     @app.route("/reviews/<int:row_id>/answer", methods=["POST"])
     @login_required
@@ -115,10 +248,10 @@ def register(app):
             flash("Ответ отправлен на Авито (появится после проверки Авито).", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
-            return redirect(BACK)
+            return redirect(_back(BACK))
         except (OSError, SecretKeyError):                              # a timeout too: the answer may have gone
             flash(UNKNOWN, "error")
-        return redirect(BACK + "#r-%d" % row_id)
+        return redirect(_back(BACK, "#r-%d" % row_id))
 
     @app.route("/reviews/<int:row_id>/answer/delete", methods=["POST"])
     @login_required
@@ -135,7 +268,7 @@ def register(app):
             flash(str(err), "error")
         except (OSError, SecretKeyError):
             flash(UNKNOWN.replace("дошёл ли ответ", "удалён ли ответ"), "error")
-        return redirect(BACK + "#r-%d" % row_id)
+        return redirect(_back(BACK, "#r-%d" % row_id))
 
     @app.route("/reviews/<int:row_id>/link", methods=["POST"])
     @login_required
@@ -151,7 +284,7 @@ def register(app):
             flash("Отзыв привязан к заказу №%d." % order_id if order_id else "Привязка к заказу снята.", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
-        return redirect(BACK + "#r-%d" % row_id)
+        return redirect(_back(BACK, "#r-%d" % row_id))
 
     @app.route("/reviews/templates", methods=["POST"])
     @login_required
@@ -163,7 +296,7 @@ def register(app):
             flash("Шаблон ответа сохранён.", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
-        return redirect(BACK + "#templates")
+        return redirect(_back(BACK + "?tab=settings", "#templates"))
 
     @app.route("/reviews/templates/<int:template_id>/delete", methods=["POST"])
     @login_required
@@ -174,7 +307,7 @@ def register(app):
             flash("Шаблон ответа удалён.", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
-        return redirect(BACK + "#templates")
+        return redirect(_back(BACK + "?tab=settings", "#templates"))
 
     @app.route("/reviews/ask", methods=["POST"])
     @login_required
@@ -186,7 +319,7 @@ def register(app):
             flash("Настройки просьбы об отзыве сохранены.", "ok")
         except reviews.ReviewError as err:
             flash(str(err), "error")
-        return redirect(BACK + "#ask")
+        return redirect(_back(BACK + "?tab=settings", "#ask"))
 
     @app.route("/reviews/ask/auto", methods=["POST"])
     @login_required
@@ -197,4 +330,111 @@ def register(app):
         on = request.form.get("on") == "1"
         changed = review_ask.set_auto(get_conn(), on, local_iso(), author())
         flash(("Автозапрос отзывов %s." % ("включён" if on else "выключен")) if changed else "Настройка не менялась.", "ok")
-        return redirect(BACK + "#ask")
+        return redirect(_back(BACK + "?tab=settings", "#ask"))
+
+    @app.route("/reviews/links", methods=["POST"])
+    @login_required
+    def reviews_links():
+        """«Верно» / «Не тот» of one review or of the ticked ones (Avito or Yandex Maps): the journal of each order gets its line."""
+        _who()
+        source = request.form.get("source") if request.form.get("source") in reviews.TABLES else "avito"
+        action = request.form.get("action")
+        ids = _ids()
+        try:
+            if not ids:
+                raise reviews.ReviewError("Отметьте отзывы галочками.")
+            changed = reviews.set_links(get_conn(), source, ids, action, local_iso(), author())
+            word = "подтверждена" if action == "confirm" else "снята"
+            flash("Привязка %s: отзывов %d." % (word, changed) if changed else "Нечего менять: у выбранных отзывов нет такой привязки.",
+                  "ok" if changed else "error")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        anchor = "#%s-%d" % ("y" if source == "yandex" else "r", ids[0]) if len(ids) == 1 else ""
+        return redirect(_back(BACK, anchor))
+
+    @app.route("/reviews/yandex", methods=["POST"])
+    @login_required
+    def reviews_yandex_add():
+        _who()
+        try:
+            review_id = yandex.add(get_conn(), request.form, local_iso(), author())
+            flash("Отзыв с Яндекс Карт добавлен.", "ok")
+            return redirect(_back(BACK + "?src=yandex", "#y-%d" % review_id))
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?src=yandex"))
+
+    @app.route("/reviews/yandex/<int:review_id>", methods=["POST"])
+    @login_required
+    def reviews_yandex_edit(review_id):
+        _who()
+        try:
+            yandex.update(get_conn(), review_id, request.form, local_iso(), author())
+            flash("Отзыв изменён.", "ok")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?src=yandex", "#y-%d" % review_id))
+
+    @app.route("/reviews/yandex/<int:review_id>/delete", methods=["POST"])
+    @login_required
+    def reviews_yandex_delete(review_id):
+        _who()
+        try:
+            yandex.delete(get_conn(), review_id, local_iso(), author())
+            flash("Отзыв удалён.", "ok")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?src=yandex"))
+
+    @app.route("/reviews/yandex/<int:review_id>/answer", methods=["POST"])
+    @login_required
+    def reviews_yandex_answer(review_id):
+        """«Ответили в Яндексе»: a mark and our text for the count; nothing is sent."""
+        _who()
+        try:
+            on = request.form.get("answered") == "1"
+            yandex.set_answer(get_conn(), review_id, on, request.form.get("text"), local_iso(), author())
+            flash("Отмечено: ответили в Яндексе." if on else "Отметка ответа снята.", "ok")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?src=yandex", "#y-%d" % review_id))
+
+    @app.route("/reviews/yandex/<int:review_id>/link", methods=["POST"])
+    @login_required
+    def reviews_yandex_link(review_id):
+        _who()
+        conn = get_conn()
+        raw = str(request.form.get("order_id") or "").strip()
+        order_id = _int(raw)
+        try:
+            if raw and order_id is None:
+                raise reviews.ReviewError("Номер заказа — число.")
+            if order_id is None:
+                reviews.set_links(conn, "yandex", [review_id], "reject", local_iso(), author())
+                flash("Привязка к заказу снята.", "ok")
+            else:
+                reviews.tie(conn, "yandex", review_id, order_id, local_iso(), author())
+                flash("Отзыв привязан к заказу №%d." % order_id, "ok")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?src=yandex", "#y-%d" % review_id))
+
+    @app.route("/reviews/ask/send", methods=["POST"])
+    @login_required
+    def reviews_ask_send():
+        """«Попросить» / «Попросить выбранных» after the window that showed the text: sent into the chat at once (a person's press; the
+        switch «Автозапрос» is of the automatic only), or, outside the window, put off to its start («queue»). At most MAX_MANUAL."""
+        _who()
+        conn, now = get_conn(), local_iso()
+        ids = _ids("o")
+        if not ids:
+            flash("Отметьте заказы галочками.", "error")
+            return redirect(BACK + "?tab=ask")
+        if len(ids) > review_ask.MAX_MANUAL:
+            flash("За раз — не больше %d заказов: отправлены первые %d." % (review_ask.MAX_MANUAL, review_ask.MAX_MANUAL), "error")
+        made = review_ask.ask(conn, ids, _deliver(conn, now), now, author(), queue=request.form.get("mode") == "queue")
+        parts = [("отправлено", made["sent"]), ("в очереди до начала окна", made["queued"]), ("не отправлено", made["failed"]),
+                 ("неизвестно, ушло ли", made["unknown"]), ("пропущено (уже просили или есть отзыв)", made["skipped"])]
+        line = ", ".join("%s: %d" % (word, n) for word, n in parts if n)
+        flash("Просьба об отзыве — %s." % (line or "нечего отправлять"), "error" if made["failed"] or made["unknown"] else "ok")
+        return redirect(BACK + "?tab=ask&list=done" if made["sent"] or made["queued"] else BACK + "?tab=ask")

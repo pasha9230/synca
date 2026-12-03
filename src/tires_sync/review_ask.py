@@ -137,9 +137,11 @@ def _task(conn, card: dict, text: str, why: str, now: str) -> bool:
 
 def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, int]:
     """One look (the minute's chats-sync). `now`: Moscow time. `deliver(chat_row, text, token)`: chats.send_reply by the chat's account; None
-    when the keys cannot be read (then a due send waits). Returns the counts {"sent", "task", "skipped", "unknown", "failed", "closed"}."""
+    when the keys cannot be read (then a due send waits). Returns the counts {"sent", "task", "skipped", "unknown", "failed", "closed", "queued"}
+(«queued»: the requests a person put off to the window, sent now)."""
     from . import chats, order_manager
     made = {"sent": 0, "task": 0, "skipped": 0, "unknown": 0, "failed": 0, "closed": _close_left(conn, now)}
+    made["queued"] = send_queued(conn, now, deliver, max_sends)    # the requests a person put off to the window (2026-12-03)
     asking = avito_reviews.ask_accounts(conn)
     when = _at(now)
     if not asking or when is None:
@@ -162,7 +164,7 @@ def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, 
             continue
         chain_ids = _chain_ids(conn, order_id)
         marks = ",".join("?" * len(chain_ids))
-        asked = conn.execute("SELECT order_id FROM review_ask WHERE status IN ('sent', 'task', 'unknown') AND (order_id IN (%s) OR chat_row = ?) "
+        asked = conn.execute("SELECT order_id FROM review_ask WHERE status IN ('sent', 'task', 'unknown', 'queued', 'sending') AND (order_id IN (%s) OR chat_row = ?) "
                              "LIMIT 1" % marks, chain_ids + [chat_row]).fetchone()
         if asked is not None:
             why = "отзыв уже просили по заказу №%d (та же цепочка или тот же чат)" % asked[0]
@@ -216,3 +218,212 @@ def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, 
             made["failed"] += 1
         conn.commit()
     return made
+
+
+# ---- «Попросить отзыв» by a person (the owner 2026-12-03): the lists «Не оставили» / «Запрошено» and the press «Попросить» --------------
+
+ACTIVE = ("sent", "task", "unknown", "queued", "sending")          # a request of the chain or the chat that stands: never a second one
+MAX_MANUAL = 50                                       # orders per press «Попросить выбранных»
+LIST_DAYS = 30                                        # «Не оставили»: the orders that came to «Выполнено» in the last 30 days
+WAIT_DAYS = 7                                         # «Запрошено»: after 7 days without a review — «нет отзыва N дней»
+HOW = {"auto": "авто", "manual": "вручную", "task": "задача менеджеру"}
+
+
+def _eligible(conn, order_id: int, asking: dict, own: bool = False):
+    """(chat, chain ids, why not): the order may be asked now — in «Выполнено», with an Avito chat that may write, of an account whose
+    «Просить отзыв» is on, no request of its chain or chat stands, no review is tied to the chain. `own`: its own queued row is not «asked»."""
+    from . import order_manager
+    row = conn.execute("SELECT s.role FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (int(order_id),)).fetchone()
+    if row is None or row[0] != "done":
+        return None, [], "заказ не в «Выполнено»"
+    chat_row, why = order_manager._client_chat(conn, order_id)
+    if chat_row is None:
+        return None, [], why
+    chat = _chat(conn, chat_row)
+    if chat["account_id"] not in asking:
+        return chat, [], "у аккаунта чата выключено «Просить отзыв»"
+    chain_ids = _chain_ids(conn, order_id)
+    marks = ",".join("?" * len(chain_ids))
+    asked = conn.execute("SELECT order_id FROM review_ask WHERE status IN (%s) AND (order_id IN (%s) OR chat_row = ?) %s LIMIT 1"
+                         % (",".join("?" * len(ACTIVE)), marks, "AND NOT (order_id = ? AND status = 'queued')" if own else ""),
+                         list(ACTIVE) + chain_ids + [chat_row] + ([int(order_id)] if own else [])).fetchone()
+    if asked is not None:
+        return chat, chain_ids, "отзыв уже просили по заказу №%d (та же цепочка или тот же чат)" % asked[0]
+    if avito_reviews.reviewed(conn, chain_ids, chat):
+        return chat, chain_ids, "клиент уже оставил отзыв"
+    return chat, chain_ids, ""
+
+
+def _accounts(conn) -> dict:
+    return {r[0]: r[1] for r in conn.execute("SELECT id, name FROM account")}
+
+
+def not_asked(conn, now: str) -> List[dict]:
+    """«Не оставили»: the orders of the last LIST_DAYS days that may be asked (_eligible), newest first."""
+    when = _at(now)
+    asking = avito_reviews.ask_accounts(conn)
+    if when is None or not asking:
+        return []
+    names = _accounts(conn)
+    oldest = (when - timedelta(days=LIST_DAYS)).isoformat(timespec="seconds")
+    found = []
+    for order_id, client, mim, entered in conn.execute(
+            "SELECT c.id, c.client_name, c.webmim_number, c.entered_at FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
+            "WHERE s.role = 'done' AND c.entered_at >= ? ORDER BY c.entered_at DESC, c.id DESC", (oldest,)).fetchall():
+        chat, _chain, why = _eligible(conn, order_id, asking)
+        if why:
+            continue
+        found.append({"order_id": order_id, "client": client or chat.get("peer_name") or "", "mim": mim, "done_at": entered,
+                      "account_id": chat["account_id"], "account": names.get(chat["account_id"], ""), "chat_row": chat["id"]})
+    return found
+
+
+def _upsert(conn, order_id: int, chain_ids: List[int], chat: dict, status: str, why: str, token: str, now: str, how: str, by: str,
+            due: str = "") -> None:
+    conn.execute("INSERT INTO review_ask (order_id, chain, chat_row, account_id, status, why, token, at, how, by_user, due_at) "
+                 "VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (order_id) DO UPDATE SET chain = excluded.chain, chat_row = excluded.chat_row, "
+                 "account_id = excluded.account_id, status = excluded.status, why = excluded.why, token = excluded.token, at = excluded.at, "
+                 "how = excluded.how, by_user = excluded.by_user, due_at = excluded.due_at",
+                 (order_id, min(chain_ids), chat["id"], chat["account_id"], status, why, token, now, how, by, due))
+
+
+def window_open(conn, now: str) -> bool:
+    rules, when = settings(conn), _at(now)
+    return when is not None and rules["start"] <= when.hour < rules["end"]
+
+
+def next_window(conn, now: str) -> str:
+    """The start of the next window of sending (today's, if it has not begun yet, else tomorrow's)."""
+    rules, when = settings(conn), _at(now)
+    start = when.replace(hour=rules["start"], minute=0, second=0, microsecond=0)
+    if when >= start:
+        start += timedelta(days=1)
+    return start.isoformat(timespec="seconds")
+
+
+def _send(conn, order_id: int, chain_ids: List[int], chat: dict, deliver, now: str, by: str, queued: bool = False) -> str:
+    """One request of a person: through order_manager.send_to_client (the send mark, the guards of the chat); the journal of the order.
+    The mark is one per order («review-manual-<id>», no time in it): two windows pressing at once send one message — the second finds the
+    first one sent (or still sending: «unknown»), never a second text. A request from the queue that did not go becomes the manager's task,
+    as the automatic's."""
+    from . import order_manager
+    card = orders.get_card(conn, order_id)
+    body = message_texts.body(conn, message_texts.REVIEW_ASK)
+    token = "review-manual-%d" % order_id
+    _upsert(conn, order_id, chain_ids, chat, "sending", "", token, now, "manual", by)       # a second window sees the request standing
+    conn.commit()
+    status, why, copy = order_manager.send_to_client(conn, card, body, token, deliver, now)
+    if status == "sent":
+        _upsert(conn, order_id, chain_ids, chat, "sent", "", token, now, "manual", by)
+        orders.add_event(conn, order_id, now, by, "chat", SENT + templates.render(conn, card, body, now)[0] + " (вручную)", level="green")
+    elif status == "unknown":
+        _upsert(conn, order_id, chain_ids, chat, "unknown", why, token, now, "manual", by)
+        orders.add_event(conn, order_id, now, by, "chat", "Просьба об отзыве: %s. Проверьте чат Авито заказа, повторно не отправляйте." % why, level="red")
+    elif queued:
+        status = "failed"
+        _task(conn, card, copy or templates.render(conn, card, body, now, mark=True)[0], "не отправилось из очереди: %s" % why, now)
+        _upsert(conn, order_id, chain_ids, chat, "task", why, token, now, "task", by)
+        orders.add_event(conn, order_id, now, AUTHOR, "chat", "Просьба об отзыве из очереди не отправлена: %s" % why, level="red")
+    else:
+        status = "failed"
+        _upsert(conn, order_id, chain_ids, chat, "failed", why, token, now, "manual", by)
+        orders.add_event(conn, order_id, now, by, "chat", "Просьба об отзыве не отправлена: %s" % why, level="red")
+    conn.commit()
+    return status
+
+
+def ask(conn, order_ids: List[int], deliver, now: str, by: str, queue: bool = False) -> Dict[str, int]:
+    """«Попросить» / «Попросить выбранных» (at most MAX_MANUAL): the explicit press of a person sends at once (the switch «Автозапрос»
+    is of the automatic only). Outside the window with `queue`: put off to the start of the next window (tick sends it). An order that may not
+    be asked (_eligible) is passed. Returns {"sent", "queued", "unknown", "failed", "skipped"}."""
+    made = {"sent": 0, "queued": 0, "unknown": 0, "failed": 0, "skipped": 0}
+    asking = avito_reviews.ask_accounts(conn)
+    later = queue and not window_open(conn, now)
+    for order_id in list(dict.fromkeys(int(o) for o in order_ids))[:MAX_MANUAL]:
+        chat, chain_ids, why = _eligible(conn, order_id, asking)
+        if why:
+            made["skipped"] += 1
+            continue
+        if later:
+            due = next_window(conn, now)
+            _upsert(conn, order_id, chain_ids, chat, "queued", "", "", now, "manual", by, due)
+            orders.add_event(conn, order_id, now, by, "chat", "Просьба об отзыве в очереди: уйдёт в чат Авито %s.%s в %s" % (due[8:10], due[5:7], due[11:16]))
+            conn.commit()
+            made["queued"] += 1
+            continue
+        made[_send(conn, order_id, chain_ids, chat, deliver, now, by)] += 1
+    return made
+
+
+def send_queued(conn, now: str, deliver, max_sends: int = MAX_SENDS) -> int:
+    """The requests put off by a person go once their moment came and the window is open (the minute's tick), at most `max_sends` a run,
+    as the automatic's; a client who waits for our answer is not written to now (the next look). An order no longer to be asked (left
+    «Выполнено», a review came, «Просить отзыв» of the account turned off) is passed with a line in its journal. Returns the sent ones."""
+    from . import chats
+    if not window_open(conn, now):
+        return 0
+    asking, sent, tried = avito_reviews.ask_accounts(conn), 0, 0
+    for order_id, by in conn.execute("SELECT order_id, by_user FROM review_ask WHERE status = 'queued' AND due_at <= ? ORDER BY due_at, order_id",
+                                     (now,)).fetchall():
+        chat, chain_ids, why = _eligible(conn, order_id, asking, own=True)
+        if why:
+            conn.execute("UPDATE review_ask SET status = 'skipped', why = ? WHERE order_id = ?", (why, order_id))
+            orders.add_event(conn, order_id, now, AUTHOR, "rule", "Просьба об отзыве из очереди не отправлена: %s" % why, level="yellow")
+            conn.commit()
+            continue
+        if deliver is None or tried >= max_sends:                  # the keys cannot be read now, or enough for this run: the next look
+            break
+        if chats._unread(conn, chat["id"]):                        # the client waits for an answer: our message would count as one
+            continue
+        tried += 1
+        sent += _send(conn, order_id, chain_ids, chat, deliver, now, by or AUTHOR, queued=True) == "sent"
+    return sent
+
+
+def requested(conn, now: str, limit: int = 300) -> List[dict]:
+    """«Запрошено»: every request (not the passed ones), newest first — when, how, who, and how it ended: a review tied to the chain (its
+    link), still waiting, no review for N days, queued, an error of the send."""
+    when = _at(now)
+    names = _accounts(conn)
+    found = []
+    for order_id, chain, account_id, status, why, at, how, by, due, client, mim in conn.execute(
+            "SELECT a.order_id, a.chain, a.account_id, a.status, a.why, a.at, a.how, a.by_user, a.due_at, c.client_name, c.webmim_number "
+            "FROM review_ask a LEFT JOIN order_card c ON c.id = a.order_id WHERE a.status != 'skipped' ORDER BY a.at DESC, a.order_id DESC LIMIT ?",
+            (int(limit),)).fetchall():
+        how = how or ("task" if status == "task" else "auto")
+        ids = _chain_ids(conn, order_id)
+        marks = ",".join("?" * len(ids))
+        got = conn.execute("SELECT id, account_id, score FROM avito_review WHERE order_id IN (%s) ORDER BY created_at DESC LIMIT 1" % marks, ids).fetchone()
+        ya = None if got else conn.execute("SELECT id, score FROM yandex_review WHERE deleted = 0 AND order_id IN (%s) ORDER BY day DESC LIMIT 1" % marks,
+                                           ids).fetchone()
+        item = {"order_id": order_id, "client": client or "", "mim": mim or "", "account": names.get(account_id, ""), "at": at, "how": how,
+                "how_name": HOW.get(how, how), "by": by or ("система" if how != "manual" else ""), "why": why, "href": "", "state": "", "kind": ""}
+        sent_at = at
+        if status == "task":
+            task = conn.execute("SELECT status, done_at FROM order_task WHERE order_id = ? AND rule_id = ? ORDER BY id DESC LIMIT 1",
+                                (order_id, REVIEW_RULE)).fetchone()
+            if task is None or task[0] in ("pending", "error", "running"):
+                item.update(state="задача ждёт менеджера", kind="pend")
+            elif task[0] == "skipped":
+                item.update(state="пропущено: %s" % (why or "заказ ушёл из «Выполнено»"), kind="neutral")
+            else:
+                sent_at = task[1] or at
+        if got:
+            item.update(state="отзыв получен ★%d" % got[2], kind="ok", href="/reviews?src=a%d&r=%d#r-%d" % (got[1], got[0], got[0]))
+        elif ya:
+            item.update(state="отзыв на Картах ★%d" % ya[1], kind="ok", href="/reviews?src=yandex&r=%d#y-%d" % (ya[0], ya[0]))
+        elif status == "queued":
+            item.update(state="в очереди до %s.%s %s" % (due[8:10], due[5:7], due[11:16]), kind="brand")
+        elif status == "failed":
+            item.update(state="ошибка отправки: %s" % why, kind="err")
+        elif status == "unknown":
+            item.update(state="неизвестно, ушло ли — проверьте чат", kind="err")
+        elif status == "sending":
+            item.update(state="отправляется…", kind="neutral")
+        elif not item["state"]:
+            start = _at(sent_at)
+            days = (when - start).days if when and start else 0
+            item.update(state=("нет отзыва %d дн." % days) if days >= WAIT_DAYS else "ждём · %d дн." % days,
+                        kind="warn" if days >= WAIT_DAYS else "neutral")
+        found.append(item)
+    return found
