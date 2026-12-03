@@ -51,4 +51,41 @@
     }
     area.focus();
   });
+
+  /* «Настройки → Аккаунты Авито» (2026-12-04): a tick saves itself — only its row goes to /reviews/accounts (the other accounts are
+     never rewritten from this page), the row's ticks wait while it is sent, then show what was saved; «Сохранено» (or «Не сохранено»
+     and the tick goes back). «Сохранить всё» is then hidden. «всем»/«никому» of a column post the form. */
+  var flagsForm = document.querySelector("form[data-flags-form]");
+  if (flagsForm && window.fetch && window.FormData) {
+    var saveAll = flagsForm.querySelector("[data-save-all]"), note = flagsForm.querySelector("[data-autosave-note]");
+    if (saveAll) saveAll.hidden = true;
+    if (note) note.hidden = false;
+    document.addEventListener("change", function (e) {
+      var box = e.target;
+      if (!box || !box.hasAttribute || !box.hasAttribute("data-flag")) return;
+      var row = box.closest("tr"), out = row && row.querySelector("[data-saved]");
+      if (!row) return;
+      var id = row.getAttribute("data-flags"), boxes = row.querySelectorAll("input[data-flag]"), body = new FormData();
+      var csrf = flagsForm.querySelector("input[name=csrf]");
+      body.append("csrf", csrf ? csrf.value : "");
+      body.append("ids", id);
+      boxes.forEach(function (b) { if (b.checked) body.append(b.name, "1"); b.disabled = true; });
+      if (out) out.textContent = "Сохраняю…";
+      fetch(flagsForm.action, {method: "POST", body: body, credentials: "same-origin",
+                               headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (data) {
+          var saved = (data.flags || {})[id], w = row.querySelector("[data-ask-needs-load]");
+          if (!saved) throw new Error("no row");
+          boxes.forEach(function (b) { var key = b.name.split("-")[0]; if (key in saved) b.checked = !!saved[key]; });
+          if (w) w.hidden = (data.needs_load || []).map(String).indexOf(id) < 0;
+          if (out) out.textContent = "Сохранено ✓";
+        })
+        .catch(function () {
+          box.checked = !box.checked;
+          if (out) out.textContent = "Не сохранено — обновите страницу";
+        })
+        .then(function () { boxes.forEach(function (b) { b.disabled = false; }); });
+    });
+  }
 })();
