@@ -6,7 +6,7 @@
   var src = document.getElementById("dash-data");
   if (!root || !src) return;
   var data;
-  try { data = JSON.parse(src.textContent); } catch (e) { return; }
+  try { data = JSON.parse(src.getAttribute("data-json")); } catch (e) { return; }
 
   var fmt = function (n) { return Math.round(n).toLocaleString("ru-RU"); };
   var rub = function (n) { return (n < 0 ? "−" : "") + fmt(Math.abs(n)) + " ₽"; };

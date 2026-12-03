@@ -151,7 +151,7 @@
 <div class="card-body table-x">{% if d.accounts %}<table class="table"><thead><tr><th>Аккаунт</th><th>Шин продано</th><th>Наценка</th><th>Расходы</th><th>Чистая прибыль</th><th>Прибыль на шину</th><th>Авито</th><th>Авито на шину</th>{% if d.terms_accounts %}<th>Доходность по условиям</th>{% endif %}</tr></thead><tbody>
 {% for r in d.accounts %}<tr data-account="{{ r.name }}"><td>{{ r.name }}</td><td>{{ r.pieces }}</td><td>{{ r.profit|money }}</td><td>{{ r.expenses|money }}</td><td>{{ r.net|money }}</td><td>{{ r.net_per_tyre|money }}</td><td>{{ r.avito|money }}</td><td>{{ r.avito_per_tyre|money }}</td>{% if d.terms_accounts %}{% set t = d.terms_accounts.get(r.name) %}<td data-account-terms>{{ t.margin|money if t else "—" }}</td>{% endif %}</tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Продаж нет.</p>{% endif %}</div></section>
 </details>
-<script type="application/json" id="dash-data">{{ ch|tojson }}</script>
+<div hidden id="dash-data" data-json='{{ ch|tojson }}'></div>{# no inline script tag (CSP, test_review3_fixes); tojson escapes the quote, <, > and & #}
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='vendor/chart-4.4.1.umd.min.js') }}"></script><script src="{{ url_for('static', filename='finance_dash.js') }}"></script>{% endblock %}

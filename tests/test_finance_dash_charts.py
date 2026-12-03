@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from html import unescape
 import time
 
 import pytest
@@ -19,9 +20,9 @@ PERIOD = "/dashboard?p=custom&from=2026-11-16&to=2026-11-30"
 
 def page_data(client, url):
     html = client.get(url).get_data(as_text=True)
-    found = re.search(r'<script type="application/json" id="dash-data">(.*?)</script>', html, re.S)
+    found = re.search(r"<div hidden id=\"dash-data\" data-json='(.*?)'>", html, re.S)
     assert found, "no data of the charts in the page"
-    return html, json.loads(found.group(1))
+    return html, json.loads(unescape(found.group(1)))
 
 
 def kpi(data, key):
