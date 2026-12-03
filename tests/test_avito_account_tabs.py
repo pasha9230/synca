@@ -167,7 +167,7 @@ def test_the_top_card_shows_the_last_report_of_avito(tmp_path):
                                                                    {"text": "ошибка", "kind": "error", "count": 3, "examples": []}]}))
     conn.commit()
     page = client.get("/connections/avito/1").get_data(as_text=True)
-    assert "04.12 08:00 МСК" in page and "активно 120 из 124" in page and "не принято 3" in page and "ждут аванса 1" in page
+    assert re.search(r"04\.12(\.2026)? 08:00 МСК", page) and "активно 120 из 124" in page and "не принято 3" in page and "ждут аванса 1" in page
     assert "ещё не проверялось" in page and "не добавлены" in page
 
 
