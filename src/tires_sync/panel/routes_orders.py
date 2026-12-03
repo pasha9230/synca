@@ -2362,7 +2362,8 @@ def register(app) -> None:
         if order is None or oth_storage.record_of(conn, order) is None:
             return None
         return {"order": order, "record": oth_storage.record_of(conn, order), "why": oth_storage.why_not_back(conn, order),
-                "can": can_post("order_storage_back")}
+                "can": can_post("order_storage_back"),
+                "refused": oth_storage.refused_client(conn, card) if card["id"] != order else None}     # who refused (the owner 2026-12-04)
 
     def storage_back(conn, card_id):
         """«Вернуть заказ клиенту»: the order cancelled by the move to «На ОТХ» leaves «Отмена» for «Товар на точке» with its numbers, its

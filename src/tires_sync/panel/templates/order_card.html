@@ -27,6 +27,7 @@
 {% endif %}
 {% if storage %}<div class="flash flash--info" id="oth-storage" data-oth-storage><div class="flash-text stack">
 {% if storage.record == c.id %}<b>Запись хранения: шины без клиента</b><span class="small">Из заказа №<a href="/orders/{{ storage.order }}">{{ storage.order }}</a> (клиент отказался). Новый клиент берёт запись целиком новым заказом («Взять с ОТХ» в новом заказе).</span>
+{% if storage.refused %}{% set r = storage.refused %}<span class="small" data-refused-client>Клиент отказался: <b>{{ r.name or "без имени" }}</b>{% if r.phone %} · {{ r.phone|phone }}{% endif %}{% for ch in r.chats %} · <a href="/chats/{{ ch.id }}">чат Ч-{{ ch.id }}</a>{% endfor %} — данные и чат остаются в заказе №<a href="/orders/{{ r.order }}">{{ r.order }}</a>, пока шины не продадут с ОТХ или не вернут поставщику. Ему ничего не отправляется: новый покупатель получит свой заказ и свой чат.</span>{% endif %}
 {% else %}<b>Заказ отменён: клиент отказался</b><span class="small">Шины лежат на ОТХ, запись №<a href="/orders/{{ storage.record }}">{{ storage.record }}</a>.</span>{% endif %}
 {% if storage.why %}<span class="small muted">{{ storage.why }}</span>
 {% elif storage.can %}<form method="post" action="/orders/{{ c.id }}/storage-back" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--sm">Вернуть заказ клиенту</button> <span class="small muted">тот же клиент передумал: заказ №{{ storage.order }} снова на «{{ stage_name("at_point") }}», номер без «О»</span></form>{% endif %}

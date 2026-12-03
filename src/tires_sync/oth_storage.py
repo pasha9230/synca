@@ -337,6 +337,29 @@ def restore(conn, a_id, now: str, author: str) -> int:
     return x
 
 
+def refused_client(conn, card: dict) -> Optional[dict]:
+    """«Клиент отказался» on the card of a record of storage (the owner 2026-12-04): who refused the tyres, read from the cancelled order A
+    — its name, phone and Avito chats stay there untouched (split never clears them). Shown while the record still holds the tyres (on
+    «На ОТХ», the agreement or «На возврат», not taken, not given back); after a sale from «На ОТХ» or the return to the supplier the record
+    names only the order. The look only: nothing of A is copied into the record, so no rule, autosend or message of the record ever reaches
+    that client, and the order that takes the tyres keeps its own client and chat. None for any other order."""
+    mark = record(conn, card["id"])
+    if mark is None or mark.get("state") != HELD or mark.get("to") or card["stage"].get("code") not in orders.RETURN_STAGES:
+        return None
+    try:
+        a = orders._row(conn, int(mark["order"]))
+    except (orders.OrderError, KeyError, TypeError, ValueError):
+        return None
+    if a is None:
+        return None
+    from . import chats
+    found = [{"id": ch["id"], "name": ch["peer_name"] or "без имени"} for ch in chats.chats_of_order(conn, int(mark["order"]))]
+    name, phone = str(a["client_name"] or "").strip(), str(a["client_phone"] or "").strip()
+    if not (name or phone or found):
+        return None
+    return {"order": int(mark["order"]), "name": name, "phone": phone, "chats": found}
+
+
 def waits(conn, card: dict) -> bool:
     """The order stands cancelled by the split and its tyres still lie in its record on «На ОТХ»: the client may still be called back."""
     return card["stage"]["code"] == "cancel" and record_of(conn, card["id"]) is not None and why_not_back(conn, card["id"]) is None
