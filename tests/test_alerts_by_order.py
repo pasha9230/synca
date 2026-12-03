@@ -17,7 +17,7 @@ def row_ids(html, order_id):
 
 
 def rows_of(html):
-    return re.findall(r'<td class="nowrap"><a href="([^"]+)">', html)
+    return [h.split("?")[0] for h in re.findall(r'<td class="nowrap"><a href="([^"]+)">', html)]     # the link opens the event (2026-12-04)
 
 
 def test_one_row_per_order_red_first_and_no_green(tmp_path):
