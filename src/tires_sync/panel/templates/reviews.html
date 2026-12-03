@@ -182,7 +182,7 @@
 </div>
 <div class="modal-foot"><a class="btn btn--link-gray btn--sm" href="/reviews?tab=ask">Отмена</a>
 {% if not window_open %}<button class="btn btn--secondary btn--sm" name="mode" value="queue">В очередь до {{ next_window[11:16] }}</button>{% endif %}
-<button class="btn btn--primary btn--sm" name="mode" value="now">Отправить {{ "сейчас" if not window_open else "%d %s"|format(confirm|length, plural(confirm|length, "клиенту", "клиентам", "клиентам")) }}</button></div>
+<button class="btn btn--primary btn--sm" name="mode" value="now">{% if not window_open %}Отправить сейчас{% else %}Отправить клиентам: {{ confirm|length }}{% endif %}</button></div>
 </form>
 {% else %}<div class="modal-head"><h3 id="ask-title">Просить некого</h3></div><div class="modal-body"><p style="margin:0">У отмеченных заказов уже просили отзыв или он уже есть.</p></div><div class="modal-foot"><a class="btn btn--secondary btn--sm" href="/reviews?tab=ask">Закрыть</a></div>{% endif %}
 </div></div>

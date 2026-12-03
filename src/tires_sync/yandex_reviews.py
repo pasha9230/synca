@@ -128,15 +128,14 @@ def guess_orders(conn, point_id: Optional[int], author: str, day: str) -> List[i
 
 def relink(conn, review_id: int) -> None:
     """The guess of one review anew (a person's link stays; an order said «Не тот» of is never guessed again)."""
-    row = conn.execute("SELECT point_id, author, day, link_kind FROM yandex_review WHERE id = ?", (int(review_id),)).fetchone()
+    row = conn.execute("SELECT point_id, author, day, link_kind, order_id FROM yandex_review WHERE id = ?", (int(review_id),)).fetchone()
     if row is None or row[3] == "manual":
         return
     no = rejected(conn, "yandex", review_id)
     found = [o for o in guess_orders(conn, row[0], row[1], row[2]) if o not in no]
-    if len(found) == 1:
-        conn.execute("UPDATE yandex_review SET order_id = ?, link_kind = 'possible' WHERE id = ?", (found[0], int(review_id)))
-    else:
-        conn.execute("UPDATE yandex_review SET order_id = NULL, link_kind = ? WHERE id = ?", ("rejected" if no else "", int(review_id)))
+    order_id, kind = (found[0], "possible") if len(found) == 1 else (None, "rejected" if no else "")
+    if (row[4], row[3]) != (order_id, kind):                            # written only when it changed (the minute's look calls it too)
+        conn.execute("UPDATE yandex_review SET order_id = ?, link_kind = ? WHERE id = ?", (order_id, kind, int(review_id)))
 
 
 def relink_all(conn) -> None:

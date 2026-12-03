@@ -286,3 +286,81 @@ def test_the_migrations_only_add(tmp_path):
     assert {"how", "by_user", "due_at", "order_id", "status", "why"} <= columns
     assert conn.execute("SELECT COUNT(*) FROM yandex_review").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM review_link_reject").fetchone()[0] == 0
+
+
+# ---- the review of PR #156: the queue, two windows, the switch of the account ------------------------------------------------------
+
+def _queue(conn, card, by="owner"):
+    late = "2026-12-01T21:30:00"
+    assert review_ask.ask(conn, [card], None, late, by, queue=True)["queued"] == 1
+
+
+@pytest.mark.parametrize("change", ["left", "review", "ask_off"])
+def test_a_queued_request_does_not_go_when_it_is_no_longer_due(env, change):
+    conn, account = env
+    card = done_order(conn, entered="2026-12-01T19:00:00")
+    _queue(conn, card)
+    if change == "left":
+        stage = next(s["id"] for s in orders.list_stages(conn) if s["code"] != "done")
+        conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage, card))
+        conn.commit()
+    elif change == "review":
+        reviews.sync_account(conn, FakeRatings([raw(9, item=111, name="Татьяна")]), account, "2026-12-02T08:00:00")
+    else:
+        reviews.set_account_flags(conn, account, True, False, False, "2026-12-02T08:00:00", "owner")
+    sender = Sender()
+    made = review_ask.tick(conn, "2026-12-02T10:00:00", _deliver(conn, sender, "2026-12-02T10:00:00"))
+    assert made["queued"] == 0 and sender.sent == []
+    assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (card,)).fetchone()[0] == "skipped"
+    assert any("из очереди не отправлена" in t for t in _events(conn, card))
+
+
+def test_a_press_is_refused_when_the_account_does_not_ask(env):
+    conn, account = env
+    card = done_order(conn)
+    reviews.set_account_flags(conn, account, True, False, False, ON, "owner")
+    sender = Sender()
+    made = review_ask.ask(conn, [card], _deliver(conn, sender, "2026-12-01T12:00:00"), "2026-12-01T12:00:00", "owner")
+    assert made["skipped"] == 1 and sender.sent == [] and review_ask.not_asked(conn, "2026-12-01T12:00:00") == []
+
+
+def test_two_windows_pressing_at_once_send_one_message(env):
+    conn, _account = env
+    card = done_order(conn)
+    sender = Sender()
+    chat_ = review_ask._chat(conn, conn.execute("SELECT id FROM avito_chat WHERE chat_id = 'c1'").fetchone()[0])
+    chain = review_ask._chain_ids(conn, card)
+    first = review_ask._send(conn, card, chain, chat_, _deliver(conn, sender, "2026-12-01T12:00:00"), "2026-12-01T12:00:00", "owner")
+    # the second window checked the order before the first one wrote its row, and sends a moment later
+    second = review_ask._send(conn, card, chain, chat_, _deliver(conn, sender, "2026-12-01T12:00:01"), "2026-12-01T12:00:01", "partner1")
+    assert first == "sent" and second == "sent" and len(sender.sent) == 1
+
+
+def test_the_queue_keeps_the_limit_waits_for_an_unread_client_and_a_failure_is_a_task(env):
+    conn, _account = env
+    first = done_order(conn, "c1", entered="2026-12-01T19:00:00")
+    second = done_order(conn, "c2", entered="2026-12-01T19:00:00")
+    _queue(conn, first)
+    _queue(conn, second)
+    sender = Sender()
+    made = review_ask.tick(conn, "2026-12-02T10:00:00", _deliver(conn, sender, "2026-12-02T10:00:00"), max_sends=1)
+    assert made["queued"] == 1 and len(sender.sent) == 1
+    left = second if conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (first,)).fetchone()[0] == "sent" else first
+    real = chats._unread
+    chats._unread = lambda c, row: True                               # the client wrote and waits for our answer
+    try:
+        assert review_ask.tick(conn, "2026-12-02T10:01:00", _deliver(conn, sender, "2026-12-02T10:01:00"))["queued"] == 0
+    finally:
+        chats._unread = real
+    assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (left,)).fetchone()[0] == "queued"
+
+    def broken(row, text, token):
+        raise chats.ChatError("Авито не принял")
+    review_ask.tick(conn, "2026-12-02T10:02:00", broken)
+    assert conn.execute("SELECT status, how FROM review_ask WHERE order_id = ?", (left,)).fetchone() == ("task", "task")
+    assert [t for t in orders_tasks(conn, left)]
+
+
+def orders_tasks(conn, card):
+    from tires_sync import order_engine as engine
+    return [t for t in engine.list_tasks(conn, card) if t["rule_id"] == engine.REVIEW_RULE]
