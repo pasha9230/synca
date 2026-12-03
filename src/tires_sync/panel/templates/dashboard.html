@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
 {% block title %}Главная · Tires Sync{% endblock %}
+{% block body_class %}home-page{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Главная</h1></div>{# no «Последний запуск» here (the owner 2026-11-08, п. 12) #}
 <div class="actions">{% if can_post("feed_update_confirm") %}<a class="btn btn--primary" href="/feed/update">{{ icon("refresh") }}Обновить фид</a>{% endif %}</div></header>
@@ -14,27 +15,27 @@
 <a class="tile" href="/analytics"><span class="tile-label">Прибыль</span><span class="tile-value">{{ day.money_today.profit|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.profit|money }}</span></a>{% endif %}
 </div>
 <div class="stack-lg" style="margin-bottom:var(--s-5)">
-<section class="card" data-tour="attention">
-<div class="card-head"><h3>Требует внимания</h3>{% set attn = extra + (d.attention if can("catalog") else []) %}{% if attn %}<span class="ml-auto badge badge--warn">{{ attn|length }}</span>{% endif %}</div>
+<details class="card home-disclosure" data-tour="attention" open>
+<summary class="card-head"><h3>Требует внимания</h3>{% set attn = extra + (d.attention if can("catalog") else []) %}{% if attn %}<span class="ml-auto badge badge--warn">{{ attn|length }}</span>{% endif %}</summary>
 {% if attn %}<ul class="checklist">
 {% for a in attn %}<li><span><span class="badge badge--{{ 'err' if a.level == 'bad' else 'warn' }} badge--dot">{{ "Нужно сделать" if a.level == "bad" else "Проверьте" }}</span></span>
 <div><div class="cl-title">{{ a.title }}</div><div class="cl-text">{{ a.detail }}</div></div>
 <a class="btn btn--secondary btn--sm" href="{{ a.href }}"{% if a.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ a.action }}</a></li>{% endfor %}
 </ul>{% else %}<div class="card-body"><span class="badge badge--ok badge--dot">Всё в порядке</span> <span class="muted">Внимания ничего не требует: можно не заходить.</span></div>{% endif %}
-</section>
+</details>
 {# «Мои дела»: the orders only, no chats (the owner 2026-11-08); «N заказов» (П3) #}
-<section class="card"><div class="card-head"><h3>Мои дела на сегодня</h3>{% if mine.orders_total %}<span class="sub">{{ mine.orders_total }} {{ plural(mine.orders_total, "заказ", "заказа", "заказов") }}</span>{% endif %}</div>
+<details class="card home-disclosure" open><summary class="card-head"><h3>Мои дела на сегодня</h3>{% if mine.orders_total %}<span class="sub">{{ mine.orders_total }} {{ plural(mine.orders_total, "заказ", "заказа", "заказов") }}</span>{% endif %}</summary>
 {% if mine.orders %}<ul class="checklist">
 {% for o in mine.orders %}<li data-href="/orders/{{ o.id }}" class="is-link"><span>{% if o.overdue %}<span class="badge badge--err badge--dot">Просрочен</span>{% else %}<span class="badge badge--neutral">{{ o.stage }}</span>{% endif %}</span>
 <div><div class="cl-title">Заказ №{{ o.id }}{% if o.client %} · {{ o.client }}{% endif %}</div><div class="cl-text">{{ o.stage }} · {{ o.hours|round|int }} ч на этапе</div></div><a class="btn btn--secondary btn--sm" href="/orders/{{ o.id }}">Открыть</a></li>{% endfor %}
-</ul>{% else %}<div class="card-body muted">На вас сейчас ничего не висит.</div>{% endif %}</section>
+</ul>{% else %}<div class="card-body muted">На вас сейчас ничего не висит.</div>{% endif %}</details>
 {# the feeds: one card «Фид» — the ads of each account and when the feed was updated (П1, п. 12, 13); the last run, the readiness and the
    tiles are on «Фиды»; the morning summary is in «Настройки › Уведомления» (п. 27) #}
 {# one heading «Фид», no «Фиды» over it; «публикация выключена» / «ещё не публиковался» only when «Требует внимания» above does not say
    it already (the design review 2026-11-12: one fact once on a page) #}
 {% set feed_told = attn|selectattr("title", "in", ("Публикация фида выключена", "Фид ещё не публиковался"))|list %}
 {% if can("setup") and d.feeds %}{# not for the chats manager and the viewer (Б1, П4) #}
-<section class="card"><div class="card-head"><h3>Фид</h3><a class="btn btn--link small ml-auto" href="/feeds">Подробнее</a></div>
+<section class="card home-feed"><div class="card-head"><h3>Фид</h3><a class="btn btn--link small ml-auto" href="/feeds">Подробнее</a></div>
 {% set times = d.feeds|map(attribute="public_short")|unique|list %}
 {% for f in d.feeds %}<div class="list-row"><span class="grow">{{ f.title }}{% if not f.live and not feed_told %} <span class="badge badge--warn">публикация выключена</span>{% endif %}{% if times|length > 1 and (f.public_short or not feed_told) %} <span class="muted small">{% if f.public_short %}обновлён {{ f.public_short }}{% else %}ещё не публиковался{% endif %}</span>{% endif %}</span><b class="strong">{{ f.ads }}</b></div>{% endfor %}
 {% if times|length == 1 and (times[0] or not feed_told) %}<div class="list-row muted small">{% if times[0] %}обновлён {{ times[0] }}{% else %}ещё не публиковался{% endif %}</div>{% endif %}

@@ -13,7 +13,7 @@
 {% block content %}
 {% set keep = dict({'q': query, 'p': point or '', 't': tag, 'from': date_from, 'to': date_to}, **flags) %}{# flags: «Отправка ТК», «Предоплата» (tk, pp) #}
 {% set keep_q %}{% for k, v in keep.items() if v %}&amp;{{ k }}={{ v|urlencode }}{% endfor %}{% endset %}
-<header class="page-head"><div><h1>Заказы</h1><p class="sub">Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.</p></div>
+<header class="page-head"><div><h1>Заказы</h1><p class="sub orders-intro">Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.</p></div>
 <div class="actions"><div class="seg" role="group" aria-label="Вид"><a href="/orders?v=board{{ keep_q }}"{% if view == "board" %} class="is-active" aria-current="true"{% endif %}>{{ icon("layers", "i-sm") }}Доска</a><a href="/orders?v=list{{ keep_q }}"{% if view == "list" %} class="is-active" aria-current="true"{% endif %}>{{ icon("report", "i-sm") }}Список</a></div>
 <details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
 {% if has_right("money") %}<a class="menu-item" href="/orders/report">Отчёт</a>{% endif %}
@@ -29,7 +29,7 @@
 {% set more_on = [point, tag, only_stage, returning, date_from or date_to]|select|list|length + flags|length %}
 <form method="get" action="/orders" class="card o2-filters o2-filters--fold{% if more_on %} is-open{% endif %}" data-o2-filters>{# the owner 08.11: the search and «Сбросить» in sight, the rest under «Фильтры» #}
 <input type="hidden" name="v" value="{{ view }}">
-<label class="field o2-f-wide"><span class="label">Поиск</span><span class="input-icon">{{ icon("search") }}<input class="input" name="q" value="{{ query }}" placeholder="Клиент, телефон, № заказа, позиция, размер"></span></label>
+<label class="field o2-f-wide"><span class="label orders-search-label">Поиск</span><span class="input-icon">{{ icon("search") }}<input class="input" name="q" value="{{ query }}" aria-label="Поиск заказов" placeholder="Клиент, телефон, № заказа, позиция, размер"></span></label>
 <button type="button" class="btn btn--secondary" data-filters-toggle aria-expanded="{{ 'true' if more_on else 'false' }}">{{ icon("sliders") }}Фильтры</button><a class="btn btn--secondary o2-reset-btn" href="/orders?v={{ view }}">Сбросить</a>
 <div class="o2-f-more">
 <label class="field"><span class="label">Точка</span><select class="select" name="p"><option value="">Все</option>{% for p in points %}<option value="{{ p.id }}"{% if point == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>

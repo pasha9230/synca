@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional
 
 from .amounts import parse_amount
-from . import economics, order_alerts, sales as sales_store
+from . import calc_terms, economics, order_alerts, sales as sales_store
 
 
 class OrderError(ValueError):
@@ -1048,30 +1048,35 @@ def _qty(value) -> int:
     return qty
 
 
-def item_money(item: dict) -> dict:
-    return economics.unit(float(item["supplier_price"]), float(item["sale_unit"]), item["terms"] or None, float(item["fee_pct"]),
+def item_money(item: dict, pricing: Optional[dict] = None) -> dict:
+    """The money of a position: its kept terms counted by the one rule (calc_terms.counted with `pricing`: a discount brand adds only
+    ЁЖ, the owner 2026-12-03) — the same the sale of it writes (sales.add_sale). The kept terms themselves stay as they are."""
+    terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"))
+    return economics.unit(float(item["supplier_price"]), float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
                           float(item["promo_pct"]), int(item["qty"]))
 
 
-def _item(row) -> dict:
+def _item(row, pricing: Optional[dict] = None) -> dict:
     item = dict(zip([c.strip() for c in ITEM_FIELDS.split(",")], row))
     item["terms"] = json.loads(item["terms"] or "{}")
-    item["money"] = item_money(item)
+    item["money"] = item_money(item, pricing)
     return item
 
 
 def list_items(conn, card_id) -> List[dict]:
-    return [_item(row) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
+    pricing = calc_terms.pricing_of(conn)
+    return [_item(row, pricing) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
 def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     """The positions of many orders, as list_items gives them, in one query per 500 orders (a list of cards, not a query per card).
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
+    pricing = calc_terms.pricing_of(conn) if ids else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):
-            item = _item(row)
+            item = _item(row, pricing)
             out.setdefault(item["order_id"], []).append(item)
     return out
 

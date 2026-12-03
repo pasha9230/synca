@@ -848,6 +848,20 @@ CREATE TABLE IF NOT EXISTS review_ask (
     order_id INTEGER PRIMARY KEY, chain INTEGER, chat_row INTEGER, account_id INTEGER, status TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
     token TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
+-- «Отзывы» (2026-12-03): «Не тот» — the order a person said a review is not of; the guess never ties that review to that order again.
+-- source: 'avito' (avito_review.id) or 'yandex' (yandex_review.id)
+CREATE TABLE IF NOT EXISTS review_link_reject (
+    source TEXT NOT NULL, review INTEGER NOT NULL, order_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (source, review, order_id)
+);
+-- «Отзывы → Яндекс Карты» (yandex_reviews.py, 2026-12-03): Yandex has no API for them, a person types them in. day: YYYY-MM-DD;
+-- link_kind as avito_review ('possible' | 'manual' = confirmed | 'rejected' | ''); answered: «ответили в Яндексе» (only a mark, nothing sent)
+CREATE TABLE IF NOT EXISTS yandex_review (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, point_id INTEGER, author TEXT NOT NULL DEFAULT '', score INTEGER NOT NULL DEFAULT 5,
+    day TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', answered INTEGER NOT NULL DEFAULT 0,
+    answer_text TEXT NOT NULL DEFAULT '', order_id INTEGER, link_kind TEXT NOT NULL DEFAULT '', link_by TEXT NOT NULL DEFAULT '',
+    link_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0
+);
 -- «Свои поля» (custom_fields.py, step 6 of the map, the owner 2026-12-02): the fields an admin adds to the card of an order or a client.
 -- kind text|number|date|bool|list; options: JSON list (a list's values); pipeline_id NULL = every funnel, stages: JSON list of stage ids
 -- (empty = every stage); hidden: not shown anywhere, its values kept. A field is never deleted. custom_value: one value of one field of one
@@ -996,6 +1010,11 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_arrival", "pieces", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "order_arrival", "left_at", "TEXT")
     _add_column(conn, "order_item", "code", "TEXT NOT NULL DEFAULT ''")
+    # «Попросить отзыв» by a person (2026-12-03): how it was asked ('auto' | 'manual' | 'task'; '' = before: told by the status), who, and
+    # for «в очередь до начала окна» the moment it goes (status 'queued')
+    _add_column(conn, "review_ask", "how", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "review_ask", "by_user", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "review_ask", "due_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "order_item", "purchase_manual", "INTEGER NOT NULL DEFAULT 0")   # 1: the purchase was typed by hand, WebMIM does not overwrite it
     _add_column(conn, "account", "chats_enabled", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "account", "feed_enabled", "INTEGER NOT NULL DEFAULT 1")

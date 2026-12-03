@@ -6,6 +6,30 @@
   var more = form.querySelector('[data-wheel-more]');
   var car = form.querySelector('[data-wheel-car-panel]');
   var carToggle = form.querySelector('[data-wheel-car-toggle]');
+  var columns = document.querySelector('.wheel-columns');
+  if (columns) {
+    var columnsForm = columns.querySelector('.wheel-columns-form');
+    var placeColumns = function () {
+      if (!columns.open) return;
+      var rect = columns.querySelector('summary').getBoundingClientRect();
+      var width = columnsForm.offsetWidth, height = columnsForm.offsetHeight;
+      var left = Math.max(16, Math.min(window.innerWidth - width - 16, rect.right - width));
+      var bottomGap = window.matchMedia('(max-width: 760px)').matches ? 76 : 16;
+      var top = Math.max(16, Math.min(window.innerHeight - height - bottomGap, rect.bottom + 4));
+      columnsForm.style.left = left + 'px';
+      columnsForm.style.top = top + 'px';
+      columnsForm.style.right = 'auto';
+    };
+    columns.addEventListener('toggle', placeColumns);
+    window.addEventListener('resize', placeColumns);
+    document.addEventListener('scroll', placeColumns, true);
+    document.addEventListener('click', function (event) {
+      if (columns.open && !columns.contains(event.target)) columns.open = false;
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && columns.open) { columns.open = false; columns.querySelector('summary').focus(); }
+    });
+  }
   carToggle.addEventListener('click', function () {
     car.hidden = !car.hidden;
     carToggle.setAttribute('aria-expanded', String(!car.hidden));

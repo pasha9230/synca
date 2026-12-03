@@ -5,6 +5,7 @@
    Up to 760: the phone (fingers 44 px, text 14 px, fields 16 px so iOS does not zoom, tables as cards or scrolled in their own box). */
 
 .mnav-btn,.mnav-shade{display:none}               /* the «бургер» and its shade: nothing of them on a computer */
+.mobile-bottom-nav{display:none}
 
 @media (max-width:1023px){
   body.ofc,body.ofc.o2{min-width:0}
@@ -32,11 +33,25 @@
   body.ofc .as-point{position:relative;top:auto;left:auto}
   body.ofc .as-point summary{height:auto}
   body.ofc .bell{margin-left:auto;order:2}
-  body.ofc .as-point{order:1;min-width:0}
+  body.ofc .as-point{min-width:0}
   @media (prefers-reduced-motion:reduce){body.ofc .sidebar{transition:none}}
 }
 
 @media (max-width:760px){
+  body.ofc .bulkbar{bottom:calc(56px + env(safe-area-inset-bottom) + var(--s-2));max-height:45dvh;overflow-y:auto;overscroll-behavior:contain}
+  body.ofc .mobile-bottom-nav{position:fixed;z-index:45;bottom:0;left:0;right:0;display:flex;align-items:stretch;background:var(--gray-0);border-top:1px solid var(--gray-200);padding-bottom:env(safe-area-inset-bottom)}
+  body.ofc .mobile-bottom-nav a{flex:1;min-width:0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--gray-600);font-size:12px;text-decoration:none}
+  body.ofc .mobile-bottom-nav a[aria-current=page]{color:var(--primary-600)}
+  body.ofc .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  body.ofc.home-page .tile-value{font-size:var(--fs-md);line-height:1.4}
+  body.ofc.home-page .home-feed{display:none}
+  body.ofc.home-page .home-disclosure>summary{cursor:pointer;list-style:none}
+  body.ofc.home-page .home-disclosure>summary::-webkit-details-marker{display:none}
+  body.ofc.home-page .home-disclosure>summary::after{content:"▾";margin-left:auto}
+  body.ofc.home-page .home-disclosure[open]>summary::after{content:"▴"}
+  body.ofc.o2-orders .orders-intro,body.ofc.o2-orders .orders-search-label{display:none}
+  body.ofc.o2-orders .page-head .seg a,body.ofc.o2-orders .page-head .orders-more>summary{padding:6px 9px;min-height:44px;font-size:var(--fs-sm)}
+  body.ofc.o2-orders .board .col-head[data-fold-toggle]{cursor:pointer}
   /* the sizes of a computer (12/13/14) are too small for a phone: the tokens grow, the page keeps its proportions */
   body.ofc{--fs-xs:14px;--fs-sm:14px;--fs-md:14px;--fs-lg:16px;font-size:var(--fs-md)}   /* text 14, larger 16: the one scale (was 15/17, the design review 2026-11-12) */
   body.ofc .page,body.ofc .page--wide{padding:var(--s-4) var(--s-4) calc(var(--s-12) + env(safe-area-inset-bottom));gap:var(--s-4)}
@@ -195,7 +210,7 @@
   body.ofc .o2-ad-links a.muted{min-height:44px;display:inline-flex;align-items:center}
   body.ofc.o2 .o2-cl-msgs{padding:12px}
   body.ofc.o2 .o2-cl-msgs .msg{max-width:88%;font-size:14px;line-height:22px}
-  body.ofc.o2 .o2-cl-comp{position:sticky;bottom:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  body.ofc.o2 .o2-cl-comp{position:sticky;bottom:calc(56px + env(safe-area-inset-bottom));padding:8px}
   body.ofc .o2-cl-line{gap:var(--s-2)}
   body.ofc .o2-cl-line .textarea{min-height:44px;font-size:16px}
   body.ofc .o2-cl-line .btn{height:44px}
@@ -204,7 +219,7 @@
   /* «Отправить» keeps its icon, the word hides: the field gets the width */
   body.ofc .o2-cl-line .btn--primary{padding:0 12px}
   /* «Панель заказа»: the whole screen, its own scroll, the × in reach */
-  body.ofc .o2-order-panel{top:0;left:0;right:0;width:auto;z-index:45}
+  body.ofc .o2-order-panel{top:0;left:0;right:0;width:auto;z-index:50}
   body.ofc.o2-panel-open .page{padding-right:0}
   body.ofc .o2-op-close{width:44px;height:44px;top:4px;right:4px}
   body.ofc .o2-panel-foot>*{flex:1 1 auto}
@@ -270,13 +285,13 @@
    the page gets room under the list so that the last card is never under the sheet ---- */
 @media (max-width:760px){
   body.ofc .o2-listwrap{display:block}
-  body.ofc .o2-bulk{position:fixed;left:0;right:0;bottom:0;z-index:35;max-height:50dvh;margin:0;border-radius:var(--r-xl) var(--r-xl) 0 0;
-    box-shadow:0 -8px 24px rgba(16,24,40,.18);padding-bottom:env(safe-area-inset-bottom)}
+  body.ofc .o2-bulk{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));z-index:35;max-height:50dvh;margin:0;border-radius:var(--r-xl) var(--r-xl) 0 0;
+    box-shadow:0 -8px 24px rgba(16,24,40,.18)}
   body.ofc .o2-bulk[hidden]{display:none}
   body.ofc .o2-bulk-body{overflow-y:auto;overscroll-behavior:contain;min-height:0}
   body.ofc .o2-bulk-list li{font-size:var(--fs-sm)}
   body.ofc .o2-bulk-list button{min-width:44px;min-height:44px}
-  body.ofc:has(.o2-bulk:not([hidden])) .page{padding-bottom:calc(52dvh + var(--s-4))}
+  body.ofc:has(.o2-bulk:not([hidden])) .page{padding-bottom:calc(52dvh + 56px + env(safe-area-inset-bottom) + var(--s-4))}
 }
 
 /* ---- windows (.modal): the whole screen width, the window scrolls as a whole, its buttons stay in sight at the bottom ---- */
