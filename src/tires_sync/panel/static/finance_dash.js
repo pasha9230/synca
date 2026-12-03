@@ -108,6 +108,10 @@
 
   var build = function () {
     sparks();
+    if (trendCard) {
+      trendCard.setAttribute("data-step", step);
+      trendCard.querySelectorAll("[data-dash-step] button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-s") === step); });
+    }
     if (!window.Chart) {                                                // no library: the tables instead
       root.querySelectorAll(".dash-card").forEach(function (c) { if (c.querySelector("canvas")) c.classList.add("show-table"); });
       return;
@@ -116,11 +120,6 @@
     var s1 = css("--d-s1"), s2 = css("--d-s2"), s3 = css("--d-s3"), s1s = css("--d-s1-soft"), other = css("--d-other"), card = css("--d-card");
     var series = [s1, s2, s3, css("--d-q6"), css("--d-q3"), other];
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-
-    if (trendCard) {
-      trendCard.setAttribute("data-step", step);
-      trendCard.querySelectorAll("[data-dash-step] button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-s") === step); });
-    }
     if (canvas("dash-trend")) {
       var rows = step === "day" ? data.trend.days : data.trend.weeks;
       var o = base();

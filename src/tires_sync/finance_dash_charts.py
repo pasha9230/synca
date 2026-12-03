@@ -10,6 +10,7 @@ Only an arrangement of the figures the panel already counts, never a formula of 
 Read only. A slice the source cannot be cut by is said («в срезе не считается»), never guessed."""
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
@@ -162,8 +163,8 @@ def point_items(conn, d: dict, first: str, today: str) -> Optional[List[dict]]:
     point_id = None
     if chosen.get("point"):
         found = conn.execute("SELECT id FROM point WHERE name = ?", (chosen["point"],)).fetchone()
-        if not found:
-            return []
+        if not found:                                    # a point of the sales (an import) the panel has not: not counted, not «0 ₽»
+            return None
         point_id = found[0]
     report = point_payouts.ledger_report(conn, first, d["end"], today)
     return point_payouts.items(conn, first, d["end"], point_id, report)
@@ -200,11 +201,11 @@ def points(d: dict, items: Optional[List[dict]]) -> dict:
 def cash(conn, d: dict, today: str) -> Optional[dict]:
     """«Деньги по неделям»: what came into the money of the business, what went out and the money at the end of each week (ДДС). Its rows
     of the panel (finance_dds.refresh) are counted for this look and rolled back: the dashboard writes nothing."""
-    from . import finance, finance_ledger
+    from . import finance_ledger
     conn.execute("SAVEPOINT dash_cash")                  # only what this look counted is undone, nothing else of the request
     try:
         got = finance_ledger.dds(conn, d["start"], d["end"], "week", today)
-    except finance.FinanceError:
+    except Exception:                                   # noqa: BLE001 — ДДС never takes the dashboard down (as finance_dds.expected)
         got = None
     finally:
         conn.execute("ROLLBACK TO dash_cash")
@@ -233,6 +234,13 @@ def _stage_roles(conn) -> Dict[str, str]:
             out.setdefault(s["name"], s["role"])
     for code, old in orders.OLD_NAMES_2026_11_03.items():
         out.setdefault(old, code)
+    for (detail,) in conn.execute("SELECT detail FROM audit WHERE action = 'stage_renamed'"):   # the renames the panel wrote down
+        try:
+            found = json.loads(detail)
+        except ValueError:
+            continue
+        if isinstance(found, dict) and found.get("from") and found.get("stage"):
+            out.setdefault(str(found["from"]), str(found["stage"]))
     return out
 
 

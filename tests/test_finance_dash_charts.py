@@ -128,6 +128,15 @@ def test_the_way_of_the_orders_by_the_roles_of_the_stages(tmp_path, monkeypatch)
     got = fc.funnel(conn, {"start": "2026-11-16", "end": "2026-11-30", "chosen": {}})
     assert [s["orders"] for s in got["steps"]] == [4, 3, 2, 2, 1] and got["orders"] == 4
     assert got["cancelled"] == 1 and got["refused"] == 1
+    # a stage renamed since (the rename the panel wrote down): its old name in the journal still counts
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                 (NOW, "system", "stage_renamed", json.dumps({"stage": "moving", "from": "Старое имя", "to": "Едет"})))
+    card(conn, 106, "cancel", "2026-11-24", item, point_id=2)
+    conn.execute("INSERT INTO order_event (order_id, at, author, kind, text) VALUES (106, ?, 'o', 'stage', ?)",
+                 ("2026-11-24T12:00:00", "Этап: «%s» → «Старое имя»" % stage_name(conn, "placed")))
+    conn.commit()
+    got = fc.funnel(conn, {"start": "2026-11-16", "end": "2026-11-30", "chosen": {}})
+    assert [s["orders"] for s in got["steps"]] == [5, 4, 3, 2, 1]
     one = fc.funnel(conn, {"start": "2026-11-16", "end": "2026-11-30", "chosen": {"point": "Точка-1"}})
     assert [s["orders"] for s in one["steps"]] == [2, 1, 1, 1, 1]
     other = fc.funnel(conn, {"start": "2026-11-16", "end": "2026-11-30", "chosen": {"brand": "Бетатайр"}})
@@ -157,6 +166,8 @@ def test_the_points_take_issued_and_accrued_from_the_payouts(tmp_path, monkeypat
     assert acc["value"] == 1300.0 and acc["before"] == 300.0 and acc["good"] is None
     d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"point": "Точка-2"}, visual=True)
     assert seen["point"] == 2 and kpi(d["charts"], "accrued")["value"] == 0
+    d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"point": "Точка из файла"}, visual=True)
+    assert kpi(d["charts"], "accrued")["value"] is None and not d["charts"]["points"]["fees"]           # not in the panel: not «0 ₽»
 
 
 def test_the_money_by_week_is_the_dds_and_the_dashboard_writes_nothing(tmp_path, monkeypatch):
@@ -173,9 +184,16 @@ def test_the_money_by_week_is_the_dds_and_the_dashboard_writes_nothing(tmp_path,
     login(owner)
     _, data = page_data(owner, "/dashboard?p=custom&from=2026-12-01&to=2026-12-02")
     assert conn.execute("SELECT COUNT(*) FROM finance_auto").fetchone()[0] == before            # read only
-    dds = fl.dds(conn, "2026-12-01", "2026-12-02", "week", NOW)
+    # on the same connection, with a write of its own not committed yet: the rows ДДС counts are undone, the other write stays
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('test-own-write', '1')")
+    got = fd.dashboard(conn, "custom", "2026-12-03", "2026-12-01", "2026-12-02", visual=True)["charts"]["cash"]
+    assert conn.execute("SELECT COUNT(*) FROM finance_auto").fetchone()[0] == before
+    assert conn.in_transaction and conn.execute("SELECT value FROM app_state WHERE key = 'test-own-write'").fetchone() == ("1",)
     conn.rollback()
-    assert data["cash"]["in"] == dds["total"]["in"] > 0 and data["cash"]["end"] == dds["total"]["end"]
+    dds = fl.dds(conn, "2026-12-01", "2026-12-02", "week", NOW)
+    assert conn.execute("SELECT COUNT(*) FROM finance_auto").fetchone()[0] > before                  # ДДС itself writes them
+    conn.rollback()
+    assert data["cash"]["in"] == got["in"] == dds["total"]["in"] > 0 and data["cash"]["end"] == dds["total"]["end"]
     assert sum(w["in"] for w in data["cash"]["weeks"]) == dds["total"]["in"]
     assert data["cash"]["weeks"][-1]["balance"] == dds["total"]["end"]
 
