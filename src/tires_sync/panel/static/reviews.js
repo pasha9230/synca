@@ -51,4 +51,34 @@
     }
     area.focus();
   });
+
+  /* «Настройки → Аккаунты Авито» (2026-12-04): a tick saves itself — the whole table goes to /reviews/accounts, the row shows
+     «Сохранено» (or «Не сохранено» and the tick goes back); «Сохранить всё» is then hidden. «всем»/«никому» of a column post the form. */
+  var flagsForm = document.querySelector("form[data-flags-form]");
+  if (flagsForm && window.fetch && window.FormData) {
+    var saveAll = flagsForm.querySelector("[data-save-all]"), note = flagsForm.querySelector("[data-autosave-note]");
+    if (saveAll) saveAll.hidden = true;
+    if (note) note.hidden = false;
+    document.addEventListener("change", function (e) {
+      var box = e.target;
+      if (!box || !box.hasAttribute || !box.hasAttribute("data-flag")) return;
+      var row = box.closest("tr"), out = row && row.querySelector("[data-saved]");
+      if (out) out.textContent = "Сохраняю…";
+      fetch(flagsForm.action, {method: "POST", body: new FormData(flagsForm), credentials: "same-origin",
+                               headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (data) {
+          var warn = (data.needs_load || []).map(String);
+          document.querySelectorAll("tr[data-flags]").forEach(function (tr) {
+            var w = tr.querySelector("[data-ask-needs-load]");
+            if (w) w.hidden = warn.indexOf(tr.getAttribute("data-flags")) < 0;
+          });
+          if (out) out.textContent = "Сохранено ✓";
+        })
+        .catch(function () {
+          box.checked = !box.checked;
+          if (out) out.textContent = "Не сохранено — обновите страницу";
+        });
+    });
+  }
 })();

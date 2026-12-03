@@ -231,6 +231,38 @@ def register(app):
             flash(reviews.ASK_NEEDS_LOAD, "error")
         return redirect(_back(BACK + "?tab=settings", "#acc-%d" % account_id))
 
+    @app.route("/reviews/accounts", methods=["POST"])
+    @login_required
+    def reviews_accounts_save():
+        """The whole table of accounts at once (the owner 2026-12-04: a «Сохранить» in every row is clumsy for many). A tick saves by
+        itself (the page's script sends the table, X-Requested-With: fetch → JSON); «Включить всем»/«Выключить всем» of a column
+        (`all` = «load_on:1») sets that switch on every account; without the script — the one «Сохранить всё»."""
+        _who()
+        conn = get_conn()
+        f = request.form
+        names = list(reviews.FLAGS)
+        col, _, val = str(f.get("all") or "").partition(":")
+        known = {a["id"] for a in connections.list_accounts(conn)}
+        now, who, changed, rows = local_iso(), author(), 0, {}
+        for raw in f.getlist("ids"):
+            account_id = _int(raw)
+            if account_id is None or account_id not in known or account_id in rows:
+                continue
+            flags = {k: f.get("%s-%d" % (k, account_id)) == "1" for k in names}
+            if col in names:
+                flags[col] = val == "1"
+            if reviews.set_account_flags(conn, account_id, flags["load_on"], flags["answer_on"], flags["ask_on"], now, who):
+                changed += 1
+            rows[account_id] = flags
+        warn = sorted(a for a, fl in rows.items() if fl["ask_on"] and not fl["load_on"])
+        if request.headers.get("X-Requested-With") == "fetch":
+            return {"ok": True, "changed": changed, "needs_load": warn,
+                    "flags": {str(a): reviews.account_flags(conn, a) for a in rows}}
+        flash("Сохранено: аккаунтов изменено — %d." % changed if changed else "Настройки не менялись.", "ok")
+        if warn:
+            flash(reviews.ASK_NEEDS_LOAD, "error")
+        return redirect(BACK + "?tab=settings#accounts")
+
     @app.route("/reviews/<int:row_id>/answer", methods=["POST"])
     @login_required
     def reviews_answer(row_id):
