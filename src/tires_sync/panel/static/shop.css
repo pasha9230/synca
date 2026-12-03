@@ -543,7 +543,8 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-stock span { position:absolute; top:-7px; left:10px; background:white; padding:0 4px; font-size:11px; }
 .shop-stock input { width:100%; text-align:center; }
 .shop-v2-foot { display:flex; justify-content:space-between; align-items:end; gap:16px; flex-wrap:wrap; }
-.shop-extra summary { cursor:pointer; color:var(--cl-primary); }
+.shop-extra summary { cursor:pointer; color:var(--cl-primary); list-style:none; }
+.shop-extra summary::-webkit-details-marker { display:none; }
 .shop-extra summary .i { transform:rotate(90deg); }
 .shop-extra[open] summary .i { transform:rotate(-90deg); }
 .shop-extra .shop-v2-row { padding:16px 0; }
