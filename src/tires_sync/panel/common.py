@@ -405,10 +405,10 @@ NEEDS.update(oth_to_return="supplier", oth_cancel_return="supplier")
 # the act of a return as a file (oth_return_act, the owner 2026-11-12): attached and deleted by the owner and the partner, as «На возврат»
 # above; the office downloads it with «Заказы», the point its own point's from «Рабочее место» (routes_mypoint checks the point)
 SECTION_OF.update(oth_return_act_upload="orders", oth_return_act_delete="orders", oth_return_act_file="orders", mypoint_return_act="mypoint")
-NEEDS.update(oth_return_act_upload="supplier", oth_return_act_delete="supplier")
+NEEDS.update(oth_return_act_upload=("supplier", "oth_return"), oth_return_act_delete="supplier")    # the act: the operator too (2026-12-04)
 # one act for several orders of a point (oth_point_return.act_for_orders, E3 of 2026-11-12): the same people, as «Согласовано» and the act
 SECTION_OF.update(oth_return_act_orders="orders")
-NEEDS.update(oth_return_act_orders="supplier")
+NEEDS.update(oth_return_act_orders=("supplier", "oth_return"))         # «Согласованы» of several orders: the operator too (2026-12-04)
 SECTION_OF.update(oth_sent_back="orders")                     # «Вернули поставщику» of /oth: as the act of several orders (2026-11-22)
 NEEDS.update(oth_sent_back=("supplier", "oth_return"))       # and the operator (users.RIGHTS «oth_return», 2026-12-04)
 # «Изменить цену просмотра» of «Аналитика рекламы» (ads_bid_set, the owner 2026-11-13): the owner and the partner. The window is the

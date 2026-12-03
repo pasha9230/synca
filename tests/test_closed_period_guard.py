@@ -162,6 +162,30 @@ def test_the_undo_of_a_return_of_a_closed_period_is_refused(tmp_path, monkeypatc
     assert orders.get_card(conn, x)["stage"]["code"] == "return"
 
 
+def test_a_move_that_would_change_a_closed_fee_of_the_point_is_refused(tmp_path):
+    from test_order_reserve import card_at, db as reserve_db, stage as rstage
+    conn = reserve_db(tmp_path)
+    cid = card_at(conn, "at_point", "2026-11-24T10:00:00")
+    assert orders.move_card(conn, cid, rstage(conn, "cancel"), "2026-11-27T12:00:00", "o", {"cancel_reason": "передумал"})
+    left = conn.execute("SELECT left_at FROM order_arrival WHERE order_id = ?", (cid,)).fetchone()[0]
+    assert left == "2026-11-27T12:00:00"                                        # the end of the chain: the point's fee on 27.11
+    close(conn, "2026-11-23", "2026-11-29")
+    with pytest.raises(orders.OrderError, match="изменение дохода точки за заказ №%d с датой 27.11" % cid):
+        orders.move_card(conn, cid, rstage(conn, "at_point"), "2026-12-01T10:00:00", "o")
+    assert orders.get_card(conn, cid)["stage"]["code"] == "cancel"
+    assert conn.execute("SELECT left_at FROM order_arrival WHERE order_id = ?", (cid,)).fetchone()[0] == left
+
+
+def test_the_same_move_in_an_open_period_as_before(tmp_path):
+    from test_order_reserve import card_at, db as reserve_db, stage as rstage
+    conn = reserve_db(tmp_path)
+    cid = card_at(conn, "at_point", "2026-11-24T10:00:00")
+    assert orders.move_card(conn, cid, rstage(conn, "cancel"), "2026-11-27T12:00:00", "o", {"cancel_reason": "передумал"})
+    close(conn, "2026-11-16", "2026-11-22")                                     # an earlier week: the fee of 27.11 is open
+    assert orders.move_card(conn, cid, rstage(conn, "at_point"), "2026-12-01T10:00:00", "o")
+    assert conn.execute("SELECT left_at FROM order_arrival WHERE order_id = ?", (cid,)).fetchone()[0] is None
+
+
 # ---- the operator and the return ---------------------------------------------------------------------------------------------------------
 
 def test_the_operator_agrees_the_return_and_marks_it_given_back(tmp_path):
@@ -183,5 +207,6 @@ def test_the_operator_agrees_the_return_and_marks_it_given_back(tmp_path):
 
     assert answer("chats1", "/orders/999999/oth-agreed") == 404                    # let in: no such order
     assert answer("chats1", "/oth/sent-back") == 302                               # let in: nothing ticked
+    assert answer("chats1", "/oth/return-act/orders") != 403                      # «Согласованы» of several orders: let in
     assert answer("viewer1", "/orders/999999/oth-agreed") == 403
     assert answer("chats1", "/orders/999999/oth-unagree") == 403                   # «Отменить согласование» stays the owner's and the partner's
