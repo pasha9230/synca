@@ -1918,7 +1918,7 @@
       first = light(part && part.tagName === "INPUT" ? (part.closest("label") || part) : part);
     }
     if (ev && /^\d+$/.test(ev)) {
-      var li = document.getElementById("ev-" + ev);
+      var mark = document.getElementById("ev-" + ev), li = mark && mark.closest("li");   // the record's anchor (order_card.html)
       if (li) {
         var all = document.querySelector('[data-feed-tab=""]');
         if (all) all.click();

@@ -6,7 +6,7 @@
 .bell-btn:focus-visible{outline:3px solid var(--primary-300);outline-offset:2px}
 .bell-btn .i{width:34px;height:34px;stroke-width:1.9}
 /* the number of «Уведомления» on the bell (the owner 2026-12-04): bright, red when one of them is red; 0 — no badge */
-.bell-badge{position:absolute;top:-4px;right:-6px;min-width:24px;height:24px;padding:0 6px;display:inline-grid;place-items:center;border-radius:12px;border:2px solid var(--gray-0);background:var(--warn-500);color:#fff;font:700 13px/1 var(--font);box-shadow:0 2px 6px rgba(16,24,40,.25)}
+.bell-badge{position:absolute;top:-4px;right:-6px;min-width:24px;height:24px;padding:0 6px;display:inline-grid;place-items:center;border-radius:12px;border:2px solid var(--gray-0);background:var(--warn-500);color:var(--gray-0);font:700 13px/1 var(--font);box-shadow:0 2px 6px rgba(16,24,40,.25)}
 .bell-badge--red{background:var(--err-600)}
 .bell-badge[hidden]{display:none}
 .bell-pop[hidden]{display:none}
