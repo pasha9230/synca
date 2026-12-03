@@ -384,6 +384,9 @@ def test_the_table_of_accounts_saves_at_once_and_a_column_for_all(tmp_path):
     form = MultiDict(ids + [("csrf", "tok"), ("load_on-%d" % account, "1"), ("load_on-%d" % second, "1"), ("all", "load_on:0")])
     owner.post("/reviews/accounts", data=form)
     assert not any(reviews.account_flags(conn, a)["load_on"] for a in (account, second))
-    assert not reviews.account_flags(conn, second)["ask_on"]           # «ask» not sent in that form: off, as the table showed it
+    assert reviews.account_flags(conn, second)["ask_on"]               # a column for all keeps the other columns as saved
+    owner.post("/reviews/accounts", data=MultiDict([("csrf", "tok"), ("ids", str(account)), ("answer_on-%d" % account, "1")]),
+               headers={"X-Requested-With": "fetch"})                  # the script sends one row: the other account is not touched
+    assert reviews.account_flags(conn, account)["answer_on"] and reviews.account_flags(conn, second)["ask_on"]
     owner.post("/reviews/accounts", data=MultiDict([("csrf", "tok"), ("ids", "999"), ("load_on-999", "1")]))
     assert conn.execute("SELECT COUNT(*) FROM review_account WHERE account_id = 999").fetchone()[0] == 0
