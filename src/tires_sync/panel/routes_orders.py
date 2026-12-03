@@ -1342,9 +1342,8 @@ def register(app) -> None:
                 qty = typed                                                # the operator changed what goes back (the owner 2026-11-07)
             day = order_oth.agree(conn, card, (local_now()).date(), local_iso(), author(), request.form.get("return_date", ""), qty=qty,
                                   seen=seen if typed else None)            # the pieces the form showed: a second press or tab changes nothing
-            flash("Возврат согласован: точка передаст шины поставщику %s.%s и подпишет акт МХ-3." % (day[8:10], day[5:7]), "ok")
-            if order_oth.off_day(day):                                     # a hint, not a refusal (the owner 2026-11-12)
-                flash(order_oth.OFF_DAY + ".")
+            flash("Возврат согласован: точка передаст шины поставщику %s.%s и подпишет акт МХ-3.%s"     # another day: a note, not a refusal
+                  % (day[8:10], day[5:7], order_oth.off_day_note(day)), "ok")                            # (the owner 2026-11-12)
         except (order_oth.OthError, orders.OrderError) as err:
             flash(str(err), "error")
         return redirect("/orders/%d" % card_id)

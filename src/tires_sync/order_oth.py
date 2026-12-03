@@ -284,6 +284,17 @@ def off_day(day: str) -> bool:
     return date.fromisoformat(day).weekday() not in RETURN_DAYS
 
 
+WEEKDAYS = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+
+
+def off_day_note(day: str) -> str:
+    """The tail of the success message when the agreed date is not a day of returns: the action is done, the date is only to check
+    (the audit 2026-12-04: the hint looked like an error). Empty on a day of returns."""
+    if not off_day(day):
+        return ""
+    return " %s (%s) — это не день возвратов (пн, ср, пт), проверьте дату." % (_short(day), WEEKDAYS[date.fromisoformat(day).weekday()])
+
+
 def _short(iso: str) -> str:
     return "%s.%s" % (iso[8:10], iso[5:7])
 
