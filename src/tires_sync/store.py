@@ -762,6 +762,22 @@ CREATE TABLE IF NOT EXISTS finance_split_adjust (
     period_id INTEGER, author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '',
     deleted_by TEXT NOT NULL DEFAULT ''
 );
+-- «Раздел прибыли» гибко (the owner 2026-12-03, finance_split.py): the participants, the channels of sales and the versions of the shares of
+-- a channel by «Действует с» (valid_from '' = since always). Moved 1:1 from app_state «finance_split_settings» once (move_settings); the
+-- old value stays there untouched (the way back). A participant is never deleted once named anywhere: «выключен» (active 0) instead; a
+-- channel is never deleted: «скрыт»; a version is deleted only outside a closed period (deleted_at).
+CREATE TABLE IF NOT EXISTS split_member (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, logins TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS split_channel (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'avito', aliases TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS split_share (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id INTEGER NOT NULL, valid_from TEXT NOT NULL DEFAULT '', shares TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
 -- «Финансы → Журнал операций и ДДС» (finance_ledger.py, the owner 2026-11-30): new tables only. A «приход» or a «перевод» between the
 -- wallets (an expense stays in finance_expense, the money on a card in finance_card_receipt, «выдано на расходы» in finance_advance)
 CREATE TABLE IF NOT EXISTS finance_op (
@@ -1085,6 +1101,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "finance_expense", "order_id", "INTEGER")
     _add_column(conn, "finance_expense", "file_id", "INTEGER")
     _add_column(conn, "finance_advance", "file_id", "INTEGER")
+    from . import finance_split                                       # the owner 2026-12-03: the settings of «Раздел прибыли» → tables, once
+    finance_split.move_settings(conn, moscow_iso())
     # «Настройки → Роли и права» (the owner 2026-12-01, roles.py): the own role of a person and the person's own ticks over the role;
     # NULL / '' = the built-in role as before (its rights: users.MATRIX). The old code reads `role` only: the основа of an own role.
     _add_column(conn, "panel_user_role", "role_id", "INTEGER")
