@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Пересчёт продаж · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "calc_terms" %}{% include "_settings_head.html" %}
+{# «Пересчитать продажи с 01.12» (terms_recount.py, the owner 2026-12-03): the owner only. The list reads only; «Пересчитать» writes exactly
+   the list shown (its token), November and closed periods are never touched #}
+<section class="card" data-terms-recount>
+<div class="card-head"><div><h3>Пересчёт продаж с {{ found.start|day }} по новому правилу</h3>
+<span class="sub">Бренды с наценкой в «Брендах и наценках»: скидка поставщика уже в цене MIM, к прибыли прибавляется только ЁЖ %. Ноябрь и закрытые периоды не меняются.</span></div></div>
+<div class="card-body stack">
+{% if found.rows %}
+<p><b>Продаж: {{ found.rows|length }}.</b> Прибыль было {{ found.was|money }} → станет {{ found.will|money }} (изменение {{ found.diff|money }}).</p>
+<div class="table-wrap table-x"><table class="table table--plain" data-terms-recount-rows>
+<thead><tr><th>Дата</th><th>Заказ</th><th>Позиция</th><th class="num">Шт</th><th class="num">Было ₽</th><th class="num">Станет ₽</th><th class="num">Разница</th></tr></thead>
+<tbody>{% for r in found.rows %}<tr><td>{{ r.day|day }}</td><td>{{ r.order }}</td><td>{{ r.name }}</td><td class="num">{{ r.pieces }}</td>
+<td class="num">{{ r.was.margin|money }}</td><td class="num"><b>{{ r.will.margin|money }}</b></td><td class="num">{{ r.diff|money }}</td></tr>{% endfor %}</tbody></table></div>
+<form method="post" action="/settings/calc-terms/recount" data-once data-confirm-title="Пересчитать продажи?" data-confirm="Прибыль {{ found.rows|length }} продаж будет переписана: {{ found.was|money }} → {{ found.will|money }}. Запись попадёт в журнал." data-confirm-ok="Пересчитать">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ found.token }}"><input type="hidden" name="confirm" value="1">
+<button class="btn btn--primary">Пересчитать {{ found.rows|length }} продаж</button></form>
+{% else %}<p class="muted">Пересчитывать нечего: продажи с {{ found.start|day }} уже посчитаны по новому правилу.</p>{% endif %}
+{% if found.skipped_closed %}<p class="small muted">В закрытых периодах осталось без изменений: {{ found.skipped_closed }} — их правят корректировкой следующего периода.</p>{% endif %}
+<p><a href="/settings/calc-terms">← Условия расчёта</a></p>
+</div></section>
+{% endblock %}

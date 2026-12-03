@@ -157,6 +157,10 @@ def _build_parser() -> argparse.ArgumentParser:
                          "записать датой входа в этап (как «Записать продажу»); без --apply только показывает (№, дата, шт, сумма); повторный запуск ничего не дублирует")
     asl.add_argument("--db", required=True)
     asl.add_argument("--apply", action="store_true", help="записать; без него ничего не пишется")
+    trc = sub.add_parser("sales-terms-recount", help="продажи с 01.12.2026 брендов с наценкой (скидка уже в цене MIM): пересчитать прибыль без условия поставщика; "
+                         "без --apply только показывает «было → станет» (ноябрь и закрытые периоды не трогаются)")
+    trc.add_argument("--db", required=True)
+    trc.add_argument("--apply", action="store_true", help="записать (сделайте копию базы до этого); без него ничего не пишется")
     fr = sub.add_parser("orders-fill-responsible", help="один раз: заказам без ответственного поставить его по правилам нового заказа (аккаунт Авито, каталог клиента, кто создал); без --apply только показывает")
     fr.add_argument("--db", required=True)
     fr.add_argument("--apply", action="store_true", help="записать (сделайте копию базы до этого); без него ничего не пишется")
@@ -1334,6 +1338,26 @@ def _cmd_orders_autosale(args) -> int:
                                             what or ("будет записано" if d["write"] else "не будет записано: %s" % d["why"])))
     print("%s: %d из %d" % ("записано" if args.apply else "будет записано (ничего не записано, нужен --apply)",
                            sum(1 for d in done if (d.get("done") == "sold" if args.apply else d["write"])), len(done)))
+    return 0
+
+
+def _cmd_sales_terms_recount(args) -> int:
+    """sales-terms-recount: terms_recount.plan («было → станет»), with --apply terms_recount.apply of that very list."""
+    from . import terms_recount
+    conn = store.connect(args.db)
+    try:
+        found = terms_recount.plan(conn)
+        for r in found["rows"]:
+            print("%s  %s  %s  %d шт  %.2f → %.2f ₽" % (r["day"], r["order"], r["name"][:60], r["pieces"], r["was"]["margin"], r["will"]["margin"]))
+        print("продаж: %d, прибыль %.2f → %.2f ₽ (%+.2f); в закрытых периодах не трогается: %d" % (
+            len(found["rows"]), found["was"], found["will"], found["diff"], found["skipped_closed"]))
+        if args.apply and found["rows"]:
+            done = terms_recount.apply(conn, found["token"], moscow_now().isoformat(timespec="seconds"), "cli")
+            print("записано: %d" % done["changed"])
+        elif found["rows"]:
+            print("ничего не записано, нужен --apply")
+    finally:
+        conn.close()
     return 0
 
 
@@ -3627,6 +3651,8 @@ def main(argv=None) -> int:
             return _cmd_alerts_clear_all(args)
         if args.command == "orders-fill-responsible":
             return _cmd_orders_fill_responsible(args)
+        if args.command == "sales-terms-recount":
+            return _cmd_sales_terms_recount(args)
         if args.command == "orders-autosale":
             return _cmd_orders_autosale(args)
         if args.command == "sheet-enroll":
