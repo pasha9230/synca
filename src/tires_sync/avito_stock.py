@@ -273,7 +273,7 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
         if not code:
             line.skip = SKIP_NO_CODE
             continue
-        if listed is not None and code not in listed:
+        if listed is not None and code not in listed and ad_id not in listed:     # the list takes codes or ad Ids (the field says so)
             line.skip = SKIP_NOT_LISTED
             continue
         offer = parsed.offers.get(code)
@@ -293,7 +293,7 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
             continue
         if status == "restored" or (status in ("sent", "failed") and quantity == 0):   # already 0, or Avito refused 0 (a deleted ad): never again
             continue
-        if listed is not None and code not in listed:
+        if listed is not None and code not in listed and ad_id not in listed:
             continue
         if ad_id in excluded or (code and code in excluded):
             continue
