@@ -4,7 +4,7 @@ The order keeps its numbers (the panel's, WebMIM's, the transfer), its client an
 the role «Выполнено» — its sale is written by itself on the pieces given (order_autosale). The rest is split off into a new order of the
 same point on the stage of the role «На ОТХ» (it lives by the rules of «На ОТХ» from then on: the seventh day, the agreement of the return,
 the act МХ-3): a copy of the positions with their purchase and price, the WebMIM number and the transfer of the order (never the WebMIM id),
-the client typed in the window (the order's by default, may be emptied: «может не быть данных клиента»), no chat. Both orders get the tag
+the client only when typed in the window (none by default, the owner 2026-12-04), no chat. Both orders get the tag
 «Частично продан», one chain of orders (order_chain: the links of the card), a line in the journal of each and the audit.
 
 The fee of the point (75 ₽ a tyre at the end of the chain, point_arrival): the sale of the order pays the pieces given; its arrival is
@@ -103,9 +103,9 @@ def _add_tag(conn, card_id: int) -> None:
 
 def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None) -> int:
     """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
-    `client_phone`: the client of the rest (None: the order's, as an order on «На ОТХ» the old way keeps it — «Выполнено» of its sale needs
-    them; "" — none: then «Продать» needs a buyer typed by the office). While the rest is open, the phone holds the client's new orders of
-    the point (orders.open_order_conflict), as on «На ОТХ» the old way. All in one transaction; then the sale of the order is written
+    `client_phone`: the client of the rest, only when typed in the window (the owner 2026-12-04: none by default; a sale from «На ОТХ»
+    needs no buyer's name nor phone, orders.missing_for). A phone typed holds the client's new orders of the point while the rest is open
+    (orders.open_order_conflict). All in one transaction; then the sale of the order is written
     by itself (order_autosale). Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
     from . import order_autosale, order_chain, order_manager, order_sheet, point_arrival
     if conn.in_transaction:
@@ -129,8 +129,8 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
                                         "deal_kind": card.get("deal_kind") or "webmim",
                                         "comment": "Остаток заказа №%s: клиент забрал %d шт из %d (частичная выдача)" % (label, got, total)},
                                  now, author, require_contact=False, commit=False, stage=oth, many_open=True)
-        name = (card.get("client_name") or "") if client_name is None else orders._clean("client_name", client_name, conn)
-        phone = (card.get("client_phone") or "") if client_phone is None else orders._clean("client_phone", client_phone, conn)
+        name = orders._clean("client_name", client_name or "", conn)          # none by default (the owner 2026-12-04): our stock on «На ОТХ»
+        phone = orders._clean("client_phone", client_phone or "", conn)
         conn.execute("UPDATE order_card SET client_name = ?, client_phone = ?, webmim_number = ?, transfer_number = ?, delivery_date = ?, "
                      "delivery_time = ?, updated_at = ? WHERE id = ?",     # the day the tyres came by: «Выполнено» of a sale from «На ОТХ» needs it
                      (name, phone, card.get("webmim_number") or "", card.get("transfer_number") or "", card.get("delivery_date") or "",

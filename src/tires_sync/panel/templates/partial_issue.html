@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {# «Частичная выдача» (order_partial, №78, the owner 2026-12-03): how many tyres of each position the client took (all by default) and the
-   client of the rest (the order's by default, may be emptied). The point's «Частично» of «Рабочее место» and the office's card: one window. #}
+   client of the rest (empty by default, typed if needed). The point's «Частично» of «Рабочее место» and the office's card: one window. #}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block body_class %}{% if point %}pt-ui{% if point_new() %} p2 p2-own{% endif %}{% endif %}{% endblock %}
 {% block title %}Частичная выдача · Tires Sync{% endblock %}
@@ -20,7 +20,7 @@
 <label class="field"><span class="label">Позиция</span><input class="input" value="{{ line.name }}" readonly tabindex="-1"></label>
 <label class="field"><span class="label">Клиент забрал, шт (в заказе {{ line.qty }})</span><input class="input" type="number" name="qty_{{ line.item_id }}" min="0" max="{{ line.qty }}" step="1" required value="{{ form.get('qty_%d'|format(line.item_id), line.qty) }}" data-partial-qty></label>
 </div>{% endfor %}
-<p class="sub" style="margin:4px 0 8px">Клиент в заказе с остатком (как в заказе). Можно стереть, если остаток не его — тогда при продаже остатка офис впишет покупателя:</p>
+<p class="sub" style="margin:4px 0 8px">Клиент в заказе с остатком — необязательно (остаток на ОТХ можно продать и без имени и телефона):</p>
 <label class="field"><span class="label">Имя</span><input class="input" name="name" maxlength="200" autocomplete="off" value="{{ name or '' }}"></label>
 <label class="field"><span class="label">Телефон</span><input class="input" type="tel" name="phone" inputmode="tel" autocomplete="off" maxlength="30" value="{{ phone or '' }}"></label>
 <div class="mp-confirm-acts"><button class="btn btn--primary" data-partial-yes>Выдал часть</button><a class="btn btn--secondary" href="{{ back }}">Отмена</a></div>

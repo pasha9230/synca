@@ -1441,8 +1441,8 @@ def register(app) -> None:
         def window(card, form, error):
             return render_template("partial_issue.html", card=card, label=manager.label(card), lines=order_partial.held(card), form=form or {},
                                    error=error, token=secrets.token_hex(12), action="/orders/%d/partial-issue" % card["id"],
-                                   name=form.get("name", card["client_name"]) if form else card["client_name"],
-                                   phone=form.get("phone", card["client_phone"]) if form else card["client_phone"],
+                                   name=form.get("name", "") if form else "",
+                                   phone=form.get("phone", "") if form else "",
                                    p=None, back="/orders/%d" % card["id"], point=False)
         if request.method == "GET":
             return window(card, {}, "")

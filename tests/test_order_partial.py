@@ -65,7 +65,8 @@ def test_two_of_four_the_order_is_done_with_two_the_rest_on_oth_with_two(tmp_pat
     assert cn["stage"]["code"] == "oth" and [(i["qty"], i["supplier_price"], i["sale_unit"]) for i in cn["items"]] == [(2, 4000.0, 5000.0)]
     assert live(conn, n) == [] and cn["point_id"] == pid
     assert (cn["webmim_number"], cn["transfer_number"], cn["webmim_id"]) == ("5300001", "26R-0000001", "")    # the numbers stay, not the id
-    assert (cn["client_name"], cn["client_phone"]) == ("Иван", "+7 900 000 00 01") and cn["avito_chat"] == ""   # the client, no chat
+    assert (cn["client_name"], cn["client_phone"]) == ("", "") and cn["avito_chat"] == ""         # none by default (the owner 04.12)
+    assert orders.open_order_conflict(conn, "+7 900 000 00 01", pid) is None                     # the client's next order is not held
     assert order_chain.chat_order(conn, n) != a                                                  # the rest never writes to the order's chat
     assert order_partial.TAG in ca["tags"] and order_partial.TAG in cn["tags"]
     assert [o["id"] for o in order_chain.others(conn, a)] == [n] and [o["id"] for o in order_chain.others(conn, n)] == [a]
@@ -225,3 +226,28 @@ def test_the_office_gives_in_part_from_the_card(tmp_path):
     rest = orders.get_card(conn, order_partial.of(conn, a)["other"])
     assert rest["client_name"] == ""                                              # the fields not sent: no client
     assert 'href="/orders/%d/partial-issue"' % a not in office.get("/orders/%d" % a).get_data(as_text=True)    # closed: no button
+
+
+def test_the_rest_with_no_client_is_sold_by_the_point_and_by_the_office_the_money_and_the_sheet_work(tmp_path):
+    conn, pid, a = setup(tmp_path)
+    n = order_partial.issue(conn, a, {item(conn, a): "2"}, NOW, "o")
+    outcome, answer, done = order_oth.sell(conn, orders.get_card(conn, n), "менеджер Альфа", "2026-12-12T15:00:00")   # «Продать» of the point
+    assert done, answer
+    sold = orders.get_card(conn, n)
+    assert sold["stage"]["code"] == "done" and (sold["client_name"], sold["client_phone"]) == ("", "")
+    assert [r["pieces"] for r in live(conn, n)] == [2]
+    assert order_report.build(conn, START, END)["fees"]["issue"] == 4 * 75
+    rows = order_sheet.rows_of(conn, n, "2026-12-10")
+    assert [(r["Имя"], r["Телефон"], r["Кол-во"]) for r in rows.values()] == [("", "", 2)]
+    b = card(conn, pid, phone="+7 900 000 00 05")
+    m = order_partial.issue(conn, b, {item(conn, b): "3"}, NOW, "o")
+    assert orders.move_card(conn, m, stage(conn, "done"), "2026-12-12T16:00:00", "owner")         # the office's «Выполнено» from «На ОТХ»
+    assert [r["pieces"] for r in live(conn, m)] == [1]
+
+
+def test_an_ordinary_order_still_needs_its_client_for_done(tmp_path):
+    conn, pid, a = setup(tmp_path)
+    conn.execute("UPDATE order_card SET client_name = '', client_phone = '' WHERE id = ?", (a,))
+    conn.commit()
+    with pytest.raises(orders.OrderError, match="телефон клиента, имя клиента"):
+        orders.move_card(conn, a, stage(conn, "done"), NOW, "o")

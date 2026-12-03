@@ -943,7 +943,7 @@ def register(app) -> None:
     @login_required
     def mypoint_partial(card_id):
         """«Частично» (order_partial, №78, the owner 2026-12-03): the client took a part of the tyres — how many of each position, and the
-        client of the rest (the order's by default; may be emptied). The order goes to «Выполнено» with the pieces given, the rest to «На ОТХ»."""
+        client of the rest (empty by default, typed if needed). The order goes to «Выполнено» with the pieces given, the rest to «На ОТХ»."""
         conn = get_conn()
         point_id = _point_id(conn)
         card = _own_card(conn, card_id, point_id)
@@ -992,8 +992,8 @@ def register(app) -> None:
     def _partial_window(card, point_id, back, form, error):
         return render_template("partial_issue.html", card=card, label=mgr.label(card), lines=order_partial.held(card), form=form or {},
                                error=error, token=secrets.token_hex(12), action="/my-point/%d/partial" % card["id"],
-                               name=form.get("name", card["client_name"]) if form else card["client_name"],
-                               phone=form.get("phone", card["client_phone"]) if form else card["client_phone"],
+                               name=form.get("name", "") if form else "",
+                               phone=form.get("phone", "") if form else "",
                                p=point_id if own_point() is None else None, back=back, point=True)
 
     def _acting_seller() -> str:
