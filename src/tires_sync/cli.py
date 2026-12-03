@@ -2961,6 +2961,12 @@ def _reviews_look(conn, box, now: str, reviews_http=None) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: отзывы не загружены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+    try:                                                            # the guesses of Yandex Maps: an order may have come to «Выполнено» since
+        from . import yandex_reviews
+        yandex_reviews.relink_all(conn)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: привязка отзывов Яндекс Карт не обновлена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
     try:
         made = review_ask.tick(conn, now, _chat_deliver(conn, box, now))
         if any(made.values()):

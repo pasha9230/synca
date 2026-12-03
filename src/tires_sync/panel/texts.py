@@ -244,7 +244,16 @@ def audit_text(entry: dict) -> str:
     if action == "review_answer_delete":
         return "Удалён ответ на отзыв №%s (аккаунт №%s): «%s»" % (d.get("review", "?"), d.get("account_id", "?"), d.get("text", ""))
     if action == "review_link":
-        return "Отзыв №%s: %s" % (d.get("review", "?"), ("привязан к заказу №%s" % d["order"]) if d.get("order") else "привязка к заказу снята")
+        where = "Отзыв на Яндекс Картах" if d.get("source") == "yandex" else "Отзыв"
+        if d.get("how") == "confirm":
+            return "%s №%s: привязка к заказу №%s подтверждена" % (where, d.get("review", "?"), d.get("order", "?"))
+        if d.get("how") == "reject":
+            return "%s №%s: привязка к заказу №%s снята («не тот»)" % (where, d.get("review", "?"), d.get("was", "?"))
+        return "%s №%s: %s" % (where, d.get("review", "?"), ("привязан к заказу №%s" % d["order"]) if d.get("order") else "привязка к заказу снята")
+    if action == "yandex_review":
+        what = {"add": "добавлен", "edit": "изменён", "delete": "удалён", "answer": "отмечен ответ", "unanswer": "снята отметка ответа"}
+        return "Отзыв на Яндекс Картах №%s: %s%s" % (d.get("id", "?"), what.get(d.get("what"), d.get("what") or "?"),
+                                                    " (★%s)" % d["score"] if d.get("score") else "")
     if action == "review_template":
         if d.get("deleted"):
             return "Шаблон ответа на отзыв удалён: «%s»" % d.get("from", "")

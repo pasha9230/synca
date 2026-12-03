@@ -391,6 +391,11 @@ SECTION_OF.update(reviews_page="analytics", reviews_refresh="orders", reviews_ac
 NEEDS.update(reviews_refresh="supplier", reviews_account_save="supplier", reviews_answer="supplier", reviews_answer_delete="supplier",
              reviews_link="supplier", reviews_template_save="supplier", reviews_template_delete="supplier", reviews_ask_settings="supplier",
              reviews_ask_auto="supplier")
+# the mock-up 2026-12-03: «Верно»/«Не тот», the reviews of Yandex Maps, «Попросить» by a person — the same rights as the other writes
+_REVIEW_WRITES = ("reviews_links", "reviews_yandex_add", "reviews_yandex_edit", "reviews_yandex_delete", "reviews_yandex_answer",
+                  "reviews_yandex_link", "reviews_ask_send")
+SECTION_OF.update({name: "orders" for name in _REVIEW_WRITES})
+NEEDS.update({name: "supplier" for name in _REVIEW_WRITES})
 SECTION_OF.update(feed_update_now="orders")
 NEEDS.update(feed_update_now="supplier")
 # «На возврат» of a position on the page «На ОТХ» (the owner 2026-11-07): the owner and the partner, as «Согласовано с поставщиком»; the page itself
