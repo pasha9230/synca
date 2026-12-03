@@ -81,6 +81,9 @@
 .rv-tpl-form .textarea{min-height:64px}
 .rv-tpl-new{padding-top:var(--s-3)}
 
+.rv-colall{display:flex;gap:2px;margin-top:2px;font-weight:400}
+.rv-colall .btn{padding:0 4px;min-height:0}
+.rv-flags-save{display:flex;align-items:center;gap:10px;padding-top:10px;padding-bottom:10px}
 @media (max-width:760px){
   body.ofc .rv-tabs,.rv-tabs{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:var(--s-4);scrollbar-width:none}
   .rv-src{display:flex;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;align-self:stretch}
