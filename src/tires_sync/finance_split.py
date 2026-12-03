@@ -1,9 +1,11 @@
 """«Финансы → Раздел прибыли» (the owner 2026-11-30, ТЗ «Финансы» §2, §4 п.3, §7): who of the participants gets or gives back how much
 for a period. The owner and the partner only (panel/routes_finance_split).
 
-The settings (app_state SETTINGS_KEY, typed by the owner; never in the code): the participants (a name, «держатель активов» or «партнёр»,
-the logins of the panel whose «Получено на карту» is money on their hands), the accounts of Avito by their label in the table «Заказы»
-(«Аккаунт», order_sheet.account_label) with the share of each participant (100 % an account) and the articles that belong to an account.
+The settings (typed by the owner; never in the code; the tables split_member / split_channel / split_share since 2026-12-03, the rules
+of the articles in app_state SETTINGS_KEY): the participants (any number; a name, «держатель активов» or «партнёр», the logins of the panel
+whose «Получено на карту» is money on their hands; «выключен» instead of removed once named), the channels of sales — the accounts of Avito
+by their label in the table «Заказы» («Аккаунт», order_sheet.account_label), «Сайт» and own ones by «Откуда» of the order — each with the
+versions of its shares by «Действует с» (100 % a version; a day takes the version in force on it) and the articles of a channel.
 
 The count of a period (`compute`):
 - per account: the tyres sold, the tyres the points are paid for (with the refused ones), the gross profit (наценка) — from the rows of a
@@ -12,7 +14,8 @@ The count of a period (`compute`):
   расход» of the row, else the article's rule), the payments to the points (article «Выплата точкам» or «Чей расход» = точки) shared by
   the tyres the points are paid for, the other common ones shared by the tyres sold; the days of an imported period take the expenses of
   the import only (the file is the truth there; the others are listed, never deleted);
-- the net profit of an account, plus the corrections written into the period, shared by the shares;
+- the net profit of an account, plus the corrections written into the period, shared by the shares in force on the day of each sum (a
+  shared expense lies on its day in each channel by the channel's part); one version in the period: the whole net profit, as always;
 - «Вернуть расходы»: what a participant paid from his own money (the expenses with «Кто платил»); the money given for the expenses
   («Выдано на расходы») and not spent by its giver stays with the holder: it goes back to the giver and off the holder's;
 - «На руках»: the money of the clients on the participant's card («Получено на карту» of his logins; an imported period: the file's);
@@ -32,8 +35,11 @@ from . import finance, users
 from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_comment, check_day
 
 SETTINGS_KEY = "finance_split_settings"
+MOVED_KEY = "finance_split_tables"          # app_state: when the settings moved to the tables (move_settings)
 ROLES = {"holder": "держатель активов", "partner": "партнёр"}
-MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES = 40, 12, 20, 50
+KINDS = {"avito": "Авито", "site": "Сайт", "own": "Свой"}
+SITE_LABEL, SITE_POSITION = "Сайт", 1000
+MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES, MAX_ALIASES = 40, 50, 40, 50, 10
 POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
 SPLIT_COMMON, SPLIT_POINTS, SPLIT_ACCOUNT = "common", "points", "acc:"
 RULE_COMMON, RULE_POINTS = "@common", "@points"      # a rule of an article (save_rules) that is not an account: shared as the common / the points'
@@ -59,27 +65,106 @@ def _name(value, what: str) -> str:
 
 
 # ---- the settings -----------------------------------------------------------------------------------------------------------------------
+# The participants, the channels and the versions of the shares live in tables (split_member, split_channel, split_share; the owner
+# 2026-12-03); app_state SETTINGS_KEY keeps the rules of the articles and next_id, and — untouched since move_settings — the members and the
+# accounts of before (the way back to the code of before).
 
-def settings(conn) -> dict:
+def _raw(conn) -> dict:
     row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
     try:
         data = json.loads(row[0]) if row else {}
     except ValueError:
         data = {}
-    data = data if isinstance(data, dict) else {}
-    members = [m for m in data.get("members", []) if isinstance(m, dict) and isinstance(m.get("id"), int)]
-    accounts = [a for a in data.get("accounts", []) if isinstance(a, dict) and a.get("label")]
-    for a in accounts:
-        a["shares"] = {int(k): float(v) for k, v in (a.get("shares") or {}).items() if str(k).isdigit()}
-        a["aliases"] = [str(x) for x in a.get("aliases") or []]
-    rules = {str(k): str(v) for k, v in (data.get("rules") or {}).items()}
-    next_id = data.get("next_id") if isinstance(data.get("next_id"), int) else 0
-    return {"members": members, "accounts": accounts, "rules": rules, "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1])}
+    return data if isinstance(data, dict) else {}
 
 
-def _save(conn, data: dict) -> None:
-    raw = {"members": data["members"], "rules": data["rules"], "next_id": data["next_id"],
-           "accounts": [dict(a, shares={str(k): v for k, v in a["shares"].items()}) for a in data["accounts"]]}
+def _shares_of(text) -> Dict[int, float]:
+    try:
+        raw = json.loads(text or "{}")
+    except ValueError:
+        raw = {}
+    return {int(k): float(v) for k, v in (raw if isinstance(raw, dict) else {}).items() if str(k).isdigit() and float(v)}
+
+
+def _list_of(text) -> List[str]:
+    try:
+        raw = json.loads(text or "[]")
+    except ValueError:
+        raw = []
+    return [str(x) for x in raw] if isinstance(raw, list) else []
+
+
+def move_settings(conn, now: str) -> None:
+    """Once (store._migrate): the settings of app_state → the tables, 1:1 — the participants with their ids (the rows of «Расходы»,
+    «Выдано на расходы», the wallets and the imports name them by id), the accounts as channels «Авито» with their other labels, the
+    shares of each as its one version since always (valid_from ''); and the channel «Сайт» (no shares, no rule: nothing goes to it until
+    the owner sets them). app_state keeps the old value as it was."""
+    if conn.execute("SELECT 1 FROM app_state WHERE key = ?", (MOVED_KEY,)).fetchone():
+        return
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not conn.execute("SELECT 1 FROM app_state WHERE key = ?", (MOVED_KEY,)).fetchone():        # another process was first
+            raw = _raw(conn)
+            members = [m for m in raw.get("members") or [] if isinstance(m, dict) and isinstance(m.get("id"), int)]
+            for i, m in enumerate(members):
+                conn.execute("INSERT OR IGNORE INTO split_member (id, name, role, logins, active, position) VALUES (?,?,?,?,1,?)",
+                             (m["id"], str(m.get("name") or ""), m.get("role") if m.get("role") in ROLES else "partner",
+                              json.dumps(sorted(str(x) for x in m.get("logins") or []), ensure_ascii=False), i))
+            accounts = [a for a in raw.get("accounts") or [] if isinstance(a, dict) and a.get("label")]
+            for i, a in enumerate(accounts):
+                cur = conn.execute("INSERT INTO split_channel (label, kind, aliases, position) VALUES (?, 'avito', ?, ?)",
+                                   (str(a["label"]), json.dumps([str(x) for x in a.get("aliases") or []], ensure_ascii=False), i))
+                shares = {str(k): float(v) for k, v in (a.get("shares") or {}).items() if str(k).isdigit() and float(v)}
+                if shares:
+                    conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?, '', ?, 'server', ?)",
+                                 (cur.lastrowid, json.dumps(shares), now))
+            if not any(_norm(a["label"]) == _norm(SITE_LABEL) or _norm(SITE_LABEL) in {_norm(x) for x in a.get("aliases") or []} for a in accounts):
+                conn.execute("INSERT INTO split_channel (label, kind, position) VALUES (?, 'site', ?)", (SITE_LABEL, SITE_POSITION))
+            conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?)", (MOVED_KEY, now))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _channels(conn) -> List[dict]:
+    versions: Dict[int, List[dict]] = {}
+    for r in conn.execute("SELECT id, channel_id, valid_from, shares, author, created_at FROM split_share WHERE deleted_at = '' "
+                          "ORDER BY valid_from, id"):
+        versions.setdefault(r[1], []).append({"id": r[0], "from": r[2], "shares": _shares_of(r[3]), "author": r[4], "created_at": r[5]})
+    out = []
+    for r in conn.execute("SELECT id, label, kind, aliases, source, hidden, position FROM split_channel ORDER BY position, id"):
+        own = versions.get(r[0], [])
+        out.append({"id": r[0], "label": r[1], "kind": r[2] if r[2] in KINDS else "own", "aliases": _list_of(r[3]), "source": r[4],
+                    "hidden": bool(r[5]), "position": r[6], "versions": own, "shares": dict(own[-1]["shares"]) if own else {}})
+    return out
+
+
+def settings(conn) -> dict:
+    """{"members": every participant (also «выключен»: active False), "channels": every channel, "accounts": the channels with shares
+    (those the split counts), "rules", "next_id"}. «shares» of a channel: its latest version; «versions»: all, by «Действует с»."""
+    raw = _raw(conn)
+    members = [{"id": r[0], "name": r[1], "role": r[2] if r[2] in ROLES else "partner", "logins": _list_of(r[3]), "active": bool(r[4])}
+               for r in conn.execute("SELECT id, name, role, logins, active FROM split_member ORDER BY position, id")]
+    channels = _channels(conn)
+    rules = {str(k): str(v) for k, v in (raw.get("rules") or {}).items()}
+    next_id = raw.get("next_id") if isinstance(raw.get("next_id"), int) else 0
+    return {"members": members, "channels": channels, "accounts": [c for c in channels if c["versions"]], "rules": rules,
+            "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1])}
+
+
+def plain(data: dict) -> dict:
+    """The settings as JSON keeps them (a closed period's snapshot): the ids of the shares as texts."""
+    def chan(c):
+        return dict(c, shares={str(k): v for k, v in c["shares"].items()},
+                    versions=[dict(v, shares={str(k): x for k, x in v["shares"].items()}) for v in c["versions"]])
+    return dict(data, channels=[chan(c) for c in data["channels"]], accounts=[chan(c) for c in data["accounts"]])
+
+
+def _save_raw(conn, **values) -> None:
+    raw = _raw(conn)
+    raw.update(values)
     conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                  (SETTINGS_KEY, json.dumps(raw, ensure_ascii=False)))
 
@@ -99,17 +184,25 @@ def used_members(conn) -> set:
         found |= {giver, holder}
     for (hand,) in conn.execute("SELECT hand_json FROM finance_import WHERE deleted_at = ''"):
         found |= {int(k) for k in json.loads(hand or "{}") if str(k).isdigit()}
+    for (shares,) in conn.execute("SELECT shares FROM split_share WHERE deleted_at = ''"):
+        found |= set(_shares_of(shares))
     from . import finance_ledger
     return found | finance_ledger.used_members(conn)
 
 
+def _member_text(m: dict) -> str:
+    return "%s (%s%s)" % (m["name"], ROLES[m["role"]], ", выключен" if not m.get("active", True) else "")
+
+
 def save_members(conn, rows: List[dict], now: str, author: str) -> None:
-    """rows: [{"id" (int or None for a new one), "name", "role", "logins": [...]}]; an empty name on a new row is skipped. A participant
-    named in «Расходы», «Выдано на расходы» or an import cannot be removed."""
+    """rows: [{"id" (int or None for a new one), "name", "role", "logins": [...], "active" (default on)}] — the whole list, in its order;
+    an empty name on a new row is skipped. A participant left out (or his name erased) is removed — not when he is named in «Расходы»,
+    «Выдано на расходы», an import or the shares: «выключить» him then."""
     data = settings(conn)
     old = {m["id"]: m for m in data["members"]}
     out, seen = [], set()
-    next_id = max([data["next_id"]] + [i + 1 for i in old] + [u + 1 for u in used_members(conn)])
+    used = used_members(conn)
+    next_id = max([data["next_id"]] + [i + 1 for i in old] + [u + 1 for u in used])
     for r in rows:
         if not str(r.get("name") or "").strip():
             continue                                                     # a new row left empty, or a participant whose name was erased
@@ -123,7 +216,8 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
         member_id = r.get("id") if r.get("id") in old else None
         if member_id is None:
             member_id, next_id = next_id, next_id + 1
-        out.append({"id": member_id, "name": name, "role": role, "logins": sorted({users.normalize(x) for x in r.get("logins") or [] if str(x).strip()})})
+        out.append({"id": member_id, "name": name, "role": role, "active": bool(r.get("active", True)),
+                    "logins": sorted({users.normalize(x) for x in r.get("logins") or [] if str(x).strip()})})
     taken = {}
     for m in out:
         for login in m["logins"]:
@@ -133,16 +227,28 @@ def save_members(conn, rows: List[dict], now: str, author: str) -> None:
     if len(out) > MAX_MEMBERS:
         raise SplitError("Участников не больше %d." % MAX_MEMBERS)
     gone = set(old) - {m["id"] for m in out}
-    busy = gone & used_members(conn)
+    busy = gone & used
     if busy:
-        raise SplitError("Нельзя убрать: %s — указан в расходах, «Выдано на расходы» или импорте." % ", ".join(old[i]["name"] for i in sorted(busy)))
-    for a in data["accounts"]:
-        a["shares"] = {k: v for k, v in a["shares"].items() if k not in gone}
-    text = "; ".join("%s (%s)" % (m["name"], ROLES[m["role"]]) for m in out) or "нет"
-    data["members"] = out
-    data["next_id"] = next_id
-    _save(conn, data)
-    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, участники: " + text)
+        raise SplitError("Нельзя убрать: %s — указан в расходах, «Выдано на расходы», импорте или долях; его можно выключить."
+                         % ", ".join(old[i]["name"] for i in sorted(busy)))
+    for member_id in gone:
+        conn.execute("DELETE FROM split_member WHERE id = ?", (member_id,))
+    for i, m in enumerate(out):
+        conn.execute("INSERT INTO split_member (id, name, role, logins, active, position) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                     "name = excluded.name, role = excluded.role, logins = excluded.logins, active = excluded.active, position = excluded.position",
+                     (m["id"], m["name"], m["role"], json.dumps(m["logins"], ensure_ascii=False), int(m["active"]), i))
+    _save_raw(conn, next_id=next_id)
+    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, участники: " + ("; ".join(_member_text(m) for m in out) or "нет"))
+
+
+def add_member(conn, name, role, now: str, author: str) -> int:
+    """«+ Добавить участника»: one more at the end of the list."""
+    data = settings(conn)
+    rows = [dict(m) for m in data["members"]] + [{"id": None, "name": name, "role": role, "logins": []}]
+    if not str(name or "").strip():
+        raise SplitError("Участник: впишите имя.")
+    save_members(conn, rows, now, author)
+    return max(m["id"] for m in settings(conn)["members"])
 
 
 def names_login(conn, login: str) -> bool:
@@ -152,12 +258,10 @@ def names_login(conn, login: str) -> bool:
 
 def rename_login(conn, old: str, new: str) -> None:
     """users.rename_login, inside its transaction: the participant keeps the money got on the card under the new login."""
-    data = settings(conn)
-    if not any(old in m["logins"] for m in data["members"]):
-        return
-    for m in data["members"]:
-        m["logins"] = sorted({new if x == old else x for x in m["logins"]})
-    _save(conn, data)
+    for member_id, logins in [(r[0], _list_of(r[1])) for r in conn.execute("SELECT id, logins FROM split_member")]:
+        if old in logins:
+            conn.execute("UPDATE split_member SET logins = ? WHERE id = ?",
+                         (json.dumps(sorted({new if x == old else x for x in logins}), ensure_ascii=False), member_id))
 
 
 def check_share(value) -> float:
@@ -173,56 +277,234 @@ def check_share(value) -> float:
     return round(share, 4)
 
 
+def _pct_text(value: float) -> str:
+    return ("%.4f" % value).rstrip("0").rstrip(".")
+
+
+def _shares_text(names: Dict[int, str], shares: Dict[int, float]) -> str:
+    return ", ".join("%s %s%%" % (_member_label(names, k), _pct_text(v)) for k, v in shares.items()) or "нет"
+
+
+# ---- the channels -----------------------------------------------------------------------------------------------------------------------
+
+def _aliases(text) -> List[str]:
+    items = text if isinstance(text, list) else str(text or "").split(",")
+    return [a for a in (" ".join(str(x).split()) for x in items) if a][:MAX_ALIASES]
+
+
+def _check_unique(channels: List[dict]) -> None:
+    seen, sources = {}, {}
+    for c in channels:
+        for key in [c["label"]] + c["aliases"]:
+            if _norm(key) in seen and seen[_norm(key)] != c["label"]:
+                raise SplitError("Подпись «%s» записана у двух каналов." % key)
+            seen[_norm(key)] = c["label"]
+        if c.get("source"):
+            if c["source"] in sources:
+                raise SplitError("«Откуда» «%s» выбрано у двух каналов (%s и %s)." % (source_name(c["source"]), sources[c["source"]], c["label"]))
+            sources[c["source"]] = c["label"]
+
+
+def source_name(code: str) -> str:
+    from . import orders
+    return orders.SOURCES.get(code, code)
+
+
+def check_source(value, kind: str) -> str:
+    from . import orders
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if kind == "avito":
+        raise SplitError("Канал Авито определяется по аккаунту заказа: «Откуда» выбирается только у сайта и своих каналов.")
+    if text not in orders.SOURCES:
+        raise SplitError("«Откуда»: выберите из списка.")
+    return text
+
+
+def add_channel(conn, label, kind, now: str, author: str) -> int:
+    """«+ Добавить канал»: a new channel (no shares yet: the split counts it once it has them)."""
+    label = _name(label, "Канал")
+    if kind not in KINDS:
+        raise SplitError("Канал: выберите вид.")
+    channels = _channels(conn)
+    if len(channels) >= MAX_ACCOUNTS:
+        raise SplitError("Каналов не больше %d." % MAX_ACCOUNTS)
+    _check_unique(channels + [{"label": label, "aliases": [], "source": ""}])
+    position = max([c["position"] for c in channels if c["position"] < SITE_POSITION] + [-1]) + 1
+    cur = conn.execute("INSERT INTO split_channel (label, kind, position) VALUES (?,?,?)", (label, kind, position))
+    _event(conn, now, author, "split", cur.lastrowid, "settings", "Раздел прибыли, новый канал: %s (%s)" % (label, KINDS[kind]))
+    return int(cur.lastrowid)
+
+
+def save_channels(conn, rows: List[dict], now: str, author: str) -> None:
+    """rows: [{"id", "label", "aliases" (text, comma-separated), "source", "hidden"}] of the channels there are (a channel is never deleted:
+    «скрыть»). A renamed channel keeps its old label among its other labels: the rows of before (the table's «Аккаунт», «Чей расход»,
+    the corrections) still find it; the rules of the articles follow it."""
+    channels = {c["id"]: c for c in _channels(conn)}
+    new = {}
+    renamed = {}
+    for r in rows:
+        try:
+            cid = int(r.get("id"))
+        except (TypeError, ValueError):
+            continue
+        old = channels.get(cid)
+        if old is None:
+            continue
+        label = _name(r.get("label"), "Канал")
+        aliases = _aliases(r.get("aliases"))
+        if label != old["label"]:
+            renamed[old["label"]] = label
+            if _norm(old["label"]) not in {_norm(a) for a in aliases + [label]}:
+                aliases = (aliases + [old["label"]])[-MAX_ALIASES:]
+        aliases = [a for a in dict.fromkeys(aliases) if _norm(a) != _norm(label)]
+        new[cid] = dict(old, label=label, aliases=aliases, source=check_source(r.get("source"), old["kind"]), hidden=bool(r.get("hidden")))
+    full = [new.get(c["id"], c) for c in channels.values()]
+    _check_unique(full)
+    changes = []
+    for cid, c in new.items():
+        old = channels[cid]
+        if (c["label"], c["aliases"], c["source"], c["hidden"]) == (old["label"], old["aliases"], old["source"], old["hidden"]):
+            continue
+        conn.execute("UPDATE split_channel SET label = ?, aliases = ?, source = ?, hidden = ? WHERE id = ?",
+                     (c["label"], json.dumps(c["aliases"], ensure_ascii=False), c["source"], int(c["hidden"]), cid))
+        changes.append("%s%s%s%s%s" % (("%s → %s" % (old["label"], c["label"])) if c["label"] != old["label"] else c["label"],
+                                       (" · другие подписи: " + (", ".join(c["aliases"]) or "нет")) if c["aliases"] != old["aliases"] else "",
+                                       (" · «Откуда»: " + (source_name(c["source"]) if c["source"] else "нет")) if c["source"] != old["source"] else "",
+                                       " · скрыт" if c["hidden"] and not old["hidden"] else "",
+                                       " · показан" if old["hidden"] and not c["hidden"] else ""))
+    if renamed:
+        raw = _raw(conn)
+        rules = {k: renamed.get(v, v) for k, v in (raw.get("rules") or {}).items()}
+        _save_raw(conn, rules=rules)
+    if changes:
+        _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, каналы: " + "; ".join(changes))
+
+
+def _last_closed_end(conn) -> str:
+    row = conn.execute("SELECT MAX(end_day) FROM finance_period").fetchone()
+    return row[0] or "" if row else ""
+
+
+def _check_version_day(conn, valid_from: str) -> None:
+    """A version of the shares never reaches into a closed period (its count is kept as it was closed, never counted again)."""
+    last = _last_closed_end(conn)
+    if last and (not valid_from or valid_from <= last):
+        raise SplitError("Доли: дата «Действует с» — после последнего закрытого периода (по %s включительно): закрытые периоды "
+                         "не пересчитываются." % _ru_day(last))
+
+
+def save_share_version(conn, channel_id, valid_from, shares: dict, now: str, author: str) -> int:
+    """A version of the shares of a channel from «Действует с» (a version of that very day is replaced: the old one is kept deleted).
+    The shares add up to 100 %; a participant «выключен» gets none."""
+    data = settings(conn)
+    channel = next((c for c in data["channels"] if str(c["id"]) == str(channel_id)), None)
+    if channel is None:
+        raise SplitError("Доли: такого канала нет.")
+    valid_from = check_day(valid_from) if str(valid_from or "").strip() else ""
+    if not valid_from and channel["versions"]:
+        raise SplitError("Доли канала «%s»: укажите дату «Действует с»." % channel["label"])
+    _check_version_day(conn, valid_from)
+    members = {m["id"]: m for m in data["members"]}
+    clean = {}
+    for k, v in (shares or {}).items():
+        if not str(k).isdigit() or int(k) not in members:
+            continue
+        share = check_share(v)
+        if share:
+            if not members[int(k)]["active"]:
+                raise SplitError("Доли: участник «%s» выключен — ему доля не ставится." % members[int(k)]["name"])
+            clean[int(k)] = share
+    total = sum(clean.values())
+    if abs(total - 100) > 0.01:
+        raise SplitError("Канал «%s»: сумма долей %s %% — нужно 100 %%." % (channel["label"], _pct_text(total)))
+    same = [v for v in channel["versions"] if v["from"] == valid_from]
+    for v in same:
+        conn.execute("UPDATE split_share SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, v["id"]))
+    cur = conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?,?,?,?,?)",
+                       (channel["id"], valid_from, json.dumps({str(k): v for k, v in clean.items()}), author, now))
+    names = member_names(conn, data)
+    _event(conn, now, author, "split", cur.lastrowid, "settings", "Раздел прибыли, доли канала %s %s: %s%s" % (
+        channel["label"], ("с " + _ru_day(valid_from)) if valid_from else "с начала", _shares_text(names, clean),
+        (" (было: %s)" % _shares_text(names, same[-1]["shares"])) if same else ""))
+    return int(cur.lastrowid)
+
+
+def delete_share_version(conn, version_id, now: str, author: str) -> None:
+    row = conn.execute("SELECT id, channel_id, valid_from, shares FROM split_share WHERE id = ? AND deleted_at = ''", (version_id,)).fetchone()
+    if row is None:
+        raise SplitError("Такой версии долей нет (или она удалена).")
+    _check_version_day(conn, row[2])
+    left = conn.execute("SELECT COUNT(*) FROM split_share WHERE channel_id = ? AND deleted_at = ''", (row[1],)).fetchone()[0]
+    if left <= 1:
+        raise SplitError("Это единственная версия долей канала: поставьте новую, а не удаляйте.")
+    conn.execute("UPDATE split_share SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row[0]))
+    label = (conn.execute("SELECT label FROM split_channel WHERE id = ?", (row[1],)).fetchone() or [""])[0]
+    _event(conn, now, author, "split", row[0], "settings", "Раздел прибыли, удалена версия долей канала %s %s: %s" % (
+        label, ("с " + _ru_day(row[2])) if row[2] else "с начала", _shares_text(member_names(conn), _shares_of(row[3]))))
+
+
 def save_accounts(conn, rows: List[dict], now: str, author: str) -> None:
-    """rows: [{"label", "aliases" (text, comma-separated), "shares": {member id: %}}]; an empty row is skipped. The shares of an account
-    add up to 100 %."""
+    """The first way of the settings (kept for its callers): rows [{"label", "aliases" (text, comma-separated), "shares": {member id: %}}]
+    — each a channel «Авито» (found by its label or another label, else added) with its shares since always (its versions replaced by
+    one: only while no period is closed). An empty row is skipped; the shares of an account add up to 100 %."""
     data = settings(conn)
     names = member_names(conn, data)
-    out, seen = [], set()
+    out = []
     for r in rows:
         if not str(r.get("label") or "").strip():
             if any(str(v).strip() for v in (r.get("shares") or {}).values()):
                 raise SplitError("Доли без аккаунта: впишите подпись аккаунта.")
             continue
         label = _name(r.get("label"), "Аккаунт")
-        aliases = [a for a in (" ".join(x.split()) for x in str(r.get("aliases") or "").split(",")) if a][:10]
-        for key in [label] + aliases:
-            if _norm(key) in seen:
-                raise SplitError("Подпись «%s» записана у двух аккаунтов." % key)
-            seen.add(_norm(key))
         shares = {int(k): check_share(v) for k, v in (r.get("shares") or {}).items() if int(k) in names}
         shares = {k: v for k, v in shares.items() if v}
         total = sum(shares.values())
         if abs(total - 100) > 0.01:
-            raise SplitError("Аккаунт «%s»: сумма долей %s %% — нужно 100 %%." % (label, ("%.4f" % total).rstrip("0").rstrip(".")))
-        out.append({"label": label, "aliases": aliases, "shares": shares})
+            raise SplitError("Аккаунт «%s»: сумма долей %s %% — нужно 100 %%." % (label, _pct_text(total)))
+        out.append({"label": label, "aliases": _aliases(r.get("aliases")), "shares": shares, "source": ""})
+    keep = [c for c in data["channels"] if _norm(c["label"]) not in {_norm(o["label"]) for o in out}]
+    _check_unique([dict(c, source="") for c in keep if not c["versions"]] + out)
     if len(out) > MAX_ACCOUNTS:
         raise SplitError("Аккаунтов не больше %d." % MAX_ACCOUNTS)
-    data["accounts"] = out
-    _save(conn, data)
+    if out:
+        _check_version_day(conn, "")
+    for i, a in enumerate(out):
+        found = next((c for c in data["channels"] if _norm(c["label"]) == _norm(a["label"])), None)
+        if found:
+            conn.execute("UPDATE split_channel SET aliases = ?, position = ? WHERE id = ?", (json.dumps(a["aliases"], ensure_ascii=False), i, found["id"]))
+            cid = found["id"]
+        else:
+            cid = conn.execute("INSERT INTO split_channel (label, kind, aliases, position) VALUES (?, 'avito', ?, ?)",
+                               (a["label"], json.dumps(a["aliases"], ensure_ascii=False), i)).lastrowid
+        conn.execute("UPDATE split_share SET deleted_at = ?, deleted_by = ? WHERE channel_id = ? AND deleted_at = ''", (now, author, cid))
+        conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?, '', ?, ?, ?)",
+                     (cid, json.dumps({str(k): v for k, v in a["shares"].items()}), author, now))
+    for c in keep:                                                  # an account left out: no shares any more (the channel stays)
+        if c["versions"]:
+            conn.execute("UPDATE split_share SET deleted_at = ?, deleted_by = ? WHERE channel_id = ? AND deleted_at = ''", (now, author, c["id"]))
     _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, доли: " + ("; ".join(
-        "%s — %s" % (a["label"], ", ".join("%s %s%%" % (names[k], ("%.4f" % v).rstrip("0").rstrip(".")) for k, v in a["shares"].items()))
-        for a in out) or "нет"))
+        "%s — %s" % (a["label"], ", ".join("%s %s%%" % (names[k], _pct_text(v)) for k, v in a["shares"].items())) for a in out) or "нет"))
 
 
 def save_rules(conn, rows: List[Tuple[str, str]], now: str, author: str) -> None:
-    """[(article, account label or RULE_COMMON / RULE_POINTS)]: an expense of the article without its own «Чей расход» is the account's,
+    """[(article, channel label or RULE_COMMON / RULE_POINTS)]: an expense of the article without its own «Чей расход» is the channel's,
     a common one (shared by the tyres sold) or shared as the payments to the points (by the tyres the points are paid for)."""
     data = settings(conn)
-    labels = {a["label"] for a in data["accounts"]} | set(RULE_NAMES)
+    labels = {a["label"] for a in data["channels"]} | set(RULE_NAMES)
     rules = {}
     for article, label in rows:
         if not str(article or "").strip() and not str(label or "").strip():
             continue
         article = finance.check_article(article)
         if label not in labels:
-            raise SplitError("Статья «%s»: выберите аккаунт из настроек или правило." % article)
+            raise SplitError("Статья «%s»: выберите канал из настроек или правило." % article)
         rules[article] = label
     if len(rules) > MAX_RULES:
         raise SplitError("Правил статей не больше %d." % MAX_RULES)
-    data["rules"] = rules
-    _save(conn, data)
-    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, статьи аккаунтов: " + ("; ".join(
+    _save_raw(conn, rules=rules)
+    _event(conn, now, author, "split", 0, "settings", "Раздел прибыли, статьи каналов: " + ("; ".join(
         "%s → %s" % (k, RULE_NAMES.get(v, v)) for k, v in rules.items()) or "нет"))
 
 
@@ -231,7 +513,7 @@ def check_split_to(conn, value) -> str:
     text = str(value or "").strip()
     if text in ("", SPLIT_COMMON, SPLIT_POINTS):
         return text
-    if text.startswith(SPLIT_ACCOUNT) and text[len(SPLIT_ACCOUNT):] in {a["label"] for a in settings(conn)["accounts"]}:
+    if text.startswith(SPLIT_ACCOUNT) and text[len(SPLIT_ACCOUNT):] in {a["label"] for a in settings(conn)["channels"]}:
         return text
     raise FinanceError("Чей расход: выберите из списка.")
 
@@ -289,9 +571,9 @@ def target(e: dict, data: dict) -> Tuple[str, str]:
 
 
 def account_of(data: dict, label: str) -> str:
-    """The account of the settings a label of the table (or of a file) names — by its label or an alias; else the label itself."""
+    """The channel of the settings a label of the table (or of a file) names — by its label or an alias; else the label itself."""
     key = _norm(label)
-    for a in data["accounts"]:
+    for a in data.get("channels", data["accounts"]):
         if key == _norm(a["label"]) or key in {_norm(x) for x in a["aliases"]}:
             return a["label"]
     return " ".join(str(label or "").split()) or "без аккаунта"
@@ -361,7 +643,7 @@ def check_signed(value) -> float:
 
 def add_adjust(conn, day, account, amount, reason, period_id, now: str, author: str) -> int:
     day = check_day(day)
-    labels = {a["label"] for a in settings(conn)["accounts"]}
+    labels = {a["label"] for a in settings(conn)["channels"]}
     if account not in labels:
         raise SplitError("Корректировка: выберите аккаунт.")
     reason = " ".join(str(reason or "").split())
@@ -441,11 +723,16 @@ def _batches_in(conn, start: str, end: str) -> List[dict]:
 # ---- the panel's own data (the days outside an import) ---------------------------------------------------------------------------------
 
 def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
-    """«Аккаунт» of each order as the table «Заказы» writes it (order_sheet.account_label)."""
+    """The channel of each order: a channel of the settings whose «Откуда» is the order's («Сайт»: «Каталог клиента»; the owner
+    2026-12-03), else «Аккаунт» as the table «Заказы» writes it (order_sheet.account_label)."""
     from . import order_sheet
+    by_source = {r[1]: r[0] for r in conn.execute("SELECT label, source FROM split_channel WHERE source != ''")}
     out = {}
     for order_id in sorted(set(order_ids)):
-        row = conn.execute("SELECT id, responsible FROM order_card WHERE id = ?", (order_id,)).fetchone()
+        row = conn.execute("SELECT id, responsible, source FROM order_card WHERE id = ?", (order_id,)).fetchone()
+        if row and by_source.get(row[2]):
+            out[order_id] = by_source[row[2]]
+            continue
         out[order_id] = order_sheet.account_label(conn, {"id": row[0], "responsible": row[1]}) if row else ""
     return out
 
@@ -459,7 +746,7 @@ def panel_data(conn, start: str, end: str, skip) -> dict:
     points: Dict[str, int] = {}
 
     def line(label: str) -> dict:
-        return accounts.setdefault(label or "без аккаунта", {"sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0})
+        return accounts.setdefault(label or "без аккаунта", {"sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0, "by_day": {}})
     rows = [r for r in order_report._counted(conn, sales_store.list_sales(conn, start, end)) if not skip(r["day"])]
     orders_of = {r["id"]: order_report._order_id(r["note"]) for r in rows if r["source"] == "order"}
     labels = _order_labels(conn, [o for o in orders_of.values() if o])
@@ -470,6 +757,7 @@ def panel_data(conn, start: str, end: str, skip) -> dict:
         got["sold"] += int(r["pieces"])
         got["revenue"] += float(r["sale_total"])
         got["profit"] += float(r["margin_total"])
+        got["by_day"][r["day"]] = got["by_day"].get(r["day"], 0.0) + float(r["margin_total"])     # the shares of the day of the sale
     report = order_report.build(conn, start, end)
     names = {}
     for key, entries in report["payouts"].items():
@@ -523,19 +811,41 @@ def compute(conn, start: str, end: str) -> dict:
                 return b["id"]
         return None
     order = [a["label"] for a in data["accounts"]]
+    conf_of = {c["label"]: c for c in data["channels"]}
     accounts: Dict[str, dict] = {}
+    # the net profit of a channel by the version of its shares in force on the day (the owner 2026-12-03): {label: {version id: ₽}};
+    # None — a channel without shares
+    parts: Dict[str, Dict[Optional[int], float]] = {}
+
+    def version(label: str, day: str) -> Optional[int]:
+        """The version in force on the day; a day before the first version of the channel takes the first one (a channel added inside an
+        open period: its days before the shares were set are shared by them; a closed period is never counted again)."""
+        versions = conf_of[label]["versions"] if label in conf_of else []
+        found = versions[0]["id"] if versions else None
+        for v in versions:
+            if v["from"] <= day:
+                found = v["id"]
+        return found
+
+    def put(label: str, day: str, amount: float) -> None:
+        got = parts.setdefault(label, {})
+        key = version(label, day)
+        got[key] = got.get(key, 0.0) + amount
 
     def acc(label: str) -> dict:
         label = account_of(data, label)
         if label not in accounts:
-            accounts[label] = {"label": label, "sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0, "own": 0.0, "points": 0.0, "common": 0.0,
-                               "adjust": 0.0, "net": 0.0, "from_file": False, "from_panel": False}
+            conf = conf_of.get(label)
+            accounts[label] = {"label": label, "kind": conf["kind"] if conf else "avito", "sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0,
+                               "own": 0.0, "points": 0.0, "common": 0.0, "adjust": 0.0, "net": 0.0, "from_file": False, "from_panel": False}
         return accounts[label]
     for label in order:
-        acc(label)
+        if not conf_of[label]["hidden"]:                         # a hidden channel: only when the period has something of it
+            acc(label)
     notes: List[str] = []
     for b in batches:
-        for r in conn.execute("SELECT account, sold_qty, pay_qty, sum_sale, profit, result FROM finance_verified_row WHERE batch_id = ?", (b["id"],)):
+        for r in conn.execute("SELECT account, sold_qty, pay_qty, sum_sale, profit, result, day FROM finance_verified_row WHERE batch_id = ?",
+                              (b["id"],)):
             got = acc(r[0])
             got["from_file"] = True
             got["sold"] += int(r[1])
@@ -543,12 +853,15 @@ def compute(conn, start: str, end: str) -> dict:
             if r[5] == SOLD_RESULT:
                 got["revenue"] += float(r[3])
                 got["profit"] += float(r[4])
+                put(got["label"], r[6], float(r[4]))
     panel = panel_data(conn, start, end, lambda day: inside(day) is not None)
     for label, got in panel["accounts"].items():
         mine = acc(label)
         mine["from_panel"] = True
         for k in ("sold", "pay", "revenue", "profit"):
             mine[k] += got[k]
+        for day, profit in (got.get("by_day") or {end: got["profit"]}).items():
+            put(mine["label"], day, profit)
     # the expenses: an import's own on its days, the panel's on the others
     expenses, ignored = [], []
     for e in finance.list_expenses(conn, start, end):
@@ -565,15 +878,19 @@ def compute(conn, start: str, end: str) -> dict:
                 "account": "", "payer": e["payer"], "payer_name": _member_label(names, e["payer"]), "batch_id": e["batch_id"],
                 "wallet": e.get("wallet") or ""}
         if kind == "account":
-            line["account"] = account_of(data, label)
-            acc(label)["own"] += e["amount"]
+            got = acc(label)
+            line["account"] = got["label"]
+            got["own"] += e["amount"]
+            put(got["label"], e["day"], -e["amount"])
         elif kind == SPLIT_POINTS:
             points_total += e["amount"]
         else:
             common_total += e["amount"]
         lines.append(line)
     for a in list_adjusts(conn, start, end):
-        acc(a["account"])["adjust"] += a["amount"]
+        got = acc(a["account"])
+        got["adjust"] += a["amount"]
+        put(got["label"], a["day"], a["amount"])
     sold_all = sum(a["sold"] for a in accounts.values())
     pay_all = sum(a["pay"] for a in accounts.values())
     shared = [a for a in accounts.values()]
@@ -588,15 +905,35 @@ def compute(conn, start: str, end: str) -> dict:
             a["points"] = _ratio(points_total, a["sold"], sold_all, len(shared))
         a["common"] = _ratio(common_total, a["sold"], sold_all, len(shared))
         a["net"] = a["profit"] - a["own"] - a["points"] - a["common"] + a["adjust"]
-    by_label = {a["label"]: a for a in data["accounts"]}
+    for line in lines:                                           # a shared expense lies on its day in each channel, by the channel's part
+        if line["kind"] not in (SPLIT_POINTS, SPLIT_COMMON):
+            continue
+        for a in shared:
+            if line["kind"] == SPLIT_POINTS:
+                piece = line["amount"] * a["pay"] / pay_all if pay_all else _ratio(line["amount"], a["sold"], sold_all, len(shared))
+            else:
+                piece = _ratio(line["amount"], a["sold"], sold_all, len(shared))
+            put(a["label"], line["day"], -piece)
     problems = []
     for a in shared:
-        conf = by_label.get(a["label"])
-        a["shares"] = dict(conf["shares"]) if conf else {}
-        if not conf:
-            problems.append("Аккаунт «%s» не указан в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
-        elif abs(sum(conf["shares"].values()) - 100) > 0.01:
-            problems.append("Аккаунт «%s»: доли не дают 100 %%." % a["label"])
+        conf = conf_of.get(a["label"])
+        versions = {v["id"]: v for v in conf["versions"]} if conf else {}
+        used = [k for k, v in parts.get(a["label"], {}).items() if abs(v) >= CENT]
+        if not used:                                             # nothing to share: the shares in force at the end of the period
+            used = [version(a["label"], end)] if versions else []
+        a["slices"] = sorted(([{"version": k, "from": versions[k]["from"] if k in versions else None,
+                                "shares": dict(versions[k]["shares"]) if k in versions else {},
+                                "net": parts.get(a["label"], {}).get(k, 0.0)} for k in used]), key=lambda x: x["from"] or "")
+        if len(a["slices"]) == 1:
+            a["slices"][0]["net"] = a["net"]                     # one version: the whole net profit (as it always was)
+        a["shares"] = dict(a["slices"][0]["shares"]) if len(a["slices"]) == 1 else {}
+        a["versions"] = [{"from": x["from"], "shares": x["shares"], "net": round(x["net"], 2)} for x in a["slices"]] if len(a["slices"]) > 1 else []
+        if not versions:
+            problems.append("Канал «%s» без долей в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
+            continue
+        for x in a["slices"]:
+            if abs(sum(x["shares"].values()) - 100) > 0.01:
+                problems.append("Канал «%s»: доли %s не дают 100 %%." % (a["label"], ("с " + _ru_day(x["from"])) if x["from"] else "с начала"))
     # the participants. «Откуда деньги» of an expense (finance_ledger, a wallet): his own money («m:<id>») is paid back to him in full;
     # the money given to him for the expenses («a:<id>») is spent of what its givers gave him; the points' cash, the supplier: nobody's.
     # A row without a wallet (before the wallets) is counted as it always was: «Кто платил» is paid back, and what its payer paid is
@@ -678,17 +1015,28 @@ def compute(conn, start: str, end: str) -> dict:
             hand[member_id] = hand.get(member_id, 0.0) + float(amount)
     people = []
     ids = [m["id"] for m in data["members"]] + sorted(set(list(back) + list(hand)) - {m["id"] for m in data["members"]})
+    off = {m["id"] for m in data["members"] if not m["active"]}
     for member_id in ids:
-        per = {a["label"]: a["net"] * a["shares"].get(member_id, 0.0) / 100.0 for a in shared}
+        per = {a["label"]: sum(x["net"] * x["shares"].get(member_id, 0.0) / 100.0 for x in a["slices"]) for a in shared}
         share = sum(per.values())
         result = share + back.get(member_id, 0.0) - hand.get(member_id, 0.0)
+        if member_id in off and not any(abs(v) >= CENT for v in (share, back.get(member_id, 0.0), hand.get(member_id, 0.0), paid.get(member_id, 0.0))):
+            continue                                             # «выключен» and nothing of his in the period
         people.append({"id": member_id, "name": _member_label(names, member_id), "per_account": {k: round(v, 2) for k, v in per.items()},
                        "share": round(share, 2), "back": round(back.get(member_id, 0.0), 2), "paid": round(paid.get(member_id, 0.0), 2),
                        "hand": round(hand.get(member_id, 0.0), 2), "result": round(result, 2), "todo": todo(result)})
     for a in shared:
+        if a["versions"]:                                        # several versions in the period: the share of each in the whole
+            a["shares"] = {p["id"]: round(p["per_account"].get(a["label"], 0.0) * 100.0 / a["net"], 4) for p in people
+                           if a["net"] and p["per_account"].get(a["label"])}
+        del a["slices"]
         for k in ("revenue", "profit", "own", "points", "common", "adjust", "net"):
             a[k] = round(a[k], 2)
     ordered = [accounts[l] for l in order if l in accounts] + sorted((a for a in shared if a["label"] not in order), key=lambda a: a["label"])
+    if any(a["versions"] for a in ordered):
+        notes.append("Доли поменялись внутри периода: " + "; ".join("%s — %s" % (a["label"], "; ".join(
+            "%s: %s, прибыль %s" % (("с " + _ru_day(v["from"])) if v["from"] else "с начала", _shares_text(names, v["shares"]), _money(v["net"]))
+            for v in a["versions"])) for a in ordered if a["versions"]) + ". Дни до даты делятся по прежним долям, с неё — по новым.")
     total = {k: round(sum(a[k] for a in ordered), 2) for k in ("revenue", "profit", "own", "points", "common", "adjust", "net")}
     total.update(sold=sold_all, pay=pay_all)
     return {"start": start, "end": end, "accounts": ordered, "total": total, "people": people,
@@ -736,8 +1084,7 @@ def close_period(conn, start, end, now: str, author: str) -> int:
         raise SplitError("Нельзя закрыть: " + " ".join(result["problems"]))
     if not result["members"]:
         raise SplitError("Нельзя закрыть: в настройках раздела нет участников.")
-    result["settings"] = settings(conn)
-    result["settings"]["accounts"] = [dict(a, shares={str(k): v for k, v in a["shares"].items()}) for a in result["settings"]["accounts"]]
+    result["settings"] = plain(settings(conn))
     cur = conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?,?,?,?,?)",
                        (start, end, json.dumps(result, ensure_ascii=False), now, author))
     _event(conn, now, author, "split", cur.lastrowid, "close", "Период %s–%s закрыт: %s" % (
@@ -789,7 +1136,9 @@ def act_book(result: dict, title: str = ""):
         ws.append(values)
         for cell in ws[ws.max_row]:
             cell.font, cell.fill = bold, head
-    header(["Доли"] + [_cell("Аккаунт " + a["label"]) for a in accounts])
+    def chan(a: dict, prefix: str = "Аккаунт ") -> str:
+        return _cell((prefix + a["label"]) if a.get("kind", "avito") == "avito" else a["label"])     # «Сайт», an own channel: its name
+    header(["Доли"] + [chan(a) for a in accounts])
     for m in result["members"]:
         ws.append([_cell(m["name"])] + [_pct(a.get("shares", {}).get(m["id"], a.get("shares", {}).get(str(m["id"]), 0.0))) for a in accounts])
         for cell in ws[ws.max_row][1:]:
@@ -798,7 +1147,7 @@ def act_book(result: dict, title: str = ""):
     for cell in ws[ws.max_row][1:]:
         cell.number_format = share
     ws.append([])
-    header(["Прибыль по аккаунтам"] + ["Аккаунт " + a["label"] for a in accounts] + ["Всего"])
+    header(["Прибыль по каналам"] + [chan(a) for a in accounts] + ["Всего"])
     total = result["total"]
     for label, key, fmt in (("Продано шин, шт", "sold", "0"), ("Шин, за которые платим точкам, шт", "pay", "0"),
                             ("Валовой доход (прибыль с продаж), ₽", "profit", money), ("− Свои расходы (Авито, подписки), ₽", "own", money),
@@ -813,7 +1162,7 @@ def act_book(result: dict, title: str = ""):
             for cell in ws[ws.max_row]:
                 cell.font = bold
     ws.append([])
-    header(["Кто"] + ["С аккаунта " + a["label"] for a in accounts] + ["Доля прибыли", "Вернуть расходы", "На руках (переводы клиентов)",
+    header(["Кто"] + [chan(a, "С аккаунта ") for a in accounts] + ["Доля прибыли", "Вернуть расходы", "На руках (переводы клиентов)",
                                                                           "Итог", "Что сделать"])
     for p in result["people"]:
         ws.append([_cell(p["name"])] + [p["per_account"].get(a["label"], 0.0) for a in accounts] + [p["share"], p["back"], p["hand"], p["result"], p["todo"]])
