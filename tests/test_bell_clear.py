@@ -143,9 +143,10 @@ def test_each_kind_has_a_plain_title_and_no_service_marks(kind, text, title):
 
 
 def test_an_unknown_record_is_shown_cleaned_under_its_kind():
-    shown = alert_view.describe({"id": 1, "order_id": 5, "kind": "field", "text": "Что-то новое (%s) [резерв:x:1]" % LOGIN, "level": "yellow"},
+    shown = alert_view.describe({"id": 1, "order_id": 5, "kind": "point", "text": "Что-то новое (%s) [резерв:x:1]" % LOGIN, "level": "yellow"},
                                 NAMES)
-    assert shown == {"title": "Заказ", "text": "Что-то новое (Анна)", "action": "Откройте заказ и проверьте.", "focus": "", "plain": True}
+    assert shown == {"title": "Сообщение точки", "text": "Что-то новое (Анна)", "action": "Откройте заказ и проверьте.", "focus": "",
+                     "plain": True}
 
 
 def test_a_group_row_of_one_order_names_its_events():
@@ -172,3 +173,9 @@ def test_the_journal_of_the_card_reads_plain_and_keeps_the_clients_words():
     assert alert_view.journal_text({"kind": "handoff", "text": "Клиент взят в работу: вручную (%s)." % LOGIN}) == "Клиент взят в работу: вручную."
     words = "Клиент написал: [x:y] (abc)"
     assert alert_view.journal_text({"kind": "chat", "text": words}) == words
+
+
+@pytest.mark.parametrize("kind,text", [("note", "Купить шины Nokian (hakka) 4 шт [ВАЖНО: позвонить]"), ("field", "Трек (cdek) внесён"),
+                                       ("item", "Добавлено: Ikon (nordman) × 4"), ("note", "%s, позвони" % LOGIN)])
+def test_a_persons_note_and_ordinary_records_are_shown_as_written(kind, text):
+    assert alert_view.journal_text({"kind": kind, "text": text}, NAMES) == text          # the review 04.12: only the service marks go

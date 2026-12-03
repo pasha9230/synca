@@ -10,7 +10,9 @@ from datetime import date
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
-MARK = re.compile(r"\s*\[[a-zа-яё]+:[^\]\n]*\]", re.I)            # «[резерв:before:2026-12-04]», «[резерв:нет-номера]»: never shown
+MARK = re.compile(r"\s*\[резерв:[^\]\n]*\]")                      # «[резерв:before:2026-12-04]», «[резерв:нет-номера]» (order_reserve, order_merge): never shown
+SERVICE_KINDS = ("reserve", "notify", "handoff", "point", "rule")    # the system writes the logins an alert went to there; a person's note, a
+                                                                   # client's words and the rest are shown as written (the review 04.12)
 RESERVE_END = re.compile(r"\[резерв:(before|due):(\d{4}-\d{2}-\d{2})\]")
 QUOTED = re.compile(r"^Менеджеру: «(.*)»: .*$", re.S)               # order_reserve._ask_number: the text, then where it went
 SPACES = re.compile(r"[ \t]+")
@@ -102,9 +104,12 @@ def _ru(day: str) -> str:
         return day
 
 
-def clean(text, names: Optional[Dict[str, str]] = None) -> str:
-    """The text for a person: no service marks, the logins of the panel's people by their names (`names`: {login: name})."""
+def clean(text, names: Optional[Dict[str, str]] = None, kind: str = "") -> str:
+    """The text for a person: no service marks «[резерв:…]»; in the records the system writes with logins (SERVICE_KINDS) the logins of the
+    panel's people by their names (`names`: {login: name}) and the bare lists of logins left out. A note keeps its words (journal_text)."""
     text = MARK.sub("", str(text or ""))
+    if kind not in SERVICE_KINDS:
+        return SPACES.sub(" ", text).strip()
     for login, name in (names or {}).items():
         if login and name and login != name and len(login) >= 3:
             text = re.sub(r"(?<![\w@.-])%s(?![\w@-])" % re.escape(login), name, text)
@@ -116,13 +121,13 @@ def journal_text(event: dict, names: Optional[Dict[str, str]] = None) -> str:
     """A record of the order journal as the card shows it: «Оповещение о конце резерва» by what happened (not where the alert went), the
     others cleaned (clean). The client's words (a chat record) are shown as written."""
     text = str(event.get("text") or "")
-    if event.get("kind") == "chat":
+    if event.get("kind") in ("chat", "note"):                           # the client's words, a person's note: as written
         return text
     if event.get("kind") == "reserve":
         end = _reserve_end(text, str(event.get("at") or ""))
         if end:
             return "%s. %s Сотрудникам отправлено оповещение." % (end["title"], end["text"])
-    return clean(text, names)
+    return clean(text, names, str(event.get("kind") or ""))
 
 
 def _reserve_end(text: str, at: str) -> Optional[dict]:
@@ -156,7 +161,7 @@ def describe(row: dict, names: Optional[Dict[str, str]] = None) -> dict:
             raw = quoted.group(1)
     if kind == "notify":
         raw = UNSEEN.sub(r"\1.", raw)
-    text = clean(raw, names)
+    text = clean(raw, names, kind)
     if kind == "inbox":
         return {"title": TITLES["inbox"], "text": text, "action": INBOX_ACTION, "focus": ""}
     if row.get("chat_row") and not isinstance(row.get("id"), int) or kind == "chat" and row.get("urgent"):
