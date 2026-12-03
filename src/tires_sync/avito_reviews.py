@@ -142,16 +142,18 @@ def guess_orders(conn, account_id: int, item_id: str, sender_name: str) -> List[
 
 
 def relink(conn, account_id: int) -> int:
-    """The guesses of an account anew: exactly one order → «possible», else none. A person's link stays. Returns the guesses made."""
+    """The guesses of an account anew: exactly one order → «possible», else none. A person's link stays; an order a person said «Не тот»
+    of is never guessed for that review again (its review stays «rejected»). Returns the guesses made."""
     made = 0
     for row_id, item_id, sender in conn.execute("SELECT id, item_id, sender_name FROM avito_review WHERE account_id = ? AND link_kind != 'manual'",
                                                 (account_id,)).fetchall():
-        found = guess_orders(conn, account_id, item_id, sender)
+        no = rejected(conn, "avito", row_id)
+        found = [o for o in guess_orders(conn, account_id, item_id, sender) if o not in no]
         if len(found) == 1:
             conn.execute("UPDATE avito_review SET order_id = ?, link_kind = 'possible' WHERE id = ?", (found[0], row_id))
             made += 1
         else:
-            conn.execute("UPDATE avito_review SET order_id = NULL, link_kind = '' WHERE id = ?", (row_id,))
+            conn.execute("UPDATE avito_review SET order_id = NULL, link_kind = ? WHERE id = ?", ("rejected" if no else "", row_id))
     return made
 
 
@@ -233,10 +235,10 @@ def list_reviews(conn, account_id: int, limit: int = 200) -> List[dict]:
                                           % COLUMNS, (int(account_id), int(limit)))]
 
 
-def find_reviews(conn, account_ids: List[int], score=None, answered: Optional[bool] = None, linked: Optional[bool] = None, text: str = "",
-                 limit: int = 30, offset: int = 0):
+def find_reviews(conn, account_ids: List[int], score=None, answered: Optional[bool] = None, link: str = "", text: str = "",
+                 limit: int = 30, offset: int = 0, row_id: Optional[int] = None):
     """The list of «Отзывы» (2026-12-03): the reviews of these accounts, newest first, by a score (1–5, or "bad": 1–3), with or without our
-    answer, with or without an order; `text` is looked for in the review, the name and the ad (in Python: sqlite's lower() knows only
+    answer, by the link (`link` "confirmed" | "possible" | "none"); `text` is looked for in the review, the name and the ad (in Python: sqlite's lower() knows only
     Latin letters). Returns (the rows of the page, how many were found)."""
     ids = [int(a) for a in account_ids]
     if not ids:
@@ -249,8 +251,11 @@ def find_reviews(conn, account_ids: List[int], score=None, answered: Optional[bo
         args.append(score)
     if answered is not None:
         where.append("answer_id IS NOT NULL" if answered else "answer_id IS NULL")
-    if linked is not None:
-        where.append("order_id IS NOT NULL" if linked else "order_id IS NULL")
+    if link in LINK_FILTERS:
+        where.append(LINK_FILTERS[link])
+    if row_id is not None:                                              # one review (a link from «Запрошено»)
+        where.append("id = ?")
+        args.append(int(row_id))
     rows = [_row(r) for r in conn.execute("SELECT %s FROM avito_review WHERE %s ORDER BY created_at DESC, review_id DESC"
                                           % (COLUMNS, " AND ".join(where)), args)]
     needle = str(text or "").strip().casefold()
@@ -259,10 +264,18 @@ def find_reviews(conn, account_ids: List[int], score=None, answered: Optional[bo
     return rows[max(0, int(offset)):max(0, int(offset)) + int(limit)], len(rows)
 
 
-def counts(conn, account_id: int) -> dict:
-    """How many reviews the account has and how many of them are without our answer."""
-    row = conn.execute("SELECT COUNT(*), SUM(answer_id IS NULL) FROM avito_review WHERE account_id = ?", (int(account_id),)).fetchone()
-    return {"total": row[0] or 0, "unanswered": row[1] or 0}
+LINK_FILTERS = {"confirmed": "link_kind = 'manual' AND order_id IS NOT NULL", "possible": "link_kind = 'possible' AND order_id IS NOT NULL",
+                "none": "order_id IS NULL"}
+
+
+def counts(conn, account_id: int, now: str) -> dict:
+    """The numbers of the cards of an account: all, without our answer, new in 7 days, bad (1–3) in 30 days, tied to an order, guessed."""
+    at = datetime.fromisoformat(now[:19])
+    week, month = (at - timedelta(days=7)).isoformat(timespec="seconds"), (at - timedelta(days=30)).isoformat(timespec="seconds")
+    row = conn.execute("SELECT COUNT(*), SUM(answer_id IS NULL), SUM(created_at >= ?), SUM(score BETWEEN 1 AND 3 AND created_at >= ?), "
+                       "SUM(order_id IS NOT NULL), SUM(order_id IS NOT NULL AND link_kind = 'possible') FROM avito_review WHERE account_id = ?",
+                       (week, month, int(account_id))).fetchone()
+    return dict(zip(("total", "unanswered", "week", "bad", "linked", "possible"), [v or 0 for v in row]))
 
 
 def rating(conn, account_id: int) -> dict:
@@ -321,25 +334,95 @@ def delete_answer(conn, client, row_id: int, now: str, author: str) -> None:
 # ---- the link to an order ---------------------------------------------------------------------------------------------------------
 
 def link(conn, row_id: int, order_id: Optional[int], now: str, author: str) -> None:
-    """A person ties the review to the order (None: unties it; a guess may come back at the next load)."""
+    """A person ties the review to the order (confirmed); None unties it as «Не тот» (the guess never brings that order back)."""
     review = get_review(conn, row_id)
-    if order_id is not None and not conn.execute("SELECT 1 FROM order_card WHERE id = ?", (int(order_id),)).fetchone():
-        raise ReviewError("Заказа №%s нет в панели." % order_id)
     if order_id is None:
-        conn.execute("UPDATE avito_review SET order_id = NULL, link_kind = '', link_by = ?, link_at = ? WHERE id = ?", (author, now, review["id"]))
+        if review["order_id"]:
+            set_links(conn, "avito", [row_id], "reject", now, author)
+        return
+    tie(conn, "avito", row_id, int(order_id), now, author)
+
+
+# ---- the links of the reviews of both sources (2026-12-03): «Верно», «Не тот», a number by hand; one by one and many at once ------------
+
+TABLES = {"avito": "avito_review", "yandex": "yandex_review"}
+SOURCE_NAMES = {"avito": "Авито", "yandex": "Яндекс Картах"}
+MAX_BULK = 200
+
+
+def rejected(conn, source: str, review_row: int) -> set:
+    return {r[0] for r in conn.execute("SELECT order_id FROM review_link_reject WHERE source = ? AND review = ?", (source, int(review_row)))}
+
+
+def _brief(conn, source: str, review_row: int) -> Optional[dict]:
+    if source == "avito":
+        row = conn.execute("SELECT review_id, score, sender_name, order_id, link_kind FROM avito_review WHERE id = ?", (int(review_row),)).fetchone()
     else:
-        conn.execute("UPDATE avito_review SET order_id = ?, link_kind = 'manual', link_by = ?, link_at = ? WHERE id = ?",
-                     (int(order_id), author, now, review["id"]))
-    store.write_audit(conn, now, author, AUDIT_LINK, {"review": review["review_id"], "order": order_id, "was": review["order_id"]})
+        row = conn.execute("SELECT id, score, author, order_id, link_kind FROM yandex_review WHERE id = ? AND deleted = 0", (int(review_row),)).fetchone()
+    return None if row is None else {"review": row[0], "score": row[1], "name": row[2] or "без имени", "order_id": row[3], "link_kind": row[4]}
+
+
+def _event(conn, order_id: int, source: str, info: dict, what: str, now: str, author: str) -> None:
+    from . import orders
+    if conn.execute("SELECT 1 FROM order_card WHERE id = ?", (int(order_id),)).fetchone():
+        orders.add_event(conn, int(order_id), now, author, "note", "Отзыв на %s (%s, %s ★): %s" % (SOURCE_NAMES[source], info["name"], info["score"], what))
+
+
+def tie(conn, source: str, review_row: int, order_id: int, now: str, author: str) -> None:
+    """A person's number: the review is of this order (confirmed); a rejection of that very order is forgotten."""
+    info = _brief(conn, source, review_row)
+    if info is None:
+        raise ReviewError("Такого отзыва нет.")
+    if not conn.execute("SELECT 1 FROM order_card WHERE id = ?", (int(order_id),)).fetchone():
+        raise ReviewError("Заказа №%s нет в панели." % order_id)
+    conn.execute("DELETE FROM review_link_reject WHERE source = ? AND review = ? AND order_id = ?", (source, int(review_row), int(order_id)))
+    conn.execute("UPDATE %s SET order_id = ?, link_kind = 'manual', link_by = ?, link_at = ? WHERE id = ?" % TABLES[source],
+                 (int(order_id), author, now, int(review_row)))
+    if info["order_id"] and info["order_id"] != order_id:
+        _event(conn, info["order_id"], source, info, "привязка снята (отзыв привязан к заказу №%d)" % order_id, now, author)
+    _event(conn, order_id, source, info, "привязан к этому заказу вручную", now, author)
+    store.write_audit(conn, now, author, AUDIT_LINK, {"source": source, "review": info["review"], "order": order_id, "was": info["order_id"],
+                                                      "how": "manual"})
     conn.commit()
 
 
+def set_links(conn, source: str, review_rows: List[int], action: str, now: str, author: str) -> int:
+    """«Верно» (action "confirm": a guessed order becomes confirmed) or «Не тот» ("reject": the order is taken off and never guessed for the
+    review again) for one review or many (at most MAX_BULK). A review without a link (or confirming a confirmed one) is passed. Each change
+    is written to the journal of its order and to the audit. Returns how many changed."""
+    if action not in ("confirm", "reject"):
+        raise ReviewError("Неизвестное действие.")
+    changed = 0
+    for row in list(dict.fromkeys(int(r) for r in review_rows))[:MAX_BULK]:
+        info = _brief(conn, source, row)
+        if info is None or not info["order_id"]:
+            continue
+        if action == "confirm":
+            if info["link_kind"] != "possible":
+                continue
+            conn.execute("UPDATE %s SET link_kind = 'manual', link_by = ?, link_at = ? WHERE id = ?" % TABLES[source], (author, now, row))
+            _event(conn, info["order_id"], source, info, "привязка к этому заказу подтверждена", now, author)
+        else:
+            conn.execute("INSERT OR IGNORE INTO review_link_reject (source, review, order_id, at, author) VALUES (?,?,?,?,?)",
+                         (source, row, info["order_id"], now, author))
+            conn.execute("UPDATE %s SET order_id = NULL, link_kind = 'rejected', link_by = ?, link_at = ? WHERE id = ?" % TABLES[source],
+                         (author, now, row))
+            _event(conn, info["order_id"], source, info, "привязка к этому заказу снята («не тот заказ»)", now, author)
+        store.write_audit(conn, now, author, AUDIT_LINK, {"source": source, "review": info["review"], "order": info["order_id"] if action == "confirm" else None,
+                                                          "was": info["order_id"], "how": action})
+        changed += 1
+    conn.commit()
+    return changed
+
+
 def reviewed(conn, order_ids: List[int], chat: Optional[dict]) -> bool:
-    """The client left a review already: one is tied to an order of `order_ids` (by a person or the guess), or one of the chat's account
+    """The client left a review already: one (of Avito or Yandex Maps) is tied to an order of `order_ids` (by a person or the guess), or one of the chat's account
     has the chat's ad and the client's name."""
     ids = [int(i) for i in order_ids]
     if ids and conn.execute("SELECT 1 FROM avito_review WHERE order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)), ids).fetchone():
         return True
+    if ids and conn.execute("SELECT 1 FROM yandex_review WHERE deleted = 0 AND order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)), ids).fetchone():
+        return True                                                     # a review on Yandex Maps tied to the order (2026-12-03)
     if chat and chat.get("item_id") and _norm(chat.get("peer_name")):
         name = _norm(chat["peer_name"])
         return any(_norm(r[0]) == name for r in conn.execute("SELECT sender_name FROM avito_review WHERE account_id = ? AND item_id = ?",
