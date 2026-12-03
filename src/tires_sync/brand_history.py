@@ -134,6 +134,15 @@ def value_on(conn, active_pricing: Optional[dict], key: str, field: str, day: st
     return value
 
 
+def check_limit(entries, pct_limit: float) -> None:
+    """A planned % is applied with no second confirmation: beyond the settings' limit it is refused (applied today it needs one)."""
+    for brand, season, small, large in entries:
+        for field, value in (("pct_small", small), ("pct_large", large)):
+            if value is not None and abs(float(value)) > float(pct_limit):
+                raise ValueError("%s, %s, %s: %g %% — больше допустимого ±%g %%; запланировать нельзя." % (
+                    re.sub(r"^S\d+:", "", brand), SEASON_NAMES.get(season, season), FIELD_NAMES[field], float(value), float(pct_limit)))
+
+
 def plan(conn, entries: Iterable[Tuple[str, str, Optional[float], Optional[float]]], current: Optional[dict], valid_from: str, today: str,
          pct_limit: float, now: str, author: str) -> int:
     """Plans (brand, season, small, large) from `valid_from` (after `today`). Only the fields whose value differs from `current` (what the
@@ -141,6 +150,7 @@ def plan(conn, entries: Iterable[Tuple[str, str, Optional[float], Optional[float
     Commits. The number of fields planned."""
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", valid_from or "") or valid_from <= today:
         raise ValueError("«Действует с»: для плана нужна дата позже сегодняшней.")
+    check_limit(entries, pct_limit)
     shown = _values(current)
     rows = []
     for brand, season, small, large in entries:
@@ -149,9 +159,6 @@ def plan(conn, entries: Iterable[Tuple[str, str, Optional[float], Optional[float
         key = "%s|%s" % (brand, season)
         for field, value in (("pct_small", small), ("pct_large", large)):
             value = float(value)
-            if abs(value) > float(pct_limit):
-                raise ValueError("%s, %s, %s: %g %% — больше допустимого ±%g %%; запланировать нельзя." % (
-                    re.sub(r"^S\d+:", "", brand), SEASON_NAMES.get(season, season), FIELD_NAMES[field], value, float(pct_limit)))
             if shown.get((key, field)) != value:
                 rows.append((key, field, value))
     if not rows:
@@ -183,8 +190,10 @@ def cancel(conn, row_id: int, now: str, author: str) -> dict:
     if found is None or found[6] != "planned":
         raise ValueError("Запланированное изменение не найдено: возможно, оно уже применено или отменено.")
     with conn:
-        conn.execute("UPDATE brand_pricing_log SET status = 'cancelled', cancelled_at = ?, cancelled_by = ? WHERE id = ? AND status = 'planned'",
-                     (now, author, row_id))
+        cur = conn.execute("UPDATE brand_pricing_log SET status = 'cancelled', cancelled_at = ?, cancelled_by = ? WHERE id = ? AND status = 'planned'",
+                           (now, author, row_id))
+        if cur.rowcount != 1:                  # applied (the hourly run) or cancelled by another in between
+            raise ValueError("Запланированное изменение не найдено: возможно, оно уже применено или отменено.")
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                      (now, author, "brand_pct_plan_cancelled", json.dumps({"id": row_id, "pkey": found[1], "field": found[2],
                                                                            "value": found[4], "valid_from": found[5]}, ensure_ascii=False)))
@@ -249,8 +258,9 @@ def apply_due(conn, today: str, now: str) -> Optional[int]:
             _rebase_draft(conn, active_id, vid, old_pricing, pricing, applied)
             settings_store._audit(conn, now, "план", "brand_pct_plan_applied",
                                   {"from": active_id, "to": vid, "rows": [a[0] for a in applied]})
-        for rid, reason in refused:
-            conn.execute("UPDATE brand_pricing_log SET error = ? WHERE id = ?", (reason, rid))
+        for rid, reason in refused:               # never appliable (its pair cancelled): cancelled with the reason, not retried forever
+            conn.execute("UPDATE brand_pricing_log SET status = 'cancelled', cancelled_at = ?, cancelled_by = 'план', error = ? WHERE id = ?"
+                         " AND status = 'planned'", (now, reason, rid))
         conn.commit()
         return vid
     except BaseException:

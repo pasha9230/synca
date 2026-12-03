@@ -437,8 +437,9 @@ def register(app) -> None:
             day = _valid_from(form)
             if day:                                    # «Действует с» in the future: the % are planned, the switches go to the draft now
                 shown = staging.effective_raw(conn).get("pricing")          # what the form showed: a field typed differently is planned
+                brand_history.check_limit([(b, s, sm, lg) for b, s, sm, lg, _ in entries], float(get_active(conn)[1]["pct_limit"]))
                 switches = [(b, s, None, None, on) for b, s, _, _, on in entries if on is not None]
-                if switches:
+                if switches:                           # «Публиковать» is not dated: it goes to the draft now
                     staging.set_brand_state(conn, switches, now_iso())
                 planned = brand_history.plan(conn, [(b, s, sm, lg) for b, s, sm, lg, _ in entries if sm is not None], shown, day,
                                              local_today().isoformat(), float(get_active(conn)[1]["pct_limit"]), now_iso(), author())

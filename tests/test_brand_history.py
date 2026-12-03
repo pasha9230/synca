@@ -224,3 +224,36 @@ def test_the_journal_rows_are_never_a_value_turned_empty_by_a_plan(conn):
     assert pricing["KUMHO|summer"] == {"pct_small": 2.0, "pct_large": 3.0}
     assert all(r[3] is not None for r in log(conn))
     assert json.loads(conn.execute("SELECT detail FROM audit WHERE action = 'brand_pct_plan_applied'").fetchone()[0])["rows"]
+
+
+def test_an_order_and_its_sale_take_the_sign_of_the_orders_day(tmp_path):
+    from test_terms_kind import MIM, OLD_PROFIT, SALE, _kumho_order, add_kumho_term, set_pricing
+    from tires_sync import orders, sales
+    app = make_app(tmp_path)
+    conn = store.connect(app.config["DB_PATH"])
+    set_pricing(conn, dict(get_active(conn)[1]["pricing"], **{"KUMHO|summer": {"pct_small": -1.0, "pct_large": -1.0}}))  # a bonus brand
+    add_kumho_term(conn)
+    card = _kumho_order(conn)                                                                     # made 02.12
+    change(conn, [("KUMHO", "summer", 5.0, 5.0, None)], now="2026-12-02T22:00:00")                # a markup from 03.12
+    got = orders.get_card(conn, card)
+    assert got["items"][0]["money"]["margin"] == OLD_PROFIT and calc_terms.for_card(conn, got)["margin"] == 2108.69
+    done = next(s for s in orders.list_stages(conn) if s["code"] == "done")
+    orders.move_card(conn, card, done["id"], "2026-12-04T15:00:00", "o")
+    if not orders.get_card(conn, card)["sale_ids"]:
+        orders.record_sales(conn, card, "2026-12-04", "2026-12-04T15:00:00", "o", "2026-12-04")
+    [sale] = sales.list_sales(conn)
+    assert sale["margin_total"] == OLD_PROFIT and sale["bonus_total"] > 0 and MIM < SALE               # sold on 04.12, counted as on 02.12
+    assert terms_recount.plan(conn)["rows"] == []                                                 # the recount leaves it a bonus
+
+
+def test_a_plan_left_with_one_percent_is_cancelled_and_an_applied_one_cannot_be(conn):
+    raw = get_active(conn)[1]
+    brand_history.plan(conn, [("KUMHO", "summer", 2.0, 3.0)], raw["pricing"], "2026-11-01", "2026-10-07", 15, T, "owner")
+    brand_history.cancel(conn, brand_history.planned(conn)[0]["id"], T, "owner")
+    assert brand_history.apply_due(conn, "2026-11-01", T) is None
+    assert brand_history.planned(conn) == [] and "KUMHO|summer" not in get_active(conn)[1]["pricing"]
+    brand_history.plan(conn, [("IKON TYRES", "winter", 2.0, -4.28)], raw["pricing"], "2026-11-01", "2026-10-07", 15, T, "owner")
+    rid = brand_history.planned(conn)[0]["id"]
+    brand_history.apply_due(conn, "2026-11-01", T)
+    with pytest.raises(ValueError):
+        brand_history.cancel(conn, rid, T, "owner")

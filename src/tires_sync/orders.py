@@ -1866,6 +1866,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
         raise OrderError("Продажа по этому заказу уже записывается или записана.")
     conn.commit()
     ids: List[int] = []
+    terms_day = calc_terms.order_day(conn, card)                         # the brand's % in force on the order's day (as its card counts)
     try:
         for it in sold:
             ids.append(sales_store.add_sale(
@@ -1873,7 +1874,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
                 name=it["name"], ad_kind="single", pieces=it["qty"], sale_total=float(it["sale_unit"]) * it["qty"],
                 supplier_price=float(it["supplier_price"]), terms=it["terms"] or None, fee_pct=float(it["fee_pct"]), promo_pct=float(it["promo_pct"]),
                 account_id=None, point=point, note="Заказ №%d" % card_id, now=now, author=author, today=today, source="order",
-                point_id=card["point"]["id"] if card["point"] else None))
+                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day))
     except Exception as err:
         for sale_id in ids:
             sales_store.reverse_sale(conn, sale_id, now, author, from_order=True)
