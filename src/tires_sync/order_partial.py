@@ -50,6 +50,8 @@ def why_not(conn, card: dict) -> Optional[str]:
         return "Заказ — в другой город: клиент за ним не придёт, частичной выдачи нет."
     if card.get("sale_ids"):
         return "По заказу уже записана продажа."
+    if card.get("prepay") or float(card.get("prepay_amount") or 0) > 0 or str(card.get("special_terms") or "").strip():
+        return "По заказу предоплата или особые условия: частичную выдачу отметит офис вручную (сумма клиента изменится)."
     if not card.get("point_id"):
         return "У заказа не указана точка."
     if oth_storage.is_record(conn, card["id"]):
@@ -101,7 +103,9 @@ def _add_tag(conn, card_id: int) -> None:
 
 def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None) -> int:
     """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
-    `client_phone`: the client of the rest (None: the order's; "" — none). All in one transaction; then the sale of the order is written
+    `client_phone`: the client of the rest (None: the order's, as an order on «На ОТХ» the old way keeps it — «Выполнено» of its sale needs
+    them; "" — none: then «Продать» needs a buyer typed by the office). While the rest is open, the phone holds the client's new orders of
+    the point (orders.open_order_conflict), as on «На ОТХ» the old way. All in one transaction; then the sale of the order is written
     by itself (order_autosale). Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
     from . import order_autosale, order_chain, order_manager, order_sheet, point_arrival
     if conn.in_transaction:
@@ -148,7 +152,7 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         since = came[0] if came and str(came[0])[:10] >= point_arrival.ARRIVAL_FROM else now
         conn.execute("INSERT INTO order_arrival (order_id, arrived_at, author, point_id, pieces) VALUES (?,?,?,?,?)",
                      (new, since, author, card["point_id"], left))
-        order_chain.link(conn, card["id"], new, now, author, commit=False, made_from=card["id"])
+        order_chain.link(conn, card["id"], new, now, author, commit=False)     # not «made_from»: the rest never writes to the order's chat
         _add_tag(conn, card["id"])
         _add_tag(conn, new)
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (KEY % card["id"], json.dumps(
@@ -206,13 +210,23 @@ def of(conn, card_id: int) -> Optional[dict]:
     return None
 
 
+def given_items(conn, card_id: int) -> set:
+    """The positions of an order given in part (order_sheet.followed: their rows take the pieces given, not the old count)."""
+    if _state(conn, KEY % int(card_id)) is None:
+        return set()
+    return {r[0] for r in conn.execute("SELECT id FROM order_item WHERE order_id = ?", (int(card_id),))}
+
+
 def sheet_note(conn, card_id: int) -> str:
-    """The panel's words for «Примечание» of the Google table (appended after the owner's text, order_sheet.oth_note_ops); "" — none."""
-    found = of(conn, card_id)
-    if not found:
-        return ""
-    if found["role"] == "given":
-        return NOTE_GIVEN % (int(found.get("given") or 0), int(found.get("total") or 0),
-                             int(found.get("total") or 0) - int(found.get("given") or 0), found["other"])
-    row = conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (found["other"],)).fetchone()
-    return NOTE_REST % ((row[0] if row and row[0] else found["other"]), int(found.get("pieces") or 0))
+    """The panel's words for «Примечание» of the Google table (appended after the owner's text, order_sheet.oth_note_ops); "" — none.
+    An order that is a rest and was given in part itself says both."""
+    out = []
+    rest = _state(conn, REST_KEY % int(card_id))
+    if rest and str(rest.get("from", "")).isdigit():
+        row = conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (int(rest["from"]),)).fetchone()
+        out.append(NOTE_REST % ((row[0] if row and row[0] else rest["from"]), int(rest.get("pieces") or 0)))
+    given = _state(conn, KEY % int(card_id))
+    if given and str(given.get("rest", "")).isdigit():
+        out.append(NOTE_GIVEN % (int(given.get("given") or 0), int(given.get("total") or 0),
+                                 int(given.get("total") or 0) - int(given.get("given") or 0), int(given["rest"])))
+    return "; ".join(out)

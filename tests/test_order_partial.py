@@ -65,7 +65,8 @@ def test_two_of_four_the_order_is_done_with_two_the_rest_on_oth_with_two(tmp_pat
     assert cn["stage"]["code"] == "oth" and [(i["qty"], i["supplier_price"], i["sale_unit"]) for i in cn["items"]] == [(2, 4000.0, 5000.0)]
     assert live(conn, n) == [] and cn["point_id"] == pid
     assert (cn["webmim_number"], cn["transfer_number"], cn["webmim_id"]) == ("5300001", "26R-0000001", "")    # the numbers stay, not the id
-    assert (cn["client_name"], cn["client_phone"]) == ("Иван", "+7 900 000 00 01") and cn["avito_chat"] == ""
+    assert (cn["client_name"], cn["client_phone"]) == ("Иван", "+7 900 000 00 01") and cn["avito_chat"] == ""   # the client, no chat
+    assert order_chain.chat_order(conn, n) != a                                                  # the rest never writes to the order's chat
     assert order_partial.TAG in ca["tags"] and order_partial.TAG in cn["tags"]
     assert [o["id"] for o in order_chain.others(conn, a)] == [n] and [o["id"] for o in order_chain.others(conn, n)] == [a]
     assert any("Частичная выдача: клиент забрал 2 шт из 4" in e["text"] and "№%d" % n in e["text"] for e in orders.list_events(conn, a))
@@ -110,15 +111,33 @@ def test_the_sale_reversed_counts_the_given_part_only_no_double(tmp_path):
     assert sorted((w["order"], w["pieces"]) for w in order_report.waiting(conn, "2026-12-11", pid)) == sorted([(a, 3), (n, 1)])
 
 
-def test_two_positions_one_left_whole_and_no_client_for_the_rest(tmp_path):
+def test_two_positions_one_left_whole_and_the_client_typed_for_the_rest(tmp_path):
     conn, pid, a = setup(tmp_path, second=2)
     first, second = [i["id"] for i in orders.get_card(conn, a)["items"]]
-    n = order_partial.issue(conn, a, {first: 4, second: 0}, NOW, "o", client_name="", client_phone="")
+    n = order_partial.issue(conn, a, {first: 4, second: 0}, NOW, "o", client_name="Пётр", client_phone="+7 900 000 00 09")
     ca, cn = orders.get_card(conn, a), orders.get_card(conn, n)
     assert [(i["name"], i["qty"]) for i in ca["items"]] == [("Nokian 205/55 R16", 4), ("Ikon 195/65 R15", 0)]
     assert [(i["name"], i["qty"]) for i in cn["items"]] == [("Ikon 195/65 R15", 2)]
-    assert (cn["client_name"], cn["client_phone"]) == ("", "")
+    assert (cn["client_name"], cn["client_phone"]) == ("Пётр", "+7 900 000 00 09")
     assert [r["pieces"] for r in live(conn, a)] == [4]
+
+
+def test_the_sheet_rows_follow_the_pieces_given_no_double_count(tmp_path):
+    conn, pid, a = setup(tmp_path, second=2)
+    first, second = [i["id"] for i in orders.get_card(conn, a)["items"]]
+    n = order_partial.issue(conn, a, {first: 1, second: 0}, NOW, "o")
+    keys = order_sheet.followed(conn, a)
+    assert order_sheet.key(a, first) in keys and order_sheet.key(a, second) in keys     # a row already written takes the new count
+    rows_a = order_sheet.rows_of(conn, a, "2026-12-10")
+    rows_n = order_sheet.rows_of(conn, n, "2026-12-10")
+    assert sorted(r["Кол-во"] for r in rows_a.values()) == [0, 1] and sorted(r["Кол-во"] for r in rows_n.values()) == [2, 3]
+
+
+def test_not_for_an_order_with_a_prepayment(tmp_path):
+    conn, pid, a = setup(tmp_path)
+    conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = 5000 WHERE id = ?", (a,))
+    conn.commit()
+    assert "предоплата" in order_partial.why_not(conn, orders.get_card(conn, a))
 
 
 @pytest.mark.parametrize("given, why", [({}, order_partial.ALL_GIVEN), ({"x": 0}, order_partial.NONE_GIVEN), ({"x": 5}, "не больше 4"),
@@ -154,13 +173,18 @@ def test_the_rest_lives_by_the_rules_of_oth_the_seventh_day(tmp_path):
     assert orders.get_card(conn, a)["stage"]["code"] == "done"
 
 
-def test_the_point_gives_in_part_on_its_workplace(tmp_path):
+@pytest.mark.parametrize("new_view", [False, True])
+def test_the_point_gives_in_part_on_its_workplace(tmp_path, new_view):
     from datetime import datetime
+    from tires_sync.panel import routes_design
     app = make_app(tmp_path, NOW=lambda: datetime(2026, 12, 10, 12, 0, 0))
     conn = store.connect(app.config["DB_PATH"])
     orders.ensure_pipeline(conn, "2026-11-28T12:00:00")
     pid = points.save_point(conn, {"name": "Альфа", "channel": ""})
     a = card(conn, pid)
+    if new_view:                                                                      # the point's screens of the new design (point2/)
+        store.set_state(conn, routes_design.UI_KEY % "point", "all")
+        conn.commit()
     mine = manager(app, conn, pid)
     page = mine.get("/my-point?tab=here").get_data(as_text=True)
     assert 'href="/my-point/%d/partial"' % a in page and "Частично" in page

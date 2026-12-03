@@ -540,7 +540,8 @@ def followed(conn, card_id: int) -> set:
     except orders.OrderError:
         pass
     seconds = {extra_key(card_id, i) for i in split} | {key(card_id, i) for i in split}    # a position split in two orders: both rows follow it
-    return {key(card_id, i) for i in oth_sale.given(conn, card_id) | order_merge.ever(conn, card_id)} | seconds
+    from . import order_partial                                  # «Частичная выдача» (№78): the order's rows follow the pieces given
+    return {key(card_id, i) for i in oth_sale.given(conn, card_id) | order_merge.ever(conn, card_id) | order_partial.given_items(conn, card_id)} | seconds
 
 
 BASELINE_KEY = "sheet_client_baseline"   # app_state: when the first pass after ТЗ №88 took the names and phones of the panel as followed

@@ -20,7 +20,7 @@
 <label class="field"><span class="label">Позиция</span><input class="input" value="{{ line.name }}" readonly tabindex="-1"></label>
 <label class="field"><span class="label">Клиент забрал, шт (в заказе {{ line.qty }})</span><input class="input" type="number" name="qty_{{ line.item_id }}" min="0" max="{{ line.qty }}" step="1" required value="{{ form.get('qty_%d'|format(line.item_id), line.qty) }}" data-partial-qty></label>
 </div>{% endfor %}
-<p class="sub" style="margin:4px 0 8px">Клиент в заказе с остатком — можно стереть, если остаток не его:</p>
+<p class="sub" style="margin:4px 0 8px">Клиент в заказе с остатком (как в заказе). Можно стереть, если остаток не его — тогда при продаже остатка офис впишет покупателя:</p>
 <label class="field"><span class="label">Имя</span><input class="input" name="name" maxlength="200" autocomplete="off" value="{{ name or '' }}"></label>
 <label class="field"><span class="label">Телефон</span><input class="input" type="tel" name="phone" inputmode="tel" autocomplete="off" maxlength="30" value="{{ phone or '' }}"></label>
 <div class="mp-confirm-acts"><button class="btn btn--primary" data-partial-yes>Выдал часть</button><a class="btn btn--secondary" href="{{ back }}">Отмена</a></div>
