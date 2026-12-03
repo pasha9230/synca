@@ -5,6 +5,7 @@
    Up to 760: the phone (fingers 44 px, text 14 px, fields 16 px so iOS does not zoom, tables as cards or scrolled in their own box). */
 
 .mnav-btn,.mnav-shade{display:none}               /* the «бургер» and its shade: nothing of them on a computer */
+.mobile-bottom-nav{display:none}
 
 @media (max-width:1023px){
   body.ofc,body.ofc.o2{min-width:0}
@@ -37,6 +38,19 @@
 }
 
 @media (max-width:760px){
+  body.ofc .mobile-bottom-nav{position:fixed;z-index:45;bottom:0;left:0;right:0;display:flex;align-items:stretch;background:var(--gray-0);border-top:1px solid var(--gray-200);padding-bottom:env(safe-area-inset-bottom)}
+  body.ofc .mobile-bottom-nav a{flex:1;min-width:0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--gray-600);font-size:12px;text-decoration:none}
+  body.ofc .mobile-bottom-nav a[aria-current=page]{color:var(--primary-600)}
+  body.ofc .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  body.ofc.home-page .tile-value{font-size:var(--fs-md);line-height:1.4}
+  body.ofc.home-page .home-feed{display:none}
+  body.ofc.home-page .home-disclosure>summary{cursor:pointer;list-style:none}
+  body.ofc.home-page .home-disclosure>summary::-webkit-details-marker{display:none}
+  body.ofc.home-page .home-disclosure>summary::after{content:"▾";margin-left:auto}
+  body.ofc.home-page .home-disclosure[open]>summary::after{content:"▴"}
+  body.ofc.o2-orders .orders-intro,body.ofc.o2-orders .orders-search-label{display:none}
+  body.ofc.o2-orders .page-head .seg a,body.ofc.o2-orders .page-head .orders-more>summary{padding:6px 9px;min-height:36px;font-size:var(--fs-sm)}
+  body.ofc.o2-orders .board .col-head[data-fold-toggle]{cursor:pointer}
   /* the sizes of a computer (12/13/14) are too small for a phone: the tokens grow, the page keeps its proportions */
   body.ofc{--fs-xs:14px;--fs-sm:14px;--fs-md:14px;--fs-lg:16px;font-size:var(--fs-md)}   /* text 14, larger 16: the one scale (was 15/17, the design review 2026-11-12) */
   body.ofc .page,body.ofc .page--wide{padding:var(--s-4) var(--s-4) calc(var(--s-12) + env(safe-area-inset-bottom));gap:var(--s-4)}

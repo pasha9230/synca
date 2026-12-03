@@ -121,6 +121,12 @@
 </div>
 </main>
 </div>
+{% if current_user().role != 'point' %}<nav class="mobile-bottom-nav" aria-label="Быстрый переход">
+{% if can('chats') %}<a href="/chats"{% if path.startswith('/chats') %} aria-current="page"{% endif %}>{{ icon('chat') }}<span>Чаты</span></a>{% endif %}
+{% if can('calls') %}<a href="/calls"{% if path.startswith('/calls') %} aria-current="page"{% endif %}>{{ icon('clock') }}<span>Звонки</span></a>{% endif %}
+{% if can('orders') %}<a href="/orders"{% if path.startswith('/orders') %} aria-current="page"{% endif %}>{{ icon('layers') }}<span>Заказы</span></a>{% endif %}
+{% if can('catalog') %}<a href="/catalog"{% if path.startswith('/catalog') %} aria-current="page"{% endif %}>{{ icon('tire') }}<span>Каталог</span></a>{% endif %}
+</nav>{% endif %}
 {% include "_tour.html" %}
 {% else %}
 <main class="auth">

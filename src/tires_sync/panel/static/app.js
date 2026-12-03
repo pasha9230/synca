@@ -620,6 +620,22 @@
   // 9) Заказы: перетаскивание карточек между колонками доски
   (function () {
     var board = document.getElementById("board");
+    if (board && document.body.classList.contains("o2-orders") && window.matchMedia("(max-width: 760px)").matches) {
+      board.querySelectorAll(".col").forEach(function (col) {
+        var head = col.querySelector(".col-head");
+        if (!head) return;
+        col.classList.add("is-folded");
+        head.setAttribute("data-fold-toggle", "");
+        head.setAttribute("aria-expanded", "false");
+        if (head.tagName !== "BUTTON") {
+          head.setAttribute("role", "button");
+          head.setAttribute("tabindex", "0");
+          head.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); head.click(); }
+          });
+        }
+      });
+    }
     if (!board) return;
     var dragged = null, LEFT = "tires.board-left", keepLeft = false, was = null;
     // the board scrolls sideways: after a card is moved (the page loads again) it stays on the same columns (2026-11-28), not back to the first
