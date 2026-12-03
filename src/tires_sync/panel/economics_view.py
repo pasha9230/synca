@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Dict, List, Optional
 
-from .. import economics, terms as terms_store
+from .. import calc_terms, economics, terms as terms_store
 from ..models import Season
 from ..pricing import FEED_STEP, final_price, position_price
 from . import service
@@ -18,6 +18,7 @@ def positions(conn, effective, parsed, ref, day: str, params: Dict[str, float], 
     """One row per supplier position with its money for one tire and, where a second ad exists, for the set of four."""
     filters = filters or {}
     rules = terms_store.list_terms(conn)
+    pricing = calc_terms.pricing_of(conn)                 # bonus or discount brand (calc_terms.counted, the owner 2026-12-03)
     groups = service.catalog_groups(conn, effective, parsed, ref, "", "all", "brand", False)
     rows = []
     for group in groups:
@@ -37,7 +38,7 @@ def positions(conn, effective, parsed, ref, day: str, params: Dict[str, float], 
                     sale = position_price(offer, effective) if offer.base_price > 0 else None
                 else:
                     sale = final_price(offer.base_price, rule, offer.diameter, step=FEED_STEP) if rule and offer.base_price > 0 else None
-            found = economics.pick_terms(rules, offer.brand_key, season, offer.diameter, day)
+            found = economics.pick_terms(rules, offer.brand_key, season, offer.diameter, day, pricing)
             row = {"goods_id": offer.goods_id, "brand": offer.brand_key, "name": item["name"], "model": item["model"], "size": item["size"],
                    "diameter": offer.diameter, "season": season, "kind": item["kind"], "stock": offer.stock, "state": item["state"],
                    "reason": item["reason"], "scode": item["scode"], "car_type": item["car_type"], "supplier_price": offer.base_price,

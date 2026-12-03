@@ -9,7 +9,16 @@ the rows they wrote stay as they are. A term never reaches the prices: those are
 
 History: a term is never changed nor deleted. A new term of the same brand, season and size is a new version: the one whose «Действует с»
 is the latest on the day wins (on the same day, the one saved last). The day of an order: the day of the WebMIM invoice, else the day the order
-was made. Priority: an exact term beats a general one — season first, then the size (one R, then «до/выше R17», then any); no term → None."""
+was made. Priority: an exact term beats a general one — season first, then the size (one R, then «до/выше R17», then any); no term → None.
+
+Bonus or discount (the owner 2026-12-03, `kind_of` / `counted`, the one rule of every money path): the supplier's % of a brand is either a
+BONUS (paid back later: it adds to the profit) or a DISCOUNT (already inside the WebMIM price «Цена MIM», the price we really paid: adding it
+again counts it twice). Told by the brand's % in «Бренды и наценки» (the feed's active pricing, «BRAND|season» → pct_small / pct_large) for
+the position's season and size (≤ R17 small, > R17 large): a markdown (< 0) = bonus brand → supplier % + ЁЖ %; a markup (> 0) = discount
+brand → ЁЖ % only (the supplier % is not added and the purchase gets no further discount). Unknown → bonus (as before 2026-12-03, never
+made up): a % of exactly 0, the brand (or its season) not in the pricing, no pricing at all; the position's season not priced and the
+brand's other seasons of that size not all of one sign; the size not known and the two sizes of different signs. The brand key is exact
+(«S2:…» of another warehouse is its own brand). The sign is the pricing of now: a recount of old sales takes it too (terms_recount)."""
 from __future__ import annotations
 
 import math
@@ -31,6 +40,60 @@ COLUMNS = ("id, brand_key, season, radius, size_class, supplier_pct, our_pct, di
 EDITORS = frozenset({"owner", "partner"})
 MOVED_KEY = "calc_terms.moved_supplier_terms"
 OLD_DEFAULT_DAY = "2026-10-01"           # an old row without any day (the owner 2026-11-30)
+BONUS, DISCOUNT = "bonus", "discount"    # the kind of a brand's supplier % (kind_of)
+KIND_NAMES = {BONUS: "бонус", DISCOUNT: "скидка в цене MIM"}
+
+
+def pricing_of(conn) -> dict:
+    """The feed's active «Бренды и наценки» ({"BRAND|season": {"pct_small", "pct_large"}}); {} when the settings are not made yet."""
+    from .settings_store import SettingsNotInitialized, get_active
+    try:
+        return get_active(conn)[1].get("pricing") or {}
+    except SettingsNotInitialized:
+        return {}
+
+
+def _diameter(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def kind_of(pricing: Optional[dict], brand_key: str, season: str, diameter) -> str:
+    """BONUS or DISCOUNT of a position (the module's doc): the sign of the brand's % in «Бренды и наценки»; unknown → BONUS."""
+    if not pricing or not brand_key:
+        return BONUS
+    d = _diameter(diameter)
+    sides = ("pct_small",) if 0 < d <= SMALL_MAX else ("pct_large",) if d > SMALL_MAX else ("pct_small", "pct_large")
+    rule = pricing.get("%s|%s" % (brand_key, season or ""))
+    rules = [rule] if isinstance(rule, dict) else [r for k, r in pricing.items()
+                                                  if isinstance(r, dict) and k.rpartition("|")[0] == brand_key]
+    values = []
+    for r in rules:
+        for side in sides:
+            try:
+                values.append(float(r[side]))
+            except (KeyError, TypeError, ValueError):
+                return BONUS
+    return DISCOUNT if values and all(v > 0 for v in values) else BONUS
+
+
+def counted(term: Optional[dict], pricing: Optional[dict], brand_key: str, season: str, diameter) -> Optional[dict]:
+    """The term as it counts for this position: a copy with "kind" and "supplier_counted" (the supplier % that adds to the profit: all of
+    it for a bonus brand, 0 for a discount one); for a discount brand also discount_pct = bonus_pct = 0 (the unit economics' shape:
+    economics.unit then takes the purchase at the WebMIM price and adds only ЁЖ). The same term again gives the same (idempotent)."""
+    if not term:
+        return term
+    kind = kind_of(pricing, brand_key, season, diameter)
+    if term.get("supplier_pct") is not None:
+        supplier = float(term["supplier_pct"])
+    else:                                                    # a term of an order's position kept in the unit shape only
+        supplier = float(term.get("discount_pct") or 0) + float(term.get("bonus_pct") or 0)
+    out = dict(term, kind=kind, supplier_counted=supplier if kind == BONUS else 0.0)
+    if kind == DISCOUNT:
+        out.update(discount_pct=0.0, bonus_pct=0.0)
+    return out
 
 
 def next_month_start(today: str) -> str:
@@ -183,14 +246,12 @@ def _size_level(t: dict, diameter: int) -> Optional[int]:
     return 1 if size == ("small" if diameter <= SMALL_MAX else "large") else None
 
 
-def pick(terms: Iterable[dict], brand_key: str, season: str, diameter, day: str) -> Optional[dict]:
+def pick(terms: Iterable[dict], brand_key: str, season: str, diameter, day: str, pricing: Optional[dict] = None) -> Optional[dict]:
     """The term of a position on that day: the most exact one that holds (the season first, then the size: one R, «до/выше R17», any),
     of it the version in force on the day (the latest «Действует с» not after the day; on the same day the one saved last).
-    The one choice of the order's line and of the unit economics (economics.pick_terms)."""
-    try:
-        diameter = int(diameter or 0)
-    except (TypeError, ValueError):
-        diameter = 0
+    The one choice of the order's line and of the unit economics (economics.pick_terms). With `pricing` (pricing_of): the term as it
+    counts (`counted`: bonus or discount); without: the term as typed (kept on an order's position, counted when its money is read)."""
+    diameter = _diameter(diameter)
     best, best_key = None, None
     for t in terms:
         if t["brand_key"] != brand_key or t["valid_from"] > day:
@@ -204,27 +265,29 @@ def pick(terms: Iterable[dict], brand_key: str, season: str, diameter, day: str)
         key = (exact_season, level, t["valid_from"], t.get("id") or 0)
         if best_key is None or key > best_key:
             best, best_key = t, key
-    return best
+    return best if pricing is None else counted(best, pricing, brand_key, season, diameter)
 
 
-def expected_margin(item: dict, terms: Iterable[dict], day: str) -> Optional[dict]:
-    """{"purchase", "pct", "margin", "term"} of one position: purchase = supplier_price × qty, margin = purchase × pct / 100;
-    None when no term holds for it or its purchase is not known."""
+def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Optional[dict] = None) -> Optional[dict]:
+    """{"purchase", "pct", "margin", "term", "kind"} of one position: purchase = supplier_price × qty, margin = purchase × pct / 100,
+    pct = the supplier % that counts (`counted`: none for a discount brand) + ЁЖ %; None when no term holds for it or its purchase is not
+    known. `pricing`: pricing_of(conn) — every caller of the panel passes it (None: as before 2026-12-03, all bonus)."""
     try:
         price, qty = float(item.get("supplier_price") or 0), int(item.get("qty") or 0)
     except (TypeError, ValueError):
         return None
     if price <= 0 or qty <= 0:
         return None
-    term = pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day)
+    term = pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing or {})
     if term is None:
         return None
     purchase = price * qty
-    pct = term["supplier_pct"] + term["our_pct"]
-    return {"purchase": round(purchase, 2), "pct": round(pct, 2), "margin": round(purchase * pct / 100.0, 2), "term": term}
+    pct = term["supplier_counted"] + term["our_pct"]
+    return {"purchase": round(purchase, 2), "pct": round(pct, 2), "margin": round(purchase * pct / 100.0, 2), "term": term,
+            "kind": term["kind"]}
 
 
-def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str) -> Optional[dict]:
+def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str, pricing: Optional[dict] = None) -> Optional[dict]:
     """The order's line: {"margin", "pct" (of the purchase of the counted positions), "counted", "missing", "day"}; None without
     a single position that has a term (no value, not 0)."""
     terms = list(terms)
@@ -236,7 +299,7 @@ def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str) -> Opti
             nothing = True
         if nothing:                      # no purchase (0 pieces, no price): not a position «без условий», it is not counted at all
             continue
-        one = expected_margin(item, terms, day)
+        one = expected_margin(item, terms, day, pricing)
         if one is None:
             missing += 1
             continue
@@ -264,7 +327,7 @@ def for_card(conn, card: dict) -> Optional[dict]:
     items = card.get("items") or []
     if not items:
         return None
-    return order_margin(items, list_terms(conn), order_day(conn, card))
+    return order_margin(items, list_terms(conn), order_day(conn, card), pricing_of(conn))
 
 
 # --- the move of «Условия поставщика» of «Юнит-экономика» (supplier_terms), once ----------------------------------------------------------

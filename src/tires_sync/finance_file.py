@@ -345,14 +345,14 @@ def terms_yield(conn, rows: List[dict], codes: Optional[Dict[str, Optional[str]]
     sold = [r for r in rows if state_of(r, codes) == SOLD and r["qty"] and r["sum_mim"] and r["day"]]
     if not sold:
         return None
-    terms = calc_terms.list_terms(conn)
+    terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)       # bonus or discount brand: calc_terms.counted
     found = _positions(conn, sold)
     margin = purchase = 0.0
     counted = missing = 0
     for r in sold:
         pos = found.get(r["i"])
         one = calc_terms.expected_margin({"supplier_price": r["sum_mim"] / r["qty"], "qty": r["qty"], "brand_key": pos[0], "season": pos[1],
-                                          "diameter": pos[2]}, terms, r["day"]) if pos else None
+                                          "diameter": pos[2]}, terms, r["day"], pricing) if pos else None
         if one is None:
             missing += 1
             continue
