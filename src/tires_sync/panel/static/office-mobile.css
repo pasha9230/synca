@@ -33,11 +33,12 @@
   body.ofc .as-point{position:relative;top:auto;left:auto}
   body.ofc .as-point summary{height:auto}
   body.ofc .bell{margin-left:auto;order:2}
-  body.ofc .as-point{order:1;min-width:0}
+  body.ofc .as-point{min-width:0}
   @media (prefers-reduced-motion:reduce){body.ofc .sidebar{transition:none}}
 }
 
 @media (max-width:760px){
+  body.ofc .bulkbar{bottom:calc(56px + env(safe-area-inset-bottom) + var(--s-2));max-height:45dvh;overflow-y:auto;overscroll-behavior:contain}
   body.ofc .mobile-bottom-nav{position:fixed;z-index:45;bottom:0;left:0;right:0;display:flex;align-items:stretch;background:var(--gray-0);border-top:1px solid var(--gray-200);padding-bottom:env(safe-area-inset-bottom)}
   body.ofc .mobile-bottom-nav a{flex:1;min-width:0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--gray-600);font-size:12px;text-decoration:none}
   body.ofc .mobile-bottom-nav a[aria-current=page]{color:var(--primary-600)}
