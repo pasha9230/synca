@@ -496,13 +496,15 @@ def oth_sold_note(conn, card_id: int) -> str:
         records.add(int(oth_storage.record_of(conn, a)))
     sources = sorted({a} | records)
     marks = ",".join("?" * len(sources))
+    from . import order_partial
+    partial = order_partial.sheet_note(conn, a)                 # «Частичная выдача» (№78, the owner 2026-12-03): the same appended note
     sold = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item_oth WHERE undone_at = '' AND from_order IN (%s)" % marks, sources).fetchone()[0]
     if not sold:
-        return ""
+        return partial
     holders = sorted(records) or [a]
     left = conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item WHERE qty > 0 AND order_id IN (%s)" % ",".join("?" * len(holders)),
                         holders).fetchone()[0]
-    return OTH_NOTE_TEXT % (int(sold), int(left or 0))
+    return "; ".join(t for t in (partial, OTH_NOTE_TEXT % (int(sold), int(left or 0))) if t)
 
 
 def common_of(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] = None) -> dict:
@@ -539,7 +541,8 @@ def followed(conn, card_id: int) -> set:
     except orders.OrderError:
         pass
     seconds = {extra_key(card_id, i) for i in split} | {key(card_id, i) for i in split}    # a position split in two orders: both rows follow it
-    return {key(card_id, i) for i in oth_sale.given(conn, card_id) | order_merge.ever(conn, card_id)} | seconds
+    from . import order_partial                                  # «Частичная выдача» (№78): the order's rows follow the pieces given
+    return {key(card_id, i) for i in oth_sale.given(conn, card_id) | order_merge.ever(conn, card_id) | order_partial.given_items(conn, card_id)} | seconds
 
 
 BASELINE_KEY = "sheet_client_baseline"   # app_state: when the first pass after ТЗ №88 took the names and phones of the panel as followed
