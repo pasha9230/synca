@@ -207,7 +207,7 @@ def test_the_panels_sales_and_point_payouts_feed_the_split(tmp_path, monkeypatch
     monkeypatch.setattr(order_report, "build", lambda conn, start, end: called.setdefault("build", {"payouts": {("id", 99): [
         {"day": "2026-11-06", "order": None, "issue_pieces": 4}]}}))
     got = fs.panel_data(conn, "2026-11-01", "2026-11-30", lambda day: False)
-    assert got["accounts"]["без аккаунта"] == {"sold": 4, "pay": 4, "revenue": 1000.0, "profit": 300.0}
+    assert got["accounts"]["без аккаунта"] == {"sold": 4, "pay": 4, "revenue": 1000.0, "profit": 300.0, "by_day": {"2026-11-05": 300.0}}
     assert sum(got["points"].values()) == 4
 
 
@@ -427,9 +427,12 @@ def test_a_renamed_login_keeps_its_money_and_a_login_belongs_to_one_participant(
     assert users.login_taken(conn, "anna")
     users.rename_login(conn, "anna", "anna2")
     assert {m["name"]: m["logins"] for m in fs.settings(conn)["members"]}["Партнёр Б"] == ["anna2"]
-    fs.save_members(conn, [m for m in fs.settings(conn)["members"] if m["id"] != v], NOW, "owner")
-    fs.save_members(conn, fs.settings(conn)["members"] + [{"id": None, "name": "Партнёр Г", "role": "partner", "logins": []}], NOW, "owner")
-    assert fs.member_names(conn) == {a: "Партнёр А", b: "Партнёр Б", v + 1: "Партнёр Г"}   # the removed one's number is not given again
+    with pytest.raises(fs.SplitError, match="выключить"):              # in the shares (their history, 2026-12-03): «выключить», not remove
+        fs.save_members(conn, [m for m in fs.settings(conn)["members"] if m["id"] != v], NOW, "owner")
+    g = fs.add_member(conn, "Партнёр Г", "partner", NOW, "owner")
+    fs.save_members(conn, [m for m in fs.settings(conn)["members"] if m["id"] != g], NOW, "owner")
+    fs.add_member(conn, "Партнёр Д", "partner", NOW, "owner")
+    assert fs.member_names(conn) == {a: "Партнёр А", b: "Партнёр Б", v: "Партнёр В", g + 1: "Партнёр Д"}   # the removed one's number is not given again
 
 
 def test_a_text_like_a_formula_stays_a_text_in_the_act(tmp_path, monkeypatch):
