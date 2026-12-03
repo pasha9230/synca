@@ -706,7 +706,7 @@ def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
         if oid is not None and (oid not in first or day < first[oid]):
             first[oid] = day
     ids = sorted(oid for oid, day in first.items() if start <= day <= end)
-    terms = calc_terms.list_terms(conn)
+    terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)       # bonus or discount brand: calc_terms.counted
     out: List[Tuple[int, dict]] = []
     names = ("id", "webmim_id", "webmim_number", "created_at")
     for i in range(0, len(ids), 500):
@@ -717,7 +717,7 @@ def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
                                 % ",".join("?" * len(part)), part):
             items.setdefault(row[0], []).append(dict(zip(("brand_key", "season", "diameter", "qty", "supplier_price"), row[1:])))
         for oid, card in sorted(cards.items()):
-            got = calc_terms.order_margin(items.get(oid, []), terms, calc_terms.order_day(conn, card))
+            got = calc_terms.order_margin(items.get(oid, []), terms, calc_terms.order_day(conn, card), pricing)
             if got is not None:
                 out.append((oid, got))
     return out

@@ -14,11 +14,13 @@ def size_class(diameter: int) -> str:
     return "small" if diameter <= SMALL_MAX else "large"
 
 
-def pick_terms(rows: Iterable[dict], brand_key: str, season: str, diameter: int, day: str) -> Optional[dict]:
+def pick_terms(rows: Iterable[dict], brand_key: str, season: str, diameter: int, day: str, pricing: Optional[dict] = None) -> Optional[dict]:
     """The supplier's terms in force on this day: the one choice of «Условия расчёта» (calc_terms.pick) — the most exact term wins
-    (season, then one R, then «до/выше R17», then any), of it the latest start date not after the day."""
+    (season, then one R, then «до/выше R17», then any), of it the latest start date not after the day. `pricing` (calc_terms.pricing_of):
+    the term as it counts (bonus or discount brand, calc_terms.counted); None: as typed — what an order's position keeps (its money and
+    its sale count it when read: orders._item, sales.add_sale)."""
     from .calc_terms import pick
-    return pick(rows, brand_key, season, diameter, day)
+    return pick(rows, brand_key, season, diameter, day, pricing)
 
 
 def unit(price: float, sale: float, terms: Optional[dict], fee_pct: float = 0.0, promo_pct: float = 0.0, pieces: int = 1) -> Dict[str, float]:
