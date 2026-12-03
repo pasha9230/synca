@@ -637,6 +637,21 @@ a.menu-item{text-decoration:none}
 .menu-item:hover, .menu-item:focus-visible { background: var(--gray-50); }
 .menu-item--danger { color: var(--err-700); }
 .menu-item[aria-busy] { opacity: .6; pointer-events: none; }
+/* «Ещё ⋯» of the order in groups (the owner 2026-12-04): a small grey heading per group, a grey line under an item saying what it does */
+.menu-label { display: block; padding: var(--s-2) var(--s-3) 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--gray-500); }
+.menu-label:not(:first-child) { margin-top: var(--s-1); border-top: 1px solid var(--gray-200); padding-top: var(--s-3); }
+.menu-label--danger { color: var(--err-700); }
+.menu-hint { display: block; font-size: 12px; color: var(--gray-500); white-space: normal; margin-top: 1px; }
+.owin-menu-list { min-width: 280px; max-width: min(340px, calc(100vw - 32px)); }
+.owin-menu-list .menu-item { white-space: normal; }
+/* the window «Отмена, невыкуп или возврат»: one tab shown at a time (the radios of .finish-tabs) */
+.finish-tabs { align-self: flex-start; flex-wrap: wrap; }
+.finish-what { margin: 0; padding: var(--s-3); border-radius: var(--r-md); background: var(--gray-50); font-size: var(--fs-sm); color: var(--gray-700); }
+.finish-win:has(.finish-tabs) .finish-part { display: none; }
+.finish-win:has([data-finish-tab][value="cancel"]:checked) [data-finish-part="cancel"],
+.finish-win:has([data-finish-tab][value="refuse"]:checked) [data-finish-part="refuse"],
+.finish-win:has([data-finish-tab][value="return"]:checked) [data-finish-part="return"] { display: flex; }
+@media (max-width: 760px) { .owin-menu-list { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; max-width: none; max-height: 75vh; overflow: auto; } .finish-tabs { align-self: stretch; } .finish-tabs label { flex: 1; justify-content: center; } }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; align-items: baseline; }
 .kv dt { color: var(--gray-500); font-size: var(--fs-sm); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
