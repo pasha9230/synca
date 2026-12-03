@@ -40,7 +40,7 @@
 <div class="table-x"><table class="table small"><thead><tr><th>Неделя</th>{% for w in d.weeks %}<th>{{ w.start[8:10] }}.{{ w.start[5:7] }}</th>{% endfor %}</tr></thead><tbody>
 <tr><td>Оборот</td>{% for w in d.weeks %}<td>{{ w.revenue|money }}</td>{% endfor %}</tr><tr><td>Чистая прибыль</td>{% for w in d.weeks %}<td>{{ w.net|money }}</td>{% endfor %}</tr><tr><td>Шин</td>{% for w in d.weeks %}<td>{{ w.pieces }}</td>{% endfor %}</tr></tbody></table></div></div></section>
 
-<div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:var(--s-4);margin-bottom:var(--s-4)">
+<div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-4);margin-bottom:var(--s-4)">
 {% for title, rows, attr in (("Топ моделей", d.models, "models"), ("Топ размеров", d.sizes, "sizes")) %}<section class="card" data-dash-{{ attr }}><div class="card-head"><h3>{{ title }}</h3><span class="sub">по проданным шинам</span></div>
 <div class="card-body" style="overflow-x:auto">{% if rows %}<table class="table"><thead><tr><th></th><th>Шин</th><th>Оборот</th><th>Наценка на шину</th></tr></thead><tbody>
 {% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ r.pieces }}</td><td>{{ r.revenue|money }}</td><td>{{ r.profit_per_tyre|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Продаж нет.</p>{% endif %}</div></section>{% endfor %}
