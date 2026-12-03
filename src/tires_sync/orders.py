@@ -1264,9 +1264,12 @@ def missing_for(card: dict, stage: dict, placed: Optional[dict] = None) -> List[
         # «Продать» of the point sold them to a buyer from the street (order_oth.sell, the owner 2026-11-10); any other order needs its client
         if not card["delivery_date"] and not card.get("in_stock") and not record:       # the tyres lie at the point already (oth_sale.IN_STOCK)
             gaps.append("дата доставки")
-        if not card["client_phone"] and not record:
+        # a sale from «На ОТХ» (the owner 2026-12-04: «Продать» of the point and the office's «Выполнено» of the tyres of «На ОТХ» /
+        # the agreement of the return, the rest of a partial issue among them): a buyer from the street may stay without a name and a phone
+        sold_from_oth = code == "done" and (card.get("stage") or {}).get("code") in RETURN_STAGES
+        if not card["client_phone"] and not record and not sold_from_oth:
             gaps.append("телефон клиента")
-        if not card["client_name"] and not record:
+        if not card["client_name"] and not record and not sold_from_oth:
             gaps.append("имя клиента")
     if code == "wait":
         if not (card["client_name"] or card["client_phone"]):
