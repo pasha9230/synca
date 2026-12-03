@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 from panel_helpers import post
-from test_order_reserve import chat_of, db, stage
+from test_order_reserve import card_at, chat_of, db, stage
+from test_roles import sign_in
 from test_oth_sale import new_order, panel, take
 from test_oth_storage import LATER, MOVED, at_point, record, split
-from tires_sync import order_autosend, order_oth, orders, oth_storage, tasks
+from tires_sync import order_autosend, order_manager as mgr, order_oth, orders, oth_storage, tasks, users
 
 OTH_SPLIT = True                       # conftest: the records of storage are made (as in test_oth_storage)
 
@@ -148,9 +149,29 @@ def test_cancel_from_the_menu_is_the_stage_with_its_reason(tmp_path):
     assert a["stage"]["code"] == "cancel" and a["cancel_reason"] == "отменил клиент: передумал"
 
 
-def test_no_refuse_item_on_a_record_of_storage(tmp_path):
+def test_refuse_is_offered_wherever_cancel_is_and_the_point_can_give_such_an_order_back(tmp_path):
+    """Review #173: «не выкупил» must stay reachable on every stage «Отмена» is (ОТХ, the return, «Выполнено»…): an order cancelled so is
+    one the point closes by its «Возврат отдал» (order_manager._return_from)."""
     app, owner, tok, conn = panel(tmp_path)
     cid, x = split(conn)
+    for card in (x, card_at(conn, "moving", MOVED)):
+        page = card_page(owner, card)
+        assert 'data-finish-part="refuse">Невыкуп…' in menu_of(page) and 'value="refuse" data-finish-tab' in page
+    moving = card_at(conn, "moving", MOVED)
+    post(owner, "/orders/%d/move" % moving, tok, stage_id=str(stage(conn, "cancel")), cancel_kind="не выкупил", cancel_reason="")
+    card = orders.get_card(conn, moving)
+    assert card["stage"]["code"] == "cancel" and card["cancel_reason"] == "не выкупил" and mgr._return_from(card)
+
+
+def test_a_point_never_sees_who_refused(tmp_path):
+    app, owner, tok, conn = panel(tmp_path)
+    cid = at_point(conn)
+    chat_of(conn, cid)
+    orders.move_card(conn, cid, stage(conn, "oth"), MOVED, "o", changes={"cancel_reason": "отказ"})
+    x = record(conn, cid)
+    assert "data-refused-client" in card_page(owner, x)
+    pid = orders.get_card(conn, x)["point_id"]
+    users.add_user(conn, "beta", "пароль-для-точки-1", MOVED, role="point", point_id=pid)
+    sign_in(owner, conn, "beta")
     page = card_page(owner, x)
-    assert 'data-finish-part="refuse"' not in menu_of(page) and 'value="refuse" data-finish-tab' not in page
-    assert 'data-finish-part="cancel">Отмена заказа…' in menu_of(page)
+    assert "data-refused-client" not in page and "Иван" not in page and "+7 900 111 22 33" not in page

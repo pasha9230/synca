@@ -3,12 +3,11 @@
    app.js) or by /orders/<id>#finish. The same forms to /move as before: «Отмена» and «Невыкуп» are the stage «Отмена» with the reason
    (orders.cancel_reason_of; «О»/«Н», the tag and the question «На ОТХ» stay the rules of #89/#106/#102), the return asks for the kind, the
    reason and the sum (the empty sum is filled by the kind chosen, app.js, routes_orders._return_amount; the owner 2026-10-26). #}
-{% set refusable = c.stage.kind == "open" and c.stage.code not in ("oth", "return_agree", "return_given") %}
 <div class="modal-backdrop send-window" id="finish-window" role="dialog" aria-modal="true" aria-labelledby="finish-window-h"><div class="modal">
 <div class="modal-head"><h3 id="finish-window-h">Отмена, невыкуп или возврат · заказ {{ entity.ref }}</h3><button type="button" class="icon-btn ml-auto" data-close-modal aria-label="Закрыть">{{ icon("x") }}</button></div>
 <div class="modal-body stack finish-win">
 {# three tabs (the owner 2026-12-04): radios outside the forms (never sent), the part shown by CSS :has(); the item of «Ещё» checks its tab (app.js) #}
-<div class="seg seg--sm finish-tabs" role="radiogroup" aria-label="Что оформить"><label><input type="radio" name="finish_part" value="cancel" data-finish-tab checked>Отмена</label>{% if refusable %}<label><input type="radio" name="finish_part" value="refuse" data-finish-tab>Невыкуп</label>{% endif %}{% if not own_sale %}<label><input type="radio" name="finish_part" value="return" data-finish-tab>Возврат поставщику</label>{% endif %}</div>
+<div class="seg seg--sm finish-tabs" role="radiogroup" aria-label="Что оформить"><label><input type="radio" name="finish_part" value="cancel" data-finish-tab checked>Отмена</label><label><input type="radio" name="finish_part" value="refuse" data-finish-tab>Невыкуп</label>{% if not own_sale %}<label><input type="radio" name="finish_part" value="return" data-finish-tab>Возврат поставщику</label>{% endif %}</div>
 <section class="finish-part stack" data-finish-part="cancel" aria-label="Отмена заказа">
 <p class="finish-what"><b>Отмена — шины до точки не доехали.</b> Заказ уйдёт в «{{ stage_name("cancel") }}», в Google-таблице — «О». Если шины уже приезжали на точку, таблица поставит «Н»: это невыкуп, его удобнее оформить на вкладке «Невыкуп».</p>
 <form method="post" action="/orders/{{ c.id }}/move" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ stage_ids.cancel }}">
@@ -19,13 +18,13 @@
 <label><input type="radio" name="no_arrival" value="no" checked> нет, приезжали — выплата точке за выдачу остаётся</label><label><input type="radio" name="no_arrival" value="yes"> да, не приезжали — выплата снимается</label></div>
 {% if not arrival.money %}<p class="small muted" data-no-arrival-locked>Ответ «да» снимает выплату точке — его даёт офис с правом «деньги». Сообщите администратору, если шины не приезжали.</p>{% endif %}</fieldset>{% endif %}
 <div><button class="btn btn--danger-outline btn--sm">Отменить заказ</button></div></form></section>
-{% if refusable %}<section class="finish-part stack" data-finish-part="refuse" aria-label="Невыкуп">
-<p class="finish-what"><b>Невыкуп — шины приехали, клиент не забрал или отказался.</b> Заказ уйдёт в «{{ stage_name("cancel") }}», в Google-таблице — «Н», клиенту — тег «Неблагонадёжный».{% if c.stage.code == "at_point" %} Шины на точке: панель сразу спросит, перевести ли их на «{{ stage_name("oth") }}» — тогда шины станут записью хранения, а имя, телефон и чат клиента останутся в этом заказе.{% endif %}</p>
+<section class="finish-part stack" data-finish-part="refuse" aria-label="Невыкуп">
+<p class="finish-what"><b>Невыкуп — клиент отказался или не забрал шины.</b> Заказ уйдёт в «{{ stage_name("cancel") }}», в Google-таблице — «Н», клиенту — тег «Неблагонадёжный».{% if c.stage.code == "at_point" %} Шины на точке: панель сразу спросит, перевести ли их на «{{ stage_name("oth") }}» — тогда шины станут записью хранения, а имя, телефон и чат клиента останутся в этом заказе.{% endif %}</p>
 <form method="post" action="/orders/{{ c.id }}/move" class="stack" data-once data-refuse-form><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ stage_ids.cancel }}">
 <fieldset class="field"><legend class="label">Что случилось</legend><div class="row" style="gap:var(--s-3);flex-wrap:wrap">
 <label><input type="radio" name="cancel_kind" value="не выкупил" required checked> не выкупил (не пришёл за шинами)</label><label><input type="radio" name="cancel_kind" value="отказ клиента"> отказ клиента (отказался на точке)</label></div></fieldset>
 <label class="field"><span class="label">Подробнее (необязательно)</span><input class="input" name="cancel_reason" maxlength="280" placeholder="Например: не берёт трубку неделю"></label>
-<div><button class="btn btn--danger-outline btn--sm">Оформить невыкуп</button></div></form></section>{% endif %}
+<div><button class="btn btn--danger-outline btn--sm">Оформить невыкуп</button></div></form></section>
 {% if not own_sale %}<section class="finish-part stack" data-finish-part="return" aria-label="Возврат поставщику">
 <p class="finish-what"><b>Возврат поставщику — шины уходят обратно.</b> Обычный путь: «{{ stage_name("return_agree") }}» → «{{ stage_name("return_given") }}» → «{{ stage_name("return") }}». Здесь — сразу итог «{{ stage_name("return") }}» с суммой возврата.</p>
 {% if c.sale_ids %}<div class="stack" data-return-sold><p class="small"><b>По заказу записана продажа.</b> Заказ не может быть и продан, и возвращён поставщику: сначала отмените продажу, потом оформляйте возврат.</p>

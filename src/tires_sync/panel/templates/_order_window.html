@@ -31,7 +31,9 @@
 {% if next_stage and not ro %}<button class="btn btn--primary btn--sm owin-next" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ next_stage.id }}" title="Сохранить окно и перенести заказ на этап «{{ next_stage.name }}»">Перевести в «{{ next_stage.name }}» {{ icon("arrow-right", "i-sm") }}</button>{% endif %}
 {% if card and (not ro or can_delete or (c.stage.code not in ("cancel", "return") and can_post("order_move"))) %}<details class="menu owin-menu"><summary>Ещё ⋯</summary><div class="menu-list owin-menu-list">
 {# «Ещё» in groups (the owner 2026-12-04: «топорно и неудобно»): Заказ · Возврат и отмена · Опасные действия. «Отмена», «Невыкуп» and
-   «Возврат поставщику» open one window (_order_finish.html) on their own tab: the same forms to /move, the rules of #89/#106 unchanged #}
+   «Возврат поставщику» open one window (_order_finish.html) on their own tab: the same forms to /move, the rules of #89/#106 unchanged. The window is drawn
+   under the same condition as `closing` (order_card.html), so each item always finds its tab: «Невыкуп» wherever «Отмена» is (review #173:
+   «не выкупил» closes an order the point then gives back by «Возврат отдал», order_manager._return_from) #}
 {% set closing = c.stage.code not in ("cancel", "return") and can_post("order_move") %}
 {% set moves = [] if ro else stages|rejectattr("kind", "in", ["open", "won"])|rejectattr("code", "in", ["cancel", "return"])|rejectattr("id", "equalto", c.stage_id)|list %}
 {% set funnels = pipelines if card and not ro and pipelines is defined and pipelines|length > 1 and can_post("order_pipeline_move") else [] %}
@@ -40,7 +42,7 @@
 {% for p in funnels if p.id != c.stage.pipeline_id %}<button class="menu-item" formaction="/orders/{{ c.id }}/pipeline" name="f" value="{{ p.id }}" data-to-funnel title="Тот же этап по роли в другой воронке: деньги и таблица не меняются">Перенести в воронку «{{ p.name }}»</button>{% endfor %}{% endif %}{# the owner 2026-12-01 #}
 {% if closing or (return_undo and can_post("order_return_undo")) %}<span class="menu-label">Возврат и отмена</span>
 {% if closing %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="cancel">Отмена заказа…<span class="menu-hint">шины не приезжали · «О» в таблице</span></a>
-{% if c.stage.kind == "open" and c.stage.code not in ("oth", "return_agree", "return_given") %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="refuse">Невыкуп…<span class="menu-hint">шины приехали, клиент не забрал · «Н»</span></a>{% endif %}
+<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="refuse">Невыкуп…<span class="menu-hint">клиент отказался или не забрал · «Н»</span></a>
 {% if not own_sale %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="return">Возврат поставщику…<span class="menu-hint">шины уходят обратно поставщику</span></a>{% endif %}{% endif %}
 {% if return_undo and can_post("order_return_undo") %}<button class="menu-item" form="ow-return-undo">Отменить возврат поставщику…</button>{% endif %}{% endif %}
 {% if can_delete %}<span class="menu-label menu-label--danger">Опасные действия</span><button class="menu-item menu-item--danger" form="ow-delete">Удалить заказ…</button>
