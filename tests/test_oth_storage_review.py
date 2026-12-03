@@ -225,8 +225,11 @@ def test_done_still_needs_the_client_for_any_order_but_a_record(tmp_path):
     conn = db(tmp_path)
     cid, x = split(conn)
     done = next(s for s in orders.list_stages(conn) if s["code"] == "done")
+    # the owner 2026-12-04: a sale from «На ОТХ» (any order there) needs no buyer; an order elsewhere still needs its client
     plain = dict(orders.get_card(conn, x), oth_record=False)
-    assert {"телефон клиента", "имя клиента"} <= set(orders.missing_for(plain, done))
+    assert not {"телефон клиента", "имя клиента"} & set(orders.missing_for(plain, done))
+    elsewhere = dict(plain, stage=dict(plain["stage"], code="at_point"))
+    assert {"телефон клиента", "имя клиента"} <= set(orders.missing_for(elsewhere, done))
     assert orders.missing_for(orders.get_card(conn, x), done) == []
 
 
@@ -311,7 +314,10 @@ def test_an_old_order_on_oth_is_sold_undone_issued_and_put_back_as_before(tmp_pa
     point_log.undo(conn, orders.get_card(conn, old), point, "менеджер Бета", "2026-10-22T11:00:00")
     assert code(conn, old) == "oth" and records(conn) == set() and oth_stock.pieces(conn) == {"1": 4}
     done_stage = next(s for s in orders.list_stages(conn) if s["code"] == "done")
-    assert "телефон клиента" in orders.missing_for(dict(orders.get_card(conn, old), client_phone=""), done_stage)
+    # the owner 2026-12-04: a sale from «На ОТХ» needs no buyer's name nor phone (it did before); any other «Выполнено» still does
+    assert "телефон клиента" not in orders.missing_for(dict(orders.get_card(conn, old), client_phone=""), done_stage)
+    here = dict(orders.get_card(conn, old), client_phone="", stage=dict(orders.get_card(conn, old)["stage"], code="at_point"))
+    assert "телефон клиента" in orders.missing_for(here, done_stage)
     b = new_order(conn, qty=2)
     assert take(conn, b, now=LATE) == 2
     [item] = oth_sale.taken_ids(conn, b)
