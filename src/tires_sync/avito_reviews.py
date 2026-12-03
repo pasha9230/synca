@@ -233,6 +233,38 @@ def list_reviews(conn, account_id: int, limit: int = 200) -> List[dict]:
                                           % COLUMNS, (int(account_id), int(limit)))]
 
 
+def find_reviews(conn, account_ids: List[int], score=None, answered: Optional[bool] = None, linked: Optional[bool] = None, text: str = "",
+                 limit: int = 30, offset: int = 0):
+    """The list of «Отзывы» (2026-12-03): the reviews of these accounts, newest first, by a score (1–5, or "bad": 1–3), with or without our
+    answer, with or without an order; `text` is looked for in the review, the name and the ad (in Python: sqlite's lower() knows only
+    Latin letters). Returns (the rows of the page, how many were found)."""
+    ids = [int(a) for a in account_ids]
+    if not ids:
+        return [], 0
+    where, args = ["account_id IN (%s)" % ",".join("?" * len(ids))], list(ids)
+    if score == "bad":
+        where.append("score BETWEEN 1 AND 3")
+    elif isinstance(score, int):
+        where.append("score = ?")
+        args.append(score)
+    if answered is not None:
+        where.append("answer_id IS NOT NULL" if answered else "answer_id IS NULL")
+    if linked is not None:
+        where.append("order_id IS NOT NULL" if linked else "order_id IS NULL")
+    rows = [_row(r) for r in conn.execute("SELECT %s FROM avito_review WHERE %s ORDER BY created_at DESC, review_id DESC"
+                                          % (COLUMNS, " AND ".join(where)), args)]
+    needle = str(text or "").strip().casefold()
+    if needle:
+        rows = [r for r in rows if needle in " ".join((r["text"], r["sender_name"], r["item_title"])).casefold()]
+    return rows[max(0, int(offset)):max(0, int(offset)) + int(limit)], len(rows)
+
+
+def counts(conn, account_id: int) -> dict:
+    """How many reviews the account has and how many of them are without our answer."""
+    row = conn.execute("SELECT COUNT(*), SUM(answer_id IS NULL) FROM avito_review WHERE account_id = ?", (int(account_id),)).fetchone()
+    return {"total": row[0] or 0, "unanswered": row[1] or 0}
+
+
 def rating(conn, account_id: int) -> dict:
     row = conn.execute("SELECT score, reviews_count, scored_count, fetched_at, tried_at, error FROM review_rating WHERE account_id = ?",
                        (int(account_id),)).fetchone()

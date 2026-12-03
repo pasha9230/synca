@@ -1,0 +1,65 @@
+/* «Отзывы» (reviews.html, 2026-12-03): the cards of the accounts, the list of reviews as compact cards, the settings. Only the panel's tokens. */
+.rv-accounts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--s-3)}
+.rv-acc{padding:var(--s-3) var(--s-4);gap:2px}
+.rv-acc .tile-value{font-size:var(--fs-3xl)}
+.rv-acc .tile-sub{font-size:var(--fs-xs)}
+.rv-acc .tile-label a{color:inherit}
+.rv-acc--off{background:var(--gray-50);box-shadow:none}
+.rv-acc--off .tile-label{color:var(--gray-500)}
+.rv-star{color:var(--warn-500)}
+.rv-err{color:var(--err-700)}
+.rv-tabs{flex-wrap:wrap}
+.rv-filters{border-bottom:1px solid var(--gray-200)}
+.rv-filters .field{width:160px}
+.rv-filters .rv-q{width:240px}
+.rv-found{padding:var(--s-3) var(--s-5) 0}
+.rv-list{display:flex;flex-direction:column}
+.rv{padding:var(--s-3) var(--s-5);border-bottom:1px solid var(--gray-100);display:flex;flex-direction:column;gap:6px;scroll-margin-top:72px}
+.rv:last-child{border-bottom:0}
+.rv--bad{box-shadow:inset 3px 0 0 var(--err-500)}
+.rv-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.rv-stars{color:var(--warn-500);letter-spacing:1px;font-size:var(--fs-md);white-space:nowrap}
+.rv-stars-off{color:var(--gray-300)}
+.rv-stars--bad{color:var(--err-600)}
+.rv-name{color:var(--gray-900)}
+.rv-item{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rv-text{white-space:pre-line;color:var(--gray-800);overflow-wrap:anywhere}
+.rv-text.is-clipped{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rv-more{background:none;border:0;padding:0;color:var(--primary-700);font:600 var(--fs-sm)/1.4 var(--font);cursor:pointer;align-self:flex-start}
+.rv-answer{margin-left:var(--s-3);padding:6px var(--s-3);border-left:3px solid var(--gray-200);background:var(--gray-50);border-radius:0 var(--r-sm) var(--r-sm) 0;font-size:var(--fs-sm)}
+.rv-answer-head{display:flex;align-items:center;gap:var(--s-2);margin-bottom:2px}
+.rv-answer-text{white-space:pre-line;overflow-wrap:anywhere}
+.rv-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s-2)}
+.rv-act>summary{list-style:none;cursor:pointer;display:inline-flex}
+.rv-act>summary::-webkit-details-marker{display:none}
+.rv-act[open]{flex-basis:100%}
+.rv-act[open]>summary{margin-bottom:var(--s-2)}
+.rv-form{max-width:640px}
+.rv-form .textarea{min-height:84px}
+.rv-link{flex-wrap:wrap;gap:var(--s-2)}
+.rv-link .input{width:120px}
+.rv-note{padding:var(--s-3) var(--s-5);margin:0;border-top:1px solid var(--gray-200)}
+.rv-legend{margin:0;padding:var(--s-3) var(--s-5) var(--s-3) calc(var(--s-5) + 16px);border-bottom:1px solid var(--gray-200);display:flex;flex-direction:column;gap:2px}
+.rv-flags td,.rv-flags th{vertical-align:middle}
+.rv-ask{flex-wrap:wrap;align-items:flex-end}
+.rv-ask .input{width:90px}
+.rv-tpl{display:flex;gap:var(--s-2);align-items:flex-start}
+.rv-tpl-form{display:flex;gap:var(--s-2);align-items:flex-start;flex:1;min-width:0}
+.rv-tpl-form .textarea{min-height:64px;flex:1}
+.page>.rv-accounts,.page>.rv-tabs{min-width:0}
+
+@media (max-width:760px){
+  .rv-accounts{grid-template-columns:minmax(0,1fr)}
+  .rv-filters .field,.rv-filters .rv-q{width:100%}
+  .rv-filters .btn{flex:1}
+  .rv{padding:var(--s-3) var(--s-4)}
+  .rv-found,.rv-note{padding-left:var(--s-4);padding-right:var(--s-4)}
+  .rv-actions .btn--xs{min-height:44px;padding:0 12px;font-size:var(--fs-sm)}
+  .rv-more{min-height:44px}
+  .rv-answer{margin-left:0}
+  .rv-link .input{width:100%}
+  .rv-tpl,.rv-tpl-form{flex-direction:column;align-items:stretch}
+  .rv-ask .field{flex:1 1 30%}
+  .rv-ask .input{width:100%}
+  .rv-legend{padding-left:calc(var(--s-4) + 16px)}
+}
