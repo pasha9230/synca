@@ -42,7 +42,7 @@ def order_block(items) -> dict:
     if not _office() or not can("orders"):
         return None
     found = tire_spec.order_rows(get_conn(), items)
-    return found if found["rows"] else None
+    return found if found["total"] else None
 
 
 def register(app) -> None:

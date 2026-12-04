@@ -21,17 +21,17 @@ def test_parse_and_lines():
         with pytest.raises(tire_spec.SpecError):
             tire_spec.parse(bad, "Вес", tire_spec.MAX_KG)
     spec = {"weight": 9.8, "volume": 0.061}
-    assert tire_spec.line(spec, 1)["text"] == "9,8 кг / 0,061 м³"
-    assert tire_spec.line(spec, 4)["text"] == "39,2 кг / 0,244 м³"
+    assert tire_spec.line(spec, 1)["text"] == "9,8 кг · 0,061 м³"
+    assert tire_spec.line(spec, 4)["text"] == "39,2 кг · 0,244 м³"
     assert tire_spec.line(None, 4)["text"] == "вес не указан"
-    assert tire_spec.line({"weight": 10.0, "volume": None}, 2)["text"] == "20 кг / объём не указан"
+    assert tire_spec.line({"weight": 10.0, "volume": None}, 2)["text"] == "20 кг · объём не указан"
     assert tire_spec.kg(1234.5) == "1 234,5 кг"
 
 
 def test_save_logs_and_clears(tmp_path):
     conn = store.connect(tmp_path / "db.sqlite")
-    assert tire_spec.save(conn, "100", 9.8, 0.061, NOW, "owner") == ("вес не указан / объём не указан", "9,8 кг / 0,061 м³")
-    assert tire_spec.save(conn, "100", 9.8, 0.061, NOW, "owner")[0] == "9,8 кг / 0,061 м³"          # no change: no log row
+    assert tire_spec.save(conn, "100", 9.8, 0.061, NOW, "owner") == ("вес не указан · объём не указан", "9,8 кг · 0,061 м³")
+    assert tire_spec.save(conn, "100", 9.8, 0.061, NOW, "owner")[0] == "9,8 кг · 0,061 м³"          # no change: no log row
     assert len(tire_spec.log_of(conn, "100")) == 1
     tire_spec.save(conn, "100", None, None, NOW, "partner")
     assert tire_spec.get(conn, ["100"]) == {} and len(tire_spec.log_of(conn, "100")) == 2
@@ -47,8 +47,8 @@ def test_catalog_card_block_entry_and_rights(tmp_path):
     r = post(owner, "/catalog/item/100/spec", tok, weight="9,8", volume="0,061")
     assert r.status_code == 302 and tire_spec.get(conn, ["100"])["100"]["weight"] == 9.8
     html = owner.get("/catalog/item/100?qty=2").get_data(as_text=True)
-    assert "9,8 кг / 0,061 м³" in html and "19,6 кг / 0,122 м³" in html and "tire_spec.js" in html
-    assert "39,2 кг / 0,244 м³" in owner.get("/catalog/item/100").get_data(as_text=True)          # 4 by default: a set
+    assert "9,8 кг · 0,061 м³" in html and "19,6 кг · 0,122 м³" in html and "tire_spec.js" in html
+    assert "39,2 кг · 0,244 м³" in owner.get("/catalog/item/100").get_data(as_text=True)          # 4 by default: a set
     post(owner, "/catalog/item/100/spec", tok, weight="abc", volume="")
     assert tire_spec.get(conn, ["100"])["100"]["weight"] == 9.8                                    # a refused value changes nothing
     for role in ("partner", "chats"):
@@ -79,11 +79,14 @@ def test_order_card_rows_and_total(tmp_path):
     conn.commit()
     tire_spec.save(conn, "100", 9.8, 0.061, NOW, "owner")
     html = owner.get("/orders/%d" % order_id).get_data(as_text=True)
-    part = html.split("data-order-weight", 1)[1].split("</details>", 1)[0]
-    assert "39,2 кг / 0,244 м³" in part and "Шина 200" in part and "Шина point" not in part
-    assert "39,2 кг / 0,244 м³" in part.split("data-order-weight-total", 1)[1][:60]
-    assert "Вес не указан у позиций: 1" in part and "итог только по известным" in part
+    assert "1 шт: 9,8 кг · 0,061 м³ / 4 шт: 39,2 кг · 0,244 м³" in html and html.count("data-item-weight") == 1   # no line without data
+    total = html.split("data-order-weight>", 1)[1].split("</span>", 1)[0]
+    assert total == "Вес и объём (6 шт): 39,2 кг · 0,244 м³ (без данных позиций: 1)"
     assert "data-order-weight" not in manager(app, conn, pid).get("/orders/%d" % order_id).get_data(as_text=True)
+    conn.execute("DELETE FROM tire_spec")
+    conn.commit()
+    html = owner.get("/orders/%d" % order_id).get_data(as_text=True)
+    assert "data-item-weight" not in html and "Вес и объём (6 шт): вес и объём не указаны" in html
 
 
 def test_rights_tables():

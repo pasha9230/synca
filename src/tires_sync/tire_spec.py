@@ -43,7 +43,7 @@ def get(conn, goods_ids: Iterable[str]) -> Dict[str, dict]:
 
 
 def _text(weight: Optional[float], volume: Optional[float]) -> str:
-    return "%s / %s" % (kg(weight), m3(volume))
+    return "%s · %s" % (kg(weight), m3(volume))
 
 
 def save(conn, goods_id: str, weight: Optional[float], volume: Optional[float], now: str, author: str) -> Tuple[str, str]:
@@ -100,16 +100,16 @@ def line(spec: Optional[dict], qty: int = 1) -> dict:
 
 
 def order_rows(conn, items: Iterable[dict]) -> dict:
-    """The order card: every position (not the point's own tyres, `orders.POINT_GOODS`) with 1 piece and its quantity, and the total of the
-    values known; `missing` the positions without a weight (or a volume), so the total says it is not complete."""
-    items = [i for i in items or () if i.get("goods_id") and i.get("goods_id") != "point"]
+    """The order card, compact (the owner 2026-12-04): `by_item` {item id: "1 шт: … / N шт: …"} for the positions with a value (the point's
+    own tyres, `orders.POINT_GOODS`, are not counted), and one line of the total of the values known; `missing` the positions without them."""
+    items = [i for i in items or () if i.get("goods_id") and i.get("goods_id") != "point" and int(i.get("qty") or 0) > 0]
     specs = get(conn, [i["goods_id"] for i in items])
-    rows, weight, volume, no_weight, no_volume = [], 0.0, 0.0, 0, 0
+    by_item, weight, volume, no_weight, no_volume = {}, 0.0, 0.0, 0, 0
     for i in items:
         spec = specs.get(i["goods_id"])
         qty = int(i.get("qty") or 0)
-        rows.append({"name": i.get("name") or i["goods_id"], "goods_id": i["goods_id"], "qty": qty,
-                     "one": line(spec, 1)["text"], "all": line(spec, qty)["text"]})
+        if spec:
+            by_item[i.get("id")] = "1 шт: %s / %d шт: %s" % (line(spec, 1)["text"], qty, line(spec, qty)["text"])
         if spec and spec.get("weight") is not None:
             weight += spec["weight"] * qty
         else:
@@ -118,6 +118,13 @@ def order_rows(conn, items: Iterable[dict]) -> dict:
             volume += spec["volume"] * qty
         else:
             no_volume += 1
-    total = {"weight": kg(weight) if no_weight < len(items) else kg(None), "volume": m3(volume) if no_volume < len(items) else m3(None),
-             "no_weight": no_weight, "no_volume": no_volume, "pieces": sum(r["qty"] for r in rows)}
-    return {"rows": rows, "total": total}
+    if not items:
+        total = ""
+    elif not by_item:
+        total = "вес и объём не указаны"
+    else:
+        total = _text(weight if no_weight < len(items) else None, volume if no_volume < len(items) else None)
+        missing = max(no_weight, no_volume)
+        if missing:
+            total += " (без данных позиций: %d)" % missing
+    return {"by_item": by_item, "total": total, "pieces": sum(int(i.get("qty") or 0) for i in items)}
