@@ -294,11 +294,11 @@ def test_the_button_of_the_card_moves_the_order_with_the_task_and_the_label(tmp_
     assert card["stage"]["code"] == orders.RETURN_AGREE
     [task] = open_tasks(conn, cid)
     assert task["title"] == order_oth.RETURN_TASK and task["kind"] == "return" and task["assignee"] == "ivan"
-    assert tasks.KINDS[task["kind"]] == "Вернуть"
+    assert tasks.KINDS[task["kind"]] == "Возврат поставщику"
     assert order_oth.label_of(order_oth.return_plan(conn, cid)) == "Согласование возврата"
     assert "data-return-label>Согласование возврата<" in client.get("/orders?r=agree").get_data(as_text=True)
     assert "data-to-return" not in client.get("/orders/%d" % cid).get_data(as_text=True)     # already there
-    assert [e for e in orders.list_events(conn, cid) if e["text"].startswith("Задача: Вернуть: " + order_oth.RETURN_TASK)]
+    assert [e for e in orders.list_events(conn, cid) if e["text"].startswith("Задача: Возврат поставщику: " + order_oth.RETURN_TASK)]
     assert "/orders/%d" % cid in task["note"]
 
 
@@ -822,7 +822,7 @@ def test_the_way_out_after_a_move_through_the_panel(tmp_path):
     assert open_tasks(conn, cid)
     orders.move_card(conn, cid, _stage(conn, "at_point"), "2026-10-27T11:00:00", "o")
     assert open_tasks(conn, cid) == []
-    assert [e for e in orders.list_events(conn, cid) if e["text"].startswith("Задача отменена: Вернуть")]
+    assert [e for e in orders.list_events(conn, cid) if e["text"].startswith("Задача отменена: Возврат поставщику")]
 
 
 def test_issued_before_the_agreement_closes_it_as_not_needed(tmp_path):
