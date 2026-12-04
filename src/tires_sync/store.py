@@ -929,6 +929,17 @@ CREATE TABLE IF NOT EXISTS task_type (
     default_hours INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT ''
 );
+-- «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04): one row per field of a brand's % («BRAND|season»,
+-- pct_small/pct_large): start (the value when the journal began, valid_from ''), done, planned («Действует с» in the future), cancelled.
+-- Only added and moved planned → done/cancelled; the settings stay where they were (settings_version), nothing of them is changed here.
+CREATE TABLE IF NOT EXISTS brand_pricing_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, pkey TEXT NOT NULL, field TEXT NOT NULL, old_value REAL, new_value REAL,
+    valid_from TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL DEFAULT '', cancelled_at TEXT NOT NULL DEFAULT '',
+    cancelled_by TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS brand_pricing_log_key ON brand_pricing_log (pkey, field, status);
+CREATE INDEX IF NOT EXISTS brand_pricing_log_status ON brand_pricing_log (status, valid_from);
 """
 
 
@@ -1050,6 +1061,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_card", "prepay_amount", "REAL NOT NULL DEFAULT 0")      # its sum, ₽: required while ticked (orders.needs_prepay_sum)
     _add_column(conn, "order_card", "wait_wish", "TEXT NOT NULL DEFAULT ''")         # «Лист ожидания» of the new order (2026-11-26): what the client waits for, in words
     _add_column(conn, "order_card", "wait_analogs", "INTEGER NOT NULL DEFAULT 0")    # 1: «можно другие бренды» (was «подойдут аналоги»)
+    _add_column(conn, "order_card", "sale_channel", "INTEGER NOT NULL DEFAULT 0")    # «Канал» chosen by hand (2026-12-04): split_channel.id, 0 = found as before (order_channel)
     _add_column(conn, "order_card", "wait_other_sizes", "INTEGER NOT NULL DEFAULT 0")   # 1: «можно другие размеры» (a neighbour size)   # the number of the order of 4 Точки, «Оформил вручную» (order_supplier)
     # order_arrival of the first version (2026-11-25): the point, the tyres and the day it left came after (the review 2026-11-26)
     _add_column(conn, "order_arrival", "point_id", "INTEGER")
@@ -1139,6 +1151,18 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    # the funnel «B2B» (2026-12-04, order_channel): made once where the base has orders of the clients' catalog; a new base gets it with
+    # its first such order
+    if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(
+            "SELECT 1 FROM app_state WHERE key = 'b2b_pipeline'").fetchone():
+        from . import order_channel
+        try:
+            order_channel.ensure_b2b(conn, moscow_iso())
+        except Exception:                                             # never the start of the panel over it: the first order tries again
+            import logging
+            logging.getLogger(__name__).exception("the funnel «B2B» is not made")
+    from . import brand_history                  # the start rows of «Бренды и наценки» (the values as they are: nothing changes)
+    brand_history.seed_from_active(conn, datetime.utcnow().isoformat(timespec="seconds"))
 
 
 def _seed_builtin_roles(conn) -> None:

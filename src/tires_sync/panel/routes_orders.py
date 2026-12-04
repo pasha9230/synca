@@ -18,6 +18,7 @@ from ..avito import AvitoClient
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .. import order_partial as order_partial_store
+from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from . import economics_view, service
@@ -552,7 +553,35 @@ def flag_ids(conn, args) -> Optional[set]:
         else:
             ids = {r[0] for r in conn.execute("SELECT id FROM order_card WHERE prepay = 1 OR prepay_amount > 0")}
         found = ids if found is None else found & ids
+    for key, ids in pick_ids(conn, args).items():                 # «Канал», «Откуда» (2026-12-04)
+        found = ids if found is None else found & ids
     return found
+
+
+PICK_FILTERS = {"ch": "Канал", "src": "Откуда"}     # «Фильтры» of «Заказы» (2026-12-04): ?ch=<channel id>|none, ?src=<orders.SOURCES>
+
+
+def pick_values(args) -> dict:
+    """The values of PICK_FILTERS asked (a known source, a channel's id or «none»)."""
+    out = {}
+    ch, src = str(args.get("ch") or ""), str(args.get("src") or "")
+    if ch == "none" or ch.isdigit():
+        out["ch"] = ch
+    if src in orders.SOURCES or src == "none":
+        out["src"] = src
+    return out
+
+
+def pick_ids(conn, args) -> dict:
+    """{key: the orders it keeps} of PICK_FILTERS asked."""
+    from .. import order_channel
+    out = {}
+    for key, value in pick_values(args).items():
+        if key == "ch":
+            out[key] = order_channel.matching(conn, value)
+        else:
+            out[key] = {r[0] for r in conn.execute("SELECT id FROM order_card WHERE source = ?", ("" if value == "none" else value,))}
+    return out
 
 
 def custom_kept(conn, kept: Optional[set], flags: dict) -> tuple:
@@ -768,6 +797,8 @@ def register(app) -> None:
             data = in_dates(data, start, end)
             rows = [r for r in rows if (not start or r["card"]["created"] >= start) and (not end or r["card"]["created"] <= end)]
         flags = {k: "1" for k in FLAG_FILTERS if request.args.get(k) == "1"} if own_point() is None else {}   # «Отправка ТК», «Предоплата»: the office's
+        if own_point() is None:
+            flags.update(pick_values(request.args))                          # «Канал», «Откуда» (2026-12-04)
         kept = flag_ids(conn, flags)
         if own_point() is None:                                          # «Свои поля» of «Фильтры» (cf<id>, 2026-12-02): the office's, kept
             kept, flags = custom_kept(conn, kept, flags)                  # across the pages as the flags
@@ -784,7 +815,8 @@ def register(app) -> None:
             found = bool(query or tag or returning or flags)                   # unless a search or a tag found orders there (what was found shows, as the folded ones)
             data = dict(data, columns=[col for col in data["columns"] if col["stage"]["on_board"] or col["stage"]["id"] == only
                                        or (found and col["count"])])
-        extra = dict(date_from=start, date_to=end, bulk_targets=order_bulk.targets(conn, funnel), bulk_reason=order_bulk.DEFAULT_REASON, responsible_options=_responsible_options(app, conn)) if office_new() else {}
+        extra = dict(date_from=start, date_to=end, bulk_targets=order_bulk.targets(conn, funnel), channel_choices=order_channel.choices(conn),
+                     sources=orders.SOURCES, other_pipelines=[p for p in pipelines if p["id"] != funnel], bulk_reason=order_bulk.DEFAULT_REASON, responsible_options=_responsible_options(app, conn)) if office_new() else {}
         if office_new() and view == "board":                  # the card of the board (the owner 08.11): the tyres, the count, the account as a label
             known = set() if own_point() else orders.account_tags(conn)
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
@@ -1644,6 +1676,7 @@ def register(app) -> None:
             arrival=dict(point_arrival.state(conn, card_id), money=has_right("money")),     # «Шины физически не приезжали?»
             oth_back=oth_sale.why_not(conn, card) is None and own_point() is None and can_post("order_oth_untake"), oth_offers=oth_sale.offers(conn, card) if own_point() is None and can_post("order_oth_take") else {}, oth_ask=_oth_ask(conn, card), was=shown, part=part, tags=no_account_tags(conn, orders.tag_list(typed["tags"]) if typed and "tags" in typed else card["tags"]), known_tags=no_account_tags(conn, _known_tags(conn)), days=int(orders._seconds_on_stage(card["entered_at"], local_now()) // 86400), stage_day=orders.stage_day(orders.stage_since(conn, card)), stage_at=card["entered_at"] if orders.stage_day(card["entered_at"]) == orders.stage_day(orders.stage_since(conn, card)) else "", stages=orders.list_stages(conn, card["stage"]["pipeline_id"]), points=points.list_points(conn),
             pipelines=orders.list_pipelines(conn) if own_point() is None else [],
+            sale_channel=_sale_channel(conn, card_id) if own_point() is None and has_right("money") else None,   # «Канал» (2026-12-04): money
             stage_ids={s["code"]: s["id"] for s in orders.list_stages(conn, card["stage"]["pipeline_id"]) if s["code"]},
             events=_with_stubs(events, links), totals=money, return_amount=_return_amount(values, money, card["items"], typed), return_kinds=orders.RETURN_KINDS, sources=orders.SOURCES, deal_kinds=orders.DEAL_KINDS if own_point() is None else POINT_DEAL_KINDS, marks=orders.MARKS,
             tasks=tasks, chat_links=links, order_chat=order_chat, chat_bind=bind, origin=origin, chat_sends=order_autosend.office_sends(chats_store.pending_sends(conn, [ch["id"] for ch in links], local_iso()), own_point() is not None),
@@ -2813,6 +2846,31 @@ def register(app) -> None:
         except orders.OrderError as err:
             flash(str(err), "error")
         return back(card_id)
+
+    def _sale_channel(conn, card_id):
+        """«Канал продажи» of the card: the channel the order counts in and the channels to choose (order_channel)."""
+        got = order_channel.of_orders(conn, [card_id]).get(card_id) or {"label": "", "manual": False, "id": None}
+        choices = order_channel.choices(conn)
+        if got["manual"] and got["id"] not in {c["id"] for c in choices}:        # hidden since chosen: kept as it is, never reset unseen
+            choices.append({"id": got["id"], "label": got["label"] + " (скрыт)", "kind": ""})
+        return dict(got, choices=choices, none=order_channel.NONE)
+
+    @app.route("/orders/<int:card_id>/channel", methods=["POST"])
+    @login_required
+    def order_channel_set(card_id):
+        """«Канал продажи» chosen by hand (the office; 0 — «определяется сам»). From the card, or from «Требует решения» of «Отчёта за
+        период» (`back`: a page of «Финансы» or of the order)."""
+        conn = get_conn()
+        card_or_404(conn, card_id)
+        if own_point() is not None:
+            abort(403)
+        try:
+            if order_channel.set_channel(conn, card_id, request.form.get("channel", ""), local_iso(), author()):
+                flash("Заказ №%d: канал «%s»." % (card_id, order_channel.label_of(conn, card_id) or order_channel.NONE), "ok")
+        except orders.OrderError as err:
+            flash(str(err), "error")
+        target = safe_path(request.form.get("back", ""))
+        return redirect(target) if target.startswith(("/finance", "/orders")) else back(card_id)
 
     @app.route("/orders/settings/stage/<int:stage_id>/delete", methods=["POST"])
     @login_required

@@ -506,6 +506,7 @@ _MORE_TEXTS = {
     "oth_marks_back": lambda d: "Метка «На возврат» возвращена: заказ №%s, %s шт." % (
         d.get("order", "?"), sum(int(v) for v in (d.get("items") or {}).values()) or "?"),
     "oth_return_amount": lambda d: "Возврат поставщику: заказ №%s, сумма возврата %s ₽ — закупка шин" % (d.get("order", "?"), d.get("amount", "?")),
+    "b2b_pipeline": lambda d: "Создана воронка «B2B» для заказов каталога клиента",
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
     "client_own_name": lambda d: "Клиент %s сменил своё имя: %s → %s" % (_q(d.get("login")), _q(d.get("from") or "—"), _q(d.get("to") or "—")),
@@ -521,6 +522,15 @@ _MORE_TEXTS = {
     "message_template_changed": lambda d: _template_text(d),             # «Шаблоны сообщений» (message_texts, 2026-11-02)
     "client_pct_changed": lambda d: _client_pct_text(d),
     "client_pct_followed": lambda d: _client_followed_text(d),
+    # «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04)
+    "brand_pct_planned": lambda d: "Наценки брендов запланированы с %s: %s" % (_q(d.get("valid_from")), ", ".join(
+        "%s %s → %s %%" % (_q(f[0]), {"pct_small": "до R17", "pct_large": "от R18"}.get(f[1], _q(f[1])), _q(f[2]))
+        for f in (d.get("fields") or [])[:20]) or "?"),
+    "brand_pct_plan_cancelled": lambda d: "Отменён план наценки: %s, %s → %s %% с %s" % (
+        _q(d.get("pkey")), {"pct_small": "до R17", "pct_large": "от R18"}.get(d.get("field"), _q(d.get("field"))), _q(d.get("value")),
+        _q(d.get("valid_from"))),
+    "brand_pct_plan_applied": lambda d: "Применены запланированные наценки брендов (%d): версия настроек %s → %s" % (
+        len(d.get("rows") or []), _q(d.get("from")), _q(d.get("to"))),
     "client_warehouses_changed": lambda d: "Склады клиента %s: %s → %s" % (_q(d.get("subject")), _wh_text(d.get("was")), _wh_text(d.get("now"))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),

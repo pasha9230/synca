@@ -35,7 +35,7 @@ MOSCOW_AUDIT = frozenset({
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
     "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "review_account", "review_answer", "review_answer_delete", "review_ask_settings", "review_autosend",
     "review_link", "review_template", "yandex_review", "shop_order_cancel", "staff_note",
-    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "stage_renamed", "unsent_by_hand"
+    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "b2b_pipeline", "stage_renamed", "unsent_by_hand"
 })
 
 

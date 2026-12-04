@@ -1048,24 +1048,39 @@ def _qty(value) -> int:
     return qty
 
 
-def item_money(item: dict, pricing: Optional[dict] = None) -> dict:
+def item_money(item: dict, pricing: Optional[dict] = None, day: Optional[str] = None) -> dict:
     """The money of a position: its kept terms counted by the one rule (calc_terms.counted with `pricing`: a discount brand adds only
-    ЁЖ, the owner 2026-12-03) — the same the sale of it writes (sales.add_sale). The kept terms themselves stay as they are."""
-    terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"))
+    ЁЖ, the owner 2026-12-03) — the same the sale of it writes (sales.add_sale). The kept terms themselves stay as they are. `day`: the
+    day of the order (the brand's % in force then, the owner 2026-12-04)."""
+    terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"),
+                               day)
     return economics.unit(float(item["supplier_price"]), float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
                           float(item["promo_pct"]), int(item["qty"]))
 
 
-def _item(row, pricing: Optional[dict] = None) -> dict:
+def _item(row, pricing: Optional[dict] = None, days: Optional[Dict[int, str]] = None) -> dict:
     item = dict(zip([c.strip() for c in ITEM_FIELDS.split(",")], row))
     item["terms"] = json.loads(item["terms"] or "{}")
-    item["money"] = item_money(item, pricing)
+    item["money"] = item_money(item, pricing, (days or {}).get(item["order_id"]))
     return item
+
+
+def _order_days(conn, ids) -> Dict[int, str]:
+    """The day of each order the terms are taken on (calc_terms.order_day: the WebMIM invoice, else the day it was made): the brand's %
+    of «Бренды и наценки» in force then counts its positions (the owner 2026-12-04)."""
+    out = {}
+    ids = sorted({int(i) for i in ids})
+    for at in range(0, len(ids), 500):
+        part = ids[at:at + 500]
+        for r in conn.execute("SELECT id, created_at, webmim_id, webmim_number FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            out[r[0]] = calc_terms.order_day(conn, {"id": r[0], "created_at": r[1], "webmim_id": r[2], "webmim_number": r[3]})
+    return out
 
 
 def list_items(conn, card_id) -> List[dict]:
     pricing = calc_terms.pricing_of(conn)
-    return [_item(row, pricing) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
+    days = _order_days(conn, [card_id]) if card_id is not None and getattr(pricing, "has_changes", False) else {}
+    return [_item(row, pricing, days) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
 def items_of(conn, card_ids) -> Dict[int, List[dict]]:
@@ -1073,10 +1088,11 @@ def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
     pricing = calc_terms.pricing_of(conn) if ids else {}
+    days = _order_days(conn, ids) if ids and getattr(pricing, "has_changes", False) else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):
-            item = _item(row, pricing)
+            item = _item(row, pricing, days)
             out.setdefault(item["order_id"], []).append(item)
     return out
 
@@ -1743,14 +1759,16 @@ def move_to_pipeline(conn, card_id, pipeline_id, now: str, author: str) -> dict:
         move_card(conn, card_id, stage["id"], now, author)
         return stage
     stage = role_stage(conn, role, pipeline_id=target["id"])
+    if role == "from_point" and (stage is None or stage["pipeline_id"] != target["id"]):
+        stage = role_stage(conn, "new", pipeline_id=target["id"])   # «Передано с точки» is «Воронка 1»'s only: the first stage there (2026-12-04)
     if stage is None or stage["pipeline_id"] != target["id"]:
         raise OrderError("В воронке «%s» нет этапа с ролью «%s»." % (target["name"], role_info(role)[0]))
     if conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?",
                     (stage["id"], now, card_id, card["stage_id"])).rowcount != 1:
         conn.rollback()
         raise OrderError("Заказ только что перенесли: обновите страницу.")
-    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (та же роль, правила не меняются)."
-              % (target["name"], card["stage"]["name"], stage["name"]), level="grey")
+    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (%s, правила не меняются)."
+              % (target["name"], card["stage"]["name"], stage["name"], "та же роль" if stage["role"] == role else "первый этап"), level="grey")
     conn.commit()
     return stage
 
@@ -1861,6 +1879,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
         raise OrderError("Продажа по этому заказу уже записывается или записана.")
     conn.commit()
     ids: List[int] = []
+    terms_day = calc_terms.order_day(conn, card)                         # the brand's % in force on the order's day (as its card counts)
     try:
         for it in sold:
             ids.append(sales_store.add_sale(
@@ -1868,7 +1887,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
                 name=it["name"], ad_kind="single", pieces=it["qty"], sale_total=float(it["sale_unit"]) * it["qty"],
                 supplier_price=float(it["supplier_price"]), terms=it["terms"] or None, fee_pct=float(it["fee_pct"]), promo_pct=float(it["promo_pct"]),
                 account_id=None, point=point, note="Заказ №%d" % card_id, now=now, author=author, today=today, source="order",
-                point_id=card["point"]["id"] if card["point"] else None))
+                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day))
     except Exception as err:
         for sale_id in ids:
             sales_store.reverse_sale(conn, sale_id, now, author, from_order=True)
