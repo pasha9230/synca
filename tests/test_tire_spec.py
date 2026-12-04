@@ -17,7 +17,7 @@ def test_parse_and_lines():
     assert tire_spec.parse("9,8", "Вес", tire_spec.MAX_KG) == 9.8
     assert tire_spec.parse(" 0.061 ", "Объём", tire_spec.MAX_M3) == 0.061
     assert tire_spec.parse("", "Вес", tire_spec.MAX_KG) is None
-    for bad in ("0", "-1", "abc", "1e3", "301"):
+    for bad in ("0", "-1", "abc", "1e3", "301", "0,001"):
         with pytest.raises(tire_spec.SpecError):
             tire_spec.parse(bad, "Вес", tire_spec.MAX_KG)
     spec = {"weight": 9.8, "volume": 0.061}
@@ -26,6 +26,8 @@ def test_parse_and_lines():
     assert tire_spec.line(None, 4)["text"] == "вес не указан"
     assert tire_spec.line({"weight": 10.0, "volume": None}, 2)["text"] == "20 кг · объём не указан"
     assert tire_spec.kg(1234.5) == "1 234,5 кг"
+    with pytest.raises(tire_spec.SpecError):
+        tire_spec.parse("0,0004", "Объём", tire_spec.MAX_M3)                                   # would print «0 м³»
 
 
 def test_save_logs_and_clears(tmp_path):
@@ -49,6 +51,8 @@ def test_catalog_card_block_entry_and_rights(tmp_path):
     html = owner.get("/catalog/item/100?qty=2").get_data(as_text=True)
     assert "9,8 кг · 0,061 м³" in html and "19,6 кг · 0,122 м³" in html and "tire_spec.js" in html
     assert "39,2 кг · 0,244 м³" in owner.get("/catalog/item/100").get_data(as_text=True)          # 4 by default: a set
+    for odd in ("%C2%B2", "-3", "0", "x"):                                                             # «²» and the like: a set, never a 500
+        assert "39,2 кг · 0,244 м³" in owner.get("/catalog/item/100?qty=" + odd).get_data(as_text=True)
     post(owner, "/catalog/item/100/spec", tok, weight="abc", volume="")
     assert tire_spec.get(conn, ["100"])["100"]["weight"] == 9.8                                    # a refused value changes nothing
     for role in ("partner", "chats"):

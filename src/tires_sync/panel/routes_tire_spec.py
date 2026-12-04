@@ -17,7 +17,7 @@ MAX_QTY = 9999
 
 def _qty(raw) -> int:
     text = str(raw or "").strip()
-    return min(int(text), MAX_QTY) if text.isdigit() and int(text) > 0 else 4
+    return min(int(text), MAX_QTY) if text.isascii() and text.isdigit() and int(text) > 0 else 4   # «²».isdigit() is True: int() would fail
 
 
 def _office() -> bool:

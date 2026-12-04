@@ -10,6 +10,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 MAX_KG = 300.0        # one tyre heavier than this is a typo (a truck tyre is ~70-100 kg)
 MAX_M3 = 3.0          # one tyre bigger than this is a typo
+MIN_KG, MIN_M3 = 0.01, 0.001   # the smallest value printed (2 digits of kg, 3 of m³): less would show as «0»
 _NUMBER = re.compile(r"\d+(\.\d+)?")
 
 
@@ -25,8 +26,9 @@ def parse(text, what: str, limit: float) -> Optional[float]:
     if not _NUMBER.fullmatch(raw):
         raise SpecError("%s — введите число, например %s." % (what, "9,8" if limit == MAX_KG else "0,061"))
     value = float(raw)
-    if not 0 < value <= limit:
-        raise SpecError("%s — от 0 до %s (за 1 шт.)." % (what, ("%g" % limit).replace(".", ",")))
+    least = MIN_KG if limit == MAX_KG else MIN_M3
+    if not least <= value <= limit:
+        raise SpecError("%s — от %s до %s (за 1 шт.)." % (what, ("%g" % least).replace(".", ","), ("%g" % limit).replace(".", ",")))
     return value
 
 
