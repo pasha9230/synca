@@ -2209,6 +2209,8 @@ def handoff_tick(conn, now: str, *, notify: Optional[Notify] = None) -> dict:
             card = _handed_card(conn, order_id)[0]                # a source of a merge: the merged order's fate, never «отказ»
             if not taken and card["stage"]["code"] == orders.FROM_POINT[0] and _called_back(conn, order_id, phone, created):
                 taken = True                                      # the client talked with the owner or the partner: taken before the 15 minutes count
+                from . import alert_tasks                         # its task of «Задачи» is done too (alert_tasks, 2026-12-04)
+                alert_tasks.close_group(conn, order_id, "handoff", now, "клиент позвонил")
             status = _status_of(card, placed, bool(taken))
             if not status and overdue is None and take_deadline(created, hours) <= datetime.fromisoformat(now[:19]):
                 if conn.execute("UPDATE order_handoff SET overdue_at = ? WHERE order_id = ? AND overdue_at IS NULL", (now, order_id)).rowcount == 1:

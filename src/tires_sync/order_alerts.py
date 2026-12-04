@@ -189,8 +189,13 @@ def ack(conn, event_id: int, login: str, now: str, author: Optional[str] = None)
 
 def resolve(conn, event_id: int, now: str, author: str) -> None:
     """The cause of a red record is fixed (author: who or what fixed it): it closes for everybody."""
-    _red_event(conn, event_id)
-    conn.execute("INSERT OR IGNORE INTO order_event_ack (event_id, login, at, author) VALUES (?,?,?,?)", (event_id, EVERYBODY, now, author))
+    event = _red_event(conn, event_id)
+    if conn.execute("INSERT OR IGNORE INTO order_event_ack (event_id, login, at, author) VALUES (?,?,?,?)", (event_id, EVERYBODY, now,
+                                                                                                          author)).rowcount != 1:
+        return
+    if author != CLEAR_ALL_AUTHOR:                                       # the cause is gone: the task of the alert closes too (alert_tasks)
+        from . import alert_tasks                                        # «Принять все» is no cause gone: the task stays
+        alert_tasks.on_resolved(conn, event, now)
 
 
 def _open_red_where(conn, order_id, fixed) -> List[dict]:

@@ -110,7 +110,7 @@ def default_assignee(conn, owner_login: str, author: str, order_id=None, chat_ro
 # ---- set, close ---------------------------------------------------------------------------------------------------------------------------
 
 def add(conn, *, kind: str, title: str, due_at: str, note: str, now: str, author: str, assignee: Optional[str] = None, owner_login: str = "owner",
-        client_id=None, order_id=None, chat_row=None, allowed: Optional[set] = None, journal_author: Optional[str] = None, commit: bool = True) -> int:
+        client_id=None, order_id=None, chat_row=None, allowed: Optional[set] = None, journal_author: Optional[str] = None, commit: bool = True, journal: bool = True) -> int:
     """A task. `assignee` None: default_assignee; else one of `allowed` (the logins of assignees(); the caller narrows it for a point).
     «Перезвонить» needs whom to call (an order, a chat or a client); another kind may be of none. The order's journal gets its line.
     `journal_author`: who the journal and the audit name when not the login (panel/common.author: «<name> за точку «X»»).
@@ -158,7 +158,7 @@ def add(conn, *, kind: str, title: str, due_at: str, note: str, now: str, author
                            "type_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (client_id or None, order_id or None, chat_row or None, due, assignee,
                                                                      _one_line(note, NOTE_MAX), now, author, kind, title,
                                                                      own["id"] if own else None)).lastrowid
-    if order_id:
+    if order_id and journal:                       # `journal` False: the record that set it is in the journal already (alert_tasks)
         _journal(conn, order_id, now, journal_author or author, "Задача: %s — %s, до %s" % (_what(kind, title, own["name"] if own else ""),
                                                                                          users.person_name(conn, assignee), _shown(due)))
     detail = {"task": task_id, "client": client_id, "order": order_id, "chat": chat_row, "due": due, "to": assignee, "kind": kind}
