@@ -103,8 +103,10 @@ def register(app) -> None:
         """For notify.js of the office: the person's own open important tasks (office_notify) — at most 2 rings a working day, or quiet, as
         «Настройки → Уведомления → Мои уведомления» say. A ring taken is kept (task_sound)."""
         from .. import office_notify
-        who = current_user()["login"]
-        return jsonify({"who": who, "items": office_notify.calls(get_conn(), who, local_iso())})
+        from .routes_team import feed_items, unread_total
+        who, conn = current_user()["login"], get_conn()
+        items = office_notify.calls(conn, who, local_iso()) + feed_items(conn, who)      # + the new messages of «Сообщения» (№82)
+        return jsonify({"who": who, "items": items, "team": unread_total()})
 
     @app.route("/tasks")
     @login_required

@@ -439,6 +439,8 @@ def create_app(config: dict) -> Flask:
     routes_tasks.register(app)
     from . import routes_calendar                                      # «Календарь» (due_calendar, 2026-12-01)
     routes_calendar.register(app)
+    from . import routes_team                                          # «Сообщения»: the inner chats of the team (team_chat, №82)
+    routes_team.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)

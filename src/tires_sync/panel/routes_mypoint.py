@@ -1120,8 +1120,10 @@ def register(app) -> None:
         office = current_user()["as_point"] is not None or current_user()["role"] != "point"     # the office, working as a point or not
         # one's own tasks «Позвонить…» (working as a point too): the office person's as their «Мои уведомления» say (office_notify)
         calls = office_notify.calls(conn, who, local_iso()) if office else order_call.sounds(conn, who, local_iso())
+        from .routes_team import feed_items, unread_total
+        calls = calls + feed_items(conn, who)                                   # the new messages of «Сообщения» (№82)
         if point_id is None:
-            return jsonify({"who": who, "items": calls})
+            return jsonify({"who": who, "items": calls, "team": unread_total()})
         from .routes_alerts import HERE, grouped, href, with_orders
         cards, oth_cards, now = _cards(conn, point_id), _oth_cards(conn, point_id), local_iso()     # read once: the items and the print
         items = [{"key": "question-%d-%s" % (card["id"], re.sub(r"\D", "", card["entered_at"] or "")), "title": "Клиент забрал заказ № %s?" % mgr.label(card), "text": card["client_name"] or "",
@@ -1158,7 +1160,7 @@ def register(app) -> None:
         if own_point() is not None and not office:                             # the office's tasks to the point (the red «!»): at most 3
             from .. import task_sound                                           # rings a working day (the owner 2026-11-28), its own switch
             items += task_sound.point_items(conn, point_id, now)
-        answer = {"who": who, "items": items + calls}
+        answer = {"who": who, "items": items + calls, "team": unread_total()}
         if own_point() is not None:                                             # the page of the point's own person reloads on a change (point_rev)
             answer["rev"] = point_rev(conn, cards + oth_cards, point_id, now[:10])
             # «Уведомления точек» (the owner 2026-11-25): off — no sound nor notification (the page still refreshes); «ask» — the asks

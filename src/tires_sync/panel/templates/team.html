@@ -1,0 +1,64 @@
+{# «Организация → Сообщения» (routes_team, ТЗ №82): the list of one's chats and the open chat; on a phone one of the two at a time #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block body_class %}{% if point %}pt-ui {% endif %}tm-page{% if opened %} tm-has-chat{% endif %}{% endblock %}
+{% block head %}{% if point %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}<link rel="stylesheet" href="{{ url_for('static', filename='team.css') }}">{% endblock %}
+{% block title %}{% if opened %}{{ opened.name }} · {% endif %}Сообщения · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head tm-head"><div><h1>Сообщения<span class="help-q" tabindex="0" data-tip="Переписка внутри команды: личные чаты, группы и чаты администраторов с точками. Клиенты и Авито этих сообщений не видят. «№ 123» в тексте становится ссылкой на заказ.">?</span></h1></div></header>
+<div class="tm-layout">
+<aside class="tm-list card" aria-label="Чаты">
+{% if may_write %}<details class="tm-new"><summary class="btn btn--secondary btn--sm">Написать</summary>
+<form method="post" action="/team/direct" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Кому</span><select class="select" name="login" required><option value="">Выберите человека</option>{% for p in people %}<option value="{{ p.login }}">{{ p.name }} — {{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</option>{% endfor %}</select></label>
+<button class="btn btn--primary btn--sm">Открыть чат</button></form></details>{% endif %}
+{% if may_group %}<details class="tm-new"><summary class="btn btn--secondary btn--sm">Новая группа</summary>
+<form method="post" action="/team/group" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Название</span><input class="input" name="title" maxlength="60" required></label>
+<fieldset class="tm-people"><legend class="label">Участники</legend>{% for p in people %}<label class="tm-check"><input type="checkbox" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% endfor %}</fieldset>
+<label class="tm-check"><input type="checkbox" name="admins_only" value="1"> Только администраторы пишут (новости)</label>
+<button class="btn btn--primary btn--sm">Создать группу</button></form></details>{% endif %}
+<nav class="tm-chats">{% for c in chats %}<a class="tm-chat{% if opened and opened.id == c.id %} is-active{% endif %}" href="/team/{{ c.id }}" data-chat="{{ c.id }}">
+<span class="tm-chat-name">{{ c.name }}</span><span class="tm-chat-kind muted xs">{% if c.kind == "group" %}Группа{% if c.admins_only %} · новости{% endif %}{% elif c.kind == "point" %}Точка{% else %}Личный{% endif %}</span>
+<span class="sb-count sb-count--red tm-unread" data-unread{% if not c.unread %} hidden{% endif %}>{{ c.unread }}</span></a>
+{% else %}<p class="muted small tm-empty">Чатов пока нет.{% if may_write %} Нажмите «Написать».{% endif %}</p>{% endfor %}</nav>
+</aside>
+<section class="tm-chatbox card"{% if opened %} data-team-chat="{{ opened.id }}" data-last="{{ opened.last }}" data-live="{{ 0 if opened.before else 1 }}"{% endif %}>
+{% if opened %}
+<div class="tm-chat-head"><a class="tm-back" href="/team" aria-label="Все чаты">&lsaquo; Чаты</a><h2>{{ opened.name }}</h2>
+<span class="muted small">{% if opened.kind == "group" %}Группа{% if opened.admins_only %} · пишут только администраторы{% endif %}{% elif opened.kind == "point" %}Администраторы и точка{% else %}Личный чат{% endif %} · {{ opened.members|length }} уч.</span></div>
+{% if opened.older %}<a class="btn btn--link btn--sm tm-older" href="/team/{{ opened.id }}?before={{ opened.older }}">Показать раньше</a>{% endif %}
+{% if opened.before %}<a class="btn btn--link btn--sm tm-older" href="/team/{{ opened.id }}">К последним сообщениям</a>{% endif %}
+<div class="tm-msgs" data-msgs>{% with rows = opened.rows %}{% include "_team_messages.html" %}{% endwith %}{% if not opened.rows %}<p class="muted small" data-no-msgs>Сообщений пока нет.</p>{% endif %}</div>
+{% if opened.write %}<form method="post" action="/team/{{ opened.id }}/send" class="tm-send" enctype="multipart/form-data" data-team-send><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<textarea class="input" name="body" rows="2" maxlength="4000" placeholder="Сообщение. «№ 123» — ссылка на заказ" aria-label="Сообщение"></textarea>
+<div class="tm-send-row"><label class="tm-attach btn btn--secondary btn--sm">Файл<input type="file" name="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden data-team-file></label><span class="muted xs" data-file-name></span><button class="btn btn--primary">Отправить</button></div>
+<p class="text-err small" data-send-error hidden></p></form>
+{% elif opened.muted %}<p class="tm-note muted small">Вам нельзя писать в этот чат {% if opened.muted == forever %}(запрет без срока){% else %}до {{ opened.muted[:16]|replace("T", " ") }}{% endif %}. Читать можно.</p>
+{% elif opened.admins_only and not opened.admin %}<p class="tm-note muted small">В этом чате пишут только администраторы. Читать можно.</p>
+{% else %}<p class="tm-note muted small">Только чтение.</p>{% endif %}
+<details class="tm-members"><summary>Участники ({{ opened.members|length }}){% if opened.manage %} и настройки{% endif %}</summary>
+<ul class="tm-member-list">{% for m in opened.members %}<li><span>{{ m.name }}{% if m.admin %} <span class="badge badge--neutral">админ</span>{% endif %}{% if m.muted %} <span class="badge badge--warn" title="Не может писать">мут{% if m.muted != forever %} до {{ m.muted[11:16] }} {{ m.muted[8:10] }}.{{ m.muted[5:7] }}{% endif %}</span>{% endif %}</span>
+{% if opened.manage and m.login != current_user().login %}<span class="tm-member-acts">
+<form method="post" action="/team/{{ opened.id }}/mute" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ m.login }}">
+{% if m.muted %}<input type="hidden" name="hours" value=""><button class="btn btn--link btn--xs">Снять мут</button>{% else %}<select class="select select--sm" name="hours" aria-label="Срок мута"><option value="1">1 час</option><option value="3">3 часа</option><option value="24">сутки</option><option value="168">неделя</option><option value="{{ forever }}">без срока</option></select><button class="btn btn--link btn--xs">Мут</button>{% endif %}</form>
+{% if opened.kind == "group" %}<form method="post" action="/team/{{ opened.id }}/members/remove" class="inline" data-confirm="Удалить {{ m.name }} из чата?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ m.login }}"><button class="btn btn--link btn--xs text-err">Удалить</button></form>{% endif %}
+</span>{% endif %}</li>{% endfor %}</ul>
+{% if opened.kind == "point" %}<p class="muted xs">Участники считаются сами: администраторы и менеджеры точки. Чат не удаляется.</p>{% endif %}
+{% if opened.manage and opened.kind == "group" %}
+<form method="post" action="/team/{{ opened.id }}/members/add" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<fieldset class="tm-people"><legend class="label">Добавить</legend>{% set inside = opened.members|map(attribute="login")|list %}{% for p in people if p.login not in inside %}<label class="tm-check"><input type="checkbox" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% else %}<span class="muted xs">Все уже в группе.</span>{% endfor %}</fieldset>
+<button class="btn btn--secondary btn--sm">Добавить</button></form>
+<form method="post" action="/team/{{ opened.id }}/settings" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Название</span><input class="input" name="title" maxlength="60" value="{{ opened.title }}" required></label>
+<label class="tm-check"><input type="checkbox" name="admins_only" value="1"{% if opened.admins_only %} checked{% endif %}> Только администраторы пишут (новости)</label>
+<button class="btn btn--secondary btn--sm">Сохранить</button></form>{% endif %}
+{% if opened.kind == "group" and may_write %}<form method="post" action="/team/{{ opened.id }}/members/remove" class="inline" data-confirm="Выйти из группы?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ current_user().login }}"><button class="btn btn--link btn--xs">Выйти из группы</button></form>{% endif %}
+{% if opened.journal %}<h3 class="small">Журнал</h3><ul class="tm-journal small">{% for j in opened.journal %}<li><span class="muted">{{ j.at|short_dt }}</span> {{ j.who }} {{ j.what }}</li>{% endfor %}</ul>{% endif %}
+</details>
+{% else %}<p class="muted tm-pick">Выберите чат слева{% if may_write %} или нажмите «Написать»{% endif %}.</p>{% endif %}
+</section>
+</div>
+{% if point %}{% with section="team" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}{# the sections of a point's phone at the bottom #}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='team.js') }}"></script>{% endblock %}
