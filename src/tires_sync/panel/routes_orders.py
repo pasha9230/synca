@@ -1567,8 +1567,11 @@ def register(app) -> None:
         card = card_or_404(conn, card_id)
         now = local_iso()
         if order_oth.unagree(conn, card, now, author()):
-            told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, message_texts.text(conn, message_texts.UNAGREED, order_label=manager.label(card)), now,
-                                           vk_http=app.config.get("VK_HTTP") or urllib_transport)
+            if not message_texts.enabled(conn, message_texts.UNAGREED):              # ТЗ 108: switched off: nothing to the point
+                told = "не отправлено — " + message_texts.OFF_RESULT
+            else:
+                told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, message_texts.text(conn, message_texts.UNAGREED, order_label=manager.label(card)), now,
+                                               vk_http=app.config.get("VK_HTTP") or urllib_transport)
             flash("Согласование отменено: статус «%s», шины не в продаже, точка не видит дату. Точке: %s." % (order_oth.LABELS[order_oth.AGREE], told), "ok")
         else:
             flash("Отменять нечего: возврат не согласован или акт МХ-3 уже подписан.", "error")
@@ -2411,8 +2414,11 @@ def register(app) -> None:
         the result is flashed (oth_to_point, a swap of the client: oth_swap)."""
         card = orders.get_card(conn, card_id)
         sent, note = manager.tell_client_arrived(conn, card_id, avito_deliver(conn, now), now, author())     # without a WebMIM number, the text without it: order_manager
-        told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, oth_sale.point_text(conn, card, now), now,
-                                       vk_http=app.config.get("VK_HTTP") or urllib_transport, remember=vk_point_fix.OTH_HOLD)
+        if not message_texts.enabled(conn, "oth_point"):                    # ТЗ 108: switched off: nothing to the point
+            told = "не отправлено — " + message_texts.OFF_RESULT
+        else:
+            told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, oth_sale.point_text(conn, card, now), now,
+                                           vk_http=app.config.get("VK_HTTP") or urllib_transport, remember=vk_point_fix.OTH_HOLD)
         flash("Заказ на «%s». %s Точке: %s." % (stage["name"], note, told), "ok" if sent else "error")
 
     def _storage(conn, card: dict):
@@ -3026,6 +3032,26 @@ def register(app) -> None:
         except orders.OrderError as err:
             flash(str(err), "error")
         return redirect("/orders/templates#t-%s" % re.sub(r"[^\w-]", "", str(f.get("key") or ""))[:80])
+
+    @app.route("/orders/templates/text/switch", methods=["POST"])
+    @login_required
+    def orders_text_switch():
+        """«Отправлять / Выключено» of a text that goes by itself (ТЗ 108): saved at once by the page's script (X-Requested-With: fetch → JSON,
+        only this text), without it by the form's «Применить». Off: the text goes to nobody (message_texts.enabled)."""
+        f = request.form
+        key, on = f.get("key"), f.get("on") == "1"
+        try:
+            name = message_texts.entry(key)["name"]
+            message_texts.switch(get_conn(), key, on, author(), now_iso())
+        except orders.OrderError as err:
+            if _ajax():
+                return jsonify(ok=False, error=str(err)), 400
+            flash(str(err), "error")
+            return redirect("/orders/templates")
+        if _ajax():
+            return jsonify(ok=True, key=message_texts.entry(key)["key"], on=on)
+        flash(("Сообщение «%s» снова отправляется." if on else "Сообщение «%s» выключено: никому не отправляется.") % name, "ok")
+        return redirect("/orders/templates#t-%s" % re.sub(r"[^\w-]", "", str(key or ""))[:80])
 
     @app.route("/orders/templates/text/preview", methods=["POST"])
     @login_required

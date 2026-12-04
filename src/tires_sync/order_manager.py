@@ -1063,6 +1063,14 @@ def _tell_arrived(conn, card_id, deliver: Optional[Deliver], now: str, who: str,
         if task is not None and _answered_by_hand(conn, token):
             _arrived_close(conn, task, now, who, "администратор ответил во «Входящих»")
             return True, "Сообщение «можно забирать» по этому приезду администратор уже разобрал во «Входящих»."
+        from . import message_texts
+        if not message_texts.enabled(conn, "arrived"):              # ТЗ 108: switched off: no message, no waiting task, no line of «Входящие»
+            line = "Клиенту «%s» не отправлено: %s." % (ARRIVED_TEMPLATE, message_texts.OFF_RESULT)
+            if not conn.execute("SELECT 1 FROM order_event WHERE order_id = ? AND text = ? AND at >= ? LIMIT 1",
+                                (card_id, line, card["entered_at"] or "")).fetchone():
+                orders.add_event(conn, card_id, now, who, "chat", line, level="grey")
+                conn.commit()
+            return False, line
         status, why, copy = send_to_client(conn, card, body or _arrived_body(conn), token, deliver, now)    # body: «Шины уже на точке» (oth_sale)
         if status == "sent" and task is not None:
             _arrived_close(conn, task, now, who)
@@ -1183,6 +1191,9 @@ def arrived_after_link(conn, card_id, deliver: Optional[Deliver], now: str, who:
         token = arrived_token(card, now)
         task = arrived_task(conn, card_id, token)
         if task is None or task["status"] not in ("pending", "error"):
+            return ""
+        from . import message_texts
+        if not message_texts.enabled(conn, "arrived"):              # ТЗ 108: switched off: it waits, nothing goes by itself
             return ""
         if _answered_by_hand(conn, token):                         # the owner answered its line of «Входящие» (wrote to the client by hand)
             _arrived_close(conn, task, now, who, "администратор ответил во «Входящих»")

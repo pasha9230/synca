@@ -641,6 +641,8 @@ def _tell_client(conn, card_id, lines: List[dict], picks: List, stock: List, now
         return "", ""
     if _told(conn, card_id, stay, TOLD) or (analog and _told(conn, card_id, stay, TOLD_ANALOG)):
         return None
+    if not message_texts.enabled(conn, message_texts.WAIT_ANALOG if analog else message_texts.WAIT_FOUND):
+        return None                                                # ТЗ 108: switched off: no message, no task with it (nor «позвоните»)
     chat, why = order_manager._client_chat(conn, card_id)
     if chat is None:                                               # no Avito chat: a person calls (the owner 2026-11-27), whatever the lines are
         return _call_note(conn, card, lines, picks, stock, price_of, kinds, why), TITLE_CALL_ANALOG if analog else TITLE_CALL

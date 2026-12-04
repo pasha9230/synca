@@ -204,6 +204,9 @@ def _why_not(conn, item: dict) -> str:
     why = _closed(card)
     if why:
         return why
+    from . import message_texts
+    if item["kind"] in SAMPLE and not message_texts.enabled(conn, "autosend_" + item["kind"]):
+        return message_texts.OFF_RESULT                               # ТЗ 108: switched off: it is cancelled, nothing goes
     if item["kind"] == "ask" and _answered(conn, card, item["created_at"]):
         return "клиент ответил"
     return ""

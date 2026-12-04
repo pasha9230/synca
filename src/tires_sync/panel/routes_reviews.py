@@ -467,6 +467,10 @@ def register(app):
             return redirect(BACK + "?tab=ask")
         if len(ids) > review_ask.MAX_MANUAL:
             flash("За раз — не больше %d заказов: отправлены первые %d." % (review_ask.MAX_MANUAL, review_ask.MAX_MANUAL), "error")
+        if not message_texts.enabled(conn, message_texts.REVIEW_ASK):     # ТЗ 108
+            flash("Сообщение «%s» выключено в «Настройка → Шаблоны сообщений»: просьба об отзыве не отправляется." % message_texts.entry(
+                message_texts.REVIEW_ASK)["name"], "error")
+            return redirect(BACK + "?tab=ask")
         made = review_ask.ask(conn, ids, _deliver(conn, now), now, author(), queue=request.form.get("mode") == "queue")
         parts = [("отправлено", made["sent"]), ("в очереди до начала окна", made["queued"]), ("не отправлено", made["failed"]),
                  ("неизвестно, ушло ли", made["unknown"]), ("пропущено (уже просили или есть отзыв)", made["skipped"])]
