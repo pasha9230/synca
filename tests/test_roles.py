@@ -52,7 +52,7 @@ def test_every_route_is_open_by_design_or_has_a_section_and_the_tables_name_no_g
     assert missing == [], "a page without a right: add it to panel/common.SECTION_OF (or OPEN, with a reason)"
     assert set(common.SECTION_OF) <= endpoints and set(common.NEEDS) <= set(common.SECTION_OF) and common.POINT_PAGES <= set(common.SECTION_OF)
     assert not set(common.OPEN) & set(common.SECTION_OF)
-    assert set(common.SECTION_OF.values()) <= set(users.SECTIONS) and set(common.NEEDS.values()) <= set(users.RIGHTS)
+    assert set(common.SECTION_OF.values()) <= set(users.SECTIONS) and {r for v in common.NEEDS.values() for r in (v if isinstance(v, tuple) else (v,))} <= set(users.RIGHTS)
 
 
 def test_a_page_nobody_gave_a_right_to_is_closed_even_for_the_owner(tmp_path):

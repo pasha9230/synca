@@ -80,11 +80,11 @@ def test_pick_and_wait_for_a_tyre_only_before_the_order_is_placed(tmp_path):
     assert "Заказ по чату" in page and "Создать заказ" in page and "Привязать" in page and "Клиент ждёт эту шину" in page
 
 
-def test_no_search_on_top_and_no_number_on_the_bell_and_no_templates_in_the_menu(tmp_path):
+def test_no_search_on_top_and_no_templates_in_the_menu(tmp_path):
     app, client, tok, conn, account = setup(tmp_path)
     for url in ("/", "/chats", "/orders", "/catalog", "/orders/templates"):
         page = client.get(url).get_data(as_text=True)
-        assert 'id="topsearch"' not in page and "bell-count" not in page, url
+        assert 'id="topsearch"' not in page, url             # the bell has its number since 2026-12-04 (test_bell_clear)
         assert 'href="/orders/templates">' not in page.split("</aside>")[0], url   # «Шаблоны сообщений» is a tab of «Настройки заказов» (п. 19)
     menu = client.get("/orders/templates").get_data(as_text=True).split("</aside>")[0]
     assert re.search(r'class="sb-link is-active" href="/orders/settings"', menu)

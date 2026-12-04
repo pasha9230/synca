@@ -168,6 +168,7 @@ def settle(conn, chosen: Iterable[Tuple[int, str]], start: str, end: str, now: s
     chosen = {(int(p), str(i)) for p, i in chosen}
     if not chosen:
         raise PayoutError("Отметьте, что рассчитано.")
+    _refuse_closed(conn, now[:10], "выплата точке", now[:10])
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
@@ -215,6 +216,9 @@ def unsettle(conn, point_id: int, item: str, now: str, author: str) -> float:
     mark = paid_items(conn, [point_id]).get((int(point_id), str(item)))
     if not mark:
         raise PayoutError("Эта позиция не рассчитана.")
+    for (paid_day,) in conn.execute("SELECT DISTINCT substr(paid_at, 1, 10) FROM point_paid WHERE id IN (%s) ORDER BY 1"
+                                    % ",".join("?" * len(mark["ids"])), mark["ids"]).fetchall():
+        _refuse_closed(conn, paid_day, "отмена расчёта (выплаты точке)", now[:10])
     conn.execute("UPDATE point_paid SET cancelled_at = ?, cancelled_by = ? WHERE id IN (%s)" % ",".join("?" * len(mark["ids"])),
                  [now, author] + mark["ids"])
     name = conn.execute("SELECT name FROM point WHERE id = ?", (int(point_id),)).fetchone()
@@ -231,6 +235,13 @@ def unsettle_many(conn, chosen: Iterable[Tuple[int, str]], now: str, author: str
     the items not paid are skipped. Returns {count, amount}."""
     count, amount = 0, 0.0
     paid = paid_items(conn)
+    picked = [k for k in sorted({(int(p), str(i)) for p, i in chosen}) if k in paid]
+    ids = [i for k in picked for i in paid[k]["ids"]]
+    for chunk in range(0, len(ids), 500):                 # a payment of a closed period refuses it all, before anything changes
+        part = ids[chunk:chunk + 500]
+        for (paid_day,) in conn.execute("SELECT DISTINCT substr(paid_at, 1, 10) FROM point_paid WHERE id IN (%s) ORDER BY 1"
+                                        % ",".join("?" * len(part)), part).fetchall():
+            _refuse_closed(conn, paid_day, "отмена расчёта (выплаты точке)", now[:10])
     for point_id, item in sorted({(int(p), str(i)) for p, i in chosen}):
         if (point_id, item) in paid:
             amount = round(amount + unsettle(conn, point_id, item, now, author), 2)
@@ -293,6 +304,8 @@ def fix_items(conn, chosen: Iterable[Tuple[int, str]], part: str, amount: float,
             raise PayoutError("Позиции «%s» нет в расчёте точки «%s» за период." % (item, names[point_id]))
         if entry["kind"] == "adj":                     # a correction of a closed period of «Раздел прибыли» never changes (2026-12-01)
             _check_open_day(conn, entry["day"], today, "Изменение корректировки")
+        else:                                          # nor a sum of an order or a KPI counted in it (the audit 2026-12-04)
+            _refuse_closed(conn, entry["day"], "изменение начисления точке", today)
         has = _existing_parts(entry)
         parts = [p for p in _item_parts(item) if p in has] if part == "all" else [part]
         if part != "all" and part not in has:
@@ -318,7 +331,16 @@ def unfix_items(conn, chosen: Iterable[Tuple[int, str]], now: str, author: str) 
     """«Вернуть по расчёту»: the sums the office set for the chosen items are taken back (kept, marked); the counted sums count again."""
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     done = 0
-    for point_id, item in sorted({(int(p), str(i)) for p, i in chosen}):
+    chosen = sorted({(int(p), str(i)) for p, i in chosen})
+    fixed = {k for k in chosen if not k[1].startswith("adj:") and conn.execute(
+        "SELECT 1 FROM point_item_fix WHERE point_id = ? AND item = ? AND undone_at IS NULL", k).fetchone()}
+    if fixed:                                          # a sum of a closed period stays as set (the audit 2026-12-04)
+        known = {(e["point_id"], e["item"]): e["day"] for e in items(conn, LEDGER_FROM, "2099-12-31",
+                                                                     report=ledger_report(conn, LEDGER_FROM, "2099-12-31", now[:10]))}
+        for k in sorted(fixed):
+            if k in known:
+                _refuse_closed(conn, known[k], "возврат начисления точке по расчёту", now[:10])
+    for point_id, item in chosen:
         bits = item.split(":")
         if bits[0] == "adj" and len(bits) == 2 and bits[1].isascii() and bits[1].isdigit():     # a closed period: the correction stays
             row = conn.execute("SELECT day FROM point_adjust WHERE id = ?", (int(bits[1]),)).fetchone()
@@ -355,6 +377,18 @@ class ClosedPeriod(PayoutError):
         self.next_day = next_day
 
 
+FIX_LATER = "Исправьте «Корректировкой» точки на первый открытый день («Пункты выдачи» → «Корректировки»)."
+
+
+def _refuse_closed(conn, day: str, what: str, today: Optional[str] = None) -> None:
+    """finance.closed_text as a PayoutError: «Рассчитан», «Отменить расчёт», a sum set by the office in a closed period (the audit
+    2026-12-04; the review of #135)."""
+    from . import finance
+    text = finance.closed_text(conn, day, what, today, FIX_LATER)
+    if text:
+        raise PayoutError(text)
+
+
 def _check_open_day(conn, day: str, today: Optional[str] = None, what: str = "Корректировку") -> None:
     """A correction (or its cancel) dated in a closed period of the profit split is refused: the closed numbers never change; the next
     open day is offered."""
@@ -362,14 +396,7 @@ def _check_open_day(conn, day: str, today: Optional[str] = None, what: str = "К
     found = finance.closed_period(conn, day)
     if not found:
         return
-    nxt = _next_day(found["end"])
-    for _ in range(400):                                                   # the periods closed one after the other
-        more = finance.closed_period(conn, nxt)
-        if not more:
-            break
-        nxt = _next_day(more["end"])
-    if today and nxt > today[:10]:
-        nxt = None
+    nxt = finance.next_open_day(conn, day, today)                         # the periods closed one after the other are skipped
     raise ClosedPeriod("Период раздела прибыли %s–%s закрыт: %s с датой %s записать нельзя. %s" % (
         ru_day(found["start"]), ru_day(found["end"]), what.lower(), ru_day(day),
         "Отнесите её к следующему периоду — дата %s." % ru_day(nxt) if nxt else "Открытого периода до сегодняшнего дня нет."), nxt)
