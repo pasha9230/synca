@@ -93,19 +93,20 @@ def test_the_client_cancels_an_early_order_after_a_confirmation(tmp_path):
     assert 'action="/shop/orders/%d/cancel"' % order in page(client, "/shop/orders/%d?cancel=1" % order)
     r = post(client, "/shop/orders/%d/cancel" % order, "tok")                                      # without «Да»: back to the question
     assert r.status_code == 302 and r.headers["Location"].endswith("?cancel=1#cancel")
-    assert orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, order)["stage"]["code"] == "new"
     before = len(_sent(tg))
     r = post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")
     assert r.status_code == 302 and r.headers["Location"].endswith("/shop/orders/%d" % order)
     card = orders.get_card(conn, order)
     assert card["stage"]["code"] == "cancel" and card["cancel_reason"] == "отменил клиент: сам, в каталоге клиента"
-    assert any("«Передано с точки» → «Отмена»" in e["text"] and e["author"] == "buyer" for e in orders.list_events(conn, order))
+    assert card["stage"]["pipeline_id"] == card["pipeline_id"] != orders.DEFAULT_PIPELINE      # «Отмена» of its own funnel «B2B»
+    assert any("«Новый B2B-заказ» → «Отмена»" in e["text"] and e["author"] == "buyer" for e in orders.list_events(conn, order))
     told = _sent(tg)[before:]
     assert len(told) == 1 and "Клиент отменил заказ №%d" % order in told[0] and "https://panel.example.test/orders/%d" % order in told[0]
     audit = conn.execute("SELECT author, detail FROM audit WHERE action = 'shop_order_cancel'").fetchall()
     assert len(audit) == 1 and audit[0][0] == "buyer"
     line = texts.audit_text({"action": "shop_order_cancel", "detail": json.loads(audit[0][1]), "author": "buyer", "at": NOW})
-    assert "buyer" in line and str(order) in line and "Передано с точки" in line
+    assert "buyer" in line and str(order) in line and "Новый B2B-заказ" in line
     html = page(client, "/shop/orders/%d" % order)
     assert "Отменён" in html and "Отменить заказ" not in html and "напишите менеджеру" not in html
 
@@ -132,7 +133,7 @@ def test_an_early_order_already_placed_with_the_supplier_is_not_cancelled(tmp_pa
         conn.commit()
         assert not shop_cart.my_order(conn, "buyer", order)["can_cancel"], field
         post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")
-        assert orders.get_card(conn, order)["stage"]["code"] == "from_point", field
+        assert orders.get_card(conn, order)["stage"]["code"] == "new", field
 
 
 def test_a_sale_a_press_of_webmim_or_tyres_of_oth_keep_the_order(tmp_path):
@@ -154,7 +155,7 @@ def test_a_sale_a_press_of_webmim_or_tyres_of_oth_keep_the_order(tmp_path):
                  (other, NOW, NOW, NOW))
     conn.commit()
     post(client, "/shop/orders/%d/cancel" % other, "tok", confirm="1")                 # «оформляется» this moment: kept
-    assert orders.get_card(conn, other)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, other)["stage"]["code"] == "new"
 
 
 def test_tyres_of_oth_hide_the_button(tmp_path, monkeypatch):
@@ -165,7 +166,7 @@ def test_tyres_of_oth_hide_the_button(tmp_path, monkeypatch):
     html = page(client, "/shop/orders/%d" % order)
     assert "Отменить заказ" not in html and "Чтобы отменить, напишите менеджеру." in html and "ОТХ" not in html
     post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")
-    assert orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, order)["stage"]["code"] == "new"
 
 
 def test_a_real_refusal_of_the_move_shows_the_client_no_words_of_the_staff(tmp_path, monkeypatch):
@@ -175,7 +176,7 @@ def test_a_real_refusal_of_the_move_shows_the_client_no_words_of_the_staff(tmp_p
     r = post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")
     follow = client.get(r.headers["Location"]).get_data(as_text=True)
     assert "Отменить не получилось. Напишите менеджеру." in follow and "заполните" not in follow
-    assert orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, order)["stage"]["code"] == "new"
     assert any(e["kind"] == "refused" for e in orders.list_events(conn, order))
     assert conn.execute("SELECT 1 FROM audit WHERE action = 'shop_order_cancel'").fetchone() is None
 
@@ -195,7 +196,7 @@ def test_one_client_never_cancels_another_order(tmp_path):
     other = second_client(app, conn)
     assert post(other, "/shop/orders/%d/cancel" % order, "tok", confirm="1").status_code == 404
     assert other.get("/shop/orders/%d?cancel=1" % order).status_code == 404
-    assert orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, order)["stage"]["code"] == "new"
 
 
 def test_the_staff_and_a_point_cannot_use_the_client_cancel(tmp_path):
@@ -204,7 +205,7 @@ def test_the_staff_and_a_point_cannot_use_the_client_cancel(tmp_path):
     owner = app.test_client()
     login(owner)
     assert post(owner, "/shop/orders/%d/cancel" % order, "tok", confirm="1").status_code == 403
-    assert orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert orders.get_card(conn, order)["stage"]["code"] == "new"
 
 
 def test_the_cancel_keeps_the_strict_frame(tmp_path):
@@ -224,7 +225,7 @@ def test_a_refused_move_tells_the_client_to_write_to_the_manager(tmp_path, monke
     monkeypatch.setattr(orders, "move_card", refuse)
     r = post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")
     follow = client.get(r.headers["Location"]).get_data(as_text=True)
-    assert "Напишите менеджеру" in follow and orders.get_card(conn, order)["stage"]["code"] == "from_point"
+    assert "Напишите менеджеру" in follow and orders.get_card(conn, order)["stage"]["code"] == "new"
     assert conn.execute("SELECT 1 FROM audit WHERE action = 'shop_order_cancel'").fetchone() is None
 
 

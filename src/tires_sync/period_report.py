@@ -298,7 +298,9 @@ def _panel_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
         link, text = order_link(oid)
         if r["account"] == "без аккаунта" and ("noacc", oid) not in seen:
             seen.add(("noacc", oid))
-            out.append(_issue("noacc:o%d" % oid, "noacc", "warn", "Без аккаунта", "Продажа заказа №%d не относится ни к одному аккаунту." % oid, link, text))
+            out.append(dict(_issue("noacc:o%d" % oid, "noacc", "warn", "Без канала",
+                                   "Продажа заказа №%d не относится ни к одному каналу продажи: укажите канал — продажа посчитается в нём." % oid,
+                                   link, text), order=oid))
         if r["point"] == finance_dash.NONE and ("nopoint", oid) not in seen:
             seen.add(("nopoint", oid))
             out.append(_issue("nopoint:o%d" % oid, "nopoint", "warn", "Без точки", "Продажа заказа №%d без точки." % oid, link, text))
@@ -369,15 +371,28 @@ def _money_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
     return out
 
 
-def issues(conn, start: str, end: str, f: Optional[dict] = None) -> List[dict]:
-    """«Требует решения» of the days, each with its state «решено» (who, when)."""
+def _share_issues(start: str, end: str, split: Optional[dict]) -> List[dict]:
+    """A channel the period's money went to with no shares in «Раздел прибыли» (2026-12-04): the owner sets them, never the code."""
+    out = []
+    for a in (split or {}).get("no_shares") or []:
+        if a["label"] == "без аккаунта":
+            continue                                   # the orders «Без канала» say it each, with «указать канал»
+        out.append(_issue("noshare:%s:%s:%s" % (start, end, _norm(a["label"])), "noshare", "warn", "Задайте доли канала",
+                          "Канал «%s»: долей участников нет — его прибыль %s никому не распределена. Задайте доли в настройках раздела."
+                          % (a["label"], _money(a["net"])), "/finance/split/settings", "Настройки раздела"))
+    return out
+
+
+def issues(conn, start: str, end: str, f: Optional[dict] = None, split: Optional[dict] = None) -> List[dict]:
+    """«Требует решения» of the days, each with its state «решено» (who, when). `split`: the count of «Раздел прибыли» of the days, if
+    there is one (a channel without shares)."""
     if f is None:
         f = finance_dash.facts(conn, start, end)
     batches = [b for b in finance_split.imports(conn) if b["start"] <= end and b["end"] >= start]
     inside = finance_dash._inside(batches)
     points = {_norm(r[0]) for r in conn.execute("SELECT name FROM point")}
     found = _file_issues(conn, start, end, points) + _panel_issues(conn, start, end, inside, f) \
-        + _money_issues(conn, start, end, inside, f)
+        + _money_issues(conn, start, end, inside, f) + _share_issues(start, end, split)
     done = _done(conn)
     seen, out = set(), []
     for item in found:
@@ -460,7 +475,7 @@ def build(conn, kind: str, start: str, end: str) -> dict:
         points.append({"name": name, "sold": l["pieces"], "revenue": l["revenue"], "refused": l["refused"], "cancelled": l["cancelled"],
                        "refuse_pct": l["refuse_pct"], "pay": pay.get(name, 0), "fee": round(fee_by.get(name, 0.0), 2)})
     signals = finance_dash.signals(conn, f, start, end, avito_now, avito_old, finance_dash.signal_settings(conn), finance_dash.feed_sizes(conn))
-    found = issues(conn, start, end, f)
+    found = issues(conn, start, end, f, split)
     data_rows = [{"day": r["day"], "account": r["account"], "point": r["point"], "brand": r["brand"], "model": r["model"], "size": r["size"],
                   "pieces": r["pieces"], "revenue": round(r["revenue"], 2), "profit": round(r["profit"], 2), "result": "Продано"} for r in sales]
     data_rows += [{"day": r["day"], "account": r["account"], "point": r["point"], "brand": r["brand"], "model": r["model"], "size": r["size"],

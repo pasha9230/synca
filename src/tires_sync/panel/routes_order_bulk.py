@@ -6,7 +6,7 @@ import sqlite3
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import order_bulk, orders, oth_sale, store, trash
+from .. import order_bulk, order_channel, orders, oth_sale, store, trash
 from ..orders import OrderError
 from .common import author, current_user, get_conn, has_right, login_required, safe_path
 from .routes_design import office_new
@@ -114,6 +114,42 @@ def register(app) -> None:
             return bool(orders.update_card(get_conn(), card["id"], {"responsible": login}, local_iso(), author()))
         done, refused, stopped = _each(ids, change)
         _said("Ответственный сменён", done, refused, stopped)
+        return _back()
+
+    @app.route("/orders/bulk/channel", methods=["POST"])
+    @login_required
+    def orders_bulk_channel():
+        """«Канал продажи» of the selected orders (2026-12-04): each as its card does it (order_channel.set_channel: its journal, a sale
+        in a closed period refuses that order)."""
+        ids, wanted = _picked(), request.form.get("channel", "")
+        if ids is None:
+            return _back()
+        if not ids or wanted == "":
+            flash("Отметьте заказы и выберите канал.", "error")
+            return _back()
+        done, refused, stopped = _each(ids, lambda card: order_channel.set_channel(get_conn(), card["id"], wanted, local_iso(), author()))
+        _said("Канал продажи указан", done, refused, stopped)
+        return _back()
+
+    @app.route("/orders/bulk/pipeline", methods=["POST"])
+    @login_required
+    def orders_bulk_pipeline():
+        """«Перенести в воронку» of the selected orders (2026-12-04: the old orders of the clients' catalog into «B2B» — «Фильтры» →
+        «Откуда» → select all): each as its card does it (orders.move_to_pipeline: the stage of the same role, money unchanged)."""
+        ids, target = _picked(), _int(request.form.get("f"))
+        if ids is None:
+            return _back()
+        if not ids or not target:
+            flash("Отметьте заказы и выберите воронку.", "error")
+            return _back()
+
+        def change(card):
+            if card["stage"]["pipeline_id"] == target:
+                return False
+            orders.move_to_pipeline(get_conn(), card["id"], target, local_iso(), author())
+            return True
+        done, refused, stopped = _each(ids, change)
+        _said("Перенесено в воронку", done, refused, stopped)
         return _back()
 
     @app.route("/orders/bulk/delete", methods=["POST"])

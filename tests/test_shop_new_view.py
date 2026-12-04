@@ -176,7 +176,7 @@ def test_on_a_delivery_needs_the_address_the_recipient_and_keeps_them(tmp_path):
     r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", comment="к пятнице", **DELIVERY)
     assert r.status_code == 302
     fields, stage, items = _card(conn, r)
-    assert stage == "from_point" and fields["source"] == "shop" and fields["point_id"] in ("", None, 0) and fields["client_phone"] == "+79001112233"
+    assert stage == "new" and fields["source"] == "shop"                     # «Новый B2B-заказ» of «B2B» (2026-12-04) and fields["point_id"] in ("", None, 0) and fields["client_phone"] == "+79001112233"
     assert fields["comment"] == "Доставка: Тест, ул. Первая, д. 1. Получатель: Иннокентий, +79002223344. Водителю: калитка синяя. к пятнице"
     kept = shop_cart.delivery(conn, "buyer")
     assert kept["saved"] and kept["recipient"] == "Иннокентий" and kept["driver_note"] == "калитка синяя"
@@ -337,7 +337,7 @@ def test_on_my_orders_shows_how_many_are_open(tmp_path):
     conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE name = 'Свой закрытый') WHERE id = 1")
     conn.commit()
     assert shop_cart.open_orders(conn, "buyer") == 0                                          # a stage of the owner: by its kind
-    conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'from_point') WHERE id = 1")
+    conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'new' ORDER BY pipeline_id DESC LIMIT 1) WHERE id = 1")   # «B2B»
     conn.execute("UPDATE order_card SET sale_ids = 'not json' WHERE id = 1")                 # an order the card cannot read
     conn.commit()
     assert shop_cart.open_orders(conn, "buyer") == 1                                          # the count never reads the card
