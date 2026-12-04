@@ -1554,6 +1554,9 @@
     if (opener.tagName === "A") e.preventDefault();                 // a link of a menu («Отменить заказ…»): the window, not a jump down the page
     var menu = opener.closest("details.menu");
     if (menu) menu.removeAttribute("open");
+    var part = opener.getAttribute("data-finish-part");              // «Ещё» → «Отмена…» / «Невыкуп…» / «Возврат поставщику…»: its own tab
+    var tab = part && win.querySelector('[data-finish-tab][value="' + part + '"]');
+    if (tab) tab.checked = true;
     win.classList.add("is-open"); focusSend(win);
   });
   // «Подключения → Google-таблица»: «Придумать» кладёт в поле случайный секрет и показывает его, чтобы скопировать в свойства скрипта
