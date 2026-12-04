@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 from flask import abort, flash, jsonify, redirect, render_template, request
 
-from .. import avito_upload, client_terms, connections, price_push, staging, store
+from .. import avito_upload, brand_history, client_terms, connections, price_push, staging, store
 from ..cycle import run_for_accounts
 from ..publishing import feed_lock, publish_live_accounts, remember_expected
 from ..settings_store import active_settings
@@ -21,7 +21,7 @@ from .data import load_merged, load_reference
 from ..settings_store import (
     PercentLimitError, StaleDraftError, cancel_draft, confirm_draft, get_active,
 )
-from .common import author, get_conn, login_required, now, now_iso, remember_page, return_page, review_or_back, safe_path
+from .common import author, get_conn, local_today, login_required, now, now_iso, remember_page, return_page, review_or_back, safe_path
 from .routes_main import context
 from . import service
 
@@ -171,6 +171,43 @@ def _row_entries(form, prefix: str, brand: str) -> list:
     return entries
 
 
+def _valid_from(form) -> str:
+    """«Действует с» of the brands' forms: '' — today (as before: into the working draft); a later day — planned; an earlier one refused."""
+    text = (form.get("valid_from") or "").strip()
+    today = local_today().isoformat()
+    if not text or text == today:
+        return ""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError("«Действует с»: нужна дата.")
+    if text < today:
+        raise ValueError("«Действует с»: дата в прошлом. Прошлое не меняется: укажите сегодня или будущую дату.")
+    return text
+
+
+def _ru_day(day: str) -> str:
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or "") else (day or "с самого начала")
+
+
+def _brand_journal(conn, brand: str) -> dict:
+    """The history block of «Бренды и наценки»: the planned changes and the journal (one brand's with its start, or every change)."""
+    plans = brand_history.planned(conn)
+    if brand:
+        plans = [p for p in plans if p["brand"] == brand]
+    return {"brand_plans": plans, "brand_journal": brand_history.journal(conn, brand), "hist_brand": brand,
+            "hist_label": re.sub(r"^S\d+:", "", brand), "ru_day": _ru_day, "msk_time": _msk_time,
+            "hist_brands": [(b, re.sub(r"^S\d+:", "", b)) for b in brand_history.brands_in_journal(conn)]}
+
+
+def _msk_time(moment: str) -> str:
+    """A UTC moment of the base as the owner reads it: Moscow, «04.12.2026 15:30»."""
+    from datetime import datetime
+    try:
+        t = datetime.fromisoformat(str(moment)[:19]) + timedelta(hours=3)
+    except ValueError:
+        return str(moment or "")
+    return t.strftime("%d.%m.%Y %H:%M")
+
+
 def register(app) -> None:
     app.jinja_env.globals["plural"] = service.plural
     # the pages whose bar «Не применено: N» applies the working draft in place (the owner 2026-10-29); the other pages keep «Посмотреть и применить»
@@ -236,7 +273,8 @@ def register(app) -> None:
         return render_template("settings_brands.html", wheel_brands=wheel_brands, wheel_rules=wheel_rules, wheel_accounts=wheel_accounts, wheel_rev=staging.rev(staging.summary(conn)["changes"]),
                                wheel_templates=wheel_settings.get("wheel_templates") or {}, wheel_template_help=wheel_templates.PLACEHOLDERS,
                                wheel_default_title=wheel_templates.DEFAULT_TITLE, wheel_default_description=wheel_templates.DEFAULT_DESCRIPTION,
-                               raw=get_active(conn)[1], pricing_tables=[
+                               raw=get_active(conn)[1], today=local_today().isoformat(), **_brand_journal(conn, request.args.get("hist", "")),
+                               pricing_tables=[
             {"supplier": sp, "rows": service.pricing_table(conn, sp["id"], app.config["UNLOAD_PATH"], load_reference(app.config["REFERENCE_PATH"])),
              "stale": service.supplier_stale_text(conn, sp["id"], app.config["UNLOAD_PATH"]),
              "tochki_off": service.tochki_off_state(conn, sp["id"], app.config["UNLOAD_PATH"])}
@@ -258,6 +296,7 @@ def register(app) -> None:
         if row is None:
             abort(404)
         return render_template("settings_brand_card.html", raw=get_active(conn)[1], supplier=supplier, row=row,
+                               today=local_today().isoformat(), **_brand_journal(conn, row["brand"]),
                                card_url=request.full_path.rstrip("?"), stale=service.supplier_stale_text(conn, supplier_id, app.config["UNLOAD_PATH"]))
 
     @app.route("/settings/exclusions")
@@ -395,6 +434,20 @@ def register(app) -> None:
                                      else "У этого поставщика нет позиций выбранного сезона.")
             else:
                 raise ValueError("Неизвестное действие.")
+            day = _valid_from(form)
+            if day:                                    # «Действует с» in the future: the % are planned, the switches go to the draft now
+                shown = staging.effective_raw(conn).get("pricing")          # what the form showed: a field typed differently is planned
+                brand_history.check_limit([(b, s, sm, lg) for b, s, sm, lg, _ in entries], float(get_active(conn)[1]["pct_limit"]))
+                switches = [(b, s, None, None, on) for b, s, _, _, on in entries if on is not None]
+                if switches:                           # «Публиковать» is not dated: it goes to the draft now
+                    staging.set_brand_state(conn, switches, now_iso())
+                planned = brand_history.plan(conn, [(b, s, sm, lg) for b, s, sm, lg, _ in entries if sm is not None], shown, day,
+                                             local_today().isoformat(), float(get_active(conn)[1]["pct_limit"]), now_iso(), author())
+                flash("Запланировано изменений: %d, действуют с %s; применятся сами в этот день." % (planned, _ru_day(day)) if planned
+                      else "Проценты не изменились: планировать нечего.", "ok")
+                if switches and staging.summary(conn)["count"]:
+                    return review_or_back(conn, back)
+                return redirect(back)
             staging.set_brand_state(conn, entries, now_iso())
             if skipped:
                 flash("Пропущено сочетаний без процентов: %d." % skipped)
@@ -402,6 +455,20 @@ def register(app) -> None:
             flash(str(err))
             return redirect(back)
         return review_or_back(conn, back)
+
+    @app.route("/settings/brands/plan/<int:row_id>/cancel", methods=["POST"])
+    @login_required
+    def settings_brand_plan_cancel(row_id):
+        """«Отменить» a planned change of a brand's % (the owner 2026-12-04); the rights of «Бренды и наценки» (settings_pricing)."""
+        back = safe_path(request.form.get("next", "")) or "/settings/brands#brand-history"
+        try:
+            found = brand_history.cancel(get_conn(), row_id, now_iso(), author())
+        except ValueError as err:
+            flash(str(err))
+            return redirect(back)
+        flash("План отменён: %s, %s, %s → %g %% с %s." % (found["brand_label"], found["season_name"], found["field_name"],
+                                                          found["new_value"], _ru_day(found["valid_from"])), "ok")
+        return redirect(back)
 
     @app.route("/draft/<int:draft_id>")
     @login_required

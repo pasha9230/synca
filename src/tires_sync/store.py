@@ -899,6 +899,17 @@ CREATE TABLE IF NOT EXISTS task_type (
     default_hours INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT ''
 );
+-- «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04): one row per field of a brand's % («BRAND|season»,
+-- pct_small/pct_large): start (the value when the journal began, valid_from ''), done, planned («Действует с» in the future), cancelled.
+-- Only added and moved planned → done/cancelled; the settings stay where they were (settings_version), nothing of them is changed here.
+CREATE TABLE IF NOT EXISTS brand_pricing_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, pkey TEXT NOT NULL, field TEXT NOT NULL, old_value REAL, new_value REAL,
+    valid_from TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL DEFAULT '', cancelled_at TEXT NOT NULL DEFAULT '',
+    cancelled_by TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS brand_pricing_log_key ON brand_pricing_log (pkey, field, status);
+CREATE INDEX IF NOT EXISTS brand_pricing_log_status ON brand_pricing_log (status, valid_from);
 """
 
 
@@ -1109,6 +1120,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    from . import brand_history                  # the start rows of «Бренды и наценки» (the values as they are: nothing changes)
+    brand_history.seed_from_active(conn, datetime.utcnow().isoformat(timespec="seconds"))
 
 
 def _seed_builtin_roles(conn) -> None:
