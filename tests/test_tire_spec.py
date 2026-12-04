@@ -90,7 +90,7 @@ def test_order_card_rows_and_total(tmp_path):
     conn.execute("DELETE FROM tire_spec")
     conn.commit()
     html = owner.get("/orders/%d" % order_id).get_data(as_text=True)
-    assert "data-item-weight" not in html and "Вес и объём (6 шт): вес и объём не указаны" in html
+    assert "data-item-weight" not in html and "data-order-weight" not in html            # no data: no total line either
 
 
 def test_rights_tables():

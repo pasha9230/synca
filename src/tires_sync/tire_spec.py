@@ -120,10 +120,8 @@ def order_rows(conn, items: Iterable[dict]) -> dict:
             volume += spec["volume"] * qty
         else:
             no_volume += 1
-    if not items:
+    if not by_item:                                                 # no data at all: no line (the owner: do not clutter the card)
         total = ""
-    elif not by_item:
-        total = "вес и объём не указаны"
     else:
         total = _text(weight if no_weight < len(items) else None, volume if no_volume < len(items) else None)
         missing = max(no_weight, no_volume)
