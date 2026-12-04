@@ -36,6 +36,7 @@
 {% if point_income_on() %}<a class="sb-link{% if path.startswith('/my-point/income') %} is-active{% endif %}" href="/my-point/income">{{ icon("chart") }}Доход</a>{% endif %}
 {% include "_nav_tasks.html" %}
 {% include "_nav_calendar.html" %}
+{% include "_nav_team.html" %}
 </nav>{% endif %}
 {% if can("home") %}<nav class="sb-group">
 <a class="sb-link{% if path == '/' %} is-active{% endif %}" href="/">{{ icon("home") }}Главная</a>
@@ -48,8 +49,8 @@
 {% if can("alerts") and current_user().role == "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% if can("chats") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/shares') %} is-active{% endif %}" href="/shares">{{ icon("send") }}Ссылки для клиентов</a>{% endif %}
 {% endcall %}{% endif %}
-{% if current_user().role != "point" and (can("orders") or can("alerts") or can("analytics")) %}{% call sb_section("org", "Организация") %}{# «Организация» (the owner 2026-12-02): the office's own work, apart from «Продажи»; a point keeps «Уведомления» in «Продажи» #}
-{% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% endif %}
+{% if current_user().role != "point" and (can("orders") or can("alerts") or can("analytics") or can("team")) %}{% call sb_section("org", "Организация") %}{# «Организация» (the owner 2026-12-02): the office's own work, apart from «Продажи»; a point keeps «Уведомления» in «Продажи» #}
+{% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% include "_nav_team.html" %}{% endif %}
 {% if can("alerts") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% if can("analytics") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/reviews') %} is-active{% endif %}" href="/reviews">{{ icon("sparkle") }}Отзывы</a>{% endif %}{# «Отзывы» (routes_reviews, 2026-12-01) #}
 {% endcall %}{% endif %}

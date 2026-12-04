@@ -107,6 +107,9 @@
       return r.json();
     }).then(function (data) {
       changed(data.rev);
+      if (typeof data.team === "number") {                // «Сообщения» (№82): the counter of the menu, fresh on every look
+        document.querySelectorAll("[data-team-count]").forEach(function (m) { m.textContent = data.team; m.hidden = !data.team; });
+      }
       var items = once(data.items || []), keys = items.map(function (it) { return it.key; });
       var who = String(data.who || ""), stored = readSeen(who), seen = stored === undefined ? memory : stored;
       // What was shown is added to, never replaced (2026-11-27): two tabs of one login with other feeds (the office tab and one «Работать
@@ -127,7 +130,7 @@
       if (!added.length) return;
       ring();
       added.slice(0, MAX_SHOWN).forEach(tell);
-      if (added.length > MAX_SHOWN) tell({key: "more", title: "Ещё " + (added.length - MAX_SHOWN), text: FEED === "/my-point/feed" ? "Новое на «Рабочем месте»" : "Новые задачи", href: FEED === "/my-point/feed" ? "/my-point" : "/tasks"});
+      if (added.length > MAX_SHOWN) tell({key: "more", title: "Ещё " + (added.length - MAX_SHOWN), text: FEED === "/my-point/feed" ? "Новое на «Рабочем месте»" : "Новые задачи и сообщения", href: FEED === "/my-point/feed" ? "/my-point" : "/tasks"});
     }).catch(function () { /* no connection: the bell shows it; the next look tries again */ });
   }
 

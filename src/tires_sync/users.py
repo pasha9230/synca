@@ -96,6 +96,8 @@ def remove_user(conn, login: str, now: str) -> None:
     conn.execute("DELETE FROM client_brand WHERE subject = ?", (login,))
     conn.execute("DELETE FROM client_brand_pct WHERE login = ?", (login,))        # the client's own % of the brands
     conn.execute("DELETE FROM user_pref WHERE login = ?", (login,))                  # the person's own settings (the columns of «Заказы»)
+    conn.execute("UPDATE team_member SET removed_at = ?, removed_by = 'server' WHERE login = ? AND removed_at = ''", (now, login))   # «Сообщения»:
+    conn.execute("DELETE FROM team_read WHERE login = ?", (login,))                  # a new user of this login never sees the old chats
     conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
     store.write_audit(conn, now, "server", "user_removed", {"login": login})
     store.bump_session_epoch(conn, login)
@@ -130,10 +132,10 @@ ROLES = {"owner": "Администратор", "partner": "Партнёр", "ch
          "client": "Клиент"}
 SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "CRM", "alerts": "Уведомления", "catalog": "Товар и фид",
             "analytics": "Аналитика (деньги)", "setup": "Настройка", "users": "Пользователи", "self": "Свой пароль",
-            "mypoint": "Рабочее место", "shop": "Каталог для клиента"}
+            "mypoint": "Рабочее место", "shop": "Каталог для клиента", "team": "Сообщения"}
 RIGHTS = {"money": "видеть закупку и прибыль", "delete": "удалять", "bulk": "массово закрывать", "publish": "публиковать и обновлять фид",
           "send": "отправлять клиенту", "connections": "менять подключения и ключи", "supplier": "оформлять заказ у поставщика",
-          "listen": "слушать записи звонков"}
+          "listen": "слушать записи звонков", "team": "создавать группы и вести чаты команды"}
 # The partner looks at everything and changes the sales; never a key, never the connections nor the users (the owner 2026-10-21).
 # «supplier»: «Оформить в WebMIM» — the owner and the partner only (the owner 2026-10-19).
 # The manager of a point sees the communications, the orders and the alerts of the own point only, and works with the chats of the point's
@@ -149,12 +151,12 @@ RIGHTS = {"money": "видеть закупку и прибыль", "delete": "�
 MATRIX: Dict[str, dict] = {
     "owner": {"sections": {s: EDIT for s in SECTIONS if s != "shop"}, "rights": set(RIGHTS)},
     "partner": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, analytics=VIEW, setup=VIEW, users=VIEW,
-                                 self=EDIT, mypoint=EDIT),
-                "rights": {"money", "delete", "bulk", "send", "supplier", "listen"}},
-    "chats": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, self=EDIT),
+                                 self=EDIT, mypoint=EDIT, team=EDIT),
+                "rights": {"money", "delete", "bulk", "send", "supplier", "listen", "team"}},
+    "chats": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, self=EDIT, team=EDIT),
               "rights": {"send", "listen"}},
-    "point": {"sections": dict(orders=EDIT, chats=EDIT, calls=EDIT, alerts=EDIT, self=EDIT, mypoint=EDIT), "rights": {"send", "listen"}},
-    "viewer": {"sections": dict(home=VIEW, orders=VIEW, chats=VIEW, calls=VIEW, clients=VIEW, alerts=EDIT, catalog=VIEW, self=EDIT), "rights": set()},
+    "point": {"sections": dict(orders=EDIT, chats=EDIT, calls=EDIT, alerts=EDIT, self=EDIT, mypoint=EDIT, team=EDIT), "rights": {"send", "listen"}},
+    "viewer": {"sections": dict(home=VIEW, orders=VIEW, chats=VIEW, calls=VIEW, clients=VIEW, alerts=EDIT, catalog=VIEW, self=EDIT, team=VIEW), "rights": set()},
     "client": {"sections": dict(shop=EDIT, self=EDIT), "rights": set()},          # EDIT: the own cart and orders (the owner 2026-10-30)
 }
 INVITE_HOURS = 48
@@ -551,7 +553,8 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("avito_chat", "responsible"), ("callback_task", "assignee"), ("callback_task", "created_by"),   # «Мне», «Поставил я»
                  ("callback_task", "done_by"),                                                  # «Выполнил» (the owner 2026-11-05)
                  ("chat_handover", "taken_by"),                                                 # order_points.office_taken
-                 ("finance_card_receipt", "receiver"))                                          # «Получено на карту»: who got it (finance.py)
+                 ("finance_card_receipt", "receiver"),                                          # «Получено на карту»: who got it (finance.py)
+                 ("team_member", "login"), ("team_message", "author"), ("team_read", "login"))  # «Сообщения» (team_chat.py)
 LOGIN_STATE_KEYS = ("orders_default_responsible", "shop_orders_responsible")   # orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY
 DUTY_KEY, DUTY_TODAY_KEY = "handoff_duty", "handoff_duty_today"               # order_manager: {"0".."6": login}, {"date", "login"}
 TELEGRAM_KIND = "telegram_users"                                              # order_notify.KIND: {"chats": {login: chat}, "owner_login"}
