@@ -6,7 +6,7 @@ import re
 
 from flask import abort, current_app, flash, jsonify, redirect, render_template, request, session
 
-from .. import order_alerts, order_engine, order_manager as mgr, order_oth, order_reserve as reserve, orders, store
+from .. import alert_view, order_alerts, order_engine, order_manager as mgr, order_oth, order_reserve as reserve, orders, store
 from .common import AS_POINT_ROLES, as_point_author, author, can, current_user, get_conn, login_required, own_point, point_account
 from .routes_orders import from_panel, local_iso, point_no_webmim
 
@@ -112,11 +112,13 @@ def with_orders(conn, rows: list) -> list:
     ids = sorted({r["order_id"] for r in rows if r["order_id"] is not None})
     names = {}
     if ids:
-        names = {r[0]: {"client": r[1], "number": r[2]} for r in conn.execute(
-            "SELECT id, client_name, webmim_number FROM order_card WHERE id IN (%s)" % ",".join("?" * len(ids)), ids)}
+        names = {r[0]: {"client": r[1], "number": r[2], "label": str(r[2] or r[0]), "point": r[3] or ""} for r in conn.execute(
+            "SELECT c.id, c.client_name, c.webmim_number, p.name FROM order_card c LEFT JOIN point p ON p.id = c.point_id "
+            "WHERE c.id IN (%s)" % ",".join("?" * len(ids)), ids)}
         for order_id in orders.unlinked_orders(conn, ids):        # «На ОТХ», «На возврат»: the client is unlinked, no name (the owner 2026-11-09)
             names[order_id]["client"] = ""
-    return [dict(r, order=names[r["order_id"]] if r["order_id"] is not None else {"client": r.get("client", ""), "number": ""})
+    return [dict(r, order=names[r["order_id"]] if r["order_id"] is not None else {"client": r.get("client", ""), "number": "", "label": "",
+                                                                                    "point": ""})
             for r in rows if r["order_id"] is None or r["order_id"] in names]
 
 
@@ -173,7 +175,9 @@ def register(app):
     @login_required
     def alerts_page():
         conn = get_conn()
+        names = alert_view.people_names(conn)
         rows = [dict(r, href=href(r), handoff=handoff_of(r)) for r in with_orders(conn, grouped(conn, session["user"]))]
+        rows = [dict(r, view=alert_view.view(r, names)) for r in rows]
         take = acceptable(rows)
         shown = sum(1 for r in rows if any(m in take for m in members(r)))             # «Принять N»: the rows of the page, not the records
         return render_template("alerts.html", rows=rows, staff=may_take(), acceptable=take, accept_rows=shown, office=_office(),
@@ -186,11 +190,13 @@ def register(app):
         conn = get_conn()
         all_rows = grouped(conn, session["user"])
         short_dt = current_app.jinja_env.filters["short_dt"]
-        items = [{"id": r["id"], "order_id": r["order_id"], "level": r["level"], "client": r["order"]["client"] or "",
-                  "text": r["text"], "more": r["more"], "at": short_dt(r["at"]),
-                  "href": href(r),
-                  "title": r.get("title") or ("Чат без заказа" if r.get("chat_row") else "Заказ №%d" % r["order_id"])}
-                 for r in with_orders(conn, all_rows)[:BELL_ROWS]]
+        names = alert_view.people_names(conn)
+        items = []
+        for r in with_orders(conn, all_rows)[:BELL_ROWS]:
+            shown = alert_view.view(dict(r, href=href(r)), names)
+            items.append({"id": r["id"], "order_id": r["order_id"], "level": r["level"], "client": r["order"]["client"] or "",
+                          "title": shown["title"], "text": shown["text"], "action": shown["action"], "details": shown["details"],
+                          "more": shown["more"], "at": short_dt(r["at"]), "href": shown["href"]})
         return jsonify({"count": len(all_rows), "red": any(r["level"] == "red" for r in all_rows), "items": items})
 
     def _handoff_event(conn, event_id) -> dict:
