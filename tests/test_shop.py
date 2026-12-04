@@ -224,6 +224,14 @@ def test_the_headers_of_the_page(tmp_path):
     assert "<script" not in response.get_data(as_text=True)
 
 
+def test_the_catalog_takes_our_own_fonts_and_nothing_from_outside(tmp_path):
+    """panel.css has @font-face from /static/fonts: without font-src the client saw a fallback font and 5 errors (the audit 2026-12-04)."""
+    app, client, conn, _ = make_shop(tmp_path)
+    for path in ("/shop", "/shop/cart", "/shop/orders", "/shop/profile"):
+        csp = client.get(path).headers["Content-Security-Policy"]
+        assert "font-src 'self';" in csp and "default-src 'none'" in csp and "https:" not in csp
+
+
 # --- §9.3 price ------------------------------------------------------------------------------------------------------------------------
 
 def terms_conn(tmp_path):

@@ -26,8 +26,9 @@ body.ui-new{
   --stage-violet:#4F46E5; --stage-violet-light:#8250DF; --stage-blue:#0969DA; --stage-sky:#218BFF; --stage-amber:#BF8700;
   --stage-orange:#BC4C00; --stage-green:#2DA44E; --stage-teal:#1B7C83; --stage-gray:#59636E; --stage-amber-dark:#9A6700;
   --stage-green-dark:#1A7F37; --stage-red:#CF222E; --stage-brown:#953800; --stage-gray-light:#8C959F; --stage-other:#8C959F;
-  /* сезон «зима» и фон опоздания (office2-pages.css): значения пока прежние */
+  /* сезон «зима» и фон опоздания (office2-pages.css): фон и рамка прежние; значок снежинки и затемнение окон — в цветах «Строгого» (аудит 2026-12-04) */
   --winter-50:#EFF8FF; --winter-200:#B2DDFF; --winter-700:#175CD3; --err-25:#FFF5F5;
+  --winter:#0969DA; --overlay:rgba(31,35,40,.55);
   background:var(--gray-0);color:var(--gray-900)
 }
 body.ui-new h1{font-size:22px;line-height:30px}
