@@ -863,7 +863,7 @@ TOLD_KEY = "oth_point_told:%d:%s"                # per order and stay on «На 
 AGREED_KEY = "oth_agreed_tell:%d"                # a VK point is to hear this date (tell_agreed)
 ASK_AT = "12:30"
 ASK_KEY = "oth_ask:%d:%s"                        # per order and stay on «На ОТХ»: asked|<at> → issued|<at> / here|<at>
-RETURN_TASK = "Написать поставщику и согласовать возврат, узнать дату забора груза"     # kind «Вернуть», the responsible's (the owner 2026-11-04)
+RETURN_TASK = "Написать поставщику и согласовать возврат, узнать дату забора груза"     # kind «Возврат поставщику», the responsible's (the owner 2026-11-04)
 DROPPED_KEY = "oth_dropped_plan:%d"              # app_state: the agreement «Выдали» dropped, until «Отменить» brings it back
 RETURN_TITLES = (RETURN_TASK, "Согласовать возврат")     # with the task of before 2026-11-04 still open
 SINCE_KEY = "oth_ask_since"                      # app_state: the first tick of this rule; an order that entered «На ОТХ» earlier is never asked
@@ -1698,7 +1698,7 @@ def office_assignee(conn, card_id) -> str:
 
 
 def _return_task(conn, card: dict, now: str, who: str, what: str = "", commit: bool = True) -> int:
-    """The one task of a return, by hand or on the seventh day: kind «Вернуть», to the order's responsible (nobody of the staff answers for it: the owner's login), due by
+    """The one task of a return, by hand or on the seventh day: kind «Возврат поставщику», to the order's responsible (nobody of the staff answers for it: the owner's login), due by
     the setting. tasks.add saves the caller's changes with it (its audit commits); `commit` False: the caller saves it."""
     from . import order_notify, tasks
     owner = order_notify.get_owner_login(conn)
