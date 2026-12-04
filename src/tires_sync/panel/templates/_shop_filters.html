@@ -4,6 +4,11 @@
    On a phone the fields wrap (shop.css .shop-o2f). #}
 {% from "_catalog_filters.html" import filter_rows %}
 {% from "_shop_icons.html" import fview_toggle with context %}
+{# a phone (≤720 px, the audit 2026-12-04): the block folded into «Фильтры (N)» so the first tires are on the first screen; no script —
+   a checkbox and its label (shop.css .shop-ff); a computer: the block as before, the button hidden #}
+{% set ff_on = chips|length if chips is defined and chips else 0 %}
+<div class="shop-ff"><input type="checkbox" id="shop-ff" class="shop-ff-toggle"><label for="shop-ff" class="btn btn--secondary shop-ff-open">Фильтры{% if ff_on %} <span class="shop-count">{{ ff_on }}</span>{% endif %}</label>
+<div class="shop-ff-body">
 {% if fview == 2 %}{% include "_shop_filters2.html" %}{% else %}
 <div class="o2 shop-o2f"><section class="card o2-cat-filters">
 <form method="get" action="{{ base }}" class="filters o2-filters">
@@ -15,3 +20,4 @@
 {% endcall %}
 </form>{% if cart %}<div class="shop-fhead">{{ fview_toggle() }}</div>{% endif %}{# drawn after the form, shown above it (shop.css) #}
 </section></div>{% endif %}
+</div></div>

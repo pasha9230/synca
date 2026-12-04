@@ -552,3 +552,14 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-filter-option:has(input:checked) { background:#eeecff; color:var(--cl-primary); }
 
 .shop-v2-reset[aria-disabled="true"]{color:#a4a9b1;pointer-events:none}
+
+/* a phone: the filters folded into «Фильтры (N)» (_shop_filters.html, the audit 2026-12-04); no script — the checkbox opens them.
+   A computer: the button hidden, the block as before */
+.shop-ff-toggle{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.shop-ff-open{display:none}
+@media (max-width:720px){
+  .shop-ff-open{display:flex;width:100%;justify-content:center;gap:6px;height:44px;margin-bottom:12px}
+  .shop-ff-toggle:focus-visible+.shop-ff-open{outline:2px solid var(--cl-primary);outline-offset:2px}
+  .shop-ff-toggle:checked+.shop-ff-open{background:var(--cl-primary-bg);color:var(--cl-primary)}
+  .shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}
+}

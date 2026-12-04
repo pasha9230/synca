@@ -33,6 +33,7 @@ def _pressable_texts(names=None) -> list:
             if tag == "a" and not re.search(r'class="[^"]*\b(btn|menu-item)\b', attrs):
                 continue
             inner = re.sub(r"\{\{\s*icon\([^}]*\}\}", "", inner)
+            inner = re.sub(r'<span class="menu-hint">.*?</span>', "", inner, flags=re.S)     # the grey line under an item of «Ещё» (2026-12-04): not its label
             found.append(inner)
     return found
 

@@ -157,6 +157,11 @@ def why_not_undo_return(conn, card: dict) -> Optional[str]:
     return None
 
 
+def point_payouts_fix() -> str:
+    from . import point_payouts
+    return point_payouts.FIX_LATER
+
+
 def undo_return(conn, card_id, now: str, author: str, reason: str = "") -> bool:
     """«Отменить возврат поставщику»: the record is back on «На ОТХ» (a new stay: its seven days count anew), its tyres on sale again; the
     agreement of the return (with its signature) is dropped, the fields of the refund cleared (a later return fills them again). The file
@@ -169,6 +174,12 @@ def undo_return(conn, card_id, now: str, author: str, reason: str = "") -> bool:
     why = why_not_undo_return(conn, card)
     if why:
         raise orders.OrderError(why)
+    from . import finance
+    for up in [int(card_id)] + point_arrival._upstream(conn, int(card_id)):     # the day of the point's fee lies in a closed period
+        row = conn.execute("SELECT left_at FROM order_arrival WHERE order_id = ? AND undone_at IS NULL AND left_at IS NOT NULL", (up,)).fetchone()
+        closed = finance.closed_text(conn, str(row[0])[:10], "отмена возврата поставщику", now[:10], point_payouts_fix()) if row else None
+        if closed:                                     # the audit 2026-12-04: the closed fee of the point never changes
+            raise orders.OrderError(closed)
     oth = orders.role_stage(conn, "oth", card)
     if oth is None:
         raise orders.OrderError("Нет этапа «На ОТХ».")
@@ -335,6 +346,29 @@ def restore(conn, a_id, now: str, author: str) -> int:
     _put(conn, MARK % x, dict(mark, state=BACK))
     _audit(conn, now, author, "oth_storage_back", {"order": int(a_id), "record": x})
     return x
+
+
+def refused_client(conn, card: dict) -> Optional[dict]:
+    """«Клиент отказался» on the card of a record of storage (the owner 2026-12-04): who refused the tyres, read from the cancelled order A
+    — its name, phone and Avito chats stay there untouched (split never clears them). Shown while the record still holds the tyres (on
+    «На ОТХ», the agreement or «На возврат», not taken, not given back); after a sale from «На ОТХ» or the return to the supplier the record
+    names only the order. The look only: nothing of A is copied into the record, so no rule, autosend or message of the record ever reaches
+    that client, and the order that takes the tyres keeps its own client and chat. None for any other order."""
+    mark = record(conn, card["id"])
+    if mark is None or mark.get("state") != HELD or mark.get("to") or card["stage"].get("code") not in orders.RETURN_STAGES:
+        return None
+    try:
+        a = orders._row(conn, int(mark["order"]))
+    except (orders.OrderError, KeyError, TypeError, ValueError):
+        return None
+    if a is None:
+        return None
+    from . import chats
+    found = [{"id": ch["id"], "name": ch["peer_name"] or "без имени"} for ch in chats.chats_of_order(conn, int(mark["order"]))]
+    name, phone = str(a["client_name"] or "").strip(), str(a["client_phone"] or "").strip()
+    if not (name or phone or found):
+        return None
+    return {"order": int(mark["order"]), "name": name, "phone": phone, "chats": found}
 
 
 def waits(conn, card: dict) -> bool:
