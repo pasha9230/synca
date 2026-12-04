@@ -143,7 +143,7 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 
 /* a phone: the sections at the bottom, the filters a sheet from the bottom, the rows as cards */
 @media (max-width:720px){
-  .shop .page{padding:12px 12px 88px;gap:12px}
+  .shop .page{padding:12px 12px calc(88px + env(safe-area-inset-bottom));gap:12px}
   .shop-top-in{height:52px;padding:0 12px;gap:12px}
   .shop-me,.shop .tour-again-long{display:none}
   .shop-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--cl-border-2);display:grid;
@@ -543,7 +543,8 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-stock span { position:absolute; top:-7px; left:10px; background:white; padding:0 4px; font-size:11px; }
 .shop-stock input { width:100%; text-align:center; }
 .shop-v2-foot { display:flex; justify-content:space-between; align-items:end; gap:16px; flex-wrap:wrap; }
-.shop-extra summary { cursor:pointer; color:var(--cl-primary); }
+.shop-extra summary { cursor:pointer; color:var(--cl-primary); list-style:none; }
+.shop-extra summary::-webkit-details-marker { display:none; }
 .shop-extra summary .i { transform:rotate(90deg); }
 .shop-extra[open] summary .i { transform:rotate(-90deg); }
 .shop-extra .shop-v2-row { padding:16px 0; }

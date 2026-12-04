@@ -160,6 +160,33 @@ def _upstream(conn, order_id: int, seen: Optional[set] = None) -> List[int]:
     return out
 
 
+FROZEN_FIELDS = "left_at, undone_at, none_at, pieces, point_id"
+
+
+def frozen(conn, order_ids: Iterable[int]) -> Dict[int, tuple]:
+    """The arrivals of `order_ids` whose chain ended (left_at) on a day of a closed period of «Раздел прибыли»: the fee of the point lies in
+    the closed numbers (the audit 2026-12-04). {order: (left_at, undone_at, none_at, pieces, point_id)} as they stand. Reading only."""
+    from . import finance
+    out = {}
+    for order_id in sorted({int(i) for i in order_ids}):
+        row = conn.execute("SELECT %s FROM order_arrival WHERE order_id = ? AND left_at IS NOT NULL AND undone_at IS NULL" % FROZEN_FIELDS,
+                           (order_id,)).fetchone()
+        if row and finance.closed_period(conn, str(row[0])[:10]):
+            out[order_id] = tuple(row)
+    return out
+
+
+def frozen_changed(conn, before: Dict[int, tuple], today: str) -> Optional[str]:
+    """The refusal when an action just changed an arrival `frozen` found (its day of the fee, its tyres, undone, «не приезжали»): the
+    closed fee of the point never changes — a correction of the next period fixes it. None: nothing of a closed period changed."""
+    from . import finance, point_payouts
+    for order_id, was in sorted(before.items()):
+        row = conn.execute("SELECT %s FROM order_arrival WHERE order_id = ?" % FROZEN_FIELDS, (order_id,)).fetchone()
+        if row is None or tuple(row) != was:
+            return finance.closed_text(conn, str(was[0])[:10], "изменение дохода точки за заказ №%d" % order_id, today, point_payouts.FIX_LATER)
+    return None
+
+
 def mark_none(conn, order_id: int, now: str, author: str) -> bool:
     """«Шины физически не приезжали» of the office's «Отмена» (no commit): the fee of the order is taken off; the journal and the audit
     get it. True if it changed."""
