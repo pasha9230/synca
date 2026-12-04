@@ -639,13 +639,26 @@ def set_source_point(conn, order_id: int, value, was, now: str, author: str) -> 
         if found is None:
             raise PayoutError("Такой точки нет.")
         name = found[0]
-        conn.execute("INSERT OR REPLACE INTO order_source_point (order_id, point_id, at, author) VALUES (?,?,?,?)", (int(order_id), point_id, now, author))
+        _source_guard(conn, order_id, now, lambda: conn.execute(
+            "INSERT OR REPLACE INTO order_source_point (order_id, point_id, at, author) VALUES (?,?,?,?)", (int(order_id), point_id, now, author)))
         orders.add_event(conn, int(order_id), now, author, "field", "Откуда клиент: передала точка «%s» — ей бонус за каждую шину, когда заказ выполнен" % name)
     else:
-        conn.execute("DELETE FROM order_source_point WHERE order_id = ?", (int(order_id),))
+        _source_guard(conn, order_id, now, lambda: conn.execute("DELETE FROM order_source_point WHERE order_id = ?", (int(order_id),)))
         orders.add_event(conn, int(order_id), now, author, "field", "Откуда клиент: точка больше не указана — бонус точке не начисляется")
     store.write_audit(conn, now, author, "order_source_point", {"order": int(order_id), "point": point_id, "name": name, "from": old})
     return True
+
+
+SOURCE_WHAT = "смена точки, передавшей клиента, по заказу №%d"
+
+
+def _source_guard(conn, order_id: int, now: str, change) -> None:
+    """The change of «Какая точка передала клиента» in a savepoint: a bonus of the handoff or a KPI premium of a closed period of «Раздел
+    прибыли» it would change — undone, PayoutError (the audit 2026-12-04, as #168/#180)."""
+    from . import point_arrival
+    closed = point_arrival._closed_refusal(conn, now[:10], SOURCE_WHAT % int(order_id), change, order_id=int(order_id))
+    if closed:
+        raise PayoutError(closed)
 
 
 REQUEST_FIELDS = ("id", "point_id", "at", "author", "amount", "items", "task_id", "closed_at", "closed_by")

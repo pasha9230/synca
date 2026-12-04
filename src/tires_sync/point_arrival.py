@@ -235,6 +235,11 @@ def _chain_days(conn, order_id: int) -> set:
         days |= {str(d)[:10] for d in (came, left) if d}
     days |= {str(r[0])[:10] for r in conn.execute("SELECT DISTINCT substr(at, 1, 10) FROM order_event WHERE kind IN ('stage', 'created') "
                                                   "AND order_id IN (%s)" % marks, sorted(chain)) if r[0]}
+    import json
+    sold = [int(i) for (ids,) in conn.execute("SELECT sale_ids FROM order_card WHERE id IN (%s)" % marks, sorted(chain))
+            for i in (json.loads(ids or "[]") or []) if str(i).isdigit()]
+    if sold:                                                            # a sale written on a day of its own («Записать продажу»)
+        days |= {str(r[0])[:10] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s)" % ",".join("?" * len(sold)), sold) if r[0]}
     return days
 
 
