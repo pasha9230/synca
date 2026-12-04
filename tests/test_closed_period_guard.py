@@ -309,3 +309,50 @@ def test_the_delete_after_the_arrival_keeps_the_closed_fee_as_it_was(tmp_path):
     assert fees(conn) == {("order:%d" % cid, "2026-12-02", 300.0)}
     trash.restore_order(conn, record, "2026-12-08T11:00:00", "o")
     assert fees(conn) == {("order:%d" % cid, "2026-12-02", 300.0)}
+
+
+def route_order(tmp_path, monkeypatch):
+    """The panel, an order given back to the supplier on 02.12 (its fee 300 ₽ on 02.12), the clock on 08.12."""
+    from panel_helpers import login
+    from test_order_reserve import card_at, stage as rstage
+    from test_returns_undo_delete import RETURN
+    from tires_sync.panel import routes_orders
+    monkeypatch.setattr(routes_orders, "local_iso", lambda: "2026-12-08T10:00:00")
+    app = make_app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, NOW)
+    cid = card_at(conn, "at_point", "2026-11-30T10:00:00")
+    assert orders.move_card(conn, cid, rstage(conn, "return"), "2026-12-02T12:00:00", "o", changes=RETURN, return_exception="ошибка")
+
+    def cancel():
+        page = post(client, "/orders/%d/move" % cid, tok, stage_id=str(rstage(conn, "cancel")), cancel_kind="другое",
+                    cancel_reason="проверка", no_arrival="yes")
+        return client.get(page.headers["Location"]).get_data(as_text=True)
+    return conn, cid, cancel
+
+
+def test_an_order_far_from_the_closed_period_is_not_counted_and_cancels_as_before(tmp_path, monkeypatch):
+    from tires_sync import point_arrival
+    conn, cid, cancel = route_order(tmp_path, monkeypatch)
+    close(conn, "2026-11-16", "2026-11-22")                                     # a period is closed, the order's days are not in it
+    counted = []
+    real = point_arrival.closed_fees
+    monkeypatch.setattr(point_arrival, "closed_fees", lambda *a, **k: counted.append(1) or real(*a, **k))
+    shown = cancel()
+    assert "Шины не приезжали: начисление точке за выдачу снято" in shown
+    assert orders.get_card(conn, cid)["stage"]["code"] == "cancel" and point_arrival.state(conn, cid)["none"]
+    assert counted == [] and fees(conn) == set()                                 # the whole count skipped
+
+
+def test_the_refusal_after_the_move_keeps_the_cancel_and_says_why(tmp_path, monkeypatch):
+    """The check before the move passed, the mark itself refused: the order stays cancelled, the message says the mark was not set."""
+    from tires_sync import point_arrival
+    conn, cid, cancel = route_order(tmp_path, monkeypatch)
+    close(conn, "2026-11-30", "2026-12-06")
+    monkeypatch.setattr(point_arrival, "none_refusal", lambda *a, **k: None)
+    shown = cancel()
+    assert "Отметка «шины не приезжали» не поставлена" in shown and "закрыт: отметка «шины не приезжали»" in shown
+    assert orders.get_card(conn, cid)["stage"]["code"] == "cancel" and not point_arrival.state(conn, cid)["none"]
+    assert fees(conn) == {("order:%d" % cid, "2026-12-02", 300.0)}

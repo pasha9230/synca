@@ -1263,14 +1263,16 @@ def register(app) -> None:
             moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception)
             message, ok = ("Заказ перенесён." if moved else "Заказ уже на этом этапе."), True
             if moved and no_arrival:
+                marked = True
                 try:
                     if point_arrival.mark_none(conn, card_id, stamp, author()):
                         conn.commit()
                         message += " Шины не приезжали: начисление точке за выдачу снято."
                 except orders.OrderError as err:                          # the move made it a fee of a closed period: the move stays
                     conn.rollback()
+                    marked = False
                     message += " Отметка «шины не приезжали» не поставлена: %s" % err
-                if own_point() is not None:
+                if marked and own_point() is not None:
                     point_log.record(conn, stamp, author(), own_point(), "move", card_id, "отмена: шины не приезжали")
             if moved:
                 order_oth.moved_by_hand(conn, card, stamp, author())      # «На возврат» by hand: the task (2026-11-04)

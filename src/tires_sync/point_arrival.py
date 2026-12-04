@@ -217,11 +217,40 @@ def closed_fees_changed(conn, before: Optional[Dict[tuple, tuple]], today: str, 
     return None
 
 
-def _closed_refusal(conn, today: str, what: str, change, keep: bool = True) -> Optional[str]:
+def _chain_days(conn, order_id: int) -> set:
+    """The days a fee of the order's chain can lie on (cheap, a filter for closed_fees): the arrivals and ends (order_arrival) and the moves
+    of the stage (the journal: also an arrival read from it, a sale on «Выполнено») of the order, the orders whose tyres it holds
+    (_upstream), its record of storage and the orders that took its tyres from «На ОТХ»."""
+    from . import oth_storage
+    chain = {int(order_id)} | set(_upstream(conn, int(order_id)))
+    for one in list(chain):
+        record = oth_storage.record_of(conn, one)
+        if record is not None:
+            chain.add(int(record))
+    chain |= {r[0] for r in conn.execute("SELECT DISTINCT order_id FROM order_item_oth WHERE from_order IN (%s)"
+                                         % ",".join("?" * len(chain)), sorted(chain))}
+    marks = ",".join("?" * len(chain))
+    days = set()
+    for came, left in conn.execute("SELECT arrived_at, left_at FROM order_arrival WHERE order_id IN (%s)" % marks, sorted(chain)):
+        days |= {str(d)[:10] for d in (came, left) if d}
+    days |= {str(r[0])[:10] for r in conn.execute("SELECT DISTINCT substr(at, 1, 10) FROM order_event WHERE kind IN ('stage', 'created') "
+                                                  "AND order_id IN (%s)" % marks, sorted(chain)) if r[0]}
+    return days
+
+
+def _near_closed(conn, order_id: int) -> bool:
+    """No day of the order's chain (_chain_days) lies in a closed period: its action cannot change a closed fee — the count is skipped."""
+    from . import finance
+    return any(finance.closed_period(conn, day) for day in sorted(_chain_days(conn, order_id)))
+
+
+def _closed_refusal(conn, today: str, what: str, change, keep: bool = True, order_id: Optional[int] = None) -> Optional[str]:
     """`change()` (writes, no commit) in a savepoint of the caller's transaction, then the sums of the points of a closed period compared
     (the audit 2026-12-04, as #168: a closed period never changes): changed — undone, the refusal returned. `keep=False`: always undone
-    (the check before the move of «Отменить заказ»). None: allowed (kept if `keep`)."""
-    before = closed_fees(conn, today)
+    (the check before the move of «Отменить заказ»). None: allowed (kept if `keep`). `order_id`: the whole count only when a day of its
+    chain lies in a closed period (_near_closed)."""
+    near = order_id is None or _near_closed(conn, order_id)
+    before = closed_fees(conn, today) if near else None
     if before is None:
         if keep:
             change()
@@ -253,7 +282,8 @@ def none_refusal(conn, order_id: int, today: str) -> Optional[str]:
     row = _row(conn, order_id)
     if row and row["none_at"]:
         return None
-    return _closed_refusal(conn, today, NONE_WHAT % int(order_id), lambda: _set_none(conn, order_id, today, ""), keep=False)
+    return _closed_refusal(conn, today, NONE_WHAT % int(order_id), lambda: _set_none(conn, order_id, today, ""), keep=False,
+                           order_id=order_id)
 
 
 def mark_none(conn, order_id: int, now: str, author: str) -> bool:
@@ -263,7 +293,7 @@ def mark_none(conn, order_id: int, now: str, author: str) -> bool:
     row = _row(conn, order_id)
     if row and row["none_at"]:
         return False
-    closed = _closed_refusal(conn, now[:10], NONE_WHAT % int(order_id), lambda: _set_none(conn, order_id, now, author))
+    closed = _closed_refusal(conn, now[:10], NONE_WHAT % int(order_id), lambda: _set_none(conn, order_id, now, author), order_id=order_id)
     if closed:
         raise orders.OrderError(closed)
     orders.add_event(conn, int(order_id), now, author, "field", NONE)
@@ -279,7 +309,7 @@ def unmark_none(conn, order_id: int, now: str, author: str) -> bool:
     if not row or not row["none_at"]:
         return False
     closed = _closed_refusal(conn, now[:10], NONE_BACK_WHAT % int(order_id), lambda: conn.execute(
-        "UPDATE order_arrival SET none_at = NULL, none_by = NULL WHERE order_id = ?", (int(order_id),)))
+        "UPDATE order_arrival SET none_at = NULL, none_by = NULL WHERE order_id = ?", (int(order_id),)), order_id=order_id)
     if closed:
         raise orders.OrderError(closed)
     orders.add_event(conn, int(order_id), now, author, "field", NONE_BACK)
