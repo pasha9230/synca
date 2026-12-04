@@ -33,6 +33,12 @@ def _check_day(value: str, today: Optional[str]) -> str:
     return parsed.isoformat()
 
 
+def _closed_text(conn, day: str, what: str, today: Optional[str], fix: str = "") -> Optional[str]:
+    """finance.closed_text: the refusal of a sale written or reversed in a closed period; None — open."""
+    from . import finance
+    return finance.closed_text(conn, day, what, today, fix)
+
+
 def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diameter: int, name: str, ad_kind: str, pieces: int,
              sale_total: float, supplier_price: float, terms: Optional[dict], fee_pct: float, promo_pct: float,
              account_id: Optional[int], point: str, note: str, now: str, author: str, today: Optional[str] = None,
@@ -42,6 +48,9 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
     here by the one rule (calc_terms.counted: a discount brand adds only ЁЖ), so a term kept on an order before 2026-12-03 never counts
     its discount twice."""
     day = _check_day(day, today)
+    closed = _closed_text(conn, day, "запись продажи", today, "Запишите продажу датой первого открытого дня.")
+    if closed:
+        raise ValueError(closed)
     if not str(goods_id).strip() or not str(brand_key).strip():
         raise ValueError("Не указана позиция.")
     if season not in SEASONS:
@@ -80,9 +89,12 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
 def reverse_sale(conn, sale_id: int, now: str, author: str, from_order: bool = False) -> None:
     """Reverse one sale. A sale written from an order is the order's own record: reversing one line of it alone would leave the order counting
     the full profit, so it is reversed only through the order (`from_order`)."""
-    row = conn.execute("SELECT source, note FROM sale WHERE id = ?", (int(sale_id),)).fetchone()
+    row = conn.execute("SELECT source, note, day, reversed_at FROM sale WHERE id = ?", (int(sale_id),)).fetchone()
     if row is not None and row[0] == "order" and not from_order:
         raise ValueError("Продажа записана из заказа (%s): сторнируйте её через заказ, вернув его с этапа выполнения." % (row[1] or "заказ"))
+    closed = _closed_text(conn, row[2], "сторно продажи", now[:10]) if row is not None and row[3] is None else None
+    if closed:                                         # a closed period never changes (the audit 2026-12-04): a correction of the next one
+        raise ValueError(closed)
     with conn:
         changed = conn.execute("UPDATE sale SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL",
                                (now, author, int(sale_id))).rowcount

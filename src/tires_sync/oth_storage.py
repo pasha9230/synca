@@ -157,6 +157,11 @@ def why_not_undo_return(conn, card: dict) -> Optional[str]:
     return None
 
 
+def point_payouts_fix() -> str:
+    from . import point_payouts
+    return point_payouts.FIX_LATER
+
+
 def undo_return(conn, card_id, now: str, author: str, reason: str = "") -> bool:
     """«Отменить возврат поставщику»: the record is back on «На ОТХ» (a new stay: its seven days count anew), its tyres on sale again; the
     agreement of the return (with its signature) is dropped, the fields of the refund cleared (a later return fills them again). The file
@@ -169,6 +174,12 @@ def undo_return(conn, card_id, now: str, author: str, reason: str = "") -> bool:
     why = why_not_undo_return(conn, card)
     if why:
         raise orders.OrderError(why)
+    from . import finance
+    for up in [int(card_id)] + point_arrival._upstream(conn, int(card_id)):     # the day of the point's fee lies in a closed period
+        row = conn.execute("SELECT left_at FROM order_arrival WHERE order_id = ? AND undone_at IS NULL AND left_at IS NOT NULL", (up,)).fetchone()
+        closed = finance.closed_text(conn, str(row[0])[:10], "отмена возврата поставщику", now[:10], point_payouts_fix()) if row else None
+        if closed:                                     # the audit 2026-12-04: the closed fee of the point never changes
+            raise orders.OrderError(closed)
     oth = orders.role_stage(conn, "oth", card)
     if oth is None:
         raise orders.OrderError("Нет этапа «На ОТХ».")

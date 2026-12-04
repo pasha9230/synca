@@ -351,3 +351,10 @@
   /* CRM: «Заказы», «Чаты», «Звонки» keep the card's width (audit.css gives them 90 px of a column) */
   body.ofc table.m-cards>tbody>tr>td.t-c{width:auto;text-align:right}
 }
+/* «Подключения → Авито → аккаунт» (2026-12-04): the top card two in a row, the tabs in one line that scrolls sideways, the search full width */
+@media (max-width:760px){
+  body.ofc .acc-sum{grid-template-columns:1fr 1fr}
+  body.ofc .acc-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  body.ofc .acc-search{max-width:none;font-size:16px}
+  body.ofc .acc-fold>summary{min-height:44px}
+}
