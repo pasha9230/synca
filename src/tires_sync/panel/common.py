@@ -522,6 +522,7 @@ def current_user() -> dict:
                 end_as_point(login, "invalid")
             else:
                 user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms))
+                g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         g.user_info = user
     return g.user_info
 

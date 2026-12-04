@@ -245,3 +245,37 @@ def test_removed_user_leaves_chats(tmp_path):
     assert tc.visible(conn, "lena", "owner") == []
     assert as_user(app, conn, "lena").get("/team/%d" % cid).status_code == 404
     assert chat_id(post(owner, "/team/direct", tok, login="lena")) != cid
+
+
+def test_admins_never_muted_nor_removed_by_each_other(tmp_path):
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    cid = chat_id(post(owner, "/team/group", tok, title="Офис", members=["zaman", "lena"]))
+    zaman = as_user(app, conn, "zaman")
+    post(zaman, "/team/%d/mute" % cid, tok, login="owner", hours="forever")
+    post(zaman, "/team/%d/members/remove" % cid, tok, login="owner")
+    assert tc.muted_until(conn, cid, "owner", NOW) == "" and tc.is_member(conn, tc.chat(conn, cid), "owner", "owner")
+    post(zaman, "/team/%d/mute" % cid, tok, login="lena", hours="forever")              # a member who is not an administrator: yes
+    post(zaman, "/team/%d/members/remove" % cid, tok, login="lena")
+    post(owner, "/team/%d/send" % cid, tok, body="Пока Лены нет")
+    post(owner, "/team/%d/members/add" % cid, tok, members=["lena"])
+    assert tc.can_write(conn, tc.chat(conn, cid), "lena", "owner", NOW)                  # added again: the old mute is gone
+    assert tc.unread(conn, "lena", "owner") == {}                                         # the history is not «unread»
+
+
+def test_working_as_point_is_that_point(tmp_path):
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    owner.get("/team")
+    chats = {r[1]: r[0] for r in conn.execute("SELECT id, point_id FROM team_chat WHERE kind = 'point'")}
+    zaman = as_user(app, conn, "zaman")
+    with zaman.session_transaction() as session:
+        session["as_point"] = alpha
+    assert zaman.get("/team/%d" % chats[alpha]).status_code == 200
+    assert zaman.get("/team/%d" % chats[beta]).status_code == 404                        # not more than the point
+    assert post(zaman, "/team/group", tok, title="Как точка", members=["pa"]).status_code == 302
+    assert conn.execute("SELECT COUNT(*) FROM team_chat WHERE kind = 'group'").fetchone()[0] == 0
+
+
+def test_own_point_role_never_holds_team_right(tmp_path):
+    from tires_sync import roles
+    assert "team" not in roles.cap("point", {"team": 2}, ["team", "send"])["rights"]
+    assert "team" in roles.cap("partner", {"team": 2}, ["team"])["rights"]

@@ -562,7 +562,9 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("callback_task", "done_by"),                                                  # «Выполнил» (the owner 2026-11-05)
                  ("chat_handover", "taken_by"),                                                 # order_points.office_taken
                  ("finance_card_receipt", "receiver"),                                          # «Получено на карту»: who got it (finance.py)
-                 ("team_member", "login"), ("team_message", "author"), ("team_read", "login"))  # «Сообщения» (team_chat.py)
+                 ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
+                 ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
+                 ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"))
 LOGIN_STATE_KEYS = ("orders_default_responsible", "shop_orders_responsible")   # orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY
 DUTY_KEY, DUTY_TODAY_KEY = "handoff_duty", "handoff_duty_today"               # order_manager: {"0".."6": login}, {"date", "login"}
 TELEGRAM_KIND = "telegram_users"                                              # order_notify.KIND: {"chats": {login: chat}, "owner_login"}

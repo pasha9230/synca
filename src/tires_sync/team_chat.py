@@ -67,15 +67,28 @@ def is_person(conn, login: str, main_login: str) -> bool:
     return info["active"] and info["role"] != "client"
 
 
+def _acting_point(login: str):
+    """«Работать как точка» (panel/common.current_user puts it in flask.g): the person is that point's manager here, never an
+    administrator of the chats (roles.as_point: never more than the point). None out of the mode or out of a request."""
+    try:
+        from flask import g, has_app_context
+        return (g.get("team_as_point") or {}).get(login) if has_app_context() else None
+    except Exception:
+        return None
+
+
 def is_admin(conn, login: str, main_login: str) -> bool:
     """An administrator of the chats: the right «team» and «Сообщения → менять»."""
-    if not is_person(conn, login, main_login):
+    if not is_person(conn, login, main_login) or _acting_point(login) is not None:
         return False
     perms = roles.perms_of(conn, login, main_login)
     return ADMIN_RIGHT in perms["rights"] and perms["sections"].get("team", 0) >= users.EDIT
 
 
 def _point_of(conn, login: str) -> Optional[int]:
+    acting = _acting_point(login)
+    if acting is not None:
+        return acting
     if not users.exists(conn, login):
         return None
     info = users.get_role(conn, login)
@@ -188,9 +201,12 @@ def _add_member(conn, chat_id, login: str, now: str, author: str) -> bool:
         return False
     if row is None:
         conn.execute("INSERT INTO team_member (chat_id, login, listed, added_at, added_by) VALUES (?,?,1,?,?)", (chat_id, login, now, author))
-    else:
-        conn.execute("UPDATE team_member SET listed = 1, removed_at = '', removed_by = '', added_at = ?, added_by = ? WHERE chat_id = ? AND login = ?",
-                     (now, author, chat_id, login))
+    else:                                                   # added again: an old mute does not come back with the person
+        conn.execute("UPDATE team_member SET listed = 1, removed_at = '', removed_by = '', added_at = ?, added_by = ?, muted_until = '', "
+                     "muted_by = '' WHERE chat_id = ? AND login = ?", (now, author, chat_id, login))
+    last = conn.execute("SELECT MAX(id) FROM team_message WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+    if last:                                                # the history is there to read, not a pile of «unread»
+        _set_read(conn, chat_id, login, last)
     return True
 
 
@@ -269,6 +285,8 @@ def remove_member(conn, chat_id, login: str, author: str, main_login: str, now: 
     leaving = login == author and row is not None and row["kind"] == "group" and is_member(conn, row, author, main_login)
     if not leaving:
         row = _managed(conn, chat_id, author, main_login, ("group",))
+        if is_admin(conn, login, main_login):
+            raise TeamError("Администратора чатов из группы не удаляют: он может выйти сам.")
     done = conn.execute("UPDATE team_member SET removed_at = ?, removed_by = ? WHERE chat_id = ? AND login = ? AND removed_at = '' AND listed = 1",
                         (now, author, row["id"], login)).rowcount
     if not done:
@@ -282,6 +300,8 @@ def mute(conn, chat_id, login: str, hours, author: str, main_login: str, now: st
     row = _managed(conn, chat_id, author, main_login)
     if login == author:
         raise TeamError("Себе запрет не ставится.")
+    if is_admin(conn, login, main_login):
+        raise TeamError("Администратору чатов запрет не ставится.")
     if not is_member(conn, row, login, main_login):
         raise TeamError("Этого человека нет в чате.")
     if hours in ("", None, "0"):
