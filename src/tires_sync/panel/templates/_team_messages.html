@@ -1,0 +1,7 @@
+{# The messages of a team chat (routes_team): the page and team.js (the new ones) draw them the same way #}
+{% for m in rows %}<div class="tm-msg{% if m.mine %} is-mine{% endif %}" id="m{{ m.id }}" data-msg="{{ m.id }}">
+<div class="tm-meta"><b>{{ m.who }}</b> <span class="muted">{{ m.at|short_dt }}</span></div>
+{% if m.body %}<div class="tm-text">{{ m.html }}</div>{% endif %}
+{% if m.file_id %}{% if m.file_mime and m.file_mime.startswith("image/") %}<a class="tm-file" href="/team/file/{{ m.file_id }}" target="_blank" rel="noopener"><img src="/team/file/{{ m.file_id }}" alt="{{ m.file_name }}" loading="lazy"></a>
+{% else %}<a class="tm-file tm-file--doc" href="/team/file/{{ m.file_id }}" target="_blank" rel="noopener">{{ m.file_name }}</a>{% endif %}{% endif %}
+</div>{% endfor %}

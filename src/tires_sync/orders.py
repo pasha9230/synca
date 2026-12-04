@@ -1763,14 +1763,16 @@ def move_to_pipeline(conn, card_id, pipeline_id, now: str, author: str) -> dict:
         move_card(conn, card_id, stage["id"], now, author)
         return stage
     stage = role_stage(conn, role, pipeline_id=target["id"])
+    if role == "from_point" and (stage is None or stage["pipeline_id"] != target["id"]):
+        stage = role_stage(conn, "new", pipeline_id=target["id"])   # «Передано с точки» is «Воронка 1»'s only: the first stage there (2026-12-04)
     if stage is None or stage["pipeline_id"] != target["id"]:
         raise OrderError("В воронке «%s» нет этапа с ролью «%s»." % (target["name"], role_info(role)[0]))
     if conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?",
                     (stage["id"], now, card_id, card["stage_id"])).rowcount != 1:
         conn.rollback()
         raise OrderError("Заказ только что перенесли: обновите страницу.")
-    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (та же роль, правила не меняются)."
-              % (target["name"], card["stage"]["name"], stage["name"]), level="grey")
+    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (%s, правила не меняются)."
+              % (target["name"], card["stage"]["name"], stage["name"], "та же роль" if stage["role"] == role else "первый этап"), level="grey")
     conn.commit()
     return stage
 

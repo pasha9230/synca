@@ -60,7 +60,9 @@ def cap(base: str, sections: dict, rights) -> dict:
             lv = users.EDIT                               # one's own password, always
         if lv:
             out[section] = lv
-    return {"sections": out, "rights": frozenset(r for r in rights if r in users.RIGHTS and r not in OWNER_ONLY_RIGHTS)}
+    office = base not in ("point", "client")              # «team» (the administrator of «Сообщения»): an office role only, never a point's
+    return {"sections": out, "rights": frozenset(r for r in rights if r in users.RIGHTS and r not in OWNER_ONLY_RIGHTS
+                                                 and (office or r != "team"))}
 
 
 def _builtin(key: str) -> dict:

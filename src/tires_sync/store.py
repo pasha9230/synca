@@ -878,6 +878,36 @@ CREATE TABLE IF NOT EXISTS yandex_review (
     answer_text TEXT NOT NULL DEFAULT '', order_id INTEGER, link_kind TEXT NOT NULL DEFAULT '', link_by TEXT NOT NULL DEFAULT '',
     link_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0
 );
+-- «Организация → Сообщения» (team_chat.py, ТЗ №82, the owner 2026-12-04): the inner chats of the team, new tables only (never the chats of
+-- Avito). kind direct|group|point; point_id: the point of «Администраторы ↔ точка N»; admins_only: a channel (only the administrators write).
+-- team_member: listed=1 a member of a direct chat or a group (removed_at: out of it); listed=0 only the mute of a person in a point's chat
+-- (its members are counted). muted_until: '' | 'forever' | the moment it ends. Откат: the code back; the tables stay unread (DROP by hand).
+CREATE TABLE IF NOT EXISTS team_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', point_id INTEGER,
+    admins_only INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', last_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS team_member (
+    chat_id INTEGER NOT NULL, login TEXT NOT NULL, listed INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '', removed_at TEXT NOT NULL DEFAULT '', removed_by TEXT NOT NULL DEFAULT '',
+    muted_until TEXT NOT NULL DEFAULT '', muted_by TEXT NOT NULL DEFAULT '', PRIMARY KEY (chat_id, login)
+);
+CREATE INDEX IF NOT EXISTS team_member_login ON team_member (login);
+CREATE TABLE IF NOT EXISTS team_message (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', file_id INTEGER,
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS team_message_chat ON team_message (chat_id, id);
+CREATE TABLE IF NOT EXISTS team_file (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL,
+    uploaded_at TEXT NOT NULL, uploaded_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS team_read (
+    chat_id INTEGER NOT NULL, login TEXT NOT NULL, last_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat_id, login)
+);
+CREATE TABLE IF NOT EXISTS team_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT ''
+);
 -- «Свои поля» (custom_fields.py, step 6 of the map, the owner 2026-12-02): the fields an admin adds to the card of an order or a client.
 -- kind text|number|date|bool|list; options: JSON list (a list's values); pipeline_id NULL = every funnel, stages: JSON list of stage ids
 -- (empty = every stage); hidden: not shown anywhere, its values kept. A field is never deleted. custom_value: one value of one field of one
@@ -1031,6 +1061,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_card", "prepay_amount", "REAL NOT NULL DEFAULT 0")      # its sum, ₽: required while ticked (orders.needs_prepay_sum)
     _add_column(conn, "order_card", "wait_wish", "TEXT NOT NULL DEFAULT ''")         # «Лист ожидания» of the new order (2026-11-26): what the client waits for, in words
     _add_column(conn, "order_card", "wait_analogs", "INTEGER NOT NULL DEFAULT 0")    # 1: «можно другие бренды» (was «подойдут аналоги»)
+    _add_column(conn, "order_card", "sale_channel", "INTEGER NOT NULL DEFAULT 0")    # «Канал» chosen by hand (2026-12-04): split_channel.id, 0 = found as before (order_channel)
     _add_column(conn, "order_card", "wait_other_sizes", "INTEGER NOT NULL DEFAULT 0")   # 1: «можно другие размеры» (a neighbour size)   # the number of the order of 4 Точки, «Оформил вручную» (order_supplier)
     # order_arrival of the first version (2026-11-25): the point, the tyres and the day it left came after (the review 2026-11-26)
     _add_column(conn, "order_arrival", "point_id", "INTEGER")
@@ -1120,6 +1151,16 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    # the funnel «B2B» (2026-12-04, order_channel): made once where the base has orders of the clients' catalog; a new base gets it with
+    # its first such order
+    if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(
+            "SELECT 1 FROM app_state WHERE key = 'b2b_pipeline'").fetchone():
+        from . import order_channel
+        try:
+            order_channel.ensure_b2b(conn, moscow_iso())
+        except Exception:                                             # never the start of the panel over it: the first order tries again
+            import logging
+            logging.getLogger(__name__).exception("the funnel «B2B» is not made")
     from . import brand_history                  # the start rows of «Бренды и наценки» (the values as they are: nothing changes)
     brand_history.seed_from_active(conn, datetime.utcnow().isoformat(timespec="seconds"))
 

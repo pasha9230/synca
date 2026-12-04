@@ -35,7 +35,7 @@ MOSCOW_AUDIT = frozenset({
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
     "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "review_account", "review_answer", "review_answer_delete", "review_ask_settings", "review_autosend",
     "review_link", "review_template", "yandex_review", "shop_order_cancel", "staff_note",
-    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "stage_renamed", "unsent_by_hand"
+    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "b2b_pipeline", "stage_renamed", "unsent_by_hand"
 })
 
 
@@ -439,6 +439,8 @@ def create_app(config: dict) -> Flask:
     routes_tasks.register(app)
     from . import routes_calendar                                      # «Календарь» (due_calendar, 2026-12-01)
     routes_calendar.register(app)
+    from . import routes_team                                          # «Сообщения»: the inner chats of the team (team_chat, №82)
+    routes_team.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)

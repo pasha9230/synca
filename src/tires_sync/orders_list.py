@@ -9,10 +9,11 @@ from typing import Dict, List, Optional
 from . import order_notes, order_sheet, orders, user_prefs
 
 COLUMNS = ("Дата счета", "№ заказа MIM", "Перемещение MIM", "Артикул", "Наименование", "Кол-во", "Цена MIM", "Сумма MIM", "Цена продажи",
-           "Сумма продажи", "Имя", "Телефон", "ПВЗ", "Этап", "Реализация", "Списание", "Прибыль %", "Прибыль ₽", "Примечание")
+           "Сумма продажи", "Имя", "Телефон", "ПВЗ", "Этап", "Реализация", "Списание", "Прибыль %", "Прибыль ₽", "Примечание", "Канал")
 MONEY = frozenset({"Цена MIM", "Сумма MIM", "Прибыль %", "Прибыль ₽"})          # the purchase and the profit: the right «money» only
 SALE = frozenset({"Цена продажи", "Сумма продажи"})                            # a point: no sums in the list (the owner 2026-10-26), the card has them
 WEBMIM = frozenset({"Дата счета", "№ заказа MIM", "Перемещение MIM"})            # a point: no WebMIM (the owner 2026-10-30)
+CHANNEL = frozenset({"Канал"})          # the channel of sales of «Раздел прибыли» (2026-12-04): the panel's own column (not the table's), never a point's
 NUMBERS = frozenset({"Кол-во", "Цена MIM", "Сумма MIM", "Цена продажи", "Сумма продажи", "Прибыль %", "Прибыль ₽"})
 POSITION = ("Артикул", "Наименование", "Кол-во", "Цена MIM", "Сумма MIM", "Цена продажи", "Сумма продажи", "Прибыль %", "Прибыль ₽")
 PREF_KEY = "orders.list.columns"
@@ -20,7 +21,7 @@ PAGE = 50                                                                      #
 
 
 def allowed(money: bool, point: bool = False) -> tuple:
-    banned = (frozenset() if money else MONEY) | (SALE | WEBMIM if point else frozenset())
+    banned = (frozenset() if money else MONEY) | (SALE | WEBMIM | CHANNEL if point else frozenset())
     return tuple(c for c in COLUMNS if c not in banned)
 
 
@@ -61,6 +62,8 @@ def rows(conn, card_ids: List[int], money: bool, point: bool = False) -> List[di
     "values": {column: value}} with the allowed columns only. `point`: no SALE, the note without an Avito account's name. The note is a person's: no automatic part (order_notes.person_text)."""
     ok = allowed(money, point)
     out = []
+    from . import order_channel
+    channels = order_channel.of_orders(conn, card_ids) if "Канал" in ok else {}     # «Канал» (2026-12-04): as «Раздел прибыли» counts it
     gone = orders.unlinked_orders(conn)                                           # «На возврат» and after too (the owner 2026-11-09); every order of the filter: no IN (…)
     for card_id in card_ids:
         card = orders.get_card(conn, card_id)
@@ -69,6 +72,8 @@ def rows(conn, card_ids: List[int], money: bool, point: bool = False) -> List[di
         for values in found:
             if card_id in gone:                                                   # a purchase of WebMIM, no client (2026-11-06); the table keeps it
                 values["Имя"] = ""
+            if "Канал" in ok:
+                values["Канал"] = (channels.get(card_id) or {}).get("label", "")
             if point:
                 values["Примечание"] = orders.without_account_names(conn, values["Примечание"])
             out.append({"order": card_id, "values": {c: values[c] for c in ok}})

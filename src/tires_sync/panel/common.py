@@ -328,6 +328,10 @@ for _section, _endpoints in {
         SECTION_OF[_endpoint] = _section
 SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders")      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
 SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
+# «Сообщения» (routes_team, ТЗ №82, 2026-12-04): «смотреть» reads one's own chats, «менять» writes; groups: the right «team» (team_chat)
+TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
+                        "team_member_remove", "team_mute", "team_settings", "team_file"})
+SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 # «Поля и задачи» (routes_fields, the owner 2026-12-02): the settings are «Настройка» (the admin changes, the partner looks); the values
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
@@ -337,6 +341,7 @@ SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_mov
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(order_partial_issue="orders")                    # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
+SECTION_OF.update(order_channel_set="orders", orders_bulk_channel="orders", orders_bulk_pipeline="orders")   # «Канал продажи», «B2B» (2026-12-04)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)
 SECTION_OF.update(order_item_mim="orders", order_item_mim_extra="orders")    # «Заказы WebMIM» (routes_order_webmim, 2026-11-07)
 SECTION_OF.update(order_autosend_add="orders", order_autosend_update="orders", order_autosend_cancel="orders")   # «Автосообщение клиенту»
@@ -364,6 +369,8 @@ NEEDS.update(connections_account_price_push="publish")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
 SECTION_OF.update(connections_stock_page="setup", connections_stock_check="setup", connections_stock_push="setup", connections_stock_accounts="setup")
 NEEDS.update(connections_stock_check="publish", connections_stock_push="publish", connections_stock_accounts="publish")
+NEEDS.update(order_channel_set="money", orders_bulk_channel="money",      # «Канал продажи» moves the profit between the participants: money
+             orders_bulk_pipeline="bulk")                              # «Перенести в воронку» of the selected (2026-12-04)
 NEEDS.update(order_autosend_add="send", order_autosend_update="send", order_autosend_cancel="send")   # a message to the client (routes_autosend)
 NEEDS.update(order_receipt_send="send", order_receipt_file="money", orders_receipt_settings_save="money")   # «Товарный чек»
 # «Собрать фид сейчас» (feed_now, 2026-11-03): the owner and the partner (the lead's task) — exactly those who have «orders» to change and
@@ -486,6 +493,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_notify_tasks",                       # its own switch of the sound of the office's tasks (2026-11-28)
                          "mypoint_notices", "mypoint_notice_task",     # «Сводки»: its week, return, the office's tasks (2026-11-25)
                          "whatsnew_page"}                              # «Что нового»: the point's items
+                        | TEAM_PAGES                                   # «Сообщения»: its own chats only (team_chat.is_member)
                         | POINT_SALE_PAGES)          # no catalog nor its suggestions: the point sells its own tyres (the owner 2026-10-31)
 # the client (a buyer): the own catalog and the own password, nothing else — not the search of the top bar either (its section is «self»)
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
@@ -518,6 +526,7 @@ def current_user() -> dict:
                 end_as_point(login, "invalid")
             else:
                 user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms))
+                g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         g.user_info = user
     return g.user_info
 

@@ -52,8 +52,8 @@ def test_the_default_columns_in_the_owners_order(panel):
     app, conn, client = panel
     assert orders_list.COLUMNS == ("Дата счета", "№ заказа MIM", "Перемещение MIM", "Артикул", "Наименование", "Кол-во", "Цена MIM", "Сумма MIM",
                                    "Цена продажи", "Сумма продажи", "Имя", "Телефон", "ПВЗ", "Этап", "Реализация", "Списание", "Прибыль %",
-                                   "Прибыль ₽", "Примечание")
-    assert set(orders_list.COLUMNS) <= set(sheet.COLUMNS)                          # the names of the Google table, none of the panel's own
+                                   "Прибыль ₽", "Примечание", "Канал")
+    assert set(orders_list.COLUMNS) - orders_list.CHANNEL <= set(sheet.COLUMNS)    # the names of the Google table; «Канал» (2026-12-04) the panel's own
     card(conn)
     assert heads(client.get("/orders?v=list").get_data(as_text=True)) == list(orders_list.COLUMNS)
     assert [c["name"] for c in orders_list.choice(conn, "owner", False)] == [c for c in orders_list.COLUMNS if c not in orders_list.MONEY]
@@ -67,7 +67,7 @@ def test_a_row_is_what_goes_to_the_google_table(panel):
     expected = list(sheet.card_rows(conn, orders.get_card(conn, mine), "").values())
     got = orders_list.rows(conn, [mine], True)
     assert [r["order"] for r in got] == [mine, mine]
-    assert [r["values"] for r in got] == [{c: e[c] for c in orders_list.COLUMNS} for e in expected]
+    assert [r["values"] for r in got] == [dict({c: e[c] for c in orders_list.COLUMNS if c != "Канал"}, Канал="") for e in expected]
     table = list(sheet.rows_of(conn, mine, NOW).values())                        # the table: the same values, but no «Дата» nor «Примечание»
     assert [{c: t[c] for c in sheet.SENT if c != "Телефон"} for t in table] == [{c: e[c] for c in sheet.SENT if c != "Телефон"} for e in expected]
     assert table[0]["Телефон"] == sheet.sheet_phone(orders.get_card(conn, mine)["client_phone"])      # and the phone as 89… (2026-10-30)

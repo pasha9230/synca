@@ -1,0 +1,2 @@
+{# «Сообщения» in the menu (routes_team, №82): the inner chats of the team; the count — unread messages of one's own chats (notify.js keeps it fresh) #}
+{% if can("team") %}{% set tu = team_unread() %}<a class="sb-link{% if path.startswith('/team') %} is-active{% endif %}" href="/team">{{ icon("chat") }}Сообщения<span class="sb-count sb-count--red" data-team-count title="Непрочитанные сообщения"{% if not tu %} hidden{% endif %}>{{ tu }}</span></a>{% endif %}
