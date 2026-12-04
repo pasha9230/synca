@@ -266,7 +266,7 @@ def test_the_task_and_the_client_presses_work_from_the_new_view(w):
     assert r.status_code == 302
     html = o.get("/tasks").get_data(as_text=True)
     assert is_new(html) and "Позвонить поставщику" in html
-    tid = int(re.search(r'data-task="(\d+)"[^>]*>\n<td class="nowrap"><span class="badge badge--neutral">Другое</span></td>\n<td class="o2-tk-what"><div>Позвонить поставщику',
+    tid = int(re.search(r'data-task="(\d+)"[^>]*>\n<td class="nowrap"><span class="badge badge--neutral">Другое</span></td>\n<td class="o2-tk-what"><div><div>Позвонить поставщику',
                         html).group(1))
     assert post(o, "/tasks/%d/done" % tid, tok, result="договорились", back="/tasks").status_code == 302
     assert "Позвонить поставщику" not in o.get("/tasks").get_data(as_text=True)
