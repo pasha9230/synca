@@ -19,7 +19,8 @@ from .orders import OrderError
 log = logging.getLogger(__name__)
 NONE = "без канала"
 B2B_KEY = "b2b_pipeline"              # app_state: the id of the funnel «B2B» (made once; MAKING or a deleted id: none)
-MAKING = "making"
+MAKING = "making:"                    # + the moment: a making older than STALE (the process killed meanwhile) is tried again
+STALE_MINUTES = 10
 B2B_NAME = "B2B"
 B2B_NEW = "Новый B2B-заказ"           # the name of its first stage (role «new»; the audit 2026-12-04)
 B2B_OFF_BOARD = ("talk", "wait")      # no talk nor waiting list for an order of the catalog: off the board of «B2B» (they stay: a role each)
@@ -126,15 +127,28 @@ def b2b_pipeline(conn) -> Optional[int]:
     return found[0] if found else None
 
 
+def _stale(since: str, now: str) -> bool:
+    from datetime import datetime, timedelta
+    try:
+        return datetime.fromisoformat(since) < datetime.fromisoformat(now) - timedelta(minutes=STALE_MINUTES)
+    except ValueError:
+        return True
+
+
 def ensure_b2b(conn, now: str) -> Optional[int]:
     """The funnel «B2B», made once (the stages of every role as any new funnel, orders.create_pipeline; the first one called «Новый
     B2B-заказ»; talk and the waiting list off its board). A funnel the owner already called «B2B» is taken as it is. Once made, never
     again: deleted by the owner — None (the orders of the catalog go to «Передано с точки» as before)."""
-    if conn.execute("SELECT 1 FROM app_state WHERE key = ?", (B2B_KEY,)).fetchone():
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (B2B_KEY,)).fetchone()
+    if row and str(row[0]).startswith(MAKING) and _stale(str(row[0])[len(MAKING):], now):
+        conn.execute("DELETE FROM app_state WHERE key = ? AND value = ?", (B2B_KEY, row[0]))
+        conn.commit()
+    elif row:
         return b2b_pipeline(conn)
+    making = MAKING + now
     conn.commit()
     # the key first, as a lock: the panel and a timer starting at once make one funnel (the other one sees MAKING: none for now)
-    if conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (B2B_KEY, MAKING)).rowcount != 1:
+    if conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (B2B_KEY, making)).rowcount != 1:
         conn.commit()
         return b2b_pipeline(conn)
     conn.commit()
@@ -154,7 +168,7 @@ def ensure_b2b(conn, now: str) -> Optional[int]:
         conn.commit()
     except Exception:                                 # not made: the key goes, the next order (or start) tries again
         conn.rollback()
-        conn.execute("DELETE FROM app_state WHERE key = ? AND value = ?", (B2B_KEY, MAKING))
+        conn.execute("DELETE FROM app_state WHERE key = ? AND value = ?", (B2B_KEY, making))
         conn.commit()
         raise
     return pid

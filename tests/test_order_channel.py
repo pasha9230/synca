@@ -230,3 +230,11 @@ def test_the_channel_is_money_a_manager_of_the_chats_cannot_change_it(w):  # noq
     post(client, "/orders/%d/channel" % w["ids"]["a"], "tok", channel=site)
     post(client, "/orders/bulk/channel", "tok", id=[str(w["ids"]["a"])], channel=site, back="/orders?v=list")
     assert w["conn"].execute("SELECT sale_channel FROM order_card WHERE id = ?", (w["ids"]["a"],)).fetchone()[0] == 0
+
+
+def test_a_making_left_by_a_killed_process_is_tried_again_later(tmp_path):
+    conn = db(tmp_path)
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?)", (order_channel.B2B_KEY, order_channel.MAKING + "2026-11-30T11:55:00"))
+    conn.commit()
+    assert order_channel.ensure_b2b(conn, NOW) is None                                     # 5 minutes: another process is making it
+    assert order_channel.ensure_b2b(conn, "2026-11-30T12:30:00") is not None              # 35 minutes: made
