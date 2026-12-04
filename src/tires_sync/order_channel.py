@@ -40,8 +40,8 @@ def _settings(conn) -> dict:
 
 
 def of_orders(conn, order_ids: Iterable[int]) -> Dict[int, dict]:
-    """{order: {"label": the channel ('' — none), "manual": chosen by hand, "id": the channel's id or None}} — the very label «Раздел
-    прибыли», the Dashboard and «Отчёт за период» count the order in (finance_split._order_labels, then account_of)."""
+    """{order: {"label": the channel ('' — none of the settings), "manual": chosen by hand, "id": the channel's id or None}} — the channel
+    «Раздел прибыли», the Dashboard and «Отчёт за период» count the order in (finance_split._order_labels, then account_of)."""
     from . import finance_split
     ids = sorted({int(o) for o in order_ids if o})
     if not ids:
@@ -56,7 +56,9 @@ def of_orders(conn, order_ids: Iterable[int]) -> Dict[int, dict]:
     out = {}
     for oid, label in finance_split._order_labels(conn, ids).items():
         label = finance_split.account_of(data, label) if label else ""
-        out[oid] = {"label": label, "manual": oid in manual and by_label.get(label) == manual[oid], "id": by_label.get(label)}
+        cid = by_label.get(label)
+        # a label no channel of the settings has is never shown: it may be a person's «Подпись в таблице заказов» (the table's only)
+        out[oid] = {"label": label if cid is not None else "", "manual": oid in manual and cid == manual[oid], "id": cid}
     return out
 
 
