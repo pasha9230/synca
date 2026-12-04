@@ -399,17 +399,14 @@ def test_the_point_that_handed_the_client_is_taken_off_a_closed_sale_neither(tmp
     assert order_report.source_point(conn, cid) == other and fees(conn) == was
 
 
-def test_the_point_that_handed_the_client_in_an_open_period_as_before_without_the_count(tmp_path, monkeypatch):
-    from tires_sync import order_report, point_arrival
+def test_the_point_that_handed_the_client_in_an_open_period_as_before(tmp_path):
+    from tires_sync import order_report
     conn = order_db(tmp_path)
     cid, other = sold_handed(conn)
     close(conn, "2026-11-16", "2026-11-22")                                     # a period is closed, the sale of 02.12 is not in it
-    counted = []
-    real = point_arrival.closed_fees
-    monkeypatch.setattr(point_arrival, "closed_fees", lambda *a, **k: counted.append(1) or real(*a, **k))
     assert point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-08T10:00:00", "owner")
     conn.commit()
-    assert order_report.source_point(conn, cid) == other and counted == []
+    assert order_report.source_point(conn, cid) == other
     assert ("order:%d" % cid, "2026-12-02", 200.0) in fees(conn)
 
 
@@ -472,3 +469,20 @@ def test_a_new_client_on_the_tyres_of_oth_never_changes_a_closed_fee(tmp_path):
     oth_swap.to_client(conn, a, "Пётр", "+7 900 555 66 77", "2026-12-08T10:00:00", "o")
     assert orders.get_card(conn, a)["stage"]["code"] == "at_point"
     assert fees(conn) == was and [w["order"] for w in point_arrival.waiting(conn)] == [a]
+
+
+def test_the_handing_point_of_an_open_day_never_moves_a_kpi_premium_of_a_later_closed_week(tmp_path):
+    """The review of #181: the KPI premiums of a month run by the days of the sales — the order X sold on 02.12 (open) made the 10th order
+    of the point, its premium falls on 10.12 in the closed week 08–14 (a week closed «через дырку»): refused, though no day of X is closed."""
+    from test_point_income import handed
+    from test_point_kpi import clients
+    conn = order_db(tmp_path)
+    cid, other = sold_handed(conn)
+    clients(conn, other, 9, first=100, pieces=3, day="2026-12-10")                  # 9 handed orders, 27 tyres: no premium yet
+    was = fees(conn, "2026-12-16")
+    assert not [k for k in was if k[0].startswith("kpi:")]
+    close(conn, "2026-12-08", "2026-12-14")
+    with pytest.raises(point_payouts.PayoutError, match="закрыт: смена точки, передавшей клиента, по заказу №%d с датой 10.12" % cid):
+        point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-16T10:00:00", "owner")
+    conn.commit()
+    assert fees(conn, "2026-12-16") == was

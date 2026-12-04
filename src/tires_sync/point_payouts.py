@@ -654,9 +654,11 @@ SOURCE_WHAT = "смена точки, передавшей клиента, по 
 
 def _source_guard(conn, order_id: int, now: str, change) -> None:
     """The change of «Какая точка передала клиента» in a savepoint: a bonus of the handoff or a KPI premium of a closed period of «Раздел
-    прибыли» it would change — undone, PayoutError (the audit 2026-12-04, as #168/#180)."""
+    прибыли» it would change — undone, PayoutError (the audit 2026-12-04, as #168/#180). Always the whole count, no filter by the days of
+    the order (the review of #181): the KPI premiums of a month run by the days of the sales — a handed order of an open day moves the
+    premiums of the later days of its month, a closed week among them. A rare action."""
     from . import point_arrival
-    closed = point_arrival._closed_refusal(conn, now[:10], SOURCE_WHAT % int(order_id), change, order_id=int(order_id))
+    closed = point_arrival._closed_refusal(conn, now[:10], SOURCE_WHAT % int(order_id), change)
     if closed:
         raise PayoutError(closed)
 
