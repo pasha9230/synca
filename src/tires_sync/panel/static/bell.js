@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   var btn = document.getElementById("bell-btn"), pop = document.getElementById("bell-pop"),
-      list = document.getElementById("bell-list");
+      list = document.getElementById("bell-list"), badge = document.getElementById("bell-badge");
   if (!btn || !pop || !list) return;
 
   function el(tag, cls, text) {
@@ -28,16 +28,27 @@
       a.href = it.href || "/orders/" + encodeURIComponent(it.order_id);
       a.appendChild(el("span", "bell-dot bell-dot--" + (["red", "yellow"].indexOf(it.level) >= 0 ? it.level : "green")));
       var body = el("div", "bell-body");
-      body.appendChild(el("div", "bell-title", (it.title || "Заказ №" + it.order_id) + (it.client ? " · " + it.client : "")));
-      body.appendChild(el("div", "bell-text", (it.text || "") + (it.more ? " · ещё " + it.more : "")));
+      body.appendChild(el("div", "bell-title", it.title || ("Заказ №" + it.order_id)));
+      if (it.details) body.appendChild(el("div", "bell-details", it.details));
+      if (it.text) body.appendChild(el("div", "bell-text", it.text + (it.more ? " · ещё " + it.more : "")));
+      if (it.action) body.appendChild(el("div", "bell-do", it.action));
       a.appendChild(body);
       a.appendChild(el("span", "bell-time", it.at));
       list.appendChild(a);
     });
   }
+  function count(data) {                                                       // the number on the bell (the owner 2026-12-04): 0 — no badge
+    if (!badge) return;
+    var n = parseInt(data.count, 10) || 0;
+    badge.hidden = n <= 0;
+    badge.textContent = n > 99 ? "99+" : String(n);
+    badge.classList.toggle("bell-badge--red", !!data.red);
+    btn.setAttribute("aria-label", n > 0 ? "Уведомления: " + n : "Уведомления");
+  }
   function refresh(withList) {
     return load().then(function (data) {
       offline(false);
+      count(data);
       if (withList) fill(data);
     }).catch(function () {
       offline(true);

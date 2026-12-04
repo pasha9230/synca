@@ -258,6 +258,16 @@ def create_app(config: dict) -> Flask:
         from .. import users as _users
         return _users.person_name(get_conn(), author_, app.config["AUTHOR"])
 
+    def event_text(event):
+        """A record of the order journal as a person reads it (alert_view.journal_text): no service marks «[резерв:…]», no logins."""
+        from flask import g
+        from .. import alert_view
+        from .common import get_conn
+        if "people_names" not in g:
+            g.people_names = alert_view.people_names(get_conn())
+        return alert_view.journal_text(event, g.people_names)
+
+    app.jinja_env.filters["event_text"] = event_text
     app.jinja_env.globals.update(run_text=texts.run_text, audit_text=texts.audit_text, author_label=author_label, draft_status=texts.draft_status)
     def _visible_new_count(conn) -> int:
         """The menu counter of new positions: only goods of brands that are on for publication."""
