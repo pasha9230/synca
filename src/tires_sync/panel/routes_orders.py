@@ -1256,14 +1256,23 @@ def register(app) -> None:
             points.check_point_move(conn, own_point(), card_id, orders.get_stage(conn, stage_id))     # its own sale: between the four only
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
             stamp = local_iso()
+            closed = point_arrival.none_refusal(conn, card_id, stamp[:10]) if no_arrival else None
+            if closed:                                                     # a fee of a closed period: neither the mark nor the cancel (2026-12-04)
+                raise orders.OrderError(closed)
             exception = request.form.get("return_exception", "") if own_point() is None else ""     # the office's reason (the owner 2026-11-28)
             moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception)
             message, ok = ("Заказ перенесён." if moved else "Заказ уже на этом этапе."), True
             if moved and no_arrival:
-                if point_arrival.mark_none(conn, card_id, stamp, author()):
-                    conn.commit()
-                    message += " Шины не приезжали: начисление точке за выдачу снято."
-                if own_point() is not None:
+                marked = True
+                try:
+                    if point_arrival.mark_none(conn, card_id, stamp, author()):
+                        conn.commit()
+                        message += " Шины не приезжали: начисление точке за выдачу снято."
+                except orders.OrderError as err:                          # the move made it a fee of a closed period: the move stays
+                    conn.rollback()
+                    marked = False
+                    message += " Отметка «шины не приезжали» не поставлена: %s" % err
+                if marked and own_point() is not None:
                     point_log.record(conn, stamp, author(), own_point(), "move", card_id, "отмена: шины не приезжали")
             if moved:
                 order_oth.moved_by_hand(conn, card, stamp, author())      # «На возврат» by hand: the task (2026-11-04)
@@ -1299,7 +1308,13 @@ def register(app) -> None:
         card_or_404(conn, card_id)
         if not has_right("money"):
             abort(403)
-        if point_arrival.unmark_none(conn, card_id, local_iso(), author()):
+        try:
+            undone = point_arrival.unmark_none(conn, card_id, local_iso(), author())
+        except orders.OrderError as err:                                   # the fee would come back into a closed period (2026-12-04)
+            conn.rollback()
+            flash(str(err), "error")
+            return redirect("/orders/%d" % card_id)
+        if undone:
             conn.commit()
             flash("Отметка снята: начисление точке за выдачу по заказу снова в расчёте.")
         return redirect("/orders/%d" % card_id)
