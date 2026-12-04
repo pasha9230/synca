@@ -355,7 +355,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "connections_account_live": "publish", "connections_account_stock": "publish",
          "order_sale_reverse": "delete", "order_webmim_create": "supplier", "order_webmim_resolve": "supplier", "order_webmim_cabinet": "supplier", "order_tochki_placed": "supplier",
          "order_arrived_message": "send",                 # it prepares a message to the client: who may send them (review 2026-10-30)
-         "order_oth_agreed": "supplier",                  # «Согласовано с поставщиком»: the owner and the partner (the owner 2026-10-29)
+         "order_oth_agreed": ("supplier", "oth_return"),  # «Согласовано с поставщиком»: the owner, the partner and the operator (2026-12-04)
          "order_oth_unagree": "supplier",                 # «Отменить согласование»: the same people (the lead 2026-10-30)
          "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "orders_inbox_answer": "send", "orders_inbox_dismiss": "send", "share_new": "send",
          "share_create": "send"}
@@ -408,12 +408,12 @@ NEEDS.update(oth_to_return="supplier", oth_cancel_return="supplier")
 # the act of a return as a file (oth_return_act, the owner 2026-11-12): attached and deleted by the owner and the partner, as «На возврат»
 # above; the office downloads it with «Заказы», the point its own point's from «Рабочее место» (routes_mypoint checks the point)
 SECTION_OF.update(oth_return_act_upload="orders", oth_return_act_delete="orders", oth_return_act_file="orders", mypoint_return_act="mypoint")
-NEEDS.update(oth_return_act_upload="supplier", oth_return_act_delete="supplier")
+NEEDS.update(oth_return_act_upload=("supplier", "oth_return"), oth_return_act_delete="supplier")    # the act: the operator too (2026-12-04)
 # one act for several orders of a point (oth_point_return.act_for_orders, E3 of 2026-11-12): the same people, as «Согласовано» and the act
 SECTION_OF.update(oth_return_act_orders="orders")
-NEEDS.update(oth_return_act_orders="supplier")
+NEEDS.update(oth_return_act_orders=("supplier", "oth_return"))         # «Согласованы» of several orders: the operator too (2026-12-04)
 SECTION_OF.update(oth_sent_back="orders")                     # «Вернули поставщику» of /oth: as the act of several orders (2026-11-22)
-NEEDS.update(oth_sent_back="supplier")
+NEEDS.update(oth_sent_back=("supplier", "oth_return"))       # and the operator (users.RIGHTS «oth_return», 2026-12-04)
 # «Изменить цену просмотра» of «Аналитика рекламы» (ads_bid_set, the owner 2026-11-13): the owner and the partner. The window is the
 # analytics' (the money right); the writes are in «orders» with the money right, as the partner changes nothing in «analytics»; each view
 # checks the role itself as well (routes_ads_bid)

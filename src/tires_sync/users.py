@@ -133,7 +133,9 @@ SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чат
             "mypoint": "Рабочее место", "shop": "Каталог для клиента"}
 RIGHTS = {"money": "видеть закупку и прибыль", "delete": "удалять", "bulk": "массово закрывать", "publish": "публиковать и обновлять фид",
           "send": "отправлять клиенту", "connections": "менять подключения и ключи", "supplier": "оформлять заказ у поставщика",
-          "listen": "слушать записи звонков"}
+          "listen": "слушать записи звонков", "oth_return": "согласовывать возврат поставщику"}
+# «oth_return»: «Согласовано с поставщиком» and «Вернули поставщику» of a return from «На ОТХ» — the owner, the partner and the operator
+# (the owner: the office takes the return to its end, the audit 2026-12-04); an own role copied before it keeps them by «supplier» (NEEDS).
 # The partner looks at everything and changes the sales; never a key, never the connections nor the users (the owner 2026-10-21).
 # «supplier»: «Оформить в WebMIM» — the owner and the partner only (the owner 2026-10-19).
 # The manager of a point sees the communications, the orders and the alerts of the own point only, and works with the chats of the point's
@@ -150,9 +152,9 @@ MATRIX: Dict[str, dict] = {
     "owner": {"sections": {s: EDIT for s in SECTIONS if s != "shop"}, "rights": set(RIGHTS)},
     "partner": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, analytics=VIEW, setup=VIEW, users=VIEW,
                                  self=EDIT, mypoint=EDIT),
-                "rights": {"money", "delete", "bulk", "send", "supplier", "listen"}},
+                "rights": {"money", "delete", "bulk", "send", "supplier", "listen", "oth_return"}},
     "chats": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, self=EDIT),
-              "rights": {"send", "listen"}},
+              "rights": {"send", "listen", "oth_return"}},
     "point": {"sections": dict(orders=EDIT, chats=EDIT, calls=EDIT, alerts=EDIT, self=EDIT, mypoint=EDIT), "rights": {"send", "listen"}},
     "viewer": {"sections": dict(home=VIEW, orders=VIEW, chats=VIEW, calls=VIEW, clients=VIEW, alerts=EDIT, catalog=VIEW, self=EDIT), "rights": set()},
     "client": {"sections": dict(shop=EDIT, self=EDIT), "rights": set()},          # EDIT: the own cart and orders (the owner 2026-10-30)
@@ -172,8 +174,12 @@ def level(role, section: str) -> int:
     return _perms(role)["sections"].get(section, NONE)
 
 
-def has_right(role, right: str) -> bool:
-    return right in _perms(role)["rights"]
+def has_right(role, right) -> bool:
+    """`right`: one right, or a tuple — any of them (common.NEEDS of a route two rights open)."""
+    rights = _perms(role)["rights"]
+    if isinstance(right, tuple):
+        return any(r in rights for r in right)
+    return right in rights
 
 
 def _check_own_role(conn, role: str, role_id) -> Optional[int]:
