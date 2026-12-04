@@ -445,6 +445,8 @@ def create_app(config: dict) -> Flask:
     routes_fields.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)
     routes_stock.register(app)
+    from . import routes_tire_spec                                     # «Вес и объём» of a position (tire_spec, 2026-12-04)
+    routes_tire_spec.register(app)
     from . import routes_unsent
     routes_unsent.register(app)
     from . import routes_order_webmim

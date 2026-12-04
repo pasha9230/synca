@@ -1,0 +1,8 @@
+{# «Вес и объём» of the order card (routes_tire_spec.order_block, the owner 2026-12-04): every position, 1 piece and its quantity, the total #}
+{% import "_entity.html" as entity_ui %}
+{% set ow = tire_spec_order(c["items"]) %}{% if ow %}{% call entity_ui.section("Вес и объём", sub="по позициям заказа; вносятся в карточке позиции (Товар и фид)", fold=true) %}<div class="card-body" data-order-weight>
+<div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th>1 шт.</th><th class="num">Шт.</th><th>На количество</th></tr></thead><tbody>
+{% for r in ow.rows %}<tr><td>{% if can("catalog") %}<a href="/catalog/item/{{ r.goods_id|urlencode }}#tire-spec">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ r.one }}</td><td class="num">{{ r.qty }}</td><td>{{ r.all }}</td></tr>{% endfor %}
+</tbody><tfoot><tr><th>Итого</th><th></th><th class="num">{{ ow.total.pieces }}</th><th data-order-weight-total>{{ ow.total.weight }} / {{ ow.total.volume }}</th></tr></tfoot></table></div>
+{% if ow.total.no_weight or ow.total.no_volume %}<p class="small muted" data-order-weight-missing>{% if ow.total.no_weight %}Вес не указан у позиций: {{ ow.total.no_weight }}{% endif %}{% if ow.total.no_weight and ow.total.no_volume %}; {% endif %}{% if ow.total.no_volume %}объём не указан у позиций: {{ ow.total.no_volume }}{% endif %}{% if ow.total.no_weight < ow.rows|length or ow.total.no_volume < ow.rows|length %} — итог только по известным{% endif %}.</p>{% endif %}
+</div>{% endcall %}{% endif %}
