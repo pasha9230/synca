@@ -217,6 +217,12 @@ CREATE TABLE IF NOT EXISTS oth_manual (id INTEGER PRIMARY KEY AUTOINCREMENT, goo
 CREATE TABLE IF NOT EXISTS oth_manual_log (id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, point_id INTEGER NOT NULL,
     before INTEGER NOT NULL, after INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS oth_manual_log_goods ON oth_manual_log (goods_id);
+-- «Вес и объём» of a position (tire_spec, the owner 2026-12-04): one tyre's weight (kg) and volume (m³) entered by hand, NULL = not given;
+-- the log keeps every change (before → after as text). Nothing of the feed, the prices or the money reads them.
+CREATE TABLE IF NOT EXISTS tire_spec (goods_id TEXT PRIMARY KEY, weight_kg REAL, volume_m3 REAL, at TEXT NOT NULL, author TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tire_spec_log (id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL,
+    at TEXT NOT NULL, author TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tire_spec_log_goods ON tire_spec_log (goods_id);
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.
