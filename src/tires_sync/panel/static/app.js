@@ -1897,3 +1897,40 @@
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", all); else all();
 })();
+
+// The bell and «Уведомления» open an order on its event (the owner 2026-12-04): ?ev=<record> lights that record of the journal (the tab
+// «Все», unfolded, in view), ?focus=<part> opens the part of the card the event is about (the reserve's date, the positions, WebMIM…).
+(function () {
+  var args = new URLSearchParams(window.location.search), ev = args.get("ev"), focus = args.get("focus");
+  if (!ev && !focus) return;
+  var PARTS = {reserve: '[name="reserve_until"]', items: "#items", wants: "#wants", webmim: "#webmim", intercity: "#intercity"};
+  function light(node) {
+    if (!node) return null;
+    for (var p = node.parentElement; p; p = p.parentElement) { if (p.tagName === "DETAILS") p.open = true; if (p.hidden) p.hidden = false; }
+    node.classList.add("is-target");
+    return node;
+  }
+  function go() {
+    var first = null;
+    if (focus && PARTS[focus]) {
+      var part = document.querySelector(PARTS[focus]);
+      if (part && part.tagName === "DETAILS") part.open = true;
+      first = light(part && part.tagName === "INPUT" ? (part.closest("label") || part) : part);
+    }
+    if (ev && /^\d+$/.test(ev)) {
+      var mark = document.getElementById("ev-" + ev), li = mark && mark.closest("li");   // the record's anchor (order_card.html)
+      if (li) {
+        var all = document.querySelector('[data-feed-tab=""]');
+        if (all) all.click();
+        var clip = li.querySelector("[data-clip]");
+        if (clip && clip.classList.contains("is-folded")) { var more = li.querySelector(".feed-more"); if (more) more.click(); }
+        light(li);
+        if (!first) first = li;
+        else li.scrollIntoView({block: "nearest"});
+      }
+    }
+    if (first) first.scrollIntoView({block: "center"});
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(go, 0); });
+  else setTimeout(go, 0);
+})();

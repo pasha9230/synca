@@ -69,10 +69,10 @@ def test_the_page_lists_coloured_alerts_and_the_menu_counts_them(tmp_path):
     other = card(conn, "Пётр")
     event(conn, other, "reserve", "Резерв кончается")
     html = client.get("/alerts").get_data(as_text=True)
-    assert "Оповещение не отправлено: у точки нет ВК · Оповещение о конце резерва" in html and "Продажа проведена" not in html
+    assert "Оповещение не отправлено: у точки нет ВК · Срок резерва подходит к концу" in html and "Продажа проведена" not in html   # plain texts (2026-12-04)
     assert "Заказ создан" not in html
     assert "Оповещение отправлено: Telegram" not in html
-    assert 'href="/orders/%d"' % cid in html and "Ольга" in html
+    assert 'href="/orders/%d?ev=' % cid in html and "Ольга" in html                  # the link opens the event (2026-12-04)
     assert "badge--err" in html and "badge--warn" in html and "badge--ok" not in html
     assert html.count("Разобрался</button>") == 1
     assert counter(client.get("/").get_data(as_text=True)) == (2, True)             # one row per order

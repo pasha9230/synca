@@ -230,14 +230,15 @@
   body.ofc .bell{position:relative;top:auto;right:auto}
 }
 @media (max-width:760px){
-  body.ofc .bell-btn{width:44px;height:44px}
-  body.ofc .bell-btn .i{width:20px;height:20px}
+  body.ofc .bell-btn{width:48px;height:48px}
+  body.ofc .bell-btn .i{width:30px;height:30px}
+  body.ofc .bell-badge{top:-4px;right:-4px;min-width:22px;height:22px;font-size:12px}
   body.ofc .bell-pop{left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));width:auto;max-width:none;max-height:calc(100dvh - 72px);display:flex;flex-direction:column}
   body.ofc .bell-pop[hidden]{display:none}
   body.ofc .bell-list{max-height:none;flex:1 1 auto;min-height:0}
   body.ofc .bell-close{width:44px;height:44px;margin:-10px -12px -10px 0}
   body.ofc .bell-row{padding:12px 16px}
-  body.ofc .bell-all{min-height:48px}
+  body.ofc .bell-all{min-height:48px;display:flex;align-items:center;justify-content:center}
 }
 
 /* ---- 4) «Каталог»: the filters (lists of widths, profiles, diameters) by a finger, the positions as cards ---- */
