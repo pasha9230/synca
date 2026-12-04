@@ -284,11 +284,10 @@ def register(app) -> None:
         day = "%s.%s" % (done["date"][8:10], done["date"][5:7])
         if done["agreed"]:
             act = (" Акт возврата %s." % ("заменён" if done["replaced"] else "прикреплён")) if done.get("act") else " Акт можно прикрепить позже в «Акты возврата»."
-            flash("Возврат %s согласован: заказы %s.%s" % (day, ", ".join("№%d" % i for i in done["agreed"]), act), "ok")
+            flash("Возврат %s согласован: заказы %s.%s%s" % (day, ", ".join("№%d" % i for i in done["agreed"]), act,
+                                                            order_oth.off_day_note(done["date"])), "ok")
         for card_id, why in done["failed"].items():
             flash("Заказ №%d не согласован: %s" % (card_id, why), "error")
-        if order_oth.off_day(done["date"]):
-            flash(order_oth.OFF_DAY + ".")
         return redirect(_back() + ("" if request.form.get("tab") else "#return-acts"))
 
     @app.route("/oth/sent-back", methods=["POST"])

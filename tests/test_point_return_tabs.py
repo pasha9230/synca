@@ -227,7 +227,16 @@ def test_the_flash_of_the_office_says_the_hint_and_the_form_takes_any_day_from_t
     r = post(owner, "/orders/%d/oth-agreed" % card, "tok", return_date=day)
     page = owner.get(r.headers["Location"]).get_data(as_text=True)
     assert order_oth.return_plan(conn, card)["return_date"] == day and "Возврат согласован" in page
-    assert (HINT in page) is off
+    [msgs] = re.findall(r'<div class="msgs".*?</div></div>(?!<div class="flash)', page, re.S)
+    assert HINT not in msgs                                       # no separate hint that looks like an error (the audit 2026-12-04)
+    note = "%s.%s (%s) — это не день возвратов (пн, ср, пт), проверьте дату." % (day[8:10], day[5:7], "чт")
+    [ok] = re.findall(r'<div class="flash flash--ok"[^>]*>.*?<div class="flash-text">(.*?)</div>', page, re.S)
+    assert ok.startswith("Возврат согласован") and (note in ok) is off and "flash--info" not in msgs
+
+
+def test_the_off_day_note_names_the_date_and_its_weekday():
+    assert order_oth.off_day_note("2026-12-05") == " 05.12 (сб) — это не день возвратов (пн, ср, пт), проверьте дату."
+    assert order_oth.off_day_note("2026-12-04") == ""                                    # a Friday
 
 
 def routes_orders_today(app) -> str:
