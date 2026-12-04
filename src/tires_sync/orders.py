@@ -791,7 +791,11 @@ def _clean(key: str, value, conn):
 def add_event(conn, card_id, now: str, author: str, kind: str, text: str, level: str = "") -> None:
     """A record of the order journal; its colour (order_alerts) is given or follows from the kind and the text."""
     level = order_alerts.check_level(level) if level else order_alerts.level_for(kind, text)
-    conn.execute("INSERT INTO order_event (order_id, at, author, kind, text, level) VALUES (?,?,?,?,?,?)", (card_id, now, author, kind, text, level))
+    event_id = conn.execute("INSERT INTO order_event (order_id, at, author, kind, text, level) VALUES (?,?,?,?,?,?)",
+                            (card_id, now, author, kind, text, level)).lastrowid
+    if level in ("red", "yellow") or kind in ("handoff", "stage"):                 # an alert that needs a person: its task of «Задачи» (2026-12-04)
+        from . import alert_tasks
+        alert_tasks.on_event(conn, card_id, event_id, now, author, kind, text, level)
 
 
 def list_events(conn, card_id) -> List[dict]:
@@ -1048,24 +1052,39 @@ def _qty(value) -> int:
     return qty
 
 
-def item_money(item: dict, pricing: Optional[dict] = None) -> dict:
+def item_money(item: dict, pricing: Optional[dict] = None, day: Optional[str] = None) -> dict:
     """The money of a position: its kept terms counted by the one rule (calc_terms.counted with `pricing`: a discount brand adds only
-    ЁЖ, the owner 2026-12-03) — the same the sale of it writes (sales.add_sale). The kept terms themselves stay as they are."""
-    terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"))
+    ЁЖ, the owner 2026-12-03) — the same the sale of it writes (sales.add_sale). The kept terms themselves stay as they are. `day`: the
+    day of the order (the brand's % in force then, the owner 2026-12-04)."""
+    terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"),
+                               day)
     return economics.unit(float(item["supplier_price"]), float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
                           float(item["promo_pct"]), int(item["qty"]))
 
 
-def _item(row, pricing: Optional[dict] = None) -> dict:
+def _item(row, pricing: Optional[dict] = None, days: Optional[Dict[int, str]] = None) -> dict:
     item = dict(zip([c.strip() for c in ITEM_FIELDS.split(",")], row))
     item["terms"] = json.loads(item["terms"] or "{}")
-    item["money"] = item_money(item, pricing)
+    item["money"] = item_money(item, pricing, (days or {}).get(item["order_id"]))
     return item
+
+
+def _order_days(conn, ids) -> Dict[int, str]:
+    """The day of each order the terms are taken on (calc_terms.order_day: the WebMIM invoice, else the day it was made): the brand's %
+    of «Бренды и наценки» in force then counts its positions (the owner 2026-12-04)."""
+    out = {}
+    ids = sorted({int(i) for i in ids})
+    for at in range(0, len(ids), 500):
+        part = ids[at:at + 500]
+        for r in conn.execute("SELECT id, created_at, webmim_id, webmim_number FROM order_card WHERE id IN (%s)" % ",".join("?" * len(part)), part):
+            out[r[0]] = calc_terms.order_day(conn, {"id": r[0], "created_at": r[1], "webmim_id": r[2], "webmim_number": r[3]})
+    return out
 
 
 def list_items(conn, card_id) -> List[dict]:
     pricing = calc_terms.pricing_of(conn)
-    return [_item(row, pricing) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
+    days = _order_days(conn, [card_id]) if card_id is not None and getattr(pricing, "has_changes", False) else {}
+    return [_item(row, pricing, days) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
 def items_of(conn, card_ids) -> Dict[int, List[dict]]:
@@ -1073,10 +1092,11 @@ def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
     pricing = calc_terms.pricing_of(conn) if ids else {}
+    days = _order_days(conn, ids) if ids and getattr(pricing, "has_changes", False) else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):
-            item = _item(row, pricing)
+            item = _item(row, pricing, days)
             out.setdefault(item["order_id"], []).append(item)
     return out
 
@@ -1461,7 +1481,8 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     unsold = (bool(card["sale_ids"]) and stage["kind"] not in ("won", "closed") and card["stage"].get("kind") == "won"
               and _reversible_in_move(conn, card))
     if card["sale_ids"] and stage["kind"] not in ("won", "closed") and not unsold:
-        raise _refuse_move(conn, card_id, now, author, "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
+        closed = closed_sale_text(conn, card, now[:10])
+        raise _refuse_move(conn, card_id, now, author, closed or "По заказу записана продажа: сначала сторнируйте её, потом переносите заказ.", journal)
     if stage["code"] == "return" and card["stage"].get("code") != "return" and card["sale_ids"]:
         raise _refuse_move(conn, card_id, now, author, SALE_RETURN, journal)          # sold or returned, never both (the owner 2026-11-28)
     if stage["code"] == "done" and not card["items"]:
@@ -1528,7 +1549,11 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     if refusal and refused_client is not None:                              # «Неблагонадёжный»: only once the move is made (the review #102)
         clients.mark_order_refusal(conn, card_id, now, author, client=refused_client)
     from . import point_arrival
+    kept = point_arrival.frozen(conn, [card_id] + point_arrival._upstream(conn, int(card_id)))     # a fee of a closed period (2026-12-04)
     point_arrival.moved(conn, card_id, card["stage"].get("code"), stage["code"], now, author, stage["kind"])   # the tyres the point got (2026-11-25)
+    closed = point_arrival.frozen_changed(conn, kept, now[:10]) if kept else None
+    if closed:
+        raise _refuse_move(conn, card_id, now, author, closed, journal)
     for (refused,) in conn.execute("SELECT e.id FROM order_event e WHERE e.order_id = ? AND e.kind = 'refused' AND e.level = 'red' AND NOT EXISTS ("
                                    "SELECT 1 FROM order_event_ack a WHERE a.event_id = e.id AND a.login = ?)", (card_id, order_alerts.EVERYBODY)).fetchall():
         order_alerts.resolve(conn, refused, now, author)                       # the card moved: its refused moves are no longer a cause to act
@@ -1738,14 +1763,16 @@ def move_to_pipeline(conn, card_id, pipeline_id, now: str, author: str) -> dict:
         move_card(conn, card_id, stage["id"], now, author)
         return stage
     stage = role_stage(conn, role, pipeline_id=target["id"])
+    if role == "from_point" and (stage is None or stage["pipeline_id"] != target["id"]):
+        stage = role_stage(conn, "new", pipeline_id=target["id"])   # «Передано с точки» is «Воронка 1»'s only: the first stage there (2026-12-04)
     if stage is None or stage["pipeline_id"] != target["id"]:
         raise OrderError("В воронке «%s» нет этапа с ролью «%s»." % (target["name"], role_info(role)[0]))
     if conn.execute("UPDATE order_card SET stage_id = ?, updated_at = ? WHERE id = ? AND stage_id = ?",
                     (stage["id"], now, card_id, card["stage_id"])).rowcount != 1:
         conn.rollback()
         raise OrderError("Заказ только что перенесли: обновите страницу.")
-    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (та же роль, правила не меняются)."
-              % (target["name"], card["stage"]["name"], stage["name"]), level="grey")
+    add_event(conn, card_id, now, author, "pipeline", "Заказ перенесён в воронку «%s»: этап «%s» → «%s» (%s, правила не меняются)."
+              % (target["name"], card["stage"]["name"], stage["name"], "та же роль" if stage["role"] == role else "первый этап"), level="grey")
     conn.commit()
     return stage
 
@@ -1846,6 +1873,9 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
     unknown = [it["name"] for it in sold if not float(it["supplier_price"]) > 0]      # a point tyre before its purchase: never a made-up profit
     if unknown:
         raise OrderError("Не указана закупка: «%s». Впишите «Закупка за 1 шт» в позиции и запишите продажу снова." % "», «".join(unknown))
+    closed = sales_store._closed_text(conn, day, "запись продажи", today, "Запишите продажу датой первого открытого дня.")
+    if closed:                                         # a closed period never changes (the audit 2026-12-04)
+        raise OrderError(closed)
     point = card["point"]["name"] if card["point"] else ""
     claim = conn.execute("UPDATE order_card SET sale_ids = '[-1]', updated_at = ? WHERE id = ? AND sale_ids = '[]' AND stage_id = ?",
                          (now, card_id, card["stage_id"]))
@@ -1853,6 +1883,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
         raise OrderError("Продажа по этому заказу уже записывается или записана.")
     conn.commit()
     ids: List[int] = []
+    terms_day = calc_terms.order_day(conn, card)                         # the brand's % in force on the order's day (as its card counts)
     try:
         for it in sold:
             ids.append(sales_store.add_sale(
@@ -1860,7 +1891,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
                 name=it["name"], ad_kind="single", pieces=it["qty"], sale_total=float(it["sale_unit"]) * it["qty"],
                 supplier_price=float(it["supplier_price"]), terms=it["terms"] or None, fee_pct=float(it["fee_pct"]), promo_pct=float(it["promo_pct"]),
                 account_id=None, point=point, note="Заказ №%d" % card_id, now=now, author=author, today=today, source="order",
-                point_id=card["point"]["id"] if card["point"] else None))
+                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day))
     except Exception as err:
         for sale_id in ids:
             sales_store.reverse_sale(conn, sale_id, now, author, from_order=True)
@@ -1912,8 +1943,26 @@ def _reverse_in_move(conn, card: dict, stage: dict, now: str, author: str) -> in
     return count
 
 
+def closed_sale_text(conn, card: dict, today: str) -> Optional[str]:
+    """The refusal of the reversal of the order's sale when a live line of it lies in a closed period of «Раздел прибыли» (the audit
+    2026-12-04: the closed report, the act, the Dashboard and the ДДС never part); None — every line is open."""
+    ids = _sale_ids_of(conn, card)
+    days = sorted({r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)}) \
+        if ids else []
+    for day in days:
+        text = sales_store._closed_text(conn, day, "сторно продажи", today, "Продажа остаётся в закрытом периоде; возврат денег или "
+                                        "шин оформите корректировкой следующего периода («Раздел прибыли» → «Корректировка»).")
+        if text:
+            return text
+    return None
+
+
 def reverse_sales(conn, card_id, now: str, author: str) -> int:
+    """«Отменить продажу» of the order: every live sale line reversed. A line in a closed period refuses it all (OrderError)."""
     card = get_card(conn, card_id)
+    closed = closed_sale_text(conn, card, now[:10])
+    if closed:
+        raise OrderError(closed)
     count = 0
     ids = [i for i in card["sale_ids"] if i > 0]
     if -1 in card["sale_ids"]:                         # a record that never finished: the sales written before the crash are found by their note

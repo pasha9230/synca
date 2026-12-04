@@ -33,15 +33,25 @@ def _check_day(value: str, today: Optional[str]) -> str:
     return parsed.isoformat()
 
 
+def _closed_text(conn, day: str, what: str, today: Optional[str], fix: str = "") -> Optional[str]:
+    """finance.closed_text: the refusal of a sale written or reversed in a closed period; None — open."""
+    from . import finance
+    return finance.closed_text(conn, day, what, today, fix)
+
+
 def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diameter: int, name: str, ad_kind: str, pieces: int,
              sale_total: float, supplier_price: float, terms: Optional[dict], fee_pct: float, promo_pct: float,
              account_id: Optional[int], point: str, note: str, now: str, author: str, today: Optional[str] = None,
-             source: str = "manual", point_id: Optional[int] = None) -> int:
+             source: str = "manual", point_id: Optional[int] = None, terms_day: Optional[str] = None) -> int:
     """`point` is the name at the time of the sale (kept as it was); `point_id` ties the sale to the point. Without it, the point with
     exactly that name, if any (a manual sale names its point by hand). `terms`: as picked or as the order's position keeps them; counted
     here by the one rule (calc_terms.counted: a discount brand adds only ЁЖ), so a term kept on an order before 2026-12-03 never counts
-    its discount twice."""
+    its discount twice. `terms_day`: the day the brand's % of «Бренды и наценки» is taken on (the order's day for a sale of an order, the
+    owner 2026-12-04: the order and its sale count alike); none — the sale's day."""
     day = _check_day(day, today)
+    closed = _closed_text(conn, day, "запись продажи", today, "Запишите продажу датой первого открытого дня.")
+    if closed:
+        raise ValueError(closed)
     if not str(goods_id).strip() or not str(brand_key).strip():
         raise ValueError("Не указана позиция.")
     if season not in SEASONS:
@@ -64,7 +74,7 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
         found = conn.execute("SELECT id FROM point WHERE name = ?", (point,)).fetchone()
         point_id = found[0] if found else None
     from . import calc_terms
-    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter)    # bonus or discount brand (2026-12-03)
+    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter, terms_day or day)    # on the order's / sale's day
     money = economics.unit(float(supplier_price), float(sale_total) / pieces, terms, fee_pct, promo_pct, pieces)
     cur = conn.execute(
         "INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, bonus_total,"
@@ -80,9 +90,12 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
 def reverse_sale(conn, sale_id: int, now: str, author: str, from_order: bool = False) -> None:
     """Reverse one sale. A sale written from an order is the order's own record: reversing one line of it alone would leave the order counting
     the full profit, so it is reversed only through the order (`from_order`)."""
-    row = conn.execute("SELECT source, note FROM sale WHERE id = ?", (int(sale_id),)).fetchone()
+    row = conn.execute("SELECT source, note, day, reversed_at FROM sale WHERE id = ?", (int(sale_id),)).fetchone()
     if row is not None and row[0] == "order" and not from_order:
         raise ValueError("Продажа записана из заказа (%s): сторнируйте её через заказ, вернув его с этапа выполнения." % (row[1] or "заказ"))
+    closed = _closed_text(conn, row[2], "сторно продажи", now[:10]) if row is not None and row[3] is None else None
+    if closed:                                         # a closed period never changes (the audit 2026-12-04): a correction of the next one
+        raise ValueError(closed)
     with conn:
         changed = conn.execute("UPDATE sale SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL",
                                (now, author, int(sale_id))).rowcount

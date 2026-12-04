@@ -231,4 +231,4 @@ def test_the_tasks_close_by_themselves_on_the_agreement_or_on_issued(tmp_path):
     assert open_tasks(conn, agreed) == 0
     assert order_oth.answer_issued(conn, orders.get_card(conn, issued), "менеджер Бета", "2026-10-27T11:00:00")[2]
     assert open_tasks(conn, issued) == 0
-    assert any(e["text"].startswith("Задача выполнена: Вернуть: %s — согласовано с поставщиком" % order_oth.RETURN_TASK) for e in orders.list_events(conn, agreed))
+    assert any(e["text"].startswith("Задача выполнена: Возврат поставщику: %s — согласовано с поставщиком" % order_oth.RETURN_TASK) for e in orders.list_events(conn, agreed))

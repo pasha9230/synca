@@ -134,7 +134,7 @@ def test_destructive_actions_of_the_window_are_red(tmp_path, monkeypatch):
     client, tok, conn = setup(tmp_path, monkeypatch)
     cid = new_card(client, tok)
     page = window(client.get("/orders/%d" % cid).get_data(as_text=True))
-    assert '<a class="menu-item menu-item--danger" href="#finish" data-open-modal="finish-window">Отменить заказ или оформить возврат…</a>' in page
+    assert '<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="cancel">Отмена заказа…' in page
     assert '<button class="menu-item menu-item--danger" form="ow-delete">Удалить заказ…</button>' in page
 
 

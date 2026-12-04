@@ -285,7 +285,8 @@ def test_a_call_in_the_chat_is_no_answer(tmp_path):
     conn, cid, chat, deliver, notify = told(tmp_path)
     said(conn, chat, DAY + "T13:00:00", "забрал", kind="call")
     run(conn, END, deliver, notify)
-    assert code(conn, cid) == "oth" and tasks_of(conn, cid) == []
+    assert code(conn, cid) == "oth"                     # no task of the answer; «Позвоните клиенту» of the move is a task (alert_tasks, 2026-12-04)
+    assert [t for t in tasks_of(conn, cid) if not t.startswith("Позвоните клиенту — заказ №")] == []
 
 
 @pytest.mark.parametrize("text", ["забрал", "продлите", "отказ"])

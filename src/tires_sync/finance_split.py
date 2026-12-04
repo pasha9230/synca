@@ -723,13 +723,18 @@ def _batches_in(conn, start: str, end: str) -> List[dict]:
 # ---- the panel's own data (the days outside an import) ---------------------------------------------------------------------------------
 
 def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
-    """The channel of each order: a channel of the settings whose «Откуда» is the order's («Сайт»: «Каталог клиента»; the owner
-    2026-12-03), else «Аккаунт» as the table «Заказы» writes it (order_sheet.account_label)."""
+    """The channel of each order: the one chosen by hand on the card («Канал», order_card.sale_channel; the owner 2026-12-04), else a
+    channel of the settings whose «Откуда» is the order's («Сайт»: «Каталог клиента»; the owner 2026-12-03), else «Аккаунт» as the
+    table «Заказы» writes it (order_sheet.account_label)."""
     from . import order_sheet
     by_source = {r[1]: r[0] for r in conn.execute("SELECT label, source FROM split_channel WHERE source != ''")}
+    by_id = {r[0]: r[1] for r in conn.execute("SELECT id, label FROM split_channel")}
     out = {}
     for order_id in sorted(set(order_ids)):
-        row = conn.execute("SELECT id, responsible, source FROM order_card WHERE id = ?", (order_id,)).fetchone()
+        row = conn.execute("SELECT id, responsible, source, sale_channel FROM order_card WHERE id = ?", (order_id,)).fetchone()
+        if row and by_id.get(row[3]):
+            out[order_id] = by_id[row[3]]
+            continue
         if row and by_source.get(row[2]):
             out[order_id] = by_source[row[2]]
             continue
@@ -914,7 +919,7 @@ def compute(conn, start: str, end: str) -> dict:
             else:
                 piece = _ratio(line["amount"], a["sold"], sold_all, len(shared))
             put(a["label"], line["day"], -piece)
-    problems = []
+    problems, no_shares = [], []
     for a in shared:
         conf = conf_of.get(a["label"])
         versions = {v["id"]: v for v in conf["versions"]} if conf else {}
@@ -929,6 +934,7 @@ def compute(conn, start: str, end: str) -> dict:
         a["shares"] = dict(a["slices"][0]["shares"]) if len(a["slices"]) == 1 else {}
         a["versions"] = [{"from": x["from"], "shares": x["shares"], "net": round(x["net"], 2)} for x in a["slices"]] if len(a["slices"]) > 1 else []
         if not versions:
+            no_shares.append({"label": a["label"], "net": round(a["net"], 2)})
             problems.append("Канал «%s» без долей в настройках раздела: его прибыль %s никому не распределена." % (a["label"], _money(a["net"])))
             continue
         for x in a["slices"]:
@@ -1049,7 +1055,7 @@ def compute(conn, start: str, end: str) -> dict:
                           for l in left_lines],
             "ignored": [{"day": e["day"], "article": e.get("article", ""), "amount": e["amount"]} for e in ignored],
             "batches": [{"id": b["id"], "start": b["start"], "end": b["end"], "verified": b["verified"], "title": b["title"]} for b in batches],
-            "panel_points": panel["points"], "notes": notes, "problems": problems,
+            "panel_points": panel["points"], "notes": notes, "problems": problems, "no_shares": no_shares,
             "check": round(sum(p["share"] for p in people) - total["net"], 2) if not problems else None}
 
 

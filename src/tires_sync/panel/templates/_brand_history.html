@@ -1,0 +1,25 @@
+{# «Бренды и наценки»: planned changes and the journal (brand_history.py, the owner 2026-12-04). Context: brand_plans, brand_journal, hist_brand, hist_brands, ru_day #}
+<section class="card" id="brand-history">
+<div class="card-head"><h3>История наценок{% if hist_brand %} · {{ hist_label }}{% endif %}</h3><span class="sub">Кто, что и когда менял; с какой даты действует. Прошлые заказы и продажи считаются по проценту, который действовал в их день.</span></div>
+<div class="card-body stack">
+<h4>Запланировано</h4>
+{% if brand_plans %}<div class="table-x"><table class="table" data-brand-plans>
+<thead><tr><th>Действует с</th><th>Бренд</th><th>Сезон</th><th>Поле</th><th>Было → станет, %</th><th>Кто</th><th>Когда запланировано</th><th></th></tr></thead>
+<tbody>{% for p in brand_plans %}<tr>
+<td class="strong">{{ ru_day(p.valid_from) }}</td><td>{{ p.brand_label }}</td><td>{{ p.season_name }}</td><td>{{ p.field_name }}</td>
+<td>{% if p.old_value is not none %}{{ "%g" % p.old_value }}{% else %}—{% endif %} → {{ "%g" % p.new_value }}{% if p.error %}<div class="small text-warn">Не применилось: {{ p.error }}</div>{% endif %}</td>
+<td>{{ p.author }}</td><td class="small">{{ msk_time(p.created) }}</td>
+<td>{% if can_post("settings_brand_plan_cancel") %}<form method="post" action="/settings/brands/plan/{{ p.id }}/cancel" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}#brand-history"><button class="btn btn--danger-outline btn--xs">Отменить</button></form>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted small">Нет запланированных изменений.</p>{% endif %}
+<div class="row"><h4>Журнал изменений</h4>
+{% if request.endpoint == "settings_brands_page" %}<form method="get" action="/settings/brands#brand-history" class="row ml-auto" style="gap:6px"><select class="select" name="hist" aria-label="Бренд" style="max-width:220px"><option value="">Все бренды</option>{% for b, label in hist_brands %}<option value="{{ b }}"{% if b == hist_brand %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn--secondary btn--xs">Показать</button></form>{% endif %}</div>
+{% if brand_journal %}<div class="table-x"><table class="table" data-brand-journal>
+<thead><tr><th>Когда изменено</th><th>Кто</th><th>Бренд</th><th>Сезон</th><th>Поле</th><th>Было → стало, %</th><th>Действует с</th><th>Статус</th></tr></thead>
+<tbody>{% for r in brand_journal %}<tr{% if r.status == "cancelled" %} class="is-off"{% endif %}>
+<td class="small">{{ msk_time(r.applied_at or r.created) }}</td><td>{{ r.author }}</td><td>{{ r.brand_label }}</td><td>{{ r.season_name }}</td><td>{{ r.field_name }}</td>
+<td>{% if r.status == "start" %}{{ "%g" % r.new_value }}{% else %}{% if r.old_value is not none %}{{ "%g" % r.old_value }}{% else %}—{% endif %} → {% if r.new_value is not none %}{{ "%g" % r.new_value }}{% else %}—{% endif %}{% endif %}</td>
+<td>{{ ru_day(r.valid_from) }}</td><td class="small">{{ r.status_name }}{% if r.status == "cancelled" and r.cancelled_by %} ({{ r.cancelled_by }}){% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted small">Изменений пока нет.</p>{% endif %}
+</div></section>

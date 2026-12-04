@@ -975,6 +975,7 @@ def _run_cycle(args) -> int:
             return 2
         fetch_problems = _fetch_suppliers(conn, box, args)
     ref = parse_reference(Path(args.reference).read_text(encoding="utf-8"))
+    _brand_plans(conn)                                                   # the % planned for today go into the settings before the feed
     parsed, input_sha, notes = load_all_parsed(conn, active_settings(conn), Path(args.unload))
     for note in notes:
         print(note)
@@ -1301,6 +1302,7 @@ def _cmd_orders_tick(args) -> int:
     conn = store.connect(args.db)
     made = order_engine.fire_stale(conn, moscow_now().isoformat(timespec="seconds"))
     print("новых задач по правилам «завис на этапе»: %d" % made)
+    _brand_plans(conn)
     _call_tasks(conn)
     _auto_sales(conn)
     _reserve_alerts(conn, args.key_file)
@@ -1310,6 +1312,20 @@ def _cmd_orders_tick(args) -> int:
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
     return 0
+
+
+def _brand_plans(conn) -> None:
+    """«Бренды и наценки»: the changes planned for today (or a missed day) go into a new settings version (brand_history.apply_due).
+    A failure is printed and the plans stay; the cycle goes on with the settings as they are."""
+    from . import brand_history
+    now = _now()
+    try:
+        vid = brand_history.apply_due(conn, brand_history.msk_day(now), now)
+    except Exception as err:                       # noqa: BLE001 — never stop the feed over a plan
+        print("запланированные наценки брендов не применены: %s" % err, file=sys.stderr)
+        return
+    if vid is not None:
+        print("запланированные наценки брендов применены: версия настроек %d" % vid)
 
 
 def _auto_sales(conn) -> None:

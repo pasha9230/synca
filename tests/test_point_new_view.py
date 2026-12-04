@@ -271,3 +271,13 @@ def test_the_old_pages_under_the_new_nav_keep_their_own_frame(w):
     for page in ("/chats", "/tasks", "/whats-new"):
         html = w["point"].get(page).get_data(as_text=True)
         assert NEW not in html and 'class="p2-nav"' in html, page               # no second frame (its padding) around the nav
+
+
+def test_the_search_of_the_point_has_no_clipped_label_and_a_short_placeholder():
+    """The audit 2026-12-04: the hidden label «Найти заказ точки» was reported clipped, the long placeholder did not fit 375 px."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "templates"
+    for name in ("mypoint.html", "point2/mypoint.html"):
+        html = (root / name).read_text(encoding="utf-8")
+        assert '<span class="label">Найти заказ точки</span>' not in html
+        assert 'placeholder="Номер, телефон или имя" aria-label="Найти заказ точки"' in html

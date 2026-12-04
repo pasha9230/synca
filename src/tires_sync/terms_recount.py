@@ -32,17 +32,33 @@ def _closed(conn, day: str) -> bool:
     return closed(conn, day)
 
 
+def _order_days(conn) -> dict:
+    """{sale id: the day of its order (calc_terms.order_day)} — a sale of an order takes the brand's % in force on the order's day, as
+    sales.add_sale writes it (the owner 2026-12-04)."""
+    out = {}
+    for oid, created, wid, wnum, ids in conn.execute(
+            "SELECT id, created_at, webmim_id, webmim_number, sale_ids FROM order_card WHERE sale_ids NOT IN ('', '[]', '[-1]')"):
+        try:
+            sale_ids = [int(i) for i in json.loads(ids or "[]")]
+        except (TypeError, ValueError):
+            continue
+        day = calc_terms.order_day(conn, {"id": oid, "created_at": created, "webmim_id": wid, "webmim_number": wnum})
+        out.update({i: day for i in sale_ids if i > 0})
+    return out
+
+
 def plan(conn) -> dict:
     """{"rows": [{"id", "day", "order", "name", "brand", "pieces", "kind", "was": {cost, bonus, margin}, "will": {…}, "diff"}],
     "was", "will", "diff" (sums of the profit), "skipped_closed" (sales of a discount brand in a closed period, left as they are), "token"}.
     Reading only."""
     pricing = calc_terms.pricing_of(conn)
+    days = _order_days(conn) if getattr(pricing, "has_changes", False) else {}
     rows, skipped = [], 0
     for r in conn.execute(
             "SELECT id, day, note, name, brand_key, season, diameter, pieces, price_total, sale_total, cost_total, bonus_total, monthly_total,"
             " fee_total, promo_total, margin_total FROM sale WHERE day >= ? AND reversed_at IS NULL ORDER BY day, id", (START,)).fetchall():
         (sid, day, note, name, brand, season, diameter, pieces, price, sale, cost, bonus, monthly, fee, promo, margin) = r
-        if calc_terms.kind_of(pricing, brand, season, diameter) != calc_terms.DISCOUNT:
+        if calc_terms.kind_of(pricing, brand, season, diameter, days.get(sid) or day) != calc_terms.DISCOUNT:    # % on the order's / sale's day
             continue
         new_cost, new_bonus = round(float(price), 2), 0.0
         new_margin = round(float(sale) - float(price) + float(monthly) - float(fee) - float(promo), 2)

@@ -526,6 +526,9 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
         if why:
             raise MergeError(why)
         found = _active(conn, into_order)
+        from . import point_arrival
+        mine = [int(into_order)] + [r[0] for r in conn.execute("SELECT order_id FROM order_merge_source WHERE merge_id = ?", (found["id"],))]
+        kept = point_arrival.frozen(conn, mine)                         # a fee of a closed period never changes (2026-12-04)
         start = conn.execute("SELECT COALESCE(MAX(id), 0) FROM order_event").fetchone()[0]
         stages = {s["id"]: s for s in orders.all_stages(conn)}
         cancels = [sid for sid, s in stages.items() if s["code"] == "cancel"]      # «Отмена» of any funnel (2026-12-01)
@@ -571,6 +574,9 @@ def unmerge(conn, into_order, now: str, author: str) -> List[int]:
                                     changes={"cancel_reason": (UNDONE_REASON % ", ".join(labels))[:300]},
                                     fire_rules=False, journal=False, commit=False):
                 raise MergeError("Заказ только что изменили: ничего не разъединено. Обновите страницу.")
+        closed = point_arrival.frozen_changed(conn, kept, now[:10]) if kept else None
+        if closed:
+            raise MergeError(closed)
         orders.add_event(conn, into_order, now, author, "merge", "Разъединён на заказы %s. Ничего не отправлено." % ", ".join(labels), level="grey")
         mine = [int(into_order)] + [r[0] for r in conn.execute("SELECT order_id FROM order_merge_source WHERE merge_id = ?", (found["id"],))]
         conn.execute("UPDATE order_event SET level = 'grey' WHERE id > ? AND order_id IN (%s)" % ",".join("?" * len(mine)), [start] + mine)
