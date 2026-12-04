@@ -81,8 +81,8 @@ def conn(tmp_path):
     return c
 
 
-def card(conn, responsible=""):
-    card_id = orders.create_card(conn, {"client_name": "Иван", "client_phone": "+79001112233"}, NOW, "owner")
+def card(conn, responsible="", phone="+79001112233"):
+    card_id = orders.create_card(conn, {"client_name": "Иван", "client_phone": phone}, NOW, "owner")
     if responsible:
         conn.execute("UPDATE order_card SET responsible = ? WHERE id = ?", (responsible, card_id))
     conn.commit()
@@ -175,7 +175,8 @@ def test_the_cause_gone_closes_the_task(conn, kind, text):
     assert open_tasks(conn, mine) == []
     row = conn.execute("SELECT done_at, done_by FROM callback_task WHERE id = ?", (task["id"],)).fetchone()
     assert row == (LATER, "система")
-    assert any(t.startswith("Задача выполнена:") for (t,) in conn.execute("SELECT text FROM order_event WHERE order_id = ? AND kind = 'task'", (mine,)))
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'callback_done' AND author = 'система'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM order_event WHERE order_id = ? AND kind = 'task'", (mine,)).fetchone()[0] == 0   # no lines
 
 
 def test_the_task_stays_while_another_red_record_of_its_meaning_is_open(conn):
@@ -241,3 +242,50 @@ def test_a_failure_of_the_task_never_stops_the_record(conn, monkeypatch):
     conn.commit()
     assert conn.execute("SELECT COUNT(*) FROM order_event WHERE order_id = ? AND text LIKE 'Позвонить%'", (mine,)).fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM callback_task WHERE created_by = 'half'").fetchone()[0] == 0     # rolled back to the savepoint
+
+
+def test_a_move_of_the_stage_takes_the_handed_over_client(conn):
+    mine = card(conn, "maria")
+    orders.add_event(conn, mine, NOW, "менеджер Альфа", "handoff", "Клиент хочет заказать шины, нужно проверить и предложить.", level="yellow")
+    conn.commit()
+    orders.add_event(conn, mine, LATER, "maria", "stage", "Этап: «Передано с точки» → «В работе»")
+    conn.commit()
+    assert open_tasks(conn, mine) == []
+
+
+def test_a_webmim_failure_of_a_persons_press_sets_no_task(conn):
+    mine = card(conn, "maria")
+    orders.add_event(conn, mine, NOW, "maria", "webmim", "WebMIM: заказ не создан: нет позиций", level="red")
+    conn.commit()
+    assert open_tasks(conn, mine) == []
+
+
+def test_a_point_that_opens_no_alert_gets_one_task(conn):
+    point = conn.execute("INSERT INTO point (name) VALUES ('Альфа')").lastrowid
+    first, second = card(conn, "maria"), card(conn, "maria", "+79001112244")
+    conn.execute("UPDATE order_card SET point_id = ? WHERE id IN (?, ?)", (point, first, second))
+    for mine in (first, second):
+        orders.add_event(conn, mine, NOW, "система", "notify", "Точка «Альфа» не открыла оповещение за 30 минут: отправлено в Telegram.", level="red")
+    conn.commit()
+    assert len(open_tasks(conn, first)) + len(open_tasks(conn, second)) == 1
+
+
+@pytest.mark.parametrize("level,made", [("red", True), ("yellow", False)])
+def test_an_unclear_answer_asks_to_write_to_the_client(conn, level, made):
+    mine = card(conn, "maria")
+    orders.add_event(conn, mine, NOW, "система", "reserve", "Клиент Иван ответил на напоминание о сроке резерва неясно: «а?». Сообщение клиенту "
+                     "«Уточните»: 402 [резерв:уточнить:x]", level=level)
+    conn.commit()
+    found = open_tasks(conn, mine)
+    assert bool(found) is made
+    if made:
+        assert found[0]["title"].startswith("Сообщение клиенту не отправлено") and found[0]["note"].startswith("Напишите клиенту вручную.")
+
+
+def test_a_task_moved_by_a_merge_is_no_more_the_old_orders(conn):
+    old, new = card(conn, "maria"), card(conn, "maria", "+79001112244")
+    orders.add_event(conn, old, NOW, "система", "reserve", "Позвонить клиенту: резерв истекает", level="yellow")
+    conn.commit()
+    conn.execute("UPDATE callback_task SET order_id = ? WHERE order_id = ?", (new, old))          # order_merge moves the tasks
+    assert alert_tasks.task_of(conn, old, "call-client") is None
+    assert alert_tasks.close_group(conn, old, "call-client", LATER, "x") is False
