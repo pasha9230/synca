@@ -1115,7 +1115,11 @@ def _migrate(conn) -> None:
     if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(
             "SELECT 1 FROM app_state WHERE key = 'b2b_pipeline'").fetchone():
         from . import order_channel
-        order_channel.ensure_b2b(conn, moscow_iso())
+        try:
+            order_channel.ensure_b2b(conn, moscow_iso())
+        except Exception:                                             # never the start of the panel over it: the first order tries again
+            import logging
+            logging.getLogger(__name__).exception("the funnel «B2B» is not made")
 
 
 def _seed_builtin_roles(conn) -> None:

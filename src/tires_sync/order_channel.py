@@ -10,13 +10,16 @@ first such order); the funnel deleted by the owner is never made again: the orde
 from __future__ import annotations
 
 import json
+import logging
 from typing import Dict, Iterable, List, Optional
 
 from . import finance, orders
 from .orders import OrderError
 
+log = logging.getLogger(__name__)
 NONE = "без канала"
-B2B_KEY = "b2b_pipeline"              # app_state: the id of the funnel «B2B» (made once; '' or a deleted id: none)
+B2B_KEY = "b2b_pipeline"              # app_state: the id of the funnel «B2B» (made once; MAKING or a deleted id: none)
+MAKING = "making"
 B2B_NAME = "B2B"
 B2B_NEW = "Новый B2B-заказ"           # the name of its first stage (role «new»; the audit 2026-12-04)
 B2B_OFF_BOARD = ("talk", "wait")      # no talk nor waiting list for an order of the catalog: off the board of «B2B» (they stay: a role each)
@@ -73,8 +76,15 @@ def matching(conn, wanted: str) -> set:
     return {oid for oid, c in found.items() if c["id"] == cid}
 
 
-def _sale_days(conn, order_id: int) -> List[str]:
-    return [r[0] for r in conn.execute("SELECT DISTINCT day FROM sale WHERE note = ? AND reversed_at IS NULL", ("Заказ №%d" % order_id,))]
+def _money_days(conn, card: dict) -> List[str]:
+    """The days the order's money lies on in «Раздел прибыли»: its sales, and the payment to the point (one a chain: the arrival, the
+    day the tyres left, the day of the result — a stage that is not «обычный»)."""
+    days = {r[0] for r in conn.execute("SELECT DISTINCT day FROM sale WHERE note = ? AND reversed_at IS NULL", ("Заказ №%d" % card["id"],))}
+    got = conn.execute("SELECT arrived_at, left_at FROM order_arrival WHERE order_id = ? AND COALESCE(undone_at, '') = ''", (card["id"],)).fetchone()
+    days |= {str(v)[:10] for v in (got or ()) if v}
+    if card["stage"].get("kind") != "open" and card.get("entered_at"):
+        days.add(str(card["entered_at"])[:10])
+    return sorted(d for d in days if d)
 
 
 def set_channel(conn, order_id, channel_id, now: str, author: str) -> bool:
@@ -85,17 +95,17 @@ def set_channel(conn, order_id, channel_id, now: str, author: str) -> bool:
         wanted = int(channel_id or 0)
     except (TypeError, ValueError):
         raise OrderError("Канал: выберите из списка.")
+    old = int((conn.execute("SELECT sale_channel FROM order_card WHERE id = ?", (card["id"],)).fetchone() or [0])[0] or 0)
+    if old == wanted:
+        return False                                  # the same (a hidden channel kept as it is too)
     if wanted:
         row = conn.execute("SELECT label, hidden FROM split_channel WHERE id = ?", (wanted,)).fetchone()
         if row is None or row[1]:
             raise OrderError("Такого канала нет в «Разделе прибыли» (или он скрыт).")
-    old = int((conn.execute("SELECT sale_channel FROM order_card WHERE id = ?", (card["id"],)).fetchone() or [0])[0] or 0)
-    if old == wanted:
-        return False
     try:
-        finance.check_open(conn, *_sale_days(conn, card["id"]))
+        finance.check_open(conn, *_money_days(conn, card))
     except finance.FinanceError as err:
-        raise OrderError("Канал не меняется: продажа заказа в закрытом периоде. " + str(err))
+        raise OrderError("Канал не меняется: деньги заказа (продажа или выплата точке) в закрытом периоде. " + str(err))
     before = label_of(conn, card["id"]) or NONE
     conn.execute("UPDATE order_card SET sale_channel = ?, updated_at = ? WHERE id = ?", (wanted, now, card["id"]))
     after = label_of(conn, card["id"]) or NONE
@@ -122,26 +132,42 @@ def ensure_b2b(conn, now: str) -> Optional[int]:
     again: deleted by the owner — None (the orders of the catalog go to «Передано с точки» as before)."""
     if conn.execute("SELECT 1 FROM app_state WHERE key = ?", (B2B_KEY,)).fetchone():
         return b2b_pipeline(conn)
-    have = conn.execute("SELECT id FROM order_pipeline WHERE name = ? COLLATE NOCASE", (B2B_NAME,)).fetchone()
-    if have:
-        pid = have[0]
-    else:
-        names = {"new": B2B_NEW} if not conn.execute("SELECT 1 FROM order_stage WHERE name = ? COLLATE NOCASE AND role != 'new'",
-                                                       (B2B_NEW,)).fetchone() else {}
-        pid = orders.create_pipeline(conn, B2B_NAME, now, names=names)
-        conn.execute("UPDATE order_stage SET on_board = 0 WHERE pipeline_id = ? AND role IN (%s)" % ",".join("?" * len(B2B_OFF_BOARD)),
-                     (pid,) + B2B_OFF_BOARD)
-        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, "system", "b2b_pipeline", json.dumps({"id": pid}, ensure_ascii=False)))
-    conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (B2B_KEY, str(pid)))
     conn.commit()
+    # the key first, as a lock: the panel and a timer starting at once make one funnel (the other one sees MAKING: none for now)
+    if conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (B2B_KEY, MAKING)).rowcount != 1:
+        conn.commit()
+        return b2b_pipeline(conn)
+    conn.commit()
+    try:
+        have = conn.execute("SELECT id FROM order_pipeline WHERE name = ? COLLATE NOCASE", (B2B_NAME,)).fetchone()
+        if have:
+            pid = have[0]
+        else:
+            names = {"new": B2B_NEW} if not conn.execute("SELECT 1 FROM order_stage WHERE name = ? COLLATE NOCASE AND role != 'new'",
+                                                           (B2B_NEW,)).fetchone() else {}
+            pid = orders.create_pipeline(conn, B2B_NAME, now, names=names)
+            conn.execute("UPDATE order_stage SET on_board = 0 WHERE pipeline_id = ? AND role IN (%s)" % ",".join("?" * len(B2B_OFF_BOARD)),
+                         (pid,) + B2B_OFF_BOARD)
+            conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                         (now, "system", "b2b_pipeline", json.dumps({"id": pid}, ensure_ascii=False)))
+        conn.execute("UPDATE app_state SET value = ? WHERE key = ?", (str(pid), B2B_KEY))
+        conn.commit()
+    except Exception:                                 # not made: the key goes, the next order (or start) tries again
+        conn.rollback()
+        conn.execute("DELETE FROM app_state WHERE key = ? AND value = ?", (B2B_KEY, MAKING))
+        conn.commit()
+        raise
     return pid
 
 
 def shop_stage(conn, now: str) -> dict:
     """The stage a new order of the clients' catalog lands on: the first stage (role «new») of «B2B»; no «B2B» — «Передано с точки» of
     «Воронка 1», as before."""
-    pid = ensure_b2b(conn, now)
+    try:
+        pid = ensure_b2b(conn, now)
+    except Exception:                                 # never the client's order lost over the funnel: «Передано с точки» as before
+        log.exception("the funnel «B2B» is not made")
+        pid = None
     if pid is not None:
         stage = orders.role_stage(conn, "new", pipeline_id=pid)
         if stage is not None and stage["pipeline_id"] == pid:

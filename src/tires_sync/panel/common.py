@@ -364,7 +364,8 @@ NEEDS.update(connections_account_price_push="publish")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
 SECTION_OF.update(connections_stock_page="setup", connections_stock_check="setup", connections_stock_push="setup", connections_stock_accounts="setup")
 NEEDS.update(connections_stock_check="publish", connections_stock_push="publish", connections_stock_accounts="publish")
-NEEDS.update(orders_bulk_channel="bulk", orders_bulk_pipeline="bulk")      # «Канал», «Перенести в воронку» of the selected (2026-12-04)
+NEEDS.update(order_channel_set="money", orders_bulk_channel="money",      # «Канал продажи» moves the profit between the participants: money
+             orders_bulk_pipeline="bulk")                              # «Перенести в воронку» of the selected (2026-12-04)
 NEEDS.update(order_autosend_add="send", order_autosend_update="send", order_autosend_cancel="send")   # a message to the client (routes_autosend)
 NEEDS.update(order_receipt_send="send", order_receipt_file="money", orders_receipt_settings_save="money")   # «Товарный чек»
 # «Собрать фид сейчас» (feed_now, 2026-11-03): the owner and the partner (the lead's task) — exactly those who have «orders» to change and

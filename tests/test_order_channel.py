@@ -186,3 +186,47 @@ def test_the_side_panel_moves_the_selected_into_b2b(w):  # noqa: F811
     moved = {k: orders.get_card(conn, v)["stage"] for k, v in ids.items()}
     assert moved["a"]["pipeline_id"] == moved["b"]["pipeline_id"] == pid and moved["c"]["pipeline_id"] == orders.DEFAULT_PIPELINE
     assert moved["a"]["role"] == "new"
+
+
+def test_an_old_order_of_the_catalog_on_from_point_moves_to_the_first_stage_of_b2b(tmp_path):
+    conn = db(tmp_path)
+    old = orders.create_card(conn, {"client_name": "Клиент", "client_phone": "+79990000005", "source": "shop"}, NOW, "owner",
+                             stage=orders.ensure_from_point_stage(conn))
+    pid = order_channel.ensure_b2b(conn, NOW)
+    stage = orders.move_to_pipeline(conn, old, pid, NOW, "owner")
+    assert stage["pipeline_id"] == pid and stage["role"] == "new"
+    assert any("первый этап" in e["text"] for e in orders.list_events(conn, old))
+
+
+def test_the_funnel_not_made_never_loses_the_order_of_the_client(tmp_path, monkeypatch):
+    conn = db(tmp_path)
+
+    def broken(*a, **kw):
+        raise orders.OrderError("Название уже у этапа с другой ролью")
+    monkeypatch.setattr(orders, "create_pipeline", broken)
+    assert order_channel.shop_stage(conn, NOW)["code"] == "from_point"                    # as before
+    assert conn.execute("SELECT 1 FROM app_state WHERE key = ?", (order_channel.B2B_KEY,)).fetchone() is None   # tried again next time
+    monkeypatch.undo()
+    assert order_channel.shop_stage(conn, NOW)["pipeline_id"] == order_channel.b2b_pipeline(conn)
+
+
+def test_a_payment_to_the_point_in_a_closed_period_keeps_the_channel_too(tmp_path):
+    """A refused order (no sale): its point's payment lies on the day of the result — a closed period keeps its channel."""
+    conn = db(tmp_path)
+    two_accounts(conn)
+    card(conn, 2, "cancel", "2026-11-18", [(4, 10000, "Альфатайр Зима 205/55 R16")], reason="не выкупил")
+    fs.close_period(conn, "2026-11-16", "2026-11-22", NOW, "owner")
+    with pytest.raises(orders.OrderError, match="закрытом периоде"):
+        order_channel.set_channel(conn, 2, chan(conn, "Акк-1"), NOW, "owner")
+
+
+def test_the_channel_is_money_a_manager_of_the_chats_cannot_change_it(w):  # noqa: F811
+    from test_roles import sign_in
+    flag(w, "all")
+    client = w["app"].test_client()
+    sign_in(client, w["conn"], "chat1")
+    assert "data-sale-channel" not in client.get("/orders/%d" % w["ids"]["a"]).get_data(as_text=True)
+    site = str(chan(w["conn"], "Сайт"))
+    post(client, "/orders/%d/channel" % w["ids"]["a"], "tok", channel=site)
+    post(client, "/orders/bulk/channel", "tok", id=[str(w["ids"]["a"])], channel=site, back="/orders?v=list")
+    assert w["conn"].execute("SELECT sale_channel FROM order_card WHERE id = ?", (w["ids"]["a"],)).fetchone()[0] == 0

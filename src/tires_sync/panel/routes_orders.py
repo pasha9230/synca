@@ -1677,7 +1677,7 @@ def register(app) -> None:
             arrival=dict(point_arrival.state(conn, card_id), money=has_right("money")),     # «Шины физически не приезжали?»
             oth_back=oth_sale.why_not(conn, card) is None and own_point() is None and can_post("order_oth_untake"), oth_offers=oth_sale.offers(conn, card) if own_point() is None and can_post("order_oth_take") else {}, oth_ask=_oth_ask(conn, card), was=shown, part=part, tags=no_account_tags(conn, orders.tag_list(typed["tags"]) if typed and "tags" in typed else card["tags"]), known_tags=no_account_tags(conn, _known_tags(conn)), days=int(orders._seconds_on_stage(card["entered_at"], local_now()) // 86400), stage_day=orders.stage_day(orders.stage_since(conn, card)), stage_at=card["entered_at"] if orders.stage_day(card["entered_at"]) == orders.stage_day(orders.stage_since(conn, card)) else "", stages=orders.list_stages(conn, card["stage"]["pipeline_id"]), points=points.list_points(conn),
             pipelines=orders.list_pipelines(conn) if own_point() is None else [],
-            sale_channel=_sale_channel(conn, card_id) if own_point() is None else None,       # «Канал» (2026-12-04): the office's
+            sale_channel=_sale_channel(conn, card_id) if own_point() is None and has_right("money") else None,   # «Канал» (2026-12-04): money
             stage_ids={s["code"]: s["id"] for s in orders.list_stages(conn, card["stage"]["pipeline_id"]) if s["code"]},
             events=_with_stubs(events, links), totals=money, return_amount=_return_amount(values, money, card["items"], typed), return_kinds=orders.RETURN_KINDS, sources=orders.SOURCES, deal_kinds=orders.DEAL_KINDS if own_point() is None else POINT_DEAL_KINDS, marks=orders.MARKS,
             tasks=tasks, chat_links=links, order_chat=order_chat, chat_bind=bind, origin=origin, chat_sends=order_autosend.office_sends(chats_store.pending_sends(conn, [ch["id"] for ch in links], local_iso()), own_point() is not None),
@@ -2846,7 +2846,10 @@ def register(app) -> None:
     def _sale_channel(conn, card_id):
         """«Канал продажи» of the card: the channel the order counts in and the channels to choose (order_channel)."""
         got = order_channel.of_orders(conn, [card_id]).get(card_id) or {"label": "", "manual": False, "id": None}
-        return dict(got, choices=order_channel.choices(conn), none=order_channel.NONE)
+        choices = order_channel.choices(conn)
+        if got["manual"] and got["id"] not in {c["id"] for c in choices}:        # hidden since chosen: kept as it is, never reset unseen
+            choices.append({"id": got["id"], "label": got["label"] + " (скрыт)", "kind": ""})
+        return dict(got, choices=choices, none=order_channel.NONE)
 
     @app.route("/orders/<int:card_id>/channel", methods=["POST"])
     @login_required
