@@ -247,7 +247,7 @@ def test_the_tasks_the_panel_sets_itself_are_as_before(tmp_path):
     row = conn.execute("SELECT kind, title, type_id FROM callback_task WHERE id = ?", (tid,)).fetchone()
     assert row == ("return", "Вернуть шины поставщику", None)
     t = tasks.get(conn, tid)
-    assert (t["kind_label"], t["kind_key"], t["color"]) == ("Вернуть", "return", "violet")
+    assert (t["kind_label"], t["kind_key"], t["color"]) == ("Возврат поставщику", "return", "violet")
     assert conn.execute("SELECT id FROM callback_task WHERE order_id = ? AND title = ? AND done_at IS NULL", (card_id, "Вернуть шины поставщику")).fetchone()[0] == tid
     legacy = conn.execute("SELECT %s FROM callback_task WHERE id = ?" % ", ".join(tasks.FIELDS), (tid,)).fetchone()
-    assert tasks._row(legacy)["kind_label"] == "Вернуть"                            # a row of FIELDS alone still reads
+    assert tasks._row(legacy)["kind_label"] == "Возврат поставщику"                            # a row of FIELDS alone still reads

@@ -18,7 +18,8 @@ from typing import Dict, List, Optional
 
 from . import store, users
 
-KINDS = {"callback": "Перезвонить", "order": "Оформить заказ", "oth": "Переместить на ОТХ", "return": "Вернуть", "other": "Другое"}
+# «return» (the owner 2026-12-04): «Вернуть» beside the date read as a button that did nothing — the kind is a name, not an action
+KINDS = {"callback": "Перезвонить", "order": "Оформить заказ", "oth": "Переместить на ОТХ", "return": "Возврат поставщику", "other": "Другое"}
 FIELDS = ("id", "client_id", "order_id", "chat_row", "due_at", "assignee", "note", "created_at", "created_by", "done_at", "done_by",
           "cancelled_at", "kind", "title", "type_id")
 # «Виды задач» (the owner 2026-12-02, step 6 of the map): the name and the colour of a task's kind, read with it. COLUMNS is what to SELECT
