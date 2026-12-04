@@ -356,3 +356,133 @@ def test_the_refusal_after_the_move_keeps_the_cancel_and_says_why(tmp_path, monk
     assert "Отметка «шины не приезжали» не поставлена" in shown and "закрыт: отметка «шины не приезжали»" in shown
     assert orders.get_card(conn, cid)["stage"]["code"] == "cancel" and not point_arrival.state(conn, cid)["none"]
     assert fees(conn) == {("order:%d" % cid, "2026-12-02", 300.0)}
+
+
+# ---- «Какая точка передала клиента» of a sold order; «Вернуть на ОТХ», «Новый клиент» (the audit 2026-12-04) -----------------------------
+
+def sold_handed(conn):
+    """An order «Передал ПВЗ» sold on 02.12 (its issue 300 ₽ to its point on 02.12), a second point to name as the one that handed it."""
+    from tires_sync import order_points
+    cid = order(conn)
+    other = order_points.save_point(conn, {"name": "Альфа"})
+    orders.update_card(conn, cid, {"source": "pvz"}, NOW, "owner")
+    assert orders.move_card(conn, cid, stage(conn, "done"), NOW, "owner") and live(conn, cid)[0]["day"] == "2026-12-02"
+    return cid, other
+
+
+def test_the_point_that_handed_the_client_of_a_closed_sale_is_not_changed(tmp_path):
+    from tires_sync import order_report
+    conn = order_db(tmp_path)
+    cid, other = sold_handed(conn)
+    was = fees(conn)
+    close(conn, "2026-11-30", "2026-12-06")
+    with pytest.raises(point_payouts.PayoutError, match="06.12.2026 закрыт: смена точки, передавшей клиента, по заказу №%d с датой 02.12"
+                       ".*Корректировк.*Первый открытый день — 07.12.2026" % cid):
+        point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-08T10:00:00", "owner")
+    conn.commit()
+    assert order_report.source_point(conn, cid) is None and fees(conn) == was                # no bonus of the handoff appeared
+    assert not [e for e in orders.list_events(conn, cid) if "передала точка" in e["text"]]
+
+
+def test_the_point_that_handed_the_client_is_taken_off_a_closed_sale_neither(tmp_path):
+    from tires_sync import order_report
+    conn = order_db(tmp_path)
+    cid, other = sold_handed(conn)
+    assert point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-03T10:00:00", "owner")
+    conn.commit()
+    was = fees(conn)
+    assert ("order:%d" % cid, "2026-12-02", 200.0) in was                                     # the bonus of the handoff, 02.12
+    close(conn, "2026-11-30", "2026-12-06")
+    with pytest.raises(point_payouts.PayoutError, match="закрыт: смена точки, передавшей клиента"):
+        point_payouts.set_source_point(conn, cid, "", str(other), "2026-12-08T10:00:00", "owner")
+    conn.commit()
+    assert order_report.source_point(conn, cid) == other and fees(conn) == was
+
+
+def test_the_point_that_handed_the_client_in_an_open_period_as_before(tmp_path):
+    from tires_sync import order_report
+    conn = order_db(tmp_path)
+    cid, other = sold_handed(conn)
+    close(conn, "2026-11-16", "2026-11-22")                                     # a period is closed, the sale of 02.12 is not in it
+    assert point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-08T10:00:00", "owner")
+    conn.commit()
+    assert order_report.source_point(conn, cid) == other
+    assert ("order:%d" % cid, "2026-12-02", 200.0) in fees(conn)
+
+
+def test_the_order_window_shows_the_refusal_of_the_handing_point(tmp_path, monkeypatch):
+    from panel_helpers import login
+    from tires_sync import order_report
+    from tires_sync.panel import routes_orders
+    monkeypatch.setattr(routes_orders, "local_iso", lambda: "2026-12-08T10:00:00")
+    app = make_app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, NOW)
+    cid, other = sold_handed(conn)
+    close(conn, "2026-11-30", "2026-12-06")
+    page = post(client, "/orders/%d/save" % cid, tok, source_point=str(other), source_point_was="")
+    shown = client.get(page.headers["Location"]).get_data(as_text=True)
+    assert "закрыт: смена точки, передавшей клиента" in shown and order_report.source_point(conn, cid) is None
+
+
+def _came_to_oth(conn):
+    from test_order_reserve import card_at, stage as rstage
+    a = card_at(conn, "at_point", "2026-11-30T10:00:00")
+    assert orders.move_card(conn, a, rstage(conn, "oth"), "2026-12-01T10:00:00", "o", changes={"cancel_reason": "Клиент не пришёл"})
+    return a
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_the_tyres_given_back_to_oth_never_change_a_closed_fee(tmp_path, monkeypatch, split):
+    """No refusal needed (the proof): «Вернуть на ОТХ» works only while the order that took the tyres is before «Заказ оформлен» — the chain
+    of the tyres waits («к начислению», in no closed sum) before and after; a source with the return agreed refuses it by itself."""
+    from test_order_reserve import db as reserve_db
+    from tires_sync import oth_sale, oth_storage, point_arrival
+    monkeypatch.setattr(oth_storage, "SPLIT", split)
+    conn = reserve_db(tmp_path)
+    a = _came_to_oth(conn)
+    x = oth_storage.record_of(conn, a) or a
+    b = orders.create_card(conn, dict(client_name="Пётр", client_phone="+7 900 555 66 77", point_id=orders.get_card(conn, a)["point_id"],
+                                      delivery_date="2026-12-10"), "2026-12-02T09:00:00", "o", many_open=True)
+    orders.add_item(conn, b, goods_id="1", name="Nokian 205/55 R16", brand_key="nokian", season="winter", diameter=16, territory="1",
+                    qty=4, sale_unit=5000, supplier_price=4000, terms=None, fee_pct=0, promo_pct=0, now="2026-12-02T09:00:00", author="o")
+    assert oth_sale.take(conn, b, orders.get_card(conn, b)["items"][0]["id"], orders.get_card(conn, x)["items"][0]["id"],
+                         "2026-12-02T10:00:00", "o") == 4
+    close(conn, "2026-11-30", "2026-12-06")
+    was, waits = fees(conn), [w["order"] for w in point_arrival.waiting(conn)]
+    assert waits == [a]
+    assert oth_sale.untake(conn, b, orders.get_card(conn, b)["items"][0]["id"], "2026-12-08T10:00:00", "o") == 4
+    assert fees(conn) == was and [w["order"] for w in point_arrival.waiting(conn)] == waits
+
+
+def test_a_new_client_on_the_tyres_of_oth_never_changes_a_closed_fee(tmp_path):
+    """No refusal needed (the proof): «Новый клиент» works only on an order on «На ОТХ» with no sale — its chain waits before and after."""
+    from test_order_reserve import db as reserve_db
+    from tires_sync import oth_swap, point_arrival
+    conn = reserve_db(tmp_path)
+    a = _came_to_oth(conn)
+    close(conn, "2026-11-30", "2026-12-06")
+    was = fees(conn)
+    assert [w["order"] for w in point_arrival.waiting(conn)] == [a]
+    oth_swap.to_client(conn, a, "Пётр", "+7 900 555 66 77", "2026-12-08T10:00:00", "o")
+    assert orders.get_card(conn, a)["stage"]["code"] == "at_point"
+    assert fees(conn) == was and [w["order"] for w in point_arrival.waiting(conn)] == [a]
+
+
+def test_the_handing_point_of_an_open_day_never_moves_a_kpi_premium_of_a_later_closed_week(tmp_path):
+    """The review of #181: the KPI premiums of a month run by the days of the sales — the order X sold on 02.12 (open) made the 10th order
+    of the point, its premium falls on 10.12 in the closed week 08–14 (a week closed «через дырку»): refused, though no day of X is closed."""
+    from test_point_income import handed
+    from test_point_kpi import clients
+    conn = order_db(tmp_path)
+    cid, other = sold_handed(conn)
+    clients(conn, other, 9, first=100, pieces=3, day="2026-12-10")                  # 9 handed orders, 27 tyres: no premium yet
+    was = fees(conn, "2026-12-16")
+    assert not [k for k in was if k[0].startswith("kpi:")]
+    close(conn, "2026-12-08", "2026-12-14")
+    with pytest.raises(point_payouts.PayoutError, match="закрыт: смена точки, передавшей клиента, по заказу №%d с датой 10.12" % cid):
+        point_payouts.set_source_point(conn, cid, str(other), "", "2026-12-16T10:00:00", "owner")
+    conn.commit()
+    assert fees(conn, "2026-12-16") == was
