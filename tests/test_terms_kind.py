@@ -60,7 +60,7 @@ def test_the_sign_of_the_brand_percent_tells_the_kind():
     k = calc_terms.kind_of
     assert k(p, "A", "summer", 16) == "bonus" and k(p, "A", "summer", 18) == "discount"          # ≤ R17 small, > R17 large
     assert k(p, "A", "summer", 0) == "bonus"                                                     # the size unknown, two signs
-    assert k(p, "B", "winter", 16) == "bonus"                                                    # exactly 0: unknown → bonus
+    assert k(p, "B", "winter", 16) == "discount"                                                 # exactly 0: ЁЖ only (the owner 2026-12-04)
     assert k(p, "Z", "winter", 16) == "bonus" and k({}, "A", "summer", 18) == "bonus" and k(None, "A", "summer", 18) == "bonus"
     assert k(p, "C", "all", 16) == "discount"                                                    # the season not priced, the others all +
     assert k(p, "D", "all", 16) == "bonus" and k(p, "D", "all", 18) == "discount"                # mixed signs → bonus

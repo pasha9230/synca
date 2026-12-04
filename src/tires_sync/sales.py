@@ -42,11 +42,12 @@ def _closed_text(conn, day: str, what: str, today: Optional[str], fix: str = "")
 def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diameter: int, name: str, ad_kind: str, pieces: int,
              sale_total: float, supplier_price: float, terms: Optional[dict], fee_pct: float, promo_pct: float,
              account_id: Optional[int], point: str, note: str, now: str, author: str, today: Optional[str] = None,
-             source: str = "manual", point_id: Optional[int] = None) -> int:
+             source: str = "manual", point_id: Optional[int] = None, terms_day: Optional[str] = None) -> int:
     """`point` is the name at the time of the sale (kept as it was); `point_id` ties the sale to the point. Without it, the point with
     exactly that name, if any (a manual sale names its point by hand). `terms`: as picked or as the order's position keeps them; counted
     here by the one rule (calc_terms.counted: a discount brand adds only ЁЖ), so a term kept on an order before 2026-12-03 never counts
-    its discount twice."""
+    its discount twice. `terms_day`: the day the brand's % of «Бренды и наценки» is taken on (the order's day for a sale of an order, the
+    owner 2026-12-04: the order and its sale count alike); none — the sale's day."""
     day = _check_day(day, today)
     closed = _closed_text(conn, day, "запись продажи", today, "Запишите продажу датой первого открытого дня.")
     if closed:
@@ -73,7 +74,7 @@ def add_sale(conn, *, day: str, goods_id: str, brand_key: str, season: str, diam
         found = conn.execute("SELECT id FROM point WHERE name = ?", (point,)).fetchone()
         point_id = found[0] if found else None
     from . import calc_terms
-    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter)    # bonus or discount brand (2026-12-03)
+    terms = calc_terms.counted(terms, calc_terms.pricing_of(conn), brand_key, season, diameter, terms_day or day)    # on the order's / sale's day
     money = economics.unit(float(supplier_price), float(sale_total) / pieces, terms, fee_pct, promo_pct, pieces)
     cur = conn.execute(
         "INSERT INTO sale (day, goods_id, brand_key, season, diameter, name, ad_kind, pieces, price_total, sale_total, cost_total, bonus_total,"

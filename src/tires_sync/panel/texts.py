@@ -522,6 +522,15 @@ _MORE_TEXTS = {
     "message_template_changed": lambda d: _template_text(d),             # «Шаблоны сообщений» (message_texts, 2026-11-02)
     "client_pct_changed": lambda d: _client_pct_text(d),
     "client_pct_followed": lambda d: _client_followed_text(d),
+    # «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04)
+    "brand_pct_planned": lambda d: "Наценки брендов запланированы с %s: %s" % (_q(d.get("valid_from")), ", ".join(
+        "%s %s → %s %%" % (_q(f[0]), {"pct_small": "до R17", "pct_large": "от R18"}.get(f[1], _q(f[1])), _q(f[2]))
+        for f in (d.get("fields") or [])[:20]) or "?"),
+    "brand_pct_plan_cancelled": lambda d: "Отменён план наценки: %s, %s → %s %% с %s" % (
+        _q(d.get("pkey")), {"pct_small": "до R17", "pct_large": "от R18"}.get(d.get("field"), _q(d.get("field"))), _q(d.get("value")),
+        _q(d.get("valid_from"))),
+    "brand_pct_plan_applied": lambda d: "Применены запланированные наценки брендов (%d): версия настроек %s → %s" % (
+        len(d.get("rows") or []), _q(d.get("from")), _q(d.get("to"))),
     "client_warehouses_changed": lambda d: "Склады клиента %s: %s → %s" % (_q(d.get("subject")), _wh_text(d.get("was")), _wh_text(d.get("now"))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
