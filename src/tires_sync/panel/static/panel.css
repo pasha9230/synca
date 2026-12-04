@@ -563,7 +563,11 @@ a.menu-item{text-decoration:none}
 .feed li{padding:var(--s-2) var(--s-3);background:var(--gray-50);border-radius:var(--r-md);font-size:var(--fs-sm);overflow-wrap:anywhere;min-width:0}
 .feed li.is-note{background:var(--warn-50);border:1px solid var(--warn-200)}
 .feed li.is-red{background:var(--err-50);border:1px solid var(--err-200);color:var(--err-700)}
+.feed li.is-target,.is-target{outline:3px solid var(--warn-500);outline-offset:2px;border-radius:var(--r-md);animation:target-glow 2.4s ease-out 1}
+@keyframes target-glow{0%{background-color:var(--warn-200)}}
+@media (prefers-reduced-motion:reduce){.is-target{animation:none}}
 .feed time{color:var(--gray-500);margin-right:var(--s-2)}
+.feed .feed-anchor{display:block;height:0;scroll-margin-top:96px}
 .feed .feed-clip{white-space:pre-line}
 .feed .feed-clip.is-folded{display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .feed .feed-more{margin-top:var(--s-1);padding:0;border:0;background:none;color:var(--primary-700);font-size:var(--fs-sm);cursor:pointer;text-decoration:underline}
