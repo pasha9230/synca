@@ -14,10 +14,10 @@ was made. Priority: an exact term beats a general one — season first, then the
 Bonus or discount (the owner 2026-12-03, `kind_of` / `counted`, the one rule of every money path): the supplier's % of a brand is either a
 BONUS (paid back later: it adds to the profit) or a DISCOUNT (already inside the WebMIM price «Цена MIM», the price we really paid: adding it
 again counts it twice). Told by the brand's % in «Бренды и наценки» (the feed's active pricing, «BRAND|season» → pct_small / pct_large) for
-the position's season and size (≤ R17 small, > R17 large): a markdown (< 0) = bonus brand → supplier % + ЁЖ %; a markup (> 0) or exactly
-0 (the owner 2026-12-04) = discount brand → ЁЖ % only (the supplier % is not added and the purchase gets no further discount). Unknown →
+the position's season and size (≤ R17 small, > R17 large): a markdown (< 0) or exactly 0 = bonus brand → supplier % + ЁЖ %
+(the owner 2026-12-04: «(бонус − уценка) + ЕЖ»; with no bonus the term is 0 and only ЁЖ is left); a markup (> 0) = discount brand → ЁЖ % only (the supplier % is not added and the purchase gets no further discount). Unknown →
 bonus (as before 2026-12-03, never made up): the brand (or its season) not in the pricing, no pricing at all; the position's season not
-priced and the brand's other seasons of that size not all ≥ 0; the size not known and the two sizes of different signs. The brand key is
+priced and the brand's other seasons of that size not all > 0; the size not known and the two sizes of different signs. The brand key is
 exact («S2:…» of another warehouse is its own brand). The sign is the one IN FORCE ON THE DAY of the order or the sale (the owner
 2026-12-04, brand_history.DatedPricing): a change of a brand's % from the 1st never turns the orders and sales before it."""
 from __future__ import annotations
@@ -83,7 +83,7 @@ def kind_of(pricing: Optional[dict], brand_key: str, season: str, diameter, day:
                 values.append(float(r[side]))
             except (KeyError, TypeError, ValueError):
                 return BONUS
-    return DISCOUNT if values and all(v >= 0 for v in values) else BONUS
+    return DISCOUNT if values and all(v > 0 for v in values) else BONUS
 
 
 def counted(term: Optional[dict], pricing: Optional[dict], brand_key: str, season: str, diameter, day: Optional[str] = None) -> Optional[dict]:

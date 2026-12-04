@@ -151,9 +151,9 @@ def test_a_brand_added_later_is_unknown_before_it(conn):
     assert calc_terms.kind_of(p, "KUMHO", "summer", 16, "2026-12-01") == "discount"
 
 
-def test_zero_is_a_discount_and_a_brand_not_priced_stays_a_bonus():
+def test_zero_and_a_brand_not_priced_are_a_bonus():
     p = {"B|winter": {"pct_small": 0, "pct_large": 0}, "M|winter": {"pct_small": 0, "pct_large": -1}}
-    assert calc_terms.kind_of(p, "B", "winter", 16) == "discount" and calc_terms.kind_of(p, "B", "winter", 0) == "discount"
+    assert calc_terms.kind_of(p, "B", "winter", 16) == "bonus" and calc_terms.kind_of(p, "B", "winter", 0) == "bonus"   # (bonus − 0) + ЁЖ (the owner 2026-12-04)
     assert calc_terms.kind_of(p, "M", "winter", 18) == "bonus" and calc_terms.kind_of(p, "M", "winter", 0) == "bonus"
     assert calc_terms.kind_of(p, "Z", "winter", 16) == "bonus"
 
