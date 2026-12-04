@@ -263,17 +263,25 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
     journal = _journal(conn, account["id"])
     items = _items_of(conn, account["id"])
     lines: List[Line] = []
+    offers = getattr(parsed, "offers", {}) or {}
+
+    def names(ad_id, code):
+        """What a person may write for the ad: its Id, the position's key in the feed, the supplier's code the catalog shows
+        (TS78156, 2392473 — the feed keys positions by another number)."""
+        own = str(getattr(offers.get(code), "code", "") or "") if code else ""
+        return {n for n in (ad_id, code, own) if n}
+
     for ad_id in ids:
         code = codes.get(ad_id, "")
         line = Line(ad_id, code, pack=_pack(ad_id))
         lines.append(line)
-        if ad_id in excluded or (code and code in excluded):
+        if names(ad_id, code) & excluded:
             line.skip = SKIP_EXCLUDED
             continue
         if not code:
             line.skip = SKIP_NO_CODE
             continue
-        if listed is not None and code not in listed and ad_id not in listed:     # the list takes codes or ad Ids (the field says so)
+        if listed is not None and not names(ad_id, code) & listed:            # the list takes codes or ad Ids (the field says so)
             line.skip = SKIP_NOT_LISTED
             continue
         offer = parsed.offers.get(code)
@@ -293,9 +301,9 @@ def plan(conn, account: dict, parsed, feed_root, cfg: dict, client: Optional[Avi
             continue
         if status == "restored" or (status in ("sent", "failed") and quantity == 0):   # already 0, or Avito refused 0 (a deleted ad): never again
             continue
-        if listed is not None and code not in listed and ad_id not in listed:
+        if listed is not None and not names(ad_id, code) & listed:
             continue
-        if ad_id in excluded or (code and code in excluded):
+        if names(ad_id, code) & excluded:
             continue
         lines.append(Line(ad_id, code, quantity=0, avito_id=avito_id, gone=True, target=0))
     now = now or moscow_now()

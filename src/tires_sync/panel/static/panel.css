@@ -894,3 +894,20 @@ tr[data-href].is-link:hover td,li[data-href].is-link:hover{background:var(--gray
 .kind-mark.kind--violet{box-shadow:inset 3px 0 0 var(--stage-violet)} .kind-mark.kind--violet-light{box-shadow:inset 3px 0 0 var(--stage-violet-light)} .kind-mark.kind--blue{box-shadow:inset 3px 0 0 var(--stage-blue)} .kind-mark.kind--sky{box-shadow:inset 3px 0 0 var(--stage-sky)} .kind-mark.kind--teal{box-shadow:inset 3px 0 0 var(--stage-teal)} .kind-mark.kind--green{box-shadow:inset 3px 0 0 var(--stage-green)} .kind-mark.kind--green-dark{box-shadow:inset 3px 0 0 var(--stage-green-dark)} .kind-mark.kind--amber{box-shadow:inset 3px 0 0 var(--stage-amber)} .kind-mark.kind--amber-dark{box-shadow:inset 3px 0 0 var(--stage-amber-dark)} .kind-mark.kind--orange{box-shadow:inset 3px 0 0 var(--stage-orange)} .kind-mark.kind--red{box-shadow:inset 3px 0 0 var(--stage-red)} .kind-mark.kind--brown{box-shadow:inset 3px 0 0 var(--stage-brown)} .kind-mark.kind--gray{box-shadow:inset 3px 0 0 var(--stage-gray)} .kind-mark.kind--gray-light{box-shadow:inset 3px 0 0 var(--stage-gray-light)}
 .kind-dot.kind--violet{background:var(--stage-violet)} .kind-dot.kind--violet-light{background:var(--stage-violet-light)} .kind-dot.kind--blue{background:var(--stage-blue)} .kind-dot.kind--sky{background:var(--stage-sky)} .kind-dot.kind--teal{background:var(--stage-teal)} .kind-dot.kind--green{background:var(--stage-green)} .kind-dot.kind--green-dark{background:var(--stage-green-dark)} .kind-dot.kind--amber{background:var(--stage-amber)} .kind-dot.kind--amber-dark{background:var(--stage-amber-dark)} .kind-dot.kind--orange{background:var(--stage-orange)} .kind-dot.kind--red{background:var(--stage-red)} .kind-dot.kind--brown{background:var(--stage-brown)} .kind-dot.kind--gray{background:var(--stage-gray)} .kind-dot.kind--gray-light{background:var(--stage-gray-light)}
 .kind-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--stage-violet)}
+/* «Подключения → Авито → аккаунт» (2026-12-04): the top card and the tabs of the blocks (avito_account.js); without JS every block is open */
+.acc-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--s-2)}
+.acc-sum-item{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border:1px solid var(--gray-200);border-radius:var(--r-md);color:var(--gray-900);text-decoration:none!important;min-width:0}
+a.acc-sum-item:hover{border-color:var(--gray-300);background:var(--gray-50)}
+.acc-sum-item b{overflow-wrap:anywhere}
+.acc-tools{display:flex;align-items:center;gap:var(--s-2);margin:var(--s-2) 0}
+.acc-search{flex:1;max-width:420px}
+.acc-tabs{margin-bottom:var(--s-3);flex-wrap:wrap;row-gap:var(--s-2)}
+.acc-pane{display:flex;flex-direction:column;gap:var(--s-4)}
+.acc-pane[hidden]{display:none}
+.acc-pane-intro{margin:0}
+.acc-miss{display:none!important}
+.acc-searching .acc-tabs a.is-active{color:var(--gray-500);border-bottom-color:transparent}
+.acc-fold{border:1px dashed var(--gray-300);border-radius:var(--r-lg);padding:var(--s-3) var(--s-4);background:var(--gray-0)}
+.acc-fold>summary{cursor:pointer;font-weight:600;min-height:28px;display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap}
+.acc-fold[open]>summary{margin-bottom:var(--s-3)}
+.acc-fold>.card+.card{margin-top:var(--s-4)}

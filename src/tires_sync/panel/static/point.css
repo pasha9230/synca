@@ -112,8 +112,8 @@
   body.pt-ui .main,body.pt-ui .page{padding:0;margin:0;min-width:0;max-width:none;overflow:visible}
   body.pt-ui .msgs{margin:8px 16px 0}
   body.pt-ui{min-width:0;background:var(--pt-bg-layout, #f5f5f5)}
-  body.pt-ui.pt-whatsnew-page .page,body.pt-ui.pt-tasks-page .page,body.pt-ui.pt-plain-page .page{padding:12px 16px 84px}   /* 16 px from the edges, the bottom menu under */
-  .pt{max-width:none;padding:0 0 84px}
+  body.pt-ui.pt-whatsnew-page .page,body.pt-ui.pt-tasks-page .page,body.pt-ui.pt-plain-page .page{padding:12px 16px calc(84px + env(safe-area-inset-bottom))}   /* space for the bottom menu and device inset */
+  .pt{max-width:none;padding:0 0 calc(84px + env(safe-area-inset-bottom))}
   .pt-top{background:var(--pt-bg);border-bottom:1px solid var(--pt-border-2);padding:8px 16px;margin:0 0 12px}
   .pt-menu{display:block}
   .pt-top{flex-wrap:wrap;row-gap:8px}
@@ -181,7 +181,7 @@
    The card: one column, the window of the order first, «Задачи по заказу» and the chats under it, the buttons under a finger. */
 .pt-chats-back{display:none}
 @media (max-width:1023px){
-  body.pt-chats-page .page,body.pt-card-page .page{padding:12px 12px 84px}
+  body.pt-chats-page .page,body.pt-card-page .page{padding:12px 12px calc(84px + env(safe-area-inset-bottom))}
   body.pt-chats-page .page-head .sub{display:none}
   body.pt-chats-page .page-head h1{font-size:20px}
   body.pt-chats-page.is-chat-open .page-head{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}   /* the h1 stays for a screen reader */
