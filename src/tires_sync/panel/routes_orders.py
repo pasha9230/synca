@@ -17,6 +17,7 @@ from ..amounts import parse_amount
 from ..avito import AvitoClient
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
+from .. import order_partial as order_partial_store
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from . import economics_view, service
@@ -1421,6 +1422,39 @@ def register(app) -> None:
             flash(str(err), "error")
         return redirect("/orders/%d" % card_id)
 
+    @app.route("/orders/<int:card_id>/partial-issue", methods=["GET", "POST"])
+    @login_required
+    def order_partial_issue(card_id):
+        """«Частичная выдача» of the office (order_partial, №78, the owner 2026-12-03): the same window as the point's «Частично»."""
+        from .. import order_partial
+        import secrets
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        if own_point() is not None:                                       # a point gives in part on «Рабочее место»
+            abort(403)
+        why = order_partial.why_not(conn, card)
+        if why:
+            flash(why, "error")
+            return redirect("/orders/%d" % card_id)
+
+        def window(card, form, error):
+            return render_template("partial_issue.html", card=card, label=manager.label(card), lines=order_partial.held(card), form=form or {},
+                                   error=error, token=secrets.token_hex(12), action="/orders/%d/partial-issue" % card["id"],
+                                   name=form.get("name", "") if form else "",
+                                   phone=form.get("phone", "") if form else "",
+                                   p=None, back="/orders/%d" % card["id"], point=False)
+        if request.method == "GET":
+            return window(card, {}, "")
+        form = request.form
+        given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
+        try:
+            new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""))
+        except orders.OrderError as err:
+            return window(orders.get_card(conn, card_id), form, str(err)), 400
+        flash("Выдано частично: заказ на этапе «%s», остаток — заказ №%d на «%s»." % (
+            orders.stage_name(conn, "done"), new, orders.stage_name(conn, "oth")), "ok")
+        return redirect("/orders/%d" % card_id)
+
     @app.route("/orders/<int:card_id>/chain-unlink", methods=["POST"])
     @login_required
     def order_chain_unlink(card_id):
@@ -1602,6 +1636,7 @@ def register(app) -> None:
             back_ask=_back_ask(card),
             arrived_untold=_arrived_untold(conn, card),
             chain=order_chain.others(conn, card_id),
+            partial_btn=own_point() is None and can_post("order_partial_issue") and order_partial_store.why_not(conn, card) is None,   # №78
             merge_into=order_merge_store.into(conn, card_id), merge_ref=order_merge_store.is_ref(conn, card_id), merge_sources=order_merge_store.sources(conn, card_id),
             merge_why=order_merge_store.why_not_unmerge(conn, card_id) if order_merge_store.is_target(conn, card_id) else None,
             merge_items=order_merge_store.items_of(conn, card_id), merge_unordered=order_merge_store.unordered(conn, card),
@@ -2530,7 +2565,11 @@ def register(app) -> None:
     def order_sale_reverse(card_id):
         conn = get_conn()
         card_or_404(conn, card_id)
-        count = orders.reverse_sales(conn, card_id, local_iso(), author())
+        try:
+            count = orders.reverse_sales(conn, card_id, local_iso(), author())
+        except orders.OrderError as err:
+            flash(str(err), "error")
+            return back(card_id, "money")
         flash("Продажа сторнирована." if count else "Записанной продажи нет.")
         return back(card_id, "money")
 

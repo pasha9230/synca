@@ -64,7 +64,7 @@
 {% else %}<div class="mp-actions">
 {% if not row.here %}{{ press(c, row, "arrived", "Приехал", "btn--primary") }}{# «Едут»: one button (the owner 2026-10-30) #}
 {% elif row.intercity %}{{ press(c, row, "shipped", "Передал курьеру ТК", "btn--primary mp-btn--big", "Передать заказ № %s курьеру ТК?"|format(row.label), "Шины и этикетки отданы курьеру; клиенту уйдёт сообщение, заказ закроется («Выполнено»).", "Передал") }}{# no «ОТКАЗ»: no client comes #}
-{% else %}{{ press(c, row, "issued", "Выдал", "btn--primary mp-btn--big", "Выдать заказ № %s?"|format(row.label), who ~ " забирает заказ; он закроется.", "Выдал") }}{{ refuse(c, row) }}{% endif %}
+{% else %}{{ press(c, row, "issued", "Выдал", "btn--primary mp-btn--big", "Выдать заказ № %s?"|format(row.label), who ~ " забирает заказ; он закроется.", "Выдал") }}{% if row.partial_url %}<a class="btn btn--secondary mp-btn" href="{{ row.partial_url }}" data-partial-open>Частично</a>{% endif %}{{ refuse(c, row) }}{% endif %}
 </div>{% endif %}
 {% if row.undo %}<div class="{{ 'mp-undo' if row.undo.action == 'arrived' else 'mp-actions' }}" data-card-undo>{{ undo_btn(c, row.undo, row.label) }}</div>{% endif %}
 {{ more(c, row) }}

@@ -250,6 +250,12 @@ def test_the_list_mode_takes_only_the_listed_codes(world):
     assert (p["102"].quantity, p["102-x4"].quantity) == (8, 2)
     by_id = lines_by_id(avito_stock.plan(world.conn, world.account, unload({"101": 5, "102": 8}), world.root, cfg("list", ["102-x4"])))
     assert by_id["102-x4"].quantity == 2 and by_id["102"].skip == avito_stock.SKIP_NOT_LISTED   # an ad Id in the list: only that ad
+    parsed = unload({"101": 5, "102": 8})
+    parsed.offers["102"].code = "TS78156"                                    # the supplier's code the catalog shows, not the feed's key
+    by_supplier = lines_by_id(avito_stock.plan(world.conn, world.account, parsed, world.root, cfg("list", ["TS78156"])))
+    assert (by_supplier["102"].quantity, by_supplier["102-x4"].quantity) == (8, 2) and by_supplier["101"].skip == avito_stock.SKIP_NOT_LISTED
+    skipped = lines_by_id(avito_stock.plan(world.conn, world.account, parsed, world.root, cfg("all", exclude=["TS78156"])))
+    assert skipped["102"].skip == avito_stock.SKIP_EXCLUDED and skipped["101"].quantity == 5
 
 
 def test_an_ad_without_its_avito_id_is_looked_up_or_skipped(world):

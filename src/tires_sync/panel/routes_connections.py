@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
+from .. import avito_report, avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
 from ..avito import AvitoAuthError, AvitoClient, AvitoError
 from ..secretbox import SecretKeyError
 from ..settings_store import StaleDraftError, active_settings, get_active
@@ -319,7 +319,8 @@ def register(app) -> None:
                 title_fields=feed_module.TITLE_FIELDS, photo_style=connections.get_photo_style(conn, account_id),
                 stock=avito_stock.config(conn, account_id), stock_summary=avito_stock.summary(conn, account_id),
                 price_mode=price_push.mode(conn, account_id), price_summary=price_push.summary(conn, account_id)),
-            phones=service.phone_reconciliation(conn, app.config.get("FEED_ROOT")), tire_types=connections.TIRE_TYPES)
+            phones=service.phone_reconciliation(conn, app.config.get("FEED_ROOT")), tire_types=connections.TIRE_TYPES,
+            report=avito_report.load(conn, account_id))        # only shown: the top card «Последняя выгрузка» (2026-12-04), nothing is asked of Avito
 
     def save_webmim(supplier_id, owner):
         """Saves the WebMIM form; returns False (after flashing why) when it is invalid."""
