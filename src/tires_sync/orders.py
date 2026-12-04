@@ -791,7 +791,11 @@ def _clean(key: str, value, conn):
 def add_event(conn, card_id, now: str, author: str, kind: str, text: str, level: str = "") -> None:
     """A record of the order journal; its colour (order_alerts) is given or follows from the kind and the text."""
     level = order_alerts.check_level(level) if level else order_alerts.level_for(kind, text)
-    conn.execute("INSERT INTO order_event (order_id, at, author, kind, text, level) VALUES (?,?,?,?,?,?)", (card_id, now, author, kind, text, level))
+    event_id = conn.execute("INSERT INTO order_event (order_id, at, author, kind, text, level) VALUES (?,?,?,?,?,?)",
+                            (card_id, now, author, kind, text, level)).lastrowid
+    if level in ("red", "yellow") or kind == "handoff":                 # an alert that needs a person: its task of «Задачи» (2026-12-04)
+        from . import alert_tasks
+        alert_tasks.on_event(conn, card_id, event_id, now, author, kind, text, level)
 
 
 def list_events(conn, card_id) -> List[dict]:
