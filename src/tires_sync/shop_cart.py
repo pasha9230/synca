@@ -267,7 +267,8 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
             raise CartError("%s: не больше %d шт. в одной строке заказа." % (_client_name(l.item), MAX_QTY))
     if expected_total is not None and expected_total != total(cart_lines):
         raise CartError("Цены изменились: было %s ₽, стало %s ₽. Проверьте корзину и оформите снова." % (_rub(expected_total), _rub(total(cart_lines))))
-    stage = orders.ensure_from_point_stage(conn)              # it saves the stage it makes: before the order's own transaction
+    from . import order_channel                               # the funnel «B2B» (2026-12-04); none — «Передано с точки» as before;
+    stage = order_channel.shop_stage(conn, now)               # it saves what it makes: before the order's own transaction
     extra = " ".join(str(extra or "").split())[:400]
     comment = " ".join(str(comment or "").split())[:orders.MAX_COMMENT - ADDRESS_MAX - 40 - (len(extra) + 2 if extra else 0)]
     text = ("Самовывоз: %s" % point["name"]) if point else ("Доставка: %s" % contacts["address"])
@@ -448,7 +449,8 @@ def cancel(conn, login: str, order_id, now: str) -> dict:
         card = orders.get_card(conn, int(order_id))
         if not cancellable(conn, card):
             raise CartError("Заказ уже в работе у поставщика. Чтобы отменить, напишите менеджеру.")
-        moved = orders.move_card(conn, card["id"], stage[0], now, login, changes={"cancel_reason": orders.cancel_reason_of(*CANCEL_REASON)})
+        own = orders.role_stage(conn, "cancel", card)         # «Отмена» of the order's own funnel («B2B», 2026-12-04)
+        moved = orders.move_card(conn, card["id"], own["id"] if own else stage[0], now, login, changes={"cancel_reason": orders.cancel_reason_of(*CANCEL_REASON)})
     except orders.OrderError:
         conn.rollback()                                       # the why is the red record of the order's journal (move_card): staff words
         raise CartError("Отменить не получилось. Напишите менеджеру.")

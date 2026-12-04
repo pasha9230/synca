@@ -13,7 +13,7 @@ from http_fakes import ScriptedHttp
 from panel_helpers import login, post
 from test_roles import sign_in
 from test_shop import make_shop, page, set_ours
-from tires_sync import connections, order_points, order_notify, orders, shop_cart, store, users
+from tires_sync import connections, order_channel, order_points, order_notify, orders, shop_cart, store, users
 from tires_sync.secretbox import SecretBox
 
 NOW = "2026-10-07T12:00:00"
@@ -99,7 +99,8 @@ def test_the_cart_changes_and_empties(tmp_path):
 
 # ---- the checkout ------------------------------------------------------------------------------------------------------------------
 
-def test_the_order_lands_on_from_point_with_the_manager_the_clients_price_and_the_source(tmp_path):
+def test_the_order_lands_on_b2b_with_the_manager_the_clients_price_and_the_source(tmp_path):
+    """2026-12-04: the first stage of the funnel «B2B» (made with the first order), no more «Передано с точки» of «Воронка 1»."""
     app, client, conn, tg, pid = shop(tmp_path)
     ks = keys(page(client))
     add(client, ks[0], qty="4")
@@ -108,14 +109,17 @@ def test_the_order_lands_on_from_point_with_the_manager_the_clients_price_and_th
     assert r.status_code == 302
     card_id = int(r.headers["Location"].rsplit("/", 1)[1])
     card = orders.get_card(conn, card_id)
-    assert card["stage"]["code"] == "from_point" and card["responsible"] == "zaman1" and card["source"] == "shop"
+    b2b = order_channel.b2b_pipeline(conn)
+    assert b2b and b2b != orders.DEFAULT_PIPELINE and card["stage"]["pipeline_id"] == b2b
+    assert card["stage"]["code"] == "new" and card["stage"]["name"] == order_channel.B2B_NEW
+    assert card["responsible"] == "zaman1" and card["source"] == "shop"
     assert card["point_id"] == pid and card["client_phone"] == "+79001112233" and "Самовывоз: Бета" in card["comment"]
     assert sorted((i["goods_id"], i["qty"], i["sale_unit"]) for i in card["items"]) == [("77001", 4, 13580), ("77002", 2, 65190)]
     assert all(i["fee_pct"] == 0 and i["supplier_price"] > 0 for i in card["items"])  # the unit economy has the purchase; no fee of Avito
     assert shop_cart.cart(conn, "buyer") == {} and shop_cart.profile(conn, "buyer")["address"] == "г. Тест, ул. Первая, 1"
     mine = page(client, r.headers["Location"])
     assert "Заказ №%d принят, менеджер свяжется" % card_id in mine and "Принят" in mine
-    for secret in ("12345", "54321", "77001", "SECRETCODE", "zaman1", "Передано с точки", "supplier"):
+    for secret in ("12345", "54321", "77001", "SECRETCODE", "zaman1", "Передано с точки", order_channel.B2B_NEW, "supplier"):
         assert secret not in mine, secret
 
 

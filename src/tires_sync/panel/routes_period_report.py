@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from flask import Response, abort, current_app, flash, redirect, render_template, request
 
-from .. import finance, finance_ledger, period_report as pr
+from .. import finance, finance_ledger, order_channel, period_report as pr
 from .common import author, get_conn, login_required
 from .routes_finance import _names, _who
 from .routes_orders import local_iso, local_now
@@ -60,7 +60,8 @@ def _view(conn, kind: str, start: str, end: str, kept=None):
                            kinds=pr.KINDS, prev=_shift(kind, start, end, -1), next=_shift(kind, start, end, 1), query=_query(kind, start, end),
                            settle=pr.settlements(conn, covered) if closed else [], fixes=pr.corrections(conn, covered),
                            wallets=wallets, history=pr.history(conn), settings=pr.settings(conn), chats=pr.chats(conn),
-                           sends=pr.sends(conn, kept["id"]) if kept else [], names=_names(conn), can_close=end < today)
+                           sends=pr.sends(conn, kept["id"]) if kept else [], names=_names(conn), can_close=end < today,
+                           channel_choices=order_channel.choices(conn), back_path=request.full_path.rstrip("?"))
 
 
 def register(app) -> None:

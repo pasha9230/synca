@@ -1020,6 +1020,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "order_card", "prepay_amount", "REAL NOT NULL DEFAULT 0")      # its sum, ₽: required while ticked (orders.needs_prepay_sum)
     _add_column(conn, "order_card", "wait_wish", "TEXT NOT NULL DEFAULT ''")         # «Лист ожидания» of the new order (2026-11-26): what the client waits for, in words
     _add_column(conn, "order_card", "wait_analogs", "INTEGER NOT NULL DEFAULT 0")    # 1: «можно другие бренды» (was «подойдут аналоги»)
+    _add_column(conn, "order_card", "sale_channel", "INTEGER NOT NULL DEFAULT 0")    # «Канал» chosen by hand (2026-12-04): split_channel.id, 0 = found as before (order_channel)
     _add_column(conn, "order_card", "wait_other_sizes", "INTEGER NOT NULL DEFAULT 0")   # 1: «можно другие размеры» (a neighbour size)   # the number of the order of 4 Точки, «Оформил вручную» (order_supplier)
     # order_arrival of the first version (2026-11-25): the point, the tyres and the day it left came after (the review 2026-11-26)
     _add_column(conn, "order_arrival", "point_id", "INTEGER")
@@ -1109,6 +1110,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    # the funnel «B2B» (2026-12-04, order_channel): made once where the base has orders of the clients' catalog; a new base gets it with
+    # its first such order
+    if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(
+            "SELECT 1 FROM app_state WHERE key = 'b2b_pipeline'").fetchone():
+        from . import order_channel
+        order_channel.ensure_b2b(conn, moscow_iso())
 
 
 def _seed_builtin_roles(conn) -> None:
