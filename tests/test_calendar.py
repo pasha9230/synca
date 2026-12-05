@@ -132,7 +132,7 @@ def test_a_point_sees_its_own_orders_and_tasks_only_and_never_money(tmp_path):
                    "Аккаунт Авито", "Бета"):
         assert hidden not in html, hidden
     sc = cal.Scope(login="gamma", point=alpha)
-    assert set(sc.types()) == {"task", "delivery", "reserve", "oth", "return", "won"}
+    assert set(sc.types()) == {"task", "delivery", "reserve", "oth", "return", "won", "wait"}
     assert {e["point_id"] for e in cal.events(conn, "2026-11-30", "2026-12-31", NOW, sc) if e["type"] != "task"} == {alpha}
     assert gamma.get("/calendar?point=%d&t=payout" % beta).status_code == 200               # a filter of another point says nothing
     assert "Ольга" not in gamma.get("/calendar?point=%d&day=2026-12-08&view=day" % beta).get_data(as_text=True)
@@ -243,3 +243,62 @@ def test_the_owner_working_as_a_point_sees_that_point_only(tmp_path):
         assert hidden not in html, hidden
     html = client.get("/calendar?view=day&day=2026-12-08").get_data(as_text=True)
     assert "Ольга" not in html and "офису — задача" not in html
+
+
+def waiting(conn, point_id, name, stay):
+    return card(conn, point_id, name, "wait", entered_at=stay)
+
+
+def wait_task(conn, card_id, stay, rule, made, title="Позиция появилась: предложите клиенту", status="pending", result=""):
+    cur = conn.execute("INSERT INTO order_task (order_id, rule_id, entered_at, kind, stage_id, status, title, result, created_at) "
+                       "VALUES (?, ?, ?, 'remind', 0, ?, ?, ?, ?)", (card_id, rule, stay, status, title, result, made))
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_the_waiting_list_lands_on_its_days(tmp_path):
+    from tires_sync import order_wait as ow
+    app, client, tok, conn, alpha, beta = setup(tmp_path)
+    stay = "2026-12-02T10:00:00"
+    told = waiting(conn, alpha, "Жанна", stay)                                     # the offer went by itself on 04.12, no answer
+    conn.execute("INSERT INTO order_event (order_id, at, author, kind, text) VALUES (?, '2026-12-04T11:30:00', 'лист ожидания', 'chat', ?)",
+                 (told, ow.TOLD + "текст"))
+    answered = waiting(conn, alpha, "Захар", stay)                                 # a manager sent the form's words on 05.12; the client answered
+    by_form = wait_task(conn, answered, stay, ow.TASK_EXACT, "2026-12-03T09:00:00", status="done")
+    conn.execute("INSERT INTO chat_send_log (token, chat_row, at, author, status) VALUES (?, 1, '2026-12-05T12:00:00', 'owner', 'sent')",
+                 ("o%dt%d" % (answered, by_form),))
+    wait_task(conn, answered, stay, ow.TASK_REPLY, "2026-12-06T10:00:00", title=ow.TITLE_YES)
+    tasked = waiting(conn, beta, "Ирина", stay)                                    # only the task «Есть аналоги» on 03.12
+    wait_task(conn, tasked, stay, ow.TASK_ANALOG, "2026-12-03T09:00:00", title=ow.TITLE_ANALOG)
+    plain = waiting(conn, beta, "Кира", "2026-12-01T15:00:00")                     # nothing found yet
+    old = waiting(conn, alpha, "Лев", stay)                                        # a task of the former stay is not this one
+    wait_task(conn, old, "2026-11-20T10:00:00", ow.TASK_EXACT, "2026-11-21T09:00:00")
+    left = card(conn, alpha, "Марк", "placed", entered_at="2026-12-03T10:00:00")  # left the stage: nothing
+    conn.execute("INSERT INTO order_event (order_id, at, author, kind, text) VALUES (?, '2026-12-03T09:00:00', 'лист ожидания', 'chat', ?)",
+                 (left, ow.TOLD + "текст"))
+    conn.commit()
+    found = [e for e in cal.events(conn, "2026-11-30", "2026-12-31", NOW, office()) if e["type"] == "wait"]
+    got = {(e["order_id"], e["day"], e["title"].split(", заказ")[0].split(": заказ")[0], e["done"]) for e in found}
+    assert got == {
+        (told, "2026-12-04", "Лист ожидания: предложение отправлено", True),
+        (told, "2026-12-04", "Лист ожидания: ждём ответ клиента", False),
+        (answered, "2026-12-05", "Лист ожидания: предложение отправлено", True),
+        (tasked, "2026-12-03", "Лист ожидания: задача поставлена", False),
+        (plain, "2026-12-01", "В листе ожидания с 01.12", False),
+        (old, "2026-12-02", "В листе ожидания с 02.12", False),
+    }
+    wait = next(e for e in found if e["order_id"] == told and not e["done"])
+    assert "ждём ответ с 04.12, прошло дней: 6" in wait["note"] and wait["href"] == "/orders/%d" % told and not wait["late"]
+    assert not [e for e in cal.overdue(conn, NOW, office()) if e["type"] == "wait"]   # no term: never late
+    assert [e for e in cal.events(conn, "2026-12-10", "2026-12-31", NOW, office()) if e["type"] == "wait"] == []
+    # the filter of the type, the point's own only
+    only = cal.events(conn, "2026-11-30", "2026-12-31", NOW, office(), cal.Filters(types=["wait"]))
+    assert {e["type"] for e in only} == {"wait"}
+    assert not [e for e in cal.events(conn, "2026-11-30", "2026-12-31", NOW, office(), cal.Filters(types=["task"])) if e["type"] == "wait"]
+    mine = cal.events(conn, "2026-11-30", "2026-12-31", NOW, cal.Scope(login="gamma", point=beta))
+    assert {e["order_id"] for e in mine if e["type"] == "wait"} == {tasked, plain}
+    html = client.get("/calendar?view=month&day=2026-12-04&t=wait").get_data(as_text=True)
+    assert "Лист ожидания" in html and "Жанна" in html and "Пётр" not in html
+    gamma = manager(app, conn, alpha)
+    html = gamma.get("/calendar?view=month&day=2026-12-04").get_data(as_text=True)
+    assert "Жанна" in html and "Кира" not in html and "Ирина" not in html
