@@ -112,6 +112,7 @@ def register(app) -> None:
     @login_required
     def tasks_page():
         conn, me = get_conn(), current_user()["login"]
+        me = order_notify.task_login(conn, me, _main(app))       # the shared password: the owner's tasks (2026-12-05)
         point = is_point()
         office = may_take()
         tab = request.args.get("tab", "mine")

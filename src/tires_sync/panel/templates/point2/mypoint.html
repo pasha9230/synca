@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
 {% from "_oth_point_return.html" import buyer, not_taken with context %}
 {% from "_notify_switch.html" import notify_switch %}
@@ -49,7 +50,7 @@
 <article class="mp-card p2-card{% if row.here %} mp-card--here{% endif %}{% if row.asked %} mp-card--ask{% endif %}" id="order-{{ c.id }}" data-order="{{ c.id }}"{% if row.asked %} data-question="{{ c.id }}"{% endif %}>
 <div class="p2-main">
 <div class="p2-no"><span class="mp-no" data-no>№ {{ c.webmim_number or "панель %d"|format(c.id) }}</span>{% if row.order_date %}<span class="mp-date" data-order-date>от {{ row.order_date }}</span>{% endif %}</div>
-<div class="p2-tags"><span class="p2-tag {{ 'p2-tag--ok' if row.here else ('p2-tag--grey' if row.oth and not row.ret_label else 'p2-tag--warn') }}" data-stage-tag>{{ stage_tag(row) }}</span>{% if row.intercity %}<span class="p2-tag p2-tag--purple" data-intercity-tag>В другой город</span>{% endif %}</div>
+<div class="p2-tags"><span class="p2-tag {{ 'p2-tag--ok' if row.here else ('p2-tag--grey' if row.oth and not row.ret_label else 'p2-tag--warn') }}" data-stage-tag>{{ stage_tag(row) }}</span>{{ handed_badge("order", c.id, True) }}{% if row.intercity %}<span class="p2-tag p2-tag--purple" data-intercity-tag>В другой город</span>{% endif %}</div>
 <div class="p2-info">
 {# the tyres first, then the client (the owner 2026-10-30); «На ОТХ»: the client is gone, the tyres only; the phone is in «Подробнее».
    «На ОТХ» (the owner 2026-11-09): a block of each position — the supplier's name, «Кол-во: N шт.», «Цена:» the order's price × the pieces #}

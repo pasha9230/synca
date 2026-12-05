@@ -21,7 +21,9 @@ def cheap_hashes(monkeypatch):
 
 @pytest.fixture
 def told(monkeypatch):
-    sent = []
+    from tires_sync import critical
+    monkeypatch.setattr(critical, "TELEGRAM_ONLY_CRITICAL", False)     # the Telegram message; while only the critical go there, the bell
+    sent = []                                                         # row order_alerts.handover_rows tells (test_owner_login_fallback)
     monkeypatch.setattr(order_notify, "tell_people", lambda conn, box, logins, text, **kw: sent.append((list(logins), text)) or "ok")
     return sent
 
@@ -71,7 +73,7 @@ def test_the_office_sees_the_light_and_takes_the_client(w):
     give(w)
     for who in ("owner", "partner"):
         listing = w[who].get("/chats?acc=all").get_data(as_text=True)
-        assert "передан с точки Альфа" in listing and "is-handed" in listing
+        assert "Передано точкой «Альфа»" in listing and 'data-handed-mark="open"' in listing and "is-handed" in listing
         assert "Взять клиента" in w[who].get("/chats/%d" % chat).get_data(as_text=True)
         assert "/chats/%d" % chat in w[who].get("/tasks?tab=mine").get_data(as_text=True)               # the task leads to the chat
     assert "Взять клиента</button>" not in w["manager"].get("/chats/%d" % chat).get_data(as_text=True)
@@ -80,7 +82,8 @@ def test_the_office_sees_the_light_and_takes_the_client(w):
     assert chat_handover.open_of(conn) == {} and open_tasks(conn, chat) == []
     done = conn.execute("SELECT done_at IS NOT NULL, done_by FROM callback_task WHERE chat_row = ?", (chat,)).fetchall()
     assert done == [(1, "zaman"), (1, "zaman")]
-    assert "передан с точки" not in w["owner"].get("/chats?acc=all").get_data(as_text=True)
+    listing = w["owner"].get("/chats?acc=all").get_data(as_text=True)                                   # the mark stays, quiet (2026-12-05)
+    assert 'data-handed-mark="open"' not in listing and 'data-handed-mark="taken"' in listing and "Передано точкой «Альфа»" in listing
     assert give(w).status_code == 302 and len(chat_handover.open_of(conn)) == 1                         # taken: may be handed over again
 
 

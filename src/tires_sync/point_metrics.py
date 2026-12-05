@@ -96,8 +96,9 @@ def report(conn, start: str, end: str, point_id: Optional[int] = None) -> dict:
         got = row_of(p["id"])
         issued = conn.execute("SELECT COUNT(*) FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.point_id = ? AND s.code IN ('done', 'shipped') "
                               "AND c.entered_at >= ? AND c.entered_at < ?", (p["id"], start[:10], after)).fetchone()[0]
-        handed = conn.execute("SELECT COUNT(*) FROM order_handoff WHERE point_id = ? AND created_at >= ? AND created_at < ?",
-                              (p["id"], start[:10], after)).fetchone()[0]
+        handed = conn.execute("SELECT (SELECT COUNT(*) FROM order_handoff WHERE point_id = ? AND created_at >= ? AND created_at < ?) + "
+                              "(SELECT COUNT(*) FROM chat_handover WHERE point_id = ? AND at >= ? AND at < ?)",     # + «Чаты» (2026-12-05)
+                              (p["id"], start[:10], after, p["id"], start[:10], after)).fetchone()[0]
         rows.append(_view(dict(got, id=p["id"], name=p["name"], issued=int(issued), handed=int(handed))))
         for key in ("received", "pieces"):
             total[key] += got[key]

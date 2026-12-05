@@ -125,7 +125,7 @@ def test_the_point_cancels_its_handoff_not_taken_and_the_manager_is_told(tmp_pat
     assert any(e["level"] == "yellow" and "отменила передачу клиента" in e["text"] for e in orders.list_events(conn, order_id))
     assert told[0][0] == told[-1][0] == order_id and told[-1][1] == told[0][1] and "отменила передачу" in told[-1][2]   # whom the handoff told
     page = _text(mine.get("/my-point/handed"))
-    assert 'data-status="cancelled"' in page and "отменён точкой" in page and 'data-handoff-cancel="%d"' % order_id not in page
+    assert 'data-status="cancelled"' in page and "Отменён точкой" in page and 'data-handoff-cancel="%d"' % order_id not in page
     assert mgr.take(conn, order_id, "открыл", "worker2", NOW) is False                       # nobody takes a cancelled client
     before = len(told)
     r = post(mine, "/my-point/handoff/%d/cancel" % order_id, "tok")                         # again: refused, nothing more

@@ -100,6 +100,24 @@ def _took(conn, chat_row) -> None:
         logging.getLogger(__name__).exception("the chat handover of chat %s could not be marked taken", chat_row)
 
 
+def _handed_all(conn) -> list:
+    """«Переданы с точек» above the office's list of chats (2026-12-05): every chat handed over and not taken, whatever the page, the tab or
+    the account of the filter — oldest first."""
+    found = chat_handover.open_of(conn)
+    if not found:
+        return []
+    names = {r[0]: r[1] or "" for r in conn.execute("SELECT id, peer_name FROM avito_chat WHERE id IN (%s)" % ",".join("?" * len(found)), list(found))}
+    return [{"chat_row": row, "point": h["point"], "at": h["at"], "name": names.get(row, "")} for row, h in found.items()]
+
+
+def handed_mark(kind: str, key):
+    """The template's mark of a handover (chat_handover.marks, the owner 2026-12-05): «Передан точкой «X»» for the office, «Передан вами»
+    for the point that handed the client over; the marks read once per request."""
+    if "handed_marks" not in g:
+        g.handed_marks = chat_handover.marks(get_conn())
+    return chat_handover.mark_for(g.handed_marks, kind, key, own_point())
+
+
 def _chat_or_404(conn, chat_row):
     chat = chats.get_chat(conn, chat_row)
     if chat is None:
@@ -157,6 +175,7 @@ def _title_search(title: str) -> str:
 
 
 def register(app) -> None:
+    app.jinja_env.globals["handed_mark"] = handed_mark
     def _product(live, traced):
         """The position behind the ad of a chat: the link to it in our catalog (not Avito's page: a click there counts as a view and may cost
         advertising money) and what the supplier had at the last unload. None when the ad is not ours."""
@@ -274,6 +293,11 @@ def register(app) -> None:
                 every = "all" if request.args.get("acc") == "all" else None
                 acc = default if every is None else None
         q = " ".join(request.args.get("q", "").split())[:SEARCH_MAX]
+        number = chats.CHAT_NUMBER.fullmatch(q) if q and chat_row is None else None
+        if number:                                                        # «Ч-7684» (2026-12-05): straight into the chat, whatever the account
+            wanted = chats.get_chat(conn, int(number.group(1)))
+            if wanted is not None and (not mine or wanted["account_id"] == acc):
+                return redirect("/chats/%d" % wanted["id"])
         answerers = _answerers(conn)
         found = _search(conn, q) if q else None
         accounts = [a for a in connections.list_accounts(conn) if (a["chats_enabled"] or a["id"] == acc) and (not mine or a["id"] == acc)]
@@ -358,12 +382,13 @@ def register(app) -> None:
         if current and mine and current["account_id"] == point_account() and not chat_of_other_point(current["id"]):   # what the POST allows
             handoff = {"action": "/chats/%d/handoff" % current["id"], "done": handed.get(current["id"])}
         take = handed.get(current["id"]) if current and not mine and can("orders", "edit") else None
+        handed_all = _handed_all(conn) if not mine else []                    # the office: every chat a point handed over
         can_send = bool(current) and any(a["id"] == current["account_id"] and a["chats_send"] and a["chats_enabled"] for a in connections.list_accounts(conn))
         offer = send_offer(conn, deal["id"], chat_row) if deal else None
         stages = orders.list_stages(conn, (deal.get("stage") or {}).get("pipeline_id") or orders.DEFAULT_PIPELINE) if deal else orders.list_stages(conn)
         if deal and own_point() is not None and deal["id"] in points.own_sales(conn, own_point()):     # its own sale: the four (and where it is)
             stages = [s for s in stages if s["code"] in points.POINT_STAGES or s["id"] == deal["stage_id"]]
-        return render_template(office_page(point_page("chats.html")), deal_note=order_notes.person_text(deal["comment"]) if deal else "", offer=offer, handoff=handoff, handed=handed, take=take, can_send=can_send, live_sig=chats.signature(conn, chat_row), reply_token=secrets.token_hex(12), image_token=secrets.token_hex(12), sends=order_autosend.office_sends(chats.pending_sends(conn, [current["id"]], local_iso()), own_point() is not None) if current else [], draft=session.get("draft_%d" % chat_row, "") if chat_row else "", rows=rows, total=total, wait_n=len(waiting), kept=kept, current=current, messages=messages, deal=deal, flt=flt, filters=FILTERS, acc=acc, filter_menus=filter_menus,
+        return render_template(office_page(point_page("chats.html")), deal_note=order_notes.person_text(deal["comment"]) if deal else "", offer=offer, handoff=handoff, handed=handed, handed_all=handed_all, take=take, can_send=can_send, live_sig=chats.signature(conn, chat_row), reply_token=secrets.token_hex(12), image_token=secrets.token_hex(12), sends=order_autosend.office_sends(chats.pending_sends(conn, [current["id"]], local_iso()), own_point() is not None) if current else [], draft=session.get("draft_%d" % chat_row, "") if chat_row else "", rows=rows, total=total, wait_n=len(waiting), kept=kept, current=current, messages=messages, deal=deal, flt=flt, filters=FILTERS, acc=acc, filter_menus=filter_menus,
                                accounts=accounts, stages=stages, statuses=chats.STATUSES, q=q, answerers=answerers, answer_names=dict(answerers),
                                unsearch="/chats" + ("?" + urlencode([kv for kv in (("f", flt), ("acc", acc or every)) if kv[1]]) if (flt or acc or every) else ""), every=every,
                                query=("?" + urlencode([kv for kv in (("f", flt), ("acc", acc or every), ("q", q)) if kv[1]])) if (flt or acc or every or q) else "")
@@ -712,15 +737,16 @@ def register(app) -> None:
         except chat_handover.HandoverError as err:
             flash(str(err))
             return back(chat_row)
-        from .. import order_notify, point_log
+        from .. import critical, order_notify, point_log
         point_log.record(conn, now, author(), point, "handoff", None, "клиент из чата %s передан офису" % deals.ref(chat_row))     # «История точки»
-        try:
-            order_notify.tell_people(conn, app.config.get("SECRET_BOX"), made["to"],
-                                     chat_handover.message(made["point"], chat_row, request.host_url.rstrip("/") + "/chats/%d" % chat_row, made["id"]),
-                                     tg_http=app.config.get("TG_HTTP") or urllib_transport, now=now, skip_logins=own_logins(conn))
+        try:                                                               # the bell: order_alerts.handover_rows, while it is not taken
+            if critical.telegram_allowed(False):
+                order_notify.tell_people(conn, app.config.get("SECRET_BOX"), made["to"],
+                                         chat_handover.message(made["point"], chat_row, request.host_url.rstrip("/") + "/chats/%d" % chat_row, made["id"]),
+                                         tg_http=app.config.get("TG_HTTP") or urllib_transport, now=now, skip_logins=own_logins(conn))
         except Exception:                                                  # the tasks and the light are there; only the message is lost
             logging.getLogger(__name__).exception("the Telegram message of a chat handover failed")
-        flash("Клиент передан %s: в «Чатах» он подсвечен, у них задача «Взять клиента»." % ("администратору и партнёру" if len(made["to"]) > 1 else "администратору"), "ok")
+        flash("Клиент передан в офис: в «Чатах» он подсвечен, у администраторов и операторов задача «Взять клиента».", "ok")
         return back(chat_row)
 
     @app.route("/chats/<int:chat_row>/take", methods=["POST"])
@@ -733,8 +759,10 @@ def register(app) -> None:
             abort(403)
         if chat_handover.take(conn, chat_row, author(), local_iso()):
             flash("Клиент взят в работу.", "ok")
-        else:
-            flash("Клиента из этого чата уже взяли.")
+        else:                                                              # two at once: one wins, the other is told who (2026-12-05)
+            who = chat_handover.taken_by(conn, chat_row)
+            from .. import users
+            flash("Клиента из этого чата уже взял %s." % users.person_name(conn, who, app.config["AUTHOR"]) if who else "Клиента из этого чата уже взяли.")
         return back(chat_row)
 
     @app.route("/chats/<int:chat_row>/wait", methods=["POST"])

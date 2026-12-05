@@ -71,8 +71,9 @@ def test_the_route_goes_to_the_telegram_of_a_panel_user_the_owner_included(tmp_p
 
 def test_a_panel_user_without_a_chat_gets_nothing_directly_and_the_owner_is_told(tmp_path):
     conn, box = env(tmp_path)
-    route = order_notify.route(conn, card(conn, "worker2"))
-    assert route["channel"] == "owner" and "worker2" in route["why"] and "Telegram" in route["why"]
+    users.add_user(conn, "worker3", "пароль-для-оператора-1", NOW, role="chats")     # worker2 is the owner found by the role (2026-12-05)
+    route = order_notify.route(conn, card(conn, "worker3"))
+    assert route["channel"] == "owner" and "worker3" in route["why"] and "Telegram" in route["why"]
 
 
 def test_somebody_who_is_not_in_the_panel_is_answered_through_the_vk_of_the_point_of_the_order(tmp_path):
@@ -226,8 +227,9 @@ def test_no_key_of_telegram_or_vk_reaches_the_feed_or_the_message_to_the_owner(t
 @pytest.mark.usefixtures("telegram_for_everything")       # the mechanics of Telegram: the setting of critical.py off (test_critical.py: the rule)
 def test_the_owner_login_comes_from_the_panel_setting_and_is_owner_by_default(tmp_path):
     conn, box = env(tmp_path)
-    assert order_notify.get_owner_login(conn) == "owner"
+    assert order_notify.get_owner_login(conn) == "worker2"                       # no setting: the active user of the role «owner» (2026-12-05)
     order_notify.set_user_chat(conn, "worker2", "555", NOW, "owner")
+    users.add_user(conn, "pavel", "пароль-для-партнёра-2", NOW, role="partner")     # the setting names an active panel user
     order_notify.set_owner_login(conn, " pavel ", NOW, "owner")
     assert order_notify.get_owner_login(conn) == "pavel" and order_notify.user_chats(conn) == {"worker2": "555"}
     assert order_notify.route(conn, card(conn, "pavel")) == {"channel": "telegram", "to": "1000", "why": "pavel"}     # the owner's chat of the failure alerts
@@ -240,7 +242,7 @@ def test_the_owner_login_comes_from_the_panel_setting_and_is_owner_by_default(tm
     assert order_notify.get_owner_login(conn) == "pavel"                                                           # a chat saved later keeps the setting
     assert [a["detail"] for a in store.list_audit(conn) if a["action"] == "owner_login"] == [{"from": "owner", "to": "pavel"}]
     order_notify.set_owner_login(conn, "", NOW, "owner")
-    assert order_notify.get_owner_login(conn) == "owner" and "owner_login" not in connections.get_config(conn, order_notify.KIND, 0)
+    assert order_notify.get_owner_login(conn) == "worker2" and "owner_login" not in connections.get_config(conn, order_notify.KIND, 0)
     with pytest.raises(orders.OrderError):
         order_notify.set_owner_login(conn, "x" * 61, NOW, "owner")
 

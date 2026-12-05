@@ -43,10 +43,69 @@ def set_user_chat(conn, login, chat_id, now: str, author: str) -> None:
     connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), "chats": chats}, now, author)
 
 
+def _owner_login_found(conn) -> tuple:
+    """(the owner's login of the alerts, whether it is a person found by the role instead of the setting). The panel setting when it names an
+    active panel user; else (no setting, or a login nobody has, or a user switched off) the first by login of the active users of the role
+    «owner» (the bug of 2026-12-05: «owner» named nobody, the tasks «Взять клиента» went to no one); with no such user, as before: the
+    setting, else «owner»."""
+    login = connections.get_config(conn, KIND, 0).get("owner_login")
+    login = str(login).strip() if isinstance(login, str) and login.strip() else ""
+    if login and users.exists(conn, login) and users.is_active(conn, login):
+        return login, False
+    row = conn.execute("SELECT u.login FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login "
+                       "WHERE COALESCE(r.role, 'owner') = 'owner' AND COALESCE(r.active, 1) = 1 ORDER BY u.login LIMIT 1").fetchone()
+    if row is not None:
+        return row[0], True
+    return login or OWNER_LOGIN, False
+
+
 def get_owner_login(conn) -> str:
-    """The login the alerts treat as the owner's (the owner's chat is the chat of the failure alerts): the panel setting, else «owner»."""
+    """The login the alerts treat as the owner's (the owner's chat is the chat of the failure alerts): _owner_login_found."""
+    return _owner_login_found(conn)[0]
+
+
+def written_owner_login(conn) -> str:
+    """The owner's login as it was before 2026-12-05: the panel setting, else «owner» (the shared password's login, panel AUTHOR). The orders
+    and the tasks written with it stay the owner's."""
     login = connections.get_config(conn, KIND, 0).get("owner_login")
     return str(login).strip() if isinstance(login, str) and login.strip() else OWNER_LOGIN
+
+
+def owner_logins(conn) -> set:
+    """Every login that is the owner's for the alerts: the person found (get_owner_login) and the written one (written_owner_login, the shared
+    password): an order «owner» answers for is still the owner's, its alert in the chat of the failure alerts."""
+    return {get_owner_login(conn), written_owner_login(conn)}
+
+
+def owner_others(conn, logins) -> List[str]:
+    """Of `logins`, who gets a Telegram of their own besides the chat of the failure alerts (the owner's notifier): all but the written owner's
+    login (that chat itself); the owner found by the role is one of them with a chat of their own, as before 2026-12-05."""
+    written = written_owner_login(conn)
+    return [x for x in logins if x != written]
+
+
+def task_login(conn, login: str, main_login: str) -> str:
+    """Whose «Мои задачи» a session sees: the shared password (the main login, no panel user) sees the owner's login of the alerts — before
+    2026-12-05 they were one login, «owner»."""
+    if login and login == main_login and not users.exists(conn, login):
+        return get_owner_login(conn)
+    return login
+
+
+def reassign_lost_owner_tasks(conn, now: str) -> int:
+    """Once a person answers as the owner (_owner_login_found by the role): the open tasks given to «owner», a login nobody has, go to them
+    (2026-12-05: «Взять клиента», «Написать поставщику…» waited for nobody). Only the open ones; the audit keeps which. Idempotent; commits."""
+    login = get_owner_login(conn)
+    if login == OWNER_LOGIN or users.exists(conn, OWNER_LOGIN):
+        return 0
+    ids = [r[0] for r in conn.execute("SELECT id FROM callback_task WHERE assignee = ? AND done_at IS NULL AND cancelled_at IS NULL ORDER BY id",
+                                      (OWNER_LOGIN,))]
+    if not ids:
+        return 0
+    conn.execute("UPDATE callback_task SET assignee = ? WHERE assignee = ? AND done_at IS NULL AND cancelled_at IS NULL", (login, OWNER_LOGIN))
+    store.write_audit(conn, now, "server", "tasks_owner_reassigned", {"from": OWNER_LOGIN, "to": login, "tasks": ids})
+    conn.commit()
+    return len(ids)
 
 
 def set_owner_login(conn, login, now: str, author: str) -> None:
@@ -54,14 +113,14 @@ def set_owner_login(conn, login, now: str, author: str) -> None:
     login = str(login or "").strip()
     if len(login) > 60:
         raise orders.OrderError("Логин администратора: до 60 знаков.")
-    old = get_owner_login(conn)
+    old = written_owner_login(conn)
     config = {k: v for k, v in connections.get_config(conn, KIND, 0).items() if k != "owner_login"}
     connections.set_config(conn, KIND, 0, {**config, "owner_login": login} if login else config, now, author)
     store.write_audit(conn, now, author, "owner_login", {"from": old, "to": login or OWNER_LOGIN})
 
 
 def _panel_logins(conn, owner_login: str) -> set:
-    return {owner_login} | {u["login"] for u in users.list_users(conn) if u["role"] != "client"}      # a client is not staff
+    return {owner_login} | owner_logins(conn) | {u["login"] for u in users.list_users(conn) if u["role"] != "client"}      # a client is not staff
 
 
 NO_CHAT = "у %s нет чата Telegram"
@@ -76,8 +135,9 @@ def _staff_login(way: dict, card: dict) -> str:
 def route(conn, card: dict, owner_login: Optional[str] = None) -> dict:
     """{"channel": "telegram"|"vk"|"panel"|"owner", "to": chat, peer or point, "why": the person, the point, or the reason nobody can be
     written to}.
-    The owner's login is the panel setting unless one is given."""
-    owner_login = owner_login or get_owner_login(conn)
+    The owner's login (whose chat is the chat of the failure alerts) is the written one (written_owner_login) unless one is given; the owner
+    found by the role is a panel person with a chat of their own, as before 2026-12-05."""
+    owner_login = owner_login or written_owner_login(conn)
     who = card["responsible"]                                      # whoever answers for the card (the maker unless another is named)
     own = None if card.get("to_staff") else points.of_account(conn, card.get("id"))   # to_staff: order_manager.staff_card
     if own is not None:                                            # an order of a point's Avito account: only that point (the owner 2026-10-26)
@@ -238,7 +298,7 @@ def deliver(conn, box: Optional[SecretBox], card: dict, text: str, now: str, tg_
             told = "; администратору написано в Telegram"
     except (notify.NotifyError, SecretKeyError):
         told = "; администратору написать не удалось"
-    others = [x for x in order_alerts.owner_people(conn) if x != get_owner_login(conn)] if not who else []
+    others = owner_others(conn, order_alerts.owner_people(conn)) if not who else []
     if others:                                     # nobody answers for it: both owners (the owner 2026-11-03)
         how = tell_people(conn, box, others, "Некому отправить оповещение по заказу №%d (%s).\n%s" % (card["id"], failure, text),
                           tg_http=tg_http, now=now)
@@ -268,7 +328,7 @@ def missing_order_people(conn) -> List[str]:
     partners = sorted(u["login"] for u in people if u["role"] == "partner")
     if partners:
         return partners
-    return sorted({u["login"] for u in people if u["role"] == "owner"} | {get_owner_login(conn)})
+    return sorted({u["login"] for u in people if u["role"] == "owner"} | owner_logins(conn))
 
 
 def tell_people(conn, box: Optional[SecretBox], logins: List[str], text: str, tg_http: Transport = urllib_transport, now: str = "",
@@ -280,7 +340,7 @@ def tell_people(conn, box: Optional[SecretBox], logins: List[str], text: str, tg
     from . import critical as crit
     if not crit.telegram_allowed(critical):
         return _to_bells(conn, logins, text, now, skip_logins)
-    owner = get_owner_login(conn)
+    owner = written_owner_login(conn)                                       # the chat of the failure alerts; the owner found by the role: their own
     owner_chat = str(connections.get_config(conn, "telegram", 0).get("chat_id") or "")
     mine = user_chats(conn)
     clients = {u["login"] for u in users.list_users(conn) if u["role"] == "client"}          # a client is not staff: never its chat
@@ -322,8 +382,8 @@ def _to_bells(conn, logins, text: str, now: str, skip_logins=()) -> str:
     from . import critical
     try:
         roles = {u["login"]: u["role"] for u in users.list_users(conn)}
-        owner = get_owner_login(conn)
-        people = sorted({x for x in logins if x and x not in skip_logins and (x == owner or roles.get(x) not in ("client", "point", None))})
+        owner = owner_logins(conn)
+        people = sorted({x for x in logins if x and x not in skip_logins and (x in owner or roles.get(x) not in ("client", "point", None))})
         if not people:
             return "Telegram: не отправляется, туда только критичное; в колокольчик некому (%s)" % ", ".join(logins)
         key = "bells|%s|%s" % (",".join(people), text)

@@ -174,7 +174,7 @@ def test_a_client_the_owner_or_the_partner_took_from_the_point_is_told_as_usual(
     message(conn, lone, "2026-10-15T10:30:00", text="Есть шины?")
     conn.execute("INSERT INTO chat_handover (chat_row, point_id, point_name, at, handed_by) VALUES (?, ?, 'Гамма', ?, 'gamma1')", (lone, pid, NOW))
     conn.commit()
-    assert lone not in {r.get("chat_row") for r in order_alerts.all_rows(conn, "owner", NOW)}
+    assert lone not in {r.get("chat_row") for r in order_alerts.all_rows(conn, "owner", NOW) if r["kind"] != "chat_handover"}   # its own row: 2026-12-05
     assert chat_handover.take(conn, lone, "zamantyres", NOW)
     assigned = card(conn, "gamma1", pid)                                       # an order at the point the owner made the partner answer for
     on_stage(conn, assigned["id"], "at_point")

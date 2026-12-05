@@ -327,7 +327,7 @@ def owner_people(conn) -> List[str]:
     """Both owners: the owner's login of the alerts and every active user of the role «owner» (Заман's). They hear of an order nobody answers
     for (the owner 2026-11-03: «не должно быть», but never lost)."""
     from . import order_notify, users
-    return sorted({order_notify.get_owner_login(conn)} | {u["login"] for u in users.list_users(conn) if u["active"] and u["role"] == "owner"})
+    return sorted(order_notify.owner_logins(conn) | {u["login"] for u in users.list_users(conn) if u["active"] and u["role"] == "owner"})
 
 
 def people_kinds(conn) -> Dict[str, str]:
@@ -335,7 +335,7 @@ def people_kinds(conn) -> Dict[str, str]:
     client and a viewer (who may not act on an order). Anybody else (the robot «чаты Авито», a removed or switched-off user) answers for
     nothing."""
     from . import order_notify, users
-    found = {order_notify.get_owner_login(conn): "staff"}
+    found = {login: "staff" for login in order_notify.owner_logins(conn)}
     for user in users.list_users(conn):
         if user["active"] and user["role"] not in ("client", "viewer"):
             found[user["login"]] = "point" if user["role"] == "point" else "staff"
@@ -480,6 +480,7 @@ def all_rows(conn, login: str, now: Optional[str] = None, staff: Optional[bool] 
                                                                                           # takes the place of «Клиент написал», of a chat
                                                                                           # with an order too
     rows += missing_rows(conn, login)
+    rows += handover_rows(conn, login) if staff else []
     rows += purchase_rows(conn, login)
     rows += critical_rows(conn, login, now)
     for row in rows:
@@ -594,6 +595,31 @@ def missing_rows(conn, login: str) -> List[dict]:
         return []
     return [{"id": "inbox-%d" % item["id"], "order_id": None, "chat_row": None, "client": "", "at": item["at"], "author": "", "kind": "inbox",
              "level": "yellow", "more": 0, "title": "Входящие", "href": "/orders/inbox", "text": item["text"]} for item in order_manager.missing_orders(conn)]
+
+
+HANDOVER_TITLE = "Точка передала клиента"
+
+
+def handover_rows(conn, login: str) -> List[dict]:
+    """«Точка передала клиента» (chat_handover, 2026-12-05): a yellow row per chat handed over and not taken, for whom it goes to (the owner's
+    login of the alerts, the partners) and every active owner; it goes out by itself on «Взять клиента», an answer in the chat or a closed
+    task. Its trouble never takes the bell down."""
+    from . import chat_handover
+    try:
+        if login not in set(chat_handover.recipients(conn)) | set(owner_people(conn)):
+            return []
+        found = chat_handover.open_of(conn)
+        if not found:
+            return []
+        names = {r[0]: r[1] or "" for r in conn.execute("SELECT id, peer_name FROM avito_chat WHERE id IN (%s)" % ",".join("?" * len(found)),
+                                                         list(found))}
+        return [{"id": "handover-%d" % h["id"], "order_id": None, "chat_row": chat_row, "client": names.get(chat_row, ""), "at": h["at"],
+                 "author": "", "kind": "chat_handover", "level": "yellow", "more": 0, "title": HANDOVER_TITLE, "href": "/chats/%d" % chat_row,
+                 "text": "Точка «%s» передала клиента из чата Ч-%d%s." % (h["point"], chat_row, (" (%s)" % names[chat_row]) if names.get(chat_row) else "")}
+                for chat_row, h in found.items()]
+    except Exception:                                                            # noqa: BLE001 - the bell must stay
+        logging.getLogger("tires_sync.orders").exception("the handover rows failed")
+        return []
 
 
 def purchase_rows(conn, login: str) -> List[dict]:
