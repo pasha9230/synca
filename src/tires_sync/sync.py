@@ -103,6 +103,18 @@ def _set_point(ad, point: str, settings: Settings) -> None:
         ad.remove(gone)
 
 
+def _move_held(ad, point: Optional[str], settings: Settings) -> None:
+    """A held ad of «На ОТХ» that addr_split put at another of the account's points: the address of that point. An ad whose address is
+    not one of the account's points (or is the decision's) stays as it was saved."""
+    if not point or point not in settings.point_values:
+        return
+    sid = (ad.findtext("SellerAddressID") or "").strip()
+    text = (ad.findtext("Address") or "").strip()
+    now = sid if sid in settings.point_values else next((p for p, t in settings.point_text.items() if t and t == text), None)
+    if now is not None and now != point:
+        _set_point(ad, point, settings)
+
+
 def _show_count(ad, count: int, template: Optional[str] = None) -> None:
     from . import oth_stock
     node = ad.find("Description")
@@ -288,6 +300,9 @@ def plan_decisions(conn, parsed, ref, settings: Settings, acct: int, today: date
             ev.oth_retired[code] = ev.oth_retired[code][:2] + (price,)
     ds = decide(ev, published, store.load_suppressed(conn, acct), known_points, settings, today, now=now, already_live=live_bound,
                 removed_before=removed_before, oth=ev.oth, oth_retired={code: r[2] for code, r in ev.oth_retired.items()})
+    from . import addr_split                                              # one position, another point on each account (the owner 2026-12-05)
+    ds = addr_split.apply(conn, acct, ds, published, settings,
+                          bound={gid for gid, cand in ev.ok.items() if rules.get((cand.offer.brand_key, cand.offer.season.value)) in settings.point_values})
     if ev.oth_price:
         ds.decisions = [dataclasses.replace(d, price=ev.oth_price[d.goods_id])
                         if d.action is Action.HOLD and d.reason.startswith("oth:") and d.goods_id in ev.oth_price and d.goods_id in ev.oth else d
@@ -616,6 +631,7 @@ def build_ads(conn, parsed, ev, published, ds, settings: Settings, acct: int, to
             continue
         held_ad = ad_from_text(snapshot)
         if d.reason.startswith("oth:"):                                   # held for weeks maybe: the saved DateEnd would close the ad on Avito
+            _move_held(held_ad, d.point, settings)
             _renew_date_end(held_ad, settings, today)
             _show_count(held_ad, shown(d.goods_id), description_template)
             if d.goods_id in reprice and d.goods_id in on_oth:
@@ -634,6 +650,7 @@ def build_ads(conn, parsed, ev, published, ds, settings: Settings, acct: int, to
         if twin:
             twin_ad = ad_from_text(twin)
             if d.reason.startswith("oth:"):
+                _move_held(twin_ad, d.point, settings)
                 _renew_date_end(twin_ad, settings, today)
                 _show_count(twin_ad, shown(d.goods_id), description_template)
                 if d.goods_id in reprice and d.goods_id in on_oth:
