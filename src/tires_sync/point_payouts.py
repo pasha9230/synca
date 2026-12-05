@@ -908,6 +908,17 @@ def last_close(conn, point_id: int) -> Optional[dict]:
     return None
 
 
+def period_from(conn, point_id: Optional[int] = None) -> str:
+    """The first day of the current period (the owner 2026-12-05: «отсчёт с 1 декабря везде»): the day after the point's closing in force
+    («Закрыть расчёт по дату»), else LEDGER_FROM; for all the points (None) — the earliest of theirs, so no point's open day is hidden."""
+    if point_id is not None:
+        c = last_close(conn, point_id)
+        return c["since"] if c else LEDGER_FROM
+    from . import order_points
+    ids = [p["id"] for p in order_points.list_points(conn)]
+    return min((period_from(conn, pid) for pid in ids), default=LEDGER_FROM)
+
+
 def cancel_close(conn, close_id: int, now: str, author: str) -> dict:
     """«Отменить закрытие»: the payment rows of this closing still in force are cancelled (kept, marked, as unsettle); the payments made
     otherwise (before it, a «доплата» after it) stay. The orders' journal and the audit get it. One write at a time (BEGIN IMMEDIATE): two
