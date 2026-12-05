@@ -18,12 +18,22 @@ class HandoverError(ValueError):
     """A refused handover; the text is for the person."""
 
 
+OFFICE = ("owner", "partner", "chats")      # who takes a handed client (the owner 2026-12-05: the administrators and the operators)
+
+
 def recipients(conn) -> List[str]:
-    """Whom the client goes to: the owner's login of the alerts and every active partner (Заман: by the role, never a written login)."""
+    """Whom the client goes to: the owner's login of the alerts and every active user of the office (OFFICE, by the role, never a written
+    login; the owner 2026-12-05: «всем им»). The first «Взять клиента» wins, the others' tasks are closed with it."""
     from .order_notify import get_owner_login
     owner = get_owner_login(conn)
-    partners = sorted(u["login"] for u in users.list_users(conn) if u["role"] == "partner" and u["active"] and u["login"] != owner)
-    return [owner] + partners
+    office = sorted(u["login"] for u in users.list_users(conn) if u["role"] in OFFICE and u["active"] and u["login"] != owner)
+    return [owner] + office
+
+
+def taken_by(conn, chat_row: int) -> str:
+    """Who took the client of the last handover of this chat (its login), '' when nobody yet."""
+    row = conn.execute("SELECT taken_by FROM chat_handover WHERE chat_row = ? AND taken_at IS NOT NULL ORDER BY id DESC LIMIT 1", (chat_row,)).fetchone()
+    return str(row[0] or "") if row else ""
 
 
 def open_of(conn, chat_rows: Optional[Iterable[int]] = None) -> Dict[int, dict]:
@@ -125,3 +135,115 @@ def _close_tasks(conn, ids: List[int], how: str, who: str, now: str) -> None:
             tasks.close(conn, task_id, how, now, who)
         except tasks.TaskError:                                            # closed already by hand
             pass
+
+
+# ---- the order of a client handed over from a chat (the owner 2026-12-05): the point's handed client «наравне» with «Звонки» and the form —
+# its bonus of the handoff, its KPI, «Переданные клиенты», «Передан вами». The order is bound to the point as «Какая точка передала
+# клиента» (order_source_point, point_payouts.set_source_point: one rule of the money, its closed-period guard), «Откуда клиент» = «Передал
+# ПВЗ». Which order: the one the handed chat is bound to (avito_chat.order_id), made at or after the handover (the latest handover before the
+# order); an order made before the handover, a cart of the clients' catalog, or an order that names a point already — never. Once per
+# handover (LINK_MARK): a point the office later takes off by hand is not put back.
+
+LINK_MARK = "chat_handover_order:"          # app_state: "<LINK_MARK><handover id>" -> the order bound, or "refused: <why>"
+LINK_AUTHOR = "система"
+LINK_DAYS = 60                              # the handovers looked at: of the last two months
+
+
+def link_orders(conn, now: str) -> List[int]:
+    """Bind the orders of the handed chats (see above). Returns the orders bound. Never raises for one handover; commits."""
+    from datetime import datetime, timedelta
+    from . import point_payouts
+    since = (datetime.fromisoformat(now[:19]) - timedelta(days=LINK_DAYS)).isoformat(timespec="seconds")
+    rows = conn.execute("SELECT h.id, h.point_id, h.at, h.chat_row, c.order_id, o.created_at, o.source FROM chat_handover h "
+                        "JOIN avito_chat c ON c.id = h.chat_row JOIN order_card o ON o.id = c.order_id "
+                        "WHERE h.at >= ? AND h.point_id IS NOT NULL AND c.order_id > 0 AND o.created_at >= h.at "
+                        "AND NOT EXISTS (SELECT 1 FROM app_state s WHERE s.key = ? || h.id) "
+                        "AND NOT EXISTS (SELECT 1 FROM chat_handover l WHERE l.chat_row = h.chat_row AND l.id > h.id AND l.at <= o.created_at) "
+                        "ORDER BY h.id", (since, LINK_MARK)).fetchall()
+    bound = []
+    for handover_id, point_id, at, chat_row, order_id, created, source in rows:
+        mark = LINK_MARK + str(handover_id)
+        try:
+            if source == "shop" or conn.execute("SELECT 1 FROM order_handoff WHERE order_id = ? UNION ALL SELECT 1 FROM order_source_point "
+                                                "WHERE order_id = ?", (order_id, order_id)).fetchone():
+                store.set_state(conn, mark, "skipped")              # the order names its point (or is a cart) already: as it is
+                conn.commit()
+                continue
+            was = conn.execute("SELECT source FROM order_card WHERE id = ?", (order_id,)).fetchone()[0]
+            conn.execute("UPDATE order_card SET source = 'pvz' WHERE id = ?", (order_id,))
+            if was != "pvz":
+                from . import orders
+                orders.add_event(conn, order_id, now, LINK_AUTHOR, "field", "Откуда клиент: «Передал ПВЗ» — клиента передала точка из чата Ч-%d" % chat_row)
+            point_payouts.set_source_point(conn, order_id, str(point_id), None, now, LINK_AUTHOR)
+            store.set_state(conn, mark, str(order_id))
+            store.write_audit(conn, now, LINK_AUTHOR, "chat_handover_order", {"handover": handover_id, "chat": chat_row, "order": order_id,
+                                                                              "point": point_id})
+            conn.commit()
+            bound.append(order_id)
+        except point_payouts.PayoutError as err:                    # a closed period (#168/#181): the money of before stays, once
+            conn.rollback()
+            store.set_state(conn, mark, "refused: %s" % str(err)[:200])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            import logging
+            logging.getLogger("tires_sync.orders").exception("the order of chat handover %s could not be bound", handover_id)
+    return bound
+
+
+def handed_orders(conn, point_id: Optional[int] = None) -> Dict[int, dict]:
+    """{order: {"handover", "chat", "point_id", "point", "at"}} of the orders bound to a handover of a chat (link_orders) whose point is still
+    the one that handed the client over; of one point with `point_id`."""
+    sql = ("SELECT CAST(s.value AS INTEGER), h.id, h.chat_row, h.point_id, h.point_name, h.at FROM app_state s "
+           "JOIN chat_handover h ON s.key = ? || h.id JOIN order_source_point p ON p.order_id = CAST(s.value AS INTEGER) AND p.point_id = h.point_id "
+           "WHERE s.key LIKE ? AND s.value GLOB '[0-9]*'")
+    args: list = [LINK_MARK, LINK_MARK + "%"]
+    if point_id is not None:
+        sql, args = sql + " AND h.point_id = ?", args + [int(point_id)]
+    return {r[0]: {"handover": r[1], "chat": r[2], "point_id": r[3], "point": r[4], "at": r[5]} for r in conn.execute(sql, args)}
+
+
+def marks(conn) -> Dict[str, Dict]:
+    """The marks «Передан точкой «X»» / «Передан вами» (the owner 2026-12-05) of the chats, the calls and the orders a point handed a client
+    over from, for good (a history): {"chat": {chat_row: m}, "call": {call id: m}, "order": {order: m}}, m = {"point_id", "point", "open":
+    not taken yet}. Chats: «Передать клиента» (the latest handover of the chat) and the chat of a «Передать под заказ»; calls and orders:
+    order_handoff (its source, «взяли в работу» = taken or the stage is past «Передано с точки») and the orders of link_orders."""
+    from . import orders
+    found: Dict[str, Dict] = {"chat": {}, "call": {}, "order": {}}
+    first = orders.FROM_POINT[0]
+    for order_id, point_id, name, kind, chat_row, call_id, taken, code in conn.execute(
+            "SELECT h.order_id, h.point_id, COALESCE(p.name, ''), COALESCE(s.kind, ''), s.chat_row, COALESCE(s.call_id, ''), s.taken_at, "
+            "COALESCE(g.code, '') FROM order_handoff h LEFT JOIN point p ON p.id = h.point_id LEFT JOIN order_handoff_source s ON s.order_id = h.order_id "
+            "LEFT JOIN order_card c ON c.id = h.order_id LEFT JOIN order_stage g ON g.id = c.stage_id WHERE h.point_id IS NOT NULL ORDER BY h.order_id"):
+        mark = {"point_id": point_id, "point": name, "open": not taken and code == first}
+        found["order"][order_id] = mark
+        if kind == "call" and call_id.isdigit():
+            found["call"][int(call_id)] = mark
+        if kind == "chat" and chat_row:
+            found["chat"][int(chat_row)] = mark
+    for handover_id, chat_row, point_id, name, taken in conn.execute(
+            "SELECT id, chat_row, point_id, point_name, taken_at FROM chat_handover WHERE point_id IS NOT NULL ORDER BY id"):
+        found["chat"][chat_row] = {"point_id": point_id, "point": name, "open": taken is None}
+    for order_id, h in handed_orders(conn).items():
+        found["order"].setdefault(order_id, {"point_id": h["point_id"], "point": h["point"], "open": False})
+    return found
+
+
+def mark_for(found: Dict[str, Dict], kind: str, key, viewer_point: Optional[int]) -> Optional[dict]:
+    """The mark as this person sees it: the office — «Передан точкой «X»»; a point — «Передан вами» of its own handovers only, nothing of
+    another point's. None: no mark."""
+    try:
+        mark = found.get(kind, {}).get(int(key)) if key is not None else None
+    except (TypeError, ValueError):
+        return None
+    if mark is None:
+        return None
+    named = "«%s»" % mark["point"] if mark["point"] else ""
+    if kind == "chat":                                            # a chat (the owner 2026-12-05): «Передано точкой «X»», the point's «(вами)»
+        text = ("Передано точкой %s" % named).strip()
+        if viewer_point is not None:
+            return dict(mark, text=text + " (вами)", mine=True) if mark["point_id"] == viewer_point else None
+        return dict(mark, text=text, mine=False)
+    if viewer_point is not None:
+        return dict(mark, text="Передан вами", mine=True) if mark["point_id"] == viewer_point else None
+    return dict(mark, text=("Передан точкой %s" % named).strip(), mine=False)

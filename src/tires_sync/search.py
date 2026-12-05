@@ -25,7 +25,7 @@ LIMIT = 5                       # a group under the field; «все» opens the 
 QUERY_MAX = chats.SEARCH_MAX
 TEXT_DAYS = 92                  # the text of the messages: the last three months (no index: every message is read); names and numbers for ever
 
-_CHAT = re.compile(r"ч\s*-?\s*(\d{1,9})", re.I)                      # «Ч-2346»: the panel's number of a chat
+_CHAT = re.compile(r"ч\s*[-–—]?\s*(\d{1,9})", re.I)                 # «Ч-2346», «ч–2346», «Ч2346»: the panel's number of a chat
 _ORDER = re.compile(r"(?:заказ\s*№?|№|#)\s*(\d{1,9})", re.I)          # «№123», «#123», «заказ 123»
 _PHONE = orders.BOARD_PHONE
 

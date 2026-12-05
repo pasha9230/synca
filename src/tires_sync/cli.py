@@ -694,8 +694,7 @@ def _tell_important(conn, box, logins, text: str, others_anyway: bool = False, c
     told = _alert(conn, box, text, notice=True, critical=critical, people=list(logins), bell=bell)
     if not told and not others_anyway:
         return False
-    owner = order_notify.get_owner_login(conn)
-    others = [login for login in logins if login != owner]
+    others = order_notify.owner_others(conn, list(logins))
     if others and crit.telegram_allowed(critical):
         how = order_notify.tell_people(conn, box, others, text, tg_http=_http(), critical=critical)
         if "не отправлен" in how:
@@ -2246,7 +2245,7 @@ def _prebind_report(conn, box, feed_root, applied, offers=None, unavailable=froz
     if bad:
         print("предупреждение: привязка не применилась в фиде (другое правило задало Id), нужен разбор:\n" + "\n".join(bad), file=sys.stderr)
     from . import order_notify
-    owner_login = order_notify.get_owner_login(conn) if manual else ""
+    owner_login = order_notify.written_owner_login(conn) if manual else ""     # the chat of the failure alerts (_alert)
     for whom, groups in manual.items():
         parts = _manual_parts(groups)
         print("\n".join(parts))

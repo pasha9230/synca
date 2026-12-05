@@ -137,7 +137,7 @@ def office_rows(conn, login: str) -> List[dict]:
     """The rows of the bell of the owner, the partner and the operators (BELL_ROLES): each «Водитель не забрал» whose task is open. Computed, as
     the point's rows (routes_alerts.point_rows); the id stays the same, so notify.js rings for it once."""
     from . import order_notify, users
-    role = "owner" if login == order_notify.get_owner_login(conn) else users.get_role(conn, login)["role"]
+    role = "owner" if login in order_notify.owner_logins(conn) else users.get_role(conn, login)["role"]
     if role not in BELL_ROLES:
         return []
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}

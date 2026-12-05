@@ -108,7 +108,7 @@ def test_a_handed_over_client_of_a_point_in_the_panel_is_told_to_the_staff_never
     pid = notify_point(conn, channel="panel")
     told = []
     mgr._tell_staff(conn, notify_card(conn, "ghost", pid), "Новый клиент", lambda card, text: told.append(card["responsible"]) or "ok")
-    assert told == [order_notify.get_owner_login(conn)] and points.notes(conn, pid) == []
+    assert told == [order_notify.written_owner_login(conn)] and points.notes(conn, pid) == []
 
 
 # ---- the commands from VK ---------------------------------------------------------------------------------------------------------------

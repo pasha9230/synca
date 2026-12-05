@@ -200,7 +200,7 @@ def test_the_mark_is_taken_for_the_point_and_stops_the_fifteen_minutes(tmp_path)
     assert mgr.take(conn, order, "позвонил", "worker2", NOW)
     made = mgr.handoff_tick(conn, "2026-10-21T13:00:00")
     assert made == {"overdue": 0}                                                                # nothing to the point in VK (2026-10-23)
-    assert mgr.point_handoffs(conn, pid, "2026-10-01")[0]["status_name"] == "взяли в работу"
+    assert mgr.point_handoffs(conn, pid, "2026-10-01")[0]["status_name"] == "Взят в работу"                       # 2026-12-05: the office's words
 
 
 # ---- «Рабочее место» -------------------------------------------------------------------------------------------------------------------
@@ -209,10 +209,10 @@ def test_the_point_sees_what_became_of_its_clients_and_the_bonus(w):
     conn = w["conn"]
     hand(w, phone="89001112233", size="205/55 R16")
     page = w["manager"].get("/my-point/handed").get_data(as_text=True)                 # «Переданные клиенты»: its own tab (2026-10-30)
-    assert "Переданные клиенты" in page and "+7 900 111-22-33" in page and "передан, ждёт" in page
+    assert "Переданные клиенты" in page and "+7 900 111-22-33" in page and "Ждёт офис" in page
     order = handed(conn)[0]["order"]
     orders.move_card(conn, order, next(s["id"] for s in orders.list_stages(conn) if s["code"] == "cancel"), NOW, "o", {"cancel_reason": "нет"})
-    assert "отказ" in w["manager"].get("/my-point/handed").get_data(as_text=True)
+    assert "Не состоялось" in w["manager"].get("/my-point/handed").get_data(as_text=True)
     other, _ = person(w["app"], "point", w["gamma"], login_="gamma1")
     assert "+7 900 111-22-33" not in other.get("/my-point/handed").get_data(as_text=True)
 
@@ -473,11 +473,11 @@ def test_the_point_hands_over_the_client_of_its_call_and_the_list_says_so(setup)
     hand_call(manager, row, phone="+7 911 333-00-00")
     assert len(handed(conn)) == 1                                                                 # the client of the call is in work already
     page = manager.get("/calls").get_data(as_text=True)
-    assert "передан точкой · №%d" % h["order"] in page and 'data-handoff-action="/calls/%d/handoff"' % row not in page
+    assert "Передан вами" in page and "заказ №%d" % h["order"] in page and 'data-handoff-action="/calls/%d/handoff"' % row not in page   # 2026-12-05
     conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'cancel') WHERE id = ?", (h["order"],))
     conn.commit()                                                                                # Д13: closed — the client may be handed over again
     page = manager.get("/calls").get_data(as_text=True)
-    assert "передан точкой · №%d" % h["order"] in page and 'data-handoff-action="/calls/%d/handoff"' % row in page
+    assert "Передан вами" in page and 'data-handoff-action="/calls/%d/handoff"' % row in page
 
 
 def test_after_the_handoff_the_calls_page_keeps_its_filter(setup):
@@ -515,7 +515,8 @@ def test_the_alert_of_a_call_leads_to_the_clients_card_and_listening_takes_the_c
     client = conn.execute("SELECT client_id FROM client_call WHERE call_row = ?", (ids["rows"][3],)).fetchone()[0]
     r = owner.get("/alerts/%d/go" % event["id"])
     assert r.status_code == 302 and r.headers["Location"].endswith("/clients/%d" % client)
-    assert "передан точкой · №%d" % order in owner.get("/clients/%d" % client).get_data(as_text=True)
+    crm = owner.get("/clients/%d" % client).get_data(as_text=True)                               # «Передан точкой «X»» (2026-12-05)
+    assert "Передан точкой «" in crm and "заказ №%d" % order in crm
     conn.execute("UPDATE order_handoff_source SET taken_at = NULL")                               # once more: by listening
     conn.commit()
     assert owner.get("/calls/%d/record" % ids["rows"][3]).status_code == 200
