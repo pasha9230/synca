@@ -65,7 +65,7 @@ def test_catalog_help_is_collapsible_and_keeps_the_example_visible(tmp_path):
     login(client)
     connections.create_account(store.connect(app.config["DB_PATH"]), "A", T, "owner")
     html = client.get("/connections/avito/1").get_data(as_text=True)
-    assert html.count('<details class="collapse">') == 2 and "Как это работает" in html
+    assert html.count('<details class="collapse">') == 3 and "Как это работает" in html          # + «Как это работает» of «Не повторять адрес» (PR #184)
     assert "40 на Север" in html.split("<details")[0] or "Север 40" in html
 
 

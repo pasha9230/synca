@@ -1097,6 +1097,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "chat_send_log", "first_at", "TEXT NOT NULL DEFAULT ''")       # the first 402 of the send: the retries end RETRY_FOR after it
     _add_column(conn, "chat_send_log", "orig_at", "TEXT NOT NULL DEFAULT ''")        # the first start of the send, never moved: the chat is looked at from it
     _add_column(conn, "account", "feed_mode", "TEXT NOT NULL DEFAULT 'generated'")
+    _add_column(conn, "account", "addr_split", "INTEGER NOT NULL DEFAULT 0")     # «Не повторять адрес позиции на других аккаунтах» (addr_split, 2026-12-05)
     _add_column(conn, "order_task", "arg", "TEXT NOT NULL DEFAULT ''")
     for column in ("template", "vals", "wrap"):                      # the template a point's VK message was built from (vk_point_fix, 2026-11-25)
         _add_column(conn, "vk_point_message", column, "TEXT")
