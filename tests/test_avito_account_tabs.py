@@ -15,6 +15,7 @@ NOW = "2026-10-07T12:00:00"
 # address -> the names of its fields, each with its value as the page showed it. A change here is a change of what the page sends.
 BEFORE = {
     "/accounts/1/addresses": None,                                        # the addresses form: its own tests (test_panel_addresses)
+    "/accounts/1/addresses/split": [("csrf", "tok"), ("on", "1")],        # «Не повторять адрес на других аккаунтах» (2026-12-05): new on «Адреса»
     "/connections/accounts": [("csrf", "tok"), ("name", "")],
     "/connections/accounts/1/brand-pricing": [("brands", ""), ("csrf", "tok")],
     "/connections/accounts/1/contact-name": [("contact_name", ""), ("csrf", "tok")],
