@@ -16,9 +16,13 @@ lives, never copied into a table of its own, nothing written. The sources (TYPES
 - field: the date of an own field of an order or a client («Настройки заказов → Поля и задачи», custom_fields; the office only, a hidden
   field not shown; a client's date falls out when a filter of a person, a point or an account is on);
 - payout, adjust: the payments to the points («Рассчитан», «Закрыть расчёт по дату») and the office's «Корректировка» of «Пункты выдачи»
-  (the money right, as «Пункты выдачи»).
+  (the money right, as «Пункты выдачи»);
+- wait: «Лист ожидания» (order_wait) of an order now on «Ожидает наличие», its current stay: the day the offer went to the client (the
+  journal's TOLD / TOLD_ANALOG, or the words a manager sent from the form of its task) with «Ждём ответ клиента» that day while no answer came
+  (the task «Клиент ответил…», or «Клиент ответил» of «Клиент молчит»; no term of an answer: the days since are said), else the day the task
+  «Позиция появилась» / «Есть аналоги» was made, else one event «В листе ожидания с …» on the day it entered the stage (audit 2026-12-04).
 
-Not here, there is no date of it in the base: «Лист ожидания» (what the client waits for has no term), the reminders of the stage rules
+Not here, there is no date of it in the base: the reminders of the stage rules
 (order_task: no term), the points' own reminders as they were shown (they follow the delivery day: the event «Доставка»).
 
 Who sees what (Scope): a point only its own point's orders and its own tasks (as «Задачи»), never the accounts, the stage limits, the
@@ -48,6 +52,7 @@ TYPES = {
     "payout": ("Выплата точке", "teal"),
     "adjust": ("Корректировка точке", "red"),
     "field": ("Дата из поля", "violet-light"),
+    "wait": ("Лист ожидания", "amber-dark"),
 }
 OFFICE_TYPES = frozenset({"stage", "autosend", "field"})     # never a point's («Свои поля» are the office's)
 MONEY_TYPES = frozenset({"payout", "adjust"})       # the money right («Пункты выдачи»)
@@ -255,6 +260,44 @@ def _won(conn, start, end, sc, f) -> List[dict]:
     return [_of_order(card["more"][0], "won", card, "«%s»" % card["stage"], sc, time=str(card["more"][0])[11:16], done=True) for card in rows]
 
 
+def _waits(conn, start, end, today, sc, f) -> List[dict]:
+    """«Лист ожидания» of the orders now on «Ожидает наличие» (their current stay, as order_wait keys it): read only, see the head."""
+    from . import order_wait as ow
+    out = []
+    for card in _orders(conn, sc, f, "s.code = 'wait'", [], "c.entered_at"):
+        stay = str(card["more"][0] or "")
+        told = conn.execute("SELECT at FROM order_event WHERE order_id = ? AND kind = 'chat' AND (text LIKE ? OR text LIKE ?) AND at >= ? "
+                            "ORDER BY at LIMIT 1", (card["id"], ow.TOLD + "%", ow.TOLD_ANALOG + "%", stay)).fetchone()
+        sent = [told[0]] if told else []
+        task = None
+        for task_id, made, title, status in conn.execute(
+                "SELECT id, created_at, title, status FROM order_task WHERE order_id = ? AND rule_id IN (?, ?) AND entered_at = ? ORDER BY created_at, id",
+                (card["id"], ow.TASK_EXACT, ow.TASK_ANALOG, stay)).fetchall():
+            task = task or (made, title, status)
+            log = conn.execute("SELECT at FROM chat_send_log WHERE token = ? AND status = 'sent'", ("o%dt%d" % (card["id"], task_id),)).fetchone()
+            if log:
+                sent.append(log[0])
+        if sent:
+            at = min(sent)
+            day = at[:10]
+            if not start <= day <= end:
+                continue
+            out.append(_of_order(at, "wait", card, "Лист ожидания: предложение отправлено, заказ", sc, time=_hm(at[11:16]), done=True))
+            answered = conn.execute("SELECT 1 FROM order_task WHERE order_id = ? AND entered_at = ? AND (rule_id = ? OR (rule_id = ? AND result = ?)) LIMIT 1",
+                                    (card["id"], stay, ow.TASK_REPLY, ow.TASK_SILENT, ow.ANSWERED)).fetchone()
+            if not answered:
+                days = max((_d(today) - _d(day)).days, 0)
+                out.append(_of_order(at, "wait", card, "Лист ожидания: ждём ответ клиента, заказ", sc, time=_hm(at[11:16]),
+                                     note="Лист ожидания: ждём ответ с %s, прошло дней: %d" % (_ru(day), days)))
+        elif task:
+            if start <= task[0][:10] <= end:
+                out.append(_of_order(task[0], "wait", card, "Лист ожидания: задача поставлена, заказ", sc, time=_hm(task[0][11:16]),
+                                     done=task[2] != "pending", note="Задача «%s»" % task[1]))
+        elif stay and start <= stay[:10] <= end:
+            out.append(_of_order(stay, "wait", card, "В листе ожидания с %s: заказ" % _ru(stay[:10]), sc))
+    return out
+
+
 # ---- the tasks -------------------------------------------------------------------------------------------------------------------------
 
 def _tasks(conn, start, end, now, sc, f) -> List[dict]:
@@ -421,6 +464,7 @@ def events(conn, start: str, end: str, now: str, sc: Scope, f: Optional[Filters]
         "payout": lambda: _payouts(conn, start, end, sc, f),
         "adjust": lambda: _adjusts(conn, start, end, sc, f),
         "field": lambda: _fields(conn, start, end, sc, f),
+        "wait": lambda: _waits(conn, start, end, today, sc, f),
     }
     for kind in wanted:
         found += readers[kind]()
