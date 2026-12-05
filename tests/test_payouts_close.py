@@ -169,3 +169,25 @@ def test_a_non_ascii_digit_in_the_point_is_ignored_not_a_crash(tmp_path):
     app, owner, tok, conn, a, b, waits = _setup(tmp_path)
     for url in ("/points/payouts?p=%C2%B2", "/points/payouts/close?p=%C2%B2&upto=" + UPTO, "/points/payouts/analytics?p=%C2%B2"):
         assert owner.get(url).status_code == 200, url
+
+
+def test_after_the_closing_the_lists_start_with_the_current_period(tmp_path):
+    """The owner 2026-12-05: «отсчёт с 1 декабря везде» — after «Закрыть расчёт по дату» the point's «Доход» and «Пункты выдачи» open on
+    the day after the closing, not on LEDGER_FROM; the dates typed by hand still win; a point not closed keeps LEDGER_FROM."""
+    app, owner, tok, conn, a, b, waits = _setup(tmp_path)
+    switch(owner, tok, True)
+    assert point_payouts.period_from(conn, a) == point_payouts.LEDGER_FROM
+    found = point_payouts.close_preview(conn, UPTO, a, TODAY)
+    point_payouts.close_period(conn, UPTO, a, NOW, "owner", {a: found["amount"]}, today=TODAY)
+    conn.commit()
+    assert point_payouts.period_from(conn, a) == LATE and point_payouts.period_from(conn, b) == point_payouts.LEDGER_FROM
+    assert point_payouts.period_from(conn, None) == point_payouts.LEDGER_FROM          # all the points: the earliest open day
+    client = manager(app, conn, a)
+    page = client.get("/my-point/income").get_data(as_text=True)
+    assert 'name="from" value="%s"' % LATE in page
+    rows = re.findall(r'<tr data-order="(\d+)"', page)
+    assert rows == ["7"]                                                               # only the order of 13.12 in the list
+    typed = client.get("/my-point/income?from=%s" % point_payouts.LEDGER_FROM).get_data(as_text=True)
+    assert 'name="from" value="%s"' % point_payouts.LEDGER_FROM in typed
+    office = owner.get("/points/payouts?p=%d" % a).get_data(as_text=True)
+    assert 'name="from" value="%s"' % LATE in office

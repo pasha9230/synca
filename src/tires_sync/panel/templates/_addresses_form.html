@@ -30,6 +30,28 @@
 <div class="card-foot"><button class="btn btn--primary">Сохранить адреса</button><span class="small muted">Адреса и правила по брендам сохраняются сразу, без черновика. В фиде они появятся при ближайшем цикле (раз в час).</span></div>
 {% if can_post("addresses_save") %}</form>{% else %}</fieldset>{% endif %}
 </section>
+{% set sp = form.split %}<section class="card" id="addr-split">
+<div class="card-head"><h3>Не повторять адрес позиции на других аккаунтах</h3><span class="sub">Одна и та же шина на разных аккаунтах стоит по разным адресам</span></div>
+<div class="card-body stack">
+<p class="small hint">Включите на всех аккаунтах, где нужно. Доли по точкам у каждого аккаунта сохраняются. Аккаунт с меньшим номером адреса не меняет, следующий подстраивается под него. Id, цены и тексты объявлений не меняются, меняется только адрес.</p>
+<details class="collapse"><summary>{{ icon("chev", "chev") }}Как это работает</summary><div class="collapse-body small">
+<p><b>Что делает.</b> Если шина на другом аккаунте (с этим же переключателем) стоит, например, на Юноне, здесь она получит другую точку. Точки разных аккаунтов сравниваются по названию в таблице адресов выше: называйте одну точку одинаково на всех аккаунтах.</p>
+<p><b>Какие объявления.</b> Все: и новые, и уже опубликованные (у них меняется только адрес, Id тот же), и шины на ОТХ (строка «Шины в наличии на …» в тексте остаётся). Не трогаются объявления с правилом «Распределение по брендам» и своей точки.</p>
+<p><b>Если аккаунтов больше, чем точек.</b> Повтор неизбежен: берётся точка, которая повторяется реже всего.</p>
+<p><b>Выключение.</b> Новые объявления снова делятся по долям, как раньше; уже перенесённые остаются на своих адресах.</p>
+</div></details>
+<p class="small">Совпадает адрес с другими аккаунтами: <b>{{ sp.same }}</b> {{ "позиция" if sp.same % 10 == 1 and sp.same % 100 != 11 else "позиций" }} из {{ sp.total }}.</p>
+{% if sp.on %}<p class="small"><b class="text-ok">Включено.</b>{% if sp.first %} Этот аккаунт первый среди включённых: его адреса не меняются, подстраиваются следующие.{% endif %}</p>
+{% elif sp.accounts_on < 2 %}<p class="small muted">Сейчас переключатель не включён ни на одном другом аккаунте: после включения здесь ничего не изменится, пока его не включат ещё на одном.</p>{% endif %}
+{% if sp.moves %}<p class="small">{% if sp.on %}Ещё сменят адрес{% else %}После включения сменят адрес{% endif %}: <b>{{ sp.moves }}</b> объявлений (оценка по опубликованному фиду).</p>
+<ul class="changes">{% for b in sp.by_point %}<li><span class="verb">{{ b.old }} → {{ b.new }}</span><span class="grow">{{ b.count }}</span></li>{% endfor %}</ul>
+<details class="collapse"><summary>{{ icon("chev", "chev") }}Первые {{ sp.rows|length }}: было → станет</summary><div class="collapse-body small"><div class="table-wrap"><table class="table"><thead><tr><th>Код</th><th>Было</th><th>Станет</th></tr></thead><tbody>
+{% for r in sp.rows %}<tr><td class="mono">{{ r.goods_id }}</td><td>{{ r.old }}</td><td>{{ r.new }}</td></tr>{% endfor %}</tbody></table></div></div></details>
+{% elif not sp.on and sp.accounts_on >= 2 %}<p class="small muted">После включения адреса объявлений этого аккаунта не изменятся.</p>{% endif %}
+{% for o in sp.others %}<p class="small muted">Подстроится аккаунт №{{ o.account_id }}: {{ o.count }} объявлений сменят адрес.</p>{% endfor %}
+</div>
+{% if can_post("addresses_split") %}<form method="post" action="/accounts/{{ account.id }}/addresses/split" class="card-foot"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ "0" if sp.on else "1" }}"><button class="btn {{ "btn--secondary" if sp.on else "btn--primary" }}">{{ "Выключить" if sp.on else "Включить" }}</button><span class="small muted">Сохраняется сразу, в фиде — при ближайшем цикле. Запись в журнале.</span></form>{% endif %}
+</section>
 <section class="card">
 <div class="card-head"><h3>Распределение по брендам</h3><span class="sub">Закрепите бренд и сезон за одним адресом</span></div>
 <div class="card-body stack">

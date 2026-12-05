@@ -639,13 +639,28 @@ def set_source_point(conn, order_id: int, value, was, now: str, author: str) -> 
         if found is None:
             raise PayoutError("Такой точки нет.")
         name = found[0]
-        conn.execute("INSERT OR REPLACE INTO order_source_point (order_id, point_id, at, author) VALUES (?,?,?,?)", (int(order_id), point_id, now, author))
+        _source_guard(conn, order_id, now, lambda: conn.execute(
+            "INSERT OR REPLACE INTO order_source_point (order_id, point_id, at, author) VALUES (?,?,?,?)", (int(order_id), point_id, now, author)))
         orders.add_event(conn, int(order_id), now, author, "field", "Откуда клиент: передала точка «%s» — ей бонус за каждую шину, когда заказ выполнен" % name)
     else:
-        conn.execute("DELETE FROM order_source_point WHERE order_id = ?", (int(order_id),))
+        _source_guard(conn, order_id, now, lambda: conn.execute("DELETE FROM order_source_point WHERE order_id = ?", (int(order_id),)))
         orders.add_event(conn, int(order_id), now, author, "field", "Откуда клиент: точка больше не указана — бонус точке не начисляется")
     store.write_audit(conn, now, author, "order_source_point", {"order": int(order_id), "point": point_id, "name": name, "from": old})
     return True
+
+
+SOURCE_WHAT = "смена точки, передавшей клиента, по заказу №%d"
+
+
+def _source_guard(conn, order_id: int, now: str, change) -> None:
+    """The change of «Какая точка передала клиента» in a savepoint: a bonus of the handoff or a KPI premium of a closed period of «Раздел
+    прибыли» it would change — undone, PayoutError (the audit 2026-12-04, as #168/#180). Always the whole count, no filter by the days of
+    the order (the review of #181): the KPI premiums of a month run by the days of the sales — a handed order of an open day moves the
+    premiums of the later days of its month, a closed week among them. A rare action."""
+    from . import point_arrival
+    closed = point_arrival._closed_refusal(conn, now[:10], SOURCE_WHAT % int(order_id), change)
+    if closed:
+        raise PayoutError(closed)
 
 
 REQUEST_FIELDS = ("id", "point_id", "at", "author", "amount", "items", "task_id", "closed_at", "closed_by")
@@ -891,6 +906,17 @@ def last_close(conn, point_id: int) -> Optional[dict]:
         if not c["cancelled_at"]:
             return c
     return None
+
+
+def period_from(conn, point_id: Optional[int] = None) -> str:
+    """The first day of the current period (the owner 2026-12-05: «отсчёт с 1 декабря везде»): the day after the point's closing in force
+    («Закрыть расчёт по дату»), else LEDGER_FROM; for all the points (None) — the earliest of theirs, so no point's open day is hidden."""
+    if point_id is not None:
+        c = last_close(conn, point_id)
+        return c["since"] if c else LEDGER_FROM
+    from . import order_points
+    ids = [p["id"] for p in order_points.list_points(conn)]
+    return min((period_from(conn, pid) for pid in ids), default=LEDGER_FROM)
 
 
 def cancel_close(conn, close_id: int, now: str, author: str) -> dict:
