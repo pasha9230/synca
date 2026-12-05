@@ -176,3 +176,27 @@ def test_handovers_made_before_this_change_are_shown_as_they_are(w):
     assert "Ч-%d" % chat in page and "Ждёт офис" in page
     assert w["owner"].post("/chats/%d/take" % chat, data={"csrf": "tok"}).status_code == 302
     assert "Взят в работу" in w["manager"].get("/my-point/handed").get_data(as_text=True)
+
+
+def test_no_second_bonus_for_a_call_handoff_nor_a_repeated_handover(w):
+    """The review of #185: an order a point handed over by a call already (order_handoff) is not bound to the chat handover too; two
+    handovers of one chat before the order bind it once, to the latest."""
+    conn, chat = w["conn"], w["petr"]["id"]
+    chat_handover.hand(conn, w["rust"], chat, "point1", HANDED)
+    card = _order_of_chat(w)
+    conn.execute("INSERT INTO order_handoff (order_id, message_id, point_id, created_at) VALUES (?, 'm-1', ?, ?)", (card, w["rust"], HANDED))
+    conn.commit()
+    assert chat_handover.link_orders(conn, LATER) == []
+    assert card not in chat_handover.handed_orders(conn) and orders.get_card(conn, card)["source"] == "avito"
+    assert conn.execute("SELECT COUNT(*) FROM order_source_point WHERE order_id = ?", (card,)).fetchone()[0] == 0
+
+
+def test_two_handovers_of_one_chat_bind_the_order_once(w):
+    conn, chat = w["conn"], w["petr"]["id"]
+    chat_handover.hand(conn, w["rust"], chat, "point1", HANDED)
+    chat_handover.take(conn, chat, "owner", HANDED)
+    chat_handover.hand(conn, w["rust"], chat, "point1", "2026-12-05T10:30:00")
+    card = _order_of_chat(w)
+    assert chat_handover.link_orders(conn, LATER) == [card]
+    assert chat_handover.link_orders(conn, LATER) == []
+    assert chat_handover.handed_orders(conn)[card]["handover"] == 2
