@@ -604,10 +604,14 @@ _MORE_TEXTS = {
     "autosend_cancel": lambda d: "Заказ №%s: автосообщение клиенту отменено" % _q(d.get("order")),
     "supplier_mail": lambda d: "Заказ №%s: открыто письмо поставщику о возврате%s" % (_q(d.get("order")), (" (%s)" % d["to"]) if d.get("to") else " (без адреса)"),   # old audit rows: «Письмо поставщику» removed 2026-11-07
     "callback_cancel": lambda d: "Задача №%s отменена" % _q(d.get("task")),
-    "chat_handover": lambda d: "Точка передала клиента из чата Ч-%s администратору и партнёру (%s), задачи «Взять клиента»: %s" % (     # chat_handover.py
+    "chat_handover": lambda d: "Точка передала клиента из чата Ч-%s в офис (%s), задачи «Взять клиента»: %s" % (     # chat_handover.py
         _q(d.get("chat")), ", ".join(map(str, d.get("to") or [])) if isinstance(d.get("to"), list) else _q(d.get("to")), _count(d.get("tasks"))),
     "chat_handover_taken": lambda d: "Клиент из чата Ч-%s взят в работу (%s)" % (
         _q(d.get("chat")), {"take": "кнопкой в чате", "task": "закрыта задача №%s" % _q(d.get("task"))}.get(d.get("how"), _q(d.get("how")))),
+    "chat_handover_order": lambda d: "Заказ №%s — клиент, переданный точкой из чата Ч-%s (бонус передачи и KPI точки)" % (     # 2026-12-05
+        _q(d.get("order")), _q(d.get("chat"))),
+    "tasks_owner_reassigned": lambda d: "Открытые задачи логина «%s» переданы администратору %s: %s" % (
+        _q(d.get("from")), _q(d.get("to")), _count(d.get("tasks"))),
     "client_saved": lambda d: "Изменена карточка клиента №%s" % _q(d.get("client")),
     "client_field": lambda d: "Клиент №%s: %s" % (_q(d.get("client")), _q(d.get("text"))),     # «Свои поля» (custom_fields, 2026-12-02)
     "custom_field": lambda d: "%s поле «%s» (%s)" % ("Добавлено" if d.get("new") else "Изменено", _q(d.get("name")),

@@ -76,7 +76,7 @@ def register(app) -> None:
             typed = session.pop("handoff_call", None)
             handoff = {"action": "/calls/%d/handoff" % typed["call"] if typed else "", "token": secrets.token_hex(12), "error": bool(typed),
                        "form": typed or {}, "seasons": mgr.SEASONS, "done": None, "back": request.full_path.rstrip("?")}
-        return render_template(point_page("calls.html"), rows=rows, handed=handed, handoff=handoff, links=links, chat_links=can("chats"), order_links=can("orders"), accounts=accounts, account=account_id, days=days, periods=PERIODS, missed=missed,
+        return render_template(point_page("calls.html"), rows=rows, handed=handed, my_point=own_point(), handoff=handoff, links=links, chat_links=can("chats"), order_links=can("orders"), accounts=accounts, account=account_id, days=days, periods=PERIODS, missed=missed,
                                q=phone, mine=mine, no_account=no_account, can_order=can("orders", "edit") and can("calls", "edit"), clients_link=can("clients"))
 
     @app.route("/calls/<int:call_row>/record")

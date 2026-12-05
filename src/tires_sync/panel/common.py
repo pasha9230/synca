@@ -577,7 +577,7 @@ def own_logins(conn) -> set:
     from .. import order_notify
     found = {user["login"]}
     if user["login"] == current_app.config["AUTHOR"]:
-        found.add(order_notify.get_owner_login(conn))
+        found |= order_notify.owner_logins(conn)
     return found
 
 

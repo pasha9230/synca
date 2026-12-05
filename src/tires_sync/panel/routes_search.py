@@ -1,7 +1,7 @@
 """«Поиск»: the one search of the top bar (tires_sync.search): JSON for the list under the field, a page for Enter."""
 from __future__ import annotations
 
-from flask import jsonify, render_template, request
+from flask import jsonify, redirect, render_template, request
 
 from .. import search, store, tochki_feed
 from ..catalog import resolve_brand
@@ -57,4 +57,9 @@ def register(app) -> None:
     @app.route("/search", endpoint="search")
     @login_required
     def search_page():
-        return render_template("search.html", result=answer(PAGE_LIMIT))
+        result = answer(PAGE_LIMIT)
+        if search.parse(request.args.get("q", ""))["kind"] == "chat":         # «Ч-7684» + Enter: straight into the chat (2026-12-05)
+            found = [i for g in result["groups"] if g["key"] == "chats" for i in g["items"]]
+            if len(found) == 1:
+                return redirect(found[0]["url"])
+        return render_template("search.html", result=result)
