@@ -152,6 +152,11 @@ def test_a_held_ad_of_oth_gets_the_new_address_and_nothing_else():
     foreign = ET.fromstring("<Ad><SellerAddressID>777</SellerAddressID></Ad>")                 # not one of ours: left as saved
     sync._move_held(foreign, "201", s)
     assert foreign.findtext("SellerAddressID") == "777"
+    old = ET.fromstring("<Ad><SellerAddressID>200</SellerAddressID></Ad>")                    # the switch off: the decision keeps the
+    sync._move_held(old, "201", s, PublishedItem("g1", 1000, 900.0, "201"))                  # published point, the saved ad is not touched
+    assert old.findtext("SellerAddressID") == "200"
+    sync._move_held(old, "201", s, PublishedItem("g1", 1000, 900.0, "200"))                  # moved by addr_split: the new address
+    assert old.findtext("SellerAddressID") == "201"
 
 
 def feed_of(conn, tmp_path, account):
