@@ -63,6 +63,10 @@ AUTHOR = "лист ожидания"
 TOLD = "Сообщение о наличии отправлено: "             # the record of the journal after the send: the mark of the stay
 QUEUED_TOLD = "Сообщение о наличии не отправлено: первым написали заказу №%d"
 QUEUED_TASK = "Сообщение о наличии не отправлено: шины первым предлагает менеджер заказу №%d"
+QUEUED_OFF = "Сообщение о наличии не отправлено: шины придержаны за заказом №%d"
+OFF_EXACT = "Позиция появилась, клиенту не отправлено: сообщение «появилось в наличии» выключено в «Шаблонах сообщений»"   # ТЗ 108: the mark of the stay
+OFF_ANALOG = "Аналог появился, клиенту не отправлено: сообщение «предложение аналога» выключено в «Шаблонах сообщений»"
+OFF_HELD = "wait_held_off:%s"                        # app_state, per send mark: the tires held while the text is off (ТЗ 108), as HELD
 NOT_SENT = "Клиенту само не отправлено: %s"
 CUT_OFF = "Сообщение клиенту «появилось в наличии»: неизвестно, ушло ли. Проверьте чат Авито заказа: если сообщения там нет, напишите клиенту, повторно не отправляйте."
 PriceOf = Callable[..., object]                      # (offer, chat row) -> the sale price of one tyre as the client would pay it today
@@ -590,7 +594,7 @@ def _state(conn, card_id) -> str:
         return "told"
     task = conn.execute("SELECT status FROM order_task WHERE order_id = ? AND rule_id = ? AND entered_at = ?", (card_id, TASK_EXACT, stay)).fetchone()
     if task is None:
-        return ""
+        return "off" if _off_now(conn, card_id, stay, False) else ""
     if task[0] == "skipped" or conn.execute("SELECT 1 FROM order_task WHERE order_id = ? AND rule_id = ? AND entered_at = ? AND result = ?",
                                             (card_id, TASK_SILENT, stay, REFUSED)).fetchone():    # «Клиент отказался» (client_refused)
         return "closed"
@@ -617,7 +621,7 @@ def _take(lines: List[dict], stock: List, left: Dict[str, int], first: Dict[str,
 
 def _queued(conn, card_id, holder: tuple, now: str) -> None:
     """The mark of an order behind another for the same tires (the owner 2026-11-05), once per stay and per the order ahead of it."""
-    text = (QUEUED_TOLD if holder[1] == "told" else QUEUED_TASK) % holder[0]
+    text = {"told": QUEUED_TOLD, "off": QUEUED_OFF}.get(holder[1], QUEUED_TASK) % holder[0]
     stay = conn.execute("SELECT entered_at FROM order_card WHERE id = ?", (card_id,)).fetchone()[0] or ""
     if not conn.execute("SELECT 1 FROM order_event WHERE order_id = ? AND kind = 'chat' AND text = ? AND at >= ? LIMIT 1", (card_id, text, stay)).fetchone():
         orders.add_event(conn, card_id, now, AUTHOR, "chat", text, level="yellow")
@@ -642,7 +646,8 @@ def _tell_client(conn, card_id, lines: List[dict], picks: List, stock: List, now
     if _told(conn, card_id, stay, TOLD) or (analog and _told(conn, card_id, stay, TOLD_ANALOG)):
         return None
     if not message_texts.enabled(conn, message_texts.WAIT_ANALOG if analog else message_texts.WAIT_FOUND):
-        return None                                                # ТЗ 108: switched off: no message, no task with it (nor «позвоните»)
+        _off(conn, card, lines, picks, stock, kinds, analog, now)  # ТЗ 108: switched off: no message, no task with it (nor «позвоните»);
+        return None                                                # the tag and the hold of the tires as when it is on
     chat, why = order_manager._client_chat(conn, card_id)
     if chat is None:                                               # no Avito chat: a person calls (the owner 2026-11-27), whatever the lines are
         return _call_note(conn, card, lines, picks, stock, price_of, kinds, why), TITLE_CALL_ANALOG if analog else TITLE_CALL
@@ -701,6 +706,35 @@ def _tell_client(conn, card_id, lines: List[dict], picks: List, stock: List, now
     return "Сообщение клиенту %s: %s" % (what, said), TITLE_CHECK
 
 
+def _off_now(conn, card_id, stay: str, analog: bool) -> bool:
+    """ТЗ 108: the find of this stay was marked while its text is off (OFF_EXACT / OFF_ANALOG), and the text is still off. Switched on again,
+    the find is offered as usual at the next check."""
+    key = message_texts.WAIT_ANALOG if analog else message_texts.WAIT_FOUND
+    return not message_texts.enabled(conn, key) and _told(conn, card_id, stay, OFF_ANALOG if analog else OFF_EXACT)
+
+
+def _off(conn, card: dict, lines: List[dict], picks: List, stock: List, kinds, analog: bool, now: str, hold: bool = True) -> None:
+    """The find while «появилось в наличии» / «предложение аналога» is off (ТЗ 108): once per stay a grey line of the journal, the tag of the
+    find (as with its task or its message) and the tires held for this order (OFF_HELD) when each line names one tire; nothing goes to the
+    client, no task. The later checks find the mark (_off_now) and do nothing more."""
+    stay = card["entered_at"] or ""
+    if _told(conn, card["id"], stay, OFF_ANALOG if analog else OFF_EXACT):
+        return
+    clear = not any(_one_tire(conn, card, line, stock) if not kinds or kinds[index] == "exact" else _one_analog(line, stock)
+                    for index, line in enumerate(lines))
+    held: Dict[str, int] = {}
+    for line, pick in zip(lines, picks):
+        held[pick.goods_id] = held.get(pick.goods_id, 0) + line["qty"]
+    key = OFF_HELD % _token(card["id"], stay)
+    if hold and clear and held:
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (key, json.dumps([[g, q] for g, q in held.items()])))
+    else:
+        conn.execute("DELETE FROM app_state WHERE key = ?", (key,))
+    orders.add_event(conn, card["id"], now, AUTHOR, "chat", (OFF_ANALOG if analog else OFF_EXACT) + ".", level="grey")
+    conn.commit()
+    _tag(conn, card["id"], card, "analog" if analog else "exact", now)
+
+
 def _told(conn, card_id, stay: str, prefix: str = "") -> bool:
     """The journal has the send of this stay: `prefix` TOLD («появилось в наличии») or TOLD_ANALOG; "" either."""
     return any(conn.execute("SELECT 1 FROM order_event WHERE order_id = ? AND kind = 'chat' AND text LIKE ? AND at >= ? LIMIT 1",
@@ -728,6 +762,8 @@ def _analog_holds(conn, card_id, stay: str) -> Optional[str]:
     """The tires of the offer of an analog that went by itself (or may have gone: its task TITLE_CHECK) in this stay, as HELD keeps them; None
     when it holds nothing (the switch off, a failed send, a task skipped)."""
     token = _token(card_id, stay)
+    if _off_now(conn, card_id, stay, True):                        # ТЗ 108: marked while off: its tires are held as an offer's
+        return store.get_state(conn, OFF_HELD % token)
     said = store.get_state(conn, HELD % token)
     if not said or store.get_state(conn, KIND % token) != "analog":
         return None
@@ -1142,6 +1178,10 @@ def check(conn, offers: Iterable, now: str, notify=None, deliver=None, price_of:
                 said = store.get_state(conn, HELD % _token(card_id, stays[card_id]))
                 if states[card_id] in ("told", "task") and said:     # the client was told of these, whatever else fits the line by now
                     take_held(said, card_id, states[card_id])
+                elif states[card_id] == "off":                     # ТЗ 108: found while the text is off: held as if it had gone
+                    said = store.get_state(conn, OFF_HELD % _token(card_id, stays[card_id]))
+                    if said:
+                        take_held(said, card_id, "off")
                 elif states[card_id] == "task" and named(card_id, lines):
                     picks, _holder = _take(lines, stock, left, first)
                     hold(picks or [], card_id, states[card_id])
@@ -1159,8 +1199,12 @@ def check(conn, offers: Iterable, now: str, notify=None, deliver=None, price_of:
                     need[o.goods_id] = need.get(o.goods_id, 0) + line["qty"]
                 busy = any(first.get(g, (card_id,))[0] != card_id or left.get(g, next(o.stock for o in found if o.goods_id == g)) < q
                            for g, q in need.items())               # an earlier order holds them, or what is left is short: the manager's
-                told = (NOT_SENT % "этих шин не хватает: их придержали за другим заказом листа ожидания.", "") if busy else _tell_client(
-                    conn, card_id, lines, found, stock, now, None if deliver is None else counted, price_of, sends[0] < max_sends, left, kinds)
+                if busy and not message_texts.enabled(conn, message_texts.WAIT_ANALOG):     # ТЗ 108: no task with its text; the tag, no hold
+                    _off(conn, orders.get_card(conn, card_id), lines, found, stock, kinds, True, now, hold=False)
+                    told = None
+                else:
+                    told = (NOT_SENT % "этих шин не хватает: их придержали за другим заказом листа ожидания.", "") if busy else _tell_client(
+                        conn, card_id, lines, found, stock, now, None if deliver is None else counted, price_of, sends[0] < max_sends, left, kinds)
                 if told is not None:
                     _mark(conn, card_id, "analog", found, now, notify, told[0], told[1])
                 said = _analog_holds(conn, card_id, stays[card_id])

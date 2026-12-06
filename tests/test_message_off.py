@@ -317,27 +317,72 @@ def test_the_seventh_day_question_rings_on_the_workplace_only_when_on(tmp_path, 
 def test_the_waitlist_offer_of_the_tyres_themselves(tmp_path, on):
     from test_order_wait_auto import run, tasks, tire, waiting
     from test_stuck_sending import Sender
+    from tires_sync import order_wait
     environment = _wait_env(tmp_path)
     conn, _row = environment
     card, sender = waiting(environment), Sender()
     if not on:
         off(conn, mt.WAIT_FOUND)
     run(conn, sender, [tire()])
+    run(conn, sender, [tire()])                                                          # the next check: nothing more either way
     assert len(sender.sent) == (1 if on else 0)
     assert tasks(conn, card) == []                                                       # on: it went; off: no task with its text either
+    shown = orders.get_card(conn, card)
+    assert order_wait.TAG_EXACT in shown["tags"] and shown["stage"]["code"] == "wait"     # the tag «Появилось» and the stage as when on
+    assert sum(order_wait.OFF_EXACT in e["text"] for e in orders.list_events(conn, card)) == (0 if on else 1)
 
 
 @pytest.mark.parametrize("on", [True, False])
 def test_the_waitlist_offer_of_an_analog(tmp_path, on):
     from test_order_wait_auto import WANT, run, tasks, tire, waiting
     from test_stuck_sending import Sender
+    from tires_sync import order_wait
     environment = _wait_env(tmp_path)
     conn, _row = environment
     card, sender = waiting(environment, dict(WANT, any_brand="1")), Sender()
     if not on:
         off(conn, mt.WAIT_ANALOG)
     run(conn, sender, [tire(brand_key="KUMHO", code="K1")])
+    run(conn, sender, [tire(brand_key="KUMHO", code="K1")])
     assert sender.sent == [] and (tasks(conn, card) != []) == on
+    assert order_wait.TAG_ANALOG in orders.get_card(conn, card)["tags"]                  # «Есть аналоги» either way
+
+
+def test_the_waitlist_off_still_holds_the_tyres_for_the_order_that_waits_longest(tmp_path):
+    """Stock for one order: the first, found while the text is off, holds the tires — the second is queued behind it as when the first was
+    told; switched on again, the first is offered at the next check (the tires were held for it)."""
+    from test_order_wait_auto import NOW as T, WANT, run, tasks, tire, waiting
+    from test_stuck_sending import Sender
+    from tires_sync import order_wait
+    environment = _wait_env(tmp_path)
+    conn, _row = environment
+    first = waiting(environment)
+    second = orders.create_card(conn, {"client_name": "Пётр"}, T, "worker2")
+    order_wait.add_want(conn, second, WANT, T, "worker2")
+    orders.move_card(conn, second, next(x["id"] for x in orders.list_stages(conn) if x["code"] == "wait"), T, "worker2")
+    off(conn, mt.WAIT_FOUND)
+    sender = Sender()
+    run(conn, sender, [tire()])
+    run(conn, sender, [tire()])
+    assert sender.sent == [] and tasks(conn, first) == [] and tasks(conn, second) == []
+    assert order_wait.TAG_EXACT in orders.get_card(conn, first)["tags"]
+    assert any(order_wait.QUEUED_OFF % first in e["text"] for e in orders.list_events(conn, second))    # held for the first
+    assert mt.switch(conn, mt.WAIT_FOUND, True, "owner", NOW)
+    run(conn, sender, [tire()])
+    assert len(sender.sent) == 1 and sender.sent[0]                                      # on again: the first is offered, one message
+
+
+def test_the_waitlist_off_without_a_chat_makes_no_call_task(tmp_path):
+    from test_order_wait_auto import run, tasks, tire, waiting
+    from test_stuck_sending import Sender
+    from tires_sync import order_wait
+    environment = _wait_env(tmp_path)
+    conn, _row = environment
+    card, sender = waiting(environment, with_chat=False), Sender()
+    off(conn, mt.WAIT_FOUND)
+    run(conn, sender, [tire()])
+    assert tasks(conn, card) == [] and sender.sent == []                                 # no «позвоните клиенту»: it is this text's
+    assert order_wait.TAG_EXACT in orders.get_card(conn, card)["tags"]
 
 
 def _wait_env(tmp_path):
