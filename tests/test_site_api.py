@@ -258,6 +258,10 @@ def test_the_notices_are_kept_once_and_an_unknown_order_is_404(tmp_path):
     w["conn"].commit()
     assert call(w, "POST", "/orders/%d/notices" % order, notices()).status_code == 404       # the link of the site says another order
     assert call(w, "POST", "/orders/555/notices", notices(siteOrderId="S-7")).get_json()["count"] == 2   # found by the link
+    other = orders.create_card(w["conn"], {"client_name": "Другой", "client_phone": "+79990000002", "point_id": ""}, NOW, "owner")
+    w["conn"].commit()                                         # an unlinked order never takes the notices of a siteOrderId linked elsewhere
+    assert call(w, "POST", "/orders/%d/notices" % other, notices(siteOrderId="S-7")).status_code == 404
+    assert site_api.notices_of(w["conn"], other) == []
 
 
 def test_the_card_shows_the_notices_and_the_call_button_to_the_office_never_to_a_point(tmp_path):

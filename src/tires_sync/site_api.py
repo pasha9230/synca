@@ -341,7 +341,10 @@ def find_order(conn, order_id: int, site_order_id: str) -> int:
     by the link. ApiError 404 when there is none."""
     linked = conn.execute("SELECT site_order_id FROM site_order WHERE order_id = ?", (order_id,)).fetchone()
     exists = conn.execute("SELECT 1 FROM order_card WHERE id = ?", (order_id,)).fetchone() is not None
-    if exists and (linked is None or not site_order_id or linked[0] == site_order_id):
+    # a siteOrderId linked to another order never lands on this one (an unlinked order would get a notice of another order)
+    elsewhere = site_order_id and linked is None and conn.execute(
+        "SELECT 1 FROM site_order WHERE site_order_id = ? AND order_id != ?", (site_order_id, order_id)).fetchone() is not None
+    if exists and not elsewhere and (linked is None or not site_order_id or linked[0] == site_order_id):
         return order_id
     if site_order_id:
         row = conn.execute("SELECT s.order_id FROM site_order s JOIN order_card c ON c.id = s.order_id WHERE s.site_order_id = ?",
