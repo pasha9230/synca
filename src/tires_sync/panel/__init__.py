@@ -450,6 +450,8 @@ def create_app(config: dict) -> Flask:
     routes_tire_spec.register(app)
     from . import routes_unsent
     routes_unsent.register(app)
+    from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
+    routes_site.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend

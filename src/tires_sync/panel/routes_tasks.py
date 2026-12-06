@@ -138,6 +138,10 @@ def register(app) -> None:
             for t in rows:                                # whom to call: the name and the phone, as the reminder had them
                 t["who"], t["phone"] = inquiry._who_called(conn, t)
                 t["extend"] = order_oth.can_extend(conn, t)     # «Продлить на 2 рабочих дня» of the task of the return
+        from .. import site_api                           # a request «Перезвоните мне» of the site: its card in the row (2026-12-07)
+        site = site_api.callbacks_of_tasks(conn, [t["id"] for t in rows]) if not point else {}
+        for t in rows:
+            t["site"] = site.get(t["id"])
         names = {}
         own = set(tasks.point_managers(conn, own_point())) if point else set()
         for t in rows:

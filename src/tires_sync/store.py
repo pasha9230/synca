@@ -946,6 +946,24 @@ CREATE TABLE IF NOT EXISTS brand_pricing_log (
 );
 CREATE INDEX IF NOT EXISTS brand_pricing_log_key ON brand_pricing_log (pkey, field, status);
 CREATE INDEX IF NOT EXISTS brand_pricing_log_status ON brand_pricing_log (status, valid_from);
+-- The site of the shop, API v1 (site_api.py, the owner 2026-12-07). site_api_idem: the reply kept by the Idempotency-Key of a POST (7 days).
+-- site_callback: a request «Перезвоните мне» (one per site_id; tasks: JSON list of its callback_task ids; status new|called|no_answer|closed).
+-- order_notice: «Уведомления клиенту» of an order — the site's sms/tg/max and the manager's «Позвонили клиенту» (source panel), once per
+-- order+channel+at. site_order: the link of an order of the panel to the site's order (filled by stage 2). New tables only.
+CREATE TABLE IF NOT EXISTS site_api_idem (key TEXT PRIMARY KEY, hash TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS site_api_idem_at ON site_api_idem (at);
+CREATE TABLE IF NOT EXISTS site_callback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, site_id TEXT NOT NULL UNIQUE, phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '', when_code TEXT NOT NULL DEFAULT 'asap', night INTEGER NOT NULL DEFAULT 0, page TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL, client_id INTEGER, tasks TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'new', status_at TEXT NOT NULL DEFAULT '', status_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS order_notice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL, delivered INTEGER NOT NULL,
+    at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'site', author TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL,
+    site_order_id TEXT NOT NULL DEFAULT '', UNIQUE (order_id, channel, at)
+);
+CREATE TABLE IF NOT EXISTS site_order (order_id INTEGER PRIMARY KEY, site_order_id TEXT NOT NULL UNIQUE, linked_at TEXT NOT NULL DEFAULT '');
 """
 
 
