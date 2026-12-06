@@ -51,7 +51,7 @@ ACCOUNT_ORDERS = ("SELECT s.order_id FROM (SELECT order_id, account_id FROM avit
                   "LEFT JOIN (" + POINT_ACCOUNTS + ") u ON u.avito_account_id = s.account_id %s "
                   "GROUP BY s.order_id HAVING SUM(u.avito_account_id IS NULL OR s.account_id != p.avito_account_id) = 0 "
                   "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = s.order_id) "
-                  "AND NOT EXISTS (SELECT 1 FROM app_state a WHERE a.key LIKE 'chat_handover_order:%%' AND a.value = CAST(s.order_id AS TEXT))")   # handed over
+                  "AND NOT EXISTS (SELECT 1 FROM chat_handover hr WHERE hr.order_id = s.order_id)")   # handed over
                                                                   # from «Чаты» (chat_handover.link_orders, 2026-12-05): the staff's too
 
 
@@ -124,7 +124,7 @@ def work_orders(conn) -> set:
     return {r[0] for r in conn.execute(
         "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id JOIN point p ON p.id = c.point_id WHERE s.code IN (%s) "
         "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = c.id) "
-        "AND NOT EXISTS (SELECT 1 FROM app_state a WHERE a.key LIKE 'chat_handover_order:%%' AND a.value = CAST(c.id AS TEXT))" % marks, WORK_STAGES)}
+        "AND NOT EXISTS (SELECT 1 FROM chat_handover hr WHERE hr.order_id = c.id)" % marks, WORK_STAGES)}
 
 
 OFFICE_ROLES = ("owner", "partner")

@@ -237,8 +237,8 @@ def _hand_over(conn, point: dict, back: str):
     message_id = "page-" + token
     earlier = conn.execute("SELECT outcome, order_id FROM order_command_log WHERE message_id = ?", (message_id,)).fetchone()
     if earlier is not None:                                                       # the same press twice (a double tap, «Назад» and again)
-        if earlier[0] == "передан клиент":
-            flash("Этот клиент уже передан, заказ №%s." % earlier[1])
+        if str(earlier[0] or "").startswith("передан клиент"):
+            flash("Этот клиент уже передан: %s." % str(earlier[0]).split(", ", 1)[-1])
             return redirect(back)
         return "Прошлая попытка не удалась: обновите страницу и передайте клиента снова.", form
     busy = orders.open_order_conflict(conn, phone, point["id"])                                 # the owner 2026-10-27: a second open order on one phone is forbidden
@@ -258,16 +258,10 @@ def _hand_over(conn, point: dict, back: str):
         conn.rollback()
         current_app.logger.exception("«Рабочее место»: the handoff of %s failed", message_id)
         answer = ""
-    made = conn.execute("SELECT order_id, responsible FROM order_handoff WHERE message_id = ?", (message_id,)).fetchone()
+    made = conn.execute("SELECT id FROM chat_handover WHERE message_id = ?", (message_id,)).fetchone()     # a request (2026-12-05: no order)
     if made is not None:
-        try:
-            orders.add_event(conn, made[0], now, author(), "note", "Клиент передан через «Рабочее место» (%s)." % author())
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            current_app.logger.exception("«Рабочее место»: the note of order %s failed", made[0])
-        point_log.record(conn, now, author(), point["id"], "handoff", made[0], "со страницы")
-        flash("Передано, ответственный — %s. Заказ №%d." % (_who(conn, made[1]), made[0]), "ok")
+        point_log.record(conn, now, author(), point["id"], "handoff", None, "со страницы, передача №%d" % made[0])
+        flash("Клиент передан в офис, передача №%d. Что с ним стало — здесь, в «Переданных клиентах»." % made[0], "ok")
         return redirect(back)
     if answer == "Это сообщение уже обработано.":
         flash("Этот клиент уже передан.")
@@ -1036,6 +1030,23 @@ def register(app) -> None:
         if new:                                                                 # «История точки»: what was done, not a repeat
             point_log.record(conn, now, author(), point_id, "not_taken", None, answer)
         flash(answer, "info" if ok else "error")
+        return redirect(back)
+
+    @app.route("/my-point/handover/<int:handover_id>/cancel", methods=["POST"])
+    @login_required
+    def mypoint_handover_cancel(handover_id):
+        """«Отменить передачу» of a request of the point (chat_handover.cancel) while nobody of the office took it."""
+        from .. import chat_handover
+        conn = get_conn()
+        point_id = _point_id(conn)
+        back = "/my-point/handed" + ("?p=%d" % point_id if own_point() is None else "")
+        try:
+            chat_handover.cancel(conn, handover_id, point_id, author(), local_iso())
+        except chat_handover.HandoverError as err:
+            flash(str(err), "error")
+            return redirect(back)
+        point_log.record(conn, local_iso(), author(), point_id, "handoff_cancel", None, "передача №%d" % handover_id)
+        flash("Передача №%d отменена." % handover_id, "ok")
         return redirect(back)
 
     @app.route("/my-point/handoff/<int:card_id>/cancel", methods=["POST"])

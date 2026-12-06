@@ -334,7 +334,7 @@ def test_a_handover_of_an_early_chat_order_keeps_out_a_phone_of_another_open_ord
     row = chat_of(conn, acc_a, text="Здравствуйте")
     early = deals.create_deal(conn, row, NOW, "pavel")
     busy = orders.create_card(conn, dict(client_phone="+79001112233", point_id=str(pa)), NOW, "o")
-    made, _answer = mgr.hand_over(conn, pa, {"kind": "chat", "chat_row": row}, "+7 900 111-22-33", mgr.handoff_fields({}), "ab" * 12, "a", NOW)
+    made, _answer = mgr.hand_over_order(conn, pa, {"kind": "chat", "chat_row": row}, "+7 900 111-22-33", mgr.handoff_fields({}), "ab" * 12, "a", NOW)
     assert made == early and orders.get_card(conn, early)["client_phone"] == ""
     assert any("уже есть открытый заказ №%d" % busy in e["text"] and e["level"] == "yellow" for e in orders.list_events(conn, early))
 

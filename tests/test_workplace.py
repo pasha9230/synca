@@ -103,11 +103,15 @@ def test_the_search_line_finds_the_own_order_by_number_transfer_and_phone_only(t
 # ---- 5. «Отменить передачу» ----------------------------------------------------------------------------------------------------
 
 def _handed_over(app, conn, pid, phone="+7 900 555-66-77", login_="gamma"):
+    """An order of a handed client made on «Передано с точки» before 2026-12-05 (the data of before: its «Отменить передачу» still works)."""
     mgr.set_duty(conn, {d: "worker2" for d in range(7)}, (10, 20), "", "2026-10-13")
     mine = manager(app, conn, pid, login_=login_)
-    _tok, r = hand_over(mine, phone, "зима 205/55 R16")
-    assert r.status_code == 302
-    return mine, handed(conn)[-1][0]
+    point = points.get_point(conn, pid)
+    mgr.handoff_order(conn, "page-%s-%s" % (login_, phone), "панель: %s" % login_, {"phone": mgr.parse_handoff("клиент " + phone)["phone"], "need": "зима 205/55 R16"},
+                      "", "2026-10-21T12:00:00", None, source="page", point=point)
+    order_id = conn.execute("SELECT order_id FROM order_handoff ORDER BY order_id DESC LIMIT 1").fetchone()[0]
+    point_log.record(conn, "2026-10-01T12:00:00", login_, pid, "handoff", order_id, "со страницы")     # as the page wrote it then
+    return mine, order_id
 
 
 def test_the_point_cancels_its_handoff_not_taken_and_the_manager_is_told(tmp_path, monkeypatch):

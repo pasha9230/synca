@@ -40,7 +40,7 @@
 <button type="button" class="btn btn--secondary btn--sm" data-deal-unfold aria-controls="chats-deal" hidden>‹ Заказ</button>
 {% if can_post("chat_wait") and (not deal or deal.before_placed) %}<a class="btn btn--secondary btn--sm" href="#chat-wait" data-chat-wait-open title="Какую шину ждёт клиент: форма заполнена шиной объявления">В лист ожидания</a>{% endif %}
 {{ handoff_button(handoff) }}
-{% if take %}<span class="badge badge--warn">передан с точки {{ take.point }}</span><form method="post" action="/chats/{{ current.id }}/take" class="inline" data-once>{{ keep }}<button class="btn btn--primary btn--sm">Взять клиента</button></form>{% endif %}
+{% include "_handover_actions.html" %}
 {% if deal and can_post("chat_stage") %}<form method="post" action="/chats/{{ current.id }}/stage" class="row chat-stage" style="gap:var(--s-2);align-items:center" data-autosubmit>{{ keep }}
 <span class="small muted">Заказ №{{ deal.id }}</span><select class="select select--sm" name="stage_id" aria-label="Этап заказа">{% for s in stages %}<option value="{{ s.id }}"{% if s.id == deal.stage_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select><span class="small muted nowrap">{{ deal.days }} дн.</span><noscript><button class="btn btn--secondary btn--sm">Перенести</button></noscript></form>{% endif %}
 {% if can_post("chat_status") %}<details class="menu"><summary class="btn btn--secondary btn--sm">Ещё ⋯</summary><div class="menu-list">

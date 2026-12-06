@@ -39,13 +39,13 @@ def test_the_force_of_an_old_page_makes_no_order(tmp_path):
     assert r.status_code == 200 and 'id="mp-dup"' in r.get_data(as_text=True) and handed(conn) == []
 
 
-def test_a_stale_second_tab_is_refused_when_the_first_tab_made_the_order(tmp_path):
+def test_a_stale_second_tab_is_refused_when_the_first_tab_handed_the_client_over(tmp_path):
     app, client, tok, conn, pid, card = ready(tmp_path)
     mine = manager(app, conn, pid)
     stale = handoff_token(mine.get("/my-point/handed").get_data(as_text=True))
     send(mine, "+7 900 222-33-44", "зима")                                                    # the first tab hands the client over
     _t, r = send(mine, "8 900 222 33 44", "ещё", tok_=stale)
-    assert r.status_code == 200 and "уже есть открытый заказ" in r.get_data(as_text=True) and len(handed(conn)) == 1
+    assert r.status_code == 400 and "уже передан" in r.get_data(as_text=True) and len(handed(conn)) == 1     # one open request (2026-12-05)
 
 
 def test_a_double_press_of_the_same_order_says_passed_not_warning(tmp_path):

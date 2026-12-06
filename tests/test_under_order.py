@@ -45,11 +45,22 @@ def hand(w, **form):
     to the office now (chat_handover, test_chat_handover.py); hand_over keeps the calls and the VK. Returns the error text or None."""
     data = dict({"phone": "", "size": "", "season": "", "brand": "", "comment": "", "token": token()}, **form)
     try:
-        mgr.hand_over(w["conn"], w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, data["phone"], mgr.handoff_fields(data), data["token"],
+        mgr.hand_over_order(w["conn"], w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, data["phone"], mgr.handoff_fields(data), data["token"],
                       "point1", NOW)
     except orders.OrderError as err:
         return str(err)
     return None
+
+
+def requests(conn):
+    """The requests the points made (chat_handover, 2026-12-05: a handover is never an order)."""
+    rows = conn.execute("SELECT id, kind, phone, need, call_id, point_id, want FROM chat_handover ORDER BY id").fetchall()
+    return [dict(zip(("id", "kind", "phone", "need", "call", "point", "want"), r)) for r in rows]
+
+
+def call_order(conn, ids, row, phone="89113330000", now=NOW):
+    """An order of a call's client made on «Передано с точки» before 2026-12-05 (the data of before)."""
+    return mgr.hand_over_order(conn, ids["point"], {"kind": "call", "call_id": row}, phone, mgr.handoff_fields({}), token(), "p", now)[0]
 
 
 def handed(conn, order_id=None):
@@ -195,7 +206,7 @@ def test_the_mark_is_taken_for_the_point_and_stops_the_fifteen_minutes(tmp_path)
     pid = points.save_point(conn, {"name": "Бета", "manager_name": "Алексей", "channel": "vk", "vk_peer_id": PEER})
     conn.execute("UPDATE point SET vk_peer_id = ? WHERE id = ?", (PEER, pid))
     conn.commit()
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    mgr.handoff_order(conn, "vk-1", PEER, mgr.parse_handoff("клиент 89001112233 шины"), "", NOW)    # an order of before 2026-12-05
     order = handed(conn)[0]["order"]
     assert mgr.take(conn, order, "позвонил", "worker2", NOW)
     made = mgr.handoff_tick(conn, "2026-10-21T13:00:00")
@@ -222,8 +233,9 @@ def test_the_form_of_my_point_takes_the_season_size_and_brand(tmp_path):
     page = client.get("/my-point/handed?p=%d" % pid).get_data(as_text=True)
     form_token = re.search(r'name="token" value="([0-9a-f]{24})"', page).group(1)
     post(client, "/my-point", tok, p=str(pid), token=form_token, phone="89002223344", need="4 шт", size="185/65 R15", season="winter_soft", brand="Kumho")
-    [h] = handed(conn)
-    assert (h["kind"], h["size"], h["season"], h["brand"], h["need"]) == ("page", "185/65 R15", "winter_soft", "Kumho", "185/65 R15, зима, без шипов, Kumho. 4 шт")
+    [h] = requests(conn)                                                                         # a request (2026-12-05)
+    assert (h["kind"], h["phone"], h["need"]) == ("page", "+79002223344", "185/65 R15, зима, без шипов, Kumho. 4 шт")
+    assert json.loads(h["want"])["season"] == "winter_soft" and handed(conn) == []
 
 
 # ---- VK: the bot's button ------------------------------------------------------------------------------------------------------------
@@ -237,12 +249,12 @@ def test_the_button_asks_for_the_client_and_the_next_message_hands_it_over(tmp_p
     assert mgr.dispatch(conn, "vk-1", PEER, "Передать под заказ", None, NOW) == mgr.BUTTON_ANSWER
     assert mgr.dispatch(conn, "vk-1", PEER, "Передать под заказ", None, NOW) == ""                # VK repeats the event
     answer = mgr.dispatch(conn, "vk-2", PEER, "+7 900 111-22-33 зима шипы 205/55 R16", None, "2026-10-21T12:10:00")
-    assert answer.startswith("Клиент передан") and handed(conn)[0]["phone"] == "+79001112233"
+    assert answer.startswith("Клиент передан") and requests(conn)[0]["phone"] == "+79001112233"
     mgr.dispatch(conn, "vk-3", PEER, "+7 900 222-33-44 лето", None, "2026-10-21T12:11:00")
-    assert len(handed(conn)) == 1                                                                 # one press, one client
+    assert len(requests(conn)) == 1                                                               # one press, one client
     mgr.dispatch(conn, "vk-4", PEER, "передать под заказ", None, "2026-10-21T13:00:00")
     mgr.dispatch(conn, "vk-5", PEER, "+7 900 333-44-55 лето", None, "2026-10-21T13:31:00")         # after 30 minutes: not a client
-    assert len(handed(conn)) == 1
+    assert len(requests(conn)) == 1
     assert mgr.dispatch(conn, "vk-6", "999", "Передать под заказ", None, NOW) != mgr.BUTTON_ANSWER    # a stranger
     assert mgr.dispatch(conn, "vk-7", PEER, "клиент 89004445566 шины", None, NOW).startswith("Клиент передан")     # the command stays
 
@@ -321,7 +333,7 @@ def test_the_staff_answer_in_the_chat_takes_the_client(tmp_path):
     pid = points.save_point(conn, {"name": "Бета", "manager_name": "А", "channel": "vk"})
     conn.execute("UPDATE point SET avito_account_id = ? WHERE id = ?", (tanya["account_id"], pid))     # the chat is of the point's account
     conn.commit()
-    order, _ = mgr.hand_over(conn, pid, {"kind": "chat", "chat_row": tanya["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+    order, _ = mgr.hand_over_order(conn, pid, {"kind": "chat", "chat_row": tanya["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     post(client, "/chats/%d/send" % tanya["id"], tok, text="Здравствуйте, подберём", reply_token=_token(client, tanya))
     assert conn.execute("SELECT taken_how FROM order_handoff_source WHERE order_id = ?", (order,)).fetchone()[0] == "ответил в чате"
 
@@ -365,9 +377,9 @@ def test_the_button_is_not_shown_for_a_chat_of_another_points_order_and_hand_ove
     conn.commit()
     assert "Передать клиента" not in w["manager"].get("/chats/%d" % w["petr"]["id"]).get_data(as_text=True)     # «Передать клиента» since 2026-11-02
     with pytest.raises(orders.OrderError):
-        mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+        mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     with pytest.raises(orders.OrderError):                                                          # Татьяна: the chat of the main account
-        mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": w["tanya"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+        mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": w["tanya"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     assert handed(conn) == []
 
 
@@ -404,7 +416,7 @@ def test_a_race_says_what_happened(w, monkeypatch):
         return real(c, card_id, changes, now, author, commit=commit)
     monkeypatch.setattr(orders, "update_card", moved)
     with pytest.raises(orders.OrderError, match="только что изменили"):
-        mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+        mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": w["petr"]["id"]}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     assert handed(conn) == []
 
 
@@ -466,16 +478,14 @@ def test_the_point_hands_over_the_client_of_its_call_and_the_list_says_so(setup)
     body = page[page.index("</title>"):]                                                        # Д11: the window is in the page, not in its title
     assert 'id="handoff"' in body and "handoff.js" in body and "handoff" not in page[:page.index("</title>")]
     assert hand_call(manager, row, phone="+7 911 333-00-00", size="205/55 R16", season="summer").status_code == 302
-    [h] = handed(conn)
-    assert (h["kind"], h["phone"], h["point"]) == ("call", "+79113330000", ids["point"])
-    assert conn.execute("SELECT call_id FROM order_handoff_source").fetchone()[0] == str(row)
-    assert any(e["text"].startswith(mgr.ASK) and "(звонок)" in e["text"] for e in orders.list_events(conn, h["order"]))
+    [h] = requests(conn)                                                                         # a request, no order (2026-12-05)
+    assert (h["kind"], h["phone"], h["point"], h["call"]) == ("call", "+79113330000", ids["point"], str(row)) and handed(conn) == []
     hand_call(manager, row, phone="+7 911 333-00-00")
-    assert len(handed(conn)) == 1                                                                 # the client of the call is in work already
+    assert len(requests(conn)) == 1                                                               # the client of the call is in work already
     page = manager.get("/calls").get_data(as_text=True)
-    assert "Передан вами" in page and "заказ №%d" % h["order"] in page and 'data-handoff-action="/calls/%d/handoff"' % row not in page   # 2026-12-05
-    conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'cancel') WHERE id = ?", (h["order"],))
-    conn.commit()                                                                                # Д13: closed — the client may be handed over again
+    assert "Передан вами" in page and 'data-handoff-action="/calls/%d/handoff"' % row not in page
+    from tires_sync import chat_handover
+    chat_handover.nothing(conn, h["id"], "owner", NOW)                                            # closed — the client may be handed over again
     page = manager.get("/calls").get_data(as_text=True)
     assert "Передан вами" in page and 'data-handoff-action="/calls/%d/handoff"' % row in page
 
@@ -500,15 +510,14 @@ def test_only_the_point_of_the_calls_account_hands_it_over(setup):
     assert hand_call(owner, ids["rows"][3], phone="89113330000").status_code == 403               # the staff take, they do not hand over
     assert 'data-handoff-action' not in owner.get("/calls").get_data(as_text=True)
     with pytest.raises(orders.OrderError):
-        mgr.hand_over(conn, ids["point"], {"kind": "call", "call_id": ids["rows"][1]}, "89111234567", mgr.handoff_fields({}), token(), "p", NOW)
-    assert handed(conn) == []
+        mgr.hand_over_order(conn, ids["point"], {"kind": "call", "call_id": ids["rows"][1]}, "89111234567", mgr.handoff_fields({}), token(), "p", NOW)
+    assert handed(conn) == [] and requests(conn) == []
 
 
 def test_the_alert_of_a_call_leads_to_the_clients_card_and_listening_takes_the_client(setup):
     app, conn, ids = setup
     manager = call_person(app, conn, "point", ids["point"])
-    hand_call(manager, ids["rows"][3], phone="89113330000")
-    order = handed(conn)[0]["order"]
+    order = call_order(conn, ids, ids["rows"][3])                                                 # an order of before 2026-12-05
     event = _event(conn, order)
     assert manager.get("/calls/%d/record" % ids["rows"][3]).status_code == 200 and handed(conn)[0]["taken"] is None   # the point listens: not taken
     owner = call_person(app, conn, "owner")
@@ -525,9 +534,7 @@ def test_the_alert_of_a_call_leads_to_the_clients_card_and_listening_takes_the_c
 
 def test_a_call_of_the_client_to_the_owner_or_the_partner_after_the_handoff_takes_it(setup):
     app, conn, ids = setup
-    manager = call_person(app, conn, "point", ids["point"])
-    hand_call(manager, ids["rows"][3], phone="89113330000")
-    order = handed(conn)[0]["order"]
+    order = call_order(conn, ids, ids["rows"][3], now="2026-10-07T22:00:00")                     # an order of before 2026-12-05
     created = conn.execute("SELECT created_at FROM order_handoff").fetchone()[0]
     calls.sync_account(conn, FakeClient([[avito_call(9, at="2026-10-07T23:00:00+03:00", buyer="+79113330000")]]), ids["gamma"], NOW, lambda s: None)
     mgr.handoff_tick(conn, "2026-10-07T23:10:00")
@@ -547,13 +554,15 @@ def test_the_point_hears_only_the_confirmation_in_vk(tmp_path):
     """The owner 2026-10-23: «Точка по-факту не должна ничего получать, просто после передачи подтверждение от бота получать и все»."""
     app, client, tok, conn, pid, card = ready(tmp_path)
     hook(app, conn, "клиент 89002223344 шины", event="c1")                 # not the phone of the open order of ready()
-    order = handed(conn)[0]["order"]
+    request = requests(conn)[0]["id"]
+    from tires_sync import chat_handover
+    order = chat_handover.make_order(conn, request, "worker2", NOW)                                  # the office makes the order (2026-12-05)
     orders.move_card(conn, order, next(s["id"] for s in orders.list_stages(conn) if s["code"] == "talk"), NOW, "worker2")
     hook(app, conn, "привет", event="c2")                                                       # the look after the message: no status
     orders.move_card(conn, order, next(s["id"] for s in orders.list_stages(conn) if s["code"] == "cancel"), NOW, "worker2", {"cancel_reason": "нет"})
     hook(app, conn, "ау", event="c3")
     messages = [m["message"][0] for m in _sent(app)]
-    assert messages[0] == "(бот) Клиент передан: +7 900 222-33-44, заказ №%d." % order and messages[1:] == [mgr.signed(mgr.HINT)]
+    assert messages[0] == "(бот) Клиент передан в офис: +7 900 222-33-44, передача №%d." % request and messages[1:] == [mgr.signed(mgr.HINT)]
 
 
 def test_the_report_offers_a_point_paid_only_for_the_clients_it_handed_over(tmp_path):
@@ -616,8 +625,7 @@ def test_the_order_page_takes_the_client_and_marks_the_journal_seen_only_from_th
 @pytest.mark.parametrize("headers, acts", SITES)
 def test_listening_takes_the_client_and_is_journaled_only_from_the_panel_or_directly(setup, headers, acts):
     app, conn, ids = setup
-    manager = call_person(app, conn, "point", ids["point"])
-    hand_call(manager, ids["rows"][3], phone="89113330000")
+    call_order(conn, ids, ids["rows"][3])                                                         # an order of before 2026-12-05
     owner = call_person(app, conn, "owner")
     listened = lambda: conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'call_listened'").fetchone()[0]       # noqa: E731
     before = listened()
@@ -635,7 +643,7 @@ def _the_other_tab_first(monkeypatch, db_path, point, source, phone):
         if not done:
             done.append(True)
             other = store.connect(db_path)
-            done.append(mgr.hand_over(other, point, source, phone, mgr.handoff_fields({}), token(), "point1", NOW)[0])
+            done.append(mgr.hand_over_order(other, point, source, phone, mgr.handoff_fields({}), token(), "point1", NOW)[0])
             other.close()
         return real(conn, now)
     monkeypatch.setattr(mgr, "on_duty", between)
@@ -647,7 +655,7 @@ def test_z10b_two_tabs_of_a_chat_without_an_order_make_one_order(w, monkeypatch)
     done = _the_other_tab_first(monkeypatch, w["app"].config["DB_PATH"], w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233")
     first = token()
     with pytest.raises(orders.OrderError, match="У клиента уже есть открытый заказ №"):      # the other tab's order holds the phone (2026-10-27)
-        mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), first, "point1", NOW)
+        mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), first, "point1", NOW)
     other = done[1]
     assert [h["order"] for h in handed(conn)] == [other] and chats.get_chat(conn, chat_row)["order_id"] == other
     assert conn.execute("SELECT COUNT(*) FROM order_card WHERE tags LIKE ?", ("%" + mgr.HANDOFF_TAG + "%",)).fetchone()[0] == 1
@@ -660,7 +668,7 @@ def test_z10b_two_tabs_of_a_chat_without_a_phone_make_one_order_by_the_chat_itse
     conn, chat_row = w["conn"], w["petr"]["id"]
     done = _the_other_tab_first(monkeypatch, w["app"].config["DB_PATH"], w["rust"], {"kind": "chat", "chat_row": chat_row}, "")
     with pytest.raises(orders.OrderError, match="Клиент по этому чату уже передан, заказ №"):
-        mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "", mgr.handoff_fields({}), token(), "point1", NOW)
+        mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "", mgr.handoff_fields({}), token(), "point1", NOW)
     assert [h["order"] for h in handed(conn)] == [done[1]]
 
 
@@ -670,7 +678,7 @@ def test_z10b_two_tabs_of_a_call_make_one_order(setup, monkeypatch):
     row = ids["rows"][3]
     done = _the_other_tab_first(monkeypatch, app.config["DB_PATH"], ids["point"], {"kind": "call", "call_id": row}, "89113330000")
     with pytest.raises(orders.OrderError, match="У клиента уже есть открытый заказ №"):      # the other tab's order holds the phone (2026-10-27)
-        mgr.hand_over(conn, ids["point"], {"kind": "call", "call_id": row}, "89113330000", mgr.handoff_fields({}), token(), "p", NOW)
+        mgr.hand_over_order(conn, ids["point"], {"kind": "call", "call_id": row}, "89113330000", mgr.handoff_fields({}), token(), "p", NOW)
     assert [h["order"] for h in handed(conn)] == [done[1]]
 
 
@@ -679,9 +687,9 @@ def test_z10b_an_early_order_of_the_chat_and_a_closed_one_are_as_before(w):
     conn, chat_row = w["conn"], w["petr"]["id"]
     conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (w["mine"], chat_row))
     conn.commit()
-    order, _ = mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+    order, _ = mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     assert order == w["mine"] and [h["order"] for h in handed(conn)] == [w["mine"]]
     conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'done') WHERE id = ?", (w["mine"],))
     conn.commit()
-    again, _ = mgr.hand_over(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
+    again, _ = mgr.hand_over_order(conn, w["rust"], {"kind": "chat", "chat_row": chat_row}, "89001112233", mgr.handoff_fields({}), token(), "point1", NOW)
     assert again != w["mine"] and len(handed(conn)) == 2
