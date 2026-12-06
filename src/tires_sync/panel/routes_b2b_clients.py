@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from flask import abort, flash, redirect, render_template, request
+from flask import abort, flash, make_response, redirect, render_template, request
 
 from .. import b2b_clients as b2b, users
 from .common import author, can, can_post, get_conn, now_iso
@@ -136,7 +136,10 @@ def register(app) -> None:
             _field_error(err)
             return new_page(conn, request.form, err.field, status=400)
         if made["password"]:                       # made here: shown once on this answer, never kept nor put into the session
-            return new_page(conn, {}, made=made)
+            body, code = new_page(conn, {}, made=made)
+            response = make_response(body, code)
+            response.headers["Cache-Control"] = "no-store"          # the password never stays in a cache nor comes back with «Назад»
+            return response
         flash("Клиент %s создан." % made["login"], "ok")
         return redirect("/b2b/c/" + made["login"])
 

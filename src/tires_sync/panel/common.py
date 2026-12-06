@@ -327,8 +327,8 @@ for _section, _endpoints in {
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
-             "shop_order_cancel",
-             "shop_address_request"),                                                                                # «Заявка на адрес» (B2B)                                                                                   # its early order cancelled
+             "shop_order_cancel",                                                                                    # its early order cancelled
+             "shop_address_request"),                                                                                # «Заявка на адрес» (B2B)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section

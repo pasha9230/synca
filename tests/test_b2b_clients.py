@@ -90,14 +90,15 @@ def test_a_new_client_with_a_made_password_shown_once_and_with_a_typed_one(tmp_p
     r = post(owner, "/b2b/new", tok, name="ООО Пример", kind="workshop", phone="+7 900 000-11-22", login="Shina-Test", password="",
              inn="770000000000", legal_name="ООО «Пример»", source="Авито", started_on="2026-12-01")
     html = r.get_data(as_text=True)
-    assert r.status_code == 200 and "Пароль показан один раз" in html
+    assert r.status_code == 200 and "Пароль показан один раз" in html and r.headers["Cache-Control"] == "no-store"
     made = re.search(r"<code data-password>([^<]+)</code>", html).group(1)
     assert len(made) == 12 and users.verify(conn, "shina-test", made) == "shina-test"
     card = b2b.info(conn, "shina-test")
     assert (card["name"], card["kind"], card["phone"], card["inn"], card["source"], card["started_on"], card["status"]) == \
         ("ООО Пример", "workshop", "+79000001122", "770000000000", "Авито", "2026-12-01", "active")
     assert users.get_role(conn, "shina-test")["role"] == "client" and "b2b_client_created" in actions(conn)
-    assert made not in page(owner, "/b2b/c/shina-test")
+    assert made not in page(owner, "/b2b/c/shina-test") and made not in page(owner, "/b2b/c/shina-test/journal")
+    assert not conn.execute("SELECT COUNT(*) FROM audit WHERE detail LIKE ?", ("%" + made + "%",)).fetchone()[0]
     r = post(owner, "/b2b/new", tok, name="Второй", login="second", password="другой-пароль-2")
     assert r.status_code == 302 and r.headers["Location"].endswith("/b2b/c/second")
 
@@ -343,3 +344,11 @@ def test_a_login_that_is_not_a_client_has_no_card(tmp_path):
         assert owner.get(url).status_code == 404, url
     assert owner.post("/b2b/c/olya/status", data={"csrf": tok, "status": "off"}).status_code == 404
     assert users.is_active(conn, "olya")
+
+
+def test_the_b2b_tables_come_again_on_an_old_base_without_harm(tmp_path):
+    conn = store.connect(tmp_path / "t.db")
+    b2b.add_level(conn, "Партнёр", NOW, "owner")
+    conn.close()
+    conn = store.connect(tmp_path / "t.db")                          # the schema runs again: nothing lost, nothing doubled
+    assert [l["name"] for l in b2b.levels(conn)] == ["Партнёр"]
