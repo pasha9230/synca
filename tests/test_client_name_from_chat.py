@@ -204,7 +204,9 @@ def test_the_handover_to_a_point_takes_the_name_the_client_wrote(tmp_path):
     pid = points.save_point(conn, {"name": "Бета", "manager_name": "А", "channel": "vk"})
     conn.execute("UPDATE point SET avito_account_id = ? WHERE id = ?", (chat["account_id"], pid))
     conn.commit()
-    order, _ = mgr.hand_over(conn, pid, {"kind": "chat", "chat_row": chat["id"]}, "89001112233", mgr.handoff_fields({}), secrets.token_hex(12), "point1", NOW)
+    from tires_sync import chat_handover
+    request, _ = mgr.hand_over(conn, pid, {"kind": "chat", "chat_row": chat["id"]}, "89001112233", mgr.handoff_fields({}), secrets.token_hex(12), "point1", NOW)
+    order = chat_handover.make_order(conn, request, "worker2", NOW)                          # the office makes the order (2026-12-05)
     assert orders.get_card(conn, order)["client_name"] == "Иван Петров"
 
 

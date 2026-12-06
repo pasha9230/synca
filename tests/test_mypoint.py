@@ -287,7 +287,8 @@ def hand_over(client, phone, need, tok_=None, p=None):
 
 
 def handed(conn):
-    return conn.execute("SELECT order_id, point_id, phone, need, responsible FROM order_handoff ORDER BY rowid").fetchall()
+    """The requests made (chat_handover, 2026-12-05: a handover is never an order): (id, point, phone, need, kind)."""
+    return conn.execute("SELECT id, point_id, phone, need, kind FROM chat_handover ORDER BY id").fetchall()
 
 
 def test_the_form_hands_the_client_over_as_the_vk_command(tmp_path):
@@ -302,14 +303,11 @@ def test_the_form_hands_the_client_over_as_the_vk_command(tmp_path):
     _tok, r = hand_over(mine, "8 (900) 222-33-44", "зимние 205/55   R16, 4 шт")
     assert r.status_code == 302
     page = mine.get(r.headers["Location"]).get_data(as_text=True)
-    [(order_id, point_id, phone, need, who)] = handed(conn)
-    [(_vk_order, vk_point, vk_phone, vk_need, vk_who)] = handed(vk_conn)
-    assert (point_id, phone, need, who) == (vk_point, vk_phone, vk_need, vk_who) == (pid, "+79002223344", "зимние 205/55 R16, 4 шт", "worker2")
-    card = orders.get_card(conn, order_id)
-    assert card["stage"]["code"] == "from_point" and card["source"] == "pvz" and card["responsible"] == "worker2"
-    assert "Передано, ответственный — Партнёр. Заказ №%d." % order_id in page
-    assert [e["text"] for e in orders.list_events(conn, order_id) if e["kind"] == "handoff"] == [          # the same record, its source named
-        e["text"].replace("(команда ВК)", "(«Рабочее место»)") for e in orders.list_events(vk_conn, _vk_order) if e["kind"] == "handoff"]
+    [(request_id, point_id, phone, need, kind)] = handed(conn)
+    [(_vk_request, vk_point, vk_phone, vk_need, vk_kind)] = handed(vk_conn)
+    assert (point_id, phone, need) == (vk_point, vk_phone, vk_need) == (pid, "+79002223344", "зимние 205/55 R16, 4 шт")
+    assert (kind, vk_kind) == ("page", "vk") and conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0   # a request, no order
+    assert "Клиент передан в офис, передача №%d." % request_id in page
     assert to_client(app) == []                                                              # nothing goes to the client
 
 
@@ -418,12 +416,11 @@ def test_the_panel_forbids_the_microphone_so_the_page_has_no_working_dictation_y
 
 # --- review round 1 of the handoff form --------------------------------------------------------------------------------------------
 
-def test_the_order_says_who_handed_the_client_over_from_the_page(tmp_path):
+def test_the_request_says_who_handed_the_client_over_from_the_page(tmp_path):
     app, client, tok, conn, pid, card = ready(tmp_path)
     _t, _r = hand_over(client, "+7 900 222-33-44", "", p=pid)                                # the owner, for the point
-    [(order_id, *_rest)] = handed(conn)
-    notes = [(e["author"], e["text"]) for e in orders.list_events(conn, order_id) if e["kind"] == "note"]
-    assert notes and notes[0][1].startswith("Клиент передан через «Рабочее место»") and notes[0][0] != "менеджер Бета"
+    [(request_id, point_id, *_rest)] = handed(conn)
+    assert point_id == pid and conn.execute("SELECT handed_by FROM chat_handover WHERE id = ?", (request_id,)).fetchone()[0] == "менеджер Бета"
 
 
 def test_the_owner_hands_over_only_to_the_point_on_the_form(tmp_path):
@@ -446,19 +443,20 @@ def test_a_failure_after_the_order_was_made_still_says_passed_and_makes_one_orde
     monkeypatch.setattr(routes_mypoint.mgr, "handoff", breaks_after)
     mine = manager(app, conn, pid)
     first, r = hand_over(mine, "+7 900 222-33-44", "летние")
-    assert r.status_code == 302 and "Передано, ответственный" in mine.get(r.headers["Location"]).get_data(as_text=True)
+    assert r.status_code == 302 and "Клиент передан в офис" in mine.get(r.headers["Location"]).get_data(as_text=True)
     assert len(handed(conn)) == 1
 
 
 def test_a_failed_handoff_keeps_the_text_and_a_resend_is_not_called_passed(tmp_path, monkeypatch):
     app, client, tok, conn, pid, card = ready(tmp_path)
     mine = manager(app, conn, pid)
-    real = orders.create_card
-    monkeypatch.setattr(orders, "create_card", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked")))
+    from tires_sync import chat_handover
+    real = chat_handover.request
+    monkeypatch.setattr(chat_handover, "request", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked")))
     first, r = hand_over(mine, "+7 900 222-33-44", "зимние")
     page = r.get_data(as_text=True)
     assert r.status_code == 400 and "Не получилось принять клиента" in page and ">зимние</textarea>" in page
-    monkeypatch.setattr(orders, "create_card", real)
+    monkeypatch.setattr(chat_handover, "request", real)
     _t, r = hand_over(mine, "+7 900 222-33-44", "зимние", tok_=first)                      # «Назад» and the same form again
     page = r.get_data(as_text=True)
     assert "уже передан" not in page and "Прошлая попытка не удалась" in page and handed(conn) == []

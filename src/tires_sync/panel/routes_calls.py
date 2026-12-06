@@ -120,10 +120,10 @@ def register(app) -> None:
             logging.getLogger(__name__).exception("the alert channel for a handoff failed")
             notify = None
         try:
-            _card_id, answer = mgr.hand_over(conn, point, {"kind": "call", "call_id": call_row}, form["phone"], mgr.handoff_fields(form),
-                                             request.form.get("token"), author(), local_iso(), notify)
+            handover_id, answer = mgr.hand_over(conn, point, {"kind": "call", "call_id": call_row}, form["phone"], mgr.handoff_fields(form),
+                                                request.form.get("token"), author(), local_iso(), notify)
             from .. import point_log
-            point_log.record(conn, local_iso(), author(), point, "handoff", _card_id, "из звонка")             # «История точки»
+            point_log.record(conn, local_iso(), author(), point, "handoff", None, "из звонка, передача №%d" % handover_id)     # «История точки»
             flash(answer, "ok")
         except orders.OrderError as err:
             flash(str(err))

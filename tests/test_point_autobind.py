@@ -133,9 +133,7 @@ def test_a_client_handed_over_in_vk_is_of_the_point_that_wrote(tmp_path):
     points.save_point(conn, {"name": "Альфа", "manager_name": "А", "channel": "vk"})
     beta = points.save_point(conn, {"name": "Бета", "manager_name": "Алексей", "channel": "vk", "vk_peer_id": PEER})
     mgr.dispatch(conn, "vk-1", PEER, "Клиент 8 900 111-22-33 зимние 205/55 R16", None, NOW)
-    card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
-    assert orders.get_card(conn, card_id)["point_id"] == beta
-    assert any(e["text"].startswith(mgr.ASK) and "Точка «Бета»" in e["text"] for e in orders.list_events(conn, card_id))    # the owner's words 2026-10-23
+    assert conn.execute("SELECT point_id, point_name, kind FROM chat_handover").fetchone() == (beta, "Бета", "vk")     # a request (2026-12-05)
 
 
 # ---- round 2 (the owner 2026-10-22: «Ок по всем шести предложениям»): a point taken off by hand, a closed order, duplicates, races ----

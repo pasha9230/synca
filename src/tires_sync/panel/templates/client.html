@@ -52,7 +52,7 @@
 {% endcall %}{% endcall %}
 {% set listen = has_right("listen") %}
 {% call entity_ui.section("Звонки", sub="запись хранится 7 дней") %}{% call(k) entity_ui.listing([{"key": "when", "label": "Когда"}, {"key": "account", "label": "Аккаунт / точка"}, {"key": "result", "label": "Итог"}, {"key": "record", "label": "Запись"}, {"key": "order", "label": "Заказ"}], entity.calls, "Звонков нет.") %}
-<span class="call-actions" data-call="{{ k.id }}" data-phone="{{ k.phone }}">{% if listen and k.listen %}<audio controls preload="none" src="/calls/{{ k.id }}/record"></audio>{% endif %}{% set hd = handed_calls.get(k.id) %}{% if hd %} {{ handed_badge("call", k.id) }} <a class="small" href="/orders/{{ hd.order }}">заказ №{{ hd.order }}</a>{% endif %}</span>
+<span class="call-actions" data-call="{{ k.id }}" data-phone="{{ k.phone }}">{% if listen and k.listen %}<audio controls preload="none" src="/calls/{{ k.id }}/record"></audio>{% endif %}{% set hd = handed_calls.get(k.id) %}{% if hd %} {{ handed_badge("call", k.id) }}{% if hd.order %} <a class="small" href="/orders/{{ hd.order }}">заказ №{{ hd.order }}</a>{% endif %}{% endif %}</span>
 {% endcall %}{% endcall %}
 {% if not narrow %}{% call entity_ui.section("События") %}<ul class="feed card-body">{% for e in entity.events %}<li><time title="{{ e.at|dt }}">{{ e.at|short_dt }}</time>{% if e.author %}<b>{{ author_label(e.author) }}</b> · {% endif %}{{ e.text }}</li>{% endfor %}</ul>{% endcall %}{% endif %}
 {% if joined %}{% call entity_ui.section("Склеенные клиенты", sub="ошибочную склейку можно разъединить") %}<ul class="feed card-body">{% for j in joined %}<li>№{{ j.id }} {{ j.name or "без имени" }}
