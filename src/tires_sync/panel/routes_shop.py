@@ -270,6 +270,29 @@ def _after_order(app, conn, card_id: int, name: str, stamp: str) -> None:
         current_app.logger.exception("the message about the client's order %s failed", card_id)
         orders.add_event(conn, card_id, stamp, "оповещение", "notify", "Оповещение не отправлено: канал оповещений недоступен")
         conn.commit()
+    _tell_office(app, conn, card_id, stamp)
+
+
+def _tell_office(app, conn, card_id: int, stamp: str) -> None:
+    """«Новый B2B-заказ» (the owner 2026-12-07): every active owner / partner / operator gets a Telegram message (the way of «Передать
+    клиента», b2b_orders; no task); the bell row and the tab light by themselves while it is not processed. A failure never takes the order back."""
+    from .. import b2b_orders, critical, order_notify
+    from ..transport import urllib_transport
+    try:
+        if not b2b_orders.in_b2b(conn, card_id):                     # no funnel «B2B» (the owner deleted it): «Передано с точки» as before
+            return
+        to = b2b_orders.recipients(conn)
+        if to and critical.telegram_allowed(False):                  # while only the critical go to Telegram: the bell row is the message
+            card = orders.get_card(conn, card_id)
+            base = (store.get_state(conn, "public_base") or "").rstrip("/")
+            order_notify.tell_people(conn, app.config.get("SECRET_BOX"), to,
+                                     b2b_orders.message(card, sum(i["qty"] * i["sale_unit"] for i in card["items"]),
+                                                        base + "/orders/%d" % card_id if base else ""),
+                                     tg_http=app.config.get("TG_HTTP") or urllib_transport, now=stamp,
+                                     skip_logins={card.get("responsible") or ""})      # the manager has the message of _after_order
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("the office was not told of the new B2B order %s", card_id)
 
 
 def _tell_cancel(app, conn, card: dict, name: str, stamp: str) -> None:
