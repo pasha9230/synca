@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# «B2B» → a client → «Журнал»: every change of the client — the card, the status, the contacts, the addresses, the requests, the
+   conditions, the login (audit with the client's login) #}
+{% block title %}Журнал · {{ card.name or login }} · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_client_head.html" %}
+<section class="card"><div class="card-body">
+{% if journal %}<div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead><tbody>
+{% for e in journal %}<tr><td class="small" style="white-space:nowrap">{{ e.at|dt }}</td><td class="small">{{ names.get(e.author, e.author) }}</td><td class="small">{{ e.text }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Изменений пока нет.</p>{% endif %}
+</div></section>
+{% endblock %}

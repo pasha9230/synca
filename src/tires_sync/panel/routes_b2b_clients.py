@@ -1,0 +1,278 @@
+"""The section «B2B» of the panel (the owner 2026-12-07, b2b_clients.py): the menu item «B2B» with the tabs «Клиенты» (the list with the
+search and the filters, the levels), «Заявки» (the clients' requests: an address now, the site later), «Условия» (routes_client_terms),
+«Программы (KPI)» (a stub: waits for the owner); a new client; the card of a client with «Основное» (the fields, the status, the
+contacts), «Адреса» (one «по умолчанию», the history, the requests), «Условия», «Заказы» (read only), «Журнал».
+Section «users» as the conditions were: the owner changes, the partner looks (common.SECTION_OF; an own role at most looks)."""
+from __future__ import annotations
+
+from datetime import date
+
+from flask import abort, flash, redirect, render_template, request
+
+from .. import b2b_clients as b2b, users
+from .common import author, can, can_post, get_conn, now_iso
+from .texts import audit_text
+
+SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
+                ("programs", "Программы (KPI)", "/b2b/programs"))
+CARD_TABS = (("main", "Основное", ""), ("addresses", "Адреса", "/addresses"), ("terms", "Условия", "/terms"), ("orders", "Заказы", "/orders"),
+             ("journal", "Журнал", "/journal"))
+
+
+def client_or_404(conn, login: str) -> str:
+    login = users.normalize(login)
+    if not b2b.is_client(conn, login):
+        abort(404)
+    return login
+
+
+def _names(conn) -> dict:
+    return {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
+
+
+def section_values(conn, section_tab: str) -> dict:
+    """What the head of the section draws (_b2b_head.html)."""
+    return {"section_tab": section_tab, "section_tabs": SECTION_TABS, "pending": b2b.pending_count(conn)}
+
+
+def card_values(conn, login: str, tab: str) -> dict:
+    """What the head of a client's card draws (_b2b_client_head.html)."""
+    return dict(section_values(conn, "clients"), login=login, info=users.get_role(conn, login), card=b2b.info(conn, login), tab=tab,
+                tabs=CARD_TABS, card_pending=b2b.pending_count(conn, login), kinds=b2b.KINDS, statuses=b2b.STATUSES)
+
+
+def _field_error(err) -> None:
+    flash(str(err), "field:" + err.field if err.field else "error")
+
+
+def register(app) -> None:
+    def b2b_pending() -> int:
+        """The digit at «B2B» of the menu: the requests waiting (the owner and the partner)."""
+        try:
+            return b2b.pending_count(get_conn()) if can("users") else 0
+        except Exception:
+            return 0
+    app.jinja_env.globals.update(b2b_pending=b2b_pending)
+
+    # ---- the section ----------------------------------------------------------------------------------------------------------------
+
+    @app.route("/b2b")
+    def b2b_page():
+        conn = get_conn()
+        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "kind", "level", "manager")}
+        clients = b2b.list_clients(conn, **f)
+        return render_template("b2b_clients.html", clients=clients, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
+                               staff=b2b.staff(conn), names=_names(conn), kinds=b2b.KINDS, statuses=b2b.STATUSES,
+                               **section_values(conn, "clients"))
+
+    @app.route("/b2b/levels", methods=["POST"])
+    def b2b_level_add():
+        try:
+            b2b.add_level(get_conn(), request.form.get("name", ""), now_iso(), author())
+            flash("Уровень добавлен.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b#levels")
+
+    @app.route("/b2b/levels/<int:level_id>/remove", methods=["POST"])
+    def b2b_level_remove(level_id):
+        try:
+            b2b.remove_level(get_conn(), level_id, now_iso(), author())
+            flash("Уровень убран из списка; у клиентов, где он стоит, он остаётся.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b#levels")
+
+    @app.route("/b2b/requests")
+    def b2b_requests_page():
+        conn = get_conn()
+        status = request.args.get("status", "new")
+        status = status if status in b2b.REQUEST_STATUSES or status == "all" else "new"
+        return render_template("b2b_requests.html", rows=b2b.requests(conn, "" if status == "all" else status), status=status,
+                               names=_names(conn), statuses=b2b.REQUEST_STATUSES, **section_values(conn, "requests"))
+
+    def _back(default: str) -> str:
+        nxt = request.form.get("next", "")
+        return nxt if nxt.startswith("/b2b") and "//" not in nxt else default
+
+    @app.route("/b2b/requests/<int:request_id>/accept", methods=["POST"])
+    def b2b_request_accept(request_id):
+        try:
+            req = b2b.accept(get_conn(), request_id, now_iso(), author())
+            flash("Заявка принята: адрес «%s» добавлен клиенту %s." % (req["text"], req["login"]), "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect(_back("/b2b/requests"))
+
+    @app.route("/b2b/requests/<int:request_id>/reject", methods=["POST"])
+    def b2b_request_reject(request_id):
+        try:
+            b2b.reject(get_conn(), request_id, request.form.get("reason", ""), now_iso(), author())
+            flash("Заявка отклонена: клиент увидит причину.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect(_back("/b2b/requests"))
+
+    @app.route("/b2b/programs")
+    def b2b_programs_page():
+        return render_template("b2b_programs.html", **section_values(get_conn(), "programs"))
+
+    # ---- a new client ---------------------------------------------------------------------------------------------------------------
+
+    def new_page(conn, form, error_field="", made=None, status=200):
+        return render_template("b2b_client_new.html", form=form, error_field=error_field, staff=b2b.staff(conn), levels=b2b.levels(conn),
+                               kinds=b2b.KINDS, made=made, today=date.today().isoformat(), **section_values(conn, "clients")), status
+
+    @app.route("/b2b/new")
+    def b2b_client_new_page():
+        return new_page(get_conn(), {})
+
+    @app.route("/b2b/new", methods=["POST"])
+    def b2b_client_create():
+        conn = get_conn()
+        try:
+            made = b2b.create(conn, request.form, now_iso(), author())
+        except b2b.ClientError as err:
+            _field_error(err)
+            return new_page(conn, request.form, err.field, status=400)
+        if made["password"]:                       # made here: shown once on this answer, never kept nor put into the session
+            return new_page(conn, {}, made=made)
+        flash("Клиент %s создан." % made["login"], "ok")
+        return redirect("/b2b/c/" + made["login"])
+
+    # ---- the card: «Основное» -------------------------------------------------------------------------------------------------------
+
+    def main_page(conn, login, status=200, form=None, error_field="", contact_form=None):
+        card = b2b.info(conn, login)
+        people = b2b.contacts(conn, login)
+        editing = next((c for c in people if str(c["id"]) == request.args.get("contact", "")), None) if can_post("b2b_contact_save") else None
+        return render_template("b2b_client.html", form=form or card, error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
+                               levels=b2b.levels(conn, with_removed=True), people=people, editing=editing,
+                               contact_form=contact_form or editing or {}, roles=b2b.CONTACT_ROLES, status_hints=b2b.STATUS_HINTS,
+                               **card_values(conn, login, "main")), status
+
+    @app.route("/b2b/c/<login>")
+    def b2b_client_page(login):
+        conn = get_conn()
+        return main_page(conn, client_or_404(conn, login))
+
+    @app.route("/b2b/c/<login>", methods=["POST"])
+    def b2b_client_save(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            changed = b2b.save_info(conn, login, request.form, now_iso(), author())
+        except b2b.ClientError as err:
+            _field_error(err)
+            return main_page(conn, login, 400, request.form, err.field)
+        flash("Карточка клиента сохранена." if changed else "Изменений нет.", "ok")
+        return redirect("/b2b/c/" + login)
+
+    @app.route("/b2b/c/<login>/status", methods=["POST"])
+    def b2b_client_status(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            to = request.form.get("status", "")
+            if b2b.set_status(conn, login, to, now_iso(), author()):
+                flash("Статус: %s — %s." % (b2b.STATUSES[to], b2b.STATUS_HINTS[to]), "ok")
+        except (b2b.ClientError, users.UserError) as err:
+            flash(str(err), "error")
+        return redirect("/b2b/c/" + login)
+
+    @app.route("/b2b/c/<login>/contacts", methods=["POST"])
+    def b2b_contact_save(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        cid = request.form.get("id", "").strip()
+        try:
+            b2b.save_contact(conn, login, cid, request.form, now_iso(), author())
+        except b2b.ClientError as err:
+            _field_error(err)
+            return main_page(conn, login, 400, error_field=err.field, contact_form=request.form)
+        flash("Контакт сохранён." if cid else "Контакт добавлен.", "ok")
+        return redirect("/b2b/c/%s#contacts" % login)
+
+    @app.route("/b2b/c/<login>/contacts/<int:contact_id>/remove", methods=["POST"])
+    def b2b_contact_remove(login, contact_id):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            b2b.remove_contact(conn, login, contact_id, now_iso(), author())
+            flash("Контакт удалён.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/c/%s#contacts" % login)
+
+    # ---- the card: «Адреса» ---------------------------------------------------------------------------------------------------------
+
+    def addresses_page(conn, login, status=200, form=None, error_field="", editing=None):
+        history = [dict(e, text=audit_text(e)) for e in b2b.journal(conn, login, b2b.ADDRESS_ACTIONS, 30)]
+        return render_template("b2b_client_addresses.html", addresses=b2b.addresses(conn, login), removed=b2b.addresses(conn, login, True),
+                               reqs=b2b.requests(conn, login=login, limit=50), history=history, names=_names(conn), form=form or {},
+                               error_field=error_field, editing=editing, limits=b2b.ADDRESS_LIMITS, **card_values(conn, login, "addresses")), status
+
+    @app.route("/b2b/c/<login>/addresses")
+    def b2b_client_addresses(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        editing = b2b.address(conn, login, request.args.get("edit")) if request.args.get("edit") and can_post("b2b_address_save") else None
+        return addresses_page(conn, login, form=editing, editing=editing)
+
+    @app.route("/b2b/c/<login>/addresses", methods=["POST"])
+    def b2b_address_save(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        aid = request.form.get("id", "").strip()
+        try:
+            b2b.save_address(conn, login, aid, request.form, now_iso(), author())
+        except b2b.ClientError as err:
+            _field_error(err)
+            return addresses_page(conn, login, 400, request.form, err.field, b2b.address(conn, login, aid) if aid else None)
+        flash("Адрес сохранён." if aid else "Адрес добавлен.", "ok")
+        return redirect("/b2b/c/%s/addresses" % login)
+
+    @app.route("/b2b/c/<login>/addresses/<int:address_id>/remove", methods=["POST"])
+    def b2b_address_remove(login, address_id):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            b2b.remove_address(conn, login, address_id, now_iso(), author())
+            flash("Адрес удалён: клиенту больше не предлагается, прошлые заказы не меняются.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/c/%s/addresses" % login)
+
+    @app.route("/b2b/c/<login>/addresses/<int:address_id>/default", methods=["POST"])
+    def b2b_address_default(login, address_id):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            b2b.set_default(conn, login, address_id, now_iso(), author())
+            flash("Адрес по умолчанию выбран.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/c/%s/addresses" % login)
+
+    # ---- the card: «Заказы», «Журнал» -----------------------------------------------------------------------------------------------
+
+    @app.route("/b2b/c/<login>/orders")
+    def b2b_client_orders(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        since, until = (request.args.get(k, "").strip()[:10] for k in ("from", "to"))
+        try:
+            since and date.fromisoformat(since)
+            until and date.fromisoformat(until)
+        except ValueError:
+            since = until = ""
+        rows = b2b.orders_of(conn, login, since, until)
+        return render_template("b2b_client_orders.html", orders_list=rows, summary=b2b.orders_summary(rows), since=since, until=until,
+                               **card_values(conn, login, "orders"))
+
+    @app.route("/b2b/c/<login>/journal")
+    def b2b_client_journal(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        journal = [dict(e, text=audit_text(e)) for e in b2b.journal(conn, login)]
+        return render_template("b2b_client_journal.html", journal=journal, names=_names(conn), **card_values(conn, login, "journal"))

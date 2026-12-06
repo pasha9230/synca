@@ -46,6 +46,7 @@
 {% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
 {% if can("clients") %}<a class="sb-link{% if path.startswith('/clients') %} is-active{% endif %}" href="/clients">{{ icon("users") }}CRM</a>{% endif %}
+{% if can("users") %}{% set b2b_n = b2b_pending() %}<a class="sb-link{% if path.startswith('/b2b') %} is-active{% endif %}" href="/b2b" data-b2b-link>{{ icon("layers") }}B2B{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}</a>{% endif %}{# «B2B» (the owner 2026-12-07): workshops, masters, tyre services #}
 {% if can("alerts") and current_user().role == "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% if can("chats") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/shares') %} is-active{% endif %}" href="/shares">{{ icon("send") }}Ссылки для клиентов</a>{% endif %}
 {% endcall %}{% endif %}

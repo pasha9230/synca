@@ -487,6 +487,29 @@ CREATE TABLE IF NOT EXISTS client_profile (login TEXT PRIMARY KEY, phone TEXT NO
 CREATE TABLE IF NOT EXISTS shop_order (order_id INTEGER PRIMARY KEY, login TEXT NOT NULL, created_at TEXT NOT NULL,
     way TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '');      -- how the client chose to receive it: «point» (the point's name) / «delivery» (the address)
 CREATE INDEX IF NOT EXISTS shop_order_login ON shop_order (login);
+-- the section «B2B» (b2b_clients.py, the owner 2026-12-07): the office's card of a client login (role «client») — the kind, the legal
+-- data, the manager, the status («paused»: signs in, never orders; «off» is panel_user_role.active = 0), the level (b2b_level, the office's
+-- list), the source, the tags, the notes, the start; the contacts with their roles; the addresses of delivery the client picks at the
+-- checkout (one «по умолчанию»; a removed one keeps its row with removed_at); the requests (b2b_request: «address» from the client's
+-- profile now, «site» later) — accepted or rejected with a reason. The name is display_name, the main phone client_profile.phone.
+CREATE TABLE IF NOT EXISTS b2b_client (login TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT '', legal_name TEXT NOT NULL DEFAULT '',
+    inn TEXT NOT NULL DEFAULT '', legal_address TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active', level_id INTEGER, source TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '', started_on TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_contact (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_contact_login ON b2b_contact (login);
+CREATE TABLE IF NOT EXISTS b2b_level (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL,
+    removed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '', street TEXT NOT NULL DEFAULT '', house TEXT NOT NULL DEFAULT '', recipient TEXT NOT NULL DEFAULT '',
+    recipient_phone TEXT NOT NULL DEFAULT '', driver_note TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
+CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
+CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL

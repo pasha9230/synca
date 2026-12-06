@@ -407,6 +407,19 @@ def _split_text(d: dict) -> str:
     return "Из клиента №%s выделен клиент №%s (%s)" % (_q(d.get("from")), _q(d.get("to")), what)
 
 
+
+B2B_FIELDS = {"name": "название", "kind": "тип", "legal_name": "юр. название", "inn": "ИНН", "legal_address": "юр. адрес", "phone": "телефон",
+              "manager": "ответственный", "level_id": "уровень", "source": "источник", "tags": "теги", "notes": "заметки",
+              "started_on": "начало работы"}
+
+
+def _b2b_changes(changes) -> str:
+    """«название A → B; телефон — → +7…» of b2b_clients.save_info."""
+    if not isinstance(changes, dict):
+        return "?"
+    return "; ".join("%s %s → %s" % (B2B_FIELDS.get(k, _q(k)), _q(v[0] or "—"), _q(v[1] or "—"))
+                     for k, v in changes.items() if isinstance(v, list) and len(v) == 2) or "?"
+
 def _client_terms_text(d: dict) -> str:
     """«Условия клиента ivan: до R17 10 → 12 %, бренды +2 −1»; the role's conditions are «роли «Клиент»». Only %s and brand keys."""
     pct = lambda v: "—" if v is None else "%g" % v if isinstance(v, (int, float)) else _q(v)
@@ -534,6 +547,21 @@ _MORE_TEXTS = {
     "brand_pct_plan_applied": lambda d: "Применены запланированные наценки брендов (%d): версия настроек %s → %s" % (
         len(d.get("rows") or []), _q(d.get("from")), _q(d.get("to"))),
     "client_warehouses_changed": lambda d: "Склады клиента %s: %s → %s" % (_q(d.get("subject")), _wh_text(d.get("was")), _wh_text(d.get("now"))),
+    "b2b_client_created": lambda d: "Создан B2B-клиент %s (%s)" % (_q(d.get("login")), _q(d.get("name"))),
+    "b2b_client_saved": lambda d: "Карточка клиента %s: %s" % (_q(d.get("login")), _b2b_changes(d.get("changes"))),
+    "b2b_address_added": lambda d: "Клиент %s: добавлен адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_address_changed": lambda d: "Клиент %s: адрес «%s» → «%s»" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
+    "b2b_address_removed": lambda d: "Клиент %s: удалён адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_address_default": lambda d: "Клиент %s: адрес по умолчанию «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_status": lambda d: "Клиент %s: статус %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
+    "b2b_contact_added": lambda d: "Клиент %s: добавлен контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),
+    "b2b_contact_changed": lambda d: "Клиент %s: контакт %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
+    "b2b_contact_removed": lambda d: "Клиент %s: удалён контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),
+    "b2b_level_added": lambda d: "B2B: добавлен уровень клиентов «%s»" % _q(d.get("name")),
+    "b2b_level_removed": lambda d: "B2B: убран уровень клиентов «%s»" % _q(d.get("name")),
+    "b2b_request_new": lambda d: "Клиент %s: заявка на адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_request_accepted": lambda d: "Клиент %s: заявка на адрес принята, «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_request_rejected": lambda d: "Клиент %s: заявка на адрес «%s» отклонена: %s" % (_q(d.get("login")), _q(d.get("address")), _q(d.get("reason"))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),

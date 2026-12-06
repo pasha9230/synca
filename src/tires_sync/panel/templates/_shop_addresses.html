@@ -1,0 +1,17 @@
+{# «Адреса доставки» of the client's «Профиль» (both views; «B2B», the owner 2026-12-07): the addresses the office approved (offered at the
+   checkout), the client's requests with their status (a rejected one with the reason) and «Заявка на добавление адреса». #}
+<section class="card card-body" id="addresses" data-b2b-addresses>
+<h2>Адреса доставки для заказов</h2>
+{% if b2b_addresses %}<ul class="stack" style="list-style:none;padding:0;margin:0">{% for a in b2b_addresses %}<li><b>{{ a.label or a.address }}</b>{% if a.is_default %} <span class="badge badge--ok">по умолчанию</span>{% endif %}{% if a.label %}<br><span class="muted small">{{ a.address }}</span>{% endif %}</li>{% endfor %}</ul>
+<p class="small muted" style="margin:0">При оформлении доставки выберите один из них. Нужен другой — отправьте заявку ниже.</p>
+{% else %}<p class="muted" style="margin:0">Одобренных адресов пока нет: при оформлении адрес вписывается вручную. Можно отправить заявку — менеджер проверит и добавит адрес.</p>{% endif %}
+{% if b2b_requests %}<h3 style="margin-bottom:0">Мои заявки</h3><ul class="stack" style="list-style:none;padding:0;margin:0">{% for r in b2b_requests %}<li data-request="{{ r.id }}">{{ r.text }} — {% if r.status == "accepted" %}<span class="badge badge--ok">принята</span>{% elif r.status == "rejected" %}<span class="badge badge--err">отклонена</span>{% if r.reason %} <span class="small">Причина: {{ r.reason }}</span>{% endif %}{% else %}<span class="badge badge--neutral">на рассмотрении</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<details{% if req_error %} open{% endif %}><summary class="btn btn--secondary btn--sm">Заявка на добавление адреса</summary>
+{% if req_error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ req_error }}</div></div>{% endif %}
+<form method="post" action="/shop/address-request" class="stack" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% for key, label, ph, need in (("label", "Название", "например, Мастерская на Северной", false), ("city", "Город", "Город", true), ("street", "Улица", "Улица", true), ("house", "Дом", "12, корп. 1", true), ("recipient", "Получатель", "Имя получателя", false), ("recipient_phone", "Телефон получателя", "+7 900 000-00-00", false), ("driver_note", "Комментарий для водителя", "например: въезд со двора", false)) %}
+<label class="field{% if req_field == key %} is-err{% endif %}"><span class="label">{{ label }}{% if not need %} (по желанию){% endif %}</span><input class="input" name="{{ key }}" maxlength="{{ addr_limits[key] }}"{% if need %} required{% endif %}{% if key == "recipient_phone" %} type="tel" inputmode="tel"{% endif %} placeholder="{{ ph }}" value="{{ req_form.get(key, '') }}"></label>
+{% endfor %}
+<div><button class="btn btn--primary">Отправить заявку</button></div>
+</form></details>
+</section>

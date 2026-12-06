@@ -1,0 +1,5 @@
+{# The head of the section «B2B» (routes_b2b_clients.section_values; the owner 2026-12-07): the sales channel to workshops, masters, tyre
+   services — «Клиенты», «Заявки», «Условия», «Программы (KPI)»; the other B2B tools of the panel are links here (their addresses stay). #}
+<header class="page-head"><div><h1>B2B<span class="help-q" tabindex="0" data-tip="Продажи мастерским, мастерам и шиномонтажам: клиенты со своим каталогом и своими ценами, их адреса, заявки и условия.">?</span></h1>
+<p class="sub b2b-links">{% if can("orders") %}<a href="/orders?tab=b2b">Заказы B2B</a> · {% endif %}{% if can("chats") %}<a href="/shares">Ссылки для клиентов</a> · {% endif %}<a href="/users">Приглашения и пароли</a></p></div></header>
+<nav class="tabs" data-b2b-tabs>{% for key, label, href in section_tabs %}<a href="{{ href }}"{% if section_tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}{% if key == "requests" and pending %} <span class="badge badge--err">{{ pending }}</span>{% endif %}</a>{% endfor %}</nav>

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{# «B2B-клиенты» → a client → «Адреса» (routes_b2b_clients, 2026-12-07): the client picks one at the checkout of «Доставка» #}
+{% block title %}Адреса · {{ card.name or login }} · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_client_head.html" %}
+{% set rw = can_post("b2b_address_save") %}
+{% set open_reqs = reqs|selectattr("status", "equalto", "new")|list %}{% if open_reqs %}<section class="card" style="margin-bottom:var(--s-4)" id="requests"><div class="card-head"><h3>Заявки клиента на адрес <span class="badge badge--err">{{ open_reqs|length }}</span></h3></div><div class="card-body stack">
+{% for r in open_reqs %}{% with rw = can_post("b2b_request_accept"), next = "/b2b/c/" ~ login ~ "/addresses" %}{% include "_b2b_request.html" %}{% endwith %}{% endfor %}</div></section>{% endif %}
+<section class="card"><div class="card-head"><h3>Адреса доставки</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">При оформлении доставки клиент выбирает один из этих адресов; «по умолчанию» выбран сразу. Нужен новый — клиент присылает заявку из «Профиля», или добавьте адрес здесь. Удалённый адрес больше не предлагается, прошлые заказы не меняются.</p>
+{% for a in addresses %}<article class="card card-body" data-address="{{ a.id }}" style="padding:var(--s-3)">
+<div class="row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap"><div><b>{{ a.label or a.address }}</b>{% if a.is_default %} <span class="badge badge--ok">по умолчанию</span>{% endif %}
+{% if a.label %}<br><span class="small">{{ a.address }}</span>{% endif %}
+{% if a.recipient or a.recipient_phone %}<br><span class="small muted">Получатель: {{ a.recipient or "—" }}{% if a.recipient_phone %}, {{ a.recipient_phone|phone }}{% endif %}</span>{% endif %}
+{% if a.driver_note %}<br><span class="small muted">Водителю: {{ a.driver_note }}</span>{% endif %}</div>
+{% if rw %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-start"><a class="btn btn--secondary btn--sm" href="/b2b/c/{{ login }}/addresses?edit={{ a.id }}#address-form">Изменить</a>
+{% if not a.is_default %}<form method="post" action="/b2b/c/{{ login }}/addresses/{{ a.id }}/default"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Сделать по умолчанию</button></form>{% endif %}
+<form method="post" action="/b2b/c/{{ login }}/addresses/{{ a.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить</button></form></div>{% endif %}
+</div></article>
+{% else %}<p class="muted" style="margin:0">Адресов пока нет: клиент вписывает адрес сам при оформлении.</p>{% endfor %}
+</div></section>
+{% if rw %}{% set v = form %}{% set ef = error_field %}
+<section class="card" style="margin-top:var(--s-4)" id="address-form"><div class="card-head"><h3>{{ "Изменить адрес" if editing else "Новый адрес" }}</h3></div><div class="card-body">
+<form method="post" action="/b2b/c/{{ login }}/addresses" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if editing %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--s-3)">
+{% for key, label, ph, need in (("label", "Название", "например, Склад на Северной", false), ("city", "Город", "Город", true), ("street", "Улица", "Улица", true), ("house", "Дом", "12, корп. 1", true), ("recipient", "Получатель", "по умолчанию — контактное лицо", false), ("recipient_phone", "Телефон получателя", "по умолчанию — телефон заказа", false), ("driver_note", "Комментарий для водителя", "например: въезд со двора", false)) %}
+<label class="field{% if ef == key %} is-err{% endif %}"><span class="label">{{ label }}{% if not need %} (по желанию){% endif %}</span><input class="input" name="{{ key }}" maxlength="{{ limits[key] }}"{% if need %} required{% endif %}{% if key == "recipient_phone" %} type="tel" inputmode="tel"{% endif %} placeholder="{{ ph }}" value="{{ v.get(key, '') }}"></label>
+{% endfor %}</div>
+{% if not editing or not editing.is_default %}<label class="row" style="gap:var(--s-2);align-items:center"><input type="checkbox" name="is_default" value="1"{% if v.get('is_default') in ('1', true) %} checked{% endif %}> Адрес по умолчанию</label>{% endif %}
+<div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">{{ "Сохранить" if editing else "Добавить адрес" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/c/{{ login }}/addresses">Отмена</a>{% endif %}</div>
+</form></div></section>{% endif %}
+<section class="card" style="margin-top:var(--s-4)" id="history"><div class="card-head"><h3>История адресов</h3></div><div class="card-body stack">
+{% if removed %}<p style="margin:0" class="small"><b>Удалённые:</b> {% for a in removed %}{{ a.label ~ ": " if a.label }}{{ a.address }} <span class="muted">({{ a.removed_at|dt }})</span>{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+{% set done_reqs = reqs|rejectattr("status", "equalto", "new")|list %}{% if done_reqs %}<p style="margin:0" class="small"><b>Рассмотренные заявки:</b> {% for r in done_reqs %}{{ r.text }} — {{ r.status_label|lower }}{% if r.reason %} ({{ r.reason }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+{% if history %}<div class="table-x"><table class="table"><tbody>{% for e in history %}<tr><td class="small" style="white-space:nowrap">{{ e.at|dt }}</td><td class="small">{{ names.get(e.author, e.author) }}</td><td class="small">{{ e.text }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted" style="margin:0">Изменений пока нет.</p>{% endif %}
+</div></section>
+{% endblock %}

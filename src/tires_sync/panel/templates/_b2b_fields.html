@@ -1,0 +1,21 @@
+{# The fields of a client's «Основное» (the card and «Новый клиент»): `v` the values, `ef` the field in error #}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--s-3)">
+<label class="field{% if ef == 'name' %} is-err{% endif %}"><span class="label">Название (компания или имя)</span><input class="input" name="name" maxlength="60" required value="{{ v.get('name', '') }}"></label>
+<label class="field{% if ef == 'kind' %} is-err{% endif %}"><span class="label">Тип клиента</span><select class="select" name="kind"><option value="">— не указан</option>{% for k, label in kinds.items() %}<option value="{{ k }}"{% if v.get('kind') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field{% if ef == 'phone' %} is-err{% endif %}"><span class="label">Основной телефон</span><input class="input" type="tel" inputmode="tel" name="phone" maxlength="40" placeholder="+7 900 000-00-00" value="{{ v.get('phone', '') }}"></label>
+<label class="field{% if ef == 'manager' %} is-err{% endif %}"><span class="label">Ответственный менеджер</span><select class="select" name="manager"><option value="">— общий («Ответственный за заказы клиентов»)</option>
+{% for u in staff %}<option value="{{ u.login }}"{% if v.get('manager') == u.login %} selected{% endif %}>{{ u.display_name or u.login }}</option>{% endfor %}
+{% if v.get('manager') and v.get('manager') not in staff|map(attribute='login')|list %}<option value="{{ v.get('manager') }}" selected>{{ v.get('manager') }} (выключен)</option>{% endif %}
+</select><span class="hint">Получает новые заказы клиента. Пусто или сотрудник выключен — общий ответственный.</span></label>
+<label class="field{% if ef == 'level_id' %} is-err{% endif %}"><span class="label">Уровень</span><select class="select" name="level_id"><option value="">— не указан</option>{% for l in levels if not l.removed or (v.get('level_id')|string == l.id|string) %}<option value="{{ l.id }}"{% if v.get('level_id')|string == l.id|string %} selected{% endif %}>{{ l.name }}{% if l.removed %} (убран из списка){% endif %}</option>{% endfor %}</select><span class="hint">Список — во вкладке «Клиенты», внизу.</span></label>
+<label class="field"><span class="label">Источник</span><input class="input" name="source" maxlength="60" list="b2b-sources" placeholder="откуда пришёл клиент" value="{{ v.get('source', '') }}"><datalist id="b2b-sources"><option value="Авито"><option value="Сайт"><option value="Рекомендация"><option value="Сам обратился"><option value="Менеджер нашёл"></datalist></label>
+<label class="field{% if ef == 'started_on' %} is-err{% endif %}"><span class="label">Начало работы</span><input class="input" type="date" name="started_on" value="{{ v.get('started_on', '') }}"></label>
+<label class="field"><span class="label">Теги</span><input class="input" name="tags" maxlength="200" placeholder="через запятую" value="{{ v.get('tags', '') }}"></label>
+</div>
+<details{% if v.get('legal_name') or v.get('inn') or v.get('legal_address') or ef == 'inn' %} open{% endif %}><summary>Юридические данные (по желанию)</summary>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--s-3);margin-top:var(--s-3)">
+<label class="field"><span class="label">Юр. название</span><input class="input" name="legal_name" maxlength="120" placeholder="ООО / ИП …" value="{{ v.get('legal_name', '') }}"></label>
+<label class="field{% if ef == 'inn' %} is-err{% endif %}"><span class="label">ИНН</span><input class="input" name="inn" inputmode="numeric" maxlength="14" placeholder="10 или 12 цифр" value="{{ v.get('inn', '') }}"></label>
+<label class="field"><span class="label">Юр. адрес</span><input class="input" name="legal_address" maxlength="200" value="{{ v.get('legal_address', '') }}"></label>
+</div></details>
+<label class="field"><span class="label">Заметки</span><textarea class="input" name="notes" rows="3" maxlength="2000" placeholder="что важно знать о клиенте">{{ v.get('notes', '') }}</textarea></label>
