@@ -43,7 +43,7 @@
 <div class="o2-cl-sub">{% if current.account_name %}{{ current.account_name }} · {% endif %}{{ current.ref }} · {% if current.responsible %}отвечает {{ dict(answerers).get(current.responsible, current.responsible) }}{% else %}никто не отвечает{% endif %}</div></div>
 <div class="o2-cl-acts">
 {{ handoff_button(handoff) }}
-{% if take %}<form method="post" action="/chats/{{ current.id }}/take" class="inline" data-once>{{ keep }}<button class="btn btn--primary btn--sm">Взять клиента</button></form>{% endif %}
+{% include "_handover_actions.html" %}
 {% if can_post("chat_assign") or can_post("chat_status") %}<details class="menu o2-cl-more"><summary class="icon-btn" title="Ответственный, архив" aria-label="Ещё: ответственный, архив"><span class="o2-dots" aria-hidden="true">⋯</span></summary><div class="menu-list">
 {% if can_post("chat_assign") %}<form method="post" action="/chats/{{ current.id }}/assign" class="o2-dd-sec chat-assign" data-autosubmit>{{ keep }}<label class="small muted" for="o2-resp">Отвечает</label><select class="select select--sm" id="o2-resp" name="responsible"><option value="">никто</option>{% for login, name in answerers %}<option value="{{ login }}"{% if current.responsible == login %} selected{% endif %}>{{ name }}</option>{% endfor %}</select><noscript><button class="btn btn--secondary btn--sm">Назначить</button></noscript></form>{% endif %}
 {% if can_post("chat_status") %}<hr>{% for key, label in (("no_reply", "Не требует ответа"), ("closed", "Закрыть чат"), ("open", "Открыть чат снова")) %}{% if current.status != key %}<form method="post" action="/chats/{{ current.id }}/status">{{ keep }}<input type="hidden" name="status" value="{{ key }}"><button class="menu-item">{{ label }}</button></form>{% endif %}{% endfor %}

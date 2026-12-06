@@ -1170,6 +1170,16 @@ def _migrate(conn) -> None:
             logging.getLogger(__name__).exception("the funnel «B2B» is not made")
     from . import brand_history                  # the start rows of «Бренды и наценки» (the values as they are: nothing changes)
     brand_history.seed_from_active(conn, datetime.utcnow().isoformat(timespec="seconds"))
+    # «Передать клиента» of every way is a request (chat_handover, the owner 2026-12-05): its source (chat, call, page, vk), the call, the
+    # phone and what the client wants (a chat's request: chat_row; the others: chat_row 0), the press it was made by, and its outcome — the
+    # order made of it, «нечего предложить», or cancelled by the point. The rows of before: chats, no outcome (their bound orders: move_marks).
+    for column, ddl in (("kind", "TEXT NOT NULL DEFAULT 'chat'"), ("call_id", "TEXT NOT NULL DEFAULT ''"), ("phone", "TEXT NOT NULL DEFAULT ''"),
+                        ("need", "TEXT NOT NULL DEFAULT ''"), ("want", "TEXT NOT NULL DEFAULT ''"), ("message_id", "TEXT"), ("order_id", "INTEGER"),
+                        ("outcome", "TEXT NOT NULL DEFAULT ''"), ("outcome_at", "TEXT"), ("outcome_by", "TEXT NOT NULL DEFAULT ''")):
+        _add_column(conn, "chat_handover", column, ddl)
+    conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
+    from . import chat_handover
+    chat_handover.move_marks(conn)
     # 2026-12-05: the open tasks given to «owner», a login nobody has, go to the owner found by the role (order_notify.get_owner_login)
     from . import order_notify
     try:

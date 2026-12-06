@@ -39,6 +39,15 @@ MOSCOW_AUDIT = frozenset({
     "tasks_owner_reassigned"})
 
 
+def _handovers_new(conn) -> int:
+    """«Переданные точками»: the requests nobody of the office took yet (the item of the menu lights with them; chat_handover.counts)."""
+    try:
+        from .. import chat_handover
+        return chat_handover.counts(conn)["new"]
+    except Exception:                                                  # noqa: BLE001 - a counter is never worth the page
+        return 0
+
+
 def _chat_wait(conn) -> int:
     """The menu counter of «Чаты»: «Ждут ответа» (chats.waiting, the same as the filter of the chats; п. 7 of the audit, 2026-11-08) — the
     whole panel's but the points' accounts (the owner 2026-10-26); for the manager of a point, the chats of its account only (none without one)."""
@@ -307,7 +316,7 @@ def create_app(config: dict) -> Flask:
                     "draft_id": staged["draft_id"], "rev": draft_rev(staged["changes"]),
                     "new_count": _visible_new_count(conn),
                     "pending_pairs": int(pairs) if pairs.isdigit() else 0,
-                    "chat_wait": _chat_wait(conn)}
+                    "chat_wait": _chat_wait(conn), "handovers_new": _handovers_new(conn)}
                 from flask import session
                 from .routes_alerts import nav_counts
                 self._data.update(nav_counts(conn, session["user"]))
@@ -399,6 +408,8 @@ def create_app(config: dict) -> Flask:
     routes_order_cleanup.register(app)
     routes_order_bulk.register(app)
     routes_chats.register(app)
+    from . import routes_handovers
+    routes_handovers.register(app)
     routes_alerts.register(app)
     routes_img.register(app)
     routes_photos.register(app)

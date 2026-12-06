@@ -193,10 +193,10 @@ def test_hand_over_and_cancel_from_the_new_page(w):
     assert r.status_code == 302
     page = pt.get(r.headers["Location"]).get_data(as_text=True)
     assert is_new(page) and "+7 900 555-11-22" in page
-    cancel = re.search(r'action="/my-point/handoff/(\d+)/cancel"', page)
+    cancel = re.search(r'action="/my-point/handover/(\d+)/cancel"', page)                     # a request (2026-12-05)
     assert cancel
-    assert post(pt, "/my-point/handoff/%s/cancel" % cancel.group(1), "tok").status_code == 302
-    assert orders.get_card(w["conn"], int(cancel.group(1)))["stage"]["code"] == "cancel"
+    assert post(pt, "/my-point/handover/%s/cancel" % cancel.group(1), "tok").status_code == 302
+    assert w["conn"].execute("SELECT outcome FROM chat_handover WHERE id = ?", (int(cancel.group(1)),)).fetchone()[0] == "cancelled"
 
 
 def test_a_wrong_phone_comes_back_on_the_new_page(w):
