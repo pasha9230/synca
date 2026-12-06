@@ -13,7 +13,8 @@ LINK = "https://psv4.userapi.com/c1/u1/audiomsg/d1/a1b2c3.mp3"
 
 
 def handoffs(conn) -> int:
-    return conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0]
+    """The clients handed over: the requests (chat_handover, 2026-12-05: never an order)."""
+    return conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0]
 
 
 def test_a_voice_without_a_transcript_is_a_line_of_the_inbox_and_no_order(base):  # noqa: F811
@@ -38,8 +39,7 @@ def test_a_voice_without_a_transcript_keeps_the_words_typed_with_it_and_drops_a_
 def test_a_typed_handoff_with_a_voice_keeps_what_was_typed(base):  # noqa: F811
     conn, _ = base
     mgr.dispatch(conn, "vk-3", PEER, "клиент 8 900 111 22 33 нужны летние шины", None, NOW, voice="pending")
-    card = orders.get_card(conn, conn.execute("SELECT order_id FROM order_handoff").fetchone()[0])
-    assert card["comment"] == "нужны летние шины"
+    assert conn.execute("SELECT need FROM chat_handover").fetchone()[0].startswith("нужны летние шины")
 
 
 def test_a_transcript_klient_still_hands_the_client_over(base):  # noqa: F811
@@ -84,8 +84,8 @@ def test_the_auto_answer_looks_only_at_what_was_typed_and_the_link_comes_first(b
 def test_a_typed_handoff_keeps_the_record_of_its_voice_in_the_journal(base):  # noqa: F811
     conn, _ = base
     mgr.dispatch(conn, "vk-7", PEER, "клиент 8 900 111 22 33 нужны летние шины", None, NOW, voice="pending", voice_link=LINK)
-    card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
-    assert any(LINK in e["text"] and "голосовое" in e["text"] for e in orders.list_events(conn, card_id))
+    need = conn.execute("SELECT need FROM chat_handover").fetchone()[0]                     # the request keeps it (2026-12-05)
+    assert LINK in need and "голосовое" in need
 
 
 def test_a_lost_voice_without_a_transcript_reads_the_same_with_its_link(tmp_path):
@@ -126,8 +126,7 @@ def test_a_repeat_of_a_typed_handoff_with_a_voice_writes_the_record_once(base): 
     conn, _ = base
     for _ in range(2):
         mgr.dispatch(conn, "vk-10", PEER, "клиент 8 900 111 22 33 нужны шины", None, NOW, voice="pending", voice_link=LINK)
-    card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
-    assert sum("приложено голосовое" in e["text"] for e in orders.list_events(conn, card_id)) == 1
+    assert conn.execute("SELECT need FROM chat_handover").fetchone()[0].count("приложено голосовое") == 1 and handoffs(conn) == 1
 
 
 def test_the_answer_goes_only_to_a_point_and_only_for_a_voice_without_a_transcript(base):  # noqa: F811

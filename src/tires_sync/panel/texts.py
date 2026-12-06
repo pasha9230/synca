@@ -618,6 +618,8 @@ _MORE_TEXTS = {
         _q(d.get("chat")), ", ".join(map(str, d.get("to") or [])) if isinstance(d.get("to"), list) else _q(d.get("to")), _count(d.get("tasks"))),
     "chat_handover_taken": lambda d: "Клиент из чата Ч-%s взят в работу (%s)" % (
         _q(d.get("chat")), {"take": "кнопкой в чате", "task": "закрыта задача №%s" % _q(d.get("task"))}.get(d.get("how"), _q(d.get("how")))),
+    "chat_handover_nothing": lambda d: "Передача №%s закрыта: «Проверили, нечего предложить»" % _q(d.get("handover")),     # 2026-12-05
+    "chat_handover_cancel": lambda d: "Точка отменила передачу №%s" % _q(d.get("handover")),
     "chat_handover_order": lambda d: "Заказ №%s — клиент, переданный точкой из чата Ч-%s (бонус передачи и KPI точки)" % (     # 2026-12-05
         _q(d.get("order")), _q(d.get("chat"))),
     "tasks_owner_reassigned": lambda d: "Открытые задачи логина «%s» переданы администратору %s: %s" % (

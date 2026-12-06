@@ -604,19 +604,19 @@ def handover_rows(conn, login: str) -> List[dict]:
     """«Точка передала клиента» (chat_handover, 2026-12-05): a yellow row per chat handed over and not taken, for whom it goes to (the owner's
     login of the alerts, the partners) and every active owner; it goes out by itself on «Взять клиента», an answer in the chat or a closed
     task. Its trouble never takes the bell down."""
-    from . import chat_handover
+    from . import chat_handover, connections
     try:
         if login not in set(chat_handover.recipients(conn)) | set(owner_people(conn)):
             return []
-        found = chat_handover.open_of(conn)
-        if not found:
-            return []
-        names = {r[0]: r[1] or "" for r in conn.execute("SELECT id, peer_name FROM avito_chat WHERE id IN (%s)" % ",".join("?" * len(found)),
-                                                         list(found))}
-        return [{"id": "handover-%d" % h["id"], "order_id": None, "chat_row": chat_row, "client": names.get(chat_row, ""), "at": h["at"],
-                 "author": "", "kind": "chat_handover", "level": "yellow", "more": 0, "title": HANDOVER_TITLE, "href": "/chats/%d" % chat_row,
-                 "text": "Точка «%s» передала клиента из чата Ч-%d%s." % (h["point"], chat_row, (" (%s)" % names[chat_row]) if names.get(chat_row) else "")}
-                for chat_row, h in found.items()]
+        rows = []
+        for h in chat_handover.listing(conn, "new"):                  # every way (2026-12-05): chat, call, form, VK
+            who = h["peer"] or (connections.format_phone(h["phone"]) if h["phone"] else "")
+            rows.append({"id": "handover-%d" % h["id"], "order_id": None, "chat_row": h["chat_row"] or None, "client": who, "at": h["at"],
+                         "author": "", "kind": "chat_handover", "level": "yellow", "more": 0, "title": HANDOVER_TITLE,
+                         "href": "/chats/%d" % h["chat_row"] if h["chat_row"] else "/handovers#h-%d" % h["id"],
+                         "text": "Точка «%s» передала клиента (%s%s)%s." % (h["point_name"], h["source"], " " + h["ref"] if h["chat_row"] else "",
+                                                                            ": " + who if who else "")})
+        return rows
     except Exception:                                                            # noqa: BLE001 - the bell must stay
         logging.getLogger("tires_sync.orders").exception("the handover rows failed")
         return []

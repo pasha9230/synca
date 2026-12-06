@@ -196,8 +196,8 @@ def test_a_point_without_vk_hands_a_client_over_from_its_page(tmp_path):
     token = re.search(r'action="/my-point(?:/handed)?" class="mp-handoff-form".*?name="token" value="([0-9a-f]+)"', page, re.S).group(1)
     r = post(mine, "/my-point", "tok", token=token, phone="+7 900 222-33-44", need="зима")
     assert r.status_code == 302
-    [(order_id,)] = conn.execute("SELECT order_id FROM order_handoff WHERE point_id = ?", (pid,)).fetchall()
-    assert orders.get_card(conn, order_id)["stage"]["code"] == orders.FROM_POINT[0] and to_points(app) == []
+    [(kind,)] = conn.execute("SELECT kind FROM chat_handover WHERE point_id = ?", (pid,)).fetchall()       # a request (2026-12-05)
+    assert kind == "page" and to_points(app) == []
 
 
 # ---- the review, round 1 ----------------------------------------------------------------------------------------------------------------
