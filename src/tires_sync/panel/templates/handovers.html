@@ -1,0 +1,26 @@
+{# «Продажи → Переданные точками» (routes_handovers, the owner 2026-12-05): every client a point handed over, its outcome and who works it. #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Переданные точками · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Переданные точками<span class="help-q" tabindex="0" data-tip="Клиенты, которых передали точки: из чатов, звонков, с «Рабочего места» и командой ВК. Передача — не заказ. «Взять клиента» закрепляет передачу за вами (первый нажавший). Дальше — «Создать заказ» (заказ с отметкой «Передано точкой», точке бонус за передачу по правилам) или «Нет предложений» (без заказа и без начислений). Точка видит итог в «Переданных клиентах».">?</span></h1></div></header>
+<nav class="tabs" aria-label="Переданные точками">{% for key, name in tabs.items() %}<a class="tab{% if key == tab %} is-active{% endif %}" href="/handovers?tab={{ key }}{% if kind %}&amp;k={{ kind }}{% endif %}{% if point_id %}&amp;p={{ point_id }}{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ name }}{% if counts[key] %} <span class="sb-count{% if key == 'new' %} sb-count--red{% endif %}">{{ counts[key] }}</span>{% endif %}</a>{% endfor %}</nav>
+<form method="get" action="/handovers" class="row" style="gap:var(--s-2);flex-wrap:wrap;margin:var(--s-2) 0" data-autosubmit><input type="hidden" name="tab" value="{{ tab }}">
+<label class="field"><span class="label">Точка</span><select class="select select--sm" name="p"><option value="">Все точки</option>{% for p in points %}<option value="{{ p.id }}"{% if p.id == point_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Источник</span><select class="select select--sm" name="k"><option value="">Все</option>{% for k, name in kinds.items() %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<noscript><button class="btn btn--secondary btn--sm">Показать</button></noscript></form>
+<section class="card"><div class="table-x"><table class="table" data-handovers>
+<thead><tr><th>№</th><th>Когда</th><th>Точка</th><th>Источник</th><th>Клиент</th><th>Что нужно</th><th>Статус</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr id="h-{{ r.id }}" data-handover="{{ r.id }}">
+<td>{{ r.id }}</td><td class="nowrap">{{ r.at|short_dt }}</td><td>{{ r.point_name }}</td>
+<td>{{ r.source }}{% if r.chat_row %} <a href="/chats/{{ r.chat_row }}">{{ r.ref }}</a>{% endif %}</td>
+<td>{% if r.peer %}{{ r.peer }}{% endif %}{% if r.phone %}{% if r.peer %}<br>{% endif %}{{ r.phone|phone }}{% endif %}{% if not r.peer and not r.phone %}—{% endif %}</td>
+<td class="small">{{ r.need or "—" }}</td>
+<td data-status="{{ r.outcome or ('taken' if r.taken_at else 'new') }}">{% if r.outcome == "order" %}<span class="badge badge--ok">Заказ</span> <a href="/orders/{{ r.order_id }}">№{{ r.order_id }}</a>{% elif r.outcome %}<span class="badge badge--neutral">{{ r.outcome_name }}</span>{% elif r.taken_at %}<span class="badge badge--warn">Взял {{ names.get(r.taken_by, r.taken_by) }}</span>{% else %}<span class="badge badge--err">Новая</span>{% endif %}{% if r.taken_at and r.outcome %}<div class="xs muted">взял {{ names.get(r.taken_by, r.taken_by) }}, {{ r.taken_at|short_dt }}</div>{% endif %}</td>
+<td class="t-actions">{% if not r.outcome %}{% set back %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="/handovers?tab={{ tab }}{% if kind %}&k={{ kind }}{% endif %}{% if point_id %}&p={{ point_id }}{% endif %}">{% endset %}
+{% if not r.taken_at %}<form method="post" action="/handovers/{{ r.id }}/take" class="inline" data-once>{{ back }}<button class="btn btn--primary btn--xs">Взять клиента</button></form> {% endif %}
+<form method="post" action="/handovers/{{ r.id }}/order" class="inline" data-once>{{ back }}<button class="btn btn--secondary btn--xs">Создать заказ</button></form>
+<form method="post" action="/handovers/{{ r.id }}/nothing" class="inline" data-once data-confirm-title="Нет предложений?" data-confirm="Передача закроется итогом «Проверили, нечего предложить»: без заказа и без начислений точке. Точка увидит этот итог." data-confirm-ok="Закрыть">{{ back }}<button class="btn btn--secondary btn--xs">Нет предложений</button></form>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="8" class="muted">Здесь пусто.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

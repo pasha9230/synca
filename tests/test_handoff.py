@@ -1,5 +1,6 @@
-"""Clients handed over by the points: «клиент <телефон> <что нужно>» in VK makes an order on «Передано с точки» for the person on duty;
-15 working minutes to take it, then a red record; the point hears «взят», «оформлен», «выдан», «отказ» once each; the fixed sum in the report."""
+"""Clients handed over by the points: «клиент <телефон> <что нужно>» in VK makes a request to the office (chat_handover, the owner
+2026-12-05: never an order). The orders made on «Передано с точки» before (mgr.handoff_order, the data of before): 15 working minutes to
+take them, then a red record; the point hears «взят», «оформлен», «выдан», «отказ» once each; the fixed sum in the report."""
 from __future__ import annotations
 
 import json
@@ -27,26 +28,36 @@ def _stage(conn, code):
     return next(s for s in orders.list_stages(conn) if s["code"] == code)
 
 
-def test_the_command_makes_an_order_for_the_person_on_duty_and_a_repeat_makes_nothing(base):
+def old(conn, message_id, text, now=NOW, notify=None):
+    """An order on «Передано с точки» as a handover made it before 2026-12-05 (the data of before)."""
+    return mgr.handoff_order(conn, message_id, PEER, mgr.parse_handoff(text), "", now, notify)
+
+
+def test_the_command_makes_a_request_to_the_office_never_an_order_and_a_repeat_makes_nothing(base):
+    conn, pid = base
+    orders_before = conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0]
+    answer = mgr.dispatch(conn, "vk-1", PEER, "Клиент 8 (900) 111-22-33 нужны зимние 205/55 R16, 4 шт", None, NOW)
+    [h] = conn.execute("SELECT id, kind, phone, need, point_id, order_id, message_id FROM chat_handover").fetchall()
+    assert answer == "Клиент передан в офис: +7 900 111-22-33, передача №%d." % h[0]           # 2026-12-05: a request
+    assert h[1:3] == ("vk", "+79001112233") and "205/55 R16" in h[3] and h[4] == pid and h[5] is None and h[6] == "vk-1"
+    assert conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == orders_before and conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0
+    assert mgr.dispatch(conn, "vk-1", PEER, "Клиент 89001112233 шины", None, NOW) == "Это сообщение уже обработано."
+    assert "уже передан" in mgr.dispatch(conn, "vk-3", PEER, "клиент 89001112233 шины", None, NOW)      # one open request per phone and point
+    mgr.dispatch(conn, "vk-2", PEER, "клиент +7 900 222-33-44 летние", None, NOW)
+    assert conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 2
+
+
+def test_the_old_way_made_an_order_for_the_person_on_duty(base):
+    """The orders of before 2026-12-05 (handoff_order): still read by the reports, the look and the point's bonuses."""
     conn, pid = base
     mgr.set_duty(conn, {2: "worker2", 3: "pavel"}, (10, 20), "", NOW[:10])
     told = []
-    answer = mgr.dispatch(conn, "vk-1", PEER, "Клиент 8 (900) 111-22-33 нужны зимние 205/55 R16, 4 шт", None, NOW,
-                          notify=lambda card, text: told.append((card["id"], text)) or "отправлено")
+    answer = old(conn, "vk-1", "Клиент 8 (900) 111-22-33 нужны зимние 205/55 R16, 4 шт", notify=lambda card, text: told.append((card["id"], text)) or "отправлено")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     card = orders.get_card(conn, card_id)
-    assert answer == "Клиент передан: +7 900 111-22-33, заказ №%d." % card_id                # only the confirmation (2026-10-23)
-    assert card["stage"]["code"] == "from_point" and card["client_phone"] == "+79001112233"
-    assert card["source"] == "pvz" and card["point_id"] == pid and card["responsible"] == "worker2" and "205/55 R16" in card["comment"]
-    assert told and told[0][0] == card_id and "Бета" in told[0][1]
-    assert any(e["level"] == "yellow" and e["text"].startswith(mgr.ASK) and "Бета" in e["text"]           # the owner's words 2026-10-23 (п. 20)
-               for e in orders.list_events(conn, card_id))
-    assert mgr.HANDOFF_TAG in card["tags"]
-    assert mgr.dispatch(conn, "vk-1", PEER, "Клиент 89001112233 шины", None, NOW) == "Это сообщение уже обработано."
-    assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 1
-    assert [s["code"] for s in orders.list_stages(conn)][:2] == ["from_point", "new"]          # before «Новый заказ» (the owner 2026-10-23)
-    mgr.dispatch(conn, "vk-2", PEER, "клиент +7 900 222-33-44 летние", None, NOW)
-    assert [s["code"] for s in orders.list_stages(conn)].count("from_point") == 1           # the stage is made once
+    assert answer == "Клиент передан: +7 900 111-22-33, заказ №%d." % card_id
+    assert card["stage"]["code"] == "from_point" and card["source"] == "pvz" and card["point_id"] == pid and card["responsible"] == "worker2"
+    assert told and told[0][0] == card_id and mgr.HANDOFF_TAG in card["tags"]
 
 
 def test_what_is_not_a_handoff_goes_as_before(base):
@@ -56,7 +67,7 @@ def test_what_is_not_a_handoff_goes_as_before(base):
     assert mgr.parse_handoff("клиент 12345 шины") is None                                     # not a phone
     assert mgr.parse_handoff("клиент: +7 (900) 111-22-33") == {"phone": "+79001112233", "need": ""}
     assert mgr.dispatch(conn, "vk-9", "999", "клиент 89001112233 шины", None, NOW) == ""          # a stranger: no order
-    assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0 and conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 0
 
 
 def test_the_person_on_duty_by_the_day_the_change_for_today_and_the_fallback(base):
@@ -80,7 +91,7 @@ def test_fifteen_working_minutes(base):
 
 def test_not_taken_in_fifteen_minutes_is_one_red_record_and_a_telegram(base):
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     told = []
     notify = lambda card, text: told.append(text) or "отправлено"                              # noqa: E731
@@ -89,7 +100,7 @@ def test_not_taken_in_fifteen_minutes_is_one_red_record_and_a_telegram(base):
     assert mgr.handoff_tick(conn, "2026-10-21T12:40:00", notify=notify)["overdue"] == 0          # once
     red = [e for e in orders.list_events(conn, card_id) if e["level"] == "red"]
     assert len(red) == 1 and "15 минут" in red[0]["text"] and len(told) == 1
-    mgr.dispatch(conn, "vk-2", PEER, "клиент 89002223344 шины", None, NOW)
+    old(conn, "vk-2", "клиент 89002223344 шины")
     other = max(r[0] for r in conn.execute("SELECT order_id FROM order_handoff"))
     orders.move_card(conn, other, _stage(conn, "new")["id"], NOW, "worker2")                    # taken in time: no red record
     assert mgr.handoff_tick(conn, "2026-10-21T13:00:00")["overdue"] == 0
@@ -99,7 +110,7 @@ def test_nothing_goes_to_the_point_in_vk_and_each_status_is_only_marked(base):
     """The owner 2026-10-23: the point gets in VK only the confirmation of the handoff (it replaces the statuses of 2026-10-21); the status
     is marked once in order_handoff_status, so that a finished client is not looked at again."""
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
 
     def marked(order_id):
@@ -113,7 +124,7 @@ def test_nothing_goes_to_the_point_in_vk_and_each_status_is_only_marked(base):
     orders.move_card(conn, card_id, _stage(conn, "cancel")["id"], NOW, "worker2", {"cancel_reason": "передумал"})
     mgr.handoff_tick(conn, NOW)
     assert marked(card_id) == {"taken": mgr.NOT_SENT, "refused": mgr.NOT_SENT}
-    mgr.dispatch(conn, "vk-2", PEER, "клиент 89002223344 шины", None, NOW)
+    old(conn, "vk-2", "клиент 89002223344 шины")
     jumped = max(r[0] for r in conn.execute("SELECT order_id FROM order_handoff"))
     conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (_stage(conn, "done")["id"], jumped))   # straight to «Выполнено»
     conn.commit()
@@ -123,13 +134,12 @@ def test_nothing_goes_to_the_point_in_vk_and_each_status_is_only_marked(base):
 
 
 def test_a_voice_message_with_and_without_vks_transcript(base):
-    """Without a transcript: a line of «Входящие», no order (the owner 2026-10-21; was an order «нужна расшифровка», tests/test_voice_inbox.py)."""
+    """Without a transcript: a line of «Входящие», nothing handed over (the owner 2026-10-21, tests/test_voice_inbox.py); with one: a request."""
     conn, _ = base
     mgr.dispatch(conn, "vk-1", PEER, "", None, NOW, voice="pending")
-    assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0 and mgr.list_inbox(conn)[0]["text"].startswith("(голосовое, расшифровки нет)")
+    assert conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 0 and mgr.list_inbox(conn)[0]["text"].startswith("(голосовое, расшифровки нет)")
     mgr.dispatch(conn, "vk-2", PEER, "клиент 8 900 111 22 33 нужны летние шины", None, NOW, voice="done")
-    voiced = max(r[0] for r in conn.execute("SELECT order_id FROM order_handoff"))
-    assert orders.get_card(conn, voiced)["comment"] == "нужны летние шины (из голосового)"
+    assert conn.execute("SELECT need FROM chat_handover").fetchone()[0] == "нужны летние шины (из голосового)"
 
 
 def test_through_the_vk_hook_with_a_transcript_the_answer_and_no_status(tmp_path):
@@ -141,11 +151,10 @@ def test_through_the_vk_hook_with_a_transcript_the_answer_and_no_status(tmp_path
     url = "/hook/vk/%s" % vk_callback.path_token(conn)
     assert app.test_client().post(url, data=json.dumps(body), content_type="application/json").get_data(as_text=True) == "ok"
     assert app.test_client().post(url, data=json.dumps(body), content_type="application/json").get_data(as_text=True) == "ok"   # VK repeats
-    handed = conn.execute("SELECT order_id FROM order_handoff").fetchall()
-    assert len(handed) == 1
+    handed = conn.execute("SELECT id FROM chat_handover").fetchall()                         # a request (2026-12-05)
+    assert len(handed) == 1 and conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0
     sent = [urllib.parse.parse_qs(c[3].decode("utf-8"))["message"][0] for c in app.config["VK_HTTP"].calls]
     assert any(s.startswith("(бот) Клиент передан") for s in sent)                        # the bot signs its answers (the owner 2026-10-24)
-    orders.move_card(conn, handed[0][0], _stage(conn, "talk")["id"], NOW, "o")
     hook(app, conn, "спасибо", event="ev-next")                                              # any later event looks at the handed-over clients
     sent = [urllib.parse.parse_qs(c[3].decode("utf-8"))["message"][0] for c in app.config["VK_HTTP"].calls]
     assert not any("взят в работу" in s for s in sent)                                       # nothing but the confirmation (2026-10-23)
@@ -162,7 +171,7 @@ def _sell(conn, order_id, point, day):
 def test_the_fixed_sum_is_zero_by_default_and_follows_the_dated_rate(base, monkeypatch):
     monkeypatch.setattr(order_report, "BONUS_FROM", "2026-01-01")    # the base is of October; the bonuses start 2026-12-01 (the owner 2026-11-25)
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     handed = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     plain = orders.create_card(conn, {"client_name": "Свой"}, NOW, "o")
     _sell(conn, handed, "Бета", "2026-10-10")
@@ -216,7 +225,7 @@ def test_without_anybody_on_duty_the_staff_alerts_go_to_the_owner_never_to_the_p
     from tires_sync import order_notify
     routes = []
     notify = lambda card, text: routes.append(order_notify.route(conn, card)) or "отправлено"   # noqa: E731
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW, notify=notify)          # nobody on duty, no usual responsible
+    old(conn, "vk-1", "клиент 89001112233 шины", notify=notify)          # nobody on duty, no usual responsible
     mgr.handoff_tick(conn, "2026-10-21T13:00:00", notify=notify)
     assert len(routes) == 2 and all(r["channel"] != "vk" for r in routes)
 
@@ -227,7 +236,7 @@ def test_a_transcript_is_used_only_for_a_handoff_never_as_an_order_command(base)
     assert "Принято" not in answer and conn.execute("SELECT COUNT(*) FROM order_command_log WHERE word = 'приехал'").fetchone()[0] == 0
     assert conn.execute("SELECT text FROM manager_message").fetchone()[0].startswith("(голосовое)")
     mgr.dispatch(conn, "vk-2", PEER, "", None, NOW, voice="done", transcript="клиент 89001112233 шины")
-    assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 1                 # a request (2026-12-05)
 
 
 def test_the_stage_goes_right_before_the_new_orders_and_a_user_stage_keeps_its_place(base):
@@ -243,7 +252,7 @@ def test_the_stage_goes_right_before_the_new_orders_and_a_user_stage_keeps_its_p
 
 def test_the_look_skips_the_clients_already_finished(base, monkeypatch):
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (_stage(conn, "done")["id"], card_id))
     conn.commit()
@@ -298,7 +307,7 @@ def test_the_report_page_shows_the_handed_over_clients_and_saves_their_rate(tmp_
     pid = points.save_point(conn, {"name": "Бета", "manager_name": "А", "channel": "vk"})
     conn.execute("UPDATE point SET vk_peer_id = ? WHERE id = ?", (PEER, pid))
     conn.commit()
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     _sell(conn, conn.execute("SELECT order_id FROM order_handoff").fetchone()[0], "Бета", "2026-10-10")
     page = client.get("/orders/report?from=2026-10-01&to=2026-10-31").get_data(as_text=True)
     assert "Переданные клиенты" in page
@@ -343,15 +352,14 @@ def test_a_ten_digit_number_with_a_missing_digit_is_not_taken_silently(base):
     for typo in ("7495123456", "8812123456"):                                                       # «7»/«88» and a city code with a digit missing
         assert mgr.parse_handoff("клиент %s шины" % typo)["typo"] == typo
     answer = mgr.dispatch(conn, "vk-1", PEER, "клиент 8900123456 шины", None, NOW)
-    card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
-    card = orders.get_card(conn, card_id)
-    assert "проверьте номер" in answer.lower() and "клиент <телефон> <что нужно>" in answer and card["client_phone"] == ""
-    assert any("Проверьте телефон" in e["text"] and "8900123456" in e["text"] for e in orders.list_events(conn, card_id))
+    phone, need = conn.execute("SELECT phone, need FROM chat_handover").fetchone()             # a request (2026-12-05)
+    assert "проверьте номер" in answer.lower() and "клиент <телефон> <что нужно>" in answer and phone == ""
+    assert "8900123456" in need and "не хватает цифры" in need
 
 
 def test_an_order_back_from_the_refusal_is_looked_at_again_and_issued_ends_it(base, monkeypatch):
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     orders.move_card(conn, card_id, _stage(conn, "talk")["id"], NOW, "worker2")
     mgr.handoff_tick(conn, NOW)
@@ -380,7 +388,7 @@ def test_the_rules_of_the_stage_run_when_the_order_is_made_and_nothing_goes_to_t
     rules.add_rule(conn, stage["id"], "enter", 0, "tag_add", None, "с точки", "auto", None)
     template = order_templates.add_template(conn, "Здравствуйте", "client", "Здравствуйте!")
     rules.add_rule(conn, stage["id"], "enter", 0, "message", template, "", "auto", None)              # even «сразу»: only prepared
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     card_id = conn.execute("SELECT order_id FROM order_handoff").fetchone()[0]
     assert "с точки" in orders.get_card(conn, card_id)["tags"]
     tasks = order_engine.list_tasks(conn, card_id)
@@ -390,7 +398,7 @@ def test_the_rules_of_the_stage_run_when_the_order_is_made_and_nothing_goes_to_t
 
 def test_the_csv_of_the_report_has_the_handed_over_clients(base):
     conn, _ = base
-    mgr.dispatch(conn, "vk-1", PEER, "клиент 89001112233 шины", None, NOW)
+    old(conn, "vk-1", "клиент 89001112233 шины")
     _sell(conn, conn.execute("SELECT order_id FROM order_handoff").fetchone()[0], "Бета", "2026-10-10")
     text = order_report.export_csv(order_report.build(conn, "2026-10-01", "2026-10-31"))
     assert "\nПереданные клиенты (входят в строки выше);1;;;;;0,00;;;\n" in text
