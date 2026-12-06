@@ -138,3 +138,36 @@ def test_no_way_of_the_point_makes_an_order(w):
     assert conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == before
     assert sorted(r[0] for r in conn.execute("SELECT kind FROM chat_handover")) == ["chat", "page"]
     assert conn.execute("SELECT COUNT(*) FROM order_handoff").fetchone()[0] == 0
+
+
+def test_the_first_taker_answers_for_the_order_and_a_second_order_or_bind_gives_no_second_bonus(w):
+    conn = w["conn"]
+    rid = _request(w, phone="+79005550044")
+    chat_handover.take_id(conn, rid, "boss", NOW)
+    card_id = chat_handover.make_order(conn, rid, "oper", LATER)
+    assert orders.get_card(conn, card_id)["responsible"] == "boss"                 # the first «Взять клиента» answers for it
+    with pytest.raises(chat_handover.HandoverError):
+        chat_handover.make_order(conn, rid, "boss", LATER)
+    assert chat_handover.link_orders(conn, "2026-12-05T12:00:00") == []           # the request has its order: nothing bound twice
+    assert conn.execute("SELECT COUNT(*) FROM order_source_point WHERE order_id = ?", (card_id,)).fetchone()[0] == 1
+
+
+def test_the_phone_binds_only_a_later_order_of_the_same_point(w):
+    conn = w["conn"]
+    early = orders.create_card(conn, {"client_name": "Покупатель", "client_phone": "+7 900 555-00-55", "point_id": str(w["rust"])},
+                               "2026-12-05T09:00:00", "boss")
+    conn.execute("UPDATE order_card SET stage_id = (SELECT id FROM order_stage WHERE code = 'cancel' LIMIT 1) WHERE id = ?", (early,))
+    conn.commit()
+    rid = _request(w, phone="+79005550055")
+    assert chat_handover.link_orders(conn, LATER) == [] and chat_handover.get(conn, rid)["order_id"] is None   # made before the request
+
+
+def test_an_order_the_office_took_the_point_off_is_not_shown_as_the_points(w):
+    conn = w["conn"]
+    from tires_sync import point_payouts
+    rid = _request(w, phone="+79005550066")
+    card_id = chat_handover.make_order(conn, rid, "boss", LATER)
+    point_payouts.set_source_point(conn, card_id, "", str(w["rust"]), LATER, "boss")
+    conn.commit()
+    row = next(h for h in mgr.point_handoffs(conn, w["rust"], "2026-01-01") if h.get("handover") == rid)
+    assert row["id"] == 0 and row["status"] == "taken"

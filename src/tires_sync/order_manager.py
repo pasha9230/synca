@@ -2271,12 +2271,13 @@ def point_handoffs(conn, point_id, since: str, limit: int = 50) -> List[dict]:
             return "placed"                                       # an order the office works: «В работе»
         return status
     seen = set()
+    still = set(chat_handover.handed_orders(conn, point_id))     # an order the office named another point for (or none) is not this point's
     for r in conn.execute("SELECT %s, COALESCE(c.peer_name, '') FROM chat_handover h LEFT JOIN avito_chat c ON c.id = h.chat_row AND h.chat_row > 0 "
                           "WHERE h.point_id = ? AND h.at >= ? ORDER BY h.at DESC LIMIT ?" % ", ".join("h." + f.strip() for f in chat_handover.FIELDS.split(",")),
                           (point_id, since, limit)).fetchall():
         h = chat_handover._row(r[:-1])
         card = None
-        if h["order_id"]:
+        if h["order_id"] and h["order_id"] in still:
             try:
                 card, _into = _handed_card(conn, h["order_id"])
             except OrderError:
@@ -2290,7 +2291,7 @@ def point_handoffs(conn, point_id, since: str, limit: int = 50) -> List[dict]:
             seen.add(h["order_id"])
         else:
             status = "taken" if h["taken_at"] else ""
-        found.append(_handed_row(conn, status, h["taken_at"], h["taken_by"] or "", id=h["order_id"] or 0, handover=h["id"],
+        found.append(_handed_row(conn, status, h["taken_at"], h["taken_by"] or "", id=h["order_id"] if card is not None else 0, handover=h["id"],
                                  label=label(card) if card is not None else (h["ref"] or "передача №%d" % h["id"]),
                                  phone=h["phone"], client=(card["client_name"] if card is not None else "") or r[-1], need=h["need"], at=h["at"],
                                  source=h["source"] + (" " + h["ref"] if h["chat_row"] else ""),
