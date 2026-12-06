@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{# «B2B → Заявки» → a lead of the site «Стать партнёром» (POST /api/site/v1/leads, routes_b2b_clients.b2b_lead_page, 2026-12-07):
+   the formats, the point and its address, the comment, the phone, the date; «Создать клиента» / «В работе» / «Отклонить»; the journal #}
+{% block title %}Заявка №{{ r.id }} · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}{% set p = r.payload %}{% set rw = can_post("b2b_lead_in_work") %}
+<section class="card" data-lead-card="{{ r.id }}"><div class="card-head"><h3>Заявка «Стать партнёром» №{{ r.id }}</h3>
+<span>{% if r.status == "new" %}<span class="badge badge--warn">ждёт ответа</span>{% elif r.status == "in_work" %}<span class="badge badge--neutral">в работе</span>{% elif r.status == "accepted" %}<span class="badge badge--ok">клиент создан</span>{% else %}<span class="badge badge--err">отклонена</span>{% endif %}</span></div>
+<div class="card-body stack">
+<dl style="display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:var(--s-2) var(--s-4);margin:0">
+<dt class="muted">Источник</dt><dd style="margin:0">Сайт</dd>
+<dt class="muted">Дата</dt><dd style="margin:0">{{ r.created_at|dt }}</dd>
+<dt class="muted">Форматы</dt><dd style="margin:0" data-lead-formats>{% for f in r.format_labels %}<span class="badge badge--neutral">{{ f }}</span> {% endfor %}</dd>
+<dt class="muted">Точка и адрес</dt><dd style="margin:0">{{ p.address or "—" }}</dd>
+<dt class="muted">Имя</dt><dd style="margin:0">{{ p.name or "—" }}</dd>
+<dt class="muted">Телефон</dt><dd style="margin:0">{% if p.phone %}<a class="btn btn--secondary btn--sm" href="tel:{{ p.phone }}" data-lead-call>Позвонить {{ p.phone|phone }}</a>{% else %}—{% endif %}</dd>
+<dt class="muted">Комментарий</dt><dd style="margin:0;white-space:pre-line">{{ p.comment or "—" }}</dd>
+{% if r.login %}<dt class="muted">Клиент</dt><dd style="margin:0"><a href="/b2b/c/{{ r.login }}">{{ names.get(r.login, r.login) }}</a></dd>{% endif %}
+{% if r.reason %}<dt class="muted">Причина отказа</dt><dd style="margin:0">{{ r.reason }}</dd>{% endif %}
+</dl>
+{% if rw and r.status in ("new", "in_work") %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-start">
+<a class="btn btn--primary" href="/b2b/new?lead={{ r.id }}" data-lead-client>Создать клиента</a>
+{% if r.status == "new" %}<form method="post" action="/b2b/requests/{{ r.id }}/work"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="/b2b/requests/{{ r.id }}"><button class="btn btn--secondary">В работе</button></form>{% endif %}
+<form method="post" action="/b2b/requests/{{ r.id }}/reject" class="row" style="gap:var(--s-2);flex-wrap:wrap;flex:1 1 260px"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="/b2b/requests/{{ r.id }}"><input class="input" name="reason" maxlength="300" required placeholder="Причина отказа" style="flex:1 1 160px"><button class="btn btn--secondary">Отклонить</button></form>
+</div>{% endif %}
+</div></section>
+<section class="card"><div class="card-head"><h3>Журнал</h3></div><div class="card-body">
+{% if journal %}<ul class="stack" style="margin:0;padding-left:1.2em" data-lead-journal>{% for e in journal %}<li><span class="small muted">{{ e.at|dt }} · {{ "сайт" if e.author == "site" else names.get(e.author, e.author) }}</span><br>{{ e.text }}</li>{% endfor %}</ul>
+{% else %}<p class="muted" style="margin:0">Записей нет.</p>{% endif %}
+</div></section>
+<p><a href="/b2b/requests">← Все заявки</a></p>
+{% endblock %}

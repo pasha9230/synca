@@ -1,5 +1,5 @@
 """The section «B2B» of the panel (the owner 2026-12-07, b2b_clients.py): the menu item «B2B» with the tabs «Клиенты» (the list with the
-search and the filters, the levels), «Заявки» (the clients' requests: an address now, the site later), «Условия» (routes_client_terms),
+search and the filters, the levels), «Заявки» (the clients' requests of an address, the site's leads «Стать партнёром»), «Условия» (routes_client_terms),
 «Программы (KPI)» (a stub: waits for the owner); a new client; the card of a client with «Основное» (the fields, the status, the
 contacts), «Адреса» (one «по умолчанию», the history, the requests), «Условия», «Заказы» (read only), «Журнал».
 Section «users» as the conditions were: the owner changes, the partner looks (common.SECTION_OF; an own role at most looks)."""
@@ -107,11 +107,31 @@ def register(app) -> None:
     @app.route("/b2b/requests/<int:request_id>/reject", methods=["POST"])
     def b2b_request_reject(request_id):
         try:
-            b2b.reject(get_conn(), request_id, request.form.get("reason", ""), now_iso(), author())
-            flash("Заявка отклонена: клиент увидит причину.", "ok")
+            req = b2b.reject(get_conn(), request_id, request.form.get("reason", ""), now_iso(), author())
+            flash("Заявка отклонена." if req["kind"] == "partner" else "Заявка отклонена: клиент увидит причину.", "ok")
         except b2b.ClientError as err:
             flash(str(err), "error")
         return redirect(_back("/b2b/requests"))
+
+    @app.route("/b2b/requests/<int:request_id>")
+    def b2b_lead_page(request_id):
+        """The card of a lead of the site «Стать партнёром»: the formats, the point and its address, the comment, the phone, the date,
+        «Создать клиента» / «В работе» / «Отклонить», its journal."""
+        conn = get_conn()
+        found = b2b.lead(conn, request_id)
+        if found is None:
+            abort(404)
+        journal = [dict(e, text=audit_text(e)) for e in b2b.lead_journal(conn, request_id)]
+        return render_template("b2b_lead.html", r=found, journal=journal, names=_names(conn), **section_values(conn, "requests"))
+
+    @app.route("/b2b/requests/<int:request_id>/work", methods=["POST"])
+    def b2b_lead_in_work(request_id):
+        try:
+            b2b.lead_in_work(get_conn(), request_id, now_iso(), author())
+            flash("Заявка в работе.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect(_back("/b2b/requests/%d" % request_id))
 
     @app.route("/b2b/programs")
     def b2b_programs_page():
@@ -125,7 +145,15 @@ def register(app) -> None:
 
     @app.route("/b2b/new")
     def b2b_client_new_page():
-        return new_page(get_conn(), {})
+        conn = get_conn()
+        lead = request.args.get("lead", "")
+        if lead:                                    # «Создать клиента» of a lead of the site: the form comes filled
+            try:
+                return new_page(conn, b2b.lead_form(conn, lead))
+            except b2b.ClientError as err:
+                flash(str(err), "error")
+                return redirect("/b2b/requests")
+        return new_page(conn, {})
 
     @app.route("/b2b/new", methods=["POST"])
     def b2b_client_create():
@@ -135,6 +163,12 @@ def register(app) -> None:
         except b2b.ClientError as err:
             _field_error(err)
             return new_page(conn, request.form, err.field, status=400)
+        lead = request.form.get("lead", "")
+        if lead:                                    # the client of a lead: the lead is «Принята», its person a contact
+            try:
+                b2b.lead_client_made(conn, lead, made["login"], now_iso(), author())
+            except b2b.ClientError as err:
+                flash("Клиент создан, но заявка не отмечена: %s" % err, "error")
         if made["password"]:                       # made here: shown once on this answer, never kept nor put into the session
             body, code = new_page(conn, {}, made=made)
             response = make_response(body, code)

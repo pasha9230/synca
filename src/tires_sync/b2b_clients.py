@@ -21,8 +21,11 @@ STATUSES = {"active": "Активен", "paused": "Приостановлен", 
 STATUS_HINTS = {"active": "входит и заказывает", "paused": "входит и смотрит каталог, заказать не может",
                 "off": "не входит и не заказывает; данные и заказы сохраняются"}
 CONTACT_ROLES = ("Владелец", "Директор", "Закупки", "Бухгалтерия", "Мастер", "Приёмка")      # suggestions; any role may be typed
-REQUEST_KINDS = {"address": "Адрес доставки", "site": "Заявка с сайта"}                     # «site»: a later PR (the owner 2026-12-07)
-REQUEST_STATUSES = {"new": "На рассмотрении", "accepted": "Принята", "rejected": "Отклонена"}
+REQUEST_KINDS = {"address": "Адрес доставки", "partner": "Стать партнёром"}       # «partner»: the form of the site (POST /api/site/v1/leads)
+REQUEST_STATUSES = {"new": "На рассмотрении", "in_work": "В работе", "accepted": "Принята", "rejected": "Отклонена"}   # «in_work»: a lead only
+# the formats of a lead of the site (its form «Стать партнёром», the owner 2026-12-07)
+LEAD_FORMATS = {"sell": "Продаёт без склада", "pickup": "Пункт выдачи", "refer": "Передаёт клиентов"}
+LEAD_TEXT_MAX = {"name": 80, "address": 200, "comment": 1000}
 TEXT_MAX = {"legal_name": 120, "inn": 12, "legal_address": 200, "source": 60, "tags": 200, "notes": 2000, "contact": 80,
             "role": 40, "email": 80, "level": 40, "reason": 300}
 ADDRESS_FIELDS = ("label", "city", "street", "house", "recipient", "recipient_phone", "driver_note")
@@ -36,7 +39,7 @@ MAX_OPEN_REQUESTS = 5                                         # a client's reque
 JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_password", "client_own_name", "client_pct_changed",
                    "client_warehouses_changed", "login_reset_created", "b2b_client_created", "b2b_client_saved", "b2b_status",
                    "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_address_added", "b2b_address_changed",
-                   "b2b_address_removed", "b2b_address_default", "b2b_request_new", "b2b_request_accepted", "b2b_request_rejected")
+                   "b2b_address_removed", "b2b_address_default", "b2b_request_new", "b2b_request_accepted", "b2b_request_rejected", "b2b_lead_client")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -502,7 +505,9 @@ def _request_row(r) -> dict:
                    (r[0], r[1], r[2], payload) + tuple(r[4:])))
     out["kind_label"] = REQUEST_KINDS.get(out["kind"], out["kind"])
     out["status_label"] = REQUEST_STATUSES.get(out["status"], out["status"])
-    out["text"] = _text_of(payload) if out["kind"] == "address" else str(payload.get("text", ""))
+    out["text"] = _text_of(payload) if out["kind"] == "address" else str(payload.get("address") or payload.get("text", ""))
+    if out["kind"] == "partner":
+        out["format_labels"] = [LEAD_FORMATS.get(f, f) for f in payload.get("formats") or []]
     return out
 
 
@@ -540,11 +545,17 @@ def request_address(conn, login: str, form, now: str) -> int:
     return _tx(conn, work)
 
 
+def request_by_id(conn, request_id) -> Optional[dict]:
+    row = conn.execute("SELECT id, kind, login, payload, status, reason, created_at, decided_at, decided_by, result_id FROM b2b_request "
+                       "WHERE id = ?", (int(request_id),)).fetchone() if str(request_id).isdigit() else None
+    return _request_row(row) if row else None
+
+
 def _open_request(conn, request_id) -> dict:
-    found = [r for r in requests(conn, "new") if str(r["id"]) == str(request_id)]
-    if not found:
+    found = request_by_id(conn, request_id)
+    if found is None or found["status"] not in ("new", "in_work"):
         raise ClientError("Заявка уже рассмотрена или её нет.")
-    return found[0]
+    return found
 
 
 def accept(conn, request_id, now: str, author: str) -> dict:
@@ -569,14 +580,129 @@ def reject(conn, request_id, reason, now: str, author: str) -> dict:
     req = _open_request(conn, request_id)
     reason = _text(reason, TEXT_MAX["reason"])
     if not reason:
-        raise ClientError("Причина: впишите — её увидит клиент.", "reason")
+        raise ClientError("Причина: впишите — её увидит клиент." if req["kind"] == "address" else "Причина: впишите её.", "reason")
 
     def work():
-        conn.execute("UPDATE b2b_request SET status = 'rejected', reason = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'new'",
-                     (reason, now, author, req["id"]))
-        _audit(conn, now, author, "b2b_request_rejected", {"login": req["login"], "address": req["text"], "reason": reason, "id": req["id"]})
+        if conn.execute("UPDATE b2b_request SET status = 'rejected', reason = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = ?",
+                        (reason, now, author, req["id"], req["status"])).rowcount != 1:
+            raise ClientError("Заявку уже изменили: обновите страницу.")
+        if req["kind"] == "partner":
+            _audit(conn, now, author, "b2b_lead_rejected", {"lead": req["id"], "reason": reason})
+        else:
+            _audit(conn, now, author, "b2b_request_rejected", {"login": req["login"], "address": req["text"], "reason": reason, "id": req["id"]})
         return dict(req, reason=reason)
     return _tx(conn, work)
+
+
+# ---- the leads of the site («Стать партнёром») ----------------------------------------------------------------------------------------
+
+def lead_id(conn, site_id: str) -> Optional[int]:
+    row = conn.execute("SELECT request_id FROM site_lead WHERE site_id = ?", (site_id,)).fetchone()
+    return row[0] if row else None
+
+
+def add_lead(conn, data: dict, now: str) -> tuple:
+    """A lead of the site: one request «Стать партнёром» per siteId. Returns (id, made): made False — a repeat (or another process was
+    first), the same id. `data`: site_id, name, phone, address, formats, comment, created_at (site_api.parse_lead)."""
+    found = lead_id(conn, data["site_id"])
+    if found:
+        return found, False
+    payload = {k: data[k] for k in ("name", "phone", "address", "formats", "comment", "created_at")}
+    payload["site_id"] = data["site_id"]
+    try:
+        rid = conn.execute("INSERT INTO b2b_request (kind, payload, created_at) VALUES ('partner', ?, ?)",
+                           (json.dumps(payload, ensure_ascii=False), now)).lastrowid
+        if conn.execute("INSERT OR IGNORE INTO site_lead (site_id, request_id, received_at) VALUES (?,?,?)",
+                        (data["site_id"], rid, now)).rowcount != 1:
+            conn.rollback()
+            return lead_id(conn, data["site_id"]), False
+        _audit(conn, now, "site", "b2b_lead_new", {"lead": rid, "site_id": data["site_id"],
+                                                   "formats": [LEAD_FORMATS.get(f, f) for f in data["formats"]]})
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    return rid, True
+
+
+def lead(conn, request_id) -> Optional[dict]:
+    found = request_by_id(conn, request_id)
+    return found if found and found["kind"] == "partner" else None
+
+
+def _open_lead(conn, request_id) -> dict:
+    found = lead(conn, request_id)
+    if found is None:
+        raise ClientError("Такой заявки нет.")
+    if found["status"] not in ("new", "in_work"):
+        raise ClientError("Заявка уже рассмотрена.")
+    return found
+
+
+def lead_in_work(conn, request_id, now: str, author: str) -> dict:
+    """«В работе»: the manager took the lead (it leaves the digit of «B2B»)."""
+    req = _open_lead(conn, request_id)
+    if req["status"] == "in_work":
+        raise ClientError("Заявка уже в работе.")
+
+    def work():
+        if conn.execute("UPDATE b2b_request SET status = 'in_work', decided_at = ?, decided_by = ? WHERE id = ? AND status = 'new'",
+                        (now, author, req["id"])).rowcount != 1:
+            raise ClientError("Заявку уже изменили: обновите страницу.")
+        _audit(conn, now, author, "b2b_lead_in_work", {"lead": req["id"]})
+        return req
+    return _tx(conn, work)
+
+
+def lead_form(conn, request_id) -> dict:
+    """The form «+ Новый клиент» filled from a lead: the name (the point and its address), the phone, the source «Сайт», the formats as
+    tags, the notes (the contact, the address, the comment); the client's card has no formats of its own."""
+    req = _open_lead(conn, request_id)
+    p = req["payload"]
+    notes = ["Заявка с сайта №%d «Стать партнёром»." % req["id"]]
+    if p.get("name"):
+        notes.append("Контакт: %s, %s." % (p["name"], p.get("phone", "")))
+    if p.get("address"):
+        notes.append("Точка и адрес: %s." % p["address"])
+    if req.get("format_labels"):
+        notes.append("Форматы: %s." % ", ".join(req["format_labels"]))
+    if p.get("comment"):
+        notes.append("Комментарий: %s" % p["comment"])
+    return {"lead": str(req["id"]), "name": (p.get("address") or p.get("name") or "")[:users.NAME_MAX], "phone": p.get("phone", ""),
+            "source": "Сайт", "tags": ", ".join(req.get("format_labels") or []), "notes": "\n".join(notes)[:TEXT_MAX["notes"]],
+            "started_on": date.today().isoformat(), "contact_name": p.get("name", "")}
+
+
+def lead_client_made(conn, request_id, login: str, now: str, author: str) -> None:
+    """«Создать клиента» done: the lead is «Принята» with the client's login; the lead's person becomes the client's contact."""
+    req = _open_lead(conn, request_id)
+    login = _need_client(conn, login)
+    p = req["payload"]
+    if p.get("name"):
+        try:
+            save_contact(conn, login, None, {"name": p["name"], "phone": p.get("phone", "")}, now, author)
+        except ClientError:
+            pass
+
+    def work():
+        conn.execute("UPDATE b2b_request SET status = 'accepted', login = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status IN "
+                     "('new', 'in_work')", (login, now, author, req["id"]))
+        _audit(conn, now, author, "b2b_lead_client", {"lead": req["id"], "login": login})
+    _tx(conn, work)
+
+
+def lead_journal(conn, request_id) -> List[dict]:
+    rows = conn.execute("SELECT at, author, action, detail FROM audit WHERE action LIKE 'b2b_lead_%' AND detail LIKE ? ORDER BY id",
+                        ('%%"lead": %d%%' % int(request_id),)).fetchall()
+    out = []
+    for at, who, action, detail in rows:
+        try:
+            d = json.loads(detail)
+        except (TypeError, ValueError):
+            continue
+        if d.get("lead") == int(request_id):
+            out.append({"at": at, "author": who, "action": action, "detail": d})
+    return out
 
 
 # ---- the list, the orders, the journal ----------------------------------------------------------------------------------------------

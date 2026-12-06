@@ -987,6 +987,8 @@ CREATE TABLE IF NOT EXISTS order_notice (
     site_order_id TEXT NOT NULL DEFAULT '', UNIQUE (order_id, channel, at)
 );
 CREATE TABLE IF NOT EXISTS site_order (order_id INTEGER PRIMARY KEY, site_order_id TEXT NOT NULL UNIQUE, linked_at TEXT NOT NULL DEFAULT '');
+-- site_lead: a lead of the site «Стать партнёром» (POST /leads) — its siteId → the request of «B2B → Заявки» (b2b_request kind «partner»).
+CREATE TABLE IF NOT EXISTS site_lead (site_id TEXT PRIMARY KEY, request_id INTEGER NOT NULL, received_at TEXT NOT NULL);
 """
 
 

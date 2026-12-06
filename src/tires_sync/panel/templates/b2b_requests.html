@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {# «B2B → Заявки» (the owner 2026-12-07): the clients' requests for an address of delivery («Принять» adds it, «Отклонить» with a reason the
-   client reads); later the site's requests (b2b_request.kind «site») #}
+   client reads); the site's leads «Стать партнёром» (b2b_request.kind «partner», their card b2b_lead.html) #}
 {% block title %}Заявки · B2B · Tires Sync{% endblock %}
 {% block content %}
 {% include "_b2b_head.html" %}
-<nav class="tabs tabs--sub">{% for key, label in (("new", "Ждут ответа"), ("accepted", "Принятые"), ("rejected", "Отклонённые"), ("all", "Все")) %}<a href="/b2b/requests?status={{ key }}"{% if status == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="tabs tabs--sub">{% for key, label in (("new", "Ждут ответа"), ("in_work", "В работе"), ("accepted", "Принятые"), ("rejected", "Отклонённые"), ("all", "Все")) %}<a href="/b2b/requests?status={{ key }}"{% if status == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <section class="card"><div class="card-body">
 {% set rw = can_post("b2b_request_accept") %}
 {% if rows %}<div class="stack">{% for r in rows %}{% include "_b2b_request.html" %}{% endfor %}</div>
