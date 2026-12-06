@@ -61,6 +61,7 @@ def test_the_catalog_order_is_on_the_b2b_tab_lit_and_never_on_b2c(tmp_path, new_
         assert ('/orders/%d"' % cid) in b2b and "is-b2b-new" in b2b and ('/orders/%d"' % b2c_card) not in b2b
         assert "data-b2b-mark" in b2b and "data-b2b-mark" not in b2c and "orders-tab--hot" in b2c and "data-nav-b2b" in b2c
         assert 'name="f" value="%d"' % pid in b2b                       # the filters keep the tab
+        assert b2b.count("data-b2b-mark") == 1                           # one mark per order (it was doubled in the old view)
     move_on(conn, cid)
     b2b = html(office, "/orders?v=list&f=%d" % pid)
     assert ('/orders/%d"' % cid) in b2b and "is-b2b-new" not in b2b and "data-b2b-new" not in b2b
