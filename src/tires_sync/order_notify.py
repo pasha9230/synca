@@ -332,13 +332,14 @@ def missing_order_people(conn) -> List[str]:
 
 
 def tell_people(conn, box: Optional[SecretBox], logins: List[str], text: str, tg_http: Transport = urllib_transport, now: str = "",
-                skip_logins=(), critical: bool = False) -> str:
+                skip_logins=(), critical: bool = False, kind: str = "") -> str:
     """The same text in Telegram to each of these panel users who has a chat (the owner's login: the chat of the failure alerts), once per chat.
     With `now`, the same text to the same chat within the hour is a repeat and is not sent again. Never raises; returns how it went.
     Not `critical` (critical.py): while only the critical news go to Telegram, the same text is a row of each person's own bell (critical.note;
-    never a client nor a point user); with `now`, the same text to the same people within the hour is not written again."""
+    never a client nor a point user); with `now`, the same text to the same people within the hour is not written again.
+    `kind`: a news of telegram_news (a handed client, a new B2B order) — Telegram always (its caller checks its own switch)."""
     from . import critical as crit
-    if not crit.telegram_allowed(critical):
+    if not (kind or crit.telegram_allowed(critical)):
         return _to_bells(conn, logins, text, now, skip_logins)
     owner = written_owner_login(conn)                                       # the chat of the failure alerts; the owner found by the role: their own
     owner_chat = str(connections.get_config(conn, "telegram", 0).get("chat_id") or "")
