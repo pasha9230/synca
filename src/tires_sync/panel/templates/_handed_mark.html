@@ -1,0 +1,4 @@
+{# The mark of a client a point handed over (chat_handover.marks, the owner 2026-12-05): the office «Передан точкой «X»» — bright while
+   nobody took the client, quiet afterwards (a history); the point that handed it over «Передан вами»; another point nothing.
+   `p2`: the tag of «Новый вид» of the point (p2-tag). #}
+{% macro handed_badge(kind, key, p2=False) %}{% set m = handed_mark(kind, key) %}{% if m %}{% if p2 %}<span class="p2-tag {{ 'p2-tag--ok' if m.mine else ('p2-tag--warn' if m.open else 'p2-tag--grey') }}"{% else %}<span class="badge {{ 'badge--ok' if m.mine else ('badge--warn' if m.open else 'badge--neutral') }}"{% endif %} data-handed-mark="{{ 'mine' if m.mine else ('open' if m.open else 'taken') }}" title="{% if m.mine %}Клиента передали вы{% elif m.open %}Точка передала клиента: возьмите его в работу{% else %}Клиента передала точка; его уже взяли в работу{% endif %}">{{ m.text }}</span>{% endif %}{% endmacro %}

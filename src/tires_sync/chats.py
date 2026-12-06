@@ -68,6 +68,7 @@ def _chat_row(row) -> dict:
 
 
 SEARCH_MAX = 80
+CHAT_NUMBER = re.compile(r"ч\s*[-–—]?\s*(\d{1,9})", re.I)       # «Ч-2346», «ч7684»: the panel's number of a chat (as search._CHAT)
 
 
 def find(conn, q: str, since: str = "", point: Optional[int] = None) -> set:
@@ -83,6 +84,9 @@ def find(conn, q: str, since: str = "", point: Optional[int] = None) -> set:
     recent, recent_args = ("at >= ? AND ", (since,)) if since else ("", ())     # the date first: the text of an older message is never folded
     own, own_args = (" AND o.point_id = ?", (point,)) if point is not None else ("", ())
     found = {r[0] for r in conn.execute("SELECT id FROM avito_chat WHERE fold(peer_name) LIKE ? ESCAPE '\\'", (like,))}
+    number = CHAT_NUMBER.fullmatch(q)
+    if number:                                                                   # «Ч-7684», «ч7684»: the panel's number of the chat (2026-12-05)
+        found |= {r[0] for r in conn.execute("SELECT id FROM avito_chat WHERE id = ?", (int(number.group(1)),))}
     found |= {r[0] for r in conn.execute("SELECT DISTINCT chat_row FROM avito_message WHERE " + recent + "fold(text) LIKE ? ESCAPE '\\'",
                                          recent_args + (like,))}
     if digits and digits == q.replace(" ", "").lstrip("№#"):                     # a number: the order (the panel's or WebMIM's)

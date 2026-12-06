@@ -285,7 +285,7 @@ for _section, _endpoints in {
               "connections_telegram_user_chat", "connections_tochki_page", "connections_tochki", "connections_tochki_check",
               "connections_tochki_sample", "connections_webmim_page", "connections_webmim", "connections_webmim_check",
               "connections_webmim_orders", "connections_webmim_orders_check", "description_page", "description_save", "addresses_page",
-              "addresses_save", "point_rules", "connections_points_page", "connections_points_code", "connections_points_delete",
+              "addresses_save", "addresses_split", "point_rules", "connections_points_page", "connections_points_code", "connections_points_delete",
               "connections_points_save", "connections_vk_page", "connections_vk", "connections_openai_page", "connections_openai",
               "connections_openai_clear", "connections_sheet_page", "connections_sheet", "connections_sheet_check", "connections_sheet_resync",
               "photos_agent_token", "orders_settings_page", "orders_duty", "orders_return_task", "orders_reserve_words",
@@ -577,7 +577,7 @@ def own_logins(conn) -> set:
     from .. import order_notify
     found = {user["login"]}
     if user["login"] == current_app.config["AUTHOR"]:
-        found.add(order_notify.get_owner_login(conn))
+        found |= order_notify.owner_logins(conn)
     return found
 
 

@@ -55,7 +55,7 @@ def _recipients(conn, box, http) -> List[Callable[[str], None]]:
         found.append(owner)
         seen.add(str(connections.get_config(conn, "telegram", 0).get("chat_id") or ""))
     chats = order_notify.user_chats(conn)
-    owners = [x for x in order_alerts.owner_people(conn) if x != order_notify.get_owner_login(conn)]   # the owner: the alerts' chat above only
+    owners = order_notify.owner_others(conn, order_alerts.owner_people(conn))   # the owner: the alerts' chat above only
     token = connections.get_secret(conn, box, "telegram", 0, "bot_token") if box is not None and any(p in chats for p in owners) else ""
     for login in owners:
         if login in chats and token and chats[login] not in seen:         # a chat shared with the owner (a group) gets it once

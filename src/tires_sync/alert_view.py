@@ -84,10 +84,12 @@ RULES = [
 TITLES = {"reserve": "Резерв", "point": "Сообщение точки", "handoff": "Передача клиента", "notify": "Оповещение", "rule": "Автодействие",
           "sale": "Продажа", "refused": "Этап заказа не сменён", "chat": "Чат с клиентом", "autosend": "Автосообщение клиенту",
           "field": "Заказ", "item": "Позиции заказа", "sheet": "Google-таблица", "webmim": "WebMIM", "inbox": "Заказ точки не найден в панели",
-          "question": "Вопрос точке", "return": "Возврат", "return_day": "Сегодня возврат"}
+          "question": "Вопрос точке", "return": "Возврат", "return_day": "Сегодня возврат",
+          "chat_handover": "Точка передала клиента"}
 ACTIONS = {"red": "Разберитесь и нажмите «Разобрался».", "yellow": "Откройте заказ и проверьте."}
 INBOX_ACTION = "Добавьте заказ в панель или отметьте, что он не нужен."
 CHAT_ACTION = "Ответьте клиенту в чате."
+HANDOVER_ACTION = "Откройте чат и нажмите «Взять клиента»."
 
 
 def _fits(rule, kind: str, text: str) -> bool:
@@ -166,6 +168,8 @@ def describe(row: dict, names: Optional[Dict[str, str]] = None) -> dict:
     text = clean(raw, names, kind)
     if kind == "inbox":
         return {"title": TITLES["inbox"], "text": text, "action": INBOX_ACTION, "focus": ""}
+    if kind == "chat_handover":                                    # order_alerts.handover_rows
+        return {"title": TITLES["chat_handover"], "text": text, "action": HANDOVER_ACTION, "focus": ""}
     if row.get("chat_row") and not isinstance(row.get("id"), int) or kind == "chat" and row.get("urgent"):
         return {"title": row.get("title") or "Клиент ждёт ответа", "text": text, "action": CHAT_ACTION, "focus": ""}
     if kind in ("question", "return", "return_day"):

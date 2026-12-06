@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
 {% import "_entity.html" as entity_ui %}
 {% import "_inquiry.html" as inq_ui %}
@@ -21,7 +22,7 @@
 <div class="o2c-colin"><div class="o2c-colhead">{{ names[i] }}<button type="button" class="icon-btn ml-auto" data-cc-toggle="{{ i }}" title="Свернуть колонку «{{ names[i] }}»" aria-expanded="true">{{ icon("chev", "i-sm") }}</button></div>
 <div class="o2c-scroll">{{ body }}</div></div></section>{% endmacro %}
 <header class="o2c-head">{# the owner 08.11: no «Заказ № · клиент · телефон», no stage, no «Колонки по умолчанию» — all of it is in the window below #}
-<a class="o2c-back" href="/orders">{{ icon("arrow-left", "i-sm") }}Заказы</a>
+<a class="o2c-back" href="/orders">{{ icon("arrow-left", "i-sm") }}Заказы</a>{% set hm = handed_badge("order", c.id) %}{% if hm|trim %} <span data-handed-order>{{ hm }}</span>{% endif %}
 </header>
 {% include "_order_unsent.html" %}
 <div class="o2c-body" data-keep-place data-ccs data-csrf="{{ csrf_token() }}" data-layout='{{ layout|tojson }}'>

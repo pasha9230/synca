@@ -42,13 +42,13 @@ def _month_bounds(month: str):
     return first.isoformat(), last.isoformat()
 
 
-def _filters(args, today: str) -> dict:
+def _filters(args, today: str, default_from: str = point_payouts.LEDGER_FROM) -> dict:
     tab = args.get("tab", "") if args.get("tab", "") in TABS else "income"
     month = str(args.get("m", "")).strip()[:7]
     try:                                                    # «Месяц» of the first page (a link of before): its days
         start, end = _month_bounds(month)
-    except ValueError:
-        start, end = _day(args.get("from"), point_payouts.LEDGER_FROM), _day(args.get("to"), today)
+    except ValueError:                                      # by default from the current period (after the office's closing)
+        start, end = _day(args.get("from"), default_from), _day(args.get("to"), today)
     if start > end:
         start, end = end, start
     km = str(args.get("km", "")).strip()[:7]
@@ -156,8 +156,10 @@ def _pay_ok(entry, f: dict) -> bool:
 
 def build(conn, point_id: int, args, today: str) -> dict:
     """One count (order_report.build) per screen: its period holds the list, the ledger since LEDGER_FROM and the month of «KPI»."""
-    f = _filters(args, today)
+    default_from = point_payouts.period_from(conn, point_id)
+    f = _filters(args, today, default_from)
     view = empty(args, today)
+    view["f"] = f
     upto = min(f["to"], today)
     k_first, k_last = _month_bounds(f["km"])
     start = min(f["from"], point_payouts.LEDGER_FROM, k_first)
@@ -177,7 +179,7 @@ def build(conn, point_id: int, args, today: str) -> dict:
     view["changes"] = changes_day(conn, point_id, f["tab"], today)
     view["bonus_from"] = order_report.BONUS_FROM
     view["issue_per_tyre_from"] = order_report.POINT_FEE_PER_TYRE_FROM
-    view["filtered"] = sum(1 for on in (f["q"], f["from"] != point_payouts.LEDGER_FROM, f["to"] != today, f["pay"] != "active",
+    view["filtered"] = sum(1 for on in (f["q"], f["from"] != default_from, f["to"] != today, f["pay"] != "active",
                                         f["deal"] != "all", f["sort"] != "date", f["dir"] != "desc") if on)
     view["income"] = {"issue": round(sum(e["issue"] for e in entries), 2), "bonus": round(sum(e["handoff"] + e["oth"] for e in entries), 2),
                       "kpi": round(sum(e["kpi"] for e in entries), 2), "adj": round(sum(e["adj"] for e in entries), 2), "orders": []}

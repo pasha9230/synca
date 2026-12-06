@@ -50,7 +50,9 @@ ACCOUNT_ORDERS = ("SELECT s.order_id FROM (SELECT order_id, account_id FROM avit
                   "JOIN order_card c ON c.id = s.order_id JOIN point p ON p.id = c.point_id "
                   "LEFT JOIN (" + POINT_ACCOUNTS + ") u ON u.avito_account_id = s.account_id %s "
                   "GROUP BY s.order_id HAVING SUM(u.avito_account_id IS NULL OR s.account_id != p.avito_account_id) = 0 "
-                  "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = s.order_id)")
+                  "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = s.order_id) "
+                  "AND NOT EXISTS (SELECT 1 FROM app_state a WHERE a.key LIKE 'chat_handover_order:%%' AND a.value = CAST(s.order_id AS TEXT))")   # handed over
+                                                                  # from «Чаты» (chat_handover.link_orders, 2026-12-05): the staff's too
 
 
 def account_orders(conn) -> set:
@@ -121,7 +123,8 @@ def work_orders(conn) -> set:
     marks = ",".join("?" * len(WORK_STAGES))
     return {r[0] for r in conn.execute(
         "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id JOIN point p ON p.id = c.point_id WHERE s.code IN (%s) "
-        "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = c.id)" % marks, WORK_STAGES)}
+        "AND NOT EXISTS (SELECT 1 FROM order_handoff h WHERE h.order_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM app_state a WHERE a.key LIKE 'chat_handover_order:%%' AND a.value = CAST(c.id AS TEXT))" % marks, WORK_STAGES)}
 
 
 OFFICE_ROLES = ("owner", "partner")
@@ -134,8 +137,8 @@ def office_taken(conn) -> tuple:
     the responsible a new order gets by itself is no taking), and the chats of such an order and the order of such a chat. A client the
     point handed over with an order (order_handoff) is the staff's already (account_orders, work_orders)."""
     from . import orders, users                                           # both import this module
-    from .order_notify import get_owner_login
-    office = sorted({u["login"] for u in users.list_users(conn) if u["role"] in OFFICE_ROLES} | {get_owner_login(conn)})
+    from .order_notify import get_owner_login, owner_logins
+    office = sorted({u["login"] for u in users.list_users(conn) if u["role"] in OFFICE_ROLES} | {get_owner_login(conn)} | owner_logins(conn))
     marks = ",".join("?" * len(office))
     found = {r[0] for r in conn.execute(
         "SELECT c.id FROM order_card c WHERE c.responsible IN (%s) AND EXISTS (SELECT 1 FROM order_event e WHERE e.order_id = c.id "

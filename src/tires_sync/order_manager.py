@@ -2005,7 +2005,11 @@ def handed_calls(conn, call_rows) -> dict:
     found = conn.execute("SELECT s.call_id, MAX(s.order_id), MAX(g.kind = 'open') FROM order_handoff_source s JOIN order_card c ON c.id = s.order_id "
                          "JOIN order_stage g ON g.id = c.stage_id WHERE s.kind = 'call' AND s.call_id IN (%s) GROUP BY s.call_id"
                          % ",".join("?" * len(rows)), rows).fetchall()
-    return {int(r[0]): {"order": r[1], "open": bool(r[2])} for r in found}
+    out = {int(r[0]): {"order": r[1], "open": bool(r[2]), "point_id": None} for r in found}
+    for row in out.values():                                      # «Передан вами» for the point that handed it over (2026-12-05)
+        point = conn.execute("SELECT point_id FROM order_handoff WHERE order_id = ?", (row["order"],)).fetchone()
+        row["point_id"] = point[0] if point else None
+    return out
 
 
 def chat_phone(conn, chat_row) -> str:
@@ -2085,8 +2089,18 @@ def _called_back(conn, order_id: int, phone: str, created: str) -> bool:
     return False
 
 
-POINT_STATUS = {"": "передан, ждёт", "taken": "взяли в работу", "placed": "оформлен заказ", "done": "выдан", "refused": "отказ",
-                "cancelled": "отменён точкой"}
+# What became of a client the point handed over (chat, call, form), as «Переданные клиенты» says it (the owner 2026-12-05): «Ждёт офис» →
+# «Взят в работу» (who, when) → by the order «В работе» / «Выполнен» / «Не состоялось». status → (the words, the tone of the tag: neutral,
+# warn, ok, err). A new outcome is one more line here (the next one: «Проверили, нечего предложить»); the pages read the tone from the row.
+HANDED_STATUSES = {
+    "": ("Ждёт офис", "neutral"),
+    "taken": ("Взят в работу", "warn"),
+    "placed": ("В работе", "warn"),
+    "done": ("Выполнен", "ok"),
+    "refused": ("Не состоялось", "err"),
+    "cancelled": ("Отменён точкой", "neutral"),
+}
+POINT_STATUS = {key: words for key, (words, _tone) in HANDED_STATUSES.items()}
 CANCELLED_BY = "отменено точкой"                   # the mark in order_handoff_source.taken_by: the handoff was cancelled, nobody may take it
 CANCEL_REASON = "Точка отменила передачу клиента"
 CANCELLED_MARK = "отменила передачу клиента"       # in the yellow record of the cancel (routes_alerts keeps it off the point's bell)
@@ -2134,30 +2148,68 @@ def cancel_handoff(conn, order_id, point: dict, who: str, now: str, notify: Opti
     return "Передача отменена: заказ №%d в «Отмена», менеджеру сообщено." % order_id
 
 
+def _who_took(conn, login: str) -> str:
+    """Who of the office took a handed client, as a point may read it: the person's name, never an office login («офис»)."""
+    from . import users
+    login = str(login or "")
+    if not login or login == CANCELLED_BY:
+        return ""
+    name = users.person_name(conn, login)
+    return name if name and name != login else "офис"
+
+
+def _handed_row(conn, status: str, taken_at, taken_by: str, **row) -> dict:
+    """A line of «Переданные клиенты»: the status of HANDED_STATUSES with its words and tone, and who took the client and when."""
+    words, tone = HANDED_STATUSES[status]
+    took = _who_took(conn, taken_by) if status and status != "cancelled" else ""
+    return dict(row, status=status, status_name=words, tone=tone, taken_by=took, taken_at=(taken_at or "") if took else "")
+
+
 def point_handoffs(conn, point_id, since: str, limit: int = 50) -> List[dict]:
-    """The clients this point handed over since `since`, newest first, with what became of them (the point's «Рабочее место»)."""
+    """The clients this point handed over since `since` — through the calls, the form, VK and «Передать клиента» in «Чаты» (the owner
+    2026-12-05: every handover, with the office's outcome) — newest first, with what became of them (HANDED_STATUSES)."""
     placed = next((s for s in orders.list_stages(conn) if s["code"] == "placed"), None)
     found = []
+
+    def by_order(card, taken: bool) -> str:
+        status = _status_of(card, placed, taken)
+        if status == "taken" and card["stage"]["code"] != orders.FROM_POINT[0]:
+            return "placed"                                       # an order the office works: «В работе»
+        return status
     for order_id, phone, need, created, kind, taken, taken_by in conn.execute(
             "SELECT h.order_id, h.phone, h.need, h.created_at, COALESCE(s.kind, ''), s.taken_at, COALESCE(s.taken_by, '') FROM order_handoff h "
             "JOIN order_card c ON c.id = h.order_id LEFT JOIN order_handoff_source s ON s.order_id = h.order_id "
             "WHERE h.point_id = ? AND h.created_at >= ? ORDER BY h.created_at DESC, h.order_id DESC LIMIT ?", (point_id, since, limit)).fetchall():
         card, into = _handed_card(conn, order_id)
-        status = _status_of(card, placed, bool(taken))
+        status = by_order(card, bool(taken))
         if taken_by == CANCELLED_BY and card["stage"]["code"] == "cancel":
             status = "cancelled"
-        found.append({"id": order_id, "label": label(orders.get_card(conn, order_id)) + (" → №%s" % label(card) if into else ""), "phone": phone, "client": card["client_name"], "need": need, "at": created,
-                      "source": SOURCE_NAMES.get(kind, ""), "status": status, "status_name": POINT_STATUS[status],
-                      "cancellable": not status and cancellable(conn, order_id, point_id)})
+        found.append(_handed_row(conn, status, taken, taken_by, id=order_id, label=label(orders.get_card(conn, order_id)) + (" → №%s" % label(card) if into else ""),
+                                 phone=phone, client=card["client_name"], need=need, at=created, source=SOURCE_NAMES.get(kind, ""),
+                                 cancellable=not status and cancellable(conn, order_id, point_id)))
     seen = {h["id"] for h in found}
+    from . import chat_handover
+    of_chats = chat_handover.handed_orders(conn, point_id)             # «Передать клиента» in «Чаты» (2026-12-05): its order, as the others
+    took = {r[0]: (r[1], r[2] or "") for r in conn.execute("SELECT id, taken_at, taken_by FROM chat_handover WHERE point_id = ?", (point_id,))}
     for order_id, at in conn.execute("SELECT s.order_id, s.at FROM order_source_point s JOIN order_card c ON c.id = s.order_id "
                                      "WHERE s.point_id = ? AND s.at >= ? ORDER BY s.at DESC LIMIT ?", (point_id, since, limit)).fetchall():
         if order_id in seen:                                      # «Откуда клиент» = this point (ТЗ 92): a client it gave by phone
             continue
         card = orders.get_card(conn, order_id)
-        status = _status_of(card, placed, True)
-        found.append({"id": order_id, "label": label(card), "phone": card["client_phone"], "client": card["client_name"], "need": "", "at": at,
-                      "source": "указано офисом", "status": status, "status_name": POINT_STATUS[status], "cancellable": False})
+        chat = of_chats.get(order_id)
+        taken_at, taken_by = took.get(chat["handover"], (None, "")) if chat else (None, "")
+        found.append(_handed_row(conn, by_order(card, True), taken_at, taken_by, id=order_id, label=label(card), phone=card["client_phone"],
+                                 client=card["client_name"], need="", at=chat["at"] if chat else at,
+                                 source="чат Авито Ч-%d" % chat["chat"] if chat else "указано офисом", cancellable=False))
+    bound = {h["handover"] for h in of_chats.values()}
+    for handover_id, chat_row, at, taken, taken_by, peer in conn.execute(     # a chat handed over with no order yet
+            "SELECT h.id, h.chat_row, h.at, h.taken_at, COALESCE(h.taken_by, ''), COALESCE(c.peer_name, '') FROM chat_handover h "
+            "LEFT JOIN avito_chat c ON c.id = h.chat_row WHERE h.point_id = ? AND h.at >= ? ORDER BY h.at DESC LIMIT ?",
+            (point_id, since, limit)).fetchall():
+        if handover_id in bound or (store.get_state(conn, chat_handover.LINK_MARK + str(handover_id)) or "").isdigit():
+            continue                                              # its order is above (or the office named another point for it)
+        found.append(_handed_row(conn, "taken" if taken else "", taken, taken_by, id=0, label="Ч-%d" % chat_row, phone="", client=peer, need="",
+                                 at=at, source="чат Авито", cancellable=False))
     found.sort(key=lambda h: (h["at"], h["id"]), reverse=True)
     return found[:limit]
 
@@ -2171,7 +2223,7 @@ def staff_card(conn, card: dict) -> dict:
     who = card.get("responsible") or ""
     role = users.get_role(conn, who) if who and users.exists(conn, who) else None
     if (role and role["role"] == "point") or order_notify.route(conn, card)["channel"] in ("vk", "panel"):
-        card["responsible"] = order_notify.get_owner_login(conn)
+        card["responsible"] = order_notify.written_owner_login(conn)        # the chat of the failure alerts, as always
     return card
 
 
@@ -2208,6 +2260,14 @@ def handoff_tick(conn, now: str, *, notify: Optional[Notify] = None) -> dict:
     (the owner 2026-10-23: only the confirmation of the handoff); what became of the client is marked in order_handoff_status, so that a
     finished one is not looked at again. Never raises for one order: the others go on."""
     made = {"overdue": 0}
+    try:                                                          # the orders of the clients handed over from a chat (2026-12-05)
+        from . import chat_handover
+        bound = chat_handover.link_orders(conn, now)
+        if bound:
+            made["chat_orders"] = len(bound)
+    except Exception:
+        conn.rollback()
+        logging.getLogger("tires_sync.orders").exception("the orders of the chat handovers could not be bound")
     hours = duty_settings(conn)["hours"]
     placed = next((s for s in orders.list_stages(conn) if s["code"] == "placed"), None)
     rows = conn.execute("SELECT h.order_id, h.phone, h.created_at, h.overdue_at, s.taken_at FROM order_handoff h JOIN order_card c ON c.id = h.order_id "

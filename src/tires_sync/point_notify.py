@@ -147,8 +147,9 @@ def week_counts(conn, point_id, start: str, end: str) -> Dict[str, int]:
     after = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
     came = conn.execute("SELECT COUNT(*) FROM order_arrival a LEFT JOIN order_card c ON c.id = a.order_id WHERE COALESCE(a.point_id, c.point_id) = ? "
                         "AND a.arrived_at >= ? AND a.arrived_at < ? AND a.undone_at IS NULL AND a.none_at IS NULL", (point_id, start, after)).fetchone()[0]
-    handed = conn.execute("SELECT COUNT(*) FROM order_handoff WHERE point_id = ? AND created_at >= ? AND created_at < ?",
-                          (point_id, start, after)).fetchone()[0]
+    handed = conn.execute("SELECT (SELECT COUNT(*) FROM order_handoff WHERE point_id = ? AND created_at >= ? AND created_at < ?) + "
+                          "(SELECT COUNT(*) FROM chat_handover WHERE point_id = ? AND at >= ? AND at < ?)",     # + «Передать клиента» in «Чаты»
+                          (point_id, start, after, point_id, start, after)).fetchone()[0]
     return {"received": int(came), "handed": int(handed)}
 
 

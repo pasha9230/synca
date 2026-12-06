@@ -23,13 +23,13 @@ PAYS = {"active": "Все к выплате", "unpaid": "Не рассчитан
         "all": "Все"}
 
 
-def _period(args, today: str) -> tuple:
+def _period(args, today: str, default_from: str = point_payouts.LEDGER_FROM) -> tuple:
     def day(name, default):
         try:
             return date.fromisoformat(str(args.get(name, "")).strip()[:10]).isoformat()
         except ValueError:
             return default
-    start, end = day("from", point_payouts.LEDGER_FROM), day("to", today)
+    start, end = day("from", default_from), day("to", today)
     return (end, start) if start > end else (start, end)
 
 
@@ -132,10 +132,11 @@ def register(app) -> None:
     def points_payouts_page():
         conn = get_conn()
         today = local_iso()[:10]
-        start, end = _period(request.args, today)
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
         point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
+        default_from = point_payouts.period_from(conn, point_id)      # the current period (after «Закрыть расчёт по дату»), the owner 2026-12-05
+        start, end = _period(request.args, today, default_from)
         pay = request.args.get("pay", "") if request.args.get("pay", "") in PAYS else "active"
         tab = request.args.get("tab", "") if request.args.get("tab", "") in TABS else "due"
         report = point_payouts.ledger_report(conn, start, end, today)       # one count for the page, the same as «Рассчитан»
@@ -178,7 +179,7 @@ def register(app) -> None:
                                back=_back(start, end, str(point_id or ""), pay, tab), fix_parts=order_report.FIX_PARTS,
                                adj=_adjust_fields(request.args), rates=point_payouts.rates_on(conn, today) if tab == "adjust" else {},
                                reasons=point_payouts.REASONS, cancelled_word=point_payouts.CANCELLED,
-                               filtered=start != point_payouts.LEDGER_FROM or end != today or point_id is not None or pay != "active")
+                               filtered=start != default_from or end != today or point_id is not None or pay != "active")
 
     def _done():
         return redirect(_back(*_period(request.form, local_iso()[:10]), request.form.get("p", ""), request.form.get("pay", "active"),

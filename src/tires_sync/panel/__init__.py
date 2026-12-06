@@ -25,7 +25,7 @@ MOSCOW_AUDIT = frozenset({
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
-    "chat_delete", "chat_handover", "chat_handover_taken", "chat_restore", "client_own_name", "clients_linked", "critical", "id_scheme",
+    "chat_delete", "chat_handover", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "clients_linked", "critical", "id_scheme",
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
     "order_chain_link", "order_chain_unlink", "order_chat_link", "order_chat_unlink", "order_delete", "order_item_mim", "order_item_purchase", "order_merge", "order_mim_extra", "order_rate", "order_source_point", "point_adjust", "point_adjust_cancel", "point_close", "point_close_cancel", "point_paid", "point_paid_cancel", "point_paid_request", "point_paid_request_closed", "point_rate",
     "order_no_arrival", "order_no_arrival_undone", "order_delete_arrived", "order_done_empty", "return_unagreed", "oth_storage_unreturn", "point_item_fix", "point_item_fix_undone",
@@ -35,8 +35,8 @@ MOSCOW_AUDIT = frozenset({
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
     "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "review_account", "review_answer", "review_answer_delete", "review_ask_settings", "review_autosend",
     "review_link", "review_template", "yandex_review", "shop_order_cancel", "staff_note",
-    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "b2b_pipeline", "stage_renamed", "unsent_by_hand"
-})
+    "sheet_repair_blank", "sheet_resync", "stage_names_templates", "stage_off_board", "pipeline_created", "b2b_pipeline", "stage_renamed", "unsent_by_hand",
+    "tasks_owner_reassigned"})
 
 
 def _chat_wait(conn) -> int:
@@ -314,8 +314,9 @@ def create_app(config: dict) -> Flask:
                 from .. import order_notify, tasks
                 from .common import current_user, own_point
                 from .routes_orders import local_iso
-                counted = tasks.counter(conn, session["user"], order_notify.get_owner_login(conn), local_iso(), own_point() is not None,
-                                         as_point=current_user()["as_point"])
+                counted = tasks.counter(conn, order_notify.task_login(conn, session["user"], app.config["AUTHOR"]),
+                                        order_notify.get_owner_login(conn), local_iso(), own_point() is not None,
+                                        as_point=current_user()["as_point"])
                 self._data.update(tasks=counted["count"], tasks_late=counted["late"])
             return self._data
 

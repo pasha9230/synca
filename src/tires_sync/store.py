@@ -1097,6 +1097,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "chat_send_log", "first_at", "TEXT NOT NULL DEFAULT ''")       # the first 402 of the send: the retries end RETRY_FOR after it
     _add_column(conn, "chat_send_log", "orig_at", "TEXT NOT NULL DEFAULT ''")        # the first start of the send, never moved: the chat is looked at from it
     _add_column(conn, "account", "feed_mode", "TEXT NOT NULL DEFAULT 'generated'")
+    _add_column(conn, "account", "addr_split", "INTEGER NOT NULL DEFAULT 0")     # «Не повторять адрес позиции на других аккаунтах» (addr_split, 2026-12-05)
     _add_column(conn, "order_task", "arg", "TEXT NOT NULL DEFAULT ''")
     for column in ("template", "vals", "wrap"):                      # the template a point's VK message was built from (vk_point_fix, 2026-11-25)
         _add_column(conn, "vk_point_message", column, "TEXT")
@@ -1169,6 +1170,14 @@ def _migrate(conn) -> None:
             logging.getLogger(__name__).exception("the funnel «B2B» is not made")
     from . import brand_history                  # the start rows of «Бренды и наценки» (the values as they are: nothing changes)
     brand_history.seed_from_active(conn, datetime.utcnow().isoformat(timespec="seconds"))
+    # 2026-12-05: the open tasks given to «owner», a login nobody has, go to the owner found by the role (order_notify.get_owner_login)
+    from . import order_notify
+    try:
+        order_notify.reassign_lost_owner_tasks(conn, moscow_iso())
+    except Exception:                                                 # never the start of the panel over it: the next start tries again
+        conn.rollback()
+        import logging
+        logging.getLogger(__name__).exception("the tasks of «owner» are not given to the owner")
 
 
 def _seed_builtin_roles(conn) -> None:

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
 {% from "_oth_point_return.html" import buyer, not_taken with context %}
 {% from "_notify_switch.html" import notify_switch %}
@@ -46,7 +47,7 @@
 </div></details>{% endmacro %}
 {% macro card(row) %}{% set c = row.card %}{% set who = ('Клиент ' ~ c.client_name) if c.client_name else 'Клиент' %}
 <article class="mp-card{% if row.here %} mp-card--here{% endif %}{% if row.asked %} mp-card--ask{% endif %}" id="order-{{ c.id }}" data-order="{{ c.id }}"{% if row.asked %} data-question="{{ c.id }}"{% endif %}>
-<div class="mp-card-head"><span class="mp-no" data-no>№ {{ c.webmim_number or "панель %d"|format(c.id) }}</span>{% if row.order_date %}<span class="mp-date" data-order-date>от {{ row.order_date }}</span>{% endif %}<span class="mp-badges">{% if row.intercity %}<span class="badge badge--warn" data-intercity-tag>В другой город</span> {% endif %}<span class="badge {{ 'badge--ok' if row.here else 'badge--warn' }}" data-stage-tag>{{ stage_tag(row) }}</span></span></div>
+<div class="mp-card-head"><span class="mp-no" data-no>№ {{ c.webmim_number or "панель %d"|format(c.id) }}</span>{% if row.order_date %}<span class="mp-date" data-order-date>от {{ row.order_date }}</span>{% endif %}<span class="mp-badges">{{ handed_badge("order", c.id) }} {% if row.intercity %}<span class="badge badge--warn" data-intercity-tag>В другой город</span> {% endif %}<span class="badge {{ 'badge--ok' if row.here else 'badge--warn' }}" data-stage-tag>{{ stage_tag(row) }}</span></span></div>
 {# the tyres first, then the client (the owner 2026-10-30); «На ОТХ»: the client is gone, the tyres only; the phone is in «Подробнее».
    «На ОТХ» (the owner 2026-11-09): a block of each position — the supplier's name, «Кол-во: N шт.», «Цена:» the order's price × the pieces #}
 <div class="mp-client">{% if row.oth %}<span class="mp-tyres" data-tyres>{% for i in row.lines %}<span class="mp-oth-item" data-oth-item><span class="mp-oth-name">{{ i.name }}</span><span class="mp-sub">Кол-во: {{ i.qty }} шт.</span>{% if i.sum is not none %}<span class="mp-sub" data-oth-price>Цена: {{ i.sum|money }}</span>{% endif %}</span>{% else %}шины не указаны{% endfor %}</span>

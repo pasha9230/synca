@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
 {% block title %}Заказы · Tires Sync{% endblock %}
 {% block page_class %} page--wide{% endblock %}
@@ -82,7 +83,7 @@
 <div class="small muted">{% if c.point %}{{ c.point }}{% endif %}{% if c.delivery_date %} · {{ c.delivery_date|day }}{% elif c.in_stock %} · Товар в наличии на точке{% endif %}</div>{% endif %}{% if waiting.get(c.id) %}<div><span class="badge badge--warn" title="Есть задачи правил: откройте заказ">Ждёт действия: {{ waiting[c.id] }}</span></div>{% endif %}{% if notes.get(c.id) %}<div><span class="badge badge--neutral" data-note title="{{ notes[c.id] }}">Есть примечание</span></div>{% endif %}
 <div class="row" style="gap:var(--s-2);margin-top:var(--s-2)">{% if c.sum is not none %}<b>{{ c.sum|money }}</b>{% elif point_view and c.point_sale is not none %}<span class="small" data-point-sum>Итого <b>{{ c.point_sale|money }}</b></span>{% endif %}<span class="daymark{% if c.overdue %} is-over{% endif %} ml-auto">{{ c.days }} дн.</span></div>
 {% if c.wait_wish or c.wait_analogs or c.wait_other_sizes %}<div class="xs muted" data-wait-wish title="Лист ожидания: пожелания клиента">{% if c.wait_wish %}Ждёт: {{ c.wait_wish|truncate(90) }}{% endif %}{% if c.wait_analogs %} <span class="badge badge--neutral">другие бренды</span>{% endif %}{% if c.wait_other_sizes %} <span class="badge badge--neutral">другие размеры</span>{% endif %}</div>{% endif %}
-{% if c.tags %}<div style="margin-top:var(--s-1)">{% for t in c.tags %}<span class="badge badge--neutral">{{ t }}</span> {% endfor %}</div>{% endif %}</a>{% endfor %}
+{% set hm = handed_badge("order", c.id) %}{% if c.tags or hm|trim %}<div style="margin-top:var(--s-1)">{{ hm }} {% for t in c.tags %}<span class="badge badge--neutral">{{ t }}</span> {% endfor %}</div>{% endif %}</a>{% endfor %}
 </div></section>{% endfor %}
 </div>
 {% endif %}
