@@ -1,31 +1,40 @@
 """«Заказы → Списание КМ» (the owner 2026-12-07, stage 1 of plans km): what waits for the write-off of the marking codes and what is not sold.
 
-«К списанию» is counted, never stored: every order on a stage of the role «Выполнено» / «Отправлен в ТК» with an empty «Списание»
-(codes_written_off_at), not a record of storage of «На ОТХ» (km_mark.markable), not taken out by hand (km_skip, with a reason in the order's
+«К списанию» is counted, never stored: every order on a stage of the role «Выполнено» / «Отправлен в ТК» since FROM_DAY with a № MIM and
+an empty «Списание» (codes_written_off_at), not a record of storage of «На ОТХ» (km_mark.markable), not taken out by hand (km_skip, with a reason in the order's
 journal). An order sold from «На ОТХ» is there as any sold order; when its row of the Google sheet is the client's order's (a sale by the
 point, km_mark.sheet_rows) the mark goes to both.
-«Не реализовано» — the tyres MIM must not write off: on «На ОТХ», «Согласование возврата», «Вернули поставщику», and «Отмена» after the
+«Не реализовано» — the tyres MIM must not write off: on «На ОТХ», «Согласование возврата», «На возврат», «Вернули поставщику» (RETURNED_DAYS),
+and «Отмена» after the
 tyres came (order_sheet.tyres_came) of an order that is no record, was not split to a record, nor gave its tyres to another order.
-«Бонус (условие бренда) ₽» (the owner 2026-12-07): only the supplier's % of a bonus brand in «Условия расчёта» on the day of the order
-(bonus), ЁЖ never; «нет бонуса» otherwise, never a made-up 0."""
+«Ожидаемый бонус ₽» (bonus, the owner 2026-12-07): as «Условие ₽» of the Google sheet on the day of the order, ЁЖ never; 0 or no term:
+«нет бонуса», never a made-up 0."""
 from __future__ import annotations
 
 import io
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from . import km_mark, order_sheet, orders, oth_storage
 from .orders import OrderError, add_event
 
 OLD_DAYS = 14
+FROM_DAY = "2026-11-01"     # the queue: sold (entered «Выполнено» / «Отправлен в ТК») from this day on. An assumption (the review 2026-12-07):
+                            # the owner said the orders before 01.11 may be missing from the panel and their codes were checked by the sheet.
+                            # A constant, not a setting.
+RETURNED_DAYS = 60          # «Вернули поставщику» is final: shown 60 days after the return (entered_at), then no more
 WON = km_mark.WON
-UNREAL = ("oth", orders.RETURN_AGREE, orders.RETURN_GIVEN, "cancel_came")
+RETURNED = "return"         # «Вернули поставщику» (orders.DEFAULT_STAGES); orders.RETURN_GIVEN is «На возврат»: the tyres still at the point
+UNREAL = ("oth", orders.RETURN_AGREE, orders.RETURN_GIVEN, RETURNED, "cancel_came")
 UNREAL_NAMES = {"cancel_came": "Отмена после приезда"}
 NEXT = {"oth": "продадут → сам уйдёт в «К списанию»", orders.RETURN_AGREE: "вернут → «вернули поставщику»",
-        orders.RETURN_GIVEN: "закрывается после ответа MIM", "cancel_came": "шины приезжали: проверьте, где они (ОТХ или возврат)"}
+        orders.RETURN_GIVEN: "отдадут поставщику → «вернули поставщику»",
+        RETURNED: "виден %d дней после возврата, потом уходит из списка" % RETURNED_DAYS,
+        "cancel_came": "шины приезжали: проверьте, где они (ОТХ или возврат)"}
 SKIP_EVENT = "Убран из очереди «Списание КМ»: %s"
 UNSKIP_EVENT = "Возвращён в очередь «Списание КМ»"
 REASON_MAX = 200
+BONUS_HEAD = "Ожидаемый бонус ₽"
 _TAKEN = oth_storage.BACK_REASON.split("№")[0]                      # «другое: Возвращено в заказ №…»
 _GIVEN = "другое: Шины переданы в заказ"                             # oth_sale.TAKEN_REASON: the tyres went to another order
 
@@ -63,40 +72,67 @@ def bonus(conn, card: dict, terms=None, pricing=None) -> dict:
     return {"sum": round(total, 2) if known else None, "without": sum(why.values()), "why": why}
 
 
-def _line(conn, card: dict, today: date) -> dict:
-    since = orders.stage_since(conn, card)
-    day = _day(since)
-    items = [i for i in card["items"] if int(i["qty"]) >= 1]
-    return {"id": card["id"], "number": (card["webmim_number"] or "").strip(), "point": card["point"]["name"] if card["point"] else "",
-            "point_id": card["point_id"], "items": ["%s × %d" % (i["name"], int(i["qty"])) for i in items],
-            "pieces": sum(int(i["qty"]) for i in items), "stage": card["stage"]["name"], "code": card["stage"]["code"],
-            "since": since, "days": (today - day).days if day else None}
+def _lines(conn, ids: List[int], today: date, migrated: Optional[Dict[int, str]] = None) -> Dict[int, dict]:
+    """The lines of the orders, light: one query of the orders, one of their positions (no get_card), the day of the stage as the card shows
+    it (orders.stage_since: order_oth.migrated_since read once)."""
+    if migrated is None:
+        from . import order_oth
+        migrated = order_oth.migrated_since(conn)
+    out: Dict[int, dict] = {}
+    for part in range(0, len(ids), 500):
+        chunk = ids[part:part + 500]
+        marks = ",".join("?" * len(chunk))
+        for card_id, number, point_id, point, stage, code, entered, webmim_id, created in conn.execute(
+                "SELECT c.id, c.webmim_number, c.point_id, COALESCE(p.name, ''), COALESCE(s.name, ''), COALESCE(s.code, ''), c.entered_at,"
+                " c.webmim_id, c.created_at"
+                " FROM order_card c LEFT JOIN order_stage s ON s.id = c.stage_id LEFT JOIN point p ON p.id = c.point_id"
+                " WHERE c.id IN (%s)" % marks, chunk):
+            since = migrated.get(card_id, entered)
+            day = _day(since)
+            out[card_id] = {"id": card_id, "number": (number or "").strip(), "point": point, "point_id": point_id, "items": [], "pieces": 0,
+                            "stage": stage, "code": code, "since": since, "days": (today - day).days if day else None, "row_of": None,
+                            "_card": {"id": card_id, "webmim_id": webmim_id or "", "webmim_number": number or "", "created_at": created, "items": []}}
+        for item_id, order_id, name, qty, buy, brand, season, diameter in conn.execute(
+                "SELECT id, order_id, name, qty, supplier_price, brand_key, season, diameter FROM order_item WHERE qty >= 1 AND order_id IN (%s)"
+                " ORDER BY id" % marks, chunk):
+            if order_id in out:
+                out[order_id]["items"].append("%s × %d" % (name, int(qty)))
+                out[order_id]["pieces"] += int(qty)
+                out[order_id]["_card"]["items"].append({"id": item_id, "qty": qty, "supplier_price": buy, "brand_key": brand, "season": season,
+                                                        "diameter": diameter})
+    return out
 
 
-def queue(conn, today: date, with_bonus: bool = True) -> List[dict]:
-    """«К списанию», the oldest first."""
+def _sold_ids(conn) -> List[int]:
+    """The sold orders of the queue's period without the mark, not taken out, not a record of storage (any № MIM)."""
     records = oth_storage.record_ids(conn)
-    rows = conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (?, ?)"
-                        " AND c.codes_written_off_at = '' AND c.id NOT IN (SELECT order_id FROM km_skip) ORDER BY c.id", WON).fetchall()
-    ids = [r[0] for r in rows if r[0] not in records]
-    sheet_rows = km_mark.sheet_rows(conn, ids)
-    from . import calc_terms
-    terms, pricing = (calc_terms.list_terms(conn), calc_terms.pricing_of(conn)) if with_bonus else (None, None)
-    out = []
-    for card_id in ids:
-        card = orders.get_card(conn, card_id)
-        line = dict(_line(conn, card, today), row_of=sheet_rows.get(card_id))
-        if with_bonus:
-            line["bonus"] = bonus(conn, card, terms, pricing)
-        out.append(line)
+    rows = conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (?, ?) AND c.entered_at >= ?"
+                        " AND c.codes_written_off_at = '' AND c.id NOT IN (SELECT order_id FROM km_skip) ORDER BY c.id", WON + (FROM_DAY,)).fetchall()
+    return [r[0] for r in rows if r[0] not in records]
+
+
+def queue(conn, today: date, no_number: bool = False, with_bonus: bool = False) -> List[dict]:
+    """«К списанию», the oldest first: the sold orders with a № MIM (without it MIM writes nothing off). `no_number`: those without one
+    instead (not in the queue, the line of «Обзор»). `with_bonus`: each line gets «Ожидаемый бонус» (bonus), the terms read once."""
+    ids = _sold_ids(conn)
+    lines = _lines(conn, ids, today)
+    out = [lines[i] for i in ids if i in lines and bool(lines[i]["number"]) != no_number]
+    rows = km_mark.sheet_rows(conn, [r["id"] for r in out])
+    for r in out:
+        r["row_of"] = rows.get(r["id"])
+    if with_bonus:
+        from . import calc_terms
+        terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)
+        for r in out:
+            r["bonus"] = bonus(conn, r["_card"], terms, pricing)
     out.sort(key=lambda r: (r["since"] or "", r["id"]))
     return out
 
 
 def skipped(conn) -> List[dict]:
+    """The orders taken out of the queue; an order deleted since is not shown."""
     return [dict(zip(("id", "reason", "at", "author", "number"), r)) for r in conn.execute(
-        "SELECT k.order_id, k.reason, k.at, k.author, COALESCE(c.webmim_number, '') FROM km_skip k LEFT JOIN order_card c ON c.id = k.order_id"
-        " ORDER BY k.at DESC")]
+        "SELECT k.order_id, k.reason, k.at, k.author, c.webmim_number FROM km_skip k JOIN order_card c ON c.id = k.order_id ORDER BY k.at DESC")]
 
 
 def filtered(rows: List[dict], point_id: Optional[int] = None, code: str = "", old: bool = False, query: str = "") -> List[dict]:
@@ -119,11 +155,6 @@ def filtered(rows: List[dict], point_id: Optional[int] = None, code: str = "", o
     return out
 
 
-def total_bonus(rows: List[dict]) -> dict:
-    known = [r["bonus"]["sum"] for r in rows if r["bonus"]["sum"] is not None]
-    return {"sum": round(sum(known), 2), "without": sum(1 for r in rows if r["bonus"]["sum"] is None)}
-
-
 def _cancel_came(conn, card_id: int, reason: str) -> bool:
     """«Отмена» after the tyres came, the tyres neither in a record of storage nor given to another order, nor a source of a merge."""
     if oth_storage.record_of(conn, card_id) is not None or str(reason or "").startswith((_GIVEN, _TAKEN)):
@@ -134,23 +165,36 @@ def _cancel_came(conn, card_id: int, reason: str) -> bool:
     return order_sheet.tyres_came(conn, card_id)
 
 
+def total_bonus(rows: List[dict]) -> dict:
+    """The total of «Ожидаемый бонус» of the lines; `without`: the orders with «нет бонуса»."""
+    known = [r["bonus"]["sum"] for r in rows if r["bonus"]["sum"] is not None]
+    return {"sum": round(sum(known), 2), "without": sum(1 for r in rows if r["bonus"]["sum"] is None)}
+
+
 def unrealized(conn, today: date) -> List[dict]:
-    """«Не реализовано»: what MIM must not write off now, by its stage; «Отмена» after the arrival only of an order with a № MIM."""
+    """«Не реализовано»: what MIM must not write off now, by its stage. «Вернули поставщику» (a final stage) only for RETURNED_DAYS after
+    the return; «Отмена» after the arrival only of an order with a № MIM."""
     records = oth_storage.record_ids(conn)
-    out = []
-    for card_id, code, reason, number in conn.execute(
-            "SELECT c.id, s.code, c.cancel_reason, c.webmim_number FROM order_card c JOIN order_stage s ON s.id = c.stage_id"
-            " WHERE s.code IN (?, ?, ?, 'cancel') ORDER BY c.id", UNREAL[:3]).fetchall():
+    since = (today - timedelta(days=RETURNED_DAYS)).isoformat()
+    found: List[tuple] = []
+    for card_id, code, reason, number, entered in conn.execute(
+            "SELECT c.id, s.code, c.cancel_reason, c.webmim_number, c.entered_at FROM order_card c JOIN order_stage s ON s.id = c.stage_id"
+            " WHERE s.code IN (?, ?, ?, ?, 'cancel') ORDER BY c.id", UNREAL[:4]).fetchall():
         kind = code
+        if code == RETURNED and str(entered or "")[:10] < since:
+            continue
         if code == "cancel":
             if card_id in records or not str(number or "").strip() or oth_storage.refused_number(number) or not _cancel_came(conn, card_id, reason):
                 continue
             kind = "cancel_came"
-        card = orders.get_card(conn, card_id)
-        line = _line(conn, card, today)
+        found.append((card_id, kind))
+    lines = _lines(conn, [i for i, _ in found], today)
+    out = []
+    for card_id, kind in found:
+        line = lines[card_id]
         where = line["point"] or "точка не указана"
         line.update(kind=kind, stage=UNREAL_NAMES.get(kind, line["stage"]), next=NEXT[kind],
-                    say=("вернули поставщику %d" % line["pieces"]) if kind == orders.RETURN_GIVEN else "не списывать %d (%s)" % (line["pieces"], where))
+                    say=("вернули поставщику %d" % line["pieces"]) if kind == RETURNED else "не списывать %d (%s)" % (line["pieces"], where))
         out.append(line)
     return out
 
@@ -162,13 +206,13 @@ def unreal_counts(rows: List[dict]) -> List[tuple]:
     return [(k, names[k][0], names[k][1]) for k in UNREAL if k in names]
 
 
-def overview(rows: List[dict], unreal: List[dict]) -> dict:
+def overview(rows: List[dict], unreal: List[dict], no_number: int) -> dict:
     points: Dict[str, list] = {}
     for r in rows:
         p = points.setdefault(r["point"] or "без точки", [0, 0])
         p[0], p[1] = p[0] + 1, p[1] + r["pieces"]
     return {"orders": len(rows), "pieces": sum(r["pieces"] for r in rows), "points": sorted(points.items()),
-            "old": sum(1 for r in rows if r["days"] is not None and r["days"] > OLD_DAYS), "bonus": total_bonus(rows),
+            "old": sum(1 for r in rows if r["days"] is not None and r["days"] > OLD_DAYS), "no_number": no_number, "bonus": total_bonus(rows),
             "unreal": len(unreal), "unreal_by": unreal_counts(unreal)}
 
 
@@ -208,24 +252,25 @@ def bonus_text(b: dict) -> str:
 
 
 def export(rows: List[dict]) -> bytes:
-    """«Excel списка»: the rows of «К списанию» as filtered."""
+    """«Excel списка»: the rows of «К списанию» as filtered (queue with_bonus)."""
     import openpyxl
     from openpyxl.styles import Font
     book = openpyxl.Workbook()
     sheet = book.active
     sheet.title = "К списанию"
-    head = ("№ MIM", "Заказ", "Дата", "Точка", "Позиции", "Шт", "Этап", "Ждёт, дн", "Бонус (условие бренда) ₽", "Пометка")
-    sheet.append(head)
+    sheet.append(("№ MIM", "Заказ", "Дата", "Точка", "Позиции", "Шт", "Этап", "Ждёт, дн", "Строка таблицы", BONUS_HEAD, "Пометка"))
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for r in rows:
-        b = r["bonus"]
-        sheet.append((r["number"], r["id"], (r["since"] or "")[:10], r["point"], "; ".join(r["items"]), r["pieces"], r["stage"], r["days"],
-                      b["sum"], bonus_text(b)))
-    total = total_bonus(rows)
-    sheet.append(("Итого", len(rows), "", "", "", sum(r["pieces"] for r in rows), "", "", total["sum"], ""))
+        values = (r["number"], r["id"], (r["since"] or "")[:10], r["point"], "; ".join(r["items"]), r["pieces"], r["stage"], r["days"],
+                  "заказ №%d" % r["row_of"] if r["row_of"] else "", r["bonus"]["sum"], bonus_text(r["bonus"]))
+        sheet.append(values)
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"                    # a text starting with «=», «+», «-», «@» stays text, never a formula
+    sheet.append(("Итого", len(rows), "", "", "", sum(r["pieces"] for r in rows), "", "", "", total_bonus(rows)["sum"], ""))
     sheet[sheet.max_row][0].font = Font(bold=True)
-    for index, width in enumerate((12, 8, 11, 16, 60, 6, 18, 9, 14, 24), start=1):
+    for index, width in enumerate((12, 8, 11, 16, 60, 6, 18, 9, 16, 14, 24), start=1):
         sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = width
     out = io.BytesIO()
     book.save(out)

@@ -36,16 +36,25 @@ def register(app) -> None:
         today = local_now().date()
         tab = request.args.get("tab", "overview")
         tab = tab if tab in TABS else "overview"
-        rows = km_queue.queue(conn, today)
-        unreal = km_queue.unrealized(conn, today)
-        f = _filters()
-        shown = km_queue.filtered(rows, **f)
-        kind = request.args.get("u", "")
-        unreal_shown = [r for r in unreal if r["kind"] == kind] if kind in km_queue.UNREAL else unreal
-        return render_template("orders_km.html", tab=tab, tabs=TABS, rows=rows, shown=shown, f=f, total=km_queue.total_bonus(shown),
-                               unreal=unreal, unreal_shown=unreal_shown, kind=kind if kind in km_queue.UNREAL else "",
-                               counts=km_queue.unreal_counts(unreal), view=km_queue.overview(rows, unreal), bonus_text=km_queue.bonus_text,
-                               points=points_store.list_points(conn), skipped=km_queue.skipped(conn), old_days=km_queue.OLD_DAYS)
+        f, kind = _filters(), request.args.get("u", "")
+        kind = kind if kind in km_queue.UNREAL else ""
+        nonum = tab == "queue" and request.args.get("nonum") == "1"        # «Без № MIM (не в очереди)» of «Обзор»
+        data = dict(tab=tab, tabs=TABS, f=f, kind=kind, nonum=nonum, old_days=km_queue.OLD_DAYS, from_day=km_queue.FROM_DAY,
+                    returned_days=km_queue.RETURNED_DAYS, rows=None, unreal=None)
+        if tab == "overview":                                                # only the totals
+            rows, unreal = km_queue.queue(conn, today, with_bonus=True), km_queue.unrealized(conn, today)
+            data.update(rows=rows, unreal=unreal, view=km_queue.overview(rows, unreal, len(km_queue.queue(conn, today, no_number=True))))
+        elif tab == "queue":
+            rows = km_queue.queue(conn, today, no_number=nonum, with_bonus=not nonum)
+            shown = km_queue.filtered(rows, **f)
+            data.update(rows=rows, shown=shown, total=None if nonum else km_queue.total_bonus(shown), bonus_text=km_queue.bonus_text,
+                        bonus_head=km_queue.BONUS_HEAD, points=points_store.list_points(conn),
+                        skipped=[] if nonum else km_queue.skipped(conn))
+        else:
+            unreal = km_queue.unrealized(conn, today)
+            data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
+                        counts=km_queue.unreal_counts(unreal))
+        return render_template("orders_km.html", **data)
 
     @app.route("/orders/km/export")
     @login_required
@@ -53,7 +62,7 @@ def register(app) -> None:
         if not has_right(LOOK):
             abort(403)
         try:
-            data = km_queue.export(km_queue.filtered(km_queue.queue(get_conn(), local_now().date()), **_filters()))
+            data = km_queue.export(km_queue.filtered(km_queue.queue(get_conn(), local_now().date(), with_bonus=True), **_filters()))
         except ImportError:
             flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
             return redirect("/orders/km?tab=queue")
@@ -75,10 +84,22 @@ def register(app) -> None:
     @app.route("/orders/km/skip", methods=["POST"])
     @login_required
     def orders_km_skip():
+        """«Убрать выбранные из очереди»: first the page of the confirmation with the number of the orders and the reason; «confirm=yes»
+        of that page takes them out."""
         ids = [i for i in (_int(v) for v in request.form.getlist("order")) if i]
+        reason = " ".join(request.form.get("reason", "").split())[:km_queue.REASON_MAX]
+        if not ids:
+            flash("Отметьте галочками заказы.")
+            return redirect("/orders/km?tab=queue")
+        if not reason:
+            flash("Укажите причину: без неё из очереди не убрать.")
+            return redirect("/orders/km?tab=queue")
         conn = get_conn()
+        if request.form.get("confirm") != "yes":
+            lines = km_queue._lines(conn, sorted(set(ids)), local_now().date())
+            return render_template("orders_km_skip.html", rows=[lines[i] for i in sorted(lines)], reason=reason)
         try:
-            done = km_queue.skip(conn, ids, request.form.get("reason", ""), local_iso(), author())
+            done = km_queue.skip(conn, ids, reason, local_iso(), author())
         except OrderError as err:
             flash(str(err))
         except sqlite3.Error:
