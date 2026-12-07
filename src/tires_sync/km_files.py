@@ -38,6 +38,7 @@ ACTION_SENT = "orders_km_sent"
 ACTION_UNSENT = "orders_km_unsent"
 SENT_EVENT = "Списание кодов маркировки отмечено: отправлен файл «%s»"
 UNSENT_EVENT = "Отметка списания кодов маркировки снята: отменена отправка файла «%s»"
+AUTO = "авто"                         # the author of a file the schedule made (km_auto.AUTHOR)
 MARK_WORDS = "%кодов маркировки%"      # every record of the mark in an order's journal: km_mark, the card (orders.MARKS), these two
 
 
@@ -718,6 +719,6 @@ def history(conn) -> List[dict]:
             marks = "отмечено %d" % len(f["marked"]) if f["marked"] else "отметок нет"
         else:
             marks = "отправка отменена %s" % _ru(f["undone_at"]) if f["undone_at"] else "ждут отметки"
-        out.append(dict(f, what=("Файл на списание" if f["kind"] == OURS else "Ответ на файл MIM %s" % _ru(f["file_day"])), how="вручную",
+        out.append(dict(f, what=("Файл на списание" if f["kind"] == OURS else "Ответ на файл MIM %s" % _ru(f["file_day"])), how="авто" if f["created_by"] == AUTO else "вручную",
                         when=f["sent_at"] or f["created_at"], who=f["sent_by"] or f["created_by"], marks=marks))
     return out

@@ -1031,6 +1031,19 @@ CREATE TABLE IF NOT EXISTS km_file (
     summary TEXT NOT NULL DEFAULT '{}', sent_at TEXT NOT NULL DEFAULT '', sent_by TEXT NOT NULL DEFAULT '', mark_day TEXT NOT NULL DEFAULT '',
     marked TEXT NOT NULL DEFAULT '[]', undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT ''
 );
+-- «Списание КМ → Расписание и отправка» (km_auto, the owner 2026-12-07, stage 3): the schedules of «Сформировать файл на списание»
+-- (weekday 0 = Monday, at «ЧЧ:ММ» Moscow); km_run — a schedule run on a day (one file a slot; file_id NULL: the queue was empty);
+-- km_remind — the open reminder of an event («made:<file>», «unsent:<file>», «answer:<file>», «old») with its task and the day it was told.
+CREATE TABLE IF NOT EXISTS km_schedule (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, weekday INTEGER NOT NULL, at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS km_run (
+    schedule_id INTEGER NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, file_id INTEGER, PRIMARY KEY (schedule_id, day)
+);
+CREATE TABLE IF NOT EXISTS km_remind (
+    event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
+);
 """
 
 
