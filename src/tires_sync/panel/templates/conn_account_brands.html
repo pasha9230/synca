@@ -16,7 +16,7 @@
 </tbody></table></div>{% else %}<p class="muted">Сейчас объявления аккаунта не изменятся (у этих брендов нет размещённых или подходящих позиций).</p>{% endif %}
 {% if p.warning %}<div class="flash flash--warn">{{ icon("warn") }}<div class="flash-text">{{ p.warning }}</div></div>{% endif %}
 {% endif %}
-<p class="small muted">Шины на ОТХ остаются в фиде, даже если бренд выключен. Id объявлений, цены и адреса не меняются. Включите бренд обратно — объявления вернутся по обычным правилам фида.</p>
+<p class="small muted">Шины на ОТХ остаются в фиде, даже если бренд выключен. Id объявлений и цены не меняются. Если включено «Не повторять адрес позиции на других аккаунтах», часть оставшихся объявлений может сменить точку, чтобы сохранить доли точек. Включите бренд обратно — объявления вернутся по обычным правилам фида.</p>
 </div>
 {% if can_post("connections_account_brands") %}<form method="post" action="/connections/accounts/{{ account_id }}/brands" class="card-foot">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="1">
