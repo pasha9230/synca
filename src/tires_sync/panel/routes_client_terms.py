@@ -71,25 +71,32 @@ def _client_or_404(conn, login: str) -> str:
 
 
 def register(app) -> None:
-    @app.route("/client-terms")
+    """Since 2026-12-07 the conditions are «B2B → Условия» (every client's at a glance) and the tab «Условия» of a client's card
+    (routes_b2b_clients); the old addresses lead there."""
+    @app.route("/b2b/terms")
     def users_clients_page():
+        from .. import b2b_clients
+        from .routes_b2b_clients import section_values
         conn = get_conn()
-        clients = [dict(u, terms=ct.rows(conn, u["login"]), wh=ct.warehouses_text(ct.warehouses(conn, u["login"]))) for u in users.list_users(conn) if u["role"] == "client"]
-        return render_template("users_clients.html", clients=clients, describe=ct.describe)
+        clients = b2b_clients.list_clients(conn)
+        for c in clients:
+            c.update(terms=ct.rows(conn, c["login"]), wh=ct.warehouses_text(ct.warehouses(conn, c["login"])))
+        return render_template("users_clients.html", clients=clients, describe=ct.describe, **section_values(conn, "terms"))
 
     def client_page(conn, login, status=200, typed=None):
+        from .routes_b2b_clients import card_values
         own, ours = ct.rows(conn, login), ct.active_ours(conn)
         rows = rows_of(brand_choices(app, conn, own), ours, own, typed)
         from .routes_users import _typed_wh
-        return render_template("users_client.html", login=login, info=users.get_role(conn, login), rows=rows, typed=typed,
-                               wh=_typed_wh(typed, "", ct.warehouses(conn, login))), status
+        return render_template("users_client.html", rows=rows, typed=typed, wh=_typed_wh(typed, "", ct.warehouses(conn, login)),
+                               **card_values(conn, login, "terms")), status
 
-    @app.route("/client-terms/c/<login>")
+    @app.route("/b2b/c/<login>/terms")
     def users_client_page(login):
         conn = get_conn()
         return client_page(conn, _client_or_404(conn, login))
 
-    @app.route("/client-terms/c/<login>", methods=["POST"])
+    @app.route("/b2b/c/<login>/terms", methods=["POST"])
     def users_client_save(login):
         conn = get_conn()
         login = _client_or_404(conn, login)
@@ -105,14 +112,28 @@ def register(app) -> None:
             flash(str(err), "field:" + err.field if err.field else "error")
             return client_page(conn, login, 400, request.form)
         flash("Условия клиента %s сохранены." % login, "ok")
-        return redirect("/client-terms/c/" + login)
+        return redirect("/b2b/c/%s/terms" % login)
 
-    @app.route("/client-terms/c/<login>/preview")
+    @app.route("/b2b/c/<login>/preview")
     def users_client_preview(login):
         """«Каталог глазами клиента»: the very rows of the client's /shop (client_catalog with the client's conditions), without photos."""
         conn = get_conn()
         login = _client_or_404(conn, login)
-        page = routes_shop.catalog(app, conn, login, "/client-terms/c/%s/preview" % login, photos=False, new=routes_shop.ui_new())
+        page = routes_shop.catalog(app, conn, login, "/b2b/c/%s/preview" % login, photos=False, new=routes_shop.ui_new())
         response = make_response(render_template("users_client_preview.html", login=login, info=users.get_role(conn, login), **page))
         response.headers["Cache-Control"] = "private, no-store"
         return response
+
+    # the old addresses (bookmarks, links in messages): the same page at its new place; a POST keeps its body (307)
+    @app.route("/client-terms")
+    def client_terms_old_list():
+        return redirect("/b2b/terms", 301)
+
+    @app.route("/client-terms/c/<login>", methods=["GET", "POST"])
+    def client_terms_old_card(login):
+        return redirect("/b2b/c/%s/terms" % users.normalize(login), 307 if request.method == "POST" else 301)
+
+    @app.route("/client-terms/c/<login>/preview")
+    def client_terms_old_preview(login):
+        query = request.query_string.decode("utf-8", "replace")
+        return redirect("/b2b/c/%s/preview" % users.normalize(login) + ("?" + query if query else ""), 301)

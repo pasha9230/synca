@@ -1,4 +1,4 @@
-{# the head of «Настройки» and its tabs; «Уведомления» (п. 27) and «Условия клиентов» (п. 29) are tabs since 2026-11-08 #}
+{# the head of «Настройки» and its tabs; «Уведомления» (п. 27) is a tab since 2026-11-08 #}
 <header class="page-head"><div><h1>Настройки<span class="help-q" tabindex="0" data-tip="Общие правила, бренды с наценками и публикацией, исключения. Изменения копятся в черновике: полоса сверху показывает, что изменится в фиде, и применяет их разом.">?</span></h1></div></header>
 <nav class="tabs">
 {% if can("setup") %}<a href="/settings"{% if tab == "general" %} class="is-active" aria-current="page"{% endif %}>Общие</a>
@@ -9,5 +9,5 @@
 {% if current_user().role in ("owner", "partner") %}<a href="/settings/calc-terms"{% if tab == "calc_terms" %} class="is-active" aria-current="page"{% endif %}>Условия расчёта</a>{% endif %}{# 2026-11-30 #}
 {% if can("setup") %}<a href="/settings/modules"{% if tab == "modules" %} class="is-active" aria-current="page"{% endif %}>Модули</a>{% endif %}{# «Модуль: Свой склад» (stock_places, 2026-12-02) #}
 {% if current_user().role == "owner" %}<a href="/settings/roles"{% if tab == "roles" %} class="is-active" aria-current="page"{% endif %}>Роли и права</a>{% endif %}{# the built-in owner only (routes_roles, 2026-12-01) #}
-{% if can("users") %}<a href="/client-terms"{% if tab == "clients" %} class="is-active" aria-current="page"{% endif %}>Условия клиентов</a>{% endif %}
+{# «Условия клиентов» moved to the section «B2B» (routes_b2b_clients, the owner 2026-12-07: «Настройки» — the technical only) #}
 </nav>

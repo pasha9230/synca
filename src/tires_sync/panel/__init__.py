@@ -479,6 +479,8 @@ def create_app(config: dict) -> Flask:
     routes_receipt.register(app)
     routes_shop.register(app)
     routes_client_terms.register(app)
+    from . import routes_b2b_clients
+    routes_b2b_clients.register(app)
     from . import routes_design
     routes_design.register(app)
     from . import routes_whatsnew

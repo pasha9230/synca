@@ -2,7 +2,7 @@
 {% from "_ui.html" import icon %}
 {% block title %}Пользователи · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль администратора из настроек сервера остаётся аварийным входом.">?</span></h1></div></header>{# «Условия клиентов»: a tab of «Настройки» (п. 29) #}
+<header class="page-head"><div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль администратора из настроек сервера остаётся аварийным входом.">?</span></h1></div></header>{# «Условия клиентов»: «B2B → Условия» (2026-12-07) #}
 {% if link %}<section class="card card-body" style="margin-bottom:var(--s-4)"><h2>Ссылка-приглашение</h2>
 <p class="muted">Скопируйте и отправьте человеку сами: панель её никуда не отправляет и больше не покажет. Действует 48 часов, один раз.</p>
 <input class="input" readonly value="{{ link }}"></section>{% endif %}
@@ -61,7 +61,7 @@
 <div class="stack" style="padding-top:var(--s-3)">
 {% with wh = invite_wh, prefix = "c_" %}{% include "_client_warehouses.html" %}{% endwith %}
 {% with rows = invite_rows, table_id = "invite-brands", prefix = "c_" %}{% include "_client_brands.html" %}{% endwith %}
-<p class="small muted">Склады и свой % лягут в профиль клиента, когда он примет приглашение; потом его меняют в «Условия клиентов».</p></div></details>
+<p class="small muted">Склады и свой % лягут в профиль клиента, когда он примет приглашение; потом его меняют в «B2B → Условия».</p></div></details>
 <button class="btn btn--primary">Создать ссылку</button>{% if can_post("users_invite") %}</form>{% else %}</fieldset>{% endif %}
 {% if invites %}<div class="table-x"><table class="table" style="margin-top:var(--s-3)"><thead><tr><th>Роль</th><th>Имя</th><th>Действует до</th><th>Кто создал</th><th></th></tr></thead><tbody>
 {% for i in invites %}<tr><td>{{ roles.get(i.role_key, i.role|role_label) }}{% if i.point_id %} · {{ points.get(i.point_id, "точка №%s" % i.point_id) }}{% endif %}</td><td>{{ i.display_name }}{% if i.terms %}<div class="small muted">{{ wh_text(i.terms.warehouses) }} · {{ describe(i.terms.rows)|join(" · ") }}</div>{% endif %}</td><td>{{ i.expires|dt_utc }}</td><td>{{ i.created_by }}</td>

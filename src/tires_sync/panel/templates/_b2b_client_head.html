@@ -1,0 +1,7 @@
+{# The head of a client's card (routes_b2b_clients.card_values): «B2B» → «Клиенты» → the client and its tabs #}
+{% include "_b2b_head.html" %}
+<header class="page-head b2b-head"><div><h2 style="margin:0">{{ card.name or login }}
+{% if card.status == "active" %}<span class="badge badge--ok">активен</span>{% elif card.status == "paused" %}<span class="badge badge--warn">приостановлен</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}
+{% if card.kind %}<span class="badge badge--neutral">{{ kinds[card.kind] }}</span>{% endif %}{% if card.level %}<span class="badge badge--neutral">{{ card.level }}</span>{% endif %}</h2>
+<p class="sub">Логин {{ login }}{% if card.phone %} · {{ card.phone|phone }}{% endif %}{% if card.inn %} · ИНН {{ card.inn }}{% endif %} · <a href="/b2b">← Все клиенты</a> · <a href="/b2b/c/{{ login }}/preview">Каталог глазами клиента</a></p></div></header>
+<nav class="tabs tabs--sub" data-client-tabs>{% for key, label, path in tabs %}<a href="/b2b/c/{{ login }}{{ path }}"{% if tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}{% if key == "addresses" and card_pending %} <span class="badge badge--err" title="Заявки на адрес ждут ответа">{{ card_pending }}</span>{% endif %}</a>{% endfor %}</nav>

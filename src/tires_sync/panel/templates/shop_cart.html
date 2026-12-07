@@ -29,7 +29,8 @@
 <label class="shop-radio-card"><input type="radio" name="way" value="delivery"{% if v.get('way') == 'delivery' %} checked{% endif %} required><span><b>Доставка</b><span class="muted">по адресу ниже</span></span></label>
 </fieldset>
 <label class="field"><span class="label">Телефон</span><input class="input" type="tel" name="phone" required inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+7 900 000-00-00" value="{{ v.get('phone', profile.phone) }}"></label>
-<label class="field"><span class="label">Ваш адрес</span><input class="input" name="address" required minlength="5" maxlength="300" autocomplete="street-address" placeholder="Город, улица, дом" value="{{ v.get('address', profile.address) }}"></label>
+{% if addresses %}<label class="field"><span class="label">Адрес доставки</span><select class="select" name="address_id" data-addresses>{% for a in addresses %}<option value="{{ a.id }}"{% if v.get('address_id') == a.id|string %} selected{% endif %}>{{ a.label ~ ": " if a.label }}{{ a.address }}{% if a.is_default %} (по умолчанию){% endif %}</option>{% endfor %}</select><span class="hint">Нужен другой — <a href="/shop/profile#addresses">заявка в «Профиле»</a>.</span></label>
+{% else %}<label class="field"><span class="label">Ваш адрес</span><input class="input" name="address" required minlength="5" maxlength="300" autocomplete="street-address" placeholder="Город, улица, дом" value="{{ v.get('address', profile.address) }}"></label>{% endif %}
 {% if not profile.phone %}<p class="small muted">Телефон и адрес нужны при первом заказе: мы их запомним, потом они меняются в «Профиле».</p>{% endif %}
 <label class="field"><span class="label">Комментарий (по желанию)</span><textarea class="input" name="comment" rows="3" maxlength="1500" placeholder="Например: нужно к пятнице">{{ v.get('comment', '') }}</textarea></label>
 <button class="btn btn--primary shop-xl">Оформить заказ на {{ total|money }}</button>
