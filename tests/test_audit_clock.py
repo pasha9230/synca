@@ -16,7 +16,7 @@ UTC_AUDIT = frozenset({
     "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
     "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
     "b2b_request_new", "b2b_request_rejected", "b2b_status", "b2b_lead_in_work", "b2b_lead_rejected", "b2b_lead_client",
-    "account_addr_split", "account_addresses", "account_brands", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
+    "account_addr_split", "account_addresses", "account_brands", "channel_export", "channel_markup", "channel_markup_cancel", "site_price_mode", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
     "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed",
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",

@@ -16,7 +16,7 @@
 {% if no_loads %}<p class="small muted">Выгрузка поставщика сейчас не читается: количества позиций не показаны, «было → станет» не посчитать.</p>{% endif %}
 
 {% macro window(what) %}
-{% if preview %}<section class="card" id="was-will" data-was-will style="border:2px solid var(--blue-500, #3b82f6)"><div class="card-head"><h3>{{ name }}: проверьте перед сохранением</h3></div>
+{% if preview %}<section class="card" id="was-will" data-was-will style="border:2px solid var(--primary-500)"><div class="card-head"><h3>{{ name }}: проверьте перед сохранением</h3></div>
 <div class="card-body stack">
 {% if preview.error %}<p class="small">{{ preview.error }}</p>{% else %}
 <div class="grid-2 small">
@@ -90,7 +90,7 @@
 <div class="table-x"><table class="table small" data-price-table><thead><tr><th><input type="checkbox" data-pick-all aria-label="Выбрать все"></th><th>Бренд</th><th>Весь бренд</th>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<th>{{ sn }} {{ zn }}</th>{% endfor %}{% endfor %}</tr></thead><tbody>
 {% for r in rows %}<tr data-price-row="{{ r.brand|lower }}"{% if r.differs %} data-differs{% endif %}><td><input type="checkbox" data-pick aria-label="Выбрать {{ r.brand }}"></td><td class="strong">{{ r.brand }}</td>
 <td><input class="input" style="width:76px;font-size:16px" name="b|{{ r.brand }}" value="{{ pp(r.whole) }}" placeholder="—" inputmode="decimal" data-col="whole" aria-label="{{ r.brand }}: весь бренд"></td>
-{% for c in r.cells %}<td>{% if c %}<input class="input" style="width:76px;font-size:16px{% if c.own %};border-color:var(--blue-500, #3b82f6){% endif %}" name="c|{{ r.brand }}|{{ c.season }}|{{ c.size }}" value="{{ pp(c.own) }}" placeholder="—" inputmode="decimal" data-col="{{ c.season }}|{{ c.size }}" aria-label="{{ r.brand }}: {{ seasons[c.season] }} {{ sizes[c.size] }}">
+{% for c in r.cells %}<td>{% if c %}<input class="input" style="width:76px;font-size:16px{% if c.own %};border-color:var(--primary-500){% endif %}" name="c|{{ r.brand }}|{{ c.season }}|{{ c.size }}" value="{{ pp(c.own) }}" placeholder="—" inputmode="decimal" data-col="{{ c.season }}|{{ c.size }}" aria-label="{{ r.brand }}: {{ seasons[c.season] }} {{ sizes[c.size] }}">
 <div class="{{ 'muted' if not c.total else '' }}" style="font-size:12px">{% if c.total %}своё: {{ "%+g"|format(c.total) }} → {{ "%g"|format(c.result) }} %{% else %}как общие {{ "%g"|format(c.base) }} %{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
 </tr>{% endfor %}
 </tbody></table></div>

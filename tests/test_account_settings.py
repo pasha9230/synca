@@ -89,7 +89,8 @@ def test_the_account_page_saves_the_three_settings(tmp_path):
     account = connections.create_account(conn, "Второй", NOW, "o")
     conn.commit()
     page = client.get("/connections/avito/%d" % account)
-    assert page.status_code == 200 and "Наценка по брендам" in page.get_data(as_text=True) and "Шаблон заголовка" in page.get_data(as_text=True)
+    # «Наценка по брендам» is «Настройки → Каналы продаж» now (2026-12-07): the page links there, the old form still saves (below)
+    assert page.status_code == 200 and "/settings/channels/avito-%d" % account in page.get_data(as_text=True) and "Шаблон заголовка" in page.get_data(as_text=True)
     post(client, "/connections/accounts/%d/brand-pricing" % account, tok, brands="Kumho: 1.5")       # no price rule for this brand in the test settings
     assert connections.get_brand_deltas(store.connect(app.config["DB_PATH"]), account) == {}                       # an unknown brand is not saved silently
     post(client, "/connections/accounts/%d/brand-pricing" % account, tok, brands="Ikon Tyres: 1.5")
