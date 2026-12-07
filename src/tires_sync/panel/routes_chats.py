@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import abort, flash, g, jsonify, redirect, render_template, request, session
 
 from .. import ad_stats, catalog_archive, chat_deals as deals, chat_handover, chats, connections, order_engine as engine, order_manager as mgr, order_offers, order_points as points, order_wait, orders, store, trash
-from .. import chat_oth, order_autosend, order_notes, order_search, oth_sale
+from .. import chat_oth, order_autosend, order_notes, order_search, oth_sale, webmim_orders
 from . import service
 from ..avito import AvitoClient
 from ..transport import urllib_transport
@@ -174,6 +174,19 @@ def _title_search(title: str) -> str:
     return " ".join(w for w in _NOISE.sub(" ", text).split() if re.search(r"\w", w))
 
 
+MIM_CATALOG = webmim_orders.SERVERS["prod"] + "/catalog"
+
+
+def mim_search_url(goods_id: str, code: str) -> str:
+    """«Товар МИМ» in the chat (the owner 2026-12-07): the supplier's own catalog (WebMIM, the cabinet's login) searched by the maker's article,
+    so that a manager does not open our ad on Avito from another account. The catalog takes its search from the address (?search=…, the
+    tyres' tab filterType=tyre); a page of the position itself needs WebMIM's inner id, which the unload does not give. Empty: no article, or a
+    position of another supplier (its id is «s<N>-…»)."""
+    if not code or re.match(r"s\d+-", goods_id or ""):
+        return ""
+    return MIM_CATALOG + "?" + urlencode({"filterType": "tyre", "search": code})
+
+
 def register(app) -> None:
     app.jinja_env.globals["handed_mark"] = handed_mark
     def _product(live, traced):
@@ -184,7 +197,8 @@ def register(app) -> None:
         goods_id = traced[0]
         offer = live.get(goods_id)
         article = (offer.code if offer else "") or goods_id                         # the maker's article is what the catalog search finds best
-        return {"code": article, "catalog_url": "/catalog?" + urlencode({"q": article}), "stock": offer.stock if offer else None}
+        return {"code": article, "catalog_url": "/catalog?" + urlencode({"q": article}), "stock": offer.stock if offer else None,
+                "mim_url": "" if own_point() is not None else mim_search_url(goods_id, offer.code if offer else "")}     # the supplier's cabinet: the office only
 
     def _live_offers(conn):
         try:

@@ -79,3 +79,21 @@ def test_the_point_has_no_account_button_and_its_list_keeps_one_place(w):
     assert place(page) == "?acc=%d" % w["rust_acc"]
     assert place(manager.get("/chats/%d?acc=%d" % (w["petr"]["id"], w["rust_acc"])).get_data(as_text=True)) == place(page)
     assert "Аккаунт: Все аккаунты" in w["owner"].get("/chats").get_data(as_text=True)              # the owner keeps the button
+
+
+def test_the_supplier_button_is_the_offices_only(w, monkeypatch):
+    """«Товар МИМ» (2026-12-07) opens the supplier's cabinet: the owner sees it in the chat of our ad, the manager of a point does not."""
+    from helpers import make_offer
+    from tires_sync.panel import routes_chats
+    conn, item = w["conn"], w["petr"]["item_id"]
+    conn.execute("INSERT INTO avito_ad (account_id, avito_id, ad_id, title, seen_at) VALUES (?, ?, 'G7-x4', 't', '2026-10-13T12:00:00')",
+                 (w["rust_acc"], item))
+    conn.execute("UPDATE avito_chat SET item_title = 'Ikon 185/55 R15' WHERE id = ?", (w["petr"]["id"],))
+    conn.commit()
+    offer = make_offer(goods_id="G7", code="TS1", stock=6)
+    monkeypatch.setattr(routes_chats, "context", lambda app_: (None, None, type("P", (), {"offers": {"G7": offer}})(), None))
+    owner = w["owner"].get("/chats/%d" % w["petr"]["id"]).get_data(as_text=True)
+    assert ">Товар МИМ</a>" in owner and "webmim.svrauto.ru" in owner
+    manager, _ = person(w["app"], "point", w["rust"])
+    page = manager.get("/chats/%d" % w["petr"]["id"]).get_data(as_text=True)
+    assert "Ikon 185/55 R15" in page and "Товар МИМ" not in page and "webmim.svrauto.ru" not in page

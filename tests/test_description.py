@@ -121,3 +121,11 @@ def test_the_old_and_the_new_label_of_the_country_both_render_the_suppliers_coun
     for label in ("Производитель", "Страна происхождения бренда"):                          # account 1 keeps its own text until the owner edits it
         assert render_description("%s: {country}" % label, cand(country="КОРЕЯ"), 1) == "%s: Корея" % label     # normal words, owner 2026-10-27
     assert PLACEHOLDER_HELP["country"].startswith("страна происхождения бренда (из выгрузки поставщика")
+
+
+def test_size_space_is_the_size_through_spaces_and_listed_for_the_template():
+    """The owner 2026-12-07 (ТЗ стр. 29): «215 55 16» as its own variable; the default template stays the same, the feed does not change."""
+    assert render_description("{size_space}|{size_slash}", cand(width=215, height=55, diameter=16), 1) == "215 55 16|215/55/16"
+    assert "size_space" in ALLOWED and "215 55 16" in PLACEHOLDER_HELP["size_space"]
+    assert validate_template("Размер: {size_space}") == []
+    assert "{size_space}" not in DEFAULT_TEMPLATE

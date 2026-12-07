@@ -1017,6 +1017,11 @@ CREATE TABLE IF NOT EXISTS site_outbox (
     done_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS site_outbox_due ON site_outbox (status, next_at);
+-- «Заказы → Списание КМ» (km_queue, the owner 2026-12-07): an order taken out of the queue «К списанию» by hand, with its reason (also in
+-- the order's journal); the row deleted puts it back. The queue itself is never stored: it is counted from the orders.
+CREATE TABLE IF NOT EXISTS km_skip (
+    order_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
+);
 """
 
 

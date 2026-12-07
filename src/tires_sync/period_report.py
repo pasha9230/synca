@@ -905,7 +905,7 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
         rows.append(("   в т.ч. выплаты точкам, ₽", split["by_kind"]["points"], money))
     if "terms" in report["now"]:                     # a report closed before 2026-12-01 has none: it is not counted again
         terms = report.get("terms")
-        rows.append(("Бонус и ЕЖ поставщика (уже в наценке), ₽",
+        rows.append(("Бонус + ЕЖ (входит в прибыль), ₽",
                      report["now"]["terms"] if report["now"]["terms"] is not None else "нет условий", money))
         if terms and terms.get("missing"):
             rows.append(("   заказов с позициями без условий", terms["missing"], "0"))
