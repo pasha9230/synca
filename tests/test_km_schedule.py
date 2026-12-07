@@ -274,3 +274,18 @@ def test_a_run_that_died_after_its_slot_gives_the_slot_back(tmp_path, monkeypatc
     monkeypatch.undo()
     assert len(km_auto.run_schedules(conn, at(MON, 11), Tell())) == 1 and len(ours(conn)) == 1
 
+
+def test_the_time_after_the_last_tick_of_the_day_is_refused(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    for late in ("23:08", "23:30", "23:59"):
+        try:
+            km_auto.add_schedule(conn, "0", late, NOW, "owner")
+        except km_auto.AutoError as err:
+            assert "раз в час в :07" in str(err) and "до 23:07" in str(err)
+            continue
+        raise AssertionError(late)
+    assert km_auto.add_schedule(conn, "0", "23:07", NOW, "owner")
+    client = app.test_client()
+    login(client)
+    assert "расписание на сегодня с уже прошедшим временем сработает в ближайший час" in client.get("/orders/km?tab=schedule").get_data(as_text=True)
+

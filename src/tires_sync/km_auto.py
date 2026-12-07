@@ -30,6 +30,7 @@ AUTHOR = km_files.AUTO                      # the author of a file the schedule 
 SYSTEM = "система"
 WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+LAST_TICK = "23:07"                         # the timer of orders-tick runs every hour at :07: a later time would never run that day
 SCHEDULES_MAX = 20
 DAYS_MAX = 90
 REMIND_FROM, REMIND_TO = 9, 21              # the reminders only in the day (Moscow): never a Telegram at night
@@ -153,6 +154,8 @@ def add_schedule(conn, weekday, at, now: str, author: str) -> int:
     at = str(at or "").strip()
     if not TIME.match(at):
         raise AutoError("Время — ЧЧ:ММ, например 10:00.")
+    if at > LAST_TICK:
+        raise AutoError("Таймер панели работает раз в час в :07 — выберите время до %s." % LAST_TICK)
     if conn.execute("SELECT 1 FROM km_schedule WHERE weekday = ? AND at = ?", (int(day), at)).fetchone():
         raise AutoError("Такое расписание уже есть: %s, %s." % (WEEKDAYS[int(day)], at))
     if conn.execute("SELECT COUNT(*) FROM km_schedule").fetchone()[0] >= SCHEDULES_MAX:
