@@ -16,13 +16,15 @@ AUDIT = "account_brands"
 
 
 def off(conn, account_id: int) -> Set[str]:
-    return {r[0] for r in conn.execute("SELECT brand_key FROM account_brand_off WHERE account_id = ?", (account_id,))}
+    """Kept in channel_off («Каналы продаж», channels.py, block «brands» of «avito:<id>»); account_brand_off is written alongside for a
+    rollback of the code."""
+    return {r[0] for r in conn.execute("SELECT value FROM channel_off WHERE channel = ? AND block = 'brands'", ("avito:%d" % account_id,))}
 
 
 def off_by_account(conn) -> Dict[int, Set[str]]:
     out: Dict[int, Set[str]] = {}
-    for account_id, key in conn.execute("SELECT account_id, brand_key FROM account_brand_off"):
-        out.setdefault(int(account_id), set()).add(key)
+    for channel, key in conn.execute("SELECT channel, value FROM channel_off WHERE block = 'brands' AND channel LIKE 'avito:%'"):
+        out.setdefault(int(channel[6:]), set()).add(key)
     return out
 
 
@@ -31,10 +33,13 @@ def set_off(conn, account_id: int, keys: Iterable[str], now: str, author: str) -
     new = {str(k) for k in keys if str(k).strip()}
     old = off(conn, account_id)
     gone, came = sorted(new - old), sorted(old - new)
+    channel = "avito:%d" % account_id
     for key in gone:
+        conn.execute("INSERT OR IGNORE INTO channel_off (channel, block, value) VALUES (?,'brands',?)", (channel, key))
         conn.execute("INSERT OR IGNORE INTO account_brand_off (account_id, brand_key) VALUES (?,?)", (account_id, key))
         store.write_audit(conn, now, author, AUDIT, {"account_id": account_id, "brand": key, "on": False})
     for key in came:
+        conn.execute("DELETE FROM channel_off WHERE channel = ? AND block = 'brands' AND value = ?", (channel, key))
         conn.execute("DELETE FROM account_brand_off WHERE account_id = ? AND brand_key = ?", (account_id, key))
         store.write_audit(conn, now, author, AUDIT, {"account_id": account_id, "brand": key, "on": True})
     return {"off": gone, "on": came}
@@ -90,10 +95,13 @@ def selection(general: Set[str], old_off: Set[str], checked: Iterable[str]) -> S
     return (set(old_off) - set(general)) | {k for k in general if k not in checked}
 
 
-def preview(conn, account_id: int, settings, parsed, ref, new_off: Set[str], today, now=None) -> dict:
+def preview(conn, account_id: int, settings, parsed, ref, new_off: Set[str], today, now=None, after_eff=None, before_eff=None) -> dict:
     """«Было → станет» of a new choice: the positions of this account the next cycle would take off and put on, by brand, judged by
     the cycle's own decisions with the account's settings now and with the new choice. Writes nothing.
-    `warning`: the cycle's checks would stop this account's publication (the feed shrinks more than by half, or empties)."""
+    `warning`: the cycle's checks would stop this account's publication (the feed shrinks more than by half, or empties).
+    `after_eff` / `before_eff` («Каналы продаж», channels.py): the account's settings with a new choice of every block and of the prices
+    (then `new_off` is not read); `prices`: the positions whose price in the feed changes (count, the smallest and the largest change,
+    examples)."""
     import dataclasses
 
     from . import connections
@@ -103,8 +111,10 @@ def preview(conn, account_id: int, settings, parsed, ref, new_off: Set[str], tod
     from .publishing import expected_for
     from .sync import plan_decisions
 
-    before_eff = connections.effective_settings(conn, account_id, settings)
-    after_eff = dataclasses.replace(before_eff, excluded_brands=frozenset(set(settings.excluded_brands) | set(new_off)))
+    if before_eff is None:
+        before_eff = connections.effective_settings(conn, account_id, settings)
+    if after_eff is None:
+        after_eff = dataclasses.replace(before_eff, excluded_brands=frozenset(set(settings.excluded_brands) | set(new_off)))
     removed_before = pass_removals_lately(conn, account_id)
     published, _ev, ds_before = plan_decisions(conn, parsed, ref, before_eff, account_id, today, now=now, removed_before=removed_before)
     _published, _ev2, ds_after = plan_decisions(conn, parsed, ref, after_eff, account_id, today, now=now, removed_before=removed_before)
@@ -132,6 +142,18 @@ def preview(conn, account_id: int, settings, parsed, ref, new_off: Set[str], tod
     if ds_after.guard_tripped and not ds_before.guard_tripped:
         warning = (warning + " " if warning else "") + "Сработает защита от массового снятия: часть объявлений останется до решения."
     suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+    live = (Action.PUBLISH, Action.UPDATE, Action.KEEP)
+    moves = []
+    for d in ds_after.decisions:
+        old = was.get(d.goods_id)
+        if old is not None and d.action in live and old.action in live and d.price and old.price and d.price != old.price:
+            offer = (getattr(parsed, "offers", None) or {}).get(d.goods_id)
+            moves.append({"name": getattr(offer, "name", d.goods_id), "was": int(old.price), "now": int(d.price),
+                          "diff": int(d.price) - int(old.price)})
+    moves.sort(key=lambda m: -abs(m["diff"]))
+    prices = {"count": len(moves), "min": min((m["diff"] for m in moves), default=0), "max": max((m["diff"] for m in moves), default=0),
+              "examples": moves[:5]}
     return {"gone": sum(gone.values()), "came": sum(came.values()), "before_ads": before_ads, "after_ads": after_ads, "warning": warning,
+            "prices": prices,
             "by_brand": [{"label": label(k, suppliers), "gone": gone.get(k, 0), "came": came.get(k, 0)}
                          for k in sorted(set(gone) | set(came), key=lambda k: label(k, suppliers))]}

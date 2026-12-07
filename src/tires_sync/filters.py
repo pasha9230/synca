@@ -32,6 +32,10 @@ def exclusion_reason(offer: Offer, settings: Settings, on_oth: bool = False) -> 
     owner = owner_exclusion(offer.brand_key, offer.diameter, () if on_oth else settings.excluded_brands, settings.excluded_sizes)
     if owner:
         return owner
+    if not on_oth and settings.channel_off:          # «Каналы продаж» (channels.py): a block of this channel; «На ОТХ» stays
+        from .channels import blocked
+        if blocked(offer, settings.channel_off):
+            return "channel_excluded"
     if offer.car_type.strip().upper() == "LT":       # «C» is published like a passenger tire (owner, 2026-11-10); «LT» is not
         return "commercial"
     if is_aged(offer):

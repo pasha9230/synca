@@ -117,23 +117,3 @@
   }
   if (search) search.addEventListener("input", filter);
 })();
-
-// The tab «Бренды» (the owner 2026-12-07): a search over the brands and «Все» / «Никакие» for the shown ones. Without it the list is
-// as it is and every box is ticked by hand; saving goes through the window «было → станет» either way.
-(function () {
-  var form = document.querySelector("[data-acc-brands]");
-  if (!form) return;
-  var rows = [].slice.call(form.querySelectorAll("[data-brand-row]"));
-  var search = form.querySelector("[data-brand-search]"), none = form.querySelector("[data-brand-none]");
-  if (search) search.addEventListener("input", function () {
-    var q = search.value.trim().toLowerCase(), shown = 0;
-    rows.forEach(function (r) { var on = !q || r.getAttribute("data-brand-row").indexOf(q) !== -1; r.hidden = !on; if (on) shown++; });
-    if (none) none.hidden = shown > 0;
-  });
-  [].slice.call(form.querySelectorAll("[data-brand-all]")).forEach(function (b) {
-    b.addEventListener("click", function () {
-      var on = b.getAttribute("data-brand-all") === "1";
-      rows.forEach(function (r) { if (!r.hidden) r.querySelector("input[type=checkbox]").checked = on; });
-    });
-  });
-})();

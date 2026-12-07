@@ -10,7 +10,7 @@ from .models import Action, Decision, DecisionSet, PublishedItem, Settings
 from .points import assign_points
 
 
-SETTINGS_DRIVEN = frozenset({"not_enabled", "diameter", "manual_off", "brand_excluded", "size_excluded", "same_tire"})
+SETTINGS_DRIVEN = frozenset({"not_enabled", "diameter", "manual_off", "brand_excluded", "size_excluded", "same_tire", "channel_excluded"})
 
 
 OTH_LIMIT = 20             # ads that come back for «На ОТХ» in one run of an account (the owner 2026-10-29); the rest wait for the next one

@@ -589,6 +589,15 @@ _MORE_TEXTS = {
     "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
         "; ".join(d.get("changes") or []) or "без изменений",
         "" if d.get("then") is None else " (было на сайте %s, станет %s)" % (d.get("now", "—"), d.get("then"))),
+    "channel_export": lambda d: "Каналы продаж · %s · %s: %s%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""), d.get("block", "?"),
+        ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "", (" вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else ""),
+    "channel_markup": lambda d: "Каналы продаж · %s · %s %s %s: %s → %s п. п.%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""),
+        d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("was", 0), d.get("delta", 0),
+        (" с %s" % d.get("from")) if d.get("planned") else ""),
+    "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
+    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
     "site_webhook_secret": lambda d: "Выпущен новый секрет вебхука сайта (прежний больше не действует)",
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),

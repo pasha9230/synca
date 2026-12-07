@@ -3,6 +3,7 @@
 <nav class="tabs">
 {% if can("setup") %}<a href="/settings"{% if tab == "general" %} class="is-active" aria-current="page"{% endif %}>Общие</a>
 <a href="/settings/brands"{% if tab == "brands" %} class="is-active" aria-current="page"{% endif %}>Бренды и наценки</a>
+<a href="/settings/channels"{% if tab == "channels" %} class="is-active" aria-current="page"{% endif %}>Каналы продаж</a>{# channels.py, the owner 2026-12-07 #}
 <a href="/settings/exclusions"{% if tab == "exclusions" %} class="is-active" aria-current="page"{% endif %}>Исключения</a>
 {% endif %}{% if can("setup") or (can("orders") and current_user().role != "point") %}<a href="/settings/notify"{% if tab == "notify" %} class="is-active" aria-current="page"{% endif %}>Уведомления</a>{% endif %}
 {% if can("setup") or can("catalog") %}<a href="{{ "/history" if can("setup") else "/history/ads" }}"{% if tab == "history" %} class="is-active" aria-current="page"{% endif %}>История</a>{% endif %}{# «Журнал и версии», «События позиций», «Каталог по часам», «Точки» (the owner 2026-11-26); without «Настройка» (chats, viewer) it opens «События позиций»: «Журнал и версии» needs «Настройка», the other two «Товар и фид» (common.SECTION_OF) #}
