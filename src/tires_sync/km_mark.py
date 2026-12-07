@@ -17,11 +17,18 @@ MAX_NUMBERS = 500
 _SPLIT = re.compile(r"[\s,;]+")
 
 
+def _digits(number) -> str:
+    """The number compared by its digits, as the search of the board (orders.board_matches): «№ 5001», «5001 О» (the client's order the
+    tyres of «На ОТХ» left, oth_storage.LETTER) and «5001» of the record of storage are one number of MIM."""
+    return re.sub(r"\D", "", str(number or ""))
+
+
 def parse_numbers(text: str) -> List[str]:
-    """The numbers pasted: one a line, or through commas / semicolons / spaces; «№» before a number is dropped; each once, in order."""
+    """The numbers pasted: one a line, or through commas / semicolons / spaces; only the digits count («№», a letter «О» after a space
+    are dropped); each once, in order."""
     seen, out = set(), []
     for part in _SPLIT.split(text or ""):
-        number = part.strip().lstrip("№#").strip()
+        number = _digits(part)
         if number and number not in seen:
             seen.add(number)
             out.append(number)
@@ -31,17 +38,21 @@ def parse_numbers(text: str) -> List[str]:
 
 
 def _orders_of(conn, numbers: List[str]) -> Dict[str, list]:
+    """Every order of each number: the client's order «N О» (its row is the row of the Google sheet) and the record of storage «N» of its
+    tyres on «На ОТХ» both, so the row of the sheet gets the mark too (order_sheet.common_of reads the client's order)."""
     found: Dict[str, list] = {n: [] for n in numbers}
     if not numbers:
         return found
-    key = "REPLACE(TRIM(c.webmim_number), ' ', '')"
     rows = conn.execute(
-        "SELECT c.id, %s AS number, c.client_name, c.client_phone, c.codes_written_off_at, COALESCE(s.name, '') AS stage,"
+        "SELECT c.id, c.webmim_number, c.client_name, c.client_phone, c.codes_written_off_at, COALESCE(s.name, '') AS stage,"
         " COALESCE(p.name, '') AS point FROM order_card c LEFT JOIN order_stage s ON s.id = c.stage_id LEFT JOIN point p ON p.id = c.point_id"
-        " WHERE %s IN (%s) ORDER BY c.id" % (key, key, ",".join("?" * len(numbers))), numbers).fetchall()
+        " WHERE TRIM(c.webmim_number) != '' ORDER BY c.id").fetchall()
     for row in rows:
+        number = _digits(row[1])
+        if number not in found:
+            continue
         items = [r[0] for r in conn.execute("SELECT name FROM order_item WHERE order_id = ? ORDER BY id", (row[0],))]
-        found[row[1]].append({"id": row[0], "number": row[1], "client": _short(row[2], row[3]), "items": items,
+        found[number].append({"id": row[0], "number": row[1].strip(), "client": _short(row[2], row[3]), "items": items,
                               "marked": row[4], "stage": row[5], "point": row[6]})
     return found
 

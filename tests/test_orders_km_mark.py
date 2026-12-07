@@ -10,14 +10,15 @@ import pytest
 from cryptography.fernet import Fernet
 
 from panel_helpers import login, make_app, post
-from test_order_sheet import FakeScript, placed, turn_on
+from test_order_sheet import FakeScript, placed, stage, turn_on
 from test_roles import person
 from test_webmim_create import NOW, db
-from tires_sync import km_mark, order_sheet as sheet, orders, store
+from tires_sync import km_mark, order_sheet as sheet, orders, oth_storage, store
 from tires_sync.panel import texts
 from tires_sync.secretbox import SecretBox
 
 LATER = "2026-10-23T13:00:00"
+OTH_SPLIT = True                                  # «На ОТХ» as production: the client's order «N О» and the record of storage «N»
 APP_NOW = lambda: dt.datetime(2026, 11, 26, 9, 0, 0)    # noqa: E731 — UTC, 12:00 in Moscow: the day is 2026-11-26
 
 
@@ -35,7 +36,7 @@ def mark_of(conn, card_id):
 
 def test_the_numbers_are_read_one_a_line_through_commas_and_spaces_each_once():
     assert km_mark.parse_numbers("  5001 \n5002,5003 ;  №5004\n\n5001\t5005 ") == ["5001", "5002", "5003", "5004", "5005"]
-    assert km_mark.parse_numbers("") == []
+    assert km_mark.parse_numbers("") == [] and km_mark.parse_numbers("5001 О, № 5002") == ["5001", "5002"]
     with pytest.raises(orders.OrderError, match="Слишком много"):
         km_mark.parse_numbers(" ".join(str(i) for i in range(km_mark.MAX_NUMBERS + 1)))
 
@@ -109,3 +110,24 @@ def test_only_the_owner_and_the_partner(tmp_path):
     assert partner.get("/orders/km-mark").status_code == 200
     assert partner.post("/orders/km-mark/confirm", data={"csrf": "tok", "order": str(one)}).status_code == 302
     assert mark_of(conn, one) == "2026-11-26"
+
+
+def test_the_tyres_on_oth_mark_the_clients_row_of_the_sheet_and_the_record(tmp_path):
+    """The main case (review 2026-12-07): the tyres went to «На ОТХ» — the client's order is «7002 О» (its row is in the sheet), the record of
+    storage holds «7002». The number pasted marks both, and the row of the sheet gets «Списание»."""
+    conn = db(tmp_path)
+    box = SecretBox(Fernet.generate_key())
+    turn_on(conn, box)
+    fake = FakeScript()
+    mine = placed(conn, webmim_number="7002")
+    orders.move_card(conn, mine, stage(conn, "at_point")["id"], NOW, "owner")
+    orders.move_card(conn, mine, stage(conn, "oth")["id"], NOW, "owner", {"cancel_reason": "Клиент не пришёл"})
+    x = oth_storage.record_of(conn, mine)
+    assert x and orders.get_card(conn, mine)["webmim_number"] == "7002 О" and orders.get_card(conn, x)["webmim_number"] == "7002"
+    sheet.flush(conn, box, fake, NOW)
+    assert fake.rows and all(r["Списание"] is False for r in fake.rows.values())
+    plan = km_mark.preview(conn, "7002")
+    assert sorted(o["id"] for o in plan["mark"]) == sorted([mine, x]) and plan["missing"] == []
+    km_mark.apply(conn, [o["id"] for o in plan["mark"]], "2026-10-23", "2026-10-23T12:30:00", "owner")
+    sheet.flush(conn, box, fake, LATER)
+    assert all(r["Списание"] is True for r in fake.rows.values())

@@ -1,6 +1,8 @@
 """«Убрать пустые карточки из «Нового заказа»»: the preview with the rule, then one button. See order_cleanup."""
 from __future__ import annotations
 
+import sqlite3
+
 from flask import abort, flash, redirect, render_template, request
 
 from .. import km_mark, order_cleanup
@@ -75,12 +77,17 @@ def register(app) -> None:
     @login_required
     def orders_km_mark_run():
         """«Подтвердить»: the orders of the preview get today's date where the mark is still empty (km_mark.apply)."""
-        ids = [int(v) for v in request.form.getlist("order") if v.isdigit()]
+        ids = [int(v) for v in request.form.getlist("order") if v.isascii() and v.isdigit()]
+        conn = get_conn()
         try:
-            done = km_mark.apply(get_conn(), ids, local_now().date().isoformat(), local_iso(), author())
+            done = km_mark.apply(conn, ids, local_now().date().isoformat(), local_iso(), author())
         except OrderError as err:
             flash(str(err))
             return redirect("/orders/km-mark")
-        flash("Списание кодов маркировки отмечено, заказов: %d%s. Google-таблица получит «Списание» при ближайшей отправке." % (
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не отмечено. Вставьте номера и нажмите ещё раз.")
+            return redirect("/orders/km-mark")
+        flash("Списание кодов маркировки отмечено, заказов: %d%s. В Google-таблице «Списание» отметится при ближайшей отправке строк этих заказов." % (
             done["marked"], " (%d уже были отмечены, их дата не менялась)" % done["skipped"] if done["skipped"] else ""), "ok")
         return redirect("/orders")
