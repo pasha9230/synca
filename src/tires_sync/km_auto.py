@@ -19,8 +19,10 @@ answer not sent for N2 days, orders waiting in «К списанию» longer th
 sent, the orders marked, the switch off): the open task is closed by itself («система»)."""
 from __future__ import annotations
 
+import logging
 import os
 import re
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional
 
@@ -46,6 +48,8 @@ LIMITS = ("unsent_days", "answer_days", "old_days")
 ACTION_SCHEDULE = "orders_km_schedule"
 ACTION_AUTO = "orders_km_auto"
 SECTION = "/orders/km"
+GONE, REPLACED = "причина ушла: закрыто само", "заменено напоминанием"
+log = logging.getLogger("tires_sync.km_auto")
 
 
 class AutoError(ValueError):
@@ -157,12 +161,14 @@ def add_schedule(conn, weekday, at, now: str, author: str) -> int:
         raise AutoError("Время — ЧЧ:ММ, например 10:00.")
     if at > LAST_TICK:
         raise AutoError("Таймер панели работает раз в час в :07 — выберите время до %s." % LAST_TICK)
-    if conn.execute("SELECT 1 FROM km_schedule WHERE weekday = ? AND at = ?", (int(day), at)).fetchone():
-        raise AutoError("Такое расписание уже есть: %s, %s." % (WEEKDAYS[int(day)], at))
     if conn.execute("SELECT COUNT(*) FROM km_schedule").fetchone()[0] >= SCHEDULES_MAX:
         raise AutoError("Расписаний не больше %d." % SCHEDULES_MAX)
-    sid = conn.execute("INSERT INTO km_schedule (weekday, at, active, created_at, created_by) VALUES (?,?,1,?,?)",
-                       (int(day), at, now, author)).lastrowid
+    try:                                                                 # UNIQUE (weekday, at): two forms at once — one row
+        sid = conn.execute("INSERT INTO km_schedule (weekday, at, active, created_at, created_by) VALUES (?,?,1,?,?)",
+                           (int(day), at, now, author)).lastrowid
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise AutoError("Такое расписание уже есть: %s, %s." % (WEEKDAYS[int(day)], at))
     _audit(conn, now, author, ACTION_SCHEDULE, {"schedule": sid, "do": "add", "when": "%s %s" % (WEEKDAYS[int(day)], at)})
     conn.commit()
     return sid
@@ -246,34 +252,53 @@ def _open(conn, task_id) -> bool:
     return bool(row) and row[0] is None and row[1] is None
 
 
-def _close(conn, task_id, now: datetime) -> None:
+def _close(conn, task_id, now: datetime, why: str = GONE) -> None:
+    """The task closed by itself; a failure is logged and stops nothing (the review of 2026-12-07)."""
     from . import tasks
-    if _open(conn, task_id):
-        tasks.close(conn, task_id, "done", now.isoformat(timespec="seconds"), SYSTEM, result="причина ушла: закрыто само")
+    try:
+        if _open(conn, task_id):
+            tasks.close(conn, task_id, "done", now.isoformat(timespec="seconds"), SYSTEM, result=why)
+    except Exception:                                                    # noqa: BLE001
+        conn.rollback()
+        log.exception("the task %s of «Списание КМ» was not closed", task_id)
 
 
-def _sync(conn, event: str, cause: bool, now: datetime, title: str, text: str, tell, path: str, out: list) -> None:
-    """One event of a reminder: the cause there — a task and the Telegram (none while its task is open; a task a person closed — again
-    on another day); the cause gone — its open task closed by itself."""
-    row = conn.execute("SELECT task_id, told_day FROM km_remind WHERE event = ?", (event,)).fetchone()
-    today = now.date().isoformat()
-    if not cause:
-        if row:
-            _close(conn, row[0], now)
-            conn.execute("DELETE FROM km_remind WHERE event = ?", (event,))
-            conn.commit()
+def _tell(conn, tell, text: str, path: str) -> None:
+    """The Telegram of one event; its failure stops nothing."""
+    if not tell:
         return
-    if row and (_open(conn, row[0]) or row[1] >= today):
-        return
-    if not REMIND_FROM <= now.hour < REMIND_TO:
-        return
-    task_id = _task(conn, title, "%s\n%s" % (text, path), now)
-    conn.execute("INSERT INTO km_remind (event, task_id, told_day) VALUES (?,?,?) ON CONFLICT(event) DO UPDATE SET task_id = excluded.task_id,"
-                 " told_day = excluded.told_day", (event, task_id, today))
-    conn.commit()
-    out.append(event)
-    if tell:
+    try:
         tell([_owner(conn)], "Tires Sync, Списание КМ: %s\n%s" % (text, link(conn, path)))
+    except Exception:                                                    # noqa: BLE001
+        log.exception("the Telegram of «Списание КМ» was not sent")
+
+
+def _sync(conn, event: str, cause: bool, now: datetime, title: str, text: str, tell, path: str, out: list, why: str = GONE) -> None:
+    """One event of a reminder: the cause there — a task and the Telegram (none while its task is open; a task a person closed — again
+    on another day); the cause gone — its open task closed by itself (`why`). Never raises: one event's failure stops no other."""
+    try:
+        row = conn.execute("SELECT task_id, told_day FROM km_remind WHERE event = ?", (event,)).fetchone()
+        today = now.date().isoformat()
+        if not cause:
+            if row:
+                _close(conn, row[0], now, why)
+                conn.execute("DELETE FROM km_remind WHERE event = ?", (event,))
+                conn.commit()
+            return
+        if row and (_open(conn, row[0]) or row[1] >= today):
+            return
+        if not REMIND_FROM <= now.hour < REMIND_TO:
+            return
+        task_id = _task(conn, title, "%s\n%s" % (text, path), now)
+        conn.execute("INSERT INTO km_remind (event, task_id, told_day) VALUES (?,?,?) ON CONFLICT(event) DO UPDATE SET task_id = excluded.task_id,"
+                     " told_day = excluded.told_day", (event, task_id, today))
+        conn.commit()
+    except Exception:                                                    # noqa: BLE001
+        conn.rollback()
+        log.exception("the reminder %s of «Списание КМ» failed", event)
+        return
+    out.append(event)
+    _tell(conn, tell, text, path)
 
 
 def _age_days(stamp: str, now: datetime) -> float:
@@ -312,6 +337,9 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
         raise
 
 
+FAIL = "fail"                               # km_remind: the schedule could not make its file (one task, a day at most)
+
+
 def run_schedules(conn, now: datetime, tell=None) -> List[int]:
     """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made."""
     made: List[int] = []
@@ -322,7 +350,16 @@ def run_schedules(conn, now: datetime, tell=None) -> List[int]:
             continue
         if _ran(conn, s["id"], today.isoformat()):
             continue
-        file_id = _run_one(conn, s["id"], today, now.isoformat(timespec="seconds"))
+        try:
+            file_id = _run_one(conn, s["id"], today, now.isoformat(timespec="seconds"))
+        except Exception as err:                                         # noqa: BLE001 — the slot stays free: the next tick tries again
+            log.exception("the schedule %s of «Списание КМ» made no file", s["id"])
+            _sync(conn, FAIL, True, now, "Списание КМ: автозапуск не смог сформировать файл",
+                  "автозапуск %s %s не смог сформировать файл на списание (%s). Панель попробует снова в следующий час; "
+                  "можно сформировать кнопкой во вкладке «К списанию»." % (s["day_name"], s["at"], type(err).__name__), tell,
+                  "%s?tab=queue" % SECTION, [])
+            continue
+        _sync(conn, FAIL, False, now, "", "", None, "", [])
         if file_id is None:
             continue
         made.append(file_id)
@@ -331,12 +368,16 @@ def run_schedules(conn, now: datetime, tell=None) -> List[int]:
             text = "сформирован файл на списание (%d зак., %d шт). Скачайте, отправьте менеджеру MIM и нажмите «Отправил»." % (
                 len(f["orders"]), f["pieces"])
             path = "%s/files/%d" % (SECTION, file_id)
-            task_id = _task(conn, "Списание КМ: отправить файл на списание от %s менеджеру MIM" % km_files._ru(f["created_at"]),
-                            "%s\n%s" % (text, path), now)
-            conn.execute("INSERT OR REPLACE INTO km_remind (event, task_id, told_day) VALUES (?,?,?)", ("made:%d" % file_id, task_id, today.isoformat()))
-            conn.commit()
-            if tell:
-                tell([_owner(conn)], "Tires Sync, Списание КМ: %s\n%s" % (text, link(conn, path)))
+            try:
+                task_id = _task(conn, "Списание КМ: отправить файл на списание от %s менеджеру MIM" % km_files._ru(f["created_at"]),
+                                "%s\n%s" % (text, path), now)
+                conn.execute("INSERT OR REPLACE INTO km_remind (event, task_id, told_day) VALUES (?,?,?)",
+                             ("made:%d" % file_id, task_id, today.isoformat()))
+                conn.commit()
+            except Exception:                                            # noqa: BLE001 — the file is made; the Telegram still goes
+                conn.rollback()
+                log.exception("the task of the file %s of «Списание КМ» was not set", file_id)
+            _tell(conn, tell, text, path)
     return made
 
 
@@ -351,13 +392,13 @@ def remind(conn, now: datetime, tell=None) -> List[str]:
         if event.startswith("made:"):
             fid = int(event.split(":")[1])
             if fid not in unsent or "unsent:%d" % fid in events:
-                _sync(conn, event, False, now, "", "", None, "", out)
+                _sync(conn, event, False, now, "", "", None, "", out, why=GONE if fid not in unsent else REPLACED)
     for fid, f in sorted(unsent.items()):
         cause = s["remind_unsent"] and _age_days(f["created_at"], now) >= s["unsent_days"]
         if cause:
             made = conn.execute("SELECT task_id FROM km_remind WHERE event = ?", ("made:%d" % fid,)).fetchone()
             if made and REMIND_FROM <= now.hour < REMIND_TO:              # one task a file: the reminder takes the place of the first
-                _sync(conn, "made:%d" % fid, False, now, "", "", None, "", out)
+                _sync(conn, "made:%d" % fid, False, now, "", "", None, "", out, why=REPLACED)
         text = "файл на списание от %s не отправлен уже %d %s." % (km_files._ru(f["created_at"]), s["unsent_days"], _days(s["unsent_days"]))
         _sync(conn, "unsent:%d" % fid, cause, now, "Списание КМ: файл на списание от %s не отправлен" % km_files._ru(f["created_at"]), text, tell,
               "%s/files/%d" % (SECTION, fid), out)

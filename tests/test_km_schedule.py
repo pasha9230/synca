@@ -312,3 +312,46 @@ def test_an_order_of_a_file_not_sent_goes_into_no_other_file(tmp_path):
     later = km_auto.run_schedules(conn, at(MON + dt.timedelta(days=7), 10), Tell())
     assert len(later) == 1 and [o["id"] for o in km_files.get_file(conn, later[0])["orders"]] == [two] and first
 
+
+def test_a_failure_of_the_telegram_stops_nothing_and_a_lasting_failure_is_one_task(tmp_path, monkeypatch):
+    app, conn = app_with_orders(tmp_path)
+    done(conn)
+    km_auto.add_schedule(conn, "0", "10:00", NOW, "owner")
+
+    def broken(logins, text):
+        raise RuntimeError("telegram down")
+    assert km_auto.tick(conn, at(MON, 10), broken).startswith("Списание КМ: файлов по расписанию 1")
+    (tmp_path / "b").mkdir()
+    conn2_app, conn2 = app_with_orders(tmp_path / "b")
+    done(conn2)
+    km_auto.add_schedule(conn2, "0", "10:00", NOW, "owner")
+
+    def failing(rows):
+        raise ValueError("bad book")
+    monkeypatch.setattr(km_files, "ours_book", failing)
+    km_auto.tick(conn2, at(MON, 10), Tell())
+    km_auto.tick(conn2, at(MON, 11), Tell())
+    fails = [t for t in open_tasks(conn2) if "не смог сформировать" in t[1]]
+    assert len(fails) == 1 and ours(conn2) == []
+    monkeypatch.undo()
+    assert len(km_auto.run_schedules(conn2, at(MON, 12), Tell())) == 1
+    assert not [t for t in open_tasks(conn2) if "не смог сформировать" in t[1]]
+
+
+def test_the_task_given_way_says_so_and_a_double_schedule_is_refused_by_the_base(tmp_path):
+    import sqlite3
+    app, conn = app_with_orders(tmp_path)
+    done(conn)
+    km_auto.add_schedule(conn, "0", "10:00", NOW, "owner")
+    km_auto.save_settings(conn, {"send_file": "1", "remind_unsent": "1", "unsent_days": "1", "answer_days": "2", "old_days": "60"}, NOW, "owner")
+    km_auto.run_schedules(conn, at(MON, 10), Tell())
+    km_auto.remind(conn, at(MON + dt.timedelta(days=1), 11), Tell())
+    closed = conn.execute("SELECT note FROM callback_task WHERE done_at IS NOT NULL").fetchall()
+    result = conn.execute("SELECT detail FROM audit WHERE action = 'callback_done'").fetchall()
+    assert len(closed) == 1 and "заменено напоминанием" in result[-1][0]
+    try:
+        conn.execute("INSERT INTO km_schedule (weekday, at, active, created_at, created_by) VALUES (0, '10:00', 1, '', '')")
+    except sqlite3.IntegrityError:
+        conn.rollback()
+    else:
+        raise AssertionError("a double schedule in the base")

@@ -1036,7 +1036,7 @@ CREATE TABLE IF NOT EXISTS km_file (
 -- km_remind — the open reminder of an event («made:<file>», «unsent:<file>», «answer:<file>», «old») with its task and the day it was told.
 CREATE TABLE IF NOT EXISTS km_schedule (
     id INTEGER PRIMARY KEY AUTOINCREMENT, weekday INTEGER NOT NULL, at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL, created_by TEXT NOT NULL
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE (weekday, at)
 );
 CREATE TABLE IF NOT EXISTS km_run (
     schedule_id INTEGER NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, file_id INTEGER, PRIMARY KEY (schedule_id, day)
