@@ -18,7 +18,7 @@
 {% if not a.form.has_own %}<div class="flash flash--err">{{ icon("alert") }}<div class="grow"><div class="flash-title">Адреса не добавлены</div><div class="flash-text">Пока адресов нет, фид этого аккаунта берёт общие настройки точек, и Авито такие объявления не примет. Добавьте их на вкладке «Адреса».</div></div></div>{% endif %}
 <div class="acc-page" data-acc-page>
 <div class="acc-tools"><input class="input acc-search" type="search" data-acc-search placeholder="Поиск по настройкам: телефон, порог, фото…" aria-label="Поиск по настройкам аккаунта" autocomplete="off"><span class="help-q" tabindex="0" data-tip="Показывает блоки всех вкладок, где есть это слово. Очистите поле — вернётся выбранная вкладка.">?</span></div>
-<nav class="tabs acc-tabs" role="tablist" aria-label="Разделы аккаунта" data-acc-tabs><a href="#tab-main" id="tab-btn-main" role="tab" data-acc-tab="main" aria-controls="pane-main">Основное</a><a href="#tab-ads" id="tab-btn-ads" role="tab" data-acc-tab="ads" aria-controls="pane-ads">Объявления</a><a href="#tab-addr" id="tab-btn-addr" role="tab" data-acc-tab="addr" aria-controls="pane-addr">Адреса</a><a href="#tab-price" id="tab-btn-price" role="tab" data-acc-tab="price" aria-controls="pane-price">Цены и наценки</a><a href="#tab-stock" id="tab-btn-stock" role="tab" data-acc-tab="stock" aria-controls="pane-stock">Остатки на Авито</a><a href="#tab-conn" id="tab-btn-conn" role="tab" data-acc-tab="conn" aria-controls="pane-conn">Подключение и телефон</a></nav>
+<nav class="tabs acc-tabs" role="tablist" aria-label="Разделы аккаунта" data-acc-tabs><a href="#tab-main" id="tab-btn-main" role="tab" data-acc-tab="main" aria-controls="pane-main">Основное</a><a href="#tab-ads" id="tab-btn-ads" role="tab" data-acc-tab="ads" aria-controls="pane-ads">Объявления</a><a href="#tab-brands" id="tab-btn-brands" role="tab" data-acc-tab="brands" aria-controls="pane-brands">Бренды</a><a href="#tab-addr" id="tab-btn-addr" role="tab" data-acc-tab="addr" aria-controls="pane-addr">Адреса</a><a href="#tab-price" id="tab-btn-price" role="tab" data-acc-tab="price" aria-controls="pane-price">Цены и наценки</a><a href="#tab-stock" id="tab-btn-stock" role="tab" data-acc-tab="stock" aria-controls="pane-stock">Остатки на Авито</a><a href="#tab-conn" id="tab-btn-conn" role="tab" data-acc-tab="conn" aria-controls="pane-conn">Подключение и телефон</a></nav>
 <p class="acc-empty muted" data-acc-empty hidden>Ничего не найдено. Попробуйте другое слово.</p>
 <div class="acc-pane" id="pane-main" data-acc-pane="main" role="tabpanel" aria-labelledby="tab-btn-main">
 <p class="acc-pane-intro small muted" data-acc-title><b>Основное</b> · включено ли, что делает аккаунт и кто его ведёт.<span class="help-q" tabindex="0" data-tip="Чаще всего нужное: для чего аккаунт, публикация фида и сотрудники. Каждый блок сохраняется своей кнопкой, как раньше.">?</span></p>
@@ -113,6 +113,25 @@
 {% if can_post("connections_account_photo_style") %}</form>{% else %}</fieldset>{% endif %}
 </section>
 </details>
+</div>
+<div class="acc-pane" id="pane-brands" data-acc-pane="brands" role="tabpanel" aria-labelledby="tab-btn-brands">
+<p class="acc-pane-intro small muted" data-acc-title><b>Бренды</b> · какие бренды выгружаются на этот аккаунт.<span class="help-q" tabindex="0" data-tip="Список — бренды, включённые в «Настройки → Бренды и наценки». Там выключенный бренд не уходит никуда; здесь можно только сузить список для этого аккаунта. Шины на ОТХ выгружаются, даже если бренд снят.">?</span></p>
+<section class="card" id="brands">
+{% if can_post("connections_account_brands_preview") %}<form method="post" action="/connections/accounts/{{ a.id }}/brands/preview" data-acc-brands>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="card-head"><h3>Бренды аккаунта</h3>{% set off_count = brands|rejectattr("on")|list|length %}<span class="small muted">{% if off_count %}выключено {{ off_count }} из {{ brands|length }}{% else %}выгружаются все{% endif %}</span></div>
+<div class="card-body stack">
+{% if brands %}
+<div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" style="max-width:280px" type="search" placeholder="Поиск бренда" aria-label="Поиск бренда" autocomplete="off" data-brand-search><button type="button" class="btn btn--secondary btn--xs" data-brand-all="1">Все</button><button type="button" class="btn btn--secondary btn--xs" data-brand-all="0">Никакие</button></div>
+<div class="table-x"><table class="table table--plain"><thead><tr><th>Бренд</th><th>Выгружать на этот аккаунт</th><th>Позиций у поставщика</th><th>Объявлений на аккаунте</th></tr></thead><tbody>
+{% for b in brands %}<tr data-brand-row="{{ b.label|lower }}"><td class="strong">{{ b.label }}</td><td><label class="check"><input type="checkbox" name="on" value="{{ b.key }}"{% if b.on %} checked{% endif %} aria-label="{{ b.label }}: выгружать на этот аккаунт"> выгружать</label></td><td>{{ b.positions }}</td><td>{{ b.placed }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted small" data-brand-none hidden>Бренд не найден.</p>
+{% else %}<p class="muted">В «Настройки → Бренды и наценки» нет включённых брендов.</p>{% endif %}
+</div>
+{% if brands %}<div class="card-foot"><button class="btn btn--primary">Сохранить</button><span class="small muted">Сначала покажем, что изменится: сколько объявлений снимется и добавится. Применится после подтверждения, в ближайший цикл.</span></div>{% endif %}
+{% if can_post("connections_account_brands_preview") %}</form>{% else %}</fieldset>{% endif %}
+</section>
 </div>
 <div class="acc-pane" id="pane-addr" data-acc-pane="addr" role="tabpanel" aria-labelledby="tab-btn-addr">
 <p class="acc-pane-intro small muted" data-acc-title><b>Адреса</b> · откуда отгружаем.<span class="help-q" tabindex="0" data-tip="Каждое объявление привязано к одному адресу. Без адресов Авито не примет объявления.">?</span></p>
