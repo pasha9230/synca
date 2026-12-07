@@ -1,3 +1,4 @@
+import re
 from panel_helpers import login, make_app, post
 from tires_sync import store
 
@@ -250,7 +251,7 @@ def test_queue_tab_lists_needed_sets_in_rank_order(tmp_path):
     login(c)
     page = queue_page(c)
     assert page.index("FirstBrand") < page.index("SecondBrand")
-    assert "RetiredBrand" not in page and "B2" not in page
+    assert "RetiredBrand" not in page and not re.search(r"B2(?!B)", page)        # «B2B» is the menu item (PR #191)
     assert "R19+" in page and "R15–R18" in page
 
 

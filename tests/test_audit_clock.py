@@ -12,6 +12,9 @@ from tires_sync.panel import MOSCOW_AUDIT
 SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 
 UTC_AUDIT = frozenset({
+    "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
+    "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
+    "b2b_request_new", "b2b_request_rejected", "b2b_status",
     "account_addr_split", "account_addresses", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
     "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed",
