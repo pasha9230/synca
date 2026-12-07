@@ -233,6 +233,20 @@ def test_an_order_marked_before_is_no_sale_of_this_answer_and_every_unmarked_sal
     assert "data-km-hint" in page and "сверх файла" in page and "уже отмеченные" in page
 
 
+def test_the_day_of_an_order_is_the_day_of_its_invoice_in_webmim(tmp_path):
+    """The review of 2026-12-07: the day of the order is the one the Google sheet takes (calc_terms.order_day: the WebMIM invoice, else
+    the day it was made), not the day the card was made."""
+    from tires_sync import order_report
+    conn = db(tmp_path)
+    one = done(conn)                                                      # made 12.10, invoiced in WebMIM 25.11
+    conn.execute("INSERT INTO webmim_order (server, id, number, create_date, seen_at) VALUES (?, 'w1', ?, '2026-11-25T10:00:00', ?)",
+                 (order_report.WEBMIM_SERVER, orders.get_card(conn, one)["webmim_number"], NOW))
+    conn.commit()
+    data = mim([("Nokian 205/55/16", "Склад Бета", 4)])
+    assert km_files.get_file(conn, km_files.upload(conn, data, "m.xlsx", DAY, "", TODAY, NOW, "owner"))["orders"] == []
+    assert [o["id"] for o in km_files.get_file(conn, km_files.upload(conn, data, "m.xlsx", "2026-11-25", "", TODAY, NOW, "owner"))["orders"]] == [one]
+
+
 # ---- our file -----------------------------------------------------------------------------------------------------------------------
 
 def test_our_file_of_the_ticked_orders_with_the_bonus_and_the_total(tmp_path):

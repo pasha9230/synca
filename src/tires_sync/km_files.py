@@ -266,14 +266,10 @@ def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
     lines += [(more[i], "keep", False, True) for i in open_ids if i in more]
     for r in km_queue.unrealized(conn, today):
         lines.append((r, "returned" if r["kind"] == km_queue.RETURNED else "keep", False, False))
-    created = {}
-    ids = [r["id"] for r, *_ in lines]
-    for part in range(0, len(ids), 500):
-        chunk = ids[part:part + 500]
-        created.update(conn.execute("SELECT id, created_at FROM order_card WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk).fetchall())
+    from . import calc_terms
     pool: Dict[str, List[dict]] = collections.defaultdict(list)
     for r, kind, marked, still in lines:
-        if file_day and str(created.get(r["id"]) or "")[:10] > file_day:
+        if file_day and calc_terms.order_day(conn, r["_card"]) > file_day:      # the day the Google sheet takes: the WebMIM invoice
             continue
         for item in r["_card"]["items"]:
             qty = int(item["qty"])
