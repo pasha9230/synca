@@ -823,7 +823,7 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
     {"rows": the rows of «Расходы» counted (finance.list_expenses' fields) + one row a day of the points' accrual (auto=True,
     split_to = points), "ignored": the rows of an import's days not in its file, "replaced": the rows «Выплата точкам» left out (see
     above), "auto_total": the accrual counted}. `inside(day)`: the import of the day or None; `report`: order_report.build of the days."""
-    from . import order_report, point_payouts
+    from . import point_payouts
 
     def auto(day: str) -> bool:
         return day >= point_payouts.LEDGER_FROM and inside(day) is None and finance.closed_period(conn, day) is None
@@ -837,10 +837,12 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
             replaced.append(e)
             continue
         rows.append(e)
-    if report is None:
-        report = order_report.build(conn, start, end)
+    # the accrual as «Пункты выдачи» keeps it (point_payouts.ledger_report, the review 2026-12-07): an order sold in parts in two periods
+    # has its whole sum on the day of its first sale, once — the count of the days alone (`report`) would put a part in each period and
+    # a sum the office set in both. `report` (order_report.build of the days) is the callers' for the tyres the points are paid for.
+    ledger = point_payouts.ledger_report(conn, start, end, "9999-12-31")
     total = 0.0
-    for day, amount in sorted(points_accrued(report).items()):
+    for day, amount in sorted(points_accrued(ledger).items()):
         if start <= day <= end and abs(amount) >= CENT and auto(day):
             total += amount
             rows.append({"id": None, "day": day, "article": AUTO_POINTS_ARTICLE, "amount": amount,

@@ -131,3 +131,25 @@ def test_the_missing_expenses_skip_an_imported_period(tmp_path):
     conn.commit()
     texts = " ".join(i["text"] for i in pr.issues(conn, "2026-11-21", "2026-12-19") if i["kind"] == "noexp")
     assert "Домен" not in texts
+
+
+def test_an_order_sold_in_two_weeks_is_accrued_as_in_the_ledger(tmp_path, monkeypatch):
+    """An order sold in parts in two weeks: its whole accrual lies on the day of its first sale, as «Пункты выдачи» keeps it (ledger_report)
+    — the weeks add up to the fortnight, a sum the office set is counted once, the ДДС check matches the ledger (the review 2026-12-07)."""
+    conn = db(tmp_path)
+    two_accounts(conn)
+    labels(monkeypatch, {1: "Акк-1"})
+    conn.execute("INSERT INTO point (name) VALUES ('Точка-1')")
+    pid = conn.execute("SELECT id FROM point WHERE name = 'Точка-1'").fetchone()[0]
+    sale(conn, "2026-12-02", 1, 20000, 4000, pieces=2)
+    sale(conn, "2026-12-09", 1, 20000, 4000, pieces=2)
+    conn.commit()
+    week1, week2, both = fs.compute(conn, *DEC), fs.compute(conn, "2026-12-08", "2026-12-14"), fs.compute(conn, "2026-12-01", "2026-12-14")
+    ledger = point_payouts.items(conn, *DEC, None, point_payouts.ledger_report(conn, *DEC, "2026-12-31"))
+    assert week1["points_auto"] == sum(e["total"] for e in ledger if DEC[0] <= e["day"] <= DEC[1]) == 300
+    assert week2["points_auto"] == 0 and both["points_auto"] == 300
+    point_payouts.fix_items(conn, [(pid, "order:1")], "issue", 200, "договорились", NOW, "owner", today="2026-12-31")
+    conn.commit()
+    week1, week2, both = fs.compute(conn, *DEC), fs.compute(conn, "2026-12-08", "2026-12-14"), fs.compute(conn, "2026-12-01", "2026-12-14")
+    assert (week1["points_auto"], week2["points_auto"], both["points_auto"]) == (200, 0, 200)     # once, not in each week
+    assert fd.dashboard(conn, "custom", "2026-12-14", "2026-12-08", "2026-12-14")["now"]["net"] == week2["total"]["net"]
