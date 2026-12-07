@@ -59,6 +59,8 @@ def audit_text(entry: dict) -> str:
         return "Публикация аккаунта %s %s" % (d.get("account_id", "?"), "включена" if d.get("live") else "выключена")
     if action == "account_addresses":
         return "Изменены Авито адреса аккаунта %s" % d.get("account_id", "?")
+    if action == "account_brands":
+        return "Бренд %s в аккаунте %s: %s" % (d.get("brand", "?"), d.get("account_id", "?"), "выгружается" if d.get("on") else "не выгружается")
     if action == "account_addr_split":
         return "«Не повторять адрес на других аккаунтах» в аккаунте %s %s" % (d.get("account_id", "?"), "включено" if d.get("on") else "выключено")
     if action == "point_rule":

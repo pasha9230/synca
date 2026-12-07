@@ -258,6 +258,12 @@ def register(app) -> None:
                 result.setdefault(key, {"label": wheel.brand, "count": 0})["count"] += 1
         return result
 
+    def _brand_accounts(conn):
+        """{brand key: «только: …»} for a brand some account does not carry (its tab «Бренды», account_brands.py)."""
+        from .. import account_brands
+        accounts = connections.list_feed_accounts(conn)
+        return account_brands.accounts_note(conn, accounts, {a["id"]: connections.display_name(conn, a["id"]) for a in accounts})
+
     @app.route("/settings/brands")
     @login_required
     def settings_brands_page():
@@ -274,6 +280,7 @@ def register(app) -> None:
                                wheel_templates=wheel_settings.get("wheel_templates") or {}, wheel_template_help=wheel_templates.PLACEHOLDERS,
                                wheel_default_title=wheel_templates.DEFAULT_TITLE, wheel_default_description=wheel_templates.DEFAULT_DESCRIPTION,
                                raw=get_active(conn)[1], today=local_today().isoformat(), **_brand_journal(conn, request.args.get("hist", "")),
+                               brand_accounts=_brand_accounts(conn),
                                pricing_tables=[
             {"supplier": sp, "rows": service.pricing_table(conn, sp["id"], app.config["UNLOAD_PATH"], load_reference(app.config["REFERENCE_PATH"])),
              "stale": service.supplier_stale_text(conn, sp["id"], app.config["UNLOAD_PATH"]),
