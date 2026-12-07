@@ -1,7 +1,7 @@
 """The API v1 of the site of the shop (site_api.py, stage 1, the owner 2026-12-07) under /api/site/v1: its own bearer key (as routes_market:
 only the sha256 is kept, a new key revokes the old one, none issued — always refused), no session, no cookie, no CSRF; JSON in and out,
 errors {error, message}; a body of 1 MB at most; a POST with `Idempotency-Key` answers a repeat with the reply it had (another body: 422).
-Routes: GET /health, POST /callbacks («Перезвоните мне»), POST /orders/<id>/notices («Уведомления клиенту»). The panel's side:
+Routes: GET /health, POST /callbacks («Перезвоните мне»), POST /leads («Стать партнёром» → «B2B → Заявки»), POST /orders/<id>/notices («Уведомления клиенту»). The panel's side:
 «Подключения → Сайт» (the key, the settings), the status of a request in «Задачи», «Позвонили клиенту» in the card of an order."""
 from __future__ import annotations
 
@@ -99,6 +99,20 @@ def callbacks():
         if not site_api.callbacks_on(conn):
             raise site_api.ApiError(503, "busy", "приём заявок с сайта выключен в панели")
         return 200, {"ok": True, "id": site_api.add_callback(conn, parsed, local_iso())}
+    return _post(handle)
+
+
+@api.route("/leads", methods=["POST"])
+def leads():
+    def handle(conn, data):
+        from .. import b2b_clients
+        parsed = site_api.parse_lead(data)
+        found = b2b_clients.lead_id(conn, parsed["site_id"])
+        if found:
+            return 200, {"ok": True, "id": found}
+        if not site_api.callbacks_on(conn):
+            raise site_api.ApiError(503, "busy", "приём заявок с сайта выключен в панели")
+        return 200, {"ok": True, "id": site_api.add_lead(conn, parsed, local_iso())}
     return _post(handle)
 
 

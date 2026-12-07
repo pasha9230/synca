@@ -1,5 +1,14 @@
 {# One request of «B2B → Заявки» and of the card's «Адреса» (`r`, `rw`, `names`; `next` — where to come back) #}
-<article class="card card-body{% if r.status == 'new' %} b2b-req-new{% endif %}" data-request="{{ r.id }}" style="padding:var(--s-3){% if r.status == 'new' %};border-left:3px solid var(--warn-500){% endif %}">
+{% if r.kind == "partner" %}{% set p = r.payload %}
+<article class="card card-body{% if r.status == 'new' %} b2b-req-new{% endif %}" data-request="{{ r.id }}" data-lead style="padding:var(--s-3){% if r.status == 'new' %};border-left:3px solid var(--warn-500){% endif %}">
+<div class="row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap"><div>
+<span class="badge badge--neutral">{{ r.kind_label }}</span> <span class="badge badge--neutral">Сайт</span> {% if r.status == "new" %}<span class="badge badge--warn">ждёт ответа</span>{% elif r.status == "in_work" %}<span class="badge badge--neutral">в работе</span>{% elif r.status == "accepted" %}<span class="badge badge--ok">клиент создан</span>{% else %}<span class="badge badge--err">отклонена</span>{% endif %}
+<br><a href="/b2b/requests/{{ r.id }}"><b>{{ p.address or "Точка не указана" }}</b></a>
+<br><span class="small">{{ r.format_labels|join(" · ") }}</span>
+<br><span class="small muted">{{ p.name or "—" }}{% if p.phone %} · <a href="tel:{{ p.phone }}">{{ p.phone|phone }}</a>{% endif %} · {{ r.created_at|dt }}{% if r.login %} · клиент <a href="/b2b/c/{{ r.login }}">{{ names.get(r.login, r.login) }}</a>{% endif %}</span>
+{% if r.reason %}<br><span class="small">Причина: {{ r.reason }}</span>{% endif %}</div>
+<div><a class="btn btn--secondary btn--sm" href="/b2b/requests/{{ r.id }}">Открыть</a></div></div></article>
+{% else %}<article class="card card-body{% if r.status == 'new' %} b2b-req-new{% endif %}" data-request="{{ r.id }}" style="padding:var(--s-3){% if r.status == 'new' %};border-left:3px solid var(--warn-500){% endif %}">
 <div class="row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap"><div>
 <span class="badge badge--neutral">{{ r.kind_label }}</span> {% if r.status == "new" %}<span class="badge badge--warn">ждёт ответа</span>{% elif r.status == "accepted" %}<span class="badge badge--ok">принята</span>{% else %}<span class="badge badge--err">отклонена</span>{% endif %}
 <br><b>{{ r.text }}</b>{% if r.payload.recipient or r.payload.recipient_phone %}<br><span class="small muted">Получатель: {{ r.payload.recipient or "—" }}{% if r.payload.recipient_phone %}, {{ r.payload.recipient_phone|phone }}{% endif %}</span>{% endif %}{% if r.payload.driver_note %}<br><span class="small muted">Водителю: {{ r.payload.driver_note }}</span>{% endif %}
@@ -8,4 +17,4 @@
 {% if rw and r.status == "new" %}<div class="stack" style="min-width:min(100%,260px)">
 <form method="post" action="/b2b/requests/{{ r.id }}/accept"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next|default('/b2b/requests') }}"><button class="btn btn--primary btn--sm">Принять — добавить адрес</button></form>
 <form method="post" action="/b2b/requests/{{ r.id }}/reject" class="row" style="gap:var(--s-2);flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next|default('/b2b/requests') }}"><input class="input" name="reason" maxlength="300" required placeholder="Причина — увидит клиент" style="flex:1 1 160px"><button class="btn btn--secondary btn--sm">Отклонить</button></form>
-</div>{% endif %}</div></article>
+</div>{% endif %}</div></article>{% endif %}

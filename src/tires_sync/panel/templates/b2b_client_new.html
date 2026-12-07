@@ -14,6 +14,7 @@
 {% else %}{% set v = form %}{% set ef = error_field %}
 <section class="card"><div class="card-head"><h3>Новый клиент</h3></div><div class="card-body">
 <form method="post" action="/b2b/new" class="stack" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% if v.get('lead') %}<input type="hidden" name="lead" value="{{ v.get('lead') }}"><p class="small" style="margin:0" data-from-lead>Из заявки с сайта <a href="/b2b/requests/{{ v.get('lead') }}">№{{ v.get('lead') }}</a>: поля заполнены, проверьте их. Форматы — в тегах{% if v.get('contact_name') %}, «{{ v.get('contact_name') }}» станет контактом клиента{% endif %}.</p>{% endif %}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--s-3)">
 <label class="field{% if ef == 'login' %} is-err{% endif %}"><span class="label">Логин для входа в каталог</span><input class="input" name="login" maxlength="32" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" autocapitalize="none" spellcheck="false" value="{{ v.get('login', '') }}"><span class="hint">2–32 символа: латинские буквы, цифры, точка, дефис, подчёркивание.</span></label>
 <label class="field{% if ef == 'password' %} is-err{% endif %}"><span class="label">Пароль (по желанию)</span><input class="input" type="password" name="password" minlength="10" autocomplete="new-password"><span class="hint">Пусто — панель придумает пароль и покажет его один раз. Свой — не короче 10 символов.</span></label>

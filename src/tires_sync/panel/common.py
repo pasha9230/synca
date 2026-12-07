@@ -244,7 +244,7 @@ OPEN = frozenset({
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
-    "site_api.health", "site_api.callbacks", "site_api.notices", "site_api.unknown",   # the site of the shop (routes_site): its own bearer key
+    "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",   # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
@@ -306,6 +306,7 @@ for _section, _endpoints in {
               "users_client_preview",                   # «Каталог глазами клиента»
               "client_terms_old_list", "client_terms_old_card", "client_terms_old_preview",   # the old addresses of the conditions (redirects)
               "b2b_page", "b2b_level_add", "b2b_level_remove", "b2b_requests_page", "b2b_request_accept", "b2b_request_reject",   # «B2B»
+              "b2b_lead_page", "b2b_lead_in_work",       # «B2B → Заявки»: a lead of the site «Стать партнёром» (2026-12-07)
               "b2b_programs_page", "b2b_client_new_page", "b2b_client_create", "b2b_client_page", "b2b_client_save",   # (2026-12-07):
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks

@@ -334,6 +334,46 @@ def task_closed(conn, task: dict, how: str, who: str, now: str) -> None:
             store.write_audit(conn, now, who, "site_callback_status", {"callback": row_id, "status": new, "task": task_id})
 
 
+# ---- «Стать партнёром» (a lead of B2B) ---------------------------------------------------------------------------------------------
+
+def parse_lead(data) -> dict:
+    """The form «Стать партнёром» of the site: siteId, phone, formats (sell / pickup / refer, at least one) — as the mock; name, address,
+    comment are texts; createdAt as /callbacks."""
+    from .b2b_clients import LEAD_FORMATS, LEAD_TEXT_MAX
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid", "нужен JSON-объект")
+    site_id = _text(data, "siteId")
+    formats = data.get("formats")
+    if not site_id or not isinstance(data.get("phone"), str) or not data.get("phone") or not isinstance(formats, list):
+        raise ApiError(400, "invalid", "нужны siteId, phone, formats")
+    phone = clients.normalize(data["phone"])
+    if not phone:
+        raise ApiError(400, "invalid", "phone: номер телефона")
+    if not formats or any(not isinstance(f, str) or f not in LEAD_FORMATS for f in formats):
+        raise ApiError(400, "invalid", "formats: sell, pickup или refer, хотя бы один")
+    out = {"site_id": site_id, "phone": phone, "formats": list(dict.fromkeys(formats)), "created_at": _iso(data.get("createdAt"), "createdAt")}
+    for name, limit in LEAD_TEXT_MAX.items():
+        value = data.get(name)
+        if value is not None and not isinstance(value, str):
+            raise ApiError(400, "invalid", "%s: строка" % name)
+        out[name] = (value or "").strip().replace("\r\n", "\n")[:limit] if name == "comment" else " ".join((value or "").split())[:limit]
+    return out
+
+
+def add_lead(conn, data: dict, now: str) -> int:
+    """The lead → a request «Стать партнёром» of «B2B → Заявки» (one per siteId) and a row of the bell of the people of the requests
+    (recipients: «Ответственный за заявки» of «Подключения → Сайт», else the office). Returns its id."""
+    from . import b2b_clients, critical
+    rid, made = b2b_clients.add_lead(conn, data, now)
+    if made:
+        to = recipients(conn)
+        who = ", ".join(p for p in (data["name"], clients.display(data["phone"])) if p)
+        critical.note(conn, to, "Заявка с сайта «Стать партнёром»: %s — %s. Открыть: B2B → Заявки." % (
+            who, ", ".join(b2b_clients.LEAD_FORMATS[f] for f in data["formats"])), now)
+        store.write_audit(conn, now, "site", "site_lead", {"lead": rid, "site_id": data["site_id"], "to": to})
+    return rid
+
+
 # ---- «Уведомления клиенту» -----------------------------------------------------------------------------------------------------------
 
 def find_order(conn, order_id: int, site_order_id: str) -> int:
