@@ -369,7 +369,12 @@ def test_an_order_in_two_files_keeps_the_mark_while_one_of_them_is_sent(tmp_path
     conn = db(tmp_path)
     one = done(conn)
     first = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
-    second = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
+    with pytest.raises(km_files.FileError):                     # stage 3: an order of a file not sent goes into no other file
+        km_files.make_ours(conn, [one], TODAY, NOW, "owner")
+    conn.execute("INSERT INTO km_file (kind, name, created_at, created_by, status, data, pieces, write_off, orders) SELECT kind, name,"
+                 " created_at, created_by, status, data, pieces, write_off, orders FROM km_file WHERE id = ?", (first,))     # a file of before
+    second = conn.execute("SELECT MAX(id) FROM km_file").fetchone()[0]
+    conn.commit()
     assert km_files.send(conn, first, DAY, NOW, "owner")["marked"] == 1
     assert km_files.send(conn, second, "2026-11-22", NOW, "owner")["marked"] == 0          # marked before: not its mark
     assert km_files.unsend(conn, first, NOW, "owner") == {"removed": 0, "kept": 0, "passed": 1}

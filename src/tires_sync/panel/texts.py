@@ -721,7 +721,7 @@ _MORE_TEXTS = {
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
     "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))
-                                 if d.get("file") else "Списание КМ по расписанию: очередь пуста, файл не сформирован"),
+                                 if d.get("file") else "Списание КМ по расписанию: новых заказов в очереди нет, файл не сформирован"),
     "share_created": lambda d: "Создана подборка №%s: позиций %s, %s" % (_q(d.get("link")), _count(d.get("items")), _on(d.get("price"), "с ценами", "без цен")),
     "share_price_toggled": lambda d: "Подборка №%s: цены %s" % (_q(d.get("link")), _on(d.get("show"), "показаны", "скрыты")),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),

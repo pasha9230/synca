@@ -471,12 +471,28 @@ def ours_book(rows: List[dict]) -> bytes:
     return out.getvalue()
 
 
+def pending_ids(conn) -> set:
+    """The orders of our files «не отправлен»: none of them goes into another file until that one is sent (the review of 2026-12-07)."""
+    out = set()
+    for (orders_json,) in conn.execute("SELECT orders FROM km_file WHERE kind = ? AND status = ?", (OURS, NEW)):
+        try:
+            out.update(int(o["id"]) for o in json.loads(orders_json or "[]"))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return out
+
+
 def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True) -> int:
-    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there): a line a position. `commit` False: the caller saves it with its own record (km_auto: the slot of the schedule)."""
+    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there and in no file not sent yet): a line
+    a position. `commit` False: the caller saves it with its own record (km_auto: the slot of the schedule)."""
     want = {int(i) for i in ids}
     rows = [r for r in km_queue.queue(conn, today) if r["id"] in want]
     if not rows:
         raise FileError("Отметьте галочками заказы из очереди «К списанию».")
+    pending = pending_ids(conn)
+    rows = [r for r in rows if r["id"] not in pending]
+    if not rows:
+        raise FileError("Отмеченные заказы уже в файле на списание, который не отправлен: отправьте его («Отправил») — новый файл не нужен.")
     from . import calc_terms
     terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)
     lines = []

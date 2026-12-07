@@ -62,7 +62,8 @@ def test_a_slot_makes_the_file_of_the_whole_queue_once_with_a_task_and_the_teleg
     assert len(tell.sent) == 1 and "сформирован файл на списание (2 зак." in tell.sent[0][1]
     assert tell.sent[0][1].endswith("панель → Заказы → Списание КМ")                          # no address of the panel set: the section
     assert km_files.history(conn)[0]["how"] == "авто"
-    assert len(km_auto.run_schedules(conn, at(MON + dt.timedelta(days=7), 10), tell)) == 1           # the next Monday: its own slot
+    assert km_auto.run_schedules(conn, at(MON + dt.timedelta(days=7), 10), tell) == []              # its orders wait in the file not sent
+    assert km_auto.next_run(conn, at(MON, 11)) == dt.datetime(2026, 11, 30, 10, 0)
 
 
 def test_an_empty_queue_makes_no_file_and_its_slot_is_spent(tmp_path):
@@ -288,4 +289,26 @@ def test_the_time_after_the_last_tick_of_the_day_is_refused(tmp_path):
     client = app.test_client()
     login(client)
     assert "расписание на сегодня с уже прошедшим временем сработает в ближайший час" in client.get("/orders/km?tab=schedule").get_data(as_text=True)
+
+
+def test_an_order_of_a_file_not_sent_goes_into_no_other_file(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    one = done(conn)
+    km_auto.add_schedule(conn, "0", "10:00", NOW, "owner")
+    km_auto.add_schedule(conn, "2", "10:00", NOW, "owner")
+    km_auto.save_settings(conn, {"send_file": "1", "unsent_days": "9", "answer_days": "9", "old_days": "60"}, NOW, "owner")
+    first = km_auto.run_schedules(conn, at(MON, 10), Tell())
+    tell = Tell()
+    tasks_before = len(open_tasks(conn))
+    assert km_auto.run_schedules(conn, at(MON + dt.timedelta(days=2), 10), tell) == [] and len(ours(conn)) == 1
+    assert tell.sent == [] and len(open_tasks(conn)) == tasks_before
+    try:
+        km_files.make_ours(conn, [one], TODAY_FILE, NOW, "owner")                                  # the button: the same rule
+    except km_files.FileError as err:
+        assert "не отправлен" in str(err)
+    else:
+        raise AssertionError("a second file of the same order")
+    two = done(conn)
+    later = km_auto.run_schedules(conn, at(MON + dt.timedelta(days=7), 10), Tell())
+    assert len(later) == 1 and [o["id"] for o in km_files.get_file(conn, later[0])["orders"]] == [two] and first
 

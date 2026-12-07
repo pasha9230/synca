@@ -3,7 +3,8 @@
 sending a letter).
 
 The autorun (tick, from the hourly `orders-tick`): each schedule switched on (a day of the week and a time, Moscow) runs once on its day,
-at the first tick at or after its time: the WHOLE queue «К списанию» (the orders taken out of it never: km_queue) goes into one file
+at the first tick at or after its time: the WHOLE queue «К списанию» (the orders taken out of it never: km_queue; the orders of a file
+«не отправлен» never — the review of 2026-12-07, km_files.pending_ids; none left — no file, no task) goes into one file
 «На списание» as the button of stage 2 makes it (km_files.make_ours, the author «авто»). An empty queue: no file. One run a schedule and a
 day (km_run: the slot is claimed before the file is made, so two ticks never make two files; a run that failed gives its slot back).
 
@@ -295,9 +296,10 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
                         (sid, today.isoformat(), stamp)).rowcount != 1:
             conn.rollback()
             return None
-        ids = [r["id"] for r in km_queue.queue(conn, today)]
+        pending = km_files.pending_ids(conn)                           # already in a file not sent: that file goes first
+        ids = [r["id"] for r in km_queue.queue(conn, today) if r["id"] not in pending]
         if not ids:
-            _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": None, "orders": 0})
+            _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": None, "orders": 0, "pending": len(pending)})
             conn.commit()
             return None
         file_id = km_files.make_ours(conn, ids, today, stamp, AUTHOR, commit=False)
