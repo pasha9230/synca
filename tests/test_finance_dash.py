@@ -322,7 +322,7 @@ def test_the_finance_lines_of_the_other_pages_for_the_owner_and_the_partner_only
         assert "data-finance-brief" in html, page
     html = owner.get(pages[0]).get_data(as_text=True)
     assert "14\u00a0100\u00a0₽" in html                                                  # the net after the expenses (the points' 900 too)
-    assert "Бонус и ЕЖ поставщика" in owner.get(pages[1]).get_data(as_text=True)
+    assert "Бонус + ЕЖ по" in owner.get(pages[1]).get_data(as_text=True)
     viewer = as_user(app, conn, "viewer1", "viewer")
     for page in pages:
         assert "data-finance-brief" not in viewer.get(page).get_data(as_text=True), page
@@ -470,16 +470,16 @@ def test_the_period_report_shows_the_yield_and_a_closed_one_is_not_counted_again
     assert r["split"]["total"] == plain["split"]["total"]                                     # «Раздел прибыли» to the rouble
     book = openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(r)))
     summary = {row[0]: row[1] for row in book["Сводка"].iter_rows(values_only=True) if row and row[0]}
-    assert summary["Бонус и ЕЖ поставщика (уже в наценке), ₽"] == 7040
+    assert summary["Бонус + ЕЖ (входит в прибыль), ₽"] == 7040
     assert summary["   заказов с позициями без условий"] == 1
     c = pr.cards(r)
     rows = [row[0] for row in period_cards.specs(c)[0]["rows"]]
-    assert c["has_terms"] and c["terms"] == 7040 and "Бонус и ЕЖ поставщика (уже в наценке)" in rows
+    assert c["has_terms"] and c["terms"] == 7040 and "Бонус + ЕЖ (входит в прибыль)" in rows
     # a report kept before 2026-12-01 has no such figure: it shows none, nothing is counted again
     old = dict(plain, now={k: v for k, v in plain["now"].items() if k != "terms"})
     assert not any("Условиям расчёта" in str(row[0]) for row in openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(old)))["Сводка"].iter_rows(values_only=True))
     assert not pr.cards(old)["has_terms"]
-    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
+    assert "Бонус + ЕЖ (входит в прибыль)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
 
 
 def test_an_order_sold_on_two_weeks_counts_once_and_the_weeks_sum_to_the_month(tmp_path, monkeypatch):
