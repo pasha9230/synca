@@ -223,6 +223,9 @@ CREATE TABLE IF NOT EXISTS tire_spec (goods_id TEXT PRIMARY KEY, weight_kg REAL,
 CREATE TABLE IF NOT EXISTS tire_spec_log (id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL,
     at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tire_spec_log_goods ON tire_spec_log (goods_id);
+-- «Бренды» of an Avito account (account_brand_off, the owner 2026-12-07): a brand of the general «Бренды» this account does not carry.
+-- No row: the account carries every brand (the feed as before). The general switch-off stays above it: an account only narrows.
+CREATE TABLE IF NOT EXISTS account_brand_off (account_id INTEGER NOT NULL, brand_key TEXT NOT NULL, PRIMARY KEY (account_id, brand_key));
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.
