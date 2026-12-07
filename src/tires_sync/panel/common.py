@@ -394,8 +394,8 @@ SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypo
                   settings_notify_page="orders")     # «Настройки → Уведомления» holds «Уведомления точек» (2026-11-26): «Заказы» opens it; the summary needs «Настройка»
 # «Шаблоны сообщений»: the texts that go by themselves (message_texts) — changed, reset and previewed by the owner and the partner (the owner
 # 2026-12-01): «Заказы» to change with the right «supplier» (exactly those two); the page stays «Настройка», the switch of the waitlist the owner's
-SECTION_OF.update(orders_text_save="orders", orders_text_reset="orders", orders_text_preview="orders")
-NEEDS.update(orders_text_save="supplier", orders_text_reset="supplier", orders_text_preview="supplier")
+SECTION_OF.update(orders_text_save="orders", orders_text_reset="orders", orders_text_preview="orders", orders_text_switch="orders")
+NEEDS.update(orders_text_save="supplier", orders_text_reset="supplier", orders_text_preview="supplier", orders_text_switch="supplier")   # «Отправлять / Выключено» (ТЗ 108)
 # «Отзывы» (routes_reviews, the owner 2026-12-01): the page is the analytics' (the owner and the partner), the writes «orders» with the right
 # «supplier» (exactly those two; answers go to Avito); each view checks the role itself, «Автозапрос отзывов» the owner only
 SECTION_OF.update(reviews_page="analytics", reviews_refresh="orders", reviews_account_save="orders", reviews_accounts_save="orders", reviews_answer="orders",

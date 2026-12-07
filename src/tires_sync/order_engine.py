@@ -59,7 +59,10 @@ def _make_task(conn, card: dict, rule: dict, now: str, chain: Tuple[int, ...]) -
             status, result = "error", "Не хватает: %s." % ", ".join(missing)
         else:
             body = text
-        if conn.execute("SELECT 1 FROM order_task WHERE order_id = ? AND rule_id = ? AND kind = 'message' AND arg = ? AND status != 'skipped'",
+        from . import message_texts
+        if not message_texts.enabled_name(conn, template["name"]):
+            status, result = "skipped", message_texts.OFF_RESULT     # ТЗ 108: switched off in «Шаблоны сообщений»: nothing goes
+        elif conn.execute("SELECT 1 FROM order_task WHERE order_id = ? AND rule_id = ? AND kind = 'message' AND arg = ? AND status != 'skipped'",
                         (card["id"], PLACED_RULE, str(rule["template_id"]))).fetchone():
             status, result = "skipped", PLACED_SKIP              # the same text is the order's already, made after WebMIM: never a second one
         elif template["audience"] == "client" and rule["stage_id"] == (orders._placed_stage(conn) or {}).get("id") and conn.execute(
@@ -403,6 +406,15 @@ SENT_TO_POINT = "отправлено точке в ВК"
 NO_VK_KEY = "ВК не настроен: нет ключа сообщества (Подключения → ВК). Отправьте текст сами и отметьте «Отправлено вручную»."
 
 
+def _refuse_off(conn, task: dict) -> None:
+    """ТЗ 108: a message switched off in «Шаблоны сообщений» goes to nobody, a person's press included (OrderError)."""
+    from . import message_texts
+    off = (not message_texts.enabled(conn, message_texts.REVIEW_ASK) if task["rule_id"] == REVIEW_RULE
+           else not message_texts.enabled_name(conn, task["title"]))
+    if off:
+        raise OrderError("Сообщение «%s» выключено в «Настройка → Шаблоны сообщений»: не отправляется." % task["title"])
+
+
 def send_point_task(conn, task_id, text: str, send, now: str, author: str, point_id=None, bot: bool = False) -> str:
     """Send a message task to the manager of the order's point in VK by a person's press (or order_placed): `send(peer_id, text, random_id=)`
     is vk_send.sender_for, None without the key of the community. The task is taken first (a double press finds it taken); a failed send
@@ -411,6 +423,7 @@ def send_point_task(conn, task_id, text: str, send, now: str, author: str, point
     task = get_task(conn, task_id)
     if task["kind"] != "message":
         raise OrderError("Это не сообщение.")
+    _refuse_off(conn, task)
     if task["status"] in ("pending", "error", "running"):
         refresh_tasks(conn, task["order_id"], now)
         task = get_task(conn, task_id)
@@ -492,6 +505,7 @@ def send_task(conn, task_id, text: str, deliver, now: str, author: str, prefer=N
     task = get_task(conn, task_id)
     if task["kind"] != "message":
         raise OrderError("Это не сообщение.")
+    _refuse_off(conn, task)
     if task["status"] in ("pending", "error", "running"):               # running: one cut off by a killed panel comes back after a while
         refresh_tasks(conn, task["order_id"], now)
         task = get_task(conn, task_id)
