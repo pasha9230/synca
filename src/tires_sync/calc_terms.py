@@ -289,16 +289,22 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
     if term is None:
         return None
     purchase = price * qty
-    pct = term["supplier_counted"] + term["our_pct"]
+    supplier, ezh = float(term["supplier_counted"]), float(term["our_pct"])
+    pct = supplier + ezh
     return {"purchase": round(purchase, 2), "pct": round(pct, 2), "margin": round(purchase * pct / 100.0, 2), "term": term,
-            "kind": term["kind"]}
+            "kind": term["kind"], "supplier_pct": round(supplier, 2), "ezh_pct": round(ezh, 2),
+            "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2)}
 
 
 def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str, pricing: Optional[dict] = None) -> Optional[dict]:
     """The order's line: {"margin", "pct" (of the purchase of the counted positions), "counted", "missing", "day"}; None without
-    a single position that has a term (no value, not 0)."""
+    a single position that has a term (no value, not 0). The profit of the counted positions by the owner's rule (2026-12-07):
+    profit = (sale − purchase MIM) + MIM × (bonus % + ЕЖ %), the bonus 0 for a discount brand: "sale", "diff" (sale − purchase), "bonus",
+    "ezh" (₽), "profit" (None when a counted position has no sale price yet: "no_sale"), "lines" (each counted position), "supplier_pct" /
+    "ezh_pct" (one value when all the positions have it, else None), "kind" (bonus when any position is a bonus one)."""
     terms = list(terms)
-    margin, purchase, counted, missing = 0.0, 0.0, 0, 0
+    margin, purchase, counted, missing, sale, bonus, ezh, no_sale = 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0
+    lines = []
     for item in items:
         try:
             nothing = float(item.get("supplier_price") or 0) <= 0 or int(item.get("qty") or 0) <= 0
@@ -313,10 +319,29 @@ def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str, pricing
         counted += 1
         margin += one["margin"]
         purchase += one["purchase"]
+        bonus += one["bonus"]
+        ezh += one["ezh"]
+        try:
+            line_sale = float(item.get("sale_unit") or 0) * int(item.get("qty") or 0)
+        except (TypeError, ValueError):
+            line_sale = 0.0
+        if line_sale > 0:
+            sale += line_sale
+            diff = round(line_sale - one["purchase"], 2)
+            line_profit = round(diff + one["margin"], 2)
+        else:
+            no_sale += 1
+            diff = line_profit = None
+        lines.append(dict(one, name=item.get("name") or "", sale=round(line_sale, 2) if line_sale > 0 else None, diff=diff, profit=line_profit))
     if not counted:
         return None
+    one_value = lambda key: lines[0][key] if all(x[key] == lines[0][key] for x in lines) else None   # noqa: E731
+    diff = None if no_sale else round(sale - purchase, 2)
     return {"margin": round(margin, 2), "pct": round(100.0 * margin / purchase, 1) if purchase else 0.0, "counted": counted,
-            "missing": missing, "day": day}
+            "missing": missing, "day": day, "purchase": round(purchase, 2), "sale": round(sale, 2), "diff": diff,
+            "bonus": round(bonus, 2), "ezh": round(ezh, 2), "profit": None if diff is None else round(diff + margin, 2),
+            "no_sale": no_sale, "lines": lines, "supplier_pct": one_value("supplier_pct"), "ezh_pct": one_value("ezh_pct"),
+            "kind": BONUS if any(x["kind"] == BONUS for x in lines) else DISCOUNT}
 
 
 def order_day(conn, card: dict) -> str:

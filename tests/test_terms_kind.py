@@ -201,3 +201,67 @@ def test_the_recount_page_is_the_owners_only(app_conn):
     assert _margins(conn)[dec] == OLD_PROFIT
     owner.post("/settings/calc-terms/recount", data={"csrf": csrf, "token": token, "confirm": "1"})
     assert _margins(conn)[dec] == NEW_PROFIT
+
+
+# ---- the whole profit of the card (the owner 2026-12-07, order №726) ------------------------------------------------------------------
+# Kumho 185/60 R15 WI51 (a discount brand: bonus 0, ЕЖ 10 %), MIM 4 130, sale 4 250 → 4 250 − 4 130 + 4 130 × 10 % = 533 ₽
+
+def _order_726(conn, brand="KUMHO", supplier="0"):
+    set_pricing(conn, {"KUMHO|winter": {"pct_small": 6.0, "pct_large": 5.0}, "IKON|winter": {"pct_small": -3.0, "pct_large": -4.0}})
+    calc_terms.add_term(conn, {"brand_key": brand, "season": "winter", "radius": "", "supplier_pct": supplier, "our_pct": "10",
+                               "valid_from": "2026-11-01"}, NOW, "owner")
+    orders.ensure_pipeline(conn, "2026-11-01T10:00:00")
+    card = orders.create_card(conn, {"client_name": "Иван", "client_phone": "+7 900 000-00-01", "delivery_date": "2026-12-02",
+                                     "point_id": point(conn), "tags": "тест"}, "2026-12-02T12:00:00", "o")
+    kept = economics.pick_terms(terms_store.list_terms(conn), brand, "winter", 15, "2026-12-02")
+    orders.add_item(conn, card, goods_id="726", name="%s 185/60 R15" % brand, brand_key=brand, season="winter", diameter=15, territory="",
+                    qty=1, sale_unit=4250.0, supplier_price=4130.0, terms=kept, fee_pct=0.0, promo_pct=0.0, now="2026-12-02T12:00:00", author="o")
+    return card
+
+
+def _sold_margin(conn, card):
+    done = next(s for s in orders.list_stages(conn) if s["code"] == "done")
+    orders.move_card(conn, card, done["id"], "2026-12-02T15:00:00", "o")
+    if not orders.get_card(conn, card)["sale_ids"]:
+        orders.record_sales(conn, card, "2026-12-02", "2026-12-02T15:00:00", "o", "2026-12-03")
+    [sale] = sales.list_sales(conn)
+    return sale["margin_total"]
+
+
+def test_the_owners_order_726_discount_brand_profit_533(app_conn):
+    app, conn = app_conn
+    card = _order_726(conn)
+    got = orders.get_card(conn, card)
+    line = calc_terms.for_card(conn, got)
+    assert (line["kind"], line["diff"], line["ezh"], line["bonus"], line["profit"]) == ("discount", 120.0, 413.0, 0.0, 533.0)
+    assert got["items"][0]["money"]["margin"] == 533.0                                            # the position's money
+    owner = app.test_client()
+    login(owner)
+    text = owner.get("/orders/%d" % card).get_data(as_text=True)
+    assert "Прибыль: <b data-profit>533\u00a0₽</b> = продажа − закупка 120\u00a0₽ + ЕЖ 10\u00a0% 413\u00a0₽" in text
+    assert "Бонус и ЕЖ поставщика" not in text
+    assert _sold_margin(conn, card) == 533.0                                                      # the sale: «Раздел прибыли», Дашборд
+    assert finance_dash.orders_terms(conn, "2026-12-01", "2026-12-03")["margin"] == 413.0
+
+
+def test_the_owners_order_726_as_a_bonus_brand(app_conn):
+    app, conn = app_conn
+    card = _order_726(conn, brand="IKON", supplier="7")                                          # 120 + 4 130 × 17 % = 120 + 702.10
+    line = calc_terms.for_card(conn, orders.get_card(conn, card))
+    assert (line["kind"], line["bonus"], line["ezh"], line["profit"]) == ("bonus", 289.1, 413.0, 822.1)
+    owner = app.test_client()
+    login(owner)
+    text = owner.get("/orders/%d" % card).get_data(as_text=True)
+    assert "Прибыль: <b data-profit>822\u00a0₽</b> = продажа − закупка 120\u00a0₽ + бонус 7\u00a0% + ЕЖ 10\u00a0% 702\u00a0₽" in text
+    assert _sold_margin(conn, card) == 822.1
+
+
+def test_a_loss_on_the_price_shows_the_minus_and_several_positions_sum_up():
+    rows = [{"id": 1, "brand_key": "KUMHO", "season": "", "radius": 0, "supplier_pct": 0.0, "our_pct": 10.0, "valid_from": "2026-11-01"}]
+    one = {"brand_key": "KUMHO", "season": "winter", "diameter": 15, "qty": 1, "supplier_price": 4130.0, "name": "A"}
+    pricing = {"KUMHO|winter": {"pct_small": 6.0, "pct_large": 5.0}}
+    line = calc_terms.order_margin([dict(one, sale_unit=4000.0), dict(one, sale_unit=4250.0, qty=2)], rows, "2026-12-02", pricing)
+    assert line["diff"] == -130.0 + 240.0 and line["ezh"] == 1239.0 and line["profit"] == 1349.0
+    assert [x["profit"] for x in line["lines"]] == [283.0, 1066.0]
+    nosale = calc_terms.order_margin([dict(one, sale_unit=0)], rows, "2026-12-02", pricing)
+    assert nosale["profit"] is None and nosale["no_sale"] == 1 and nosale["ezh"] == 413.0

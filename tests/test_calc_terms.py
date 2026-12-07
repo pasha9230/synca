@@ -71,7 +71,9 @@ def test_a_newer_general_term_does_not_override_an_exact_one_in_force():
 def test_the_order_sums_the_counted_positions_and_counts_the_missing():
     terms = [term(1, season="winter", supplier=7, our=10)]
     line = calc_terms.order_margin([item(qty=4, price=5000), item(brand="NOKIAN"), item(qty=2, price=1000)], terms, "2026-11-15")
-    assert line == {"margin": 3740.0, "pct": 17.0, "counted": 2, "missing": 1, "day": "2026-11-15"}
+    assert {k: line[k] for k in ("margin", "pct", "counted", "missing", "day")} == {"margin": 3740.0, "pct": 17.0, "counted": 2, "missing": 1,
+                                                                              "day": "2026-11-15"}
+    assert line["profit"] is None and line["no_sale"] == 2               # no sale price typed: no profit, never a made-up one
     zero = calc_terms.order_margin([item(qty=4, price=5000), item(qty=0), item(price=0)], terms, "2026-11-15")
     assert zero["counted"] == 1 and zero["missing"] == 0                 # no purchase: not «без условий»
 
@@ -184,15 +186,18 @@ def test_the_card_shows_the_line_to_the_owner_and_the_partner_only(tmp_path):
     card = _order(conn)
     owner = app.test_client()
     login(owner)
-    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in owner.get("/orders/%d" % card).get_data(as_text=True)     # no term: no line, not 0
+    assert "data-terms-margin" not in owner.get("/orders/%d" % card).get_data(as_text=True)     # no term: no line, not 0
     calc_terms.add_term(conn, {"brand_key": "IKON", "season": "winter", "radius": "", "supplier_pct": "7", "our_pct": "10",
                                "valid_from": "2026-11-01"}, "2026-11-01T10:00:00", "o")
     text = owner.get("/orders/%d" % card).get_data(as_text=True)
-    assert "Бонус и ЕЖ поставщика (уже в наценке): <b>3" in text and "(17%)" in text
+    # the whole profit (the owner 2026-12-07): 19 200 − 20 000 = −800, + (7 % + 10 %) × 20 000 = 3 400 → 2 600
+    assert ("Прибыль: <b data-profit>2 600 ₽</b> = продажа − закупка −800 ₽ + бонус 7 % + ЕЖ 10 % 3 400 ₽"
+            in text)
+    assert "поставщика" not in text.split("data-terms-margin", 1)[1].split("</p>", 1)[0]
     partner = as_user(app, conn, "partner1", "partner")
-    assert "Бонус и ЕЖ поставщика (уже в наценке)" in partner.get("/orders/%d" % card).get_data(as_text=True)
+    assert "data-terms-margin" in partner.get("/orders/%d" % card).get_data(as_text=True)
     chats = as_user(app, conn, "chats1", "chats")
-    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in chats.get("/orders/%d" % card).get_data(as_text=True)
+    assert "data-terms-margin" not in chats.get("/orders/%d" % card).get_data(as_text=True)
 
 
 def test_the_card_takes_the_term_of_the_day_the_order_was_made(tmp_path):
