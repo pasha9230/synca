@@ -37,6 +37,7 @@
 <p class="small muted">С {{ data.since }} по {{ data.until }} · сравнение с {{ data.prev_since }} по {{ data.prev_until }}</p></div>
 <button class="dash-theme" type="button" data-ads-theme aria-pressed="false">Тёмная тема</button></header>
 {% if not data.accounts %}
+{% set fin = finance_brief(data.since, data.until) %}{% if fin and fin.accounts %}<p class="small" data-finance-brief>Авито на 1 проданную шину по «Разделу прибыли»: {% for name, a in fin.accounts.items() %}{{ name }} — <b>{{ a.avito_per_tyre|money }}</b>{{ "; " if not loop.last }}{% endfor %}{% if fin.avito_per_tyre is not none %}; всего {{ fin.avito_per_tyre|money }}{% endif %} · <a href="/dashboard?p=custom&from={{ data.since }}&to={{ data.until }}">Дашборд</a></p>{% endif %}
 <section class="card"><div class="empty"><div class="empty-icon">{{ icon("chart") }}</div><h3>Нет аккаунтов с фидом</h3></div></section>
 {% else %}
 {% set t = data.total %}

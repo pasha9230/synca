@@ -162,11 +162,11 @@ def test_the_sort_is_a_link_on_the_head_down_first_then_up(tmp_path):
     assert 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=spend&amp;d=asc"' in page and "Расход ▼" in page
     page = owner.get("/economics/ads?p=7&s=views").get_data(as_text=True)
     assert "Просмотры ▼" in page and 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=views&amp;d=asc"' in page
-    body = page.split("<tbody>", 1)[1]
+    body = page.split('id="ads-tree"', 1)[1].split("<tbody>", 1)[1]
     assert body.index("Основной") < body.index("Шина-Колесо")                             # 500 views against 55
     page = owner.get("/economics/ads?p=7&s=views&d=asc").get_data(as_text=True)
     assert "Просмотры ▲" in page and 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=views"' in page
-    body = page.split("<tbody>", 1)[1]
+    body = page.split('id="ads-tree"', 1)[1].split("<tbody>", 1)[1]
     assert body.index("Шина-Колесо") < body.index("Основной")
     assert 'name="s" value="views"' in page and 'name="d" value="asc"' in page and 'data-preset="30"' in page
 
@@ -178,7 +178,7 @@ def test_the_levels_are_kept_in_the_address_and_for_the_person(tmp_path):
     page = owner.get("/economics/ads").get_data(as_text=True)                              # the bare address: the levels kept
     assert "Группировка: Диаметр → Объявление" in page
     page = owner.get("/economics/ads?g=brand").get_data(as_text=True)
-    assert "Группировка: Бренд</summary>" in page and "Nokian Hakka" not in page.split("<tbody>", 1)[1]      # no level «ad»
+    assert "Группировка: Бренд</summary>" in page and "Nokian Hakka" not in page.split('id="ads-tree"', 1)[1].split("<tbody>", 1)[1]      # no level «ad»
 
 
 def test_the_columns_are_chosen_and_kept_for_the_person(tmp_path):
