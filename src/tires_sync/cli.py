@@ -1306,6 +1306,7 @@ def _cmd_orders_tick(args) -> int:
     _brand_plans(conn)
     _call_tasks(conn)
     _auto_sales(conn)
+    _b2b_levels(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
@@ -1339,6 +1340,20 @@ def _auto_sales(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: автозапись продаж не проверена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _b2b_levels(conn) -> None:
+    """«B2B → Программы»: the levels of this month of the clients with «Продаёт» (b2b_program.recount; the first pass of the month writes
+    them by the tyres of the month before, the others find them written). Off — nothing. A failure is only a warning."""
+    try:
+        from . import b2b_program
+        if not b2b_program.enabled(conn):
+            return
+        stamp = moscow_now().isoformat(timespec="seconds")
+        b2b_program.recount(conn, stamp[:7], stamp)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: уровни B2B-программы не пересчитаны (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _cmd_orders_autosale(args) -> int:

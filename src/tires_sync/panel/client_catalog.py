@@ -13,6 +13,7 @@ import hmac
 import math
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
@@ -24,7 +25,7 @@ from ..suppliers import supplier_of_id
 from . import service
 
 FIELDS = ("brand", "model", "name", "size", "season", "studs", "load", "speed", "runflat", "country", "year", "stock", "warehouse", "price",
-          "photo", "qty", "qty_max")
+          "photo", "qty", "qty_max", "rec", "gain")      # rec / gain: «Продаёт» of «B2B → Программы» only (the recommended price, the gain)
 QTY_DEFAULT = 4                       # «Количество» of «В корзину»: 4, never more than the stock (the owner 2026-11-09)
 # the columns of the client's table a client may hide («Колонки», the owner 2026-11-09); «Шина» and «Количество» always stay
 COLUMNS = (("season", "Сезон"), ("country", "Страна"), ("year", "Год"), ("wh", "Склад"), ("stock", "Остаток"), ("price", "Цена за шт."))
@@ -113,6 +114,19 @@ class Visible:
     warehouse: int                   # 1 or 2
     brand: str                       # the bare key
     brand_label: str
+    rec: Optional[int] = None        # «Продаёт» (b2b_program): our Avito price, the client's price is below it; None — its conditions price it
+    guarded: bool = False            # the hidden guard of our earning shrank the discount (never shown to the client)
+
+
+def _msk_day() -> str:
+    """Today in Moscow (the panel's clock, NOW of the app; outside a request the system clock)."""
+    from datetime import datetime
+    try:
+        from .common import now as utc_now
+        moment = utc_now()
+    except RuntimeError:
+        moment = datetime.utcnow()
+    return (moment + timedelta(hours=3)).date().isoformat()
 
 
 def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> List[Visible]:
@@ -125,6 +139,8 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
     terms = terms_of(conn, login)
     if not priced(terms):
         return []
+    from .. import b2b_program
+    program = b2b_program.pricer(conn, login, _msk_day())     # «Продаёт» on: the program prices it (off: the conditions, as before)
     labels: Dict[str, str] = {}
     out = []
     for offer in offers:
@@ -137,9 +153,15 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
         price = client_price(terms, offer)
         if price is None:
             continue
+        rec, guarded = None, False
+        if program is not None:
+            got = program.price(offer)
+            if got is None:                                             # no Avito price of ours: nothing to give a discount from
+                continue
+            price, rec, guarded = got
         if brand not in labels:
             labels[brand] = resolve_brand(offer.brand_key, ref or {}, brand_map) or (offer.brand_raw or "").strip() or brand.upper()
-        out.append(Visible(offer, price, warehouse, brand, labels[brand]))
+        out.append(Visible(offer, price, warehouse, brand, labels[brand], rec, guarded))
     return out
 
 
@@ -352,7 +374,7 @@ def row(item: Visible, photo: Optional[str], qty: int = QTY_DEFAULT) -> dict:
            "load": o.load or "", "speed": o.speed or "", "runflat": bool(o.runflat), "country": o.country or "", "year": o.mnf_year or "",
            "stock": stock, "warehouse": WAREHOUSE_TOCHKI if item.warehouse == 2 else WAREHOUSE_MAIN, "price": item.price, "photo": photo}
     most = max(1, min(int(o.stock), shop_cart.MAX_QTY))                 # the cart takes no more (shop_cart.put cuts it there too)
-    out.update(qty=min(qty, most), qty_max=most)
+    out.update(qty=min(qty, most), qty_max=most, rec=item.rec, gain=(item.rec - item.price) if item.rec else None)
     return out
 
 

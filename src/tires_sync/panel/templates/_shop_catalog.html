@@ -19,7 +19,7 @@
 <div class="shop-tile-name"><b>{{ r.brand }}</b> {{ r.model or r.name }}</div>
 <div class="shop-tile-meta">{{ r.size }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} · RunFlat{% endif %}</div>
 <div class="shop-tile-meta"><span class="shop-tag">{{ season_icons(r) }}</span> <span class="muted">{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }} шт.</span></div>
-<div class="shop-tile-price"><b class="strong">{{ r.price|money }}</b> <span class="muted">за шт.</span></div>
+<div class="shop-tile-price"><b class="strong">{{ r.price|money }}</b> <span class="muted">за шт.</span>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</div>
 {% if cart %}{{ buy(r) }}{% endif %}</article>{% endfor %}</div>
 {% elif rows %}<div class="table-wrap"><table class="table shop-table">
 <thead><tr><th class="w-thumb"></th><th>Бренд</th><th>Шина</th><th>Размер</th>{% if "season" not in hidden %}<th>Сезон</th>{% endif %}{% if "country" not in hidden %}<th>Страна</th>{% endif %}{% if "year" not in hidden %}<th>Год</th>{% endif %}{% if "wh" not in hidden %}<th>Склад</th>{% endif %}{% if "stock" not in hidden %}<th class="num">Остаток</th>{% endif %}{% if "price" not in hidden %}<th class="num">Цена за шт.</th>{% endif %}{% if cart %}<th class="c-buy">Количество</th>{% endif %}</tr></thead>
@@ -32,7 +32,7 @@
 {% if "country" not in hidden %}<td class="c-country">{{ r.country or "—" }}</td>{% endif %}{% if "year" not in hidden %}<td class="c-year">{{ r.year or "—" }}</td>{% endif %}
 {% if "wh" not in hidden %}<td class="c-wh">{{ r.warehouse }}</td>{% endif %}
 {% if "stock" not in hidden %}<td class="c-stock num">{{ r.stock }} шт.</td>{% endif %}
-{% if "price" not in hidden %}<td class="c-price num"><b class="strong">{{ r.price|money }}</b></td>{% endif %}
+{% if "price" not in hidden %}<td class="c-price num"><b class="strong">{{ r.price|money }}</b>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</td>{% endif %}
 {% if cart %}<td class="c-buy">{{ buy(r) }}</td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
 {% elif mixed is not none %}{% include "_shop_mixed.html" %}
