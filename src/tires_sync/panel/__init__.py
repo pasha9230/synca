@@ -31,7 +31,7 @@ MOSCOW_AUDIT = frozenset({
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
     "order_chain_link", "order_chain_unlink", "order_chat_link", "order_chat_unlink", "order_delete", "order_item_mim", "order_item_purchase", "order_merge", "order_mim_extra", "order_rate", "order_source_point", "point_adjust", "point_adjust_cancel", "point_close", "point_close_cancel", "point_paid", "point_paid_cancel", "point_paid_request", "point_paid_request_closed", "point_rate",
     "order_no_arrival", "order_no_arrival_undone", "order_delete_arrived", "order_done_empty", "return_unagreed", "oth_storage_unreturn", "point_item_fix", "point_item_fix_undone",
-    "order_restore", "order_unmerge", "oth_return", "oth_return_undo", "orders_bulk_delete", "orders_bulk_move", "orders_bulk_undo", "orders_cleanup_new", "orders_empty_delete", "orders_fill_responsible",
+    "order_restore", "order_unmerge", "oth_return", "oth_return_undo", "orders_bulk_delete", "orders_bulk_move", "orders_bulk_undo", "orders_cleanup_new", "orders_empty_delete", "orders_fill_responsible", "orders_km_mark",
     "oth_act_file_added", "oth_act_file_deleted", "oth_act_file_replaced", "oth_act_signed", "oth_buyer_found", "oth_not_taken", "oth_back_on_sale", "oth_sold_early", "oth_issued_early", "oth_return_cancelled", "oth_marks_back", "oth_client_swap", "oth_detach", "oth_item_to_return", "oth_manual_no_id", "oth_manual_no_price",
     "reserve_words", "oth_new_client", "oth_numbers", "oth_reattach", "oth_return_agreed", "oth_return_amount", "oth_return_unagreed", "oth_split", "oth_storage_back", "order_partial_issue",
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
@@ -134,6 +134,15 @@ def create_app(config: dict) -> Flask:
         if number is None:
             return "—"
         return ("−" if round(number) < 0 else "") + "{:,.0f}".format(abs(number)).replace(",", "\u00a0") + "\u00a0₽"
+
+    def money_k(value):
+        """Money to the kopeck where it has kopecks: 11049.54 -> «11 049,54 ₽», 533.0 -> «533 ₽»; «—» on empty."""
+        number = _number(value)
+        if number is None:
+            return "—"
+        cents = int(round(abs(number) * 100))
+        whole = "{:,}".format(cents // 100).replace(",", " ")
+        return ("−" if number < 0 and cents else "") + whole + (",%02d" % (cents % 100) if cents % 100 else "") + " ₽"
 
     def money_delta(value):
         """A change of money: «+1 200 ₽», «−1 200 ₽» (a real minus), «0 ₽»; «—» on empty."""
@@ -243,7 +252,7 @@ def create_app(config: dict) -> Flask:
             return "Вчера"
         return "%d %s%s" % (at.day, months[at.month - 1], "" if at.year == today.year else " %d" % at.year)
 
-    app.jinja_env.filters.update(money=money, money_delta=money_delta, phone=phone)
+    app.jinja_env.filters.update(money=money, money_k=money_k, money_delta=money_delta, phone=phone)
     app.jinja_env.filters.update(dt=dt, dt_at=dt_at, dt_utc=dt_utc, short_dt=short_dt, short_dt_utc=short_dt_utc, day=day, hm=hm, day_label=day_label)
     app.jinja_env.globals["audit_dt"] = audit_dt
 
@@ -394,7 +403,7 @@ def create_app(config: dict) -> Flask:
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 
-    from . import routes, routes_addresses, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
+    from . import routes, routes_addresses, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
 
     routes.register(app)
     tour.register(app)
@@ -415,6 +424,7 @@ def create_app(config: dict) -> Flask:
     routes_points.register(app)
     routes_orders.register(app)
     routes_order_cleanup.register(app)
+    routes_km.register(app)
     routes_order_bulk.register(app)
     routes_chats.register(app)
     from . import routes_handovers
