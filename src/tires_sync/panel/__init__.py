@@ -135,6 +135,15 @@ def create_app(config: dict) -> Flask:
             return "—"
         return ("−" if round(number) < 0 else "") + "{:,.0f}".format(abs(number)).replace(",", "\u00a0") + "\u00a0₽"
 
+    def money_k(value):
+        """Money to the kopeck where it has kopecks: 11049.54 -> «11 049,54 ₽», 533.0 -> «533 ₽»; «—» on empty."""
+        number = _number(value)
+        if number is None:
+            return "—"
+        cents = int(round(abs(number) * 100))
+        whole = "{:,}".format(cents // 100).replace(",", " ")
+        return ("−" if number < 0 and cents else "") + whole + (",%02d" % (cents % 100) if cents % 100 else "") + " ₽"
+
     def money_delta(value):
         """A change of money: «+1 200 ₽», «−1 200 ₽» (a real minus), «0 ₽»; «—» on empty."""
         number = _number(value)
@@ -243,7 +252,7 @@ def create_app(config: dict) -> Flask:
             return "Вчера"
         return "%d %s%s" % (at.day, months[at.month - 1], "" if at.year == today.year else " %d" % at.year)
 
-    app.jinja_env.filters.update(money=money, money_delta=money_delta, phone=phone)
+    app.jinja_env.filters.update(money=money, money_k=money_k, money_delta=money_delta, phone=phone)
     app.jinja_env.filters.update(dt=dt, dt_at=dt_at, dt_utc=dt_utc, short_dt=short_dt, short_dt_utc=short_dt_utc, day=day, hm=hm, day_label=day_label)
     app.jinja_env.globals["audit_dt"] = audit_dt
 
