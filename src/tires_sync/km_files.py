@@ -144,6 +144,24 @@ def find_layout(data: bytes) -> Optional[dict]:
     return None
 
 
+def day_in_file(data: bytes) -> str:
+    """The day written in the file before its table («Остатки на 03.12.2026»): one day only, else "" — never a guess."""
+    found = set()
+    book = _book(data)
+    try:
+        for ws in book.worksheets[:3]:
+            for values in _rows(ws, 5):
+                for value in values:
+                    for d, m, y in re.findall(r"(?<!\d)(\d{2})\.(\d{2})\.(\d{4})(?!\d)", _text(value)):
+                        try:
+                            found.add(date(int(y), int(m), int(d)).isoformat())
+                        except ValueError:
+                            pass
+    finally:
+        book.close()
+    return found.pop() if len(found) == 1 else ""
+
+
 def glance(data: bytes, rows: int = 12) -> List[dict]:
     """The first rows of each sheet, for the form that chooses the columns by hand."""
     book = _book(data)
@@ -441,6 +459,9 @@ def upload(conn, data: bytes, name: str, file_day: str, who: str, today: date, n
     """«Загрузить файл MIM»: kept as it came; the columns found by the headers — the answer at once, else the file waits (draft) for
     the columns chosen by hand (set_layout)."""
     layout = find_layout(data)                                         # also checks it is a table at all
+    file_day = file_day or day_in_file(data)
+    if not file_day:
+        raise FileError("Укажите дату файла MIM: заказы, оформленные позже неё, в файле быть не могут.")
     who = " ".join(str(who or "").split())[:WHO_MAX]
     conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (WHO_KEY, who))
     cur = conn.execute("INSERT INTO km_file (kind, name, created_at, created_by, status, source, source_name, file_day, summary)"

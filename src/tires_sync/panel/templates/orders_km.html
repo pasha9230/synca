@@ -69,10 +69,10 @@
 <form method="post" action="/orders/km/answer" enctype="multipart/form-data" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-once data-km-upload>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Файл MIM (.xlsx, до {{ file_max }} МБ)</span><input type="file" name="file" accept=".xlsx" required></label>
-<label class="field"><span class="label">Дата файла</span><input class="input input--sm" type="date" name="day" value="{{ today }}"></label>
+<label class="field"><span class="label">Дата файла (обязательно)</span><input class="input input--sm" type="date" name="day" value="" title="Пусто — возьмём дату, написанную в файле; её нет — файл не примем"></label>
 <label class="field"><span class="label">Кто разбирается с «Не заказ ИМ»</span><input class="input input--sm" name="who" maxlength="40" value="{{ who }}" placeholder="имя, попадёт в ответ"></label>
 <button class="btn btn--primary">Загрузить файл MIM</button></form>
-<p class="small muted">Колонки «Наименование», «Склад», «Итог / Количество» панель найдёт сама; не нашла — попросит выбрать. Заказы, оформленные позже даты файла, не учитываются.</p></div></section>{% endif %}
+<p class="small muted">Колонки «Наименование», «Склад», «Итог / Количество» панель найдёт сама; не нашла — попросит выбрать. Дата файла обязательна: пусто — возьмём дату, написанную в самом файле (если она там есть). Заказы, оформленные позже даты файла, не учитываются.</p></div></section>{% endif %}
 {% if drafts %}<section class="card"><div class="card-body small">Ждут выбора колонок: {% for d in drafts %}<a href="/orders/km/files/{{ d.id }}">{{ d.source_name }} ({{ d.created_at|short_dt }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</div></section>{% endif %}
 <section class="card"><div class="card-head"><h3>Сформированные файлы</h3></div><div class="table-x"><table class="table" data-km-files>
 <thead><tr><th>Файл</th><th>Создан</th><th>Шт</th><th>Списать / не списывать / не заказ ИМ</th><th>Статус</th><th></th></tr></thead><tbody>

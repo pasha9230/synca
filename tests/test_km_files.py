@@ -105,6 +105,18 @@ def test_the_upload_without_headers_waits_for_the_columns(tmp_path):
     assert f["status"] == km_files.NEW and f["write_off"] == 4 and [o["id"] for o in f["orders"]] == [one]
 
 
+def test_the_day_of_the_file_is_given_or_written_in_the_file_else_no_answer(tmp_path):
+    """The review of 2026-12-07: no day by default — the orders made after the file are not in it, a wrong day gives a wrong answer."""
+    conn = db(tmp_path)
+    done(conn)
+    with pytest.raises(km_files.FileError, match="дату файла"):
+        km_files.upload(conn, mim([("Nokian 205/55/16", "Склад Бета", 4)]), "m.xlsx", "", "", TODAY, NOW, "owner")
+    assert km_files.list_files(conn) == []
+    dated = mim([("Nokian 205/55/16", "Склад Бета", 4)], title=("Остатки на складах на 03.12.2026", None))
+    assert km_files.get_file(conn, km_files.upload(conn, dated, "m.xlsx", "", "", TODAY, NOW, "owner"))["file_day"] == "2026-12-03"
+    assert km_files.get_file(conn, km_files.upload(conn, dated, "m.xlsx", DAY, "", TODAY, NOW, "owner"))["file_day"] == DAY
+
+
 # ---- the rules of the answer -------------------------------------------------------------------------------------------------------------
 
 def test_all_sold_part_and_none_by_the_approved_rules(tmp_path):
@@ -283,7 +295,9 @@ def test_the_pages_upload_make_sent_and_undo(tmp_path):
     assert 'data-km-round="%d"' % answer_id in page and "отмечено 1" in page
     assert post(client, "/orders/km/files/%d/unsend" % answer_id, tok).status_code == 302 and mark_of(conn, one) == ""
     bare = mim([("Nokian 205/55/16", "Склад Бета", 4)], heads=("Товар", "Где", "Шт"))
-    response = client.post("/orders/km/answer", data={"csrf": tok, "file": (io.BytesIO(bare), "b.xlsx")}, content_type="multipart/form-data")
+    assert 'name="day" value=""' in client.get("/orders/km?tab=files").get_data(as_text=True)          # no day by default
+    response = client.post("/orders/km/answer", data={"csrf": tok, "day": "2026-11-26", "file": (io.BytesIO(bare), "b.xlsx")},
+                           content_type="multipart/form-data")
     draft = int(response.headers["Location"].rsplit("/", 1)[1])
     assert "data-km-layout" in client.get("/orders/km/files/%d" % draft).get_data(as_text=True)
     post(client, "/orders/km/files/%d/layout" % draft, tok, sheet="Лист1", head="3", name="A", stock="B", qty="C")
