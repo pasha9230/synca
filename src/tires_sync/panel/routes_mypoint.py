@@ -25,7 +25,7 @@ from datetime import date, timedelta
 
 from flask import abort, current_app, flash, g, jsonify, redirect, render_template, request
 
-from .. import point_notify
+from .. import message_texts, point_notify
 from .. import order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
 from . import income_view
 from .common import author, current_user, get_conn, has_right, login_required, own_point
@@ -1145,7 +1145,7 @@ def register(app) -> None:
                   "href": HERE} for card in cards if reserve.question_open(conn, card, now)]      # of the stay: a new stay rings again
         items += [{"key": "oth-question-%d-%s" % (card["id"], re.sub(r"\D", "", card["entered_at"] or "")), "title": "Заказ № %s: выдали или на точке?"
                    % mgr.label(card), "text": "7-й день на ОТХ", "href": "/my-point?tab=%s" % ("oth" if card["stage"]["code"] == "oth" else "return")} for card in oth_cards
-                  if order_oth.question_open(conn, card)]
+                  if order_oth.question_open(conn, card) and message_texts.enabled(conn, "oth_ask")]     # ТЗ 108: off — no popup (the banner stays to answer)
         today = order_oth.return_day(conn, point_id, now)                      # «Сегодня возврат!»: a new key at 09:00, 12:00 and 15:00
         if today and not today["not_taken"]:                                    # «Водитель не забрал» (G): the sound of the date stops
             items.append({"key": "return-day-%s-%s" % (today["date"].replace("-", ""), today["sound"]), "title": order_oth.RETURN_DAY_TITLE,

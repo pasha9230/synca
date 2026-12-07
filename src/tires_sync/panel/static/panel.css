@@ -933,3 +933,11 @@ a.acc-sum-item:hover{border-color:var(--gray-300);background:var(--gray-50)}
 .acc-fold>summary{cursor:pointer;font-weight:600;min-height:28px;display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap}
 .acc-fold[open]>summary{margin-bottom:var(--s-3)}
 .acc-fold>.card+.card{margin-top:var(--s-4)}
+/* «Заказы» → «B2C» / «B2B» (b2b_orders, 2026-12-07): the tabs scroll sideways on a phone; a new B2B order is lit until taken in work */
+.orders-tabs{margin:0 0 var(--s-3);overflow-x:auto}
+.orders-tabs a{white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.ocard.is-b2b-new{box-shadow:inset 4px 0 0 var(--pend-500);background:var(--pend-50)}
+tr.is-b2b-new>td{background:var(--pend-50)}
+tr.is-b2b-new>td:first-child{box-shadow:inset 4px 0 0 var(--pend-500)}
+.orders-tabs a.orders-tab--hot{color:var(--err-700,#b42318);font-weight:700;background:var(--pend-50);border-radius:var(--r-md) var(--r-md) 0 0;padding:0 10px}
+.b2b-mark{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;line-height:16px;padding:0 6px;margin-right:6px;border-radius:var(--r-full);background:var(--pend-600);color:var(--gray-0);vertical-align:middle}
