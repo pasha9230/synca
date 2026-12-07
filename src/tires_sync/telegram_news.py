@@ -66,15 +66,15 @@ def _handovers(conn, upto: int, top: int, base: str = "") -> List[Tuple[int, str
 
 
 def _b2b_orders(conn, upto: int, top: int, base: str = "") -> List[Tuple[int, str, Tuple[str, ...]]]:
-    from . import critical, orders, shop_cart
+    """The orders of the clients' catalog (shop_order) that lie in the funnel «B2B» (b2b_orders.in_b2b; none: «Передано с точки» as before)."""
+    from . import b2b_orders, critical, orders
     base = _base(conn, base)
     out = []
     for (order_id,) in conn.execute("SELECT order_id FROM shop_order WHERE order_id > ? AND order_id <= ? ORDER BY order_id", (upto, top)):
         card = orders.get_card(conn, order_id)
-        if card is None:
+        if card is None or not b2b_orders.in_b2b(conn, order_id):
             continue
-        text = shop_cart.message(card, card.get("client_name") or "", sum(i["qty"] * i["sale_unit"] for i in card["items"]),
-                                 base + "/orders/%d" % order_id if base else "")
+        text = b2b_orders.message(card, sum(i["qty"] * i["sale_unit"] for i in card["items"]), base + "/orders/%d" % order_id if base else "")
         # everything goes to Telegram (the setting off): the order's own alert reached its responsible there already (routes_shop._after_order)
         skip = (card.get("responsible") or "",) if critical.telegram_allowed(False) else ()
         out.append((order_id, text, skip))

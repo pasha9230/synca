@@ -99,3 +99,27 @@ def test_a_handover_switched_off_stays_off_telegram_and_the_settings_name_it_pla
 def test_other_news_still_do_not_go_to_telegram(w):
     how = order_notify.tell_people(w["conn"], w["box"], ["zaman"], "Обычная новость", tg_http=w["http"], now=NOW)
     assert w["http"].tg == [] and "только критичное" in how
+
+
+# --- «Новый B2B-заказ» -----------------------------------------------------------------------------------------------------------------
+
+def _b2b_chats(tg):
+    import json
+    return sorted(json.loads(c[3])["chat_id"] for c in tg.calls if "sendMessage" in c[1] and "Новый B2B-заказ" in json.loads(c[3])["text"])
+
+
+def test_a_new_b2b_order_goes_to_the_office_once_while_only_the_critical_go(tmp_path):
+    from test_b2b_orders_tab import placed
+    assert critical.TELEGRAM_ONLY_CRITICAL is True
+    s = placed(tmp_path)                                                  # the owner (1000), the partner-manager zaman1 (555), oper1 (777)
+    assert _b2b_chats(s["tg"]) == ["1000", "555", "777"]                  # the viewer and the client: never
+    assert telegram_news.tell_new(s["conn"], s["app"].config["SECRET_BOX"], NOW, tg_http=s["tg"]) == 0
+    assert _b2b_chats(s["tg"]) == ["1000", "555", "777"]                  # the minute of the chats does not repeat it
+
+
+def test_a_new_b2b_order_switched_off_stays_off_telegram(tmp_path, monkeypatch):
+    from test_b2b_orders_tab import placed
+    real = telegram_news.is_on
+    monkeypatch.setattr(telegram_news, "is_on", lambda conn, kind: False if kind == "b2b_order" else real(conn, kind))
+    s = placed(tmp_path)
+    assert _b2b_chats(s["tg"]) == []

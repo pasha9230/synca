@@ -6,8 +6,8 @@ responsible. It is lit on the tab (bright, with the count), in the menu «Зак
 the office (bell_rows) until a person moves it on and somebody answers for it.
 
 A new order of the catalog is told to the office the way of «Передать клиента» (chat_handover): every active owner / partner / operator
-(chat_handover.recipients: the owner's login of the alerts first) gets a Telegram message (routes_shop: order_notify.tell_people, while
-critical.py lets such news go there; else the bell row is the message). No task (the owner 2026-12-07). Money, stages and rules are not touched."""
+(chat_handover.recipients: the owner's login of the alerts first) gets a Telegram message (routes_shop → telegram_news: also while only
+the critical go to Telegram, the owner 2026-12-07; its own switch in «Настройки → Уведомления»). No task (the owner 2026-12-07). Money, stages and rules are not touched."""
 from __future__ import annotations
 
 import logging
