@@ -7,13 +7,14 @@ import sqlite3
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import km_files, km_mark, km_queue, order_points as points_store
+from .. import km_auto, km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
 from .common import author, get_conn, has_right, login_required
 from .routes_orders import local_iso, local_now
 
 LOOK = ("supplier", "oth_return")                     # the owner, the partner, the operator (NEEDS checks only a POST)
-TABS = {"overview": "Обзор", "queue": "К списанию", "unreal": "Не реализовано", "files": "Файлы", "history": "История"}
+TABS = {"overview": "Обзор", "queue": "К списанию", "unreal": "Не реализовано", "files": "Файлы", "schedule": "Расписание и отправка",
+        "history": "История"}
 
 
 def _int(value):
@@ -44,7 +45,8 @@ def register(app) -> None:
                     returned_days=km_queue.RETURNED_DAYS, rows=None, unreal=None)
         if tab == "overview":                                                # only the totals
             rows, unreal = km_queue.queue(conn, today, with_bonus=True), km_queue.unrealized(conn, today)
-            data.update(rows=rows, unreal=unreal, view=km_queue.overview(rows, unreal, len(km_queue.queue(conn, today, no_number=True))))
+            data.update(rows=rows, unreal=unreal, view=km_queue.overview(rows, unreal, len(km_queue.queue(conn, today, no_number=True))),
+                        auto=km_auto.overview(conn, local_now().replace(microsecond=0)))
         elif tab == "queue":
             rows = km_queue.queue(conn, today, no_number=nonum, with_bonus=not nonum)
             shown = km_queue.filtered(rows, **f)
@@ -61,6 +63,10 @@ def register(app) -> None:
                         today=today.isoformat(), file_max=km_files.FILE_MAX // (1024 * 1024))
         elif tab == "history":
             data.update(rounds=km_files.history(conn))
+        elif tab == "schedule":
+            data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
+                        vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
+                        days_max=km_auto.DAYS_MAX)
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
@@ -268,3 +274,44 @@ def register(app) -> None:
             flash("Отправка отменена. Снята отметка: %d; не тронуты (дата менялась или заказ в другом отправленном файле): %d."
                   % (got["removed"], got["kept"] + got["passed"]), "ok")
         return redirect("/orders/km/files/%d" % file_id)
+
+    # ---- «Расписание и отправка» (km_auto, stage 3) ------------------------------------------------------------------------------------
+
+    def _schedule_do(do):
+        conn = get_conn()
+        try:
+            text = do(conn)
+        except km_auto.AutoError as err:
+            flash(str(err))
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+        else:
+            flash(text, "ok")
+        return redirect("/orders/km?tab=schedule")
+
+    @app.route("/orders/km/schedule/add", methods=["POST"])
+    @login_required
+    def orders_km_schedule_add():
+        return _schedule_do(lambda conn: km_auto.add_schedule(conn, request.form.get("weekday"), request.form.get("at"), local_iso(), author())
+                            and "Расписание добавлено.")
+
+    @app.route("/orders/km/schedule/<int:sid>/toggle", methods=["POST"])
+    @login_required
+    def orders_km_schedule_toggle(sid):
+        return _schedule_do(lambda conn: "Расписание включено." if km_auto.toggle_schedule(conn, sid, local_iso(), author()) else "Расписание выключено.")
+
+    @app.route("/orders/km/schedule/<int:sid>/delete", methods=["POST"])
+    @login_required
+    def orders_km_schedule_delete(sid):
+        return _schedule_do(lambda conn: km_auto.delete_schedule(conn, sid, local_iso(), author()) or "Расписание удалено.")
+
+    @app.route("/orders/km/settings", methods=["POST"])
+    @login_required
+    def orders_km_settings():
+        return _schedule_do(lambda conn: km_auto.save_settings(conn, request.form, local_iso(), author()) and "Настройки сохранены.")
+
+    @app.route("/orders/km/mail", methods=["POST"])
+    @login_required
+    def orders_km_mail():
+        return _schedule_do(lambda conn: km_auto.save_mail(conn, request.form, local_iso(), author()) and "Почта и шаблон письма сохранены (письма пока не отправляются).")
