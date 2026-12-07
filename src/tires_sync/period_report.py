@@ -349,8 +349,17 @@ def _money_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
         if not has and not avito.get(a["label"]):
             out.append(_issue("noexp:%s:avito:%s" % (key, a["label"]), "noexp", "warn", "Расходы не внесены",
                               "Авито аккаунта «%s» за период не внесено в «Расходы»." % a["label"], "/finance", "Расходы"))
+    # «Расходы не внесены?» (the owner 2026-12-07): only an article that repeats — typed in the panel (not of an import, nor on the days of
+    # an imported / checked period) in two different months at least; a one-off article is never asked for again
     p_start, p_end = finance_dash.previous(start, end)
-    was = {e["article"] for e in finance.list_expenses(conn, p_start, p_end)} - {finance_split.POINTS_ARTICLE}
+    all_inside = finance_dash._inside(finance_split.imports(conn))
+    typed = [(e["article"], e["day"][:7]) for e in finance.list_expenses(conn, "2020-01-01", end)
+             if e["batch_id"] is None and all_inside(e["day"]) is None]
+    months: Dict[str, set] = {}
+    for article, month in typed:
+        months.setdefault(article, set()).add(month)
+    was = {e["article"] for e in finance.list_expenses(conn, p_start, p_end) if e["batch_id"] is None and all_inside(e["day"]) is None}
+    was = {a for a in was if len(months.get(a, ())) >= 2} - {finance_split.POINTS_ARTICLE}
     now = {e["article"] for e in expenses}
     for article in sorted(was - now):
         if finance_dash.AVITO_ARTICLE.match(article):
@@ -896,7 +905,7 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
         rows.append(("   в т.ч. выплаты точкам, ₽", split["by_kind"]["points"], money))
     if "terms" in report["now"]:                     # a report closed before 2026-12-01 has none: it is not counted again
         terms = report.get("terms")
-        rows.append(("Доходность по «Условиям расчёта», ₽ (отдельно, в прибыль не входит)",
+        rows.append(("Бонус и ЕЖ поставщика (уже в наценке), ₽",
                      report["now"]["terms"] if report["now"]["terms"] is not None else "нет условий", money))
         if terms and terms.get("missing"):
             rows.append(("   заказов с позициями без условий", terms["missing"], "0"))

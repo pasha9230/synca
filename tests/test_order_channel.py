@@ -55,7 +55,8 @@ def test_a_channel_chosen_by_hand_counts_the_order_there(tmp_path):
     r = fs.compute(conn, "2026-11-16", "2026-11-30")
     acc2 = next(a for a in r["accounts"] if a["label"] == "Акк-2")
     assert acc2["profit"] == 8000 and acc2["sold"] == 4 and not r["problems"]
-    assert {p["name"]: p["share"] for p in r["people"]} == {"Партнёр А": 8000, "Партнёр Б": 0}
+    # the net: 8 000 − the points' accrual of «Пункты выдачи» 300 (4 tyres × 75, an expense by itself since 2026-12-07)
+    assert {p["name"]: p["share"] for p in r["people"]} == {"Партнёр А": 7700, "Партнёр Б": 0}
     assert r["total"]["profit"] == before["total"]["profit"] and r["total"]["revenue"] == before["total"]["revenue"]
     assert any("Канал продажи: «без канала» → «Акк-2» (выбран вручную)" in e["text"] for e in orders.list_events(conn, 1))
     order_channel.set_channel(conn, 1, "0", NOW, "owner")
@@ -84,7 +85,7 @@ def test_without_a_channel_the_report_asks_for_it_with_the_action_and_a_channel_
     order_channel.set_channel(conn, 1, chan(conn, "Сайт"), NOW, "owner")
     found = [i for i in pr.build(conn, "custom", "2026-11-16", "2026-11-30")["issues"] if i["kind"] in ("noacc", "noshare")]
     assert [(i["title"], i["link"]) for i in found] == [("Задайте доли канала", "/finance/split/settings")]
-    assert "«Сайт»" in found[0]["text"] and "8 000" in found[0]["text"]
+    assert "«Сайт»" in found[0]["text"] and "7 700" in found[0]["text"]                     # 8 000 − the points' 300
     order_channel.set_channel(conn, 1, chan(conn, "Акк-1"), NOW, "owner")
     assert not [i for i in pr.build(conn, "custom", "2026-11-16", "2026-11-30")["issues"] if i["kind"] in ("noacc", "noshare")]
 
