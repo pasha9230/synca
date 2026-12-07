@@ -300,17 +300,17 @@ def _profits(conn, card: dict, sold: bool) -> Dict[int, Tuple[float, float, floa
     from . import calc_terms
     terms, day, pricing = calc_terms.list_terms(conn), calc_terms.order_day(conn, card), calc_terms.pricing_of(conn)
     out = {}
-    for item in card["items"]:
-        qty, buy, sell = int(item["qty"]), round(float(item["supplier_price"]), 2), round(float(item["sale_unit"]), 2)
-        if qty < 1 or buy <= 0:
+    for item in card["items"]:                       # the one count of the expected profit (calc_terms.position_profit)
+        try:                                         # the unit prices to the kopeck, as the table always counted them (written rows keep their sums)
+            item = dict(item, supplier_price=round(float(item.get("supplier_price") or 0), 2), sale_unit=round(float(item.get("sale_unit") or 0), 2))
+        except (TypeError, ValueError):
             continue
-        term = calc_terms.pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing)
-        if term is None:
+        one = calc_terms.position_profit(item, terms, day, pricing)
+        if one is None:
             continue
-        purchase, sale = round(buy * qty, 2), round(sell * qty, 2)
-        cond, own = round(purchase * term["supplier_counted"] / 100.0, 2), round(purchase * term["our_pct"] / 100.0, 2)
-        profit = round(sale - purchase + cond + own, 2)
-        out[item["id"]] = (profit, round(profit * 100.0 / sale, 1) if sale else 0.0, cond, own)
+        sale = one["sale"] or 0.0
+        profit = round(sale - one["purchase"] + one["bonus"] + one["ezh"], 2)
+        out[item["id"]] = (profit, round(profit * 100.0 / sale, 1) if sale else 0.0, one["bonus"], one["ezh"])
     return out
 
 
