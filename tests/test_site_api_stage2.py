@@ -279,3 +279,11 @@ def test_no_secret_or_too_many_waiting_queues_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(site_hooks, "PENDING_MAX", 2)
     assert site_hooks.enqueue(conn, "catalog.changed", {"rev": 1}, NOW) and site_hooks.enqueue(conn, "catalog.changed", {"rev": 2}, NOW)
     assert site_hooks.enqueue(conn, "catalog.changed", {"rev": 3}, NOW) is None and site_hooks.pending(conn) == 2
+
+
+def test_points_never_send_the_managers_name_or_phone():
+    """A person's data (the manager of a point) is not sent to the site until the owner says so (2026-12-07)."""
+    import inspect
+    from tires_sync import site_catalog
+    src = inspect.getsource(site_catalog.points)
+    assert '"managerName": ""' in src and 'phone = ""' in src

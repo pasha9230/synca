@@ -186,15 +186,14 @@ def offers(conn, ids: List[str]) -> List[dict]:
 
 def points(conn) -> List[dict]:
     """The points (TsPoint) without the test ones; the fields of the showcase are the site's own (not kept here yet): defaults."""
-    from . import connections
     test = oth_stock._test_points(conn)
     out = []
     for r in conn.execute("SELECT id, name, address, hours, map_url, manager_name, manager_phone, webmim_address_id, where_text FROM point "
                           "ORDER BY id"):
         if r[0] in test:
             continue
-        phone = connections.normalize_phone(r[6]) or ""
-        out.append({"id": r[0], "name": r[1], "address": r[2] or "", "hours": r[3] or "", "mapUrl": r[4] or "", "managerName": r[5] or "",
+        phone = ""        # the manager's name and phone are a person's data: not sent to the site until the owner says so (2026-12-07)
+        out.append({"id": r[0], "name": r[1], "address": r[2] or "", "hours": r[3] or "", "mapUrl": r[4] or "", "managerName": "",
                     "managerPhone": phone, "pickup": bool((r[7] or "").strip()), "whereText": r[8] or "",
                     "site": {"slug": "", "visible": True, "lat": None, "lng": None, "phone": phone, "posts": 0, "slotMinutes": 60, "services": []},
                     "updatedAt": ""})
