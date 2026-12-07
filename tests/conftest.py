@@ -77,3 +77,16 @@ def telegram_for_everything(monkeypatch):
     (repeats, routes, failures), which stay in that mode; the rule «only the critical» is tested in test_critical.py."""
     from tires_sync import critical
     monkeypatch.setattr(critical, "TELEGRAM_ONLY_CRITICAL", False)
+
+@pytest.fixture(autouse=True, scope="session")
+def panel_routes_imported_first():
+    """The routes of the panel are imported by the first app of a worker (panel.create_app) and take `local_iso` of routes_orders by name
+    (`from .routes_orders import local_iso`). A test that patches routes_orders.local_iso before its first make_app made those modules keep
+    the fake clock for every later test of the worker (CI 2026-12-07: «Удалить пустые заказы», the call button of the site). Imported here
+    once, before any test, they bind the real clock."""
+    import importlib
+    import pkgutil
+    from tires_sync import panel
+    for module in pkgutil.iter_modules(panel.__path__):
+        if module.name.startswith("routes"):
+            importlib.import_module("tires_sync.panel." + module.name)
