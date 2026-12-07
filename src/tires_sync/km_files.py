@@ -57,7 +57,7 @@ BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиан
           "viatti": "viatti", "landsail": "landsail", "sailun": "sailun", "magnetto": "magnetto", "attar": "attar", "nexen": "nexen",
           "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon"}      # the script's and two Russian spellings more
 DROP = {"ш", "xl", "cn", "korea", "tyres", "ikon", "wintercraft", "id"}        # as the script
-_SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})")
+_SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})(?:c(?![a-zа-я\d]))?")     # «16C» stuck to it: the size
 _LOAD = re.compile(r"\d{2,3}(/\d{2,3})?c?")
 _LOAD_SPEED = re.compile(r"\d{2,3}(/\d{2,3})?c?[a-zа-я]")
 

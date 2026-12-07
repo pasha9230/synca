@@ -90,6 +90,13 @@ def test_the_index_of_load_is_dropped_only_right_after_the_size_and_the_speed():
     assert k("Pirelli 225/45/17 W 91 Cinturato P7 RunFlat") != k("Pirelli 225/45/17 W 91 Cinturato P7")
 
 
+def test_a_c_stuck_to_the_size_is_no_index_of_speed():
+    """The third review of 2026-12-07: «16C» (a light truck tyre) is the size, the «R» after it the index of speed."""
+    k = km_files.key
+    assert k("Kumho 195/75/16C R 107/105 Portran KC53") == k("Kumho 195/75 R16C 107/105R Portran KC53") == k("Kumho 195/75/16 R 107/105 Portran KC53")
+    assert k("Kumho 195/75/16C R 107/105 Portran KC53") == "kumho 195/75/16 portran kc53"
+
+
 def test_the_warehouse_is_the_point_by_its_name_or_by_the_words():
     """The review of 2026-12-07: the point's own name exactly or a word of WAREHOUSES — never a short name found inside another."""
     names = ["Бета", "Гамма"]
