@@ -191,8 +191,9 @@ def test_the_card_shows_the_line_to_the_owner_and_the_partner_only(tmp_path):
                                "valid_from": "2026-11-01"}, "2026-11-01T10:00:00", "o")
     text = owner.get("/orders/%d" % card).get_data(as_text=True)
     # the whole profit (the owner 2026-12-07): 19 200 − 20 000 = −800, + (7 % + 10 %) × 20 000 = 3 400 → 2 600
-    assert ("Прибыль: <b data-profit>2 600 ₽</b> = продажа − закупка −800 ₽ + бонус 7 % + ЕЖ 10 % 3 400 ₽"
+    assert ("Прибыль: <b data-profit>2 600 ₽</b> = продажа 19 200 ₽ − закупка 20 000 ₽ <span data-concession"
             in text)
+    assert "(уступка −800 ₽)</span> + бонус/ЕЖ 17 % 3 400 ₽" in text
     assert "поставщика" not in text.split("data-terms-margin", 1)[1].split("</p>", 1)[0]
     partner = as_user(app, conn, "partner1", "partner")
     assert "data-terms-margin" in partner.get("/orders/%d" % card).get_data(as_text=True)
