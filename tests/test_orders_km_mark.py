@@ -22,10 +22,12 @@ OTH_SPLIT = True                                  # «На ОТХ» as productio
 APP_NOW = lambda: dt.datetime(2026, 11, 26, 9, 0, 0)    # noqa: E731 — UTC, 12:00 in Moscow: the day is 2026-11-26
 
 
-def blank(conn, number="", marked="", name="Иван"):
+def blank(conn, number="", marked="", name="Иван", code="done"):
+    """An order on «Выполнено» (the fix of 2026-12-07: only the sold orders are marked) with a № MIM, put there without the checks."""
     card_id = orders.create_card(conn, {"source": "avito", "deal_kind": "webmim", "responsible": "owner", "client_name": name},
                                  "2026-11-20T10:00:00", "owner", require_contact=False)
-    conn.execute("UPDATE order_card SET webmim_number = ?, codes_written_off_at = ? WHERE id = ?", (number, marked, card_id))
+    conn.execute("UPDATE order_card SET webmim_number = ?, codes_written_off_at = ?, stage_id = ? WHERE id = ?",
+                 (number, marked, stage(conn, code)["id"], card_id))
     conn.commit()
     return card_id
 
@@ -69,6 +71,7 @@ def test_the_google_sheet_gets_the_tick_on_its_next_send(tmp_path):
     turn_on(conn, box)
     fake = FakeScript()
     mine = placed(conn, webmim_number="7001")
+    orders.move_card(conn, mine, stage(conn, "done")["id"], NOW, "owner")
     sheet.flush(conn, box, fake, NOW)
     assert fake.rows and all(r["Списание"] is False for r in fake.rows.values())
     plan = km_mark.preview(conn, "7001")
@@ -112,9 +115,10 @@ def test_only_the_owner_and_the_partner(tmp_path):
     assert mark_of(conn, one) == "2026-11-26"
 
 
-def test_the_tyres_on_oth_mark_the_clients_row_of_the_sheet_and_the_record(tmp_path):
-    """The main case (review 2026-12-07): the tyres went to «На ОТХ» — the client's order is «7002 О» (its row is in the sheet), the record of
-    storage holds «7002». The number pasted marks both, and the row of the sheet gets «Списание»."""
+def test_the_tyres_on_oth_are_not_marked_neither_the_clients_order_nor_the_record(tmp_path):
+    """The fix of 2026-12-07 (115 numbers pasted showed 119 orders): the tyres went to «На ОТХ» — the client's order «7002 О» is cancelled,
+    the record of storage holds «7002» on «На ОТХ»: nothing of them is sold, so the number marks neither (they are listed «не отмечаем»)
+    and the row of the sheet keeps «Списание» empty. (#202 marked both; the sale of these tyres later is marked — tests/test_km_section.py.)"""
     conn = db(tmp_path)
     box = SecretBox(Fernet.generate_key())
     turn_on(conn, box)
@@ -127,7 +131,22 @@ def test_the_tyres_on_oth_mark_the_clients_row_of_the_sheet_and_the_record(tmp_p
     sheet.flush(conn, box, fake, NOW)
     assert fake.rows and all(r["Списание"] is False for r in fake.rows.values())
     plan = km_mark.preview(conn, "7002")
-    assert sorted(o["id"] for o in plan["mark"]) == sorted([mine, x]) and plan["missing"] == []
-    km_mark.apply(conn, [o["id"] for o in plan["mark"]], "2026-10-23", "2026-10-23T12:30:00", "owner")
+    assert plan["mark"] == [] and sorted(o["id"] for o in plan["skip"]) == sorted([mine, x]) and plan["missing"] == []
+    assert dict(plan["stages"]) == {orders.stage_name(conn, "cancel"): 1, orders.stage_name(conn, "oth"): 1}
+    with pytest.raises(orders.OrderError):
+        km_mark.apply(conn, [o["id"] for o in plan["mark"]], "2026-10-23", "2026-10-23T12:30:00", "owner")
+    assert km_mark.apply(conn, [mine, x], "2026-10-23", "2026-10-23T12:30:00", "owner") == {"marked": 0, "skipped": 2}
     sheet.flush(conn, box, fake, LATER)
-    assert all(r["Списание"] is True for r in fake.rows.values())
+    assert all(r["Списание"] is False for r in fake.rows.values())
+
+
+def test_the_preview_shows_what_is_not_marked_by_stage(tmp_path):
+    app = make_app(tmp_path, NOW=APP_NOW)
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, "2026-11-20T10:00:00")
+    one, new = blank(conn, "5001"), blank(conn, "5001 О", code="cancel")
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/orders/km-mark", tok, numbers="5001").get_data(as_text=True)
+    assert "Будет отмечено: 1" in page and 'name="order" value="%d"' % new not in page
+    assert "Не отмечаем (шины не проданы): <b>1</b>" in page and "не отмечаем: этап" in page and "data-km-chips" in page
