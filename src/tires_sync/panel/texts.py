@@ -584,6 +584,9 @@ _MORE_TEXTS = {
     "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s" % (
         d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else "",
         "" if "hook" not in d else ", вебхук " + ("задан" if d.get("hook") else "не задан")),
+    "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
+        "; ".join(d.get("changes") or []) or "без изменений",
+        "" if d.get("then") is None else " (было на сайте %s, станет %s)" % (d.get("now", "—"), d.get("then"))),
     "site_webhook_secret": lambda d: "Выпущен новый секрет вебхука сайта (прежний больше не действует)",
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),

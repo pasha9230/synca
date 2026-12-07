@@ -1,0 +1,43 @@
+{# «Подключения → Сайт → Что выгружать» (site_filters, the owner 2026-12-07): «Как на Авито» or the site's own brands, seasons, radii, types
+   of car and suppliers; «Проверить» shows what changes, «Сохранить» keeps it; the catalog of the site takes it at its next refresh #}
+{% set r = export.rule %}{% set c = export.choices %}{% set own = r.mode == 'own' %}
+<section class="card">
+{% if can_post("connections_site_filters") %}<form method="post" action="/connections/site/filters">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="card-head"><h3>Что выгружать на сайт</h3><span class="help-q" tabindex="0" data-tip="Отдельно от Авито: на Авито и в фиде ничего не меняется. Цены на сайте те же, что на Авито; позиция без цены на сайт не уходит. Изменения применятся при ближайшем обновлении каталога (вместе с циклом фида).">?</span></div>
+<div class="card-body stack">
+<p class="small muted">Сейчас на сайте: {{ export.on_site }} поз.{% if not has_key %} · ключ сайта не выпущен — каталог на сайт не выгружается{% endif %}</p>
+{% if export.counts %}{% set n = export.counts %}<div class="flash flash--ok" data-site-preview><div class="flash-text"><b>Сейчас на сайте {{ n.now }} → станет {{ n.then }}</b> (снимется {{ n.removed }}, добавится {{ n.added }}). Пока ничего не сохранено.</div></div>{% endif %}
+<div class="stack">
+<label class="check"><input type="radio" name="mode" value="avito"{% if not own %} checked{% endif %}> <b>Как на Авито</b> — те же бренды, сезоны и исключения, что в общих настройках Авито</label>
+<label class="check"><input type="radio" name="mode" value="own"{% if own %} checked{% endif %}> <b>Свои настройки</b> — то, что отмечено ниже</label>
+</div>
+<p class="small muted">Отметки ниже работают только в режиме «Свои настройки». Пока выбран «Как на Авито», они сохраняются, но не применяются.</p>
+<label class="check"><input type="checkbox" name="points_always" value="1"{% if r.points_always %} checked{% endif %}> Шины на точках показывать всегда (даже если бренд, сезон или радиус не отмечены)</label>
+
+<h4>Бренды <span class="small muted">(только бренды с ценой: без цены позиция на сайт не уходит)</span></h4>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><input class="input" type="search" placeholder="Найти бренд" data-brand-filter="site-brands" aria-label="Найти бренд" style="max-width:260px">
+<label class="check"><input type="checkbox" data-check-all="brand"> Все / никакие</label></div>
+<div class="table-x" style="max-height:360px;overflow-y:auto"><table class="table small" id="site-brands"><thead><tr><th></th><th>Бренд</th><th class="num">Позиций с ценой</th></tr></thead><tbody>
+{% for b in c.brands %}<tr data-name="{{ b.name|lower }}"><td><input type="checkbox" name="brand" value="{{ b.key }}" id="sb-{{ loop.index }}"{% if b.key in r.brands %} checked{% endif %}></td><td><label for="sb-{{ loop.index }}">{{ b.name }}</label></td><td class="num">{{ b.count }}</td></tr>
+{% else %}<tr><td colspan="3" class="muted">В выгрузке нет позиций с ценой.</td></tr>{% endfor %}
+</tbody></table></div>
+
+<h4>Сезон</h4>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for key, name in export.season_names.items() %}<label class="check"><input type="checkbox" name="season" value="{{ key }}"{% if key in r.seasons %} checked{% endif %}> {{ name }}</label>{% endfor %}</div>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap"><span class="small muted">Зимние:</span>{% for key, name in export.stud_names.items() %}<label class="check"><input type="checkbox" name="stud" value="{{ key }}"{% if key in r.studs %} checked{% endif %}> {{ name }}</label>{% endfor %}</div>
+
+<h4>Радиус</h4>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for d in c.radii %}<label class="check"><input type="checkbox" name="radius" value="{{ d }}"{% if d in r.radii %} checked{% endif %}> R{{ d }}</label>{% endfor %}</div>
+
+<h4>Тип авто</h4>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for t in c.cars %}<label class="check"><input type="checkbox" name="car" value="{{ t.key }}"{% if t.key in r.car_types %} checked{% endif %}> {{ t.name }}</label>{% endfor %}</div>
+
+{% if c.suppliers|length > 1 %}<h4>Поставщики</h4>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for s in c.suppliers %}<label class="check"><input type="checkbox" name="supplier" value="{{ s.id }}"{% if s.id in r.suppliers %} checked{% endif %}> {{ s.name }}</label>{% endfor %}</div>
+{% else %}{% for s in c.suppliers %}<input type="hidden" name="supplier" value="{{ s.id }}">{% endfor %}{% endif %}
+<p class="small muted">Новые бренды, радиусы и типы, которые появятся в выгрузке позже, на сайт не уйдут, пока их не отметить. Минимальный остаток — на вкладке «Подключение» ({{ min_stock }} шт.).</p>
+</div>
+<div class="card-foot row" style="gap:var(--s-2)"><button class="btn btn--secondary" name="do" value="preview">Проверить, что изменится</button><button class="btn btn--primary" name="do" value="save">Сохранить</button></div>
+{% if can_post("connections_site_filters") %}</form>{% else %}</fieldset>{% endif %}
+</section>
