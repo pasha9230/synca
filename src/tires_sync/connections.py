@@ -372,8 +372,10 @@ def _file_phone(conn, account_id: int) -> str:
         return ""
 
 
-def effective_settings(conn, account_id: int, settings):
-    """General settings with this account's own addresses, phone, price delta, stock threshold and own prices of positions."""
+def effective_settings(conn, account_id: int, settings, account_brands: bool = True):
+    """General settings with this account's own addresses, phone, price delta, stock threshold, own prices of positions and brands.
+    `account_brands`: the brands switched off on the account's tab «Бренды» join the excluded ones (account_brands.py); False for the
+    general views that only take the first account's prices (catalog, economics, orders), so a brand one feed does not carry stays there."""
     pricing = get_account_pricing(conn, account_id)
     changes = {}
     identity = get_avito_identity(conn, account_id)
@@ -392,6 +394,11 @@ def effective_settings(conn, account_id: int, settings):
             for key, rule in settings.pricing.items()}
     if pricing["min_stock"] is not None:
         changes["min_stock"] = pricing["min_stock"]
+    if account_brands:
+        from .account_brands import off as brands_off
+        narrowed = brands_off(conn, account_id)
+        if narrowed - set(settings.excluded_brands):                 # none switched off: the settings stay the very same object
+            changes["excluded_brands"] = frozenset(set(settings.excluded_brands) | narrowed)
     prefix = "%d:" % account_id
     own = {key[len(prefix):]: value for key, value in settings.price_overrides.items() if key.startswith(prefix)}
     if own or settings.own_prices:                                 # only this account's own prices, never another's
