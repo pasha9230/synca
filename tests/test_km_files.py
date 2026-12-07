@@ -273,7 +273,7 @@ def test_sent_marks_the_orders_and_the_sheet_and_the_undo_takes_it_off(tmp_path)
     assert all(r["Списание"] is True for r in fake.rows.values())
     with pytest.raises(km_files.FileError, match="уже"):                       # the second press
         km_files.send(conn, file_id, "2026-11-22", NOW, "owner")
-    assert mark_of(conn, mine) == DAY and km_files.get_file(conn, file_id)["marked"] == [[mine, DAY]]
+    assert mark_of(conn, mine) == DAY and km_files.get_file(conn, file_id)["marked"] == [[mine, DAY, km_files._last_mark_event(conn, mine)]]
     assert km_files.unsend(conn, file_id, "2026-11-21T14:00:00", "owner") == {"removed": 1, "kept": 0, "passed": 0}
     assert mark_of(conn, mine) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW
     sheet.flush(conn, box, fake, "2026-11-21T15:00:00")
@@ -292,6 +292,20 @@ def test_the_undo_takes_off_only_its_own_marks(tmp_path):
     conn.commit()
     assert km_files.unsend(conn, file_id, NOW, "owner") == {"removed": 0, "kept": 1, "passed": 0}
     assert mark_of(conn, one) == "2026-11-25" and mark_of(conn, two) == "2026-11-20"
+
+
+def test_the_undo_leaves_a_mark_set_again_by_hand_the_same_day(tmp_path):
+    """The review of 2026-12-07: the same date is not enough — the last record of the mark in the order's journal must be this sending's.
+    Taken off and set again by hand in the card the same day: that mark is the person's, «Отменить отправку» keeps it."""
+    conn = db(tmp_path)
+    one = done(conn)
+    file_id = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
+    km_files.send(conn, file_id, DAY, NOW, "owner")
+    orders.add_event(conn, one, NOW, "partner1", "field", "Списание кодов маркировки: снято")
+    orders.add_event(conn, one, NOW, "partner1", "field", "Списание кодов маркировки: отмечено")
+    conn.commit()
+    assert km_files.unsend(conn, file_id, NOW, "owner") == {"removed": 0, "kept": 1, "passed": 0}
+    assert mark_of(conn, one) == DAY
 
 
 def test_an_order_in_two_files_keeps_the_mark_while_one_of_them_is_sent(tmp_path):
@@ -332,7 +346,7 @@ def test_the_pages_upload_make_sent_and_undo(tmp_path):
     assert client.get("/orders/km/files/%d/download" % answer_id).data[:2] == b"PK"
     assert post(client, "/orders/km/files/%d/sent" % answer_id, tok).status_code == 302 and mark_of(conn, one) == "2026-11-26"
     assert post(client, "/orders/km/files/%d/sent" % answer_id, tok).status_code == 302                  # the double press: nothing
-    assert km_files.get_file(conn, answer_id)["marked"] == [[one, "2026-11-26"]]
+    assert km_files.get_file(conn, answer_id)["marked"] == [[one, "2026-11-26", km_files._last_mark_event(conn, one)]]
     page = client.get("/orders/km?tab=history").get_data(as_text=True)
     assert 'data-km-round="%d"' % answer_id in page and "отмечено 1" in page
     assert post(client, "/orders/km/files/%d/unsend" % answer_id, tok).status_code == 302 and mark_of(conn, one) == ""

@@ -38,6 +38,12 @@ ACTION_SENT = "orders_km_sent"
 ACTION_UNSENT = "orders_km_unsent"
 SENT_EVENT = "Списание кодов маркировки отмечено: отправлен файл «%s»"
 UNSENT_EVENT = "Отметка списания кодов маркировки снята: отменена отправка файла «%s»"
+MARK_WORDS = "%кодов маркировки%"      # every record of the mark in an order's journal: km_mark, the card (orders.MARKS), these two
+
+
+def _last_mark_event(conn, card_id: int) -> int:
+    row = conn.execute("SELECT MAX(id) FROM order_event WHERE order_id = ? AND text LIKE ?", (card_id, MARK_WORDS)).fetchone()
+    return int(row[0] or 0)
 HEADS = ("Позиция", "Точка", "Шт", "№ MIM", km_queue.BONUS_HEAD)
 ANSWER_HEAD = "Списание"
 OPEN = ("placed", "moving", "at_point")       # the orders not closed: their tyres are on the way or wait at the point
@@ -601,8 +607,9 @@ def file_data(conn, file_id: int, source: bool = False) -> Optional[Tuple[str, b
 def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
     """«Отправил»: the file is marked sent and the orders it gives as «Списать» get the mark of the day (km_mark.apply: only the sold ones
     with the mark empty, a sale by the point from «На ОТХ» with the client's row); the ids it marked are kept with the file — one
-    transaction. A second press (or a file sent meanwhile): nothing."""
+    transaction. A second press (or a file sent meanwhile): nothing. Each mark is kept with the record it wrote in the order's journal."""
     conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
     try:
         cur = conn.execute("UPDATE km_file SET status = ?, sent_at = ?, sent_by = ?, mark_day = ?, marked = '[]', undone_at = '', undone_by = ''"
                            " WHERE id = ? AND status = ?", (SENT, now, author, day, int(file_id), NEW))
@@ -616,7 +623,8 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
         want = [o["id"] for o in plan["mark"]]
         if want:
             km_mark.apply(conn, want, day, now, author, event=SENT_EVENT % f["title"], commit=False, out=marked)
-        conn.execute("UPDATE km_file SET marked = ? WHERE id = ?", (json.dumps([[i, day] for i in marked]), int(file_id)))
+        conn.execute("UPDATE km_file SET marked = ? WHERE id = ?",
+                     (json.dumps([[i, day, _last_mark_event(conn, i)] for i in marked]), int(file_id)))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                      (now, author, ACTION_SENT, json.dumps({"file": int(file_id), "marked": len(marked), "orders": len(f["orders"])})))
         conn.commit()
@@ -629,8 +637,11 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
 def unsend(conn, file_id: int, now: str, author: str) -> dict:
     """«Отменить отправку»: the file is «не отправлен» again and the marks THIS sending put are taken off — only where the date is still
     the one it put; a mark set before, by hand or by another file is never touched. An order this file marked that another file sent
-    still gives as «Списать» keeps its mark: it passes to that file (its own «Отменить отправку» takes it off)."""
+    still gives as «Списать» keeps its mark: it passes to that file (its own «Отменить отправку» takes it off). Only where the last
+    record of the mark in the order's journal is the one this sending wrote: a mark taken off and set again by hand stays. The file is
+    read and changed in one IMMEDIATE transaction (a second press waits and then finds nothing to undo)."""
     conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
     try:
         f = get_file(conn, file_id)
         cur = conn.execute("UPDATE km_file SET status = ?, marked = '[]', undone_at = ?, undone_by = ? WHERE id = ? AND status = ?",
@@ -642,14 +653,17 @@ def unsend(conn, file_id: int, now: str, author: str) -> dict:
         removed, kept, passed = [], 0, 0
         for pair in f["marked"]:
             try:
-                card_id, day = int(pair[0]), str(pair[1])
+                card_id, day, event = int(pair[0]), str(pair[1]), int(pair[2])
             except (TypeError, ValueError, IndexError):
                 continue
             heir = next((o for o in others if card_id in {int(x["id"]) for x in o["orders"]}), None)
             if heir:
-                conn.execute("UPDATE km_file SET marked = ? WHERE id = ?", (json.dumps(heir["marked"] + [[card_id, day]]), heir["id"]))
-                heir["marked"] = heir["marked"] + [[card_id, day]]
+                conn.execute("UPDATE km_file SET marked = ? WHERE id = ?", (json.dumps(heir["marked"] + [[card_id, day, event]]), heir["id"]))
+                heir["marked"] = heir["marked"] + [[card_id, day, event]]
                 passed += 1
+                continue
+            if _last_mark_event(conn, card_id) != event:
+                kept += 1
                 continue
             done = conn.execute("UPDATE order_card SET codes_written_off_at = '', updated_at = ? WHERE id = ? AND codes_written_off_at = ?",
                                 (now, card_id, day))
