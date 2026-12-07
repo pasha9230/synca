@@ -264,6 +264,32 @@ def return_date(today) -> str:
     return today.isoformat()
 
 
+AGREE_BY_HOUR = 16          # the owner 2026-12-07 (ТЗ стр. 80): a return on a day of the supplier is agreed till 16:00 Moscow of the day before
+
+
+def _agree_deadline(day: date) -> datetime:
+    """The last moment (Moscow, naive) a return on `day` can still be agreed with the supplier: 16:00 of the day before."""
+    return datetime.combine(day - timedelta(days=1), datetime.min.time()).replace(hour=AGREE_BY_HOUR)
+
+
+def next_return_date(now: datetime) -> str:
+    """What the forms of the agreement offer at `now` (Moscow, naive): the nearest Monday, Wednesday or Friday that can still be agreed —
+    tomorrow till 16:00, after 16:00 the next one (the owner 2026-12-07). A hint only: any day not in the past is taken (check_return_day)."""
+    now = now.replace(tzinfo=None)
+    day = now.date()
+    while day.weekday() not in RETURN_DAYS or now >= _agree_deadline(day):
+        day += timedelta(days=1)
+    return day.isoformat()
+
+
+def late_note(day: str, now: datetime) -> str:
+    """The tail of the success message when the agreed date (ISO) is too close to be agreed (after 16:00 of the day before, or today): the
+    action is done, the supplier may not take the tyres that day. Empty in time."""
+    if now.replace(tzinfo=None) < _agree_deadline(date.fromisoformat(day)):
+        return ""
+    return " На %s согласовать возврат нужно до %d:00 МСК предыдущего дня — поставщик может не успеть, проверьте дату." % (_short(day), AGREE_BY_HOUR)
+
+
 OFF_DAY = "Дата возврата не в день возвратов (пн, ср, пт)"     # the owner 2026-11-12: a hint in the order's event and in the flash, no refusal
 
 
