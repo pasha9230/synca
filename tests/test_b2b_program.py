@@ -43,12 +43,14 @@ def sell(conn, order_id, pieces, day):
     return cur.lastrowid
 
 
-def shop_order(conn, login_="buyer", created=NOW):
-    """A bare order of the client's catalog (for the counts of the levels)."""
+def shop_order(conn, login_="buyer", created=NOW, program=True):
+    """A bare order of the client's catalog (for the counts of the levels); `program`: priced by «Продаёт» (a line of b2b_program_line)."""
     orders.ensure_pipeline(conn, created)
     card_id = orders.create_card(conn, {"client_name": login_, "client_phone": "+7 900 000-00-01", "source": "shop"}, created, login_,
-                                 require_contact=False)
+                                 require_contact=False, many_open=True)
     conn.execute("INSERT INTO shop_order (order_id, login, created_at, way, place) VALUES (?, ?, ?, 'delivery', 'x')", (card_id, login_, created))
+    if program:
+        bp.record_lines(conn, card_id, login_, [("g", 1000, 970, False)], "partner", created)
     conn.commit()
     return card_id
 
@@ -67,8 +69,11 @@ def test_the_guard_shrinks_the_discount_of_a_brand_with_a_small_earning():
     assert bp.program_price(10000, 9500, 4, 0, 3) == (9790, True)
     # the same brand with a bonus of 5 % of the terms: earning at 9 600 = 100 + 475 ≥ 285 → the discount stays
     assert bp.program_price(10000, 9500, 4, 5, 3) == (9600, False)
-    # the floor above Avito: no discount at all, never above Avito
-    assert bp.program_price(9700, 9500, 4, 0, 3) == (9700, True)
+    # Avito below the floor (an old or an own price): not sold by the program at all
+    assert bp.program_price(9700, 9500, 4, 0, 3) is None
+    # never below the purchase, even with a big bonus: Avito 10 000, MIM 9 800, bonus+ЕЖ 10 %, level 4 % → 9 800, not 9 600
+    assert bp.program_price(10000, 9800, 4, 10, 3) == (9800, True)
+    assert bp.program_price(9790, 9800, 4, 10, 3) is None
     price, _ = bp.program_price(10000, 9500, 4, 0, 3)
     assert (price - 9500) + 9500 * 0 / 100 >= 9500 * 3 / 100
 
@@ -238,3 +243,49 @@ def test_the_partner_looks_nobody_else(tmp_path, role):
     if role == "partner":
         html = page(other, "/b2b/programs") + page(other, "/b2b/c/buyer/program")
         assert "ro-form" in html and 'action="/b2b/programs"' not in html and "/program/models" not in html and "/program/tier" not in html
+
+
+def test_the_first_month_starts_when_the_program_really_acts_and_only_program_orders_count(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bp.set_models(conn, "buyer", {"sells": "1"}, "2026-11-10T10:00:00", "owner")      # the tick while the switch is off: no start
+    assert conn.execute("SELECT COUNT(*) FROM b2b_program_month").fetchone()[0] == 0
+    bp.save_settings(conn, FORM_ON, "2026-12-03T10:00:00", "owner")                    # the switch on: the start is December
+    t = bp.tier_of(conn, "buyer", "2026-12")
+    assert (t["code"], t["source"], t["stored"]) == ("partner", "first", True) and bp.models(conn, "buyer")["sells_since"] == "2026-12-03"
+    sell(conn, shop_order(conn, program=False), 40, "2026-12-20")                       # an order priced by its conditions: not counted
+    assert bp.bought(conn, "buyer", "2026-12") == 0
+    sell(conn, shop_order(conn), 12, "2026-12-21")
+    assert bp.bought(conn, "buyer", "2026-12") == 12
+
+
+def test_a_price_raised_above_avito_never_shows_a_negative_gain(tmp_path):
+    app, buyer, conn, tg, pid = shop(tmp_path)
+    switch_on(conn)
+    add(buyer, keys(page(buyer))[0], qty="2")
+    order_id = int(re.search(r"/shop/orders/(\d+)", checkout(buyer).headers["Location"]).group(1))
+    rec = bp.order_view(conn, order_id)["rec"] // 2
+    conn.execute("UPDATE order_item SET sale_unit = ? WHERE order_id = ?", (rec + 500, order_id))
+    conn.commit()
+    view = bp.order_view(conn, order_id)
+    assert view["gain"] == 0 and all(i["gain"] == 0 for i in view["items"])
+    assert "−" not in page(buyer, "/shop/orders/%d" % order_id).split("Ваша выгода по заказу")[1][:600]
+
+
+def test_the_level_of_an_order_is_the_one_of_its_prices(tmp_path):
+    app, buyer, conn, tg, pid = shop(tmp_path)
+    switch_on(conn)
+    month = conn.execute("SELECT month FROM b2b_program_month").fetchone()[0]
+    add(buyer, keys(page(buyer))[0], qty="1")
+    order_id = int(re.search(r"/shop/orders/(\d+)", checkout(buyer).headers["Location"]).group(1))
+    assert conn.execute("SELECT tier FROM b2b_program_line WHERE order_id = ?", (order_id,)).fetchone()[0] == bp.tier_of(conn, "buyer", month)["code"]
+
+
+def test_avito_below_the_floor_hides_the_position_and_the_office_sees_it(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path, role=(1, 20))       # IKON R16: Avito 12345×1.01 → 12 500 < the floor 12 345×1.03 → 12 720
+    switch_on(conn)
+    shown = prices(page(buyer))
+    assert shown == [63250]                                       # R18 (20 %) stays; IKON R16 and LAUFENN (1 %) are not shown
+    owner = app.test_client()
+    login(owner)
+    html = page(owner, "/b2b/programs")
+    assert "data-below-floor" in html and "Не показываются партнёрам" in html and "— 2</h3>" in html

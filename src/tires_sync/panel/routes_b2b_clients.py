@@ -142,7 +142,15 @@ def register(app) -> None:
         conn = get_conn()
         today = local_iso()[:10]
         check = request.args.get("check") == "1"
+        try:                                                  # «не показываются: цена Авито ниже границы» (no unload: no list)
+            from flask import current_app
+            from .routes_shop import _offers
+            hidden = program.below_floor(conn, _offers(current_app, conn).offers.values(), today)
+        except Exception:
+            current_app.logger.exception("b2b programs: the positions below the floor")
+            hidden = None
         return render_template("b2b_programs.html", s=program.settings(conn), codes=program.CODES, rows=program.clients_table(conn, today, check),
+                               hidden=hidden,
                                check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
                                **section_values(conn, "programs"))
 

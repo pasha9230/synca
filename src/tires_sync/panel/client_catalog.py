@@ -116,6 +116,7 @@ class Visible:
     brand_label: str
     rec: Optional[int] = None        # «Продаёт» (b2b_program): our Avito price, the client's price is below it; None — its conditions price it
     guarded: bool = False            # the hidden guard of our earning shrank the discount (never shown to the client)
+    tier: str = ""                   # the level the price was made with (its Moscow day): the placed order keeps it
 
 
 def _msk_day() -> str:
@@ -161,7 +162,7 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
             price, rec, guarded = got
         if brand not in labels:
             labels[brand] = resolve_brand(offer.brand_key, ref or {}, brand_map) or (offer.brand_raw or "").strip() or brand.upper()
-        out.append(Visible(offer, price, warehouse, brand, labels[brand], rec, guarded))
+        out.append(Visible(offer, price, warehouse, brand, labels[brand], rec, guarded, program.tier if program is not None else ""))
     return out
 
 

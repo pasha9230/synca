@@ -297,7 +297,8 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
         program = [(l.goods_id, l.item.rec, l.item.price, l.item.guarded) for l in cart_lines if getattr(l.item, "rec", None)]
         if program:                                           # «Продаёт» (b2b_program): the recommended price and the client's, kept
             from . import b2b_program
-            b2b_program.record_lines(conn, card_id, login, program, b2b_program.tier_of(conn, login, now[:7])["code"], now)
+            tier = next((l.item.tier for l in cart_lines if getattr(l.item, "tier", "")), "")    # the level of the prices (Moscow day)
+            b2b_program.record_lines(conn, card_id, login, program, tier, now)
         conn.execute("INSERT INTO shop_order (order_id, login, created_at, way, place) VALUES (?, ?, ?, ?, ?)",
                      (card_id, login, now, "point" if point else "delivery", point["name"] if point else contacts["address"]))
         conn.execute("INSERT INTO client_profile (login, phone, address, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (login) DO UPDATE SET "

@@ -125,8 +125,21 @@ def save_settings(conn, form, now: str, author: str) -> bool:
     if new == was:
         return False
     conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (SETTINGS_KEY, json.dumps(new, ensure_ascii=False)))
+    if new["on"] and not was["on"]:                          # the program starts acting now for every client with «Продаёт»
+        for login in sellers(conn):
+            _start(conn, login, new, now, author)
     store.write_audit(conn, now, author, "b2b_program_settings", {"was": was, "now": new})       # commits
     return True
+
+
+def _start(conn, login: str, s: dict, now: str, author: str) -> None:
+    """The program begins to act for the client (the switch on AND «Продаёт»): its first month is this one, the level «first». Once: a
+    client that already has a month keeps it (turned off and on again — the rule goes on from the months it has)."""
+    if conn.execute("SELECT 1 FROM b2b_program_month WHERE login = ? AND kind = 'bought'", (login,)).fetchone():
+        return
+    conn.execute("INSERT OR IGNORE INTO b2b_program_month (login, month, kind, tier, count, source, reason, at, author) "
+                 "VALUES (?, ?, 'bought', ?, 0, 'first', '', ?, ?)", (login, now[:7], s["first"], now, author))
+    conn.execute("UPDATE b2b_program_client SET sells_since = ? WHERE login = ? AND sells_since = ''", (now[:10], login))
 
 
 # ---- the formats of a client --------------------------------------------------------------------------------------------------------
@@ -137,22 +150,21 @@ def models(conn, login: str) -> dict:
 
 
 def set_models(conn, login: str, form, now: str, author: str) -> bool:
-    """The ticks «Продаёт» / «Выдаёт» / «Передаёт» of a client (any together). «Продаёт» on for the first time: this month's level is the
-    first one (settings «first»). The journal: b2b_program_models."""
+    """The ticks «Продаёт» / «Выдаёт» / «Передаёт» of a client (any together). The first month starts when the program really acts for
+    the client (_start: «Продаёт» AND the section's switch; a tick while the switch is off starts nothing). The journal: b2b_program_models."""
     login = users.normalize(login)
     was = models(conn, login)
     new = {k: form.get(k) == "1" for k, _n, _h in MODELS}
     if all(new[k] == was[k] for k in new):
         return False
-    since = was["sells_since"] or (now[:10] if new["sells"] else "")
+    since = was["sells_since"]
     conn.execute("INSERT INTO b2b_program_client (login, sells, issues, hands, sells_since, updated_at, updated_by) VALUES (?,?,?,?,?,?,?) "
                  "ON CONFLICT (login) DO UPDATE SET sells = excluded.sells, issues = excluded.issues, hands = excluded.hands, "
                  "sells_since = excluded.sells_since, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                  (login, int(new["sells"]), int(new["issues"]), int(new["hands"]), since, now, author))
-    if new["sells"] and not conn.execute("SELECT 1 FROM b2b_program_month WHERE login = ? AND kind = 'bought'", (login,)).fetchone():
-        s = settings(conn)
-        conn.execute("INSERT OR IGNORE INTO b2b_program_month (login, month, kind, tier, count, source, reason, at, author) "
-                     "VALUES (?, ?, 'bought', ?, 0, 'first', '', ?, ?)", (login, now[:7], s["first"], now, author))
+    s = settings(conn)
+    if new["sells"] and s["on"]:
+        _start(conn, login, s, now, author)
     store.write_audit(conn, now, author, "b2b_program_models", {"login": login, "was": {k: was[k] for k in new}, "now": new})
     return True
 
@@ -184,8 +196,8 @@ def next_month(month: str) -> str:
 
 def _sale_ids(conn, login: str) -> List[int]:
     ids: List[int] = []
-    for (raw,) in conn.execute("SELECT c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ?",
-                               (users.normalize(login),)):
+    for (raw,) in conn.execute("SELECT c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ? "
+                               "AND EXISTS (SELECT 1 FROM b2b_program_line l WHERE l.order_id = so.order_id)", (users.normalize(login),)):
         try:
             ids += [int(i) for i in json.loads(raw or "[]") if int(i) > 0]
         except (TypeError, ValueError):
@@ -194,8 +206,8 @@ def _sale_ids(conn, login: str) -> List[int]:
 
 
 def bought(conn, login: str, month: str) -> int:
-    """Tyres the client bought in the month: the pieces of the sales of its catalog orders (written on «Выполнено» / «Отправлен в ТК»,
-    the day of the sale), a reversed sale not counted."""
+    """Tyres the client bought in the month by the program: the pieces of the sales of its catalog orders priced by «Продаёт»
+    (b2b_program_line; written on «Выполнено» / «Отправлен в ТК», the day of the sale), a reversed sale not counted."""
     ids = _sale_ids(conn, login)
     total = 0
     for i in range(0, len(ids), 500):
@@ -318,16 +330,24 @@ def _up_to_tens(value: Decimal) -> int:
     return int((value / Decimal(10)).to_integral_value(rounding=ROUND_CEILING)) * 10
 
 
+def floor_of(mim: float, earn_pct: float, guard_pct: float) -> int:
+    """The lowest price of one tyre for a partner: never below the purchase (MIM), and our earning ((price − MIM) + MIM × earn_pct %, the
+    owner's formula with the bonus and ЕЖ) not below guard_pct % of MIM; up to tens."""
+    by_rule = Decimal(str(mim)) * (Decimal(1) + (Decimal(str(guard_pct)) - Decimal(str(earn_pct))) / Decimal(100))
+    return _up_to_tens(max(Decimal(str(mim)), by_rule))
+
+
 def program_price(rec: Optional[int], mim: float, pct: float, earn_pct: float, guard_pct: float) -> Optional[Tuple[int, bool]]:
-    """(the client's price, the guard acted) of one tyre: `rec` (our Avito price) − the level's `pct`, up to tens; never so low that our
-    earning ((price − MIM) + MIM × earn_pct %) is below guard_pct % of MIM; never above `rec`. None: no Avito price or no purchase."""
+    """(the client's price, the guard acted) of one tyre: `rec` (our Avito price) − the level's `pct`, up to tens, never below floor_of.
+    None: no Avito price, no purchase, or the Avito price itself below the floor (an old or an own price: not sold by the program)."""
     if not rec or rec <= 0 or not mim or mim <= 0:
         return None
+    floor = floor_of(mim, earn_pct, guard_pct)
+    if int(rec) < floor:
+        return None
     price = _up_to_tens(Decimal(str(rec)) * (Decimal(1) - Decimal(str(pct)) / Decimal(100)))
-    floor = _up_to_tens(Decimal(str(mim)) * (Decimal(1) + (Decimal(str(guard_pct)) - Decimal(str(earn_pct))) / Decimal(100)))
     guarded = price < floor
-    price = max(price, floor)
-    return (min(price, int(rec)), guarded)
+    return (min(max(price, floor), int(rec)), guarded)
 
 
 @dataclass
@@ -384,11 +404,36 @@ class Pricer:
             self._ads = {str(g): int(p) for g, p in self._conn.execute(
                 "SELECT goods_id, price FROM published_state WHERE account_id = ? AND price > 0", (account,))}
 
+    def below_floor(self, offer) -> Optional[dict]:
+        """{"rec", "floor"} when our Avito price of the position is below the partner's floor (the office's list «не показываются»)."""
+        rec = self.rec(offer)
+        mim = float(offer.base_price or 0)
+        if not rec or mim <= 0:
+            return None
+        floor = floor_of(mim, self.earn_pct(offer), self.guard_pct)
+        return {"rec": int(rec), "floor": floor} if int(rec) < floor else None
+
     def price(self, offer) -> Optional[Tuple[int, int, bool]]:
         """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program)."""
         rec = self.rec(offer)
         got = program_price(rec, float(offer.base_price or 0), self.pct, self.earn_pct(offer), self.guard_pct)
         return None if got is None else (got[0], int(rec), got[1])
+
+
+def below_floor(conn, offers, today: str, limit: int = 50) -> dict:
+    """«B2B → Программы»: the positions with stock a partner of «Продаёт» is not shown because our Avito price is below the floor (the
+    purchase or the guard): {"count", "rows": [{name, rec, floor, mim}] (the first `limit`)}. The floor does not depend on the level."""
+    s = settings(conn)
+    p = Pricer(pct=0.0, guard_pct=float(s["guard_pct"]), day=today[:10], tier="", _conn=conn)
+    rows = []
+    for offer in offers:
+        if offer.stock <= 0:
+            continue
+        got = p.below_floor(offer)
+        if got:
+            rows.append(dict(got, name=offer.name_orig or offer.name, mim=float(offer.base_price)))
+    rows.sort(key=lambda r: r["floor"] - r["rec"], reverse=True)
+    return {"count": len(rows), "rows": rows[:limit]}
 
 
 def pricer(conn, login: str, today: str) -> Optional[Pricer]:
@@ -431,10 +476,11 @@ def order_view(conn, order_id) -> Optional[dict]:
     if not rows:
         return None
     items = [{"name": _shown_name({"name": n, "code": c}), "qty": int(q), "price": int(round(sale)), "rec": int(rec),
-              "gain": (int(rec) - int(round(sale))) * int(q)} for n, c, q, sale, rec in rows]
+              "gain": max(0, int(rec) - int(round(sale))) * int(q)} for n, c, q, sale, rec in rows]      # a price raised above Avito: 0, never < 0
     price = sum(v["qty"] * v["price"] for v in items)
     rec = sum(v["qty"] * v["rec"] for v in items)
-    return {"items": items, "price": price, "rec": rec, "gain": rec - price, "gain_pct": round(100.0 * (rec - price) / rec, 1) if rec else 0.0}
+    gain = sum(v["gain"] for v in items)
+    return {"items": items, "price": price, "rec": rec, "gain": gain, "gain_pct": round(100.0 * gain / rec, 1) if rec else 0.0}
 
 
 def month_orders(conn, login: str, month: str) -> dict:
@@ -455,9 +501,9 @@ def month_orders(conn, login: str, month: str) -> dict:
             state = CANCELLED
         out.append(dict(view, id=order_id, status=state, counted=state != CANCELLED))
     live = [o for o in out if o["counted"]]
-    price, rec = sum(o["price"] for o in live), sum(o["rec"] for o in live)
-    return {"month": month, "orders": out, "count": len(live), "price": price, "rec": rec, "gain": rec - price,
-            "gain_pct": round(100.0 * (rec - price) / rec, 1) if rec else 0.0}
+    price, rec, gain = sum(o["price"] for o in live), sum(o["rec"] for o in live), sum(o["gain"] for o in live)
+    return {"month": month, "orders": out, "count": len(live), "price": price, "rec": rec, "gain": gain,
+            "gain_pct": round(100.0 * gain / rec, 1) if rec else 0.0}
 
 
 def clients_table(conn, today: str, check: bool = False) -> List[dict]:

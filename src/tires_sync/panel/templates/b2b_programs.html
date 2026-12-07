@@ -26,6 +26,13 @@
 {% if edit %}<div><button class="btn btn--primary">Сохранить</button></div>
 </form>{% else %}</fieldset>{% endif %}</div></section>
 
+{% if hidden and hidden.count %}<section class="card"><div class="card-body stack" data-below-floor>
+<h3 style="margin:0">Не показываются партнёрам «Продаёт»: цена Авито ниже границы — {{ hidden.count }}</h3>
+<p class="small muted" style="margin:0">Наша цена на Авито ниже закупки или ниже предохранителя (устаревшая или своя цена позиции). Такие позиции клиенты с «Продаёт» не видят, пока цена на Авито не станет выше границы.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th class="num">Цена Авито</th><th class="num">Закупка</th><th class="num">Граница</th></tr></thead><tbody>
+{% for r in hidden.rows %}<tr><td class="small">{{ r.name }}</td><td class="num">{{ r.rec|money }}</td><td class="num">{{ r.mim|round|int|money }}</td><td class="num">{{ r.floor|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% if hidden.count > hidden.rows|length %}<p class="small muted" style="margin:0">Показаны первые {{ hidden.rows|length }}.</p>{% endif %}
+</div></section>{% endif %}
 <section class="card"><div class="card-body stack" data-program-clients>
 <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:var(--s-2)"><h3 style="margin:0">Клиенты в программах · {{ month[5:7] }}.{{ month[:4] }}</h3>
 {% if check %}<a class="btn btn--link-gray" href="/b2b/programs">Скрыть проверку</a>{% else %}<a class="btn btn--secondary" href="/b2b/programs?check=1" data-check>Проверить на прошлом месяце</a>{% endif %}</div>
