@@ -1,12 +1,12 @@
 """«Убрать пустые карточки из «Нового заказа»»: the preview with the rule, then one button. See order_cleanup."""
 from __future__ import annotations
 
-from flask import flash, redirect, render_template, request
+from flask import abort, flash, redirect, render_template, request
 
-from .. import order_cleanup
+from .. import km_mark, order_cleanup
 from ..orders import OrderError
-from .common import author, get_conn, login_required
-from .routes_orders import local_iso
+from .common import author, get_conn, has_right, login_required
+from .routes_orders import local_iso, local_now
 
 SHOWN = 100
 
@@ -55,3 +55,32 @@ def register(app) -> None:
             done["removed"], " (%d заполнили по ходу, они остались)" % done["skipped"] if done["skipped"] else "",
             "; база была занята, %d не удалены, нажмите ещё раз" % done["left"] if done["left"] else ""))
         return redirect(back)
+
+    @app.route("/orders/km-mark", methods=["GET", "POST"])
+    @login_required
+    def orders_km_mark_page():
+        """«Отметить списание КМ» (km_mark): GET — the field for the numbers; POST — «было → станет» of the numbers pasted, nothing saved."""
+        if not has_right("supplier"):
+            abort(403)
+        text = request.form.get("numbers", "") if request.method == "POST" else ""
+        plan = None
+        if request.method == "POST":
+            try:
+                plan = km_mark.preview(get_conn(), text)
+            except OrderError as err:
+                flash(str(err))
+        return render_template("orders_km_mark.html", text=text, plan=plan)
+
+    @app.route("/orders/km-mark/confirm", methods=["POST"])
+    @login_required
+    def orders_km_mark_run():
+        """«Подтвердить»: the orders of the preview get today's date where the mark is still empty (km_mark.apply)."""
+        ids = [int(v) for v in request.form.getlist("order") if v.isdigit()]
+        try:
+            done = km_mark.apply(get_conn(), ids, local_now().date().isoformat(), local_iso(), author())
+        except OrderError as err:
+            flash(str(err))
+            return redirect("/orders/km-mark")
+        flash("Списание кодов маркировки отмечено, заказов: %d%s. Google-таблица получит «Списание» при ближайшей отправке." % (
+            done["marked"], " (%d уже были отмечены, их дата не менялась)" % done["skipped"] if done["skipped"] else ""), "ok")
+        return redirect("/orders")

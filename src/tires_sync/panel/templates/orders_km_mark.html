@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Отметить списание КМ · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Отметить списание кодов маркировки</h1><p class="sub">Вставьте № заказов MIM, у которых коды маркировки списаны (по одному в строке или через запятую). Сначала панель покажет, что изменится; отметка ставится только после «Подтвердить». У отмеченных заказов в Google-таблице колонка «Списание» станет отмеченной при ближайшей отправке. Снять отметку можно в окне заказа.</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders">К заказам</a></div></header>
+<section class="card"><div class="card-body">
+<form method="post" action="/orders/km-mark"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span>№ заказов MIM</span><textarea name="numbers" rows="8" required placeholder="5383506&#10;5383507">{{ text }}</textarea></label>
+<button class="btn btn--secondary">Показать, что изменится</button></form>
+</div></section>
+{% if plan %}
+<section class="card"><div class="card-body">
+<h2>Будет отмечено: {{ plan.mark|length }}</h2>
+<p>Номеров в списке: <b>{{ plan.numbers|length }}</b>. Уже отмечены (дата не меняется): <b>{{ plan.kept|length }}</b>. Не найдены: <b>{{ plan.missing|length }}</b>.</p>
+{% if plan.mark %}<form method="post" action="/orders/km-mark/confirm" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% for o in plan.mark %}<input type="hidden" name="order" value="{{ o.id }}">{% endfor %}
+<button class="btn">Подтвердить: отметить {{ plan.mark|length }}</button></form>{% else %}<p class="muted">Отмечать нечего.</p>{% endif %}
+</div></section>
+{% for title, rows, now in (("Будет отмечено", plan.mark, "сегодня"), ("Уже отмечены — пропуск", plan.kept, "")) %}{% if rows %}
+<section class="card"><div class="card-body"><h3>{{ title }}</h3></div><div class="table-x"><table class="table">
+<thead><tr><th>№ MIM</th><th>Заказ</th><th>Клиент</th><th>Позиция</th><th>Точка</th><th>Этап</th><th>Списание</th></tr></thead><tbody>
+{% for o in rows %}<tr><td>{{ o.number }}</td><td><a href="/orders/{{ o.id }}">№{{ o.id }}</a></td><td>{{ o.client }}</td><td>{{ o["items"]|join("; ") or "—" }}</td><td>{{ o.point or "—" }}</td><td>{{ o.stage }}</td><td>{% if o.marked %}{{ o.marked|day }}{% else %}пусто → {{ now }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}{% endfor %}
+{% if plan.missing %}<section class="card"><div class="card-body"><h3>Не найдены в панели: {{ plan.missing|length }}</h3><p>{{ plan.missing|join(", ") }}</p><p class="muted">Заказа с таким № MIM в панели нет (номер не вписан в заказ или заказ удалён).</p></div></section>{% endif %}
+{% endif %}
+{% endblock %}
