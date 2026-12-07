@@ -259,3 +259,23 @@ def test_the_page_keeps_an_https_address_and_shows_the_secret_once(tmp_path):
     page = post(w["owner"], "/connections/site/hook-secret", "tok").get_data(as_text=True)
     assert "data-site-secret" in page and site_hooks.has_secret(w["conn"])
     assert "data-site-secret" not in w["owner"].get("/connections/site").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("bad", ["https://localhost/h", "https://127.0.0.1/h", "https://10.0.0.5/h", "https://192.168.1.2:8443/h",
+                                 "https://169.254.169.254/latest", "https://[::1]/h", "https://intranet/h", "https://panel.internal/h",
+                                 "https://name@site.example.com/h", "https://site.example.com:99999/h"])
+def test_the_webhook_address_is_never_inside_the_server_network(bad):
+    with pytest.raises(ValueError):
+        site_hooks.clean_url(bad)
+    assert site_hooks.clean_url("https://site.example.com:8443/hook") == "https://site.example.com:8443/hook"
+
+
+def test_no_secret_or_too_many_waiting_queues_nothing(tmp_path, monkeypatch):
+    w = world(tmp_path)
+    conn = w["conn"]
+    site_api.save_settings(conn, min_stock_text="2", on=True, to="", now=NOW, author="owner", hook_url="https://site.example.com/hook")
+    assert site_hooks.enqueue(conn, "catalog.changed", {"rev": 1}, NOW) is None                  # no secret: nothing could be signed
+    site_hooks.issue_secret(conn, SecretBox(Fernet.generate_key()), NOW, "owner")
+    monkeypatch.setattr(site_hooks, "PENDING_MAX", 2)
+    assert site_hooks.enqueue(conn, "catalog.changed", {"rev": 1}, NOW) and site_hooks.enqueue(conn, "catalog.changed", {"rev": 2}, NOW)
+    assert site_hooks.enqueue(conn, "catalog.changed", {"rev": 3}, NOW) is None and site_hooks.pending(conn) == 2

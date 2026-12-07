@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import uuid
 from datetime import datetime, timedelta
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 from . import store
 
@@ -24,6 +26,8 @@ BATCH = 5                                    # events a minute at most (HANDOFF 
 TIMEOUT = 10
 URL_MAX = 500
 KEEP_DAYS = 14                               # the sent events are kept this long
+PENDING_MAX = 1000                           # a site that never answers never fills the base: past this nothing more is queued
+_INNER = (".localhost", ".local", ".internal", ".lan", ".home", ".corp")
 
 
 def url(conn) -> str:
@@ -36,7 +40,29 @@ def clean_url(value) -> str:
         return ""
     if len(text) > URL_MAX or not text.startswith("https://") or any(c.isspace() for c in text) or len(text) <= len("https://"):
         raise ValueError("Адрес вебхука сайта: https://… без пробелов, до %d знаков." % URL_MAX)
+    if not _outside(text):
+        raise ValueError("Адрес вебхука сайта: только внешний адрес сайта (не localhost, не внутренний IP, без логина в адресе).")
     return text
+
+
+def _outside(text: str) -> bool:
+    """An address of the internet: no login in it, no localhost, no inner name, no IP of the server's own networks (the panel never posts
+    inside its own network by a stored address)."""
+    try:
+        parts = urlsplit(text)
+        host = (parts.hostname or "").rstrip(".").lower()
+        parts.port                                          # a bad port raises
+    except ValueError:
+        return False
+    if not host or parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return False
+    if host == "localhost" or host.endswith(_INNER) or "." not in host and ":" not in host:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return ip.is_global
 
 
 def has_secret(conn) -> bool:
@@ -58,9 +84,9 @@ def sign(secret: str, body: bytes, t: int) -> str:
 
 
 def enqueue(conn, kind: str, data: dict, now: str) -> Optional[str]:
-    """Queue an event (no address of the site — nothing). Returns its id."""
-    if not url(conn):
-        return None
+    """Queue an event (no address or secret of the site, or PENDING_MAX waiting — nothing). Returns its id."""
+    if not url(conn) or not has_secret(conn) or pending(conn) >= PENDING_MAX:
+        return None                               # no secret — nothing could be signed; too many — the site reconciles by /changes
     event_id = str(uuid.uuid4())
     body = json.dumps({"id": event_id, "type": kind, "occurredAt": now[:19] + "+03:00", "data": data}, ensure_ascii=False, separators=(",", ":"))
     conn.execute("INSERT INTO site_outbox (event_id, type, body, created_at, next_at) VALUES (?,?,?,?,?)", (event_id, kind, body, now, now[:19]))
@@ -81,7 +107,7 @@ def flush(conn, box, http: Callable, now: str, clock: Callable[[], float], limit
     {"sent", "failed", "retry"}."""
     done = {"sent": 0, "failed": 0, "retry": 0}
     target = url(conn)
-    if not target or box is None:
+    if not target or box is None or not _outside(target):
         return done
     from . import connections
     secret = connections.get_secret(conn, box, SECRET_KIND, 0, SECRET_NAME)
