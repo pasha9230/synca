@@ -1,0 +1,9 @@
+{# «Уведомления клиенту» of an order (site_api, the owner 2026-12-05): what the site told the buyer (SMS, Telegram, Макс) and the managers'
+   calls; «Позвонили клиенту» adds a call. The office only: order_notices() gives None to a point. #}
+{% import "_entity.html" as entity_ui %}
+{% set ns_rows = order_notices(c.id) %}{% if ns_rows is not none %}{% call entity_ui.section("Уведомления клиенту", sub="что и когда сообщили покупателю: сайт и звонки менеджеров", fold=not ns_rows, id="notices") %}<div class="card-body" data-order-notices>
+{% if ns_rows %}<div class="table-x"><table class="table"><thead><tr><th>Канал</th><th>Статус для покупателя</th><th>Доставлено</th><th>Когда</th><th>Кто</th></tr></thead><tbody>
+{% for n in ns_rows %}<tr><td>{{ n.channel }}</td><td>{{ n.status }}</td><td>{% if n.delivered %}<span class="text-ok" title="доставлено">✓</span>{% else %}<span class="text-err" title="не доставлено">✗</span>{% endif %}</td><td class="nowrap">{{ n.at }}</td><td class="small muted">{{ n.who }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted small">Покупателю ещё ничего не сообщали.</p>{% endif %}
+{% if can_post("order_notice_call") %}<form method="post" action="/orders/{{ c.id }}/notices/call" class="inline" data-once data-confirm-title="Отметить звонок клиенту?" data-confirm="В журнал уведомлений добавится «Звонок менеджера» с текущим статусом заказа." data-confirm-ok="Позвонили"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Позвонили клиенту</button></form>{% endif %}
+</div>{% endcall %}{% endif %}

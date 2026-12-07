@@ -202,6 +202,12 @@ def close(conn, task_id, how: str, now: str, who: str, result: str = "", journal
     except Exception:
         conn.rollback()
         logging.getLogger("tires_sync.tasks").exception("the return decision of task %s was not kept", task_id)
+    from . import site_api                                                 # a request «Перезвоните мне» of the site (2026-12-07)
+    try:
+        site_api.task_closed(conn, task, how, who, now)
+    except Exception:
+        conn.rollback()
+        logging.getLogger("tires_sync.tasks").exception("the site request of task %s was not marked", task_id)
     return task
 
 

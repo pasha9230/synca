@@ -1,0 +1,9 @@
+{# A request «Перезвоните мне» of the site in a row of «Задачи» (site_api, the owner 2026-12-07): the phone as a button, the question, when,
+   the night mark, the source and the status with its buttons. `t.site` is site_api.callbacks_of_tasks. #}
+{% set s = t.site %}<div class="stack small" data-site-callback="{{ s.id }}" style="gap:4px;margin-top:4px">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span class="badge badge--neutral">Источник: Сайт</span><span class="badge {{ 'badge--warn' if s.open else 'badge--ok' }}" data-site-status="{{ s.status }}">{{ s.status_label }}</span>
+<a class="btn btn--secondary btn--xs" href="tel:{{ s.phone }}">{{ s.phone|phone }}</a>{% if s.name %}<span>{{ s.name }}</span>{% endif %}</div>
+<div>Когда удобно: {{ s.when }}</div>{% if s.night %}<div class="text-warn strong" data-site-night>Оставлена ночью — звонить утром после 9:00</div>{% endif %}
+{% if s.comment %}<div>Вопрос клиента: {{ s.comment }}</div>{% endif %}
+{% if may_task() and s.status != "closed" %}<div class="row" style="gap:var(--s-1);flex-wrap:wrap">{% for key, label in (("called", "Перезвонили"), ("no_answer", "Не дозвонились"), ("closed", "Закрыть")) if (s.open or key == "closed") %}<form method="post" action="/site/callbacks/{{ s.id }}/{{ key }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ request.full_path }}"><button class="btn btn--{{ 'secondary' if key == 'called' else 'link' }} btn--xs">{{ label }}</button></form>{% endfor %}</div>{% endif %}
+</div>

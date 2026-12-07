@@ -47,7 +47,8 @@ def csrf_token() -> str:
 
 
 AGENT_PREFIXES = ("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",     # the photo agent: a bearer token instead of a session
-                  "/api/market-snapshots")                                         # the prices of the competitors from the Mac (routes_market)
+                  "/api/market-snapshots",                                         # the prices of the competitors from the Mac (routes_market)
+                  "/api/site")                                                     # the site of the shop: its own bearer key (routes_site)
 
 
 def is_agent_path(path: str) -> bool:
@@ -243,6 +244,7 @@ OPEN = frozenset({
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
+    "site_api.health", "site_api.callbacks", "site_api.notices", "site_api.unknown",   # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
@@ -344,6 +346,10 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
+# «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
+# The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
+SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
+                  site_callback_status="orders", order_notice_call="orders")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
@@ -375,6 +381,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
+NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
 SECTION_OF.update(connections_stock_page="setup", connections_stock_check="setup", connections_stock_push="setup", connections_stock_accounts="setup")
 NEEDS.update(connections_stock_check="publish", connections_stock_push="publish", connections_stock_accounts="publish")

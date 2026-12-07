@@ -572,6 +572,14 @@ _MORE_TEXTS = {
     "connection_config": lambda d: "Изменены настройки подключения «%s»" % _q(d.get("kind")),
     "market_token": lambda d: "Выпущен новый токен парсера цен (прежний больше не действует)",
     "market_switch": lambda d: "Приём снимков цен конкурентов " + ("остановлен" if d.get("stopped") else "включён"),
+    # the site of the shop (site_api, 2026-12-07)
+    "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
+    "site_key_revoke": lambda d: "Ключ API сайта отозван",
+    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s" % (
+        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else ""),
+    "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
+    "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",
+                                                                                        "closed": "закрыта"}.get(d.get("status"), d.get("status") or "—")),
     "secret_cleared": lambda d: "Удалён секрет: %s" % _q(d.get("name")),
     "secrets_cleared": lambda d: "Удалены секреты подключения «%s»" % _q(d.get("kind")),
     "daily_summary": lambda d: "Ежедневная сводка %s" % _on(d.get("on"), "включена", "выключена"),
