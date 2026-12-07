@@ -50,10 +50,10 @@ def test_off_the_owners_preview_is_the_old_one_and_owner_only_shows_it_the_new_o
     app, client, conn, _ = make_shop(tmp_path)
     owner = app.test_client()
     login(owner)
-    old = page(owner, "/client-terms/c/buyer/preview")
+    old = page(owner, "/b2b/c/buyer/preview")
     assert 'class="o2 shop-o2f"' in old and "shop2" not in old
     new_view(conn, "owner_only")
-    html = page(owner, "/client-terms/c/buyer/preview")
+    html = page(owner, "/b2b/c/buyer/preview")
     assert "shop2-cat" in html and 'name="xb"' not in html and " ui-new" in html
     assert sorted(prices(html)) == sorted(prices(old))                     # the same rows and prices
     assert 'action="/shop/cart/add"' not in html                           # the preview never buys
@@ -314,7 +314,7 @@ def test_on_a_tyre_opens_its_card_with_the_big_photo_and_the_buy(tmp_path):
     owner = app.test_client()
     login(owner)
     new_view(conn, "owner_only")
-    preview = page(owner, "/client-terms/c/buyer/preview")
+    preview = page(owner, "/b2b/c/buyer/preview")
     assert 'id="tire-1"' in preview and 'action="/shop/cart/add"' not in preview                # the preview never buys
 
 

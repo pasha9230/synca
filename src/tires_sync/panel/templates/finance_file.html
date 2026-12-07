@@ -89,7 +89,7 @@
 <tr><td>Средний чек (оборот / проданные заказы: {{ result.sold_orders }})</td><td>{{ rub(result.avg_check) }}</td></tr>
 <tr><td>Отмены «О» / невыкупы «Н» (доля заказов)</td><td>{{ result.cancelled }} · {{ pct(result.cancel_share) }} / {{ result.refused }} · {{ pct(result.refuse_share) }}</td></tr>
 <tr><td>В работе (ещё не продано: сумма продажи)</td><td>{{ rub(result.in_work) }}</td></tr>
-<tr><td>Доходность по «Условиям расчёта»</td><td data-total="terms">{% if result.terms is none %}<span class="muted">нет условий для проданных строк (<a href="/settings/calc-terms">«Условия расчёта»</a>)</span>{% else %}{{ rub(result.terms.margin) }} <span class="small muted">({{ result.terms.pct|pct(1) }} % от закупки; строк {{ result.terms.counted }}{% if result.terms.missing %}, без условий или позиции — {{ result.terms.missing }}{% endif %})</span>{% endif %}</td></tr>
+<tr><td>Бонус и ЕЖ поставщика (уже в наценке)</td><td data-total="terms">{% if result.terms is none %}<span class="muted">нет условий для проданных строк (<a href="/settings/calc-terms">«Условия расчёта»</a>)</span>{% else %}{{ rub(result.terms.margin) }} <span class="small muted">({{ result.terms.pct|pct(1) }} % от закупки; строк {{ result.terms.counted }}{% if result.terms.missing %}, без условий или позиции — {{ result.terms.missing }}{% endif %})</span>{% endif %}</td></tr>
 <tr><td>Выплаты точкам (определённые)</td><td data-total="payouts">− {{ rub(result.payouts.total) }}</td></tr>
 <tr><td>Расходы{% if result.with_expenses %} (с «Расходами» периода){% endif %}</td><td data-total="costs">− {{ rub(result.costs_total) }}</td></tr>
 <tr class="strong"><td>Итог: прибыль − выплаты точкам − расходы</td><td data-total="result">{{ rub(result.result) }}</td></tr>

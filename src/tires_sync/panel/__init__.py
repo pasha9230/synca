@@ -22,6 +22,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
+    "site_callback", "site_callback_status", "site_key", "site_key_revoke", "site_settings",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
@@ -469,6 +470,8 @@ def create_app(config: dict) -> Flask:
     routes_tire_spec.register(app)
     from . import routes_unsent
     routes_unsent.register(app)
+    from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
+    routes_site.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend
@@ -479,6 +482,8 @@ def create_app(config: dict) -> Flask:
     routes_receipt.register(app)
     routes_shop.register(app)
     routes_client_terms.register(app)
+    from . import routes_b2b_clients
+    routes_b2b_clients.register(app)
     from . import routes_design
     routes_design.register(app)
     from . import routes_whatsnew

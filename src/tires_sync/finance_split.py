@@ -776,7 +776,7 @@ def panel_data(conn, start: str, end: str, skip) -> dict:
         for e, order_id in pay:
             line(labels.get(order_id, "") if order_id else "")["pay"] += int(e["issue_pieces"])
             points[point or "точка не указана"] = points.get(point or "точка не указана", 0) + int(e["issue_pieces"])
-    return {"accounts": accounts, "points": points}
+    return {"accounts": accounts, "points": points, "report": report}
 
 
 def _receipts_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
@@ -786,6 +786,70 @@ def _receipts_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
         if not skip(day):
             out[receiver] = out.get(receiver, 0.0) + float(amount)
     return out
+
+
+# ---- the points' accrual as an expense (the owner 2026-12-07, the audit of 01–07.12) -----------------------------------------------------
+# What «Пункты выдачи» owes the points for the days (order_report.build: the issue 75 ₽ a tyre, the bonuses, the KPI, the office's
+# corrections — on the day of the chain's result) is an expense «Точкам» before the split by itself, shared by the tyres the points are
+# paid for. Not on the days of an import (the file holds its own «Выплата точкам»), of a closed period (its count is kept as it was; a
+# correction of a later period fixes it) or before point_payouts.LEDGER_FROM (settled before the panel kept it). On the days it is counted
+# a row «Выплата точкам» typed in «Расходы» is that very accrual again: it is left out (listed, never deleted); a correction of a point is
+# made in «Пункты выдачи». Other rows shared as the points' (another article) stay as they are.
+
+AUTO_POINTS_ARTICLE = "Точкам (начислено в «Пунктах выдачи»)"
+
+
+def points_accrued(report: dict) -> Dict[str, float]:
+    """day → what the points earn on it by the report (order_report.build of the days): each order's issue and bonuses, the KPI premiums,
+    the corrections — together the report's total «fee» (= «Пункты выдачи» of the same days)."""
+    out: Dict[str, float] = {}
+
+    def add(day: str, amount: float) -> None:
+        out[day] = out.get(day, 0.0) + float(amount or 0.0)
+    for entries in report.get("payouts", {}).values():
+        for e in entries:
+            add(e["day"], e.get("issue", 0.0) + e.get("handoff", 0.0) + e.get("oth", 0.0))
+    for found in (report.get("kpi") or {}).get("premiums", {}).values():
+        for p in found:
+            add(p["day"], p["fee"])
+    for found in report.get("adjust", {}).values():
+        for a in found:
+            add(a["day"], a["adj"])
+    return {d: round(v, 2) for d, v in out.items()}
+
+
+def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] = None) -> dict:
+    """The expenses «Раздел прибыли», «Дашборд», «Отчёт за период» and the ДДС check count for the days — the one place they are taken:
+    {"rows": the rows of «Расходы» counted (finance.list_expenses' fields) + one row a day of the points' accrual (auto=True,
+    split_to = points), "ignored": the rows of an import's days not in its file, "replaced": the rows «Выплата точкам» left out (see
+    above), "auto_total": the accrual counted}. `inside(day)`: the import of the day or None; `report`: order_report.build of the days."""
+    from . import point_payouts
+
+    def auto(day: str) -> bool:
+        return day >= point_payouts.LEDGER_FROM and inside(day) is None and finance.closed_period(conn, day) is None
+    rows, ignored, replaced = [], [], []
+    for e in finance.list_expenses(conn, start, end):
+        batch = inside(e["day"])
+        if batch is not None and e["batch_id"] != batch:
+            ignored.append(e)
+            continue
+        if e["article"] == POINTS_ARTICLE and auto(e["day"]):
+            replaced.append(e)
+            continue
+        rows.append(e)
+    # the accrual as «Пункты выдачи» keeps it (point_payouts.ledger_report, the review 2026-12-07): an order sold in parts in two periods
+    # has its whole sum on the day of its first sale, once — the count of the days alone (`report`) would put a part in each period and
+    # a sum the office set in both. `report` (order_report.build of the days) is the callers' for the tyres the points are paid for.
+    ledger = point_payouts.ledger_report(conn, start, end, "9999-12-31")
+    total = 0.0
+    for day, amount in sorted(points_accrued(ledger).items()):
+        if start <= day <= end and abs(amount) >= CENT and auto(day):
+            total += amount
+            rows.append({"id": None, "day": day, "article": AUTO_POINTS_ARTICLE, "amount": amount,
+                         "comment": "выдача, бонусы, KPI и корректировки точек за день — считается само", "author": "", "created_at": "",
+                         "updated_at": "", "split_to": SPLIT_POINTS, "payer": None, "batch_id": None, "wallet": "", "order_id": None,
+                         "file_id": None, "auto": True})
+    return {"rows": rows, "ignored": ignored, "replaced": replaced, "auto_total": round(total, 2)}
 
 
 # ---- the count --------------------------------------------------------------------------------------------------------------------------
@@ -867,21 +931,20 @@ def compute(conn, start: str, end: str) -> dict:
             mine[k] += got[k]
         for day, profit in (got.get("by_day") or {end: got["profit"]}).items():
             put(mine["label"], day, profit)
-    # the expenses: an import's own on its days, the panel's on the others
-    expenses, ignored = [], []
-    for e in finance.list_expenses(conn, start, end):
-        batch = inside(e["day"])
-        if batch is not None and e["batch_id"] != batch:
-            ignored.append(e)
-            continue
-        expenses.append(e)
+    # the expenses: an import's own on its days, the panel's on the others, the points' accrual by itself (period_expenses)
+    taken = period_expenses(conn, start, end, inside, panel.get("report"))
+    expenses, ignored, replaced = taken["rows"], taken["ignored"], taken["replaced"]
+    if replaced:
+        notes.append("Начисления точкам за дни периода посчитаны сами из «Пунктов выдачи» (%s); записи «%s» в «Расходах» за эти дни не "
+                     "учтены, чтобы не считать дважды (%s): исправить начисление точке — корректировкой в «Пунктах выдачи»."
+                     % (_money(taken["auto_total"]), POINTS_ARTICLE, _money(sum(e["amount"] for e in replaced))))
     points_total = common_total = 0.0
     lines = []
-    for e in sorted(expenses, key=lambda x: (x["day"], x["id"])):
+    for e in sorted(expenses, key=lambda x: (x["day"], x["id"] or 0)):            # the accrual of a day (id None) first
         kind, label = target(e, data)
         line = {"id": e["id"], "day": e["day"], "article": e["article"], "amount": e["amount"], "comment": e["comment"], "kind": kind,
                 "account": "", "payer": e["payer"], "payer_name": _member_label(names, e["payer"]), "batch_id": e["batch_id"],
-                "wallet": e.get("wallet") or ""}
+                "wallet": e.get("wallet") or "", "auto": bool(e.get("auto"))}
         if kind == "account":
             got = acc(label)
             line["account"] = got["label"]
@@ -1055,6 +1118,8 @@ def compute(conn, start: str, end: str) -> dict:
                           for l in left_lines],
             "ignored": [{"day": e["day"], "article": e.get("article", ""), "amount": e["amount"]} for e in ignored],
             "batches": [{"id": b["id"], "start": b["start"], "end": b["end"], "verified": b["verified"], "title": b["title"]} for b in batches],
+            "replaced": [{"day": e["day"], "article": e["article"], "amount": e["amount"]} for e in replaced],
+            "points_auto": taken["auto_total"],
             "panel_points": panel["points"], "notes": notes, "problems": problems, "no_shares": no_shares,
             "check": round(sum(p["share"] for p in people) - total["net"], 2) if not problems else None}
 

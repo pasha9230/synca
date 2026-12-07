@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{# «B2B» → a client → «Основное» (routes_b2b_clients, the owner 2026-12-07): the fields, the status, the contacts with roles #}
+{% block title %}{{ card.name or login }} · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_client_head.html" %}
+{% set ro = not can_post("b2b_client_save") %}{% set v = form %}{% set ef = error_field %}
+<section class="card"><div class="card-head"><h3>Основное</h3></div><div class="card-body">
+{% if not ro %}<form method="post" action="/b2b/c/{{ login }}" class="stack">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% include "_b2b_fields.html" %}
+<div class="row"><button class="btn btn--primary">Сохранить</button></div>
+{% if not ro %}</form>{% else %}</fieldset>{% endif %}
+</div></section>
+
+<section class="card" style="margin-top:var(--s-4)" id="status"><div class="card-head"><h3>Статус и вход</h3></div><div class="card-body stack">
+<p style="margin:0">Логин: <b>{{ login }}</b> · сейчас <b>{{ statuses[card.status] }}</b> — {{ status_hints[card.status] }}.</p>
+{% if can_post("b2b_client_status") %}<form method="post" action="/b2b/c/{{ login }}/status" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Статус</span><select class="select" name="status">{% for k, label in statuses.items() %}<option value="{{ k }}"{% if card.status == k %} selected{% endif %}>{{ label }} — {{ status_hints[k] }}</option>{% endfor %}</select></label>
+<button class="btn btn--secondary">Сменить статус</button><a class="btn btn--link-gray" href="/users">Пароль: «Сбросить вход» в «Пользователях»</a></form>{% endif %}
+</div></section>
+
+<section class="card" style="margin-top:var(--s-4)" id="contacts"><div class="card-head"><h3>Контакты</h3></div><div class="card-body stack">
+{% if people %}<div class="table-x"><table class="table"><thead><tr><th>Имя</th><th>Роль</th><th>Телефон</th><th>Почта</th><th></th></tr></thead><tbody>
+{% for p in people %}<tr data-contact="{{ p.id }}"><td>{{ p.name }}</td><td>{{ p.role or "—" }}</td><td>{{ p.phone|phone if p.phone else "—" }}</td><td>{{ p.email or "—" }}</td>
+<td style="white-space:nowrap">{% if can_post("b2b_contact_save") %}<a class="btn btn--link-gray btn--sm" href="/b2b/c/{{ login }}?contact={{ p.id }}#contacts">Изменить</a><form method="post" action="/b2b/c/{{ login }}/contacts/{{ p.id }}/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Контактов пока нет.</p>{% endif %}
+{% if can_post("b2b_contact_save") %}{% set c = contact_form %}
+<form method="post" action="/b2b/c/{{ login }}/contacts" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if editing %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--s-3)">
+<label class="field{% if ef == 'c_name' %} is-err{% endif %}"><span class="label">Имя</span><input class="input" name="name" maxlength="80" required value="{{ c.get('name', '') }}"></label>
+<label class="field"><span class="label">Роль</span><input class="input" name="role" maxlength="40" list="b2b-roles" placeholder="например, Закупки" value="{{ c.get('role', '') }}"><datalist id="b2b-roles">{% for r in roles %}<option value="{{ r }}">{% endfor %}</datalist></label>
+<label class="field{% if ef == 'c_phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" inputmode="tel" name="phone" maxlength="40" value="{{ c.get('phone', '') }}"></label>
+<label class="field{% if ef == 'c_email' %} is-err{% endif %}"><span class="label">Почта</span><input class="input" type="email" name="email" maxlength="80" value="{{ c.get('email', '') }}"></label>
+</div><div class="row" style="gap:var(--s-3)"><button class="btn btn--secondary">{{ "Сохранить контакт" if editing else "Добавить контакт" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/c/{{ login }}#contacts">Отмена</a>{% endif %}</div></form>{% endif %}
+</div></section>
+{% endblock %}

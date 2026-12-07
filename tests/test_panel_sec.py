@@ -216,7 +216,8 @@ def test_the_open_pages_are_exactly_these():
         "static", "login", "logout", "health", "invite_page", "login_reset_page", "account_photo", "stored_photo", "share_public", "share_photo", "vk_hook",
         "avito_hook", "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo",
         "agent_review_sheet", "agent_work", "agent_run_done",
-        "market_intake"}                                       # the prices of the competitors from the Mac: its own bearer token (tests/test_market.py)
+        "market_intake",                                       # the prices of the competitors from the Mac: its own bearer token (tests/test_market.py)
+        "site_api.health", "site_api.callbacks", "site_api.notices", "site_api.unknown"}   # the site of the shop: its own bearer key (tests/test_site_api.py)
 
 
 def test_no_address_prefix_opens_a_page_without_a_sign_in(tmp_path):

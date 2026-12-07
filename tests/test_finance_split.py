@@ -134,6 +134,8 @@ def test_the_expenses_are_shared_before_the_split_and_the_result_formula(tmp_pat
     panel = {"accounts": {"Первый": {"sold": 4, "pay": 6, "revenue": 50000.0, "profit": 10000.0},
                           "Акк-2": {"sold": 6, "pay": 6, "revenue": 90000.0, "profit": 20000.0}}, "points": {}}
     monkeypatch.setattr(fs, "panel_data", lambda conn, start, end, skip: panel)
+    # «Пункты выдачи» accrued 1 200 on 05.11 (by itself since 2026-12-07); the same sum typed as «Выплата точкам» is not counted twice
+    monkeypatch.setattr(fs, "points_accrued", lambda report: {"2026-11-05": 1200.0})
     try:
         finance.add_expense(conn, "2026-11-02", "Авито — просмотры", "3000", "", NOW, "owner", split_to="acc:Акк-1", payer=str(a))
         finance.add_expense(conn, "2026-11-03", "Подписка", "1000", "", NOW, "owner", payer=str(v))
@@ -155,6 +157,7 @@ def test_the_expenses_are_shared_before_the_split_and_the_result_formula(tmp_pat
     assert r["check"] == 0 and r["total"]["net"] == 23800 and r["problems"] == []
     assert any("7 000 ₽" in n for n in r["notes"])
     assert fs.todo(-72960.54) == "отдаёт в оборот 72 961 ₽"
+    assert r["replaced"] == [{"day": "2026-11-05", "article": "Выплата точкам", "amount": 1200}] and r["by_kind"]["points"] == 1200
 
 
 def test_the_money_given_for_the_expenses_goes_back_to_its_giver(tmp_path, monkeypatch):
