@@ -90,6 +90,7 @@ ACTIONS = {"red": "Разберитесь и нажмите «Разобралс
 INBOX_ACTION = "Добавьте заказ в панель или отметьте, что он не нужен."
 CHAT_ACTION = "Ответьте клиенту в чате."
 HANDOVER_ACTION = "Откройте чат и нажмите «Взять клиента»."
+B2B_ACTION = "Откройте заказ и возьмите его в работу: переведите на следующий этап."
 
 
 def _fits(rule, kind: str, text: str) -> bool:
@@ -168,6 +169,8 @@ def describe(row: dict, names: Optional[Dict[str, str]] = None) -> dict:
     text = clean(raw, names, kind)
     if kind == "inbox":
         return {"title": TITLES["inbox"], "text": text, "action": INBOX_ACTION, "focus": ""}
+    if kind == "b2b_new":                                          # b2b_orders.bell_rows
+        return {"title": str(row.get("title") or "Новый B2B-заказ"), "text": text, "action": B2B_ACTION, "focus": ""}
     if kind == "chat_handover":                                    # order_alerts.handover_rows
         return {"title": TITLES["chat_handover"], "text": text, "action": HANDOVER_ACTION, "focus": ""}
     if row.get("chat_row") and not isinstance(row.get("id"), int) or kind == "chat" and row.get("urgent"):
