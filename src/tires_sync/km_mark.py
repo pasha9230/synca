@@ -154,7 +154,8 @@ def apply(conn, order_ids: List[int], day: str, now: str, author: str) -> dict:
     ids = sorted({int(i) for i in order_ids})
     if not ids:
         raise OrderError("Отмечать нечего: в списке нет заказов без отметки.")
-    allowed = {o["id"] for o in preview_ids(conn, ids)["mark"]}      # the rule of the preview again: a form sent by hand marks nothing else
+    plan = preview_ids(conn, ids)
+    allowed = {o["id"] for o in plan["mark"]}                         # the rule of the preview again: a form sent by hand marks nothing else
     marked = []
     for card_id in (i for i in ids if i in allowed):
         cur = conn.execute("UPDATE order_card SET codes_written_off_at = ?, updated_at = ? WHERE id = ? AND codes_written_off_at = ''",
@@ -165,4 +166,5 @@ def apply(conn, order_ids: List[int], day: str, now: str, author: str) -> dict:
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                  (now, author, ACTION, json.dumps({"marked": len(marked), "skipped": len(ids) - len(marked), "orders": marked[:200]})))
     conn.commit()
-    return {"marked": len(marked), "skipped": len(ids) - len(marked)}
+    unsold = len({o["id"] for o in plan["skip"]} & set(ids))
+    return {"marked": len(marked), "skipped": len(ids) - len(marked), "kept": len(ids) - len(marked) - unsold, "unsold": unsold}

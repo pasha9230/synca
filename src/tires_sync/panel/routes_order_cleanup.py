@@ -89,5 +89,6 @@ def register(app) -> None:
             flash("База была занята, ничего не отмечено. Вставьте номера и нажмите ещё раз.")
             return redirect("/orders/km-mark")
         flash("Списание кодов маркировки отмечено, заказов: %d%s. В Google-таблице «Списание» отметится при ближайшей отправке строк этих заказов." % (
-            done["marked"], " (%d пропущены: уже отмечены или шины не проданы)" % done["skipped"] if done["skipped"] else ""), "ok")
+            done["marked"], "".join("; %s: %d" % (name, done[k]) for k, name in (("kept", "уже были отмечены (дата не менялась)"),
+                                                                              ("unsold", "шины не проданы, не отмечены")) if done[k])), "ok")
         return redirect("/orders/km?tab=queue" if request.form.get("back") == "km" else "/orders")

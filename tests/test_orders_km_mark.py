@@ -53,12 +53,12 @@ def test_the_preview_marks_the_empty_keeps_the_marked_and_lists_the_missing(tmp_
     assert plan["mark"][0]["client"] == "Иван" and plan["mark"][0]["stage"]
     assert mark_of(conn, one) == ""                                                # the preview saves nothing
     done_now = km_mark.apply(conn, [o["id"] for o in plan["mark"]], "2026-11-26", "2026-11-26T12:00:00", "partner1")
-    assert done_now == {"marked": 2, "skipped": 0}
+    assert done_now == {"marked": 2, "skipped": 0, "kept": 0, "unsold": 0}
     assert mark_of(conn, one) == mark_of(conn, two) == "2026-11-26"
     assert mark_of(conn, done) == "2026-11-01" and mark_of(conn, other) == ""
     assert km_mark.EVENT in [e["text"] for e in orders.list_events(conn, one)]
     again = km_mark.apply(conn, [one, two], "2026-11-27", "2026-11-27T12:00:00", "owner")    # a second press: the date stays
-    assert again == {"marked": 0, "skipped": 2} and mark_of(conn, one) == "2026-11-26"
+    assert again == {"marked": 0, "skipped": 2, "kept": 2, "unsold": 0} and mark_of(conn, one) == "2026-11-26"
     rows = conn.execute("SELECT author, detail FROM audit WHERE action = ? ORDER BY id", (km_mark.ACTION,)).fetchall()
     assert rows[0][0] == "partner1" and json.loads(rows[0][1])["marked"] == 2
     text = texts.audit_text({"at": "2026-11-26T12:00:00", "author": "partner1", "action": km_mark.ACTION, "detail": json.loads(rows[0][1])})
@@ -135,7 +135,7 @@ def test_the_tyres_on_oth_are_not_marked_neither_the_clients_order_nor_the_recor
     assert dict(plan["stages"]) == {orders.stage_name(conn, "cancel"): 1, orders.stage_name(conn, "oth"): 1}
     with pytest.raises(orders.OrderError):
         km_mark.apply(conn, [o["id"] for o in plan["mark"]], "2026-10-23", "2026-10-23T12:30:00", "owner")
-    assert km_mark.apply(conn, [mine, x], "2026-10-23", "2026-10-23T12:30:00", "owner") == {"marked": 0, "skipped": 2}
+    assert km_mark.apply(conn, [mine, x], "2026-10-23", "2026-10-23T12:30:00", "owner") == {"marked": 0, "skipped": 2, "kept": 0, "unsold": 2}
     sheet.flush(conn, box, fake, LATER)
     assert all(r["Списание"] is False for r in fake.rows.values())
 
