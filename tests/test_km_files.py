@@ -94,6 +94,30 @@ def test_the_columns_are_found_by_the_headers_else_chosen_by_hand(tmp_path):
         km_files.find_layout(b"not a table")
 
 
+def test_a_zip_bomb_or_a_giant_sheet_is_refused_before_it_is_read():
+    """The review of 2026-12-07: a small .xlsx may unpack to gigabytes or declare a million rows — refused by the sizes inside the zip
+    and the dimension of the sheet, before openpyxl reads the cells."""
+    import zipfile
+    plain = mim([("Nokian 205/55/16", "Склад Бета", 4)])
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(plain)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            dst.writestr(info, src.read(info))
+        dst.writestr("xl/media/big.bin", b"\0" * (km_files.UNZIP_MAX + 1))
+    assert len(out.getvalue()) < km_files.FILE_MAX
+    with pytest.raises(km_files.FileError, match="распак"):
+        km_files.find_layout(out.getvalue())
+    for cell in ("A%d" % (km_files.ROWS_MAX + 100), "%s1" % openpyxl.utils.get_column_letter(km_files.COLS_MAX + 1)):
+        book = openpyxl.Workbook()
+        book.active.append(("Наименование", "Склад", "Количество"))
+        book.active[cell] = 1
+        giant = io.BytesIO()
+        book.save(giant)
+        with pytest.raises(km_files.FileError, match="строк|колонок"):
+            km_files.find_layout(giant.getvalue())
+    assert km_files.find_layout(plain)
+
+
 def test_the_upload_without_headers_waits_for_the_columns(tmp_path):
     conn = db(tmp_path)
     one = done(conn)

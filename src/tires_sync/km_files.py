@@ -26,6 +26,9 @@ STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отп
 FILE_MAX = 2 * 1024 * 1024          # the panel takes no body over 2 MB (MAX_CONTENT_LENGTH): a file of MIM is a few hundred rows
 ROWS_MAX = 5000                     # rows of the file of MIM read at most
 HEAD_ROWS = 20                      # the header is looked for in the first rows
+UNZIP_MAX = 30 * 1024 * 1024        # an .xlsx is a zip: what it unpacks to at most (a «zip bomb» of a few KB unpacks to gigabytes)
+ZIP_PARTS = 1000
+COLS_MAX = 200
 NAME_MAX = 80
 WHO_KEY = "km_answer_who"           # app_state: who sorts «Не заказ интернет-магазина» out, the last one typed (a name: never in the code)
 WHO_MAX = 40
@@ -107,10 +110,33 @@ def _book(data: bytes, read_only: bool = True):
         raise FileError("Выберите файл .xlsx от MIM.")
     if len(data) > FILE_MAX:
         raise FileError("Файл больше %d МБ: такой файл MIM не присылает, проверьте его." % (FILE_MAX // (1024 * 1024)))
+    _unzip_size(data)
     try:
-        return openpyxl.load_workbook(io.BytesIO(data), read_only=read_only, data_only=True)
+        book = openpyxl.load_workbook(io.BytesIO(data), read_only=read_only, data_only=True)
     except Exception:                                                   # zipfile, xml, openpyxl: no table of Excel
-        raise FileError("Не удалось прочитать файл: нужен .xlsx (Excel). Старый .xls сохраните в Excel как .xlsx.")
+        raise FileError(_NO_TABLE)
+    if read_only:
+        for ws in book.worksheets:                                     # the dimension the sheet declares, before its cells are read
+            if (ws.max_row or 0) > ROWS_MAX + HEAD_ROWS or (ws.max_column or 0) > COLS_MAX:
+                book.close()
+                raise FileError("На листе «%s» слишком много строк или колонок (%s × %s): такой файл здесь не разобрать."
+                                % (ws.title, ws.max_row, ws.max_column))
+    return book
+
+
+_NO_TABLE = "Не удалось прочитать файл: нужен .xlsx (Excel). Старый .xls сохраните в Excel как .xlsx."
+
+
+def _unzip_size(data: bytes) -> None:
+    """The sizes the zip itself declares, before anything is unpacked: too much — refused."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as box:
+            parts = box.infolist()
+    except Exception:
+        raise FileError(_NO_TABLE)
+    if len(parts) > ZIP_PARTS or sum(p.file_size for p in parts) > UNZIP_MAX:
+        raise FileError("Файл распаковывается больше чем в %d МБ: это не выгрузка MIM, файл не принят." % (UNZIP_MAX // (1024 * 1024)))
 
 
 def _text(value) -> str:
