@@ -261,6 +261,10 @@ def _hand_over(conn, point: dict, back: str):
     made = conn.execute("SELECT id FROM chat_handover WHERE message_id = ?", (message_id,)).fetchone()     # a request (2026-12-05: no order)
     if made is not None:
         point_log.record(conn, now, author(), point["id"], "handoff", None, "со страницы, передача №%d" % made[0])
+        from .. import telegram_news                                              # the office's Telegram (the owner 2026-12-07), once
+        from ..transport import urllib_transport
+        telegram_news.tell_new(conn, current_app.config.get("SECRET_BOX"), now, tg_http=current_app.config.get("TG_HTTP") or urllib_transport,
+                               kinds=["handover"], base=request.host_url.rstrip("/"))
         flash("Клиент передан в офис, передача №%d. Что с ним стало — здесь, в «Переданных клиентах»." % made[0], "ok")
         return redirect(back)
     if answer == "Это сообщение уже обработано.":

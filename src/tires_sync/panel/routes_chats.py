@@ -738,15 +738,11 @@ def register(app) -> None:
         except chat_handover.HandoverError as err:
             flash(str(err))
             return back(chat_row)
-        from .. import critical, order_notify, point_log
+        from .. import point_log, telegram_news
         point_log.record(conn, now, author(), point, "handoff", None, "клиент из чата %s передан офису" % deals.ref(chat_row))     # «История точки»
-        try:                                                               # the bell: order_alerts.handover_rows, while it is not taken
-            if critical.telegram_allowed(False):
-                order_notify.tell_people(conn, app.config.get("SECRET_BOX"), made["to"],
-                                         chat_handover.message(made["point"], chat_row, request.host_url.rstrip("/") + "/chats/%d" % chat_row, made["id"]),
-                                         tg_http=app.config.get("TG_HTTP") or urllib_transport, now=now, skip_logins=own_logins(conn))
-        except Exception:                                                  # the tasks and the light are there; only the message is lost
-            logging.getLogger(__name__).exception("the Telegram message of a chat handover failed")
+        # the bell: order_alerts.handover_rows, while it is not taken; Telegram of the office: telegram_news (the owner 2026-12-07), once
+        telegram_news.tell_new(conn, app.config.get("SECRET_BOX"), now, tg_http=app.config.get("TG_HTTP") or urllib_transport, kinds=["handover"],
+                               base=request.host_url.rstrip("/"))
         flash("Клиент передан в офис: в «Чатах» он подсвечен, у администраторов и операторов задача «Взять клиента».", "ok")
         return back(chat_row)
 
