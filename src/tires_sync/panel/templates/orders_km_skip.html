@@ -1,0 +1,15 @@
+{# «Списание КМ → Убрать выбранные из очереди» (routes_km.orders_km_skip): the confirmation with the number of the orders and the reason. #}
+{% extends "base.html" %}
+{% block title %}Убрать из очереди · Списание КМ · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Убрать из очереди «К списанию»: {{ rows|length }} {{ plural(rows|length, "заказ", "заказа", "заказов") }}</h1><p class="sub">Причина: «{{ reason }}». Она запишется в журнал каждого заказа. Вернуть заказ в очередь можно в «Убраны из очереди».</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/km?tab=queue">Назад</a></div></header>
+<section class="card"><div class="table-x"><table class="table" data-km-skip>
+<thead><tr><th>№ MIM</th><th>Заказ</th><th>Точка</th><th>Позиции</th><th>Этап</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.number or "без № MIM" }}</td><td><a href="/orders/{{ r.id }}">№{{ r.id }}</a></td><td>{{ r.point or "—" }}</td><td class="small">{{ r["items"]|join("; ") or "—" }}</td><td>{{ r.stage }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<form method="post" action="/orders/km/skip" data-once data-confirm-title="Убрать {{ rows|length }} {{ plural(rows|length, 'заказ', 'заказа', 'заказов') }} из очереди?" data-confirm="Заказы уйдут из «К списанию» с причиной «{{ reason }}» в журнале. Вернуть можно в «Убраны из очереди»." data-confirm-ok="Убрать">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes"><input type="hidden" name="reason" value="{{ reason }}">
+{% for r in rows %}<input type="hidden" name="order" value="{{ r.id }}">{% endfor %}
+<button class="btn btn--primary">Убрать {{ rows|length }} из очереди</button></form>
+{% endblock %}
