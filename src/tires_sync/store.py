@@ -1019,6 +1019,18 @@ CREATE INDEX IF NOT EXISTS site_outbox_due ON site_outbox (status, next_at);
 CREATE TABLE IF NOT EXISTS km_skip (
     order_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
 );
+-- «Списание КМ → Файлы» (km_files, the owner 2026-12-07, stage 2): our file «На списание» (kind ours) and the answer to a file of MIM
+-- (kind answer: `source` — the file of MIM as uploaded, `data` — the answer); status draft (the columns of the file of MIM are to be chosen
+-- by hand) → new («не отправлен») → sent («Отправил»). `orders`: JSON [{id, number}] of the orders that go as «Списать»; `marked`: JSON
+-- [[order id, day]] of the marks «Отправил» put — the only ones «Отменить отправку» takes off. The files themselves are here, as the acts.
+CREATE TABLE IF NOT EXISTS km_file (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    status TEXT NOT NULL, data BLOB NOT NULL DEFAULT x'', source BLOB NOT NULL DEFAULT x'', source_name TEXT NOT NULL DEFAULT '',
+    file_day TEXT NOT NULL DEFAULT '', pieces INTEGER NOT NULL DEFAULT 0, write_off INTEGER NOT NULL DEFAULT 0, keep INTEGER NOT NULL DEFAULT 0,
+    returned INTEGER NOT NULL DEFAULT 0, foreign_pcs INTEGER NOT NULL DEFAULT 0, orders TEXT NOT NULL DEFAULT '[]',
+    summary TEXT NOT NULL DEFAULT '{}', sent_at TEXT NOT NULL DEFAULT '', sent_by TEXT NOT NULL DEFAULT '', mark_day TEXT NOT NULL DEFAULT '',
+    marked TEXT NOT NULL DEFAULT '[]', undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT ''
+);
 """
 
 

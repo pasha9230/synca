@@ -2,17 +2,18 @@
 operator look (NEEDS: «supplier» or «oth_return»); the owner and the partner mark and take out of the queue («supplier»). A point never."""
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import km_mark, km_queue, order_points as points_store
+from .. import km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
 from .common import author, get_conn, has_right, login_required
 from .routes_orders import local_iso, local_now
 
 LOOK = ("supplier", "oth_return")                     # the owner, the partner, the operator (NEEDS checks only a POST)
-TABS = {"overview": "Обзор", "queue": "К списанию", "unreal": "Не реализовано"}
+TABS = {"overview": "Обзор", "queue": "К списанию", "unreal": "Не реализовано", "files": "Файлы", "history": "История"}
 
 
 def _int(value):
@@ -50,6 +51,12 @@ def register(app) -> None:
             data.update(rows=rows, shown=shown, total=None if nonum else km_queue.total_bonus(shown), bonus_text=km_queue.bonus_text,
                         bonus_head=km_queue.BONUS_HEAD, points=points_store.list_points(conn),
                         skipped=[] if nonum else km_queue.skipped(conn))
+        elif tab == "files":
+            data.update(files=[f for f in km_files.list_files(conn) if f["status"] != km_files.DRAFT],
+                        drafts=[f for f in km_files.list_files(conn) if f["status"] == km_files.DRAFT], who=km_files.last_who(conn),
+                        today=today.isoformat(), file_max=km_files.FILE_MAX // (1024 * 1024))
+        elif tab == "history":
+            data.update(rounds=km_files.history(conn))
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
@@ -115,3 +122,145 @@ def register(app) -> None:
         if km_queue.unskip(get_conn(), card_id, local_iso(), author()):
             flash("Заказ №%d снова в очереди «К списанию»." % card_id, "ok")
         return redirect("/orders/km?tab=queue")
+
+    # ---- «Файлы» and «История» (km_files, stage 2) -------------------------------------------------------------------------------------
+
+    def _file_or_404(conn, file_id):
+        f = km_files.get_file(conn, file_id)
+        if not f:
+            abort(404)
+        return f
+
+    @app.route("/orders/km/file", methods=["POST"])
+    @login_required
+    def orders_km_file_make():
+        """«Сформировать файл на списание» of the orders ticked in «К списанию»."""
+        ids = [i for i in (_int(v) for v in request.form.getlist("order")) if i]
+        conn = get_conn()
+        try:
+            file_id = km_files.make_ours(conn, ids, local_now().date(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=queue")
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не сформирован. Нажмите ещё раз.")
+            return redirect("/orders/km?tab=queue")
+        flash("Файл на списание сформирован: «Скачать», отправьте его MIM и нажмите «Отправил».", "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
+    @app.route("/orders/km/answer", methods=["POST"])
+    @login_required
+    def orders_km_answer_upload():
+        """«Загрузить файл MIM»: the answer at once, or the form of the columns when they are not found."""
+        upload = request.files.get("file")
+        data = upload.read(km_files.FILE_MAX + 1) if upload else b""
+        name = (upload.filename or "") if upload else ""
+        if not name.lower().endswith(".xlsx"):
+            flash("Нужен файл .xlsx от MIM." if data else "Выберите файл .xlsx от MIM.")
+            return redirect("/orders/km?tab=files")
+        day = request.form.get("day", "").strip()
+        day = day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else ""
+        conn = get_conn()
+        try:
+            file_id = km_files.upload(conn, data, name, day, request.form.get("who", ""), local_now().date(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=files")
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не загружен. Нажмите ещё раз.")
+            return redirect("/orders/km?tab=files")
+        return redirect("/orders/km/files/%d" % file_id)
+
+    @app.route("/orders/km/files/<int:file_id>")
+    @login_required
+    def orders_km_file_page(file_id):
+        if not has_right(LOOK):
+            abort(403)
+        conn = get_conn()
+        f = _file_or_404(conn, file_id)
+        sheets = []
+        if f["status"] == km_files.DRAFT:
+            got = km_files.file_data(conn, file_id, source=True)
+            try:
+                sheets = km_files.glance(got[1]) if got else []
+            except km_files.FileError as err:
+                flash(str(err))
+        return render_template("orders_km_file.html", f=f, sheets=sheets, lines=f["summary"].get("lines") or [],
+                               totals=f["summary"].get("totals") or {})
+
+    @app.route("/orders/km/files/<int:file_id>/layout", methods=["POST"])
+    @login_required
+    def orders_km_file_layout(file_id):
+        """The columns of the file of MIM chosen by hand."""
+        conn = get_conn()
+        f = _file_or_404(conn, file_id)
+        got = km_files.file_data(conn, file_id, source=True)
+        try:
+            if f["kind"] != km_files.ANSWER or not got:
+                raise km_files.FileError("У этого файла нет файла MIM.")
+            layout = km_files.layout_from(request.form, [s["sheet"] for s in km_files.glance(got[1], rows=1)])
+            km_files.answer(conn, file_id, layout, local_now().date(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+        return redirect("/orders/km/files/%d" % file_id)
+
+    def _send_file(file_id, source):
+        if not has_right(LOOK):
+            abort(403)
+        got = km_files.file_data(get_conn(), file_id, source=source)
+        if not got:
+            abort(404)
+        resp = app.response_class(got[1], mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        name = ("mim-%d.xlsx" % file_id) if source else got[0]
+        resp.headers["Content-Disposition"] = 'attachment; filename="%s"' % re.sub(r"[^A-Za-z0-9._-]", "_", name)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/orders/km/files/<int:file_id>/download")
+    @login_required
+    def orders_km_file_download(file_id):
+        return _send_file(file_id, False)
+
+    @app.route("/orders/km/files/<int:file_id>/source")
+    @login_required
+    def orders_km_file_source(file_id):
+        return _send_file(file_id, True)
+
+    @app.route("/orders/km/files/<int:file_id>/sent", methods=["POST"])
+    @login_required
+    def orders_km_file_sent(file_id):
+        """«Отправил»: the orders the file gives as «Списать» get the mark of today."""
+        conn = get_conn()
+        _file_or_404(conn, file_id)
+        try:
+            got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+        except sqlite3.Error:
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+        else:
+            flash("Файл отмечен отправленным. Отмечено списание: %d из %d заказов (остальные были отмечены раньше или шины не проданы)."
+                  % (got["marked"], got["orders"]), "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
+    @app.route("/orders/km/files/<int:file_id>/unsend", methods=["POST"])
+    @login_required
+    def orders_km_file_unsend(file_id):
+        """«Отменить отправку»: only the marks this sending put are taken off."""
+        conn = get_conn()
+        _file_or_404(conn, file_id)
+        try:
+            got = km_files.unsend(conn, file_id, local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+        except sqlite3.Error:
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+        else:
+            flash("Отправка отменена. Снята отметка: %d; не тронуты (дата менялась или заказ в другом отправленном файле): %d."
+                  % (got["removed"], got["kept"] + got["passed"]), "ok")
+        return redirect("/orders/km/files/%d" % file_id)

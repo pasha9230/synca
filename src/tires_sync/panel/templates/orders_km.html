@@ -13,7 +13,7 @@
 <section class="card"><div class="card-body"><div class="small muted">Ждут списания</div><div style="font-size:22px;font-weight:700" data-km-wait>{{ view.orders }} зак.</div><div class="small">{{ view.pieces }} шт{% if view.points %} · {% for name, v in view.points %}{{ name }} {{ v[0] }} зак. / {{ v[1] }} шт{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</div></div></section>
 <section class="card"><div class="card-body"><div class="small muted">Ожидаемый бонус ₽</div><div style="font-size:22px;font-weight:700" data-km-bonus>{{ "{:,.2f}".format(view.bonus.sum).replace(",", " ") }}</div><div class="small">как «Условие ₽» Google-таблицы, на день заказа, без ЁЖ{% if view.bonus.without %}; нет бонуса у {{ view.bonus.without }} зак.{% endif %}</div></div></section>
 <section class="card"><div class="card-body"><div class="small muted">Не реализовано</div><div style="font-size:22px;font-weight:700">{{ view.unreal }} зак.</div><div class="small">{% for k, name, n in view.unreal_by %}{{ name }} {{ n }}{% if not loop.last %} · {% endif %}{% else %}ОТХ, возвраты, отмены после приезда{% endfor %}</div></div></section>
-<section class="card"><div class="card-body"><div class="small muted">Автозапуск и отправка файлов</div><div class="small">появятся позже</div></div></section>
+<section class="card"><div class="card-body"><div class="small muted">Файлы</div><div class="small">наш файл на списание и ответы на файлы MIM — во вкладке <a href="/orders/km?tab=files">«Файлы»</a>; автозапуск и письма появятся позже</div></div></section>
 </div>
 <section class="card"><div class="card-head"><h3>Что сделать</h3></div><div class="card-body" data-km-todo>
 {% if view.old %}<p>⚠ {{ view.old }} {{ plural(view.old, "заказ ждёт", "заказа ждут", "заказов ждут") }} списания дольше {{ old_days }} дней — <a href="/orders/km?tab=queue&amp;old=1">Показать</a></p>{% endif %}
@@ -51,7 +51,8 @@
 </tbody>{% if shown %}<tfoot><tr>{% if can_post("orders_km_mark_ids") %}<td></td>{% endif %}<th colspan="4">Итого: {{ shown|length }} зак.</th><th>{{ shown|sum(attribute="pieces") }}</th><td></td><td></td><th class="nowrap" data-km-total>{{ "%.2f"|format(total.sum) }}{% if total.without %} <span class="small muted">нет бонуса у {{ total.without }} зак.</span>{% endif %}</th></tr></tfoot>{% endif %}
 </table></div></section>
 {% if can_post("orders_km_mark_ids") and shown %}<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
-<button class="btn btn--primary" formaction="/orders/km/mark">Отметить списание выбранных</button>
+<button class="btn btn--primary" formaction="/orders/km/file" data-km-make>Сформировать файл на списание</button>
+<button class="btn btn--secondary" formaction="/orders/km/mark">Отметить списание выбранных</button>
 <label class="field"><span class="label">Причина</span><input class="input input--sm" name="reason" maxlength="200" placeholder="например, шины свои, без КМ MIM"></label>
 <button class="btn btn--secondary" formaction="/orders/km/skip">Убрать выбранные из очереди</button></div>
 <p class="small muted">Отметьте заказы галочками («Выбрать все» — в заголовке). «Отметить» сначала покажет «было → станет». «Убрать из очереди» — только с причиной, сначала покажет список и спросит подтверждение; причина записывается в журнал заказа.</p>{% endif %}
@@ -61,6 +62,34 @@
 {% for s in skipped %}<tr><td><a href="/orders/{{ s.id }}">№{{ s.id }}</a></td><td>{{ s.number or "—" }}</td><td>{{ s.reason }}</td><td class="small">{{ s.author }}, {{ s.at|short_dt }}</td>
 <td>{% if can_post("orders_km_unskip") %}<form method="post" action="/orders/km/unskip/{{ s.id }}" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs">Вернуть в очередь</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div></details></section>{% endif %}
+{% endif %}
+
+{% if tab == "files" %}
+{% if can_post("orders_km_answer_upload") %}<section class="card"><div class="card-head"><h3>Ответ на файл MIM</h3></div><div class="card-body">
+<form method="post" action="/orders/km/answer" enctype="multipart/form-data" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-once data-km-upload>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Файл MIM (.xlsx, до {{ file_max }} МБ)</span><input type="file" name="file" accept=".xlsx" required></label>
+<label class="field"><span class="label">Дата файла</span><input class="input input--sm" type="date" name="day" value="{{ today }}"></label>
+<label class="field"><span class="label">Кто разбирается с «Не заказ ИМ»</span><input class="input input--sm" name="who" maxlength="40" value="{{ who }}" placeholder="имя, попадёт в ответ"></label>
+<button class="btn btn--primary">Загрузить файл MIM</button></form>
+<p class="small muted">Колонки «Наименование», «Склад», «Итог / Количество» панель найдёт сама; не нашла — попросит выбрать. Заказы, оформленные позже даты файла, не учитываются.</p></div></section>{% endif %}
+{% if drafts %}<section class="card"><div class="card-body small">Ждут выбора колонок: {% for d in drafts %}<a href="/orders/km/files/{{ d.id }}">{{ d.source_name }} ({{ d.created_at|short_dt }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</div></section>{% endif %}
+<section class="card"><div class="card-head"><h3>Сформированные файлы</h3></div><div class="table-x"><table class="table" data-km-files>
+<thead><tr><th>Файл</th><th>Создан</th><th>Шт</th><th>Списать / не списывать / не заказ ИМ</th><th>Статус</th><th></th></tr></thead><tbody>
+{% for f in files %}<tr data-km-file="{{ f.id }}"><td><a href="/orders/km/files/{{ f.id }}">{{ f.title }}</a></td><td class="small">{{ f.created_at|short_dt }} · вручную</td><td>{{ f.pieces }}</td>
+<td>{{ f.write_off }} / {{ f.keep }} / {{ f.foreign_pcs }}</td><td>{% if f.status == "sent" %}отправлен {{ f.sent_at|short_dt }}{% else %}<b>{{ f.status_name }}</b>{% endif %}</td>
+<td><a class="btn btn--secondary btn--xs" href="/orders/km/files/{{ f.id }}/download">Скачать</a></td></tr>
+{% else %}<tr><td colspan="6" class="muted">Файлов пока нет. Наш файл — кнопкой «Сформировать файл на списание» во вкладке «К списанию».</td></tr>{% endfor %}
+</tbody></table></div></section>
+<p class="small muted">«Отправил» (в карточке файла) — заказы со «Списать» отмечаются сами, галочка в Google-таблице появится сама. Ошиблись — «Отменить отправку» (в журнал).</p>
+{% endif %}
+
+{% if tab == "history" %}
+<section class="card"><div class="table-x"><table class="table" data-km-history>
+<thead><tr><th>Дата</th><th>Что</th><th>Как</th><th>Списать</th><th>Не списывать</th><th>Не заказ ИМ</th><th>Отметки</th><th>Кто</th></tr></thead><tbody>
+{% for r in rounds %}<tr data-km-round="{{ r.id }}"><td class="nowrap">{{ r.when|short_dt }}</td><td><a href="/orders/km/files/{{ r.id }}">{{ r.what }}</a></td><td>{{ r.how }}</td><td>{{ r.write_off }}</td><td>{{ r.keep }}</td><td>{{ r.foreign_pcs }}</td><td>{{ r.marks }}</td><td>{{ r.who }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Пока пусто.</td></tr>{% endfor %}
+</tbody></table></div></section>
 {% endif %}
 
 {% if tab == "unreal" %}

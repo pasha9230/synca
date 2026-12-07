@@ -710,6 +710,14 @@ _MORE_TEXTS = {
         _count(d.get("removed") or 0), _count(d.get("skipped") or 0), _count(d.get("left") or 0), _stopped(d)),
     "orders_km_mark": lambda d: "Отмечено списание кодов маркировки («Отметить списание КМ»): заказов %s, уже были отмечены %s" % (
         _count(d.get("marked") or 0), _count(d.get("skipped") or 0)),
+    "orders_km_file": lambda d: "Списание КМ: сформирован файл на списание №%s — заказов %s, шин %s" % (
+        _q(d.get("file")), _count(d.get("orders") or 0), _count(d.get("pieces") or 0)),
+    "orders_km_answer": lambda d: "Списание КМ: ответ на файл MIM №%s — списать %s шт, не списывать %s шт, не заказ ИМ %s шт" % (
+        _q(d.get("file")), _count(d.get("sold") or 0), _count(d.get("keep") or 0), _count(d.get("left") or 0)),
+    "orders_km_sent": lambda d: "Списание КМ: файл №%s отмечен отправленным — отмечено списание у %s из %s заказов" % (
+        _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
+    "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
+        _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
     "share_created": lambda d: "Создана подборка №%s: позиций %s, %s" % (_q(d.get("link")), _count(d.get("items")), _on(d.get("price"), "с ценами", "без цен")),
     "share_price_toggled": lambda d: "Подборка №%s: цены %s" % (_q(d.get("link")), _on(d.get("show"), "показаны", "скрыты")),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),
