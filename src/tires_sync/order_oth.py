@@ -983,12 +983,13 @@ def _finish_one(conn, key: str, value: str, now: str, notify) -> None:
     point = card.get("point") or {}
     if point and not held.get("auto") and point.get("channel") != points.PANEL and not (conn.execute("SELECT 1 FROM app_state WHERE key = ?", (TOLD_KEY % (card_id, re.sub(r"\D", "", held["entered"])),)).fetchone()):
         label = order_manager.label(card)
-        text = message_texts.text(conn, message_texts.RETURN_STATUS, order_label=label)
-        if question_open(conn, card):                                                # a record of storage: never «выдал» (the owner 2026-11-10)
-            text += " " + (RECORD_ASK % (label, label) if card.get("oth_record") else message_texts.text(conn, message_texts.RETURN_ASK, order_label=label))
+        parts = [message_texts.text(conn, message_texts.RETURN_STATUS, order_label=label)] if message_texts.enabled(conn, message_texts.RETURN_STATUS) else []
+        if question_open(conn, card) and message_texts.enabled(conn, message_texts.RETURN_ASK):    # ТЗ 108: each part only while it is on
+            parts.append(RECORD_ASK % (label, label) if card.get("oth_record") else message_texts.text(conn, message_texts.RETURN_ASK, order_label=label))
         conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?)", (TOLD_KEY % (card_id, re.sub(r"\D", "", held["entered"])), now))
-        conn.commit()
-        notify(dict(card, responsible="", to_staff=False), text)                     # "": the alert goes to the point (order_notify.route, as tell_point)
+        conn.commit()                                                                # a record of storage: never «выдал» (the owner 2026-11-10)
+        if parts:
+            notify(dict(card, responsible="", to_staff=False), " ".join(parts))      # "": the alert goes to the point (order_notify.route, as tell_point)
     if made:
         conn.execute("DELETE FROM app_state WHERE key = ?", (key,))
         conn.commit()
@@ -1004,7 +1005,8 @@ def tell_agreed(conn, now: str, notify) -> None:
             card = orders.get_card(conn, int(key.rsplit(":", 1)[1]))
             plan = return_plan(conn, card["id"])
             point = card.get("point") or {}
-            if plan and not plan["signed_at"] and plan["return_date"] == day and card["stage"]["code"] in RETURNING and point and point.get("channel") != points.PANEL:
+            if (plan and not plan["signed_at"] and plan["return_date"] == day and card["stage"]["code"] in RETURNING and point and point.get("channel") != points.PANEL
+                    and message_texts.enabled(conn, message_texts.RETURN_AGREED)):  # ТЗ 108: switched off: nothing to the point
                 notify(dict(card, responsible="", to_staff=False), message_texts.text(
                     conn, message_texts.RETURN_AGREED, order_label=order_manager.label(card), date=_short(day)))
         except Exception:                                                            # noqa: BLE001 - one order must not stop the others
@@ -1571,6 +1573,8 @@ def _tell_agree(conn, card: dict, now: str, notify) -> int:
         return 0
     orders.add_event(conn, card_id, now, "система", "reserve", "Нужно согласовать на возврат: заказ на ОТХ с %s" % _day(since[:10]), level="yellow")
     conn.commit()
+    if not message_texts.enabled(conn, message_texts.AGREE_DUE):                    # ТЗ 108: switched off: the record above stays, nobody is told
+        return 1
     text = message_texts.text(conn, message_texts.AGREE_DUE, order_label=order_manager.label(card), link=order_link(conn, card_id), since=_day(since[:10]),
                               point=(card.get("point") or {}).get("name") or "не указана")
     for who in people:
@@ -1592,6 +1596,8 @@ def remind_handover(conn, now: str, notify) -> int:
     reminder still goes on the supplier's days after it."""
     from . import message_texts, order_manager
     today = date.fromisoformat(now[:10])
+    if not message_texts.enabled(conn, message_texts.HANDOVER_REMIND):              # ТЗ 108: switched off: no reminder at all
+        return 0
     if today.weekday() not in RETURN_DAYS or now[11:16] < HANDOVER_AT or int(now[11:13]) >= order_manager.duty_settings(conn)["hours"][1]:
         return 0                                                                     # a late catch-up of the timer never tells at night
     told = 0

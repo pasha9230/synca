@@ -60,4 +60,33 @@
       .catch(function () { out.hidden = false; head.textContent = "Не удалось показать: проверьте связь и попробуйте ещё раз."; pre.hidden = true; })
       .then(function () { btn.disabled = false; });
   });
+
+  /* «Отправлять / Выключено» (ТЗ 108): a click saves at once — only this text goes to /orders/templates/text/switch; «Сохранено ✓», or
+     «Не сохранено» and the tick goes back. Without this script: «Применить» posts the form. */
+  if (window.fetch && window.FormData) {
+    document.querySelectorAll("[data-switch-apply]").forEach(function (b) { b.hidden = true; });
+    document.addEventListener("change", function (e) {
+      var box = e.target, wrap = box && box.closest && box.closest("[data-switch]");
+      if (!wrap || box.name !== "on") return;
+      var form = document.getElementById("sw-" + wrap.getAttribute("data-switch")), out = wrap.querySelector("[data-switch-out]");
+      var card = wrap.closest("[id^='t-']"), badge = card && card.querySelector("[data-off-badge]");
+      if (!form) return;
+      var data = new FormData(), want = box.checked;
+      data.append("csrf", form.querySelector("input[name=csrf]").value);
+      data.append("key", form.querySelector("input[name=key]").value);
+      if (want) data.append("on", "1");
+      box.disabled = true;
+      if (out) out.textContent = "Сохраняю…";
+      fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (res) {
+          if (!res.ok) throw new Error("no");
+          box.checked = !!res.on;
+          if (badge) badge.hidden = !!res.on;
+          if (out) out.textContent = "Сохранено ✓";
+        })
+        .catch(function () { box.checked = !want; if (out) out.textContent = "Не сохранено"; })
+        .then(function () { box.disabled = false; });
+    });
+  }
 })();

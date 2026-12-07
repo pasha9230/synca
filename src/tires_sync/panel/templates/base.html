@@ -42,7 +42,7 @@
 <a class="sb-link{% if path == '/' %} is-active{% endif %}" href="/">{{ icon("home") }}Главная</a>
 </nav>{% endif %}
 {% if can("orders") or can("chats") or can("calls") or can("alerts") %}{% call sb_section("sales", "Продажи") %}
-{% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/orders') and not path.startswith(('/orders/report', '/orders/settings', '/orders/templates')) %} is-active{% endif %}" href="/orders">{{ icon("clipboard") }}Заказы</a>{% endif %}{# the point: hidden (the owner 2026-11-02) #}
+{% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/orders') and not path.startswith(('/orders/report', '/orders/settings', '/orders/templates')) %} is-active{% endif %}" href="/orders">{{ icon("clipboard") }}Заказы{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">B2B {{ nav.b2b_new }}</span>{% endif %}</a>{% endif %}{# the point: hidden (the owner 2026-11-02) #}
 {% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
 {% if can("chats") and can("orders", "edit") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/handovers') %} is-active{% endif %}{% if nav.handovers_new %} is-lit{% endif %}" href="/handovers" data-handovers-nav>{{ icon("users") }}Переданные точками{% if nav.handovers_new %}<span class="sb-count sb-count--red">{{ nav.handovers_new }}</span>{% endif %}</a>{% endif %}
@@ -128,7 +128,7 @@
 {% if current_user().role != 'point' %}<nav class="mobile-bottom-nav" aria-label="Быстрый переход">
 {% if can('chats') %}<a href="/chats"{% if path.startswith('/chats') %} aria-current="page"{% endif %}>{{ icon('chat') }}<span>Чаты</span></a>{% endif %}
 {% if can('calls') %}<a href="/calls"{% if path.startswith('/calls') %} aria-current="page"{% endif %}>{{ icon('clock') }}<span>Звонки</span></a>{% endif %}
-{% if can('orders') %}<a href="/orders"{% if path.startswith('/orders') %} aria-current="page"{% endif %}>{{ icon('layers') }}<span>Заказы</span></a>{% endif %}
+{% if can('orders') %}<a href="/orders"{% if path.startswith('/orders') %} aria-current="page"{% endif %}>{{ icon('layers') }}<span>Заказы{% if nav.b2b_new %} <b class="sb-count sb-count--red">{{ nav.b2b_new }}</b>{% endif %}</span></a>{% endif %}
 {% if can('catalog') %}<a href="/catalog"{% if path.startswith('/catalog') %} aria-current="page"{% endif %}>{{ icon('tire') }}<span>Каталог</span></a>{% endif %}
 </nav>{% endif %}
 {% include "_tour.html" %}

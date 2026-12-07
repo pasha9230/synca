@@ -141,6 +141,9 @@ def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, 
 («queued»: the requests a person put off to the window, sent now)."""
     from . import chats, order_manager
     made = {"sent": 0, "task": 0, "skipped": 0, "unknown": 0, "failed": 0, "closed": _close_left(conn, now)}
+    if not message_texts.enabled(conn, message_texts.REVIEW_ASK):     # ТЗ 108: switched off: nothing goes, no task, the queue waits
+        made["queued"] = 0
+        return made
     made["queued"] = send_queued(conn, now, deliver, max_sends)    # the requests a person put off to the window (2026-12-03)
     asking = avito_reviews.ask_accounts(conn)
     when = _at(now)
@@ -337,6 +340,9 @@ def ask(conn, order_ids: List[int], deliver, now: str, by: str, queue: bool = Fa
     is of the automatic only). Outside the window with `queue`: put off to the start of the next window (tick sends it). An order that may not
     be asked (_eligible) is passed. Returns {"sent", "queued", "unknown", "failed", "skipped"}."""
     made = {"sent": 0, "queued": 0, "unknown": 0, "failed": 0, "skipped": 0}
+    if not message_texts.enabled(conn, message_texts.REVIEW_ASK):     # ТЗ 108: switched off: a press sends nothing either
+        made["skipped"] = len(set(order_ids))
+        return made
     asking = avito_reviews.ask_accounts(conn)
     later = queue and not window_open(conn, now)
     for order_id in list(dict.fromkeys(int(o) for o in order_ids))[:MAX_MANUAL]:

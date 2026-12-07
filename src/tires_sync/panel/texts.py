@@ -535,6 +535,7 @@ _MORE_TEXTS = {
         {"exit": "", "password": " (сменил пароль)", "logout": " (вышел из панели)", "signed_out": " (вход закончился)", "login_reset": " (сброс входа)",
          "invalid": " (режим больше не действует)"}.get(d.get("why"), "")),
     "message_template_changed": lambda d: _template_text(d),             # «Шаблоны сообщений» (message_texts, 2026-11-02)
+    "message_template_switched": lambda d: "Сообщение «%s»: %s" % (_q(d.get("name")), "отправка включена" if d.get("on") else "выключено (никому не отправляется)"),
     "client_pct_changed": lambda d: _client_pct_text(d),
     "client_pct_followed": lambda d: _client_followed_text(d),
     # «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04)

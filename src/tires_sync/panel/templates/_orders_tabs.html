@@ -1,0 +1,9 @@
+{# «Заказы» → «B2C» / «B2B» (b2b_orders.tabs, the owner 2026-12-07): the office only, while the funnel «B2B» is there. «B2B»: the orders of the
+   clients' catalog; bright with the count while there are new ones (first stage or no responsible). The view (board / list) is kept. #}
+{% if tabs %}<nav class="tabs orders-tabs" data-orders-tabs aria-label="Заказы">
+<a href="/orders?v={{ view }}" data-otab="b2c"{% if tabs.on == "b2c" %} class="is-active" aria-current="page"{% endif %}>B2C</a>
+<a href="/orders?v={{ view }}&amp;f={{ tabs.b2b }}" data-otab="b2b" class="{% if tabs.on == "b2b" %}is-active{% endif %}{% if tabs.new %} orders-tab--hot{% endif %}"{% if tabs.on == "b2b" %} aria-current="page"{% endif %} title="Заказы B2B-клиентов из их каталога">B2B{% if tabs.new %} <span class="sb-count sb-count--red" data-b2b-new title="Новые B2B-заказы: ещё не обработаны (на первом этапе или без ответственного)">{{ tabs.new }}</span>{% endif %}</a>
+</nav>
+{% if tabs.other_found %}<p class="small orders-other-found" data-other-found>По запросу ещё найдено во вкладке «{{ "B2C" if tabs.on == "b2b" else "B2B" }}»: {{ tabs.other_found }} · <a href="/orders?v={{ view }}&amp;q={{ query|urlencode }}{% if tabs.on == "b2c" %}&amp;f={{ tabs.b2b }}{% endif %}">показать</a></p>{% endif %}
+{% if tabs.on == "b2b" and tabs.new %}<p class="small muted" data-b2b-hint>Подсвечены новые заказы: обработайте их в первую очередь — назначьте ответственного и переведите на следующий этап.</p>{% endif %}
+{% endif %}

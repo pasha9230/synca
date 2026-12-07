@@ -777,6 +777,9 @@ def register(app) -> None:
         picked = next((s for s in orders.all_stages(conn) if s["id"] == _int(request.args.get("s"))), None) if pipelines else None
         if funnel not in {p["id"] for p in pipelines}:                   # no funnel asked: the one of the stage asked (a link of «Рабочее место»)
             funnel = picked["pipeline_id"] if picked else orders.DEFAULT_PIPELINE
+        from .. import b2b_orders                                        # the tabs «B2C» / «B2B» (the owner 2026-12-07); a point: none
+        tabs = b2b_orders.tabs(conn, funnel) if pipelines else None
+        funnel_choices = [p for p in pipelines if not tabs or p["id"] != tabs["b2b"]] if not tabs or tabs["on"] == "b2c" else []
         data = orders.board(conn, local_now(), point_id=point, tag=tag, query=query,          # a manager of a point: only the point (common.own_point),
                             with_sums=own_point() is None, returning=returning,                  # and no sums (the owner 2026-10-26);
                             pipeline_id=funnel)                                                  # the funnel chosen (2026-12-01; «Воронка 1» by default)
@@ -817,6 +820,12 @@ def register(app) -> None:
                                        or (found and col["count"])])
         extra = dict(date_from=start, date_to=end, bulk_targets=order_bulk.targets(conn, funnel), channel_choices=order_channel.choices(conn),
                      sources=orders.SOURCES, other_pipelines=[p for p in pipelines if p["id"] != funnel], bulk_reason=order_bulk.DEFAULT_REASON, responsible_options=_responsible_options(app, conn)) if office_new() else {}
+        if tabs:                                              # «Новый B2B-заказ» lit on its tab, board and list; a search
+            tabs["lit"] = b2b_orders.fresh_ids(conn) if tabs["on"] == "b2b" else set()          # says what the other tab has too
+            if query:
+                other = tabs["b2c"] if tabs["on"] == "b2b" else tabs["b2b"]
+                found = orders.board(conn, local_now(), point_id=point, tag=tag, query=query, with_sums=False, returning=returning, pipeline_id=other)
+                tabs["other_found"] = sum(col["count"] for col in found["columns"])
         if office_new() and view == "board":                  # the card of the board (the owner 08.11): the tyres, the count, the account as a label
             known = set() if own_point() else orders.account_tags(conn)
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
@@ -824,7 +833,7 @@ def register(app) -> None:
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
-                               dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
+                               tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
                                flags=flags, flag_filters={} if own_point() else FLAG_FILTERS,
                                waiting={} if own_point() else engine.waiting_counts(conn), inbox_new=0 if own_point() else manager.new_count(conn),
                                empty_old=[] if own_point() else order_cleanup.empty_to_delete(conn, local_iso()), empty_sign=order_cleanup.empty_sign)
@@ -1582,8 +1591,11 @@ def register(app) -> None:
         card = card_or_404(conn, card_id)
         now = local_iso()
         if order_oth.unagree(conn, card, now, author()):
-            told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, message_texts.text(conn, message_texts.UNAGREED, order_label=manager.label(card)), now,
-                                           vk_http=app.config.get("VK_HTTP") or urllib_transport)
+            if not message_texts.enabled(conn, message_texts.UNAGREED):              # ТЗ 108: switched off: nothing to the point
+                told = "не отправлено — " + message_texts.OFF_RESULT
+            else:
+                told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, message_texts.text(conn, message_texts.UNAGREED, order_label=manager.label(card)), now,
+                                               vk_http=app.config.get("VK_HTTP") or urllib_transport)
             flash("Согласование отменено: статус «%s», шины не в продаже, точка не видит дату. Точке: %s." % (order_oth.LABELS[order_oth.AGREE], told), "ok")
         else:
             flash("Отменять нечего: возврат не согласован или акт МХ-3 уже подписан.", "error")
@@ -2426,8 +2438,11 @@ def register(app) -> None:
         the result is flashed (oth_to_point, a swap of the client: oth_swap)."""
         card = orders.get_card(conn, card_id)
         sent, note = manager.tell_client_arrived(conn, card_id, avito_deliver(conn, now), now, author())     # without a WebMIM number, the text without it: order_manager
-        told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, oth_sale.point_text(conn, card, now), now,
-                                       vk_http=app.config.get("VK_HTTP") or urllib_transport, remember=vk_point_fix.OTH_HOLD)
+        if not message_texts.enabled(conn, "oth_point"):                    # ТЗ 108: switched off: nothing to the point
+            told = "не отправлено — " + message_texts.OFF_RESULT
+        else:
+            told = order_notify.tell_point(conn, app.config.get("SECRET_BOX"), card, oth_sale.point_text(conn, card, now), now,
+                                           vk_http=app.config.get("VK_HTTP") or urllib_transport, remember=vk_point_fix.OTH_HOLD)
         flash("Заказ на «%s». %s Точке: %s." % (stage["name"], note, told), "ok" if sent else "error")
 
     def _storage(conn, card: dict):
@@ -3041,6 +3056,26 @@ def register(app) -> None:
         except orders.OrderError as err:
             flash(str(err), "error")
         return redirect("/orders/templates#t-%s" % re.sub(r"[^\w-]", "", str(f.get("key") or ""))[:80])
+
+    @app.route("/orders/templates/text/switch", methods=["POST"])
+    @login_required
+    def orders_text_switch():
+        """«Отправлять / Выключено» of a text that goes by itself (ТЗ 108): saved at once by the page's script (X-Requested-With: fetch → JSON,
+        only this text), without it by the form's «Применить». Off: the text goes to nobody (message_texts.enabled)."""
+        f = request.form
+        key, on = f.get("key"), f.get("on") == "1"
+        try:
+            name = message_texts.entry(key)["name"]
+            message_texts.switch(get_conn(), key, on, author(), now_iso())
+        except orders.OrderError as err:
+            if _ajax():
+                return jsonify(ok=False, error=str(err)), 400
+            flash(str(err), "error")
+            return redirect("/orders/templates")
+        if _ajax():
+            return jsonify(ok=True, key=message_texts.entry(key)["key"], on=on)
+        flash(("Сообщение «%s» снова отправляется." if on else "Сообщение «%s» выключено: никому не отправляется.") % name, "ok")
+        return redirect("/orders/templates#t-%s" % re.sub(r"[^\w-]", "", str(key or ""))[:80])
 
     @app.route("/orders/templates/text/preview", methods=["POST"])
     @login_required
