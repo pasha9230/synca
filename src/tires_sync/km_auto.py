@@ -281,6 +281,32 @@ def _age_days(stamp: str, now: datetime) -> float:
 
 # ---- the tick ---------------------------------------------------------------------------------------------------------------------------
 
+def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
+    """One slot in one saving (the review of 2026-12-07): the slot (km_run, its key — one run a schedule and a day: a second tick finds it
+    taken) and the file go together; a failure or a process killed in between leaves neither, so the next tick makes the file."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("INSERT OR IGNORE INTO km_run (schedule_id, day, at, file_id) VALUES (?,?,?,NULL)",
+                        (sid, today.isoformat(), stamp)).rowcount != 1:
+            conn.rollback()
+            return None
+        ids = [r["id"] for r in km_queue.queue(conn, today)]
+        if not ids:
+            _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": None, "orders": 0})
+            conn.commit()
+            return None
+        file_id = km_files.make_ours(conn, ids, today, stamp, AUTHOR, commit=False)
+        conn.execute("UPDATE km_run SET file_id = ? WHERE schedule_id = ? AND day = ?", (file_id, sid, today.isoformat()))
+        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": file_id, "orders": len(ids)})
+        conn.commit()
+        return file_id
+    except BaseException:
+        conn.rollback()
+        raise
+
+
 def run_schedules(conn, now: datetime, tell=None) -> List[int]:
     """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made."""
     made: List[int] = []
@@ -289,27 +315,11 @@ def run_schedules(conn, now: datetime, tell=None) -> List[int]:
         hh, mm = (int(x) for x in s["at"].split(":"))
         if not s["active"] or today.weekday() != s["weekday"] or (now.hour, now.minute) < (hh, mm):
             continue
-        stamp = now.isoformat(timespec="seconds")
-        claimed = conn.execute("INSERT OR IGNORE INTO km_run (schedule_id, day, at, file_id) VALUES (?,?,?,NULL)",
-                               (s["id"], today.isoformat(), stamp)).rowcount
-        conn.commit()
-        if claimed != 1:
+        if _ran(conn, s["id"], today.isoformat()):
             continue
-        try:
-            ids = [r["id"] for r in km_queue.queue(conn, today)]
-            if not ids:
-                _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": s["id"], "file": None, "orders": 0})
-                conn.commit()
-                continue
-            file_id = km_files.make_ours(conn, ids, today, stamp, AUTHOR)
-        except Exception:
-            conn.rollback()
-            conn.execute("DELETE FROM km_run WHERE schedule_id = ? AND day = ?", (s["id"], today.isoformat()))
-            conn.commit()
-            raise
-        conn.execute("UPDATE km_run SET file_id = ? WHERE schedule_id = ? AND day = ?", (file_id, s["id"], today.isoformat()))
-        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": s["id"], "file": file_id, "orders": len(ids)})
-        conn.commit()
+        file_id = _run_one(conn, s["id"], today, now.isoformat(timespec="seconds"))
+        if file_id is None:
+            continue
         made.append(file_id)
         if settings(conn)["send_file"]:
             f = km_files.get_file(conn, file_id)

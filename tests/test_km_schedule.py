@@ -15,6 +15,7 @@ from tires_sync.cli import main
 
 NOW = "2026-11-21T12:00:00"
 MON = dt.date(2026, 11, 23)
+TODAY_FILE = dt.date(2026, 11, 23)
 assert MON.weekday() == 0
 
 
@@ -252,3 +253,24 @@ def test_the_pages_the_overview_and_the_rights(tmp_path):
     partner, _ = person(app, "partner")
     assert partner.post("/orders/km/schedule/%d/toggle" % sid, data={"csrf": "tok"}).status_code == 302
     assert km_auto.schedules(conn)[0]["active"] == 0 and len(km_auto.schedules(conn)) == 1
+
+
+# ---- the review of 2026-12-07 (stage 3) --------------------------------------------------------------------------------------------------
+
+def test_a_run_that_died_after_its_slot_gives_the_slot_back(tmp_path, monkeypatch):
+    """The slot and the file are one saving: a process killed between them (the file not made) leaves no slot spent."""
+    app, conn = app_with_orders(tmp_path)
+    done(conn)
+    km_auto.add_schedule(conn, "0", "10:00", NOW, "owner")
+
+    def killed(rows):
+        raise SystemExit("killed")
+    monkeypatch.setattr(km_files, "ours_book", killed)
+    try:
+        km_auto.run_schedules(conn, at(MON, 10), Tell())
+    except SystemExit:
+        pass
+    conn.rollback()                                                    # what a dead process leaves: nothing not saved
+    monkeypatch.undo()
+    assert len(km_auto.run_schedules(conn, at(MON, 11), Tell())) == 1 and len(ours(conn)) == 1
+

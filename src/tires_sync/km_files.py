@@ -471,8 +471,8 @@ def ours_book(rows: List[dict]) -> bytes:
     return out.getvalue()
 
 
-def make_ours(conn, ids, today: date, now: str, author: str) -> int:
-    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there): a line a position."""
+def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True) -> int:
+    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there): a line a position. `commit` False: the caller saves it with its own record (km_auto: the slot of the schedule)."""
     want = {int(i) for i in ids}
     rows = [r for r in km_queue.queue(conn, today) if r["id"] in want]
     if not rows:
@@ -491,7 +491,8 @@ def make_ours(conn, ids, today: date, now: str, author: str) -> int:
                         json.dumps([{"id": r["id"], "number": r["number"]} for r in rows])))
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                      (now, author, ACTION_FILE, json.dumps({"file": cur.lastrowid, "orders": len(rows), "pieces": pieces})))
-    conn.commit()
+    if commit:
+        conn.commit()
     return cur.lastrowid
 
 
