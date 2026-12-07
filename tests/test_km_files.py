@@ -358,6 +358,33 @@ def test_an_order_in_two_files_keeps_the_mark_while_one_of_them_is_sent(tmp_path
     assert [r["id"] for r in rounds] == [second, first] and all(r["marks"].startswith("отправка отменена") for r in rounds)
 
 
+def test_old_files_of_mim_are_not_kept_the_records_are(tmp_path):
+    """The review of 2026-12-07: a draft older than 7 days and the file of MIM of an answer sent or undone older than 90 days lose the
+    file itself (opening the section clears them); the record of the history and our answer stay."""
+    app, conn = app_with_orders(tmp_path)
+    one = done(conn)
+    bare = mim([("Nokian 205/55/16", "Склад Бета", 4)], heads=("Товар", "Где", "Шт"))
+    data = mim([("Nokian 205/55/16", "Склад Бета", 4)])
+    old_draft, new_draft = (km_files.upload(conn, bare, "b.xlsx", DAY, "", TODAY, NOW, "owner") for _ in range(2))
+    sent, undone, waiting = (km_files.upload(conn, data, "m.xlsx", DAY, "", TODAY, NOW, "owner") for _ in range(3))
+    km_files.send(conn, sent, DAY, NOW, "owner")
+    km_files.send(conn, undone, DAY, NOW, "owner")
+    km_files.unsend(conn, undone, NOW, "owner")
+    for file_id, at in ((old_draft, "2026-11-18T10:00:00"), (new_draft, "2026-11-20T10:00:00"), (sent, "2026-08-27T10:00:00"),
+                        (undone, "2026-08-27T10:00:00"), (waiting, "2026-08-27T10:00:00")):
+        conn.execute("UPDATE km_file SET created_at = ? WHERE id = ?", (at, file_id))
+    conn.commit()
+    client = app.test_client()
+    login(client)
+    assert client.get("/orders/km?tab=files").status_code == 200                       # today 26.11: 7 days back is 19.11, 90 — 28.08
+    kept = {i: km_files.file_data(conn, i, source=True) is not None for i in (old_draft, new_draft, sent, undone, waiting)}
+    assert kept == {old_draft: False, new_draft: True, sent: False, undone: False, waiting: True}
+    assert km_files.get_file(conn, sent)["status"] == km_files.SENT and km_files.file_data(conn, sent) is not None
+    assert [r["id"] for r in km_files.history(conn)].count(sent) == 1 and one
+    page = client.get("/orders/km/files/%d" % old_draft).get_data(as_text=True)
+    assert "Файл MIM уже удалён" in page
+
+
 # ---- the pages and the rights -----------------------------------------------------------------------------------------------------------
 
 def test_the_pages_upload_make_sent_and_undo(tmp_path):

@@ -682,6 +682,22 @@ def unsend(conn, file_id: int, now: str, author: str) -> dict:
     return {"removed": len(removed), "kept": kept, "passed": passed}
 
 
+DRAFT_DAYS = 7          # a draft (the columns never chosen) keeps its file of MIM this long
+SOURCE_DAYS = 90        # an answer sent or undone keeps the file of MIM this long; the record and our answer stay
+
+
+def purge(conn, today: date) -> int:
+    """The files of MIM no more needed (the review of 2026-12-07): of a draft older than DRAFT_DAYS, of an answer sent or undone older
+    than SOURCE_DAYS. Only the file itself is emptied, never the record of the history. Opening the section does it."""
+    from datetime import timedelta
+    draft = (today - timedelta(days=DRAFT_DAYS)).isoformat()
+    old = (today - timedelta(days=SOURCE_DAYS)).isoformat()
+    cur = conn.execute("UPDATE km_file SET source = x'' WHERE length(source) > 0 AND ((status = ? AND created_at < ?)"
+                       " OR ((status = ? OR undone_at != '') AND created_at < ?))", (DRAFT, draft, SENT, old))
+    conn.commit()
+    return cur.rowcount
+
+
 def history(conn) -> List[dict]:
     """«История»: a round a file (the drafts not), the newest first."""
     out = []

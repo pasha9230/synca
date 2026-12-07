@@ -52,6 +52,10 @@ def register(app) -> None:
                         bonus_head=km_queue.BONUS_HEAD, points=points_store.list_points(conn),
                         skipped=[] if nonum else km_queue.skipped(conn))
         elif tab == "files":
+            try:
+                km_files.purge(conn, today)
+            except sqlite3.Error:                                   # busy: the next opening clears them
+                conn.rollback()
             data.update(files=[f for f in km_files.list_files(conn) if f["status"] != km_files.DRAFT],
                         drafts=[f for f in km_files.list_files(conn) if f["status"] == km_files.DRAFT], who=km_files.last_who(conn),
                         today=today.isoformat(), file_max=km_files.FILE_MAX // (1024 * 1024))
