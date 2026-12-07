@@ -186,10 +186,9 @@ def test_the_manager_gets_the_order_in_telegram(tmp_path):
     add(client, keys(page(client))[0], qty="2")
     r = checkout(client)
     card_id = int(r.headers["Location"].rsplit("/", 1)[1])
-    sent = [c for c in tg.calls if "sendMessage" in c[1]]
-    assert len(sent) == 1
+    sent = [c for c in tg.calls if "sendMessage" in c[1] and json.loads(c[3])["chat_id"] == "555"]   # the office hears of a new B2B
+    assert len(sent) == 1                                                  # order too (test_b2b_orders_tab), the manager once
     body = json.loads(sent[0][3])
-    assert body["chat_id"] == "555"
     body = body["text"]
     assert "Заказ №%d из каталога клиента" % card_id in body and "https://panel.example.test/orders/%d" % card_id in body and "27 160" in body
     journal = [e["text"] for e in orders.list_events(conn, card_id)]

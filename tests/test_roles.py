@@ -436,6 +436,7 @@ def test_the_forms_of_the_client_are_only_the_own_password():
     assert allowed == {"account_password_page", "account_password", "tour_done", "tour_again", "shop_page", "shop_photo", "shop_cart_add",
                        "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                        "shop_profile_page", "shop_profile_save",                              # its own «Профиль» (the owner 2026-10-30)
+                       "shop_address_request",                                                # «Заявка на адрес» («B2B», 2026-12-07)
                        "shop_order_cancel",                                                   # its own early order cancelled (the owner 2026-10-31)
                        "shop_columns",                                                        # «Колонки» of its own table (the owner 2026-11-09)
                        "shop_filters_view",                                                   # «Вид 1 / Вид 2» of its own filters (the owner 2026-11-10)

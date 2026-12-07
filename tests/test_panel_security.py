@@ -19,6 +19,9 @@ def test_every_page_except_login_requires_a_session(tmp_path):
     invite = {"invite_page", "login_reset_page"}                 # the one-time invitation and «Сбросить вход»: open by design, an unknown token is a 404 (tests/test_roles.py, tests/test_login_reset.py)
     agent = {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/api/image-jobs", "/api/photo-copies", "/api/review-sheet"))}
     assert len(agent) == 9                                       # the photo agent: a bearer token instead of a session, 403 without it (work, run-done: test_photo_agent_run)
+    site = {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/api/site/")}   # the site of the shop: its own bearer key, 403 without it
+    assert site == {"site_api.health", "site_api.callbacks", "site_api.notices", "site_api.unknown"}                     # (tests/test_site_api.py)
+    agent |= site
     for rule in app.url_map.iter_rules():
         if "GET" in rule.methods and rule.rule != "/login" and rule.endpoint != "static" and rule.endpoint not in public | agent | status | invite:
             r = client.get(concrete(rule))
@@ -40,7 +43,8 @@ def test_every_post_route_rejects_a_missing_csrf_token(tmp_path):
     login(client)
     for rule in app.url_map.iter_rules():
         if rule.rule.startswith(("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",       # the photo agent: no CSRF, a bearer token (tests/test_agent_api.py)
-                                 "/api/market-snapshots")):                                       # the prices of the competitors: the same (tests/test_market.py)
+                                 "/api/market-snapshots",                                         # the prices of the competitors: the same (tests/test_market.py)
+                                 "/api/site/")):                                                  # the site of the shop: its own bearer key (tests/test_site_api.py)
             assert "POST" not in rule.methods or client.post(concrete(rule), data={}).status_code == 403, rule.rule
         elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
             assert client.post(concrete(rule), data={}).status_code == 400, rule.rule

@@ -37,6 +37,10 @@
 <div class="shop2-way-point{% if ef == 'point_id' %} is-err{% endif %}">{% for p in points %}<label class="shop-radio-card"><input type="radio" name="point_id" value="{{ p.id }}"{% if v.get('point_id') == p.id|string or points|length == 1 %} checked{% endif %}><span><b>{{ p.name }}</b>{% if p.address %}<span class="muted">{{ p.address }}</span>{% endif %}{% if p.hours %}<span class="muted">{{ p.hours }}</span>{% endif %}</span></label>{% else %}<p class="muted small">Точек самовывоза пока нет.</p>{% endfor %}</div>
 <div class="shop2-way-delivery">
 {% set dlv_err = ef in ("city", "street", "house", "recipient", "recipient_phone", "driver_note") %}
+{% if addresses %}{% set picked = v.get("address_id") or (addresses[0].id|string) %}{# the approved addresses of the client («B2B», 2026-12-07), «по умолчанию» first: the delivery goes to one of them #}
+<div class="shop2-addresses{% if ef == 'address_id' %} is-err{% endif %}" data-addresses>{% for a in addresses %}<label class="shop-radio-card"><input type="radio" name="address_id" value="{{ a.id }}"{% if picked == a.id|string %} checked{% endif %}><span><b>{{ a.label or a.address }}</b>{% if a.label %}<span class="muted">{{ a.address }}</span>{% endif %}{% if a.is_default %}<span class="muted">по умолчанию</span>{% endif %}</span></label>{% endfor %}</div>
+<p class="small muted">Нужен другой адрес — <a href="/shop/profile#addresses">заявка в «Профиле»</a>.</p>
+{% else %}
 {% if delivery.saved and not dlv_err %}<div class="shop2-kept"><div><b>{{ delivery.address }}</b><span class="muted">Получатель: {{ delivery.recipient }}, {{ delivery.recipient_phone|phone }}</span>{% if delivery.driver_note %}<span class="muted">Водителю: {{ delivery.driver_note }}</span>{% endif %}</div></div>
 <details class="shop2-change"><summary>Изменить адрес</summary>{% endif %}
 <div class="shop2-dlv">
@@ -46,6 +50,7 @@
 <p class="small muted shop2-full">Вводится один раз — в следующих заказах подставится сам. Поменять можно здесь или в «Профиле».</p>
 </div>
 {% if delivery.saved and not dlv_err %}</details>{% endif %}
+{% endif %}
 </div>
 </fieldset>
 <div class="shop2-contacts"><span class="label">Контакты</span>

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{# «B2B» → «+ Новый клиент» (routes_b2b_clients, 2026-12-07): the login and the password are made here; a password left empty is made by
+   the panel and shown once on the answer (never kept, never in the session) #}
+{% block title %}Новый клиент · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% if made %}<section class="card"><div class="card-body stack" data-made-client>
+<h2 style="margin:0">Клиент {{ made.login }} создан</h2>
+<p style="margin:0">Передайте клиенту логин и пароль. <b>Пароль показан один раз</b> — потом его не увидеть; забыли — «Сбросить вход» в «Пользователях».</p>
+<p style="margin:0">Логин: <b>{{ made.login }}</b><br>Пароль: <b><code data-password>{{ made.password }}</code></b></p>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap"><a class="btn btn--primary" href="/b2b/c/{{ made.login }}">Открыть карточку</a><a class="btn btn--secondary" href="/b2b/c/{{ made.login }}/addresses">Добавить адреса</a></div>
+</div></section>
+{% elif not can_post("b2b_client_create") %}<section class="card"><div class="card-body"><p class="muted" style="margin:0">Новых клиентов создаёт администратор.</p></div></section>
+{% else %}{% set v = form %}{% set ef = error_field %}
+<section class="card"><div class="card-head"><h3>Новый клиент</h3></div><div class="card-body">
+<form method="post" action="/b2b/new" class="stack" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--s-3)">
+<label class="field{% if ef == 'login' %} is-err{% endif %}"><span class="label">Логин для входа в каталог</span><input class="input" name="login" maxlength="32" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" autocapitalize="none" spellcheck="false" value="{{ v.get('login', '') }}"><span class="hint">2–32 символа: латинские буквы, цифры, точка, дефис, подчёркивание.</span></label>
+<label class="field{% if ef == 'password' %} is-err{% endif %}"><span class="label">Пароль (по желанию)</span><input class="input" type="password" name="password" minlength="10" autocomplete="new-password"><span class="hint">Пусто — панель придумает пароль и покажет его один раз. Свой — не короче 10 символов.</span></label>
+</div>
+{% if not v %}{% set v = {'started_on': today} %}{% endif %}{% include "_b2b_fields.html" %}
+<p class="small muted" style="margin:0">Контакты и статус — в карточке после создания; склады и % по брендам — во вкладке «Условия» (по умолчанию — наши % брендов); адреса — во вкладке «Адреса».</p>
+<div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">Создать клиента</button><a class="btn btn--link-gray" href="/b2b">Отмена</a></div>
+</form></div></section>{% endif %}
+{% endblock %}

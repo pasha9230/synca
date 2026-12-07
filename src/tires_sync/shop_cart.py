@@ -59,6 +59,12 @@ def responsible(conn) -> str:
     return orders.default_responsible(conn) or order_notify.get_owner_login(conn) or ""
 
 
+def _b2b_manager(conn, login: str) -> str:
+    """The client's own manager of its card («B2B», 2026-12-07) while an active office user; "" — the general one above."""
+    from . import b2b_clients
+    return b2b_clients.manager_of(conn, login)
+
+
 def set_responsible(conn, login: str, now: str, author: str) -> None:
     """The owner's choice; "" = back to the general default. Commits."""
     login = users.normalize(login) if login else ""
@@ -258,6 +264,10 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
     rules and tells the manager."""
     if not cart_lines:
         raise CartError("Корзина пуста.")
+    from . import b2b_clients                                 # «Выключен» / «Приостановлен» in «B2B» (2026-12-07): no order, even from
+    refused = b2b_clients.may_order(conn, login)              # an old page
+    if refused:
+        raise CartError(refused)
     for l in cart_lines:
         if l.item is None:
             raise CartError("Некоторых шин в корзине уже нет в наличии: уберите их и оформите снова.")
@@ -275,7 +285,7 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
     if extra:
         text += ". " + extra
     fields = {"client_name": name or login, "client_phone": contacts["phone"], "point_id": str(point["id"]) if point else "",
-              "source": "shop", "responsible": responsible(conn), "comment": "%s%s" % (text, (". " + comment) if comment else "")}
+              "source": "shop", "responsible": _b2b_manager(conn, login) or responsible(conn), "comment": "%s%s" % (text, (". " + comment) if comment else "")}
     try:
         conn.execute("UPDATE shop_cart SET qty = qty WHERE login = ?", (login,))           # a write first: the lock is ours from here
         if cart(conn, login) != {l.goods_id: l.qty for l in cart_lines}:                      # a second press, another tab: not this cart

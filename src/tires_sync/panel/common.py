@@ -47,7 +47,8 @@ def csrf_token() -> str:
 
 
 AGENT_PREFIXES = ("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",     # the photo agent: a bearer token instead of a session
-                  "/api/market-snapshots")                                         # the prices of the competitors from the Mac (routes_market)
+                  "/api/market-snapshots",                                         # the prices of the competitors from the Mac (routes_market)
+                  "/api/site")                                                     # the site of the shop: its own bearer key (routes_site)
 
 
 def is_agent_path(path: str) -> bool:
@@ -243,6 +244,7 @@ OPEN = frozenset({
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
+    "site_api.health", "site_api.callbacks", "site_api.notices", "site_api.unknown",   # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
@@ -302,6 +304,11 @@ for _section, _endpoints in {
               "users_sheet_label",                      # «Подпись в таблице заказов» of a person (users.SHEET_LABEL_PREF)
               "users_clients_page", "users_client_page", "users_client_save",     # the conditions of the clients
               "users_client_preview",                   # «Каталог глазами клиента»
+              "client_terms_old_list", "client_terms_old_card", "client_terms_old_preview",   # the old addresses of the conditions (redirects)
+              "b2b_page", "b2b_level_add", "b2b_level_remove", "b2b_requests_page", "b2b_request_accept", "b2b_request_reject",   # «B2B»
+              "b2b_programs_page", "b2b_client_new_page", "b2b_client_create", "b2b_client_page", "b2b_client_save",   # (2026-12-07):
+              "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
+              "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
@@ -323,7 +330,8 @@ for _section, _endpoints in {
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
-             "shop_order_cancel"),                                                                                   # its early order cancelled
+             "shop_order_cancel",                                                                                    # its early order cancelled
+             "shop_address_request"),                                                                                # «Заявка на адрес» (B2B)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -338,6 +346,10 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
+# «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
+# The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
+SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
+                  site_callback_status="orders", order_notice_call="orders")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
@@ -369,6 +381,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
+NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
 SECTION_OF.update(connections_stock_page="setup", connections_stock_check="setup", connections_stock_push="setup", connections_stock_accounts="setup")
 NEEDS.update(connections_stock_check="publish", connections_stock_push="publish", connections_stock_accounts="publish")
@@ -501,7 +514,8 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
 # the client (a buyer): the own catalog and the own password, nothing else — not the search of the top bar either (its section is «self»)
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
-                          "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page"})
+                          "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
+                          "shop_address_request"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})

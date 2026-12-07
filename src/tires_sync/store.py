@@ -487,6 +487,29 @@ CREATE TABLE IF NOT EXISTS client_profile (login TEXT PRIMARY KEY, phone TEXT NO
 CREATE TABLE IF NOT EXISTS shop_order (order_id INTEGER PRIMARY KEY, login TEXT NOT NULL, created_at TEXT NOT NULL,
     way TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '');      -- how the client chose to receive it: «point» (the point's name) / «delivery» (the address)
 CREATE INDEX IF NOT EXISTS shop_order_login ON shop_order (login);
+-- the section «B2B» (b2b_clients.py, the owner 2026-12-07): the office's card of a client login (role «client») — the kind, the legal
+-- data, the manager, the status («paused»: signs in, never orders; «off» is panel_user_role.active = 0), the level (b2b_level, the office's
+-- list), the source, the tags, the notes, the start; the contacts with their roles; the addresses of delivery the client picks at the
+-- checkout (one «по умолчанию»; a removed one keeps its row with removed_at); the requests (b2b_request: «address» from the client's
+-- profile now, «site» later) — accepted or rejected with a reason. The name is display_name, the main phone client_profile.phone.
+CREATE TABLE IF NOT EXISTS b2b_client (login TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT '', legal_name TEXT NOT NULL DEFAULT '',
+    inn TEXT NOT NULL DEFAULT '', legal_address TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active', level_id INTEGER, source TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '', started_on TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_contact (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_contact_login ON b2b_contact (login);
+CREATE TABLE IF NOT EXISTS b2b_level (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL,
+    removed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '', street TEXT NOT NULL DEFAULT '', house TEXT NOT NULL DEFAULT '', recipient TEXT NOT NULL DEFAULT '',
+    recipient_phone TEXT NOT NULL DEFAULT '', driver_note TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
+CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
+CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL
@@ -946,6 +969,24 @@ CREATE TABLE IF NOT EXISTS brand_pricing_log (
 );
 CREATE INDEX IF NOT EXISTS brand_pricing_log_key ON brand_pricing_log (pkey, field, status);
 CREATE INDEX IF NOT EXISTS brand_pricing_log_status ON brand_pricing_log (status, valid_from);
+-- The site of the shop, API v1 (site_api.py, the owner 2026-12-07). site_api_idem: the reply kept by the Idempotency-Key of a POST (7 days).
+-- site_callback: a request «Перезвоните мне» (one per site_id; tasks: JSON list of its callback_task ids; status new|called|no_answer|closed).
+-- order_notice: «Уведомления клиенту» of an order — the site's sms/tg/max and the manager's «Позвонили клиенту» (source panel), once per
+-- order+channel+at. site_order: the link of an order of the panel to the site's order (filled by stage 2). New tables only.
+CREATE TABLE IF NOT EXISTS site_api_idem (key TEXT PRIMARY KEY, hash TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS site_api_idem_at ON site_api_idem (at);
+CREATE TABLE IF NOT EXISTS site_callback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, site_id TEXT NOT NULL UNIQUE, phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '', when_code TEXT NOT NULL DEFAULT 'asap', night INTEGER NOT NULL DEFAULT 0, page TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL, client_id INTEGER, tasks TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'new', status_at TEXT NOT NULL DEFAULT '', status_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS order_notice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL, delivered INTEGER NOT NULL,
+    at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'site', author TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL,
+    site_order_id TEXT NOT NULL DEFAULT '', UNIQUE (order_id, channel, at)
+);
+CREATE TABLE IF NOT EXISTS site_order (order_id INTEGER PRIMARY KEY, site_order_id TEXT NOT NULL UNIQUE, linked_at TEXT NOT NULL DEFAULT '');
 """
 
 

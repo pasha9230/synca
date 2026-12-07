@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{# «B2B → Клиенты» (routes_b2b_clients.b2b_page, the owner 2026-12-07): the search, the filters, the list; the levels of the clients #}
+{% block title %}Клиенты · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+<section class="card"><div class="card-body stack">
+<form method="get" action="/b2b" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-b2b-filters>
+<label class="field" style="flex:2 1 220px"><span class="label">Поиск</span><input class="input" type="search" name="q" value="{{ f.q }}" placeholder="название, логин, ИНН, телефон, контакт, тег"></label>
+<label class="field" style="flex:1 1 140px"><span class="label">Статус</span><select class="select" name="status"><option value="">все</option>{% for k, v in statuses.items() %}<option value="{{ k }}"{% if f.status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1 1 140px"><span class="label">Тип</span><select class="select" name="kind"><option value="">все</option>{% for k, v in kinds.items() %}<option value="{{ k }}"{% if f.kind == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1 1 140px"><span class="label">Уровень</span><select class="select" name="level"><option value="">все</option>{% for l in levels %}<option value="{{ l.id }}"{% if f.level == l.id|string %} selected{% endif %}>{{ l.name }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1 1 160px"><span class="label">Ответственный</span><select class="select" name="manager"><option value="">все</option>{% for u in staff %}<option value="{{ u.login }}"{% if f.manager == u.login %} selected{% endif %}>{{ u.display_name or u.login }}</option>{% endfor %}</select></label>
+<button class="btn btn--secondary">Показать</button>{% if filtered %}<a class="btn btn--link-gray" href="/b2b">Сбросить</a>{% endif %}
+</form>
+<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-3)"><h2 style="margin:0">Клиенты <span class="muted small">{{ clients|length }}</span></h2>
+{% if can_post("b2b_client_create") %}<a class="btn btn--primary btn--sm" href="/b2b/new">+ Новый клиент</a>{% endif %}</div>
+<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th>Тип, уровень</th><th>Контакты</th><th>Ответственный</th><th class="num">Адресов</th><th class="num">Заказов</th><th>Статус</th></tr></thead><tbody>
+{% for c in clients %}<tr{% if c.status == "off" %} class="muted"{% endif %} data-client="{{ c.login }}">
+<td><a href="/b2b/c/{{ c.login }}"><b>{{ c.name or c.login }}</b></a>{% if c.pending %} <a class="badge badge--err" href="/b2b/c/{{ c.login }}/addresses" title="Заявки на адрес ждут ответа">заявок: {{ c.pending }}</a>{% endif %}<br><span class="small muted">{{ c.login }}{% if c.inn %} · ИНН {{ c.inn }}{% endif %}</span>{% for t in c.tag_list %} <span class="badge badge--neutral">{{ t }}</span>{% endfor %}</td>
+<td class="small">{{ kinds.get(c.kind, "—") if c.kind else "—" }}{% if c.level %}<br>{{ c.level }}{% endif %}</td>
+<td class="small">{% if c.phone %}{{ c.phone|phone }}{% endif %}{% for p in c.contacts[:2] %}<br>{{ p.name }}{% if p.role %} <span class="muted">· {{ p.role }}</span>{% endif %}{% endfor %}{% if not c.phone and not c.contacts %}—{% endif %}</td>
+<td class="small">{{ names.get(c.manager, c.manager) if c.manager else "общий" }}</td>
+<td class="num">{{ c.addresses }}</td><td class="num">{{ c.orders }}</td>
+<td>{% if c.status == "active" %}<span class="badge badge--ok">активен</span>{% elif c.status == "paused" %}<span class="badge badge--warn">приостановлен</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">{% if filtered %}Никого не нашлось — <a href="/b2b">сбросить фильтры</a>.{% else %}Клиентов пока нет{% if can_post("b2b_client_create") %}: «+ Новый клиент» или приглашение в «Пользователях», роль «Клиент»{% endif %}.{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div></section>
+<section class="card" style="margin-top:var(--s-4)" id="levels"><div class="card-head"><h3>Уровни клиентов</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">Свой список категорий (например, «Партнёр», «Новый»): выбирается в карточке клиента, по нему фильтруется список. На цены не влияет.</p>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% for l in levels %}<span class="badge badge--neutral" data-level="{{ l.id }}">{{ l.name }}{% if can_post("b2b_level_remove") %}<form method="post" action="/b2b/levels/{{ l.id }}/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" aria-label="Убрать уровень {{ l.name }}" title="Убрать из списка">×</button></form>{% endif %}</span>{% else %}<span class="muted">Уровней пока нет.</span>{% endfor %}</div>
+{% if can_post("b2b_level_add") %}<form method="post" action="/b2b/levels" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label class="field"><span class="label">Новый уровень</span><input class="input" name="name" maxlength="40" required></label><button class="btn btn--secondary">Добавить</button></form>{% endif %}
+</div></section>
+{% endblock %}

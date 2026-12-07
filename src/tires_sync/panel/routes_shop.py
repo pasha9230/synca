@@ -16,7 +16,7 @@ from .. import order_manager, order_points, orders, oth_stock, photo_cache, shop
 from ..settings_store import active_settings
 from . import client_catalog as cc, shop_photos
 from ..suppliers import supplier_of_id
-from .. import users
+from .. import connections, users
 from .common import current_user, get_conn, now, safe_path
 from .routes_design import ui_new
 from .routes_orders import local_iso
@@ -241,8 +241,32 @@ def _cart_view(app, conn, login: str) -> dict:
     tests = oth_stock._test_points(conn)                       # a point of the tests is never offered to a client
     points = [{"id": p["id"], "name": p["name"], "address": p.get("address") or "", "hours": p.get("hours") or ""}
               for p in order_points.list_points(conn) if p["id"] not in tests]
+    from .. import b2b_clients                                 # the addresses the office keeps for the client (B2B-клиенты, 2026-12-07)
     return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": points,
-            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login)}
+            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login), "addresses": b2b_clients.addresses(conn, login)}
+
+
+def _listed_delivery(conn, login: str, f, phone: str, name: str):
+    """The address picked at the checkout from the client's approved ones (`address_id`): the fields of the delivery; None when the client
+    has none (typed by hand as before). Another's, removed or no such, or none picked while there are some: refused."""
+    from .. import b2b_clients
+    aid = str(f.get("address_id", "") or "").strip()
+    if not b2b_clients.addresses(conn, login):                # no approved address: typed by hand as before
+        return None
+    if not aid:                                               # approved addresses: the delivery goes to one of them (the owner 2026-12-07)
+        raise shop_cart.CartError("Выберите адрес доставки из списка. Нужен другой — заявка в «Профиле».", "address_id")
+    fields = b2b_clients.delivery_of(conn, login, aid, phone, name)
+    if fields is None:
+        raise shop_cart.CartError("Этого адреса больше нет: выберите другой.", "address_id")
+    return fields
+
+
+def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field: str = "") -> dict:
+    """«Адреса доставки» of «Профиль» («B2B», 2026-12-07): the addresses the office approved, the client's requests with their status and
+    the form «Заявка на добавление адреса» (`req_*`: a refused request comes back with what was typed)."""
+    from .. import b2b_clients
+    return {"b2b_addresses": b2b_clients.addresses(conn, login), "b2b_requests": b2b_clients.requests(conn, login=login, limit=20),
+            "req_form": req_form or {}, "req_error": req_error, "req_field": req_field, "addr_limits": b2b_clients.ADDRESS_LIMITS}
 
 
 def _cart_new(conn, login: str) -> dict:
@@ -270,6 +294,29 @@ def _after_order(app, conn, card_id: int, name: str, stamp: str) -> None:
         current_app.logger.exception("the message about the client's order %s failed", card_id)
         orders.add_event(conn, card_id, stamp, "оповещение", "notify", "Оповещение не отправлено: канал оповещений недоступен")
         conn.commit()
+    _tell_office(app, conn, card_id, stamp)
+
+
+def _tell_office(app, conn, card_id: int, stamp: str) -> None:
+    """«Новый B2B-заказ» (the owner 2026-12-07): every active owner / partner / operator gets a Telegram message (the way of «Передать
+    клиента», b2b_orders; no task); the bell row and the tab light by themselves while it is not processed. A failure never takes the order back."""
+    from .. import b2b_orders, critical, order_notify
+    from ..transport import urllib_transport
+    try:
+        if not b2b_orders.in_b2b(conn, card_id):                     # no funnel «B2B» (the owner deleted it): «Передано с точки» as before
+            return
+        to = b2b_orders.recipients(conn)
+        if to and critical.telegram_allowed(False):                  # while only the critical go to Telegram: the bell row is the message
+            card = orders.get_card(conn, card_id)
+            base = (store.get_state(conn, "public_base") or "").rstrip("/")
+            order_notify.tell_people(conn, app.config.get("SECRET_BOX"), to,
+                                     b2b_orders.message(card, sum(i["qty"] * i["sale_unit"] for i in card["items"]),
+                                                        base + "/orders/%d" % card_id if base else ""),
+                                     tg_http=app.config.get("TG_HTTP") or urllib_transport, now=stamp,
+                                     skip_logins={card.get("responsible") or ""})      # the manager has the message of _after_order
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("the office was not told of the new B2B order %s", card_id)
 
 
 def _tell_cancel(app, conn, card: dict, name: str, stamp: str) -> None:
@@ -374,7 +421,10 @@ def register(app) -> None:
         if ui_new():
             return _checkout_new(conn, login, f, view)
         try:
-            contacts = shop_cart.clean_contacts(f.get("phone", ""), f.get("address", ""))
+            name = users.get_role(conn, login)["display_name"] or login
+            listed = _listed_delivery(conn, login, f, connections.normalize_phone(f.get("phone", "")), name) if f.get("way") == "delivery" else None
+            typed = f.get("address", "") if not view["addresses"] else (view["addresses"][0]["address"] if f.get("way") == "point" else "")
+            contacts = shop_cart.clean_contacts(f.get("phone", ""), shop_cart.delivery_address(listed) if listed else typed)
             point = None
             if f.get("way") == "point":
                 point = next((p for p in view["points"] if str(p["id"]) == f.get("point_id", "")), None)
@@ -383,10 +433,10 @@ def register(app) -> None:
             elif f.get("way") != "delivery":
                 raise shop_cart.CartError("Выберите: самовывоз с точки или доставка.")
             stamp = local_iso()
-            name = users.get_role(conn, login)["display_name"] or login
             seen = f.get("total", "")
             card_id = shop_cart.place(conn, login, name, view["lines"], contacts, point, f.get("comment", ""), stamp,
-                                      expected_total=int(seen) if seen.isdigit() else None)
+                                      expected_total=int(seen) if seen.isdigit() else None,
+                                      extra=shop_cart.delivery_note(listed) if listed and not point else "")
         except (shop_cart.CartError, orders.OrderError) as err:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f)), 400
         _after_order(app, conn, card_id, name, stamp)
@@ -399,18 +449,19 @@ def register(app) -> None:
         order. The order itself is made as by the old checkout (shop_cart.place): the same stage, fields, positions and prices."""
         try:
             phone = shop_cart.clean_phone(f.get("phone", ""))
-            point, kept, extra, address = None, None, "", view["profile"]["address"]
+            name = users.get_role(conn, login)["display_name"] or login
+            point, kept, extra, address, listed = None, None, "", view["profile"]["address"], None
             if f.get("way") == "point":
                 point = next((p for p in view["points"] if str(p["id"]) == f.get("point_id", "")), None)
                 if point is None:
                     raise shop_cart.CartError("Выберите точку самовывоза.", "point_id")
             elif f.get("way") == "delivery":
-                kept = shop_cart.clean_delivery(f)
+                listed = _listed_delivery(conn, login, f, phone, name)       # an address of the client's list, or typed as before
+                kept = listed or shop_cart.clean_delivery(f)
                 address, extra = shop_cart.delivery_address(kept), shop_cart.delivery_note(kept)
             else:
                 raise shop_cart.CartError("Выберите: забрать на точке или доставка.", "way")
             stamp = local_iso()
-            name = users.get_role(conn, login)["display_name"] or login
             seen = f.get("total", "")
             card_id = shop_cart.place(conn, login, name, view["lines"], {"phone": phone, "address": address}, point, f.get("comment", ""),
                                       stamp, expected_total=int(seen) if seen.isdigit() else None, extra=extra)
@@ -418,7 +469,7 @@ def register(app) -> None:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), error_field=getattr(err, "field", ""),
                          **_cart_new(conn, login)), 400
         _after_order(app, conn, card_id, name, stamp)                   # the order is saved: its rules and its manager first
-        if kept is not None:
+        if kept is not None and listed is None:                          # a typed address is offered next time; a listed one is the list's
             try:
                 shop_cart.save_delivery(conn, login, kept, stamp)
             except Exception:                                          # only the next order's offer is lost, never the order
@@ -460,7 +511,7 @@ def register(app) -> None:
     @app.route("/shop/profile")
     def shop_profile_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_profile.html", conn, login, profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
+        return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
                      form={}, error=None, **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {}))
 
     def _profile_new(conn, login: str, f):
@@ -481,7 +532,7 @@ def register(app) -> None:
             else:
                 abort(400)
         except (shop_cart.CartError, users.UserError) as err:
-            return _page("shop_profile.html", conn, login, profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
+            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
                          form=f, error=str(err), error_field=getattr(err, "field", ""), part=part, delivery=shop_cart.delivery(conn, login)), 400
         flash("Адрес доставки сохранён." if part == "delivery" else "Контакты сохранены.", "ok")
         return redirect("/shop/profile" + ("#delivery" if part == "delivery" else ""))
@@ -502,10 +553,25 @@ def register(app) -> None:
                 users.set_own_name(conn, login, f.get("name", ""), stamp)
             shop_cart.save_profile(conn, login, f.get("phone", ""), f.get("address", ""), stamp)
         except (shop_cart.CartError, users.UserError) as err:
-            return _page("shop_profile.html", conn, login, profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
+            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
                          form=f, error=str(err)), 400
         flash("Профиль сохранён.", "ok")
         return redirect("/shop/profile")
+
+    @app.route("/shop/address-request", methods=["POST"])
+    def shop_address_request():
+        """«Заявка на добавление адреса» (the owner 2026-12-07): the office accepts it in «B2B → Заявки» (the address then is offered at
+        the checkout) or rejects it with a reason the client reads here."""
+        from .. import b2b_clients
+        conn, login = get_conn(), current_user()["login"]
+        try:
+            b2b_clients.request_address(conn, login, request.form, local_iso())
+        except b2b_clients.ClientError as err:
+            values = _b2b_profile(conn, login, request.form, str(err), err.field)
+            return _page("shop_profile.html", conn, login, profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
+                         form={}, error=None, **values, **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {})), 400
+        flash("Заявка отправлена: менеджер проверит адрес, статус — здесь же.", "ok")
+        return redirect("/shop/profile#addresses")
 
     @app.route("/shop/photo/<token>")
     def shop_photo(token):

@@ -481,6 +481,9 @@ def all_rows(conn, login: str, now: Optional[str] = None, staff: Optional[bool] 
                                                                                           # with an order too
     rows += missing_rows(conn, login)
     rows += handover_rows(conn, login) if staff else []
+    if staff:                                                                # «Новый B2B-заказ» (2026-12-07): until it is taken in work
+        from . import b2b_orders
+        rows += b2b_orders.bell_rows(conn, login)
     rows += purchase_rows(conn, login)
     rows += critical_rows(conn, login, now)
     for row in rows:

@@ -77,7 +77,7 @@ def send(client, url, tok, data: dict):
 
 
 def profile_form(owner, login_="buyer"):
-    return form_of(page(owner, "/client-terms/c/%s" % login_), "/client-terms/c/%s" % login_)
+    return form_of(page(owner, "/b2b/c/%s/terms" % login_), "/b2b/c/%s/terms" % login_)
 
 
 # --- a client's own % --------------------------------------------------------------------------------------------------------------
@@ -88,29 +88,29 @@ def test_the_clients_own_percent_beside_ours_is_kept_as_a_shift_and_follows_ours
     b2 = as_user(app, conn, "buyer2")
     assert sorted(prices(page(buyer))) == sorted(prices(page(b2))) == [3670, 13580, 65190]   # ours: 3333 and 12345 × 1.10, 54321 × 1.20
     owner, tok = owner_of(app)
-    html = page(owner, "/client-terms/c/buyer2")
+    html = page(owner, "/b2b/c/buyer2/terms")
     assert "зима: 10 / 20 %" in html and "лето: 10 / 20 %" in html and "свой %" in html     # our % beside the fields
-    data = fill(form_of(html, "/client-terms/c/buyer2"), "laufenn", "12", "18")
-    assert send(owner, "/client-terms/c/buyer2", tok, data).status_code == 302
+    data = fill(form_of(html, "/b2b/c/buyer2/terms"), "laufenn", "12", "18")
+    assert send(owner, "/b2b/c/buyer2/terms", tok, data).status_code == 302
     assert ct.rows(conn, "buyer2") == {"laufenn": (2.0, False, -2.0, False)}                  # kept as the shift from ours
     assert sorted(prices(page(b2))) == [3740, 13580, 65190] and sorted(prices(page(buyer))) == [3670, 13580, 65190]
-    assert 'value="12"' in page(owner, "/client-terms/c/buyer2")                                # shown as the client's %
+    assert 'value="12"' in page(owner, "/b2b/c/buyer2/terms")                                # shown as the client's %
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (13, 20)})              # our % moved: the client's moves with it
-    assert 3840 in prices(page(b2)) and 'value="15"' in page(owner, "/client-terms/c/buyer2")   # 3333 × 1.15
+    assert 3840 in prices(page(b2)) and 'value="15"' in page(owner, "/b2b/c/buyer2/terms")   # 3333 × 1.15
     data = fill(profile_form(owner, "buyer2"), "laufenn", "", "")                             # emptied: as ours
-    assert send(owner, "/client-terms/c/buyer2", tok, data).status_code == 302 and ct.rows(conn, "buyer2") == {}
+    assert send(owner, "/b2b/c/buyer2/terms", tok, data).status_code == 302 and ct.rows(conn, "buyer2") == {}
 
 
 def test_several_of_ours_make_the_field_a_shift_with_every_clients_percent_beside(tmp_path):
     app, buyer, conn, sid = make_shop(tmp_path, tochki=[tochki_row("T1")], role=(10, 20))
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "IKON TYRES|summer": (12, 22), "S%d:IKON TYRES|winter" % sid: (11, 21), "LAUFENN|summer": (10, 20)})
     owner, tok = owner_of(app)
-    html = page(owner, "/client-terms/c/buyer")
+    html = page(owner, "/b2b/c/buyer/terms")
     assert "на сколько пунктов выше (+) или ниже (−) нашего" in html and "Склад 2, зима: 11 / 21 %" in html
-    data = fill(form_of(html, "/client-terms/c/buyer"), "ikon tyres", "+2", "−1")
-    assert send(owner, "/client-terms/c/buyer", tok, data).status_code == 302
+    data = fill(form_of(html, "/b2b/c/buyer/terms"), "ikon tyres", "+2", "−1")
+    assert send(owner, "/b2b/c/buyer/terms", tok, data).status_code == 302
     assert ct.rows(conn, "buyer") == {"ikon tyres": (2.0, False, -1.0, False)}
-    html = page(owner, "/client-terms/c/buyer")
+    html = page(owner, "/b2b/c/buyer/terms")
     assert 'value="+2"' in html and 'value="−1"' in html and "12 %" in html and "14 %" in html and "13 %" in html   # 10+2, 12+2, 11+2
     assert sorted(prices(page(buyer))) == [3670, 7920, 13830, 64650]                   # 12345 × 1.12; 7001 × 1.13; 54321 × 1.19
 
@@ -119,22 +119,22 @@ def test_a_brand_we_have_no_percent_of_needs_the_clients_own(tmp_path):
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     set_ours(conn, {"IKON TYRES|winter": (10, 20)})
     owner, tok = owner_of(app)
-    html = page(owner, "/client-terms/c/buyer")
+    html = page(owner, "/b2b/c/buyer/terms")
     assert "нашего % нет" in html and "без него бренд скрыт" in html and 3670 not in prices(page(buyer))
-    data = fill(form_of(html, "/client-terms/c/buyer"), "laufenn", "-10", "")
-    assert send(owner, "/client-terms/c/buyer", tok, data).status_code == 302
+    data = fill(form_of(html, "/b2b/c/buyer/terms"), "laufenn", "-10", "")
+    assert send(owner, "/b2b/c/buyer/terms", tok, data).status_code == 302
     assert ct.rows(conn, "buyer") == {"laufenn": (-10.0, True, None, False)}
     assert 3000 in prices(page(buyer))                                                        # 3333 × 0.90: below the purchase, allowed
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (15, 20)})              # ours came later: the client's stays its own
-    html = page(owner, "/client-terms/c/buyer")
+    html = page(owner, "/b2b/c/buyer/terms")
     assert 3000 in prices(page(buyer)) and "свой -10 % (задан, когда нашего не было)" in html
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (15, 20), "LAUFENN|winter": (9, 20)})   # several of ours now
     data = profile_form(owner)                                                         # the review: saved untouched (another brand
     fill(data, "ikon tyres", "+1")                                                     # changed), the own % stays, never read as a shift
-    assert send(owner, "/client-terms/c/buyer", tok, data).status_code == 302
+    assert send(owner, "/b2b/c/buyer/terms", tok, data).status_code == 302
     assert ct.rows(conn, "buyer")["laufenn"] == (-10.0, True, None, False) and 3000 in prices(page(buyer))
     data = fill(profile_form(owner), "laufenn", "+2")                                  # changed: read as the field reads now (a shift)
-    assert send(owner, "/client-terms/c/buyer", tok, data).status_code == 302
+    assert send(owner, "/b2b/c/buyer/terms", tok, data).status_code == 302
     assert ct.rows(conn, "buyer")["laufenn"] == (2.0, False, None, False)
 
 
@@ -143,7 +143,7 @@ def test_a_wrong_percent_is_refused_under_its_field_and_nothing_is_written(tmp_p
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     owner, tok = owner_of(app)
     data = fill(profile_form(owner), "laufenn", value)
-    response = send(owner, "/client-terms/c/buyer", tok, data)
+    response = send(owner, "/b2b/c/buyer/terms", tok, data)
     html = response.get_data(as_text=True)
     assert response.status_code == 400 and 'data-field-error="s_%d"' % row_index(data, "laufenn") in html
     assert ct.rows(conn, "buyer") == {} and not conn.execute("SELECT 1 FROM audit WHERE action = 'client_pct_changed'").fetchone()
@@ -153,7 +153,7 @@ def test_a_wrong_percent_is_refused_under_its_field_and_nothing_is_written(tmp_p
 def test_the_bounds_of_the_clients_percent(tmp_path, value, ok):
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     owner, tok = owner_of(app)
-    assert send(owner, "/client-terms/c/buyer", tok, fill(profile_form(owner), "laufenn", value)).status_code == (302 if ok else 400)
+    assert send(owner, "/b2b/c/buyer/terms", tok, fill(profile_form(owner), "laufenn", value)).status_code == (302 if ok else 400)
 
 
 def test_a_page_drawn_before_our_percent_changed_is_refused(tmp_path):
@@ -161,16 +161,16 @@ def test_a_page_drawn_before_our_percent_changed_is_refused(tmp_path):
     owner, tok = owner_of(app)
     data = fill(profile_form(owner), "laufenn", "12")
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (13, 20)})              # 12 meant +2 over 10, not −1 over 13
-    response = send(owner, "/client-terms/c/buyer", tok, data)
+    response = send(owner, "/b2b/c/buyer/terms", tok, data)
     assert response.status_code == 400 and "изменился" in response.get_data(as_text=True) and ct.rows(conn, "buyer") == {}
 
 
 def test_the_journal_says_what_was_and_what_is(tmp_path):
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     owner, tok = owner_of(app)
-    send(owner, "/client-terms/c/buyer", tok, fill(profile_form(owner), "laufenn", "12"))
-    send(owner, "/client-terms/c/buyer", tok, fill(profile_form(owner), "laufenn", "9", "25"))
-    send(owner, "/client-terms/c/buyer", tok, profile_form(owner))                           # nothing changed: no line
+    send(owner, "/b2b/c/buyer/terms", tok, fill(profile_form(owner), "laufenn", "12"))
+    send(owner, "/b2b/c/buyer/terms", tok, fill(profile_form(owner), "laufenn", "9", "25"))
+    send(owner, "/b2b/c/buyer/terms", tok, profile_form(owner))                           # nothing changed: no line
     from tires_sync.panel import texts
     rows = [(r[0], json.loads(r[1])) for r in conn.execute("SELECT author, detail FROM audit WHERE action = 'client_pct_changed' ORDER BY id")]
     assert len(rows) == 2 and rows[1][0] == app.config["AUTHOR"]
@@ -251,23 +251,23 @@ def test_nobody_but_the_owner_changes_the_conditions(tmp_path, role):
     if role != "client":
         users.add_user(conn, "who", PASSWORD, NOW, role=role, point_id=pid)
     other = as_user(app, conn, "buyer" if role == "client" else "who")
-    for url, data in (("/client-terms/c/buyer", {"bk": "laufenn", "s_0": "5"}), ("/users/invite", {"role": "client", "c_bk": "laufenn", "c_s_0": "5"})):
+    for url, data in (("/b2b/c/buyer/terms", {"bk": "laufenn", "s_0": "5"}), ("/users/invite", {"role": "client", "c_bk": "laufenn", "c_s_0": "5"})):
         assert other.post(url, data=dict(data, csrf="tok")).status_code == 403, url
     assert ct.rows(conn, "buyer") == {} and not conn.execute("SELECT 1 FROM panel_invite").fetchone()
-    reads = [other.get(u).status_code for u in ("/client-terms", "/client-terms/c/buyer", "/client-terms/c/buyer/preview")]
+    reads = [other.get(u).status_code for u in ("/b2b/terms", "/b2b/c/buyer/terms", "/b2b/c/buyer/preview")]
     assert reads == ([200, 200, 200] if role == "partner" else [403, 403, 403])          # the partner looks (section «users»: смотреть)
     if role == "partner":
-        html = other.get("/client-terms/c/buyer").get_data(as_text=True)
-        assert 'action="/client-terms/c/buyer"' not in html and "ro-form" in html
+        html = other.get("/b2b/c/buyer/terms").get_data(as_text=True)
+        assert 'action="/b2b/c/buyer/terms"' not in html and "ro-form" in html
 
 
 def test_the_pages_of_a_login_that_is_not_a_client_are_404(tmp_path):
     app, buyer, conn, _ = make_shop(tmp_path)
     users.add_user(conn, "olya", PASSWORD, NOW, role="chats")
     owner, tok = owner_of(app)
-    for url in ("/client-terms/c/olya", "/client-terms/c/olya/preview", "/client-terms/c/nobody", "/client-terms/c/nobody/preview"):
+    for url in ("/b2b/c/olya/terms", "/b2b/c/olya/preview", "/b2b/c/nobody/terms", "/b2b/c/nobody/preview"):
         assert owner.get(url).status_code == 404, url
-    assert owner.post("/client-terms/c/olya", data={"csrf": tok, "bk": "laufenn", "s_0": "1"}).status_code == 404
+    assert owner.post("/b2b/c/olya/terms", data={"csrf": tok, "bk": "laufenn", "s_0": "1"}).status_code == 404
     assert owner.post("/client-terms/role", data={"csrf": tok, "small": "1"}).status_code in (404, 405)   # no general % of a role any more
 
 
@@ -278,18 +278,18 @@ def test_the_preview_is_the_client_s_own_catalog_and_not_the_client_s_to_open(tm
     users.add_user(conn, "buyer2", PASSWORD, NOW, role="client")
     ct.save_rows(conn, "buyer2", {"ikon tyres": (20, False, 20, False)}, NOW, "owner")
     owner, tok = owner_of(app)
-    preview = owner.get("/client-terms/c/buyer/preview")
+    preview = owner.get("/b2b/c/buyer/preview")
     assert preview.status_code == 200 and "no-store" in preview.headers["Cache-Control"]
     html = preview.get_data(as_text=True)
     assert sorted(prices(html)) == sorted(prices(page(buyer)))
-    assert sorted(prices(page(owner, "/client-terms/c/buyer2/preview"))) == sorted(prices(page(as_user(app, conn, "buyer2"))))
-    assert sorted(prices(page(owner, "/client-terms/c/buyer2/preview"))) != sorted(prices(html))
+    assert sorted(prices(page(owner, "/b2b/c/buyer2/preview"))) == sorted(prices(page(as_user(app, conn, "buyer2"))))
+    assert sorted(prices(page(owner, "/b2b/c/buyer2/preview"))) != sorted(prices(html))
     assert "Склад 2" in html and "/shop/photo/" not in html
     for secret in ("12 345", "12345", "SECRETCODE", "77001", "cdn.supplier-one.test", "img.4tochki.test"):
         assert secret not in html[html.index("Найдено"):], secret
-    filtered = page(owner, "/client-terms/c/buyer/preview?size=245/45R18")                # the filters and their links stay on the preview
-    assert prices(filtered) == [65190] and 'action="/client-terms/c/buyer/preview"' in filtered and 'action="/shop"' not in filtered
-    for url in ("/client-terms/c/buyer/preview", "/client-terms/c/buyer2/preview", "/client-terms", "/client-terms/c/buyer"):
+    filtered = page(owner, "/b2b/c/buyer/preview?size=245/45R18")                # the filters and their links stay on the preview
+    assert prices(filtered) == [65190] and 'action="/b2b/c/buyer/preview"' in filtered and 'action="/shop"' not in filtered
+    for url in ("/b2b/c/buyer/preview", "/b2b/c/buyer2/preview", "/b2b/terms", "/b2b/c/buyer/terms"):
         assert buyer.get(url).status_code == 403, url
 
 
@@ -418,7 +418,7 @@ def test_the_conditions_of_an_invitation_are_kept_for_a_client_only(tmp_path):
 @pytest.mark.parametrize("name", ["clients", "role", "active", "preview"])
 def test_a_login_never_takes_the_address_of_the_conditions(tmp_path, name):
     """Review: the conditions lived under /users/clients/…, so /users/<login>/role of a user «clients» was the role's conditions; now
-    under /client-terms, apart from /users/<login>/…"""
+    under /b2b, apart from /users/<login>/…"""
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     users.add_user(conn, name, PASSWORD, NOW, role="viewer")
     owner, tok = owner_of(app)
@@ -427,16 +427,16 @@ def test_a_login_never_takes_the_address_of_the_conditions(tmp_path, name):
     assert owner.post("/users/%s/active" % name, data={"csrf": tok, "active": "0"}).status_code == 302
     assert not users.get_role(conn, name)["active"]
     users.set_role(conn, name, "client", None, "", NOW, "owner")
-    html = page(owner, "/client-terms/c/%s" % name)
-    assert 'action="/client-terms/c/%s"' % name in html
-    assert send(owner, "/client-terms/c/%s" % name, tok, fill(form_of(html, "/client-terms/c/%s" % name), "laufenn", "14")).status_code == 302
+    html = page(owner, "/b2b/c/%s/terms" % name)
+    assert 'action="/b2b/c/%s/terms"' % name in html
+    assert send(owner, "/b2b/c/%s/terms" % name, tok, fill(form_of(html, "/b2b/c/%s/terms" % name), "laufenn", "14")).status_code == 302
     assert ct.rows(conn, name) == {"laufenn": (4.0, False, None, False)}
 
 
 def test_the_rules_are_written_on_the_invitation_and_the_profile(tmp_path):
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     owner, tok = owner_of(app)
-    for url in ("/users", "/client-terms/c/buyer"):
+    for url in ("/users", "/b2b/c/buyer/terms"):
         html = page(owner, url)
         assert "<b>Правила</b>" in html and "закупка + наш % бренда + сдвиг клиента" in html, url
         assert "Выключенный в нашем фиде" in html and "Пустое поле — как у нас" in html and "от −50 до 300" in html and "«Применить» остановится" in html, url
@@ -451,11 +451,11 @@ def test_a_new_number_in_a_field_drawn_before_our_percent_changed_is_refused_how
     ct.save_rows(conn, "buyer", {"laufenn": (20, True, None, False)}, NOW, "owner")    # its own 20 % (kept absolute: ours came later)
     data = fill(profile_form(owner), "laufenn", "25")
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (10, 20), "LAUFENN|winter": (12, 20)})   # A: a second % of ours
-    response = send(owner, "/client-terms/c/buyer", tok, data)
+    response = send(owner, "/b2b/c/buyer/terms", tok, data)
     html = response.get_data(as_text=True)
     assert response.status_code == 400 and "изменился" in html and ct.rows(conn, "buyer")["laufenn"] == (20.0, True, None, False)
     assert 'name="s_%d" value="20"' % row_index(data, "laufenn") in html                 # the saved own %, not the 25 drawn another way
     ct.save_rows(conn, "buyer", {"laufenn": (None, False, None, False)}, NOW, "owner")
     data = fill(profile_form(owner), "laufenn", "+5")                                    # B: drawn as a shift (two of ours)
     set_ours(conn, {"IKON TYRES|winter": (10, 20), "LAUFENN|summer": (10, 20)})          # ours became one
-    assert send(owner, "/client-terms/c/buyer", tok, data).status_code == 400 and ct.rows(conn, "buyer") == {}
+    assert send(owner, "/b2b/c/buyer/terms", tok, data).status_code == 400 and ct.rows(conn, "buyer") == {}

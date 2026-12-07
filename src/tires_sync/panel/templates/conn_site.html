@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{# «Подключения → Сайт» (site_api, the owner 2026-12-07): the key of the site's API v1 (shown once), the minimal stock for the site, the
+   intake of the requests «Перезвоните мне» and whom they go to #}
+{% block title %}Подключения · Сайт{% endblock %}
+{% block content %}
+{% include "_conn_tabs.html" %}
+<section class="card"><div class="card-head"><h3>Ключ API сайта</h3><span class="help-q" tabindex="0" data-tip="Сайт передаёт его в заголовке Authorization: Bearer. В панели хранится только отпечаток ключа. Новый ключ показывается один раз, прежний сразу перестаёт работать.">?</span></div>
+<div class="card-body stack">
+{% if new_key %}<div class="flash flash--ok" data-site-key><div class="flash-text"><b>Новый ключ сайта</b> (показан один раз, прежний больше не работает; вставьте его в настройки сайта):<br><code>{{ new_key }}</code></div></div>{% endif %}
+<p>Состояние: {% if has_key %}<span class="badge badge--ok">ключ выпущен</span>{% else %}<span class="badge badge--neutral">ключа нет — сайт не подключится</span>{% endif %}</p>
+<p class="small muted">Адрес API: <code>/api/site/v1</code> этой панели.</p>
+{% if can_post("connections_site_key") %}<div class="row" style="gap:var(--s-2)"><form method="post" action="/connections/site/key" class="inline" data-once{% if has_key %} data-confirm-title="Выпустить новый ключ?" data-confirm="Прежний ключ сразу перестанет работать: сайт не сможет передавать заявки, пока в него не впишут новый." data-confirm-ok="Выпустить"{% endif %}><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">{{ "Выпустить новый ключ" if has_key else "Выпустить ключ" }}</button></form>
+{% if has_key %}<form method="post" action="/connections/site/key/revoke" class="inline" data-once data-confirm-title="Отозвать ключ?" data-confirm="Сайт сразу перестанет подключаться к панели." data-confirm-ok="Отозвать"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link btn--sm">Отозвать ключ</button></form>{% endif %}</div>{% endif %}
+</div></section>
+<section class="card">
+{% if can_post("connections_site") %}<form method="post" action="/connections/site">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="card-head"><h3>Передача данных на сайт</h3></div>
+<div class="card-body grid-2">
+<label class="field"><span class="label">Минимальный остаток для показа на сайте, шт.</span><input class="input input--num" type="number" name="min_stock" min="0" max="1000" step="1" value="{{ min_stock }}" required><span class="hint">Позиции, у которых всего меньше, на сайт не выгружаются. По умолчанию 2. Выгрузка каталога на сайт ещё не подключена.</span></label>
+<label class="field"><span class="label">Ответственный за заявки с сайта</span><select class="select" name="to"><option value="">Все администраторы и операторы (как «Передать клиента»)</option>{% for m in managers %}<option value="{{ m.login }}"{% if m.login == to %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select><span class="hint">Ему ставится задача «Перезвонить» и строка в колокольчике.</span></label>
+<label class="check"><input type="checkbox" name="callbacks" value="1"{% if callbacks %} checked{% endif %}> Приём заявок с сайта («Перезвоните мне»)</label>
+</div>
+<div class="card-foot"><button class="btn btn--primary">Сохранить</button></div>
+{% if can_post("connections_site") %}</form>{% else %}</fieldset>{% endif %}
+</section>
+{% endblock %}

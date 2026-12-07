@@ -10,7 +10,8 @@ from .users import LOGIN, RESERVED
 
 NOTE_HINT = 100
 # the notes of the journal the panel writes by itself under the name of the person who pressed (order_bulk, routes_mypoint)
-AUTO_NOTES = ("Возвращён после массового перевода", "Клиент передан через «Рабочее место»")
+AUTO_NOTES = ("Возвращён после массового перевода", "Клиент передан через «Рабочее место»",
+              "Позвонили клиенту (статус для покупателя")     # «Позвонили клиенту» of «Уведомления клиенту» (site_api.mark_call)
 # the comments a new order gets from its source and nobody typed (chat_deals.create_deal, calls, order_manager.VOICE_NOTE)
 AUTO_COMMENT = re.compile(r"^(Объявление: |Звонок \d{4}-\d{2}-\d{2} \d{2}:\d{2}[ (]|голосовое сообщение, нужна расшифровка$)")
 # the automatic part itself, to the end of the ad's link or of the call's «(принят)»/«(пропущен)» (else its line): «Примечание» of «Список»

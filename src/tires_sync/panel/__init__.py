@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +22,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
+    "site_callback", "site_callback_status", "site_key", "site_key_revoke", "site_settings",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
@@ -327,6 +329,13 @@ def create_app(config: dict) -> Flask:
                                         order_notify.get_owner_login(conn), local_iso(), own_point() is not None,
                                         as_point=current_user()["as_point"])
                 self._data.update(tasks=counted["count"], tasks_late=counted["late"])
+                self._data["b2b_new"] = 0                                  # «Заказы»: the new B2B orders (b2b_orders, 2026-12-07); the office only
+                if own_point() is None and current_user()["role"] not in ("point", "client"):
+                    try:
+                        from .. import b2b_orders
+                        self._data["b2b_new"] = len(b2b_orders.fresh(conn))
+                    except Exception:                              # noqa: BLE001 - the menu must stay
+                        logging.getLogger(__name__).exception("the count of the new B2B orders failed")
             return self._data
 
         def __getattr__(self, name):
@@ -461,6 +470,8 @@ def create_app(config: dict) -> Flask:
     routes_tire_spec.register(app)
     from . import routes_unsent
     routes_unsent.register(app)
+    from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
+    routes_site.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend
@@ -471,6 +482,8 @@ def create_app(config: dict) -> Flask:
     routes_receipt.register(app)
     routes_shop.register(app)
     routes_client_terms.register(app)
+    from . import routes_b2b_clients
+    routes_b2b_clients.register(app)
     from . import routes_design
     routes_design.register(app)
     from . import routes_whatsnew
