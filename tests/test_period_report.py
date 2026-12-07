@@ -142,6 +142,7 @@ def test_the_expenses_not_entered(tmp_path):
     conn = db(tmp_path)
     setup(conn)
     finance.add_expense(conn, "2026-10-28", "Подписка", "300", "", NOW, "owner")
+    finance.add_expense(conn, "2026-09-28", "Подписка", "300", "", NOW, "owner")       # it repeats (two months): asked for
     conn.commit()
     noexp = [i for i in pr.issues(conn, "2026-11-02", "2026-11-08") if i["kind"] == "noexp"]
     assert any("Акк-1" in i["text"] for i in noexp) and any("Подписка" in i["text"] for i in noexp)

@@ -124,6 +124,10 @@ def register(app) -> None:
                                                 request.form.get("token"), author(), local_iso(), notify)
             from .. import point_log
             point_log.record(conn, local_iso(), author(), point, "handoff", None, "из звонка, передача №%d" % handover_id)     # «История точки»
+            from .. import telegram_news                                   # the office's Telegram (the owner 2026-12-07), once
+            from ..transport import urllib_transport
+            telegram_news.tell_new(conn, app.config.get("SECRET_BOX"), local_iso(), tg_http=app.config.get("TG_HTTP") or urllib_transport,
+                                   kinds=["handover"], base=request.host_url.rstrip("/"))
             flash(answer, "ok")
         except orders.OrderError as err:
             flash(str(err))

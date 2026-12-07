@@ -80,7 +80,22 @@ def register(app) -> None:
         values = notify_values(conn) if can("orders") and own_point() is None and current_user()["role"] != "point" else {}
         from .. import office_notify
         mine = office_notify.get(conn, current_user()["login"]) if current_user()["role"] != "point" else None
-        return render_template("settings_notify.html", tab="notify", summary_on=daily_summary.is_on(conn), mine=mine, **values)
+        from .. import telegram_news
+        return render_template("settings_notify.html", tab="notify", summary_on=daily_summary.is_on(conn), mine=mine,
+                               news=telegram_news.switches(conn), **values)
+
+    @app.route("/settings/notify/telegram", methods=["POST"])
+    @login_required
+    def telegram_news_toggle():
+        """«Точка передала клиента» / «Новый B2B-заказ» in the office's Telegram (telegram_news, the owner 2026-12-07): on unless switched off."""
+        from .. import telegram_news
+        kind = str(request.form.get("kind") or "")
+        if kind not in telegram_news.KINDS:
+            abort(400)
+        on = request.form.get("on") == "1"
+        telegram_news.set_on(get_conn(), kind, on, now_iso(), author())
+        flash("«%s» в Telegram: %s." % (telegram_news.KINDS[kind], "включено" if on else "выключено"))
+        return redirect("/settings/notify")
 
     @app.route("/settings/notify/mine", methods=["POST"])
     @login_required

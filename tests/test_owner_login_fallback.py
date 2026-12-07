@@ -68,7 +68,8 @@ def test_a_handover_without_the_setting_goes_to_the_administrator_and_is_seen(w)
     conn, chat = w["conn"], w["petr"]["id"]
     assert give(w).status_code == 302
     assert [t["assignee"] for t in open_tasks(conn, chat)] == ["boss"]
-    assert w["told"] == []                                       # only the critical go to Telegram: the bell row below, not a note
+    [(to, text)] = w["told"]                                     # the owner 2026-12-07: a handover goes to Telegram while only the
+    assert to == ["boss"] and "Ч-%d" % chat in text              # critical go there too (telegram_news), and the bell row below
     assert "/chats/%d" % chat in w["boss"].get("/tasks?tab=mine").get_data(as_text=True)          # in his «Задачи»
     for client in ("boss", "owner"):                                                             # the shared password sees it too
         listing = w[client].get("/chats").get_data(as_text=True)

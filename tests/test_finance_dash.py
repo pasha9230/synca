@@ -73,10 +73,11 @@ def test_the_figures_of_the_period_and_the_change(tmp_path, monkeypatch):
     d = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30")
     now = d["now"]
     assert (d["prev_start"], d["prev_end"]) == ("2026-11-01", "2026-11-15")
-    assert now["revenue"] == 90000 and now["profit"] == 18000 and now["expenses"] == 3000 and now["net"] == 15000
-    assert now["margin"] == 20.0 and now["net_margin"] == pytest.approx(16.7) and now["expense_share"] == pytest.approx(16.7)
+    # the expenses: Avito 2 000 + Домен 1 000 + the points' accrual of «Пункты выдачи» 900 (12 tyres issued × 75, by itself since 2026-12-07)
+    assert now["revenue"] == 90000 and now["profit"] == 18000 and now["expenses"] == 3900 and now["net"] == 14100
+    assert now["margin"] == 20.0 and now["net_margin"] == pytest.approx(15.7) and now["expense_share"] == pytest.approx(21.7)
     assert now["pieces"] == 12 and now["per_day"] == 0.8 and now["avg_price"] == 7500 and now["profit_per_tyre"] == 1500
-    assert now["net_per_tyre"] == 1250 and now["avg_order"] == 30000 and now["orders"] == 3
+    assert now["net_per_tyre"] == 1175 and now["avg_order"] == 30000 and now["orders"] == 3
     cards = {c["key"]: c for c in d["cards"]}
     assert cards["revenue"]["before"] == 20000 and cards["revenue"]["delta"] == 70000 and cards["revenue"]["rel"] == 350.0
     assert cards["revenue"]["good"] is True and cards["expenses"]["good"] is False            # more expenses: worse
@@ -84,9 +85,9 @@ def test_the_figures_of_the_period_and_the_change(tmp_path, monkeypatch):
     # the same net as «Раздел прибыли» for the same days
     assert fs.compute(conn, "2026-11-16", "2026-11-30")["total"]["net"] == now["net"]
     acc = {a["name"]: a for a in d["accounts"]}
-    # Акк-1: its Avito 2 000 + the common 1 000 × 8/12; Акк-2: 1 000 × 4/12
-    assert acc["Акк-1"]["expenses"] == pytest.approx(2666.67) and acc["Акк-2"]["expenses"] == pytest.approx(333.33)
-    assert acc["Акк-1"]["net_per_tyre"] == pytest.approx((14000 - 2666.67) / 8, abs=0.01)
+    # Акк-1: its Avito 2 000 + the common 1 000 × 8/12 + the points 900 × 8/12; Акк-2: 1 000 × 4/12 + 900 × 4/12
+    assert acc["Акк-1"]["expenses"] == pytest.approx(3266.67) and acc["Акк-2"]["expenses"] == pytest.approx(633.33)
+    assert acc["Акк-1"]["net_per_tyre"] == pytest.approx((14000 - 3266.67) / 8, abs=0.01)
     assert [m["name"] for m in d["models"]][:1] and {s["name"] for s in d["sizes"]} == {"205/55 R16", "195/65 R15"}
     assert sum(w["revenue"] for w in d["weeks"]) == 110000 and len(d["weeks"]) >= fd.WEEKS_MIN
 
@@ -105,10 +106,10 @@ def test_slices_share_the_expenses_of_the_account(tmp_path, monkeypatch):
     conn = db(tmp_path)
     base(conn, monkeypatch)
     one = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"account": "Акк-1"})["now"]
-    assert one["revenue"] == 70000 and one["expenses"] == pytest.approx(2666.67)
+    assert one["revenue"] == 70000 and one["expenses"] == pytest.approx(3266.67)
     brand = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"brand": "Бетатайр"})["now"]
     assert brand["revenue"] == 30000 and brand["pieces"] == 4
-    assert brand["expenses"] == pytest.approx(2666.67 / 2, abs=0.01)                          # half of Акк-1's tyres
+    assert brand["expenses"] == pytest.approx(3266.67 / 2, abs=0.01)                          # half of Акк-1's tyres
     assert brand["avito_per_tyre"] is None                                                     # Avito is by account, not by brand
     size = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"size": "205/55 R16", "point": "Точка-2"})["now"]
     assert size["revenue"] == 20000
@@ -320,8 +321,8 @@ def test_the_finance_lines_of_the_other_pages_for_the_owner_and_the_partner_only
         html = owner.get(page).get_data(as_text=True)
         assert "data-finance-brief" in html, page
     html = owner.get(pages[0]).get_data(as_text=True)
-    assert "15\u00a0000\u00a0₽" in html                                                  # the net after the expenses
-    assert "Доходность по" in owner.get(pages[1]).get_data(as_text=True)
+    assert "14\u00a0100\u00a0₽" in html                                                  # the net after the expenses (the points' 900 too)
+    assert "Бонус и ЕЖ поставщика" in owner.get(pages[1]).get_data(as_text=True)
     viewer = as_user(app, conn, "viewer1", "viewer")
     for page in pages:
         assert "data-finance-brief" not in viewer.get(page).get_data(as_text=True), page
@@ -431,7 +432,7 @@ def test_the_dashboard_shows_the_yield_by_the_terms_as_the_order_card(tmp_path, 
     # a figure of its own: «наценка», the expenses, the net and «Раздел прибыли» are what they were
     for key in ("revenue", "profit", "expenses", "net", "margin", "net_margin"):
         assert d["now"][key] == plain["now"][key], key
-    assert fs.compute(conn, "2026-11-16", "2026-11-30")["total"]["net"] == d["now"]["net"] == 15000
+    assert fs.compute(conn, "2026-11-16", "2026-11-30")["total"]["net"] == d["now"]["net"] == 14100
     # by the account; not by a brand (the terms are the line of a whole order)
     one = fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", {"account": "Акк-2"})
     assert {c["key"]: c for c in one["cards"]}["terms"]["value"] == 2560
@@ -469,16 +470,16 @@ def test_the_period_report_shows_the_yield_and_a_closed_one_is_not_counted_again
     assert r["split"]["total"] == plain["split"]["total"]                                     # «Раздел прибыли» to the rouble
     book = openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(r)))
     summary = {row[0]: row[1] for row in book["Сводка"].iter_rows(values_only=True) if row and row[0]}
-    assert summary["Доходность по «Условиям расчёта», ₽ (отдельно, в прибыль не входит)"] == 7040
+    assert summary["Бонус и ЕЖ поставщика (уже в наценке), ₽"] == 7040
     assert summary["   заказов с позициями без условий"] == 1
     c = pr.cards(r)
     rows = [row[0] for row in period_cards.specs(c)[0]["rows"]]
-    assert c["has_terms"] and c["terms"] == 7040 and "Доходность по условиям (отдельно)" in rows
+    assert c["has_terms"] and c["terms"] == 7040 and "Бонус и ЕЖ поставщика (уже в наценке)" in rows
     # a report kept before 2026-12-01 has no such figure: it shows none, nothing is counted again
     old = dict(plain, now={k: v for k, v in plain["now"].items() if k != "terms"})
     assert not any("Условиям расчёта" in str(row[0]) for row in openpyxl.load_workbook(io.BytesIO(pr.act_xlsx(old)))["Сводка"].iter_rows(values_only=True))
     assert not pr.cards(old)["has_terms"]
-    assert "Доходность по условиям (отдельно)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
+    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in [row[0] for row in period_cards.specs(pr.cards(old))[0]["rows"]]
 
 
 def test_an_order_sold_on_two_weeks_counts_once_and_the_weeks_sum_to_the_month(tmp_path, monkeypatch):

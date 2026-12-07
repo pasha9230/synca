@@ -67,7 +67,7 @@
 <tr><td>Оборот продаж</td>{% for a in accs %}<td>{{ a.revenue|money }}</td>{% endfor %}<td data-total="revenue">{{ result.total.revenue|money }}</td></tr>
 <tr class="strong"><td>Прибыль с продаж (наценка)</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td data-total="profit">{{ result.total.profit|money }}</td></tr>
 </tbody></table></div></details>
-<details class="card-body" data-split-costs><summary><strong>2. Расходы — вычитаются до раздела</strong> — {{ result.expenses_total|money }}<span class="help-q" tabindex="0" data-tip="Свои расходы канала (его Авито, подписка партнёра) — целиком на канал; выплаты точкам — по шинам, за которые платим точкам; прочие общие — по проданным шинам.">?</span></summary>
+<details class="card-body" data-split-costs><summary><strong>2. Расходы — вычитаются до раздела</strong> — {{ result.expenses_total|money }}<span class="help-q" tabindex="0" data-tip="Свои расходы канала (его Авито, подписка партнёра) — целиком на канал; выплаты точкам — по шинам, за которые платим точкам; прочие общие — по проданным шинам. Начисления точкам из «Пунктов выдачи» (выдача, бонусы, KPI, корректировки) добавляются сами по дню итога — кроме дней импорта и закрытых периодов.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th></th>{% for a in accs %}<th>{{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
 <tr><td>Прибыль с продаж</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td>{{ result.total.profit|money }}</td></tr>
 <tr><td>− Свои расходы канала</td>{% for a in accs %}<td>{{ a.own|money }}</td>{% endfor %}<td>{{ result.total.own|money }}</td></tr>
@@ -80,6 +80,7 @@
 <table class="table"><thead><tr><th>Дата</th><th>Статья</th><th>Сумма</th><th>Чей</th><th>Кто платил</th><th>Комментарий</th></tr></thead><tbody>
 {% for e in result.expenses %}<tr><td>{{ e.day|day }}</td><td>{{ e.article }}</td><td>{{ e.amount|money }}</td><td>{% if e.kind == "account" %}{{ e.account }}{% elif e.kind == "points" %}точки{% else %}общий{% endif %}</td><td>{{ e.payer_name or "из оборота" }}</td><td>{{ e.comment }}</td></tr>{% endfor %}
 </tbody></table></div>
+{% if result.replaced %}<p class="small muted" data-split-replaced>Записи «Выплата точкам» за дни, где начисления точкам считаются сами из «Пунктов выдачи», — не учтены (чтобы не дважды), не удалены:{% for e in result.replaced %} {{ e.day|day }} {{ e.amount|money }};{% endfor %}</p>{% endif %}
 {% if result.ignored %}<p class="small text-err" data-split-ignored>Записи в днях проверенного периода, которых нет в файле, — не учтены (файл — истина), не удалены:{% for e in result.ignored %} {{ e.day|day }} {{ e.article }} {{ e.amount|money }};{% endfor %}</p>{% endif %}
 </details></details>
 <details class="card-body" data-split-shares><summary><strong>3. Доли участников</strong> — {{ result.total.net|money }}<span class="help-q" tabindex="0" data-tip="Чистая прибыль канала × доля участника, действовавшая на дату продажи. Если доли поменялись внутри периода, дни до даты делятся по прежним долям, с неё — по новым.">?</span></summary>

@@ -3085,6 +3085,15 @@ def _handoff_look(conn, box, now: str) -> None:
         print("предупреждение: клиенты с точек не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
+def _news_look(conn, box, now: str) -> None:
+    """Every minute with the chats: the clients handed over by the points and the new B2B orders go to the office's Telegram once
+    (telegram_news: the VK command and whatever the panel did not pass on at once). Never raises."""
+    from . import telegram_news
+    passed = telegram_news.tell_new(conn, box, now, tg_http=_http())
+    if passed:
+        print("Telegram: передач клиентов и B2B-заказов передано: %d" % passed)
+
+
 def _critical_look(conn, box, now: str) -> None:
     """Every minute with the chats: the red failures of the orders that are critical (a send to a client, a rule) go to Telegram and VK once
     (critical.forward_red). In its own guard: a failure here is printed, never a failed reading nor a new alert."""
@@ -3219,6 +3228,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
     _handoff_look(conn, box, now)
     _inquiry_look(conn, box, now)
     _critical_look(conn, box, now)
+    _news_look(conn, box, now)
     _mim_retry_look(conn, box, now)
     if full:
         chats.clean_old(conn, now)
