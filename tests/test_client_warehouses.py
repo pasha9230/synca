@@ -34,7 +34,7 @@ def test_a_client_without_the_setting_sees_only_the_first_warehouse(tmp_path):
     assert "Найдено 3" in page(client, "/shop?v=tiles") and "Склад" not in page(client, "/shop?v=tiles")
     assert "Склад 1 и Склад 2" not in html                                             # the step of the tour
     owner, _ = owner_of(app)
-    preview = page(owner, "/client-terms/c/buyer/preview")
+    preview = page(owner, "/b2b/c/buyer/preview")
     assert "Найдено 3" in preview and "Склад 2</td>" not in preview and 'id="f-wh"' not in preview
 
 
@@ -48,10 +48,10 @@ def test_a_junk_setting_reads_as_the_default(tmp_path):
 def test_the_second_warehouse_switched_on_shows_both_and_the_filter(tmp_path):
     app, client, conn, sid = make_shop_default(tmp_path)
     owner, tok = owner_of(app)
-    data = form_of(page(owner, "/client-terms/c/buyer"), "/client-terms/c/buyer")
+    data = form_of(page(owner, "/b2b/c/buyer/terms"), "/b2b/c/buyer/terms")
     assert data["wh"] == ["1"] and data["wh_sent"] == ["1"]
     data["wh"] = ["1", "2"]
-    assert owner.post("/client-terms/c/buyer", data=dict(_sent(data), csrf=tok)).status_code == 302
+    assert owner.post("/b2b/c/buyer/terms", data=dict(_sent(data), csrf=tok)).status_code == 302
     assert ct.warehouses(conn, "buyer") == (1, 2)
     html = page(client)
     assert "Найдено 4" in html and 'id="f-wh"' in html and "<th>Склад</th>" in html and "Склад 2</td>" in html and 'value="wh"' in html
@@ -60,10 +60,10 @@ def test_the_second_warehouse_switched_on_shows_both_and_the_filter(tmp_path):
     journal = [json.loads(r[0]) for r in conn.execute("SELECT detail FROM audit WHERE action = 'client_warehouses_changed'")]
     assert journal == [{"subject": "buyer", "was": [1], "now": [1, 2]}]
     assert texts.audit_text({"action": "client_warehouses_changed", "detail": journal[0]}) == "Склады клиента buyer: Склад 1 → Склад 1, Склад 2"
-    assert owner.post("/client-terms/c/buyer", data=dict(_sent(data), csrf=tok)).status_code == 302      # saved again: no new line
+    assert owner.post("/b2b/c/buyer/terms", data=dict(_sent(data), csrf=tok)).status_code == 302      # saved again: no new line
     assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'client_warehouses_changed'").fetchone()[0] == 1
     data["wh"] = ["2"]                                                                 # only the second: the first is hidden
-    assert owner.post("/client-terms/c/buyer", data=dict(_sent(data), csrf=tok)).status_code == 302
+    assert owner.post("/b2b/c/buyer/terms", data=dict(_sent(data), csrf=tok)).status_code == 302
     html = page(client)
     assert "Найдено 1" in html and 'id="f-wh"' not in html and "<th>Склад</th>" not in html
 
@@ -71,11 +71,11 @@ def test_the_second_warehouse_switched_on_shows_both_and_the_filter(tmp_path):
 def test_both_warehouses_cannot_be_switched_off(tmp_path):
     app, client, conn, sid = make_shop_default(tmp_path)
     owner, tok = owner_of(app)
-    data = form_of(page(owner, "/client-terms/c/buyer"), "/client-terms/c/buyer")
+    data = form_of(page(owner, "/b2b/c/buyer/terms"), "/b2b/c/buyer/terms")
     data.pop("wh")
     i = data["bk"].index("laufenn")
     data["s_%d" % i] = ["15"]
-    response = owner.post("/client-terms/c/buyer", data=dict(_sent(data), csrf=tok))
+    response = owner.post("/b2b/c/buyer/terms", data=dict(_sent(data), csrf=tok))
     assert response.status_code == 400 and "Оставьте хотя бы один склад" in response.get_data(as_text=True)
     assert ct.warehouses(conn, "buyer") == (1,) and ct.rows(conn, "buyer") == {}       # refused whole: the % typed beside is not saved
     assert not conn.execute("SELECT 1 FROM audit WHERE action IN ('client_warehouses_changed', 'client_pct_changed')").fetchone()
@@ -101,12 +101,12 @@ def test_both_warehouses_cannot_be_switched_off(tmp_path):
 def test_a_bad_percent_keeps_the_warehouses_as_they_were(tmp_path):
     app, client, conn, sid = make_shop_default(tmp_path)
     owner, tok = owner_of(app)
-    data = form_of(page(owner, "/client-terms/c/buyer"), "/client-terms/c/buyer")
+    data = form_of(page(owner, "/b2b/c/buyer/terms"), "/b2b/c/buyer/terms")
     data["wh"] = ["1", "2"]
     data["s_%d" % data["bk"].index("laufenn")] = ["999"]
-    response = owner.post("/client-terms/c/buyer", data=dict(_sent(data), csrf=tok))
+    response = owner.post("/b2b/c/buyer/terms", data=dict(_sent(data), csrf=tok))
     assert response.status_code == 400 and ct.warehouses(conn, "buyer") == (1,)
-    again = form_of(response.get_data(as_text=True), "/client-terms/c/buyer")
+    again = form_of(response.get_data(as_text=True), "/b2b/c/buyer/terms")
     assert again["wh"] == ["1", "2"]                                                   # the form comes back as it was ticked
 
 

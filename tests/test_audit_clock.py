@@ -12,6 +12,9 @@ from tires_sync.panel import MOSCOW_AUDIT
 SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 
 UTC_AUDIT = frozenset({
+    "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
+    "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
+    "b2b_request_new", "b2b_request_rejected", "b2b_status",
     "account_addr_split", "account_addresses", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
     "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed",
@@ -20,7 +23,7 @@ UTC_AUDIT = frozenset({
     "description_template_set", "economics_params", "feed_now_refused", "feed_now_started", "feed_update_failed", "feed_updated_manually",
     "invite_created", "invite_revoked", "login", "login_failed", "login_reset_created", "login_reset_revoked", "login_reset_used",
     "main_display_name", "mapping_confirm", "market_switch", "market_token", "match_not_pair", "match_not_pair_undo", "match_pair_forget",
-    "match_pair_unforget", "message_template_changed", "notice", "old_model_name", "oth_manual",
+    "match_pair_unforget", "message_template_changed", "message_template_switched", "notice", "old_model_name", "oth_manual",
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "stock_own_module", "stock_place_added", "stock_move", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "settings_cancel",
     "settings_confirm", "settings_init", "settings_rollback", "share_created", "share_labels", "share_price_toggled", "share_revoked",
     "sheet_keep_from", "shop_responsible", "shop_tochki_stale", "supplier_created", "calc_term_added",

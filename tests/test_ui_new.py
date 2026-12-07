@@ -94,7 +94,7 @@ def test_the_point_owner_only_is_the_owner_working_as_the_point(w):
 def test_the_client(w):
     set_states(w, client="owner_only")
     assert not has_class(client_of(w, "cl1"), "/shop")
-    assert has_class(client_of(w, "owner"), "/client-terms/c/cl1/preview")      # «Каталог глазами клиента»: the client's state
+    assert has_class(client_of(w, "owner"), "/b2b/c/cl1/preview")      # «Каталог глазами клиента»: the client's state
     set_states(w, client="all")
     assert has_class(client_of(w, "cl1"), "/shop")
 

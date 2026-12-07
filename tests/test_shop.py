@@ -573,7 +573,7 @@ def test_an_old_snapshot_of_4tochki_hides_the_second_warehouse_and_warns_once(tm
     assert len(warned) == (0 if shown else 1) and all(a == "system" for a, _ in warned)
     owner = app.test_client()
     login(owner)
-    preview = page(owner, "/client-terms/c/buyer/preview")
+    preview = page(owner, "/b2b/c/buyer/preview")
     rows_of = lambda text: text[text.index("Найдено "):]
     assert ("«Склад 2» скрыт" in preview) is not shown
     assert ("Склад 2</td>" in rows_of(preview)) is shown and ("Склад 2</td>" in rows_of(html)) is shown

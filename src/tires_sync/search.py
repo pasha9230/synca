@@ -84,19 +84,21 @@ def _orders(conn, p: dict, scope: Scope, limit: int) -> list:
         chat_sql, chat_args = chat_sql + " AND account_id = ?", (scope.account if scope.account is not None else -1,)
     for order_id, peer in conn.execute(chat_sql, chat_args):
         peers[order_id] = (peers.get(order_id, "") + " " + peer).strip()
-    sql, args = ("SELECT o.id, o.client_name, o.client_phone, o.webmim_number, s.name, o.transfer_number FROM order_card o "
+    from . import b2b_orders
+    b2b = b2b_orders.pipeline(conn)                                # «B2B» said in the line: its orders are on their own tab (2026-12-07)
+    sql, args = ("SELECT o.id, o.client_name, o.client_phone, o.webmim_number, s.name, o.transfer_number, s.pipeline_id FROM order_card o "
                  "JOIN order_stage s ON s.id = o.stage_id", ())
     if scope.point is not None:
         sql, args = sql + " WHERE o.point_id = ?", (scope.point,)
     found = []
     articles = orders.board_articles(conn)
     gone = orders.unlinked_orders(conn)                            # «На ОТХ», «На возврат»: found, shown without the client (the owner 2026-11-09)
-    for cid, name, phone, number, stage, transfer in conn.execute(sql + " ORDER BY o.id DESC", args):
+    for cid, name, phone, number, stage, transfer, pid in conn.execute(sql + " ORDER BY o.id DESC", args):
         if not orders.board_matches(wanted, cid, " ".join(x for x in (name or "", peers.get(cid, "")) if x), phone, first.get(cid, ""), number or "",
                                     transfer or "", articles.get(cid, ())):          # the words in lower case by Python: «алексей» finds «Алексей» (sqlite's LOWER would not)
             continue
         found.append({"type": "order", "title": "Заказ №%d · %s" % (cid, orders.NO_CLIENT if cid in gone else name or phone or "Без имени"),
-                      "subtitle": " · ".join(x for x in (stage, "перемещение %s" % transfer if transfer else "", first.get(cid, "")) if x),
+                      "subtitle": " · ".join(x for x in ("B2B" if b2b is not None and pid == b2b else "", stage, "перемещение %s" % transfer if transfer else "", first.get(cid, "")) if x),
                       "url": "/orders/%d" % cid})
         if len(found) > limit:
             break

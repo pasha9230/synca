@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -327,6 +328,13 @@ def create_app(config: dict) -> Flask:
                                         order_notify.get_owner_login(conn), local_iso(), own_point() is not None,
                                         as_point=current_user()["as_point"])
                 self._data.update(tasks=counted["count"], tasks_late=counted["late"])
+                self._data["b2b_new"] = 0                                  # «Заказы»: the new B2B orders (b2b_orders, 2026-12-07); the office only
+                if own_point() is None and current_user()["role"] not in ("point", "client"):
+                    try:
+                        from .. import b2b_orders
+                        self._data["b2b_new"] = len(b2b_orders.fresh(conn))
+                    except Exception:                              # noqa: BLE001 - the menu must stay
+                        logging.getLogger(__name__).exception("the count of the new B2B orders failed")
             return self._data
 
         def __getattr__(self, name):
@@ -473,6 +481,8 @@ def create_app(config: dict) -> Flask:
     routes_receipt.register(app)
     routes_shop.register(app)
     routes_client_terms.register(app)
+    from . import routes_b2b_clients
+    routes_b2b_clients.register(app)
     from . import routes_design
     routes_design.register(app)
     from . import routes_whatsnew
