@@ -59,6 +59,7 @@ BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиан
 DROP = {"ш", "xl", "cn", "korea", "tyres", "ikon", "wintercraft", "id"}        # as the script
 _SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})")
 _LOAD = re.compile(r"\d{2,3}(/\d{2,3})?c?")
+_LOAD_SPEED = re.compile(r"\d{2,3}(/\d{2,3})?c?[a-zа-я]")
 
 
 class FileError(OrderError):
@@ -70,8 +71,9 @@ class FileError(OrderError):
 def key(name) -> str:
     """The tyre as the script of the sverka reads it (km_sverka.key, the owner 2026-12-07): the brand (its Russian spelling too), the size
     «205/55/16» and the words after it in their order, «-» and «.» dropped (WI-51 = WI51), without the words of DROP, the index of speed
-    right after the size and the indexes of load. Two changes only: the size written «205/55 R16» is the same size, and a number under 50
-    is no index of load (no tyre has one): «Hakkapeliitta 10» keeps its 10."""
+    right after the size and the index of load. Changes (the reviews of 2026-12-07): the size written «205/55 R16» is the same size; the
+    indexes are dropped only right after the size, written apart or together («T 94» = «94T», «107/105R», «94C») — any number of the
+    model further stays (Nord*Frost 100 ≠ 200, Hakkapeliitta 9 ≠ 10)."""
     s = str(name or "").replace("\\", " ").strip().lower()
     words = s.split()
     if not words:
@@ -84,9 +86,17 @@ def key(name) -> str:
     size = "%s/%s/%s" % found.groups() if found else ""
     rest = s[found.end():] if found else s
     toks = [t for t in re.sub(r"[-.]", "", rest).split() if t not in DROP]
-    if toks and re.fullmatch(r"[a-zа-я]", toks[0]):                   # the index of speed
+    speed = load = False                                               # right after the size: «T 94», «94 T», «94T», «107/105R», «94C»
+    while toks:
+        if not speed and re.fullmatch(r"[a-zа-я]", toks[0]):
+            speed = True
+        elif not load and _LOAD.fullmatch(toks[0]):
+            load = True
+        elif not load and not speed and _LOAD_SPEED.fullmatch(toks[0]):
+            load = speed = True
+        else:
+            break
         toks = toks[1:]
-    toks = [t for t in toks if not (_LOAD.fullmatch(t) and int(re.match(r"\d+", t).group()) >= 50)]     # the index of load
     return "%s %s %s" % (brand, size, " ".join(toks))
 
 

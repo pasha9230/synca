@@ -76,6 +76,20 @@ def test_the_key_is_the_scripts_key_a_dash_and_a_dot_are_dropped_not_spaces():
     assert km_files.key("Nokian 205/55/16 T 94 Hakkapeliitta 10") == "nokian 205/55/16 hakkapeliitta 10"
 
 
+def test_the_index_of_load_is_dropped_only_right_after_the_size_and_the_speed():
+    """The second review of 2026-12-07: a number of the model stays (Nord*Frost 100 ≠ 200); the indexes after the size — «T 94», «94T»,
+    «107/105», «94C» — are one tyre written apart."""
+    k = km_files.key
+    assert k("Gislaved 205/55/16 T 94 Nord*Frost 200") != k("Gislaved 205/55/16 T 94 Nord*Frost 100")
+    assert k("Gislaved 205/55/16 T 94 Nord*Frost 200") == "gislaved 205/55/16 nord*frost 200"
+    assert k("Nokian 205/55/16 T 94 Hakkapeliitta 9") == k("Nokian 205/55/16 94T Hakkapeliitta 9") == k("Nokian 205/55/16 94 T Hakkapeliitta 9")
+    assert k("Nokian 205/55/16 T 94 Hakkapeliitta 9") != k("Nokian 205/55/16 T 94 Hakkapeliitta 10")
+    assert k("Cordiant 205/65/16 R 107/105 Business CW-2") == k("Cordiant 205/65/16 107/105R Business CW-2") == "cordiant 205/65/16 business cw2"
+    assert k("Kumho 215/65/16 T 94C Portran") == "kumho 215/65/16 portran"
+    assert k("Ikon 215/65/16 T 98 WI-31") != k("Ikon 215/65/16 T 98 WI-51") and k("Ikon 215/65/16 WI-51") == k("Ikon 215/65/16 WI51")
+    assert k("Pirelli 225/45/17 W 91 Cinturato P7 RunFlat") != k("Pirelli 225/45/17 W 91 Cinturato P7")
+
+
 def test_the_warehouse_is_the_point_by_its_name_or_by_the_words():
     """The review of 2026-12-07: the point's own name exactly or a word of WAREHOUSES — never a short name found inside another."""
     names = ["Бета", "Гамма"]
