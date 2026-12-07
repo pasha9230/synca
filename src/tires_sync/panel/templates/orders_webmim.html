@@ -10,6 +10,7 @@
 <header class="page-head"><div><div class="crumbs"><a href="/orders">Заказы</a>{{ icon("chev", "i-sm") }}<span>Сверка с WebMIM</span></div><h1>Сверка с WebMIM</h1>
 <p class="sub">{{ r.server }} · {% if r.seen_at %}снимок {{ r.seen_at|short_dt_utc }}{% else %}снимка ещё нет: панель читает заказы WebMIM раз в час{% endif %} · окно {{ r.days }} дн. ·
 заказов WebMIM в снимке {{ r.total }}, сопоставлено {{ r.paired }}.</p>
+{% if r.stale %}<p class="small text-err" data-webmim-stale>{{ r.stale }}</p>{% endif %}
 {% if r.test %}<p class="small text-err" data-webmim-test>Выбран тестовый сервер WebMIM: его заказы не наши, поэтому подсказок и кнопки «Это он» нет. Сервер меняется в «Подключения → WebMIM → Заказы в WebMIM».</p>{% endif %}</div></header>
 
 <section class="card" id="howto" style="margin-bottom:var(--s-4)"><div class="card-body small" data-webmim-howto>
