@@ -124,6 +124,11 @@ def tell_client(conn, card: dict, deliver: Optional[order_manager.Deliver], now:
     if _done(conn, card["id"], marker):
         return ""
     token = "reserve-%d-%s" % (card["id"], re.sub(r"\D", "", stay))
+    if not message_texts.enabled(conn, "reserve_client"):     # ТЗ 108: switched off in «Шаблоны сообщений»: nobody gets it, no task
+        orders.add_event(conn, card["id"], now, "система", "reserve", "Сообщение клиенту «%s» не отправлено: %s %s" % (
+            CLIENT_TEMPLATE, message_texts.OFF_RESULT, marker), level="grey")
+        conn.commit()
+        return ""
     if _arrived_today(conn, card, now):                         # the owner 2026-10-25 (хвост З17): «можно забирать» went today, one message a day
         orders.add_event(conn, card["id"], now, "система", "reserve", "Сообщение клиенту «%s» не отправлено: сегодня клиенту уже ушло «можно "
                          "забирать» %s" % (CLIENT_TEMPLATE, marker), level="grey")
@@ -190,6 +195,8 @@ def _ask_number(conn, card: dict, notify: Notify, now: str) -> None:
     if ((oth_sale.taken_ids(conn, card["id"]) or order_merge.placed_ids(conn, card["id"]))
             and not [i for i in oth_sale.supplier_items(conn, card) if int(i["qty"]) >= 1]):
         return                                                  # every tyre taken from «На ОТХ» or ordered by the sources of a merge: no number to ask
+    if not message_texts.enabled(conn, message_texts.ASK_NUMBER):     # ТЗ 108: switched off: nobody is asked
+        return
     text = message_texts.text(conn, message_texts.ASK_NUMBER, order_no=card["id"], client=card["client_name"] or card["client_phone"] or "клиент")
     orders.add_event(conn, card["id"], now, "система", "reserve", "Менеджеру: «%s»: %s %s" % (text, notify(card, text), NO_NUMBER_MARK),
                      level="yellow")
@@ -241,6 +248,8 @@ def ask_point(conn, card: dict, point_send: Optional[PointSend], now: str) -> st
         why = "точке «%s» бот в ВК не пишет" % point["name"]
     elif point_send is None:
         why = "ВК не настроен: нет ключа сообщества"
+    if not why and point.get("channel") != PANEL and not message_texts.enabled(conn, message_texts.RESERVE_ASK):
+        return ""                                               # ТЗ 108: switched off: nothing to the point in VK (the panel's question is its own)
     number = order_manager.label(card)
     text = message_texts.text(conn, message_texts.RESERVE_ASK, order_label=number,      # the owner's words («Шаблоны сообщений»)
                               order_summary=", ".join(w for w in (card["client_name"], order_manager.short(card)) if w) or "без позиций")
@@ -386,7 +395,7 @@ def _client_step(conn, card: dict, today: date, now: str, hours, deliver, notify
     stay = card["entered_at"] or ""
     if _done(conn, card["id"], WROTE_MARK % stay):              # the task went: no reminder this stay, even when the 3 days run out later
         return
-    if not _done(conn, card["id"], "[резерв:клиенту:%s]" % stay) and _wrote_lately(conn, card, now):
+    if not _done(conn, card["id"], "[резерв:клиенту:%s]" % stay) and _wrote_lately(conn, card, now) and message_texts.enabled(conn, "reserve_client"):
         if not _done(conn, card["id"], WROTE_MARK % stay):       # the owner 2026-11-06: the responsible looks, the client gets nothing
             task = WROTE_TASK % order_manager.label(card)
             said = notify(card, task) if notify is not None else "оповещение не отправлено"
@@ -401,7 +410,7 @@ def _tell_moved(conn, card: dict, call: str, notify: Optional[Notify], now: str)
     """The move to «На ОТХ» is told to its responsible (order_alerts.told_people, the owner 2026-11-03) through the tick's own alerts, as `call`
     («Позвонить клиенту», the owner 2026-11-04); each says how it went in the journal (order_notify). The point is told nothing: the owner
     2026-11-10 («точке в ВК не надо отправлять сообщение»; the note «Точке и офису: заказ переведён на «На ОТХ»» went to it before)."""
-    if notify is None:
+    if notify is None or not message_texts.enabled(conn, message_texts.CALL_CLIENT):    # ТЗ 108: switched off: nobody is told
         return
     from . import order_alerts, order_oth
     for who in order_alerts.told_people(conn, card["id"], order_oth.office_logins(conn)):
@@ -708,6 +717,8 @@ def _clarify(conn, card: dict, sent, state: dict, message, deliver: Optional[ord
     if state.get("asked") or state.get("extended") or now >= (datetime.fromisoformat(sent[0]) + NO_ANSWER).isoformat(timespec="seconds"):
         return
     if _done(conn, card["id"], OTH_MARK % stay):
+        return
+    if not message_texts.enabled(conn, message_texts.RESERVE_CLARIFY):    # ТЗ 108: switched off: the wait goes on as without it
         return
     state["asked"] = message[0]
     _keep_answer(conn, card, state)

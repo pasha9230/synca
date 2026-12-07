@@ -16,6 +16,8 @@ from .orders import OrderError
 
 TO = {"client": "клиент", "point": "точка", "manager": "менеджер"}
 CHANGED = "message_template_changed"              # the audit action of a change (panel/texts.py has its words)
+SWITCHED = "message_template_switched"            # the audit action of «Отправлять / Выключено» (panel/texts.py has its words)
+OFF_KEY = "message_off:%s"                        # app_state: "1" while the text of that key is off (no row: it goes, as before)
 
 
 def _sample(key: str, sample: tuple, to: str, when: str, keep=(), needs_row: bool = False) -> dict:
@@ -138,6 +140,35 @@ NAMES = frozenset(t["name"] for t in TEXTS)
 CODE_NAMES = frozenset(t["name"] for t in TEXTS if t["kind"] == "code")       # their rows are not templates of the rules
 
 
+def enabled(conn, key: str) -> bool:
+    """«Отправлять / Выключено» (the owner 2026-12-04, ТЗ 108): False while the owner switched the text off — it then goes to nobody (no VK,
+    no Avito, no task with its text); the work of the order (stages, marks, money, the reading of the point's answers) stays as it is.
+    Every text is on until switched off."""
+    return store.get_state(conn, OFF_KEY % entry(key)["key"]) != "1"
+
+
+def enabled_name(conn, name) -> bool:
+    """`enabled` of the text of that template name (a rule's message, a task's title); a name that is not one of the texts here is on."""
+    found = next((t for t in TEXTS if t["name"] == str(name or "").strip()), None)
+    return found is None or enabled(conn, found["key"])
+
+
+OFF_RESULT = "сообщение выключено в «Шаблонах сообщений»"     # the line of a task skipped / a send refused because of it
+
+
+def switch(conn, key: str, on: bool, who: str, now: str) -> bool:
+    """Turns the text on or off; the journal of actions gets who, which and on/off. False when it already was so. Commits."""
+    item = entry(key)
+    if enabled(conn, key) == bool(on):
+        return False
+    if on:
+        conn.execute("DELETE FROM app_state WHERE key = ?", (OFF_KEY % item["key"],))
+    else:
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (OFF_KEY % item["key"], "1"))
+    store.write_audit(conn, now, who, SWITCHED, {"name": item["name"], "on": bool(on)})
+    return True
+
+
 def taken(name) -> bool:
     """The name is one of the texts here: a template of the rules may not take it (it would become the system's text)."""
     return str(name or "").strip() in NAMES
@@ -173,7 +204,7 @@ def listing(conn) -> List[dict]:
     for item in TEXTS:
         now = body(conn, item["key"])
         off = item["needs_row"] and _row(conn, item) is None             # the sender has no row of that name: nothing goes
-        shown.append(dict(item, body=now, changed=now != item["default"], to_name=TO[item["to"]], off=off))
+        shown.append(dict(item, body=now, changed=now != item["default"], to_name=TO[item["to"]], off=off, enabled=enabled(conn, item["key"])))
     return shown
 
 
