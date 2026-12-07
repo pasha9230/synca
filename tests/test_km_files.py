@@ -215,6 +215,24 @@ def test_an_order_made_after_the_day_of_the_file_is_not_counted_and_a_formula_st
     assert ws["A3"].value == "=1+1" and ws["A3"].data_type == "s"
 
 
+def test_an_order_marked_before_is_no_sale_of_this_answer_and_every_unmarked_sale_goes_as_write_off(tmp_path):
+    """The review of 2026-12-07 (the script v5, km_sverka: «уже списано» is no sale): a position whose only sale is marked already gets
+    «Не заказ ИМ»; with «Списать» every unmarked sale of the position goes to the mark, even beyond the file (written off before)."""
+    app, conn = app_with_orders(tmp_path)
+    old = done(conn)
+    conn.execute("UPDATE order_card SET codes_written_off_at = '2026-11-10' WHERE id = ?", (old,))
+    conn.commit()
+    f = km_files.get_file(conn, km_files.upload(conn, mim([("Nokian 205/55/16", "Склад Бета", 4)]), "m.xlsx", DAY, "", TODAY, NOW, "owner"))
+    assert f["summary"]["lines"][0]["answer"].startswith("Не заказ интернет-магазина") and f["orders"] == []
+    one, two = done(conn), done(conn)
+    f = km_files.get_file(conn, km_files.upload(conn, mim([("Nokian 205/55/16", "Склад Бета", 4)]), "m.xlsx", DAY, "", TODAY, NOW, "owner"))
+    assert f["summary"]["lines"][0]["answer"] == "Списать" and sorted(o["id"] for o in f["orders"]) == [one, two]
+    client = app.test_client()
+    login(client)
+    page = client.get("/orders/km/files/%d" % f["id"]).get_data(as_text=True)
+    assert "data-km-hint" in page and "сверх файла" in page and "уже отмеченные" in page
+
+
 # ---- our file -----------------------------------------------------------------------------------------------------------------------
 
 def test_our_file_of_the_ticked_orders_with_the_bonus_and_the_total(tmp_path):

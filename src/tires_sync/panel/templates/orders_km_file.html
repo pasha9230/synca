@@ -37,6 +37,7 @@
 {% else %}<tr><td colspan="5" class="muted">Позиций нет.</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% endif %}
+{% if f.kind == "answer" %}<p class="small muted" data-km-hint>Как считается: продано — заказы из «К списанию»; уже отмеченные «Списание» в этом ответе проданными не считаются (списаны раньше), поэтому такая шина может получить «Не заказ ИМ». Если по позиции есть «Списать», при «Отправил» отметку получают все её неотмеченные проданные заказы — даже сверх файла (их коды MIM списал раньше).</p>{% endif %}
 {% if f.orders %}<section class="card"><details><summary class="card-head" style="cursor:pointer"><h3>Уходят как «Списать»: {{ f.orders|length }} {{ plural(f.orders|length, "заказ", "заказа", "заказов") }}</h3></summary><div class="card-body small" data-km-orders>{% for o in f.orders %}<a href="/orders/{{ o.id }}">{{ o.number or "№%d"|format(o.id) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</div></details></section>{% endif %}
 {% endif %}
 {% endblock %}

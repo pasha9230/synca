@@ -4,7 +4,7 @@
 The answer follows the rules the owner approved for the script of the sverka (km-sverka), the orders read from the panel, not from the
 Google sheet: a position of the file is matched to the orders by the key of the tyre (key: the brand, the size, the model without the
 indexes), the warehouse of MIM by its point (point_of), then the rest of it at any point. «Продано» — the orders of «К списанию» and those
-already marked (the queue's period, km_queue.FROM_DAY); «не списывать» — «Не реализовано» (ОТХ, согласование, на возврат, отмена после
+not those marked already: as the script (v5), «уже списано» is no sale of this answer, such a tyre is «Не заказ ИМ»; «не списывать» — «Не реализовано» (ОТХ, согласование, на возврат, отмена после
 приезда) and the orders not closed yet («Заказ оформлен», «Едет на точку», «На точке»); «вернули поставщику» — «Вернули поставщику».
 Every sold position: «Списать»; part: «Списать N, не списывать M (точка)», yellow; none: «Не заказ интернет-магазина…», yellow. Nothing is
 sent anywhere (the letters are stage 3)."""
@@ -253,14 +253,10 @@ def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
     for r in km_queue.queue(conn, today):
         lines.append((r, "sold", False, False))
     queued = {r["id"] for r, *_ in lines}
-    marked_ids = [r[0] for r in conn.execute(
-        "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (?, ?) AND c.entered_at >= ?"
-        " AND c.codes_written_off_at != '' AND TRIM(c.webmim_number) != '' ORDER BY c.id", km_queue.WON + (km_queue.FROM_DAY,))]
     open_ids = [r[0] for r in conn.execute(
         "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (?, ?, ?) AND TRIM(c.webmim_number) != ''"
         " ORDER BY c.id", OPEN)]
-    more = km_queue._lines(conn, [i for i in marked_ids + open_ids if i not in queued], today)
-    lines += [(more[i], "sold", True, False) for i in marked_ids if i in more]
+    more = km_queue._lines(conn, [i for i in open_ids if i not in queued], today)
     lines += [(more[i], "keep", False, True) for i in open_ids if i in more]
     for r in km_queue.unrealized(conn, today):
         lines.append((r, "returned" if r["kind"] == km_queue.RETURNED else "keep", False, False))
