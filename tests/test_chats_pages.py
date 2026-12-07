@@ -477,6 +477,16 @@ def test_the_title_of_the_ad_in_the_open_chat_leads_to_our_catalog_and_avito_is_
     avito = re.search(r'<a [^>]*href="https://www.avito.ru/x_222"[^>]*>(.*?)</a>', page)
     assert avito and avito.group(1) == "на Авито" and 'class="small muted"' in avito.group(0)       # the Avito page stays, small and second
     assert 'href="https://www.avito.ru/x_222" rel="noopener noreferrer" target="_blank">Ikon' not in page
+    mim = re.search(r'<a class="btn btn--primary btn--xs" href="([^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>Товар МИМ</a>', page)
+    assert mim and mim.group(1).replace("&amp;", "&") == "https://webmim.svrauto.ru/catalog?filterType=tyre&search=TS1"   # the owner 2026-12-07
+    assert page.index(">Товар МИМ<") < page.index(">на Авито<")                                    # the supplier first, Avito small after it
+
+
+def test_the_supplier_link_searches_the_webmim_catalog_by_the_article_and_only_for_mim_positions():
+    from tires_sync.panel.routes_chats import mim_search_url
+    assert mim_search_url("1023", "TS 7/1") == "https://webmim.svrauto.ru/catalog?filterType=tyre&search=TS+7%2F1"
+    assert mim_search_url("1023", "") == ""                                                       # no article: no link
+    assert mim_search_url("s2-55", "TS1") == ""                                                   # another supplier's position
 
 
 def test_an_ad_that_is_not_ours_has_the_catalog_button_with_a_search_by_model_and_size_but_no_supplier_button(tmp_path):
@@ -494,6 +504,7 @@ def test_an_ad_that_is_not_ours_has_the_catalog_button_with_a_search_by_model_an
     assert "94" not in link                                                                         # the index of load and speed is dropped from the search
     assert sorted(re.findall(r">(C[123])<", client.get(link).get_data(as_text=True))) == ["C2"]   # the search finds that model and size
     assert 'href="https://www.avito.ru/y"' in page                                                  # the Avito link stays
+    assert "Товар МИМ" not in page                                                                  # not our ad: nothing to search at the supplier
 
 
 def test_the_search_of_a_foreign_ad_drops_the_index_after_the_size_and_the_filler_words_only():
