@@ -67,7 +67,7 @@ def register(app) -> None:
                         counts=km_queue.unreal_counts(unreal))
         return render_template("orders_km.html", **data)
 
-    @app.route("/orders/km/export")
+    @app.route("/orders/km/export.xlsx")
     @login_required
     def orders_km_export():
         if not has_right(LOOK):

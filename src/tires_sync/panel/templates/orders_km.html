@@ -37,7 +37,7 @@
 <a class="btn btn--xs {{ 'btn--primary' if f.code == 'shipped' else 'btn--secondary' }}" href="/orders/km?{{ qs(st=('' if f.code == 'shipped' else 'shipped')) }}">Отправлен в ТК</a>
 <a class="btn btn--xs {{ 'btn--primary' if f.old else 'btn--secondary' }}" href="/orders/km?{{ qs(old=(not f.old)) }}">Старше {{ old_days }} дней</a>
 <form method="get" action="/orders/km" class="inline"><input type="hidden" name="tab" value="queue">{% if f.point_id %}<input type="hidden" name="p" value="{{ f.point_id }}">{% endif %}{% if f.code %}<input type="hidden" name="st" value="{{ f.code }}">{% endif %}{% if f.old %}<input type="hidden" name="old" value="1">{% endif %}<input class="input input--sm" name="q" value="{{ f.query }}" placeholder="№ MIM / размер" aria-label="Поиск по № MIM или размеру"> <button class="btn btn--secondary btn--xs">Найти</button></form>
-<a class="btn btn--secondary btn--xs" href="/orders/km/export?{{ qs() }}">Excel списка</a>
+<a class="btn btn--secondary btn--xs" href="/orders/km/export.xlsx?{{ qs() }}">Excel списка</a>
 </div>
 <form method="post" id="km-queue"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <section class="card"><div class="table-x"><table class="table" data-km-queue>

@@ -216,7 +216,7 @@ def test_the_pages_the_excel_and_the_mark_of_the_ticked(tmp_path):
     page = client.get("/orders/km?tab=unreal").get_data(as_text=True)
     assert "не списывать 4 (Бета)" in page and "На ОТХ 1" in page
     import openpyxl
-    book = openpyxl.load_workbook(io.BytesIO(client.get("/orders/km/export?st=done").data))
+    book = openpyxl.load_workbook(io.BytesIO(client.get("/orders/km/export.xlsx?st=done").data))
     values = list(book.active.values)
     assert values[0][8:] == ("Строка таблицы", "Ожидаемый бонус ₽", "Пометка") and [v[1] for v in values[1:-1]] == [one]
     assert values[1][9] == 480.0 and values[-1][0] == "Итого" and values[-1][5] == 4 and values[-1][9] == 480.0
@@ -235,14 +235,14 @@ def test_the_operator_looks_but_does_not_mark_a_point_and_a_viewer_never(tmp_pat
     app, conn = app_with_orders(tmp_path)
     one = done(conn)
     chats, _ = person(app, "chats")
-    assert chats.get("/orders/km?tab=queue").status_code == 200 and chats.get("/orders/km/export").status_code == 200
+    assert chats.get("/orders/km?tab=queue").status_code == 200 and chats.get("/orders/km/export.xlsx").status_code == 200
     assert 'href="/orders/km"' in chats.get("/orders").get_data(as_text=True)
     assert 'formaction="/orders/km/mark"' not in chats.get("/orders/km?tab=queue").get_data(as_text=True)
     for url in ("/orders/km/mark", "/orders/km/skip", "/orders/km/unskip/%d" % one):
         assert chats.post(url, data={"csrf": "tok", "order": str(one), "reason": "x"}).status_code == 403
     for role in ("viewer", "point"):
         other, _ = person(app, role, point_id=orders.get_card(conn, one)["point_id"] if role == "point" else None)
-        assert other.get("/orders/km").status_code == 403 and other.get("/orders/km/export").status_code == 403
+        assert other.get("/orders/km").status_code == 403 and other.get("/orders/km/export.xlsx").status_code == 403
         assert other.post("/orders/km/skip", data={"csrf": "tok", "order": str(one), "reason": "x"}).status_code == 403
     assert orders.get_card(conn, one)["codes_written_off_at"] == "" and ids(km_queue.queue(conn, TODAY)) == [one]
 
