@@ -144,3 +144,45 @@ def test_the_page_previews_saves_once_and_journals(tmp_path):
     assert "data-brand-filter" in zaman.get("/connections/site?tab=export").get_data(as_text=True)
     assert post(zaman, "/connections/site/filters", "tok", do="save", **dict(form, brand=["PIRELLI"])).status_code in (302, 403)
     assert site_filters.saved(w["conn"])["brands"] == ["IKON TYRES"]                      # the partner looks, the administrator changes
+
+
+def test_a_big_cut_is_saved_only_from_the_window_and_an_empty_group_is_refused(tmp_path, monkeypatch):
+    from panel_helpers import post
+    from tires_sync.panel import data
+    w = world(tmp_path)
+    conn = w["conn"]
+    monkeypatch.setattr(oth_stock, "by_point", lambda conn: {})
+    site_catalog.refresh(conn, site_catalog.build(conn, offers(), settings(), None, None, NOW[:10]), NOW)   # 5 on the site
+    parsed = type("P", (), {"offers": {o.goods_id: o for o in offers()}, "unavailable": set()})()
+    monkeypatch.setattr(data, "load_merged", lambda *a, **k: parsed)
+    monkeypatch.setattr("tires_sync.panel.routes_site.local_iso", lambda: NOW, raising=False)
+    form = dict(mode="own", brand=["IKON TYRES"], season=["winter"], stud=["plain", "studded"], radius=["16"], car=[""], supplier=["1"],
+                points_always="1")                                                   # left: «1» only — 4 of 5 off
+    shown = post(w["owner"], "/connections/site/filters", "tok", do="save", **form)
+    page = shown.get_data(as_text=True)
+    assert shown.status_code == 200 and "data-site-confirm" in page and site_filters.saved(conn) is None
+    seen = re.search(r'name="seen" value="([0-9a-f]+)"', page).group(1)
+    other = post(w["owner"], "/connections/site/filters", "tok", do="save_confirmed", seen=seen, **dict(form, radius=["17"]))
+    assert other.status_code == 200 and site_filters.saved(conn) is None             # other boxes than in the window: asked again
+    r = post(w["owner"], "/connections/site/filters", "tok", do="save_confirmed", seen=seen, **form)
+    assert r.status_code == 302 and site_filters.saved(conn)["brands"] == ["IKON TYRES"]
+    small = dict(form, brand=["IKON TYRES", "PIRELLI"], season=["winter"], radius=["14", "15", "16", "17"], car=["", "C"], supplier=["1", "2"])
+    assert post(w["owner"], "/connections/site/filters", "tok", do="save", **small).status_code == 302   # nothing off: at once
+    for key in ("season", "radius", "car", "supplier", "brand"):
+        before = site_filters.saved(conn)
+        assert post(w["owner"], "/connections/site/filters", "tok", do="save", **dict(small, **{key: []})).status_code == 200
+        assert site_filters.saved(conn) == before
+        with pytest.raises(ValueError):
+            site_filters.check(site_filters.from_form(type("F", (), {"get": dict(small).get,
+                                                                      "getlist": lambda self, k, s=dict(small, **{key: []}): s.get(k, [])})()))
+
+
+@pytest.mark.parametrize("raw", ['{"mode": "own", "brands": 5}', '{"mode": "own", "radii": "16"}', '{"mode": "own", "suppliers": {"a": 1}}',
+                                 '[1, 2]', '"own"', 'not json'])
+def test_a_broken_rule_in_the_base_reads_as_avito_and_the_tab_opens(tmp_path, raw):
+    w = world(tmp_path)
+    store.set_state(w["conn"], site_filters.KEY, raw)
+    assert site_filters.get(w["conn"])["mode"] == "avito"
+    with pytest.raises(ValueError):
+        site_filters.clean({"brands": 5})
+    assert w["owner"].get("/connections/site?tab=export").status_code == 200

@@ -295,15 +295,23 @@ def register(app) -> None:
     @app.route("/connections/site/filters", methods=["POST"])
     @login_required
     def connections_site_filters():
-        """«Что выгружать»: «Проверить» shows «сейчас N → станет M» for the boxes as they are (nothing kept); «Сохранить» keeps them; the
+        """«Что выгружать»: «Проверить» shows «сейчас N → станет M» for the boxes as they are (nothing kept); «Сохранить» keeps them — when
+        it takes off 20 % of the site's catalog or more, only after «Да, сохранить» in the window of the numbers (do=save_confirmed); the
         catalog of the site takes them at its next refresh (the cycle)."""
         conn = get_conn()
         rule = site_filters.from_form(request.form)
         parsed, settings, _label = loads()
         counts = site_filters.preview(conn, parsed.offers.values(), settings, rule, local_iso()[:10], parsed.unavailable)
-        if request.form.get("do") != "save":
+        do = request.form.get("do")
+        if do == "save_confirmed" and request.form.get("seen") != site_filters.digest(rule):
+            do = "save"                                                    # the boxes changed after the window: ask again
+        if do not in ("save", "save_confirmed"):
             return page(tab="export", export=export_view(rule, counts))
         try:
+            if do == "save" and rule["mode"] == "own":
+                site_filters.check(rule)
+            if do == "save" and site_filters.needs_confirm(counts):        # a big cut: only from the window of the numbers
+                return page(tab="export", export=dict(export_view(rule, counts), confirm=site_filters.digest(rule)))
             site_filters.save(conn, rule, local_iso(), author(), counts)
         except ValueError as err:
             flash(str(err), "error")

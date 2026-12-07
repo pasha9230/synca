@@ -33,9 +33,19 @@ def default() -> dict:
             "points_always": True}
 
 
+def _items(value) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("Настройка «Что выгружать» повреждена: ожидался список.")
+    return list(value)
+
+
 def clean(raw) -> dict:
-    """A rule as kept: unknown keys dropped, the lists sorted and of the right kind."""
+    """A rule as kept: unknown keys dropped, the lists sorted and of the right kind. A field of a wrong type (not a list): ValueError,
+    and saved() reads the rule as «Как на Авито» — the tab never fails on it."""
     raw = raw if isinstance(raw, dict) else {}
+    raw = dict(raw, **{k: _items(raw.get(k)) for k in ("brands", "seasons", "studs", "radii", "car_types", "suppliers")})
     out = default()
     out["mode"] = raw.get("mode") if raw.get("mode") in MODES else "avito"
     out["brands"] = sorted({str(b) for b in raw.get("brands") or [] if str(b).strip()})
@@ -54,7 +64,7 @@ def saved(conn) -> Optional[dict]:
         return None
     try:
         return clean(json.loads(raw))
-    except ValueError:
+    except (ValueError, TypeError):
         return None
 
 
@@ -128,12 +138,21 @@ def changes(was: dict, now: dict) -> List[str]:
     return out
 
 
+def check(rule: dict) -> None:
+    """«Свои настройки» with nothing checked in a group would leave the site without tyres: refused."""
+    if rule["mode"] != "own":
+        return
+    for key, name in (("brands", "бренд"), ("seasons", "сезон"), ("radii", "радиус"), ("car_types", "тип авто"),
+                      ("suppliers", "поставщика")):
+        if not rule[key]:
+            raise ValueError("Отметьте хотя бы один %s — иначе сайт останется без шин." % name)
+
+
 def save(conn, rule: dict, now: str, author: str, counts: Optional[dict] = None) -> List[str]:
     """Keep the rule; the journal gets what changed (and the preview's numbers). The catalog takes it at its next refresh."""
     was = get(conn)
     rule = clean(rule)
-    if rule["mode"] == "own" and not rule["brands"]:
-        raise ValueError("Отметьте хотя бы один бренд — иначе сайт останется без шин.")
+    check(rule)
     store.set_state(conn, KEY, json.dumps(rule, ensure_ascii=False, sort_keys=True))
     said = changes(was, rule)
     detail = {"mode": rule["mode"], "changes": said}
@@ -141,6 +160,19 @@ def save(conn, rule: dict, now: str, author: str, counts: Optional[dict] = None)
         detail.update({k: counts.get(k) for k in ("now", "then", "removed", "added")})
     store.write_audit(conn, now, author, "site_filters", detail)
     return said
+
+
+BIG_CUT = 0.2          # «Сохранить» asks first when the save takes off this share of the catalog of the site or more (review 2026-12-07)
+
+
+def digest(rule: dict) -> str:
+    """The mark of the boxes the window of a big cut was shown for: other boxes under «Да, сохранить» are asked about again."""
+    import hashlib
+    return hashlib.sha256(json.dumps(clean(rule), sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def needs_confirm(counts: dict) -> bool:
+    return counts["now"] > 0 and counts["removed"] >= BIG_CUT * counts["now"]
 
 
 def on_site(conn) -> set:
