@@ -280,7 +280,7 @@ for _section, _endpoints in {
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",      # a draft shows the markups: the owner's
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
-              "history", "history_rollback", "connections_page", "connections_add_account", "connections_account_brand_pricing",
+              "history", "history_rollback", "connections_page", "connections_add_account", "connections_account_brand_pricing", "connections_account_brands", "connections_account_brands_preview",
               "connections_account_check", "account_contact_name", "account_sheet_label", "account_problems_to", "account_responsible", "account_exclude_types", "connections_account_keys",
               "connections_account_live", "account_modes", "account_phone", "account_phone_source", "connections_account_photo_base",
               "connections_account_own_photos", "connections_account_photo_style", "connections_account_pricing", "connections_account_stock", "connections_account_title", "connections_avito_page",
@@ -340,6 +340,7 @@ for _section, _endpoints in {
         SECTION_OF[_endpoint] = _section
 SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders")
 SECTION_OF.update(handovers_page="chats", handover_take="chats", handover_order="chats", handover_nothing="chats")   # «Переданные точками» (2026-12-05)      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
+SECTION_OF.update(orders_km_page="orders", orders_km_export="orders", orders_km_mark_ids="orders", orders_km_skip="orders", orders_km_unskip="orders")   # «Списание КМ» (routes_km, 2026-12-07)
 SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
 # «Сообщения» (routes_team, ТЗ №82, 2026-12-04): «смотреть» reads one's own chats, «менять» writes; groups: the right «team» (team_chat)
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
@@ -385,6 +386,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
+NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
 NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections",
              connections_site_hook_secret="connections", connections_site_filters="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito

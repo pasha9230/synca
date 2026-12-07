@@ -33,7 +33,7 @@ def _filters(args) -> dict:
 
 def _effective(conn, settings):
     accounts = connections.list_feed_accounts(conn)
-    return connections.effective_settings(conn, accounts[0]["id"], settings) if accounts else settings
+    return connections.effective_settings(conn, accounts[0]["id"], settings, account_brands=False) if accounts else settings
 
 
 def _is_day(value: str) -> bool:
