@@ -24,6 +24,12 @@ NOW = "2026-11-21T12:00:00"
 DAY = "2026-11-21"
 
 
+@pytest.fixture(autouse=True)
+def warehouses(monkeypatch):
+    """The made-up warehouse «Склад Бета» is the point «Бета» (the real words of WAREHOUSES name real points)."""
+    monkeypatch.setattr(km_files, "WAREHOUSES", {"Склад Бета": "Бета"})
+
+
 def mim(rows, title=("Остатки на складах партнёров", None), heads=("Наименование номенклатуры", "Склад", "Общий итог"), sheet_name="Лист1"):
     """A file of MIM: a title, a blank row, the header, the rows (name, warehouse, qty), «Общий итог»."""
     book = openpyxl.Workbook()
@@ -71,10 +77,26 @@ def test_the_key_is_the_scripts_key_a_dash_and_a_dot_are_dropped_not_spaces():
 
 
 def test_the_warehouse_is_the_point_by_its_name_or_by_the_words():
+    """The review of 2026-12-07: the point's own name exactly or a word of WAREHOUSES — never a short name found inside another."""
     names = ["Бета", "Гамма"]
-    assert km_files.point_of("Склад партнёра БЕТА (ул. Примерная)", names) == "Бета"
+    assert km_files.point_of("  БЕТА ", names, {}) == "Бета"
+    assert km_files.point_of("Склад партнёра Бета (ул. Примерная)", names, {}) == ""
+    assert km_files.point_of("Склад Бетагамма", names, {}) == ""
     assert km_files.point_of("ИП Склад-Север", names, {"Север": "Гамма"}) == "Гамма"
-    assert km_files.point_of("Чужой склад", names, {}) == "Чужой склад" and km_files.point_of("", names) == ""
+    assert km_files.point_of("Чужой склад", names, {}) == "" and km_files.point_of("", names) == ""
+
+
+def test_an_unknown_warehouse_is_said_in_the_preview_and_the_total_never_guessed(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    done(conn)
+    f = km_files.get_file(conn, km_files.upload(conn, mim([("Nokian 205/55/16", "Чужой склад", 4)]), "m.xlsx", DAY, "", TODAY, NOW, "owner"))
+    assert f["summary"]["lines"][0]["by"] == [["Чужой склад", "", 4]] and f["summary"]["totals"]["unknown"] == ["Чужой склад"]
+    values = [c.value for c in answer_sheet(conn, f["id"])["A"]]
+    assert "Склад не распознан: Чужой склад" in values
+    client = app.test_client()
+    login(client)
+    page = client.get("/orders/km/files/%d" % f["id"]).get_data(as_text=True)
+    assert "склад не распознан" in page and "Склад не распознан: Чужой склад" in page
 
 
 # ---- reading the file ------------------------------------------------------------------------------------------------------------------
@@ -178,7 +200,7 @@ def test_everything_sold_is_write_off_and_several_warehouses_share_one_merged_ce
     file_id = km_files.upload(conn, data, "m.xlsx", DAY, "", TODAY, NOW, "owner")
     f = km_files.get_file(conn, file_id)
     lines = f["summary"]["lines"]
-    assert lines[0]["answer"] == "Списать" and not lines[0]["yellow"] and lines[0]["by"] == [["Склад Бета", "Бета", 6], ["Склад Гамма", "Склад Гамма", 2]]
+    assert lines[0]["answer"] == "Списать" and not lines[0]["yellow"] and lines[0]["by"] == [["Склад Бета", "Бета", 6], ["Склад Гамма", "", 2]]
     assert lines[1]["answer"] == "Не заказ интернет-магазина. Разобраться с точками."
     assert sorted(o["id"] for o in f["orders"]) == [one, two]
     ws = answer_sheet(conn, file_id)

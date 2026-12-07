@@ -29,10 +29,10 @@
 <button class="btn btn--secondary" disabled title="после подключения почты">Отправить письмом</button>
 </div>
 {% if f.kind == "answer" %}
-<section class="card"><div class="card-body" data-km-totals><b>Итого: Списать {{ totals.sold or 0 }} · Не списывать {{ totals.keep or 0 }}{% if totals.returned %} · Вернули {{ totals.returned }}{% endif %} · Не заказ ИМ {{ totals.left or 0 }}</b> (всего в файле {{ totals.pieces or 0 }} шт){% for n in totals.notes or [] %}<div class="small">Комментарий: {{ n }}</div>{% endfor %}</div></section>
+<section class="card"><div class="card-body" data-km-totals><b>Итого: Списать {{ totals.sold or 0 }} · Не списывать {{ totals.keep or 0 }}{% if totals.returned %} · Вернули {{ totals.returned }}{% endif %} · Не заказ ИМ {{ totals.left or 0 }}</b> (всего в файле {{ totals.pieces or 0 }} шт){% if totals.unknown %}<div class="small text-err">Склад не распознан: {{ totals.unknown|join(", ") }} — шины сверены без точки, проверьте склад.</div>{% endif %}{% for n in totals.notes or [] %}<div class="small">Комментарий: {{ n }}</div>{% endfor %}</div></section>
 <section class="card"><div class="table-x"><table class="table" data-km-preview>
 <thead><tr><th>Позиция</th><th>Склад</th><th>Итог</th><th>Списание</th><th>Заказы</th></tr></thead><tbody>
-{% for l in lines %}{% for s in l.by %}<tr{% if loop.first %} data-km-line{% endif %}>{% if loop.first %}<td rowspan="{{ l.by|length }}">{{ l.name }}</td>{% endif %}<td>{{ s[0] or "—" }}{% if s[1] and s[1] != s[0] %} <span class="small muted">({{ s[1] }})</span>{% endif %}</td><td>{{ s[2] }}</td>
+{% for l in lines %}{% for s in l.by %}<tr{% if loop.first %} data-km-line{% endif %}>{% if loop.first %}<td rowspan="{{ l.by|length }}">{{ l.name }}</td>{% endif %}<td>{{ s[0] or "—" }}{% if s[1] and s[1] != s[0] %} <span class="small muted">({{ s[1] }})</span>{% elif s[0] and not s[1] %} <span class="small text-err">склад не распознан</span>{% endif %}</td><td>{{ s[2] }}</td>
 {% if loop.first %}<td rowspan="{{ l.by|length }}"{% if l.yellow %} style="background:#fff3b0"{% endif %}>{{ l.answer }}</td><td rowspan="{{ l.by|length }}" class="small">{{ l.orders|join("; ") or "—" }}</td>{% endif %}</tr>{% endfor %}
 {% else %}<tr><td colspan="5" class="muted">Позиций нет.</td></tr>{% endfor %}
 </tbody></table></div></section>

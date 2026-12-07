@@ -51,7 +51,7 @@ TOTAL_WORDS = ("общий итог", "итого", "итог")
 QTY_HEADS = ("общий итог", "итого", "итог", "количество", "кол-во", "количество в основной еи")
 
 # The warehouses of MIM are named apart from the points (the owner 2026-12-07, the script of the sverka): a part of the warehouse's name → the
-# point it is. A point whose own name is in the warehouse's name needs no line here.
+# point it is. A warehouse named exactly as a point needs no line here; any other is «склад не распознан».
 WAREHOUSES = {"Руст": "Руставели", "Янин": "Янино", "Казак": "Юнона"}
 BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиант": "cordiant", "пирелли": "pirelli", "тунга": "tunga", "ikon": "ikon",
           "viatti": "viatti", "landsail": "landsail", "sailun": "sailun", "magnetto": "magnetto", "attar": "attar", "nexen": "nexen",
@@ -91,18 +91,18 @@ def key(name) -> str:
 
 
 def point_of(stock, names: List[str], words: Optional[Dict[str, str]] = None) -> str:
-    """The point of a warehouse of MIM: the point whose name is in the warehouse's name, else WAREHOUSES; none — the warehouse's own name."""
-    text = " ".join(str(stock or "").split())
-    low = text.lower()
+    """The point of a warehouse of MIM: the point's own name exactly (the case and the spaces aside), else a word of WAREHOUSES in the
+    warehouse's name; else "" — «склад не распознан», never a guess (a short name of a point inside another name is no match)."""
+    low = " ".join(str(stock or "").split()).lower()
     if not low:
         return ""
-    for name in sorted(names, key=len, reverse=True):
-        if name.strip() and name.strip().lower() in low:
+    for name in names:
+        if " ".join(name.split()).lower() == low:
             return name
     for part, target in (WAREHOUSES if words is None else words).items():
         if part.lower() in low:
-            return next((n for n in names if n.strip().lower() == target.lower()), target)
-    return text
+            return next((n for n in names if " ".join(n.split()).lower() == target.lower()), target)
+    return ""
 
 
 # ---- reading the file of MIM ------------------------------------------------------------------------------------------------------------
@@ -309,7 +309,7 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
     ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders}, the totals and the orders that go
     as «Списать»: every sold order without the mark of a key with something to write off (as the script: the sold ones beyond the file
     were written off before)."""
-    lines, totals, notes = [], collections.Counter(), []
+    lines, totals, notes, unknown = [], collections.Counter(), [], []
     write_keys = set()
     for g in groups:
         k = key(g["name"])
@@ -359,6 +359,9 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
                       "answer": ", ".join(parts), "yellow": bool(keep or left), "sold": sold, "returned": returned,
                       "keep": sum(keep.values()), "left": left, "notes": flags,
                       "orders": ["%s · %s · %d шт · %s" % (u["number"] or "№%d" % u["order"], u["point"] or "—", q, u["stage"]) for u, q in used][:20]})
+        for stock, point, _n in g["by"]:
+            if stock and not point and stock not in unknown:
+                unknown.append(stock)
         totals["pieces"] += g["n"]
         totals["sold"] += sold
         totals["returned"] += returned
@@ -370,7 +373,7 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
         for u in pool.get(k, []):
             if u["kind"] == "sold" and not u["marked"]:
                 to_mark.setdefault(u["order"], {"id": u["order"], "number": u["number"]})
-    return lines, dict(totals, notes=notes), [to_mark[i] for i in sorted(to_mark)]
+    return lines, dict(totals, notes=notes, unknown=unknown), [to_mark[i] for i in sorted(to_mark)]
 
 
 def total_lines(totals: dict, who: str = "") -> List[str]:
@@ -380,6 +383,8 @@ def total_lines(totals: dict, who: str = "") -> List[str]:
            "Не списывать: %d шт (лежат на точках, вернём или спишем позже)" % totals.get("keep", 0)]
     if totals.get("returned"):
         out.append("Вернули поставщику: %d шт" % totals["returned"])
+    if totals.get("unknown"):
+        out.append("Склад не распознан: %s" % ", ".join(totals["unknown"]))
     return out + ["Комментарий: %s" % n for n in totals.get("notes", [])]
 
 
