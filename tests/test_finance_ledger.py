@@ -199,6 +199,7 @@ def test_a_payment_to_a_point_is_in_the_dds_once(tmp_path, monkeypatch):
     conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author, cancelled_at, cancelled_by) VALUES "
                  "(?, 'order:3', 300, '2026-11-04', '2026-11-07T10:00:00', 'owner', '2026-11-08T10:00:00', 'owner')", (pid,))
     finance.add_expense(conn, "2026-11-06", "Выплата точкам", "600", "", NOW, "owner")
+    monkeypatch.setattr(fs, "points_accrued", lambda report: {"2026-11-06": 600.0})     # «Пункты выдачи» accrued 600 (by itself)
     conn.commit()
     rows = fl.entries(conn, "2026-11-01", "2026-11-30")
     points = [r for r in rows if r["src"] == "point"]

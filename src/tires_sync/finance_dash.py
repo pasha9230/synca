@@ -8,7 +8,7 @@ The figures come from the counts that are already in the panel, never a formula 
   (finance_verified_row, «Продано»); the other days — the panel's sales (order_report._counted: at WebMIM's price, reversed ones left out).
   The turnover is the sum of the sale, «наценка» is the margin of the analytics (order_report), as the profit of «Раздел прибыли»;
 - the expenses of «Расходы» of the period and the corrections of «Раздел прибыли», as finance_split.compute takes them (an import's own on
-  its days) and shares them: an account's own, the payments to the points by the tyres the points are paid for, the common ones by the
+  its days; the points' accrual of «Пункты выдачи» by itself — finance_split.period_expenses) and shares them: an account's own, the payments to the points by the tyres the points are paid for, the common ones by the
   tyres sold (finance_split.target, finance_split._ratio). A slice other than the account gets the expenses of each account by its share of
   that account's tyres sold (a brand that sold half the tyres of an account carries half of its expenses);
 - the net profit = «наценка» − the expenses + the corrections (= «чистая прибыль» of «Раздел прибыли» for the same days);
@@ -283,10 +283,7 @@ def facts(conn, start: str, end: str) -> dict:
                                "pieces": int(qty or 0), "amount": round(float(qty or 0) * float(unit or 0), 2)})
     # the expenses and the corrections, as finance_split.compute takes them
     expenses = []
-    for e in finance.list_expenses(conn, start, end):
-        batch = inside(e["day"])
-        if batch is not None and e["batch_id"] != batch:
-            continue
+    for e in finance_split.period_expenses(conn, start, end, inside, report)["rows"]:     # the points' accrual too, by itself
         kind, label = finance_split.target(e, data)
         expenses.append({"day": e["day"], "article": e["article"], "amount": float(e["amount"]), "kind": kind,
                          "account": finance_split.account_of(data, label) if kind == "account" else ""})
@@ -431,7 +428,7 @@ def summary(f: dict, start: str, end: str, chosen: Optional[Dict[str, str]] = No
 
 # the cards of the page: (key, name, kind: money / pct / count / num, «больше — лучше»)
 CARDS = (("revenue", "Оборот", "money", True), ("profit", "Наценка", "money", True),
-         ("terms", "Доходность по условиям", "money", True),           # «Условия расчёта» (the owner 2026-12-01): only when the page adds it
+         ("terms", "Бонус и ЕЖ поставщика (уже в наценке)", "money", True),           # «Условия расчёта» (the owner 2026-12-01): only when the page adds it
          ("expenses", "Расходы", "money", False),
          ("net", "Чистая прибыль", "money", True), ("margin", "Маржинальность", "pct", True), ("net_margin", "Чистая рентабельность", "pct", True),
          ("expense_share", "Доля расходов в наценке", "pct", False), ("pieces", "Шин продано", "count", True), ("per_day", "Шин в день", "num", True),

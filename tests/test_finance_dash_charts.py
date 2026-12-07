@@ -11,7 +11,7 @@ import time
 import pytest
 from panel_helpers import login
 
-from tires_sync import finance_dash as fd, finance_dash_charts as fc, finance_ledger as fl, point_payouts, sales
+from tires_sync import finance_dash as fd, finance_dash_charts as fc, finance_ledger as fl, finance_split as fs, point_payouts, sales
 from test_finance import app_of, as_user
 from test_finance_dash import NOW, base, card, db, labels, two_accounts
 
@@ -57,8 +57,8 @@ def test_the_page_carries_the_figures_of_the_dashboard(tmp_path, monkeypatch):
     # the waterfall: наценка − the articles = the net of the card
     fall = data["waterfall"]
     assert fall[0] == {"name": "Наценка", "amount": now["profit"], "total": True}
-    assert fall[-1]["amount"] == now["net"] == 15000 and round(sum(s["amount"] for s in fall[:-1]), 2) == now["net"]
-    assert {s["name"]: s["amount"] for s in fall[1:-1]} == {"Авито — просмотры": -2000, "Домен": -1000}
+    assert fall[-1]["amount"] == now["net"] == 14100 and round(sum(s["amount"] for s in fall[:-1]), 2) == now["net"]
+    assert {s["name"]: s["amount"] for s in fall[1:-1]} == {"Авито — просмотры": -2000, "Домен": -1000, fs.AUTO_POINTS_ARTICLE: -900}
     # the page: the canvases, a table and a hint each, the library of our own
     for chart in ("trend", "accounts", "sizes", "brands", "seasons", "waterfall", "cash"):
         assert 'data-chart-card="%s"' % chart in html, chart

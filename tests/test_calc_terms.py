@@ -184,15 +184,15 @@ def test_the_card_shows_the_line_to_the_owner_and_the_partner_only(tmp_path):
     card = _order(conn)
     owner = app.test_client()
     login(owner)
-    assert "Доходность по условиям" not in owner.get("/orders/%d" % card).get_data(as_text=True)     # no term: no line, not 0
+    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in owner.get("/orders/%d" % card).get_data(as_text=True)     # no term: no line, not 0
     calc_terms.add_term(conn, {"brand_key": "IKON", "season": "winter", "radius": "", "supplier_pct": "7", "our_pct": "10",
                                "valid_from": "2026-11-01"}, "2026-11-01T10:00:00", "o")
     text = owner.get("/orders/%d" % card).get_data(as_text=True)
-    assert "Доходность по условиям: <b>3" in text and "(17%)" in text
+    assert "Бонус и ЕЖ поставщика (уже в наценке): <b>3" in text and "(17%)" in text
     partner = as_user(app, conn, "partner1", "partner")
-    assert "Доходность по условиям" in partner.get("/orders/%d" % card).get_data(as_text=True)
+    assert "Бонус и ЕЖ поставщика (уже в наценке)" in partner.get("/orders/%d" % card).get_data(as_text=True)
     chats = as_user(app, conn, "chats1", "chats")
-    assert "Доходность по условиям" not in chats.get("/orders/%d" % card).get_data(as_text=True)
+    assert "Бонус и ЕЖ поставщика (уже в наценке)" not in chats.get("/orders/%d" % card).get_data(as_text=True)
 
 
 def test_the_card_takes_the_term_of_the_day_the_order_was_made(tmp_path):
