@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -223,7 +223,8 @@ def test_the_flash_of_the_office_says_the_hint_and_the_form_takes_any_day_from_t
     to_return_stage(conn, card)
     form = owner.get("/orders/%d" % card).get_data(as_text=True)
     today = routes_orders_today(app)
-    assert re.search(r'name="return_date" value="%s" min="%s"' % (order_oth.return_date(date.fromisoformat(today)), today), form)
+    offered = order_oth.next_return_date(datetime.fromisoformat(routes_orders_now(app)))      # the nearest day still agreed (the owner 2026-12-07)
+    assert re.search(r'name="return_date" value="%s" min="%s"' % (offered, today), form)
     r = post(owner, "/orders/%d/oth-agreed" % card, "tok", return_date=day)
     page = owner.get(r.headers["Location"]).get_data(as_text=True)
     assert order_oth.return_plan(conn, card)["return_date"] == day and "Возврат согласован" in page
@@ -237,6 +238,12 @@ def test_the_flash_of_the_office_says_the_hint_and_the_form_takes_any_day_from_t
 def test_the_off_day_note_names_the_date_and_its_weekday():
     assert order_oth.off_day_note("2026-12-05") == " 05.12 (сб) — это не день возвратов (пн, ср, пт), проверьте дату."
     assert order_oth.off_day_note("2026-12-04") == ""                                    # a Friday
+
+
+def routes_orders_now(app) -> str:
+    from tires_sync.panel import routes_orders
+    with app.test_request_context():
+        return routes_orders.local_now().isoformat(timespec="minutes")
 
 
 def routes_orders_today(app) -> str:
@@ -256,3 +263,25 @@ def test_an_overdue_date_out_of_the_suppliers_days_is_reminded_on_the_next_of_th
     assert order_oth.remind_handover(conn, "2026-11-06T11:00:00", notify) == 0           # once a day
     assert order_oth.remind_handover(conn, "2026-11-07T10:00:00", notify) == 0           # Saturday: never
     assert order_oth.remind_handover(conn, "2026-11-09T10:00:00", notify) == 1           # Monday again, until the act is signed
+
+
+@pytest.mark.parametrize("now, offered", [
+    ("2026-12-08T15:59", "2026-12-09"),      # Tuesday before 16:00: Wednesday can still be agreed
+    ("2026-12-08T16:00", "2026-12-11"),      # Tuesday from 16:00: too late for Wednesday, Friday
+    ("2026-12-09T10:00", "2026-12-11"),      # Wednesday: today is never offered (its deadline was yesterday), Friday
+    ("2026-12-10T17:30", "2026-12-14"),      # Thursday evening: Friday is gone, Monday
+    ("2026-12-12T12:00", "2026-12-14"),      # Saturday: Monday (agreed till Sunday 16:00)
+    ("2026-12-13T16:30", "2026-12-16"),      # Sunday after 16:00: Wednesday
+])
+def test_the_offered_return_date_is_the_nearest_supplier_day_agreed_till_16_the_day_before(now, offered):
+    """The owner 2026-12-07 (ТЗ стр. 80): a return on Mon/Wed/Fri is agreed till 16:00 Moscow of the day before; after 16:00 the next one."""
+    assert order_oth.next_return_date(datetime.fromisoformat(now)) == offered
+
+
+def test_the_late_note_warns_a_date_too_close_and_is_silent_in_time():
+    tue_evening = datetime.fromisoformat("2026-12-08T16:05")
+    assert order_oth.late_note("2026-12-09", tue_evening) == (
+        " На 09.12 согласовать возврат нужно до 16:00 МСК предыдущего дня — поставщик может не успеть, проверьте дату.")
+    assert order_oth.late_note("2026-12-08", tue_evening) != ""                       # today: too late as well
+    assert order_oth.late_note("2026-12-11", tue_evening) == ""
+    assert order_oth.late_note("2026-12-09", datetime.fromisoformat("2026-12-08T15:59")) == ""

@@ -1398,10 +1398,11 @@ def register(app) -> None:
             given = {int(k): str(v).strip() for k, v in typed.items() if str(v).strip() not in ("", "0")}
             if typed and given != {k: str(v) for k, v in order_oth.return_parts(conn, card).items()}:
                 qty = typed                                                # the operator changed what goes back (the owner 2026-11-07)
-            day = order_oth.agree(conn, card, (local_now()).date(), local_iso(), author(), request.form.get("return_date", ""), qty=qty,
+            moment = local_now()
+            day = order_oth.agree(conn, card, moment.date(), local_iso(), author(), request.form.get("return_date", ""), qty=qty,
                                   seen=seen if typed else None)            # the pieces the form showed: a second press or tab changes nothing
-            flash("Возврат согласован: точка передаст шины поставщику %s.%s и подпишет акт МХ-3.%s"     # another day: a note, not a refusal
-                  % (day[8:10], day[5:7], order_oth.off_day_note(day)), "ok")                            # (the owner 2026-11-12)
+            flash("Возврат согласован: точка передаст шины поставщику %s.%s и подпишет акт МХ-3.%s%s"     # another day: a note, not a refusal
+                  % (day[8:10], day[5:7], order_oth.off_day_note(day), order_oth.late_note(day, moment)), "ok")                            # (the owner 2026-11-12)
         except (order_oth.OthError, orders.OrderError) as err:
             flash(str(err), "error")
         return redirect("/orders/%d" % card_id)
@@ -1685,7 +1686,7 @@ def register(app) -> None:
             return_undo=oth_storage.why_not_undo_return(conn, card) is None if own_point() is None and card["stage"]["code"] == "return" else False,
             c=card, entity=point_entity(orders.card_view(card, conn), card) if own_point() else orders.card_view(card, conn), v=values, oth_plan=order_oth.return_plan(conn, card["id"]),
             oth_dates=order_oth.reserve_dates(conn).get(card_id), oth_item_marks=_oth_item_marks(conn, card), storage=_storage(conn, card),
-            to_return_stage=_to_return_stage(conn, card), oth_next_day=order_oth.return_date(local_now().date()), oth_today=local_now().date().isoformat(),
+            to_return_stage=_to_return_stage(conn, card), oth_next_day=order_oth.next_return_date(local_now()), oth_today=local_now().date().isoformat(),
             oth_return_parts=order_oth.return_parts(conn, card) if card["stage"]["code"] in order_oth.RETURNING else {},     # «сколько примет поставщик»
             oth_here=order_oth.pieces_here(conn, card) if card["stage"]["code"] in order_oth.RETURNING else {},
             oth_return_seen=",".join("%d:%d" % kv for kv in sorted(order_oth.pieces_here(conn, card).items())) if card["stage"]["code"] in order_oth.RETURNING else "",

@@ -250,7 +250,7 @@ def register(app) -> None:
         return render_template("oth.html", manual=own if tab == "point" else [], places=sorted(places, key=lambda p: (p[1].casefold(), p[0])),
                                point=point, tab=tab, counts=counts, listed=len(lists[tab]), returned_filters=filters,
                                acts=oth_return_act.listed(conn), act_points=[p for p in order_points.list_points(conn) if p["id"] not in test],
-                               act_day=order_oth.return_date(local_now().date()), **data)
+                               act_day=order_oth.next_return_date(local_now()), **data)
 
     @app.route("/oth/return-act", methods=["POST"])
     @login_required
@@ -275,9 +275,10 @@ def register(app) -> None:
         from .routes_orders import local_iso, local_now
         upload = request.files.get("file")
         data = upload.read(oth_return_act.ACT_MAX + 1) if upload else b""
+        moment = local_now()
         try:
             done = oth_point_return.act_for_orders(get_conn(), request.form.getlist("order"), request.form.get("return_date"),
-                                                   upload.filename if upload else "", data, local_now().date(), local_iso(), author())
+                                                   upload.filename if upload else "", data, moment.date(), local_iso(), author())
         except (order_oth.OthError, oth_return_act.ActError) as err:
             flash(str(err), "error")
             return redirect(_back() + ("" if request.form.get("tab") else "#return-acts"))
@@ -285,7 +286,7 @@ def register(app) -> None:
         if done["agreed"]:
             act = (" Акт возврата %s." % ("заменён" if done["replaced"] else "прикреплён")) if done.get("act") else " Акт можно прикрепить позже в «Акты возврата»."
             flash("Возврат %s согласован: заказы %s.%s%s" % (day, ", ".join("№%d" % i for i in done["agreed"]), act,
-                                                            order_oth.off_day_note(done["date"])), "ok")
+                                                            order_oth.off_day_note(done["date"]) + order_oth.late_note(done["date"], moment)), "ok")
         for card_id, why in done["failed"].items():
             flash("Заказ №%d не согласован: %s" % (card_id, why), "error")
         return redirect(_back() + ("" if request.form.get("tab") else "#return-acts"))
