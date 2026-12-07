@@ -53,9 +53,21 @@ def mark_of(conn, card_id):
 
 def test_the_key_reads_one_tyre_written_apart():
     assert km_files.key("Nokian 205/55 R16") == km_files.key("Нокиан 205/55/16") == km_files.key("NOKIAN 205/55R16")
-    assert km_files.key("Ikon Tyres 155/80/13 T 79 Ikon Nordman 7 Ш.") == km_files.key("Ikon 155/80/13 Nordman 7 79 T")
+    assert km_files.key("Ikon Tyres 155/80/13 T 79 Ikon Nordman 7 Ш.") == km_files.key("Ikon 155/80/13 T 79 Nordman 7")
     assert km_files.key("Ikon 155/80/13 Nordman 7") != km_files.key("Ikon 155/80/13 Nordman 8")
     assert km_files.key("Ikon 155/80/13 Nordman 7") != km_files.key("Ikon 155/80/14 Nordman 7")
+
+
+def test_the_key_is_the_scripts_key_a_dash_and_a_dot_are_dropped_not_spaces():
+    """The review of 2026-12-07: «WI-31» and «WI-51» are two models (a space in place of «-» made «31» a load index); «RunFlat» is
+    another tyre; the key of the script of the sverka (km_sverka.key) on its own examples."""
+    assert km_files.key("Ikon Tyres 155/80/13 T 79 Ikon Nordman 7 Ш.") == "ikon 155/80/13 nordman 7"
+    assert km_files.key("Кумхо 205/55/16 H 91 WI-31") == "kumho 205/55/16 wi31"
+    assert km_files.key("Ikon 215/65/16 WI-31") != km_files.key("Ikon 215/65/16 WI-51")
+    assert km_files.key("Ikon 215/65/16 WI-51") == km_files.key("Ikon 215/65/16 WI51")
+    assert km_files.key("Nexen 225/45/17 T 94 WH-62") != km_files.key("Nexen 225/45/17 T 94 WH-12")
+    assert km_files.key("Pirelli 225/45/17 W 91 Cinturato P7 RunFlat") != km_files.key("Pirelli 225/45/17 W 91 Cinturato P7")
+    assert km_files.key("Nokian 205/55/16 T 94 Hakkapeliitta 10") == "nokian 205/55/16 hakkapeliitta 10"
 
 
 def test_the_warehouse_is_the_point_by_its_name_or_by_the_words():

@@ -44,9 +44,10 @@ QTY_HEADS = ("общий итог", "итого", "итог", "количест�
 # The warehouses of MIM are named apart from the points (the owner 2026-12-07, the script of the sverka): a part of the warehouse's name → the
 # point it is. A point whose own name is in the warehouse's name needs no line here.
 WAREHOUSES = {"Руст": "Руставели", "Янин": "Янино", "Казак": "Юнона"}
-BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиант": "cordiant", "пирелли": "pirelli", "тунга": "tunga", "нокиан": "nokian",
-          "икон": "ikon"}
-DROP = {"ш", "xl", "cn", "korea", "tyres", "tyre", "ikon", "wintercraft", "id", "runflat", "rf"}
+BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиант": "cordiant", "пирелли": "pirelli", "тунга": "tunga", "ikon": "ikon",
+          "viatti": "viatti", "landsail": "landsail", "sailun": "sailun", "magnetto": "magnetto", "attar": "attar", "nexen": "nexen",
+          "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon"}      # the script's and two Russian spellings more
+DROP = {"ш", "xl", "cn", "korea", "tyres", "ikon", "wintercraft", "id"}        # as the script
 _SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})")
 _LOAD = re.compile(r"\d{2,3}(/\d{2,3})?c?")
 
@@ -58,9 +59,10 @@ class FileError(OrderError):
 # ---- the key of a tyre and the warehouse ----------------------------------------------------------------------------------------------
 
 def key(name) -> str:
-    """The tyre whatever the way it is written: the brand (its Russian spelling too), the size «205/55/16» («205/55 R16» the same) and the
-    words of the model in any order, without the indexes of load and speed and the words of DROP (km_sverka.key, the order of the words
-    and the size with «R» added: the file of MIM and the positions of the orders write them apart)."""
+    """The tyre as the script of the sverka reads it (km_sverka.key, the owner 2026-12-07): the brand (its Russian spelling too), the size
+    «205/55/16» and the words after it in their order, «-» and «.» dropped (WI-51 = WI51), without the words of DROP, the index of speed
+    right after the size and the indexes of load. Two changes only: the size written «205/55 R16» is the same size, and a number under 50
+    is no index of load (no tyre has one): «Hakkapeliitta 10» keeps its 10."""
     s = str(name or "").replace("\\", " ").strip().lower()
     words = s.split()
     if not words:
@@ -71,16 +73,12 @@ def key(name) -> str:
         return "magnetto " + (found.group(1).replace(" ", "") if found else s)
     found = _SIZE.search(s)
     size = "%s/%s/%s" % found.groups() if found else ""
-    before = s[len(words[0]):found.start()] if found else ""
-    after = s[found.end():] if found else s[len(words[0]):]
-
-    def tokens(text):
-        return [t for t in re.sub(r"[-.,()\[\]]", " ", text).split() if t not in DROP and t != brand]
-    rest = tokens(after)
-    if rest and re.fullmatch(r"[a-zа-я]", rest[0]):                 # the index of speed right after the size
-        rest = rest[1:]
-    model = [t for t in tokens(before) + rest if not _LOAD.fullmatch(t) and not re.fullmatch(r"[a-zа-я]", t)]
-    return "%s %s %s" % (brand, size, " ".join(sorted(model)))
+    rest = s[found.end():] if found else s
+    toks = [t for t in re.sub(r"[-.]", "", rest).split() if t not in DROP]
+    if toks and re.fullmatch(r"[a-zа-я]", toks[0]):                   # the index of speed
+        toks = toks[1:]
+    toks = [t for t in toks if not (_LOAD.fullmatch(t) and int(re.match(r"\d+", t).group()) >= 50)]     # the index of load
+    return "%s %s %s" % (brand, size, " ".join(toks))
 
 
 def point_of(stock, names: List[str], words: Optional[Dict[str, str]] = None) -> str:
