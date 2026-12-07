@@ -214,3 +214,51 @@ def test_the_columns_and_the_levels_are_kept_for_the_person(tmp_path):
     assert ads_tree.saved_levels(conn, "owner") == ads_tree.DEFAULT_LEVELS
     ads_tree.save_levels(conn, "owner", ("brand", "width"), "2026-11-12T10:00:00")
     assert ads_tree.saved_levels(conn, "owner") == ("brand", "width") and ads_tree.saved_levels(conn, "partner") == ads_tree.DEFAULT_LEVELS
+
+
+# ---- 2026-12-07: «раздел каша» — one brand, the filters, the charts; the figures as before ------------------------------------------
+
+def test_one_brand_however_the_suppliers_spell_it(tmp_path):
+    conn = shop(tmp_path)
+    item(conn, "400", "ГИСЛАВЕД", "Nord Frost", 205, 55, 16)
+    item(conn, "500", "Gislaved", "Nord Frost", 205, 55, 16)
+    for avito_id, ad_id in ((16, "400"), (17, "500")):
+        ad(conn, 1, avito_id, ad_id)
+        spend(conn, 1, avito_id, "2026-11-09", 10, views=1, listed=False)
+    conn.commit()
+    data = ads_tree.build(conn, TODAY, 7, ("brand",))
+    top = groups(data)
+    assert top["Gislaved"]["count"] == 2 and top["Gislaved"]["m"]["spend"] == 20.0 and "ГИСЛАВЕД" not in top
+    assert ads_tree.brand_key("S2:Gislaved") == ads_tree.brand_key("ГИСЛАВЕД") == "GISLAVED"
+    conn.execute("INSERT INTO brand_map VALUES ('GISLAVED', 'Gislaved Tyres')")
+    assert "Gislaved Tyres" in groups(ads_tree.build(conn, TODAY, 7, ("brand",)))
+
+
+def test_the_filters_narrow_the_ads_and_the_default_keeps_the_totals(tmp_path):
+    conn = shop(tmp_path)
+    plain = ads_tree.build(conn, TODAY, 7, ("account", "brand", "ad"))
+    assert (plain["total"]["m"]["spend"], plain["total"]["m"]["pieces"], plain["total"]["m"]["revenue"]) == (715.0, 6, 26000.0)
+    assert ads_tree.build(conn, TODAY, 7, ("account", "brand", "ad"), query="", account=None, brand="")["total"] == plain["total"]
+    one = ads_tree.build(conn, TODAY, 7, ("ad",), account=2)
+    assert sorted(r["ad"]["avito_id"] for r in one["rows"]) == [21, 22] and one["total"]["m"]["spend"] == 200.0
+    nokian = ads_tree.build(conn, TODAY, 7, ("ad",), brand="NOKIAN")
+    assert sorted(r["ad"]["avito_id"] for r in nokian["rows"]) == [11, 12, 21]
+    assert ("NOKIAN", "Nokian") in nokian["brand_options"] and ads_tree.build(conn, TODAY, 7, ("ad",), brand="bad")["brand"] == ""
+    found = ads_tree.build(conn, TODAY, 7, ("ad",), query="cordiant")
+    assert sorted(r["ad"]["avito_id"] for r in found["rows"]) == [13, 22]
+    assert ads_tree.build(conn, TODAY, 7, ("ad",), account=999)["account"] is None
+
+
+def test_the_days_the_brands_and_the_ads_without_sales(tmp_path):
+    conn = shop(tmp_path)
+    data = ads_tree.build(conn, TODAY, 7, ("account", "brand", "ad"))
+    days = data["series"]
+    assert len(days) == 7 and round(sum(d["spend"] for d in days), 2) == data["total"]["m"]["spend"] == 715.0
+    assert sum(d["pieces"] for d in days) == data["total"]["m"]["pieces"] == 6
+    assert {d["day"]: d["spend"] for d in days}["2026-11-09"] == 715.0
+    brands = {b["name"]: b["m"] for b in data["brands"]}
+    assert round(sum(m["spend"] for m in brands.values()), 2) == 715.0 and brands["Nokian"]["spend"] == 600.0
+    assert [e["ad"]["avito_id"] for e in data["eaters"]] == [21, 12, 13, 14, 15]          # money taken, nothing sold; the most first
+    narrow = ads_tree.build(conn, TODAY, 7, ("ad",), account=2)
+    assert sum(d["spend"] for d in narrow["series"]) == 200.0 and sum(d["pieces"] for d in narrow["series"]) == 2
+    assert data["total"]["kpi"]["spend"] is None                                        # nothing before: no change

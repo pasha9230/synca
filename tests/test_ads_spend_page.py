@@ -31,6 +31,12 @@ def app_with_data(tmp_path):
     return app, conn
 
 
+def all_columns(client):
+    """«Колонки»: every column on (2026-12-07: 7 are shown by default)."""
+    from tires_sync import ads_tree
+    assert client.post("/economics/ads/columns", data={"csrf": "tok", "show": [c[0] for c in ads_tree.COLUMNS]}).status_code == 302
+
+
 def as_user(app, conn, login_name, role, point_id=None):
     users.add_user(conn, login_name, "длинный-пароль-1", "2026-11-01T10:00:00", role=role, point_id=point_id)
     client = app.test_client()
@@ -44,8 +50,11 @@ def test_the_owner_sees_the_spending_the_dash_and_the_menu_item(tmp_path):
     owner = app.test_client()
     login(owner)
     page = owner.get("/economics/ads?p=7").get_data(as_text=True)
+    assert 'data-bid="4242"' not in page and "Изменить цену просмотра" in page        # 7 columns by default; the button in «Расход есть, продаж нет»
+    all_columns(owner)
+    page = owner.get("/economics/ads?p=7").get_data(as_text=True)
     assert "Аналитика рекламы" in page and "Nokian Hakka 205/55 R16" in page and "1 234 ₽" in page
-    assert "Расходы загружены за 1 из 7 дн." in page and "2469,00&nbsp;₽" in page         # CPM: 1234.5 / 500 views × 1000
+    assert "расходы загружены за 1 из 7 дн." in page and "2469,00&nbsp;₽" in page         # CPM: 1234.5 / 500 views × 1000
     assert "с 2026-11-04 по 2026-11-10" in page.lower() and 'href="/economics/ads"' in page
     assert "Без объявления" in page
     cell = page.split('data-bid="4242"', 1)[1].split("</td>", 1)[0]
@@ -53,7 +62,7 @@ def test_the_owner_sees_the_spending_the_dash_and_the_menu_item(tmp_path):
     assert "своя 3,50\u00a0₽" in short and "лимит 300\u00a0₽ в день" in short and "рекомендуемая" not in short and "вариант" not in short
     assert "рекомендуемая 5,00&nbsp;₽" in more and "9,00&nbsp;₽ — прогноз до 20 просмотров" in more and "cpxpromo/4242" in more
     assert "прочитано 11.11.2026 04:20:00" in more
-    assert "Цена просмотра прочитана у 1 из 1 объявлений" in page
+    assert "цена просмотра прочитана у 1 из 1" in page
     assert "не прочитано" not in page and "не продвигается" not in page and "продвижения нет" not in page
     for query in ("?p=30&s=drr", "?p=90&s=drr_margin", "?p=13&s=bad", ""):
         assert owner.get("/economics/ads" + query).status_code == 200
@@ -94,7 +103,8 @@ def test_an_ad_without_a_price_says_not_read_and_why(tmp_path):
     conn.commit()
     owner = app.test_client()
     login(owner)
-    page = owner.get("/economics/ads?p=90").get_data(as_text=True)
+    all_columns(owner)
+    page = owner.get("/economics/ads?p=90").get_data(as_text=True).split('id="ads-tree"', 1)[1]     # the rows of the table, not «Расход есть, продаж нет»
     cell = {name: page.split(name, 1)[1].split("</tr>", 1)[0] for name in ("Отказная", "Очередная", "Давняя", "Nokian Hakka")}
     assert "<details" not in cell["Отказная"] and 'data-tip="' in cell["Отказная"]                   # one word, the reason in the hint
     assert "не прочитано" in cell["Отказная"] and "Авито отказал (11.11.2026 04:20:00): ответ 404, код 404: item is not available" in cell["Отказная"]
@@ -104,7 +114,7 @@ def test_an_ad_without_a_price_says_not_read_and_why(tmp_path):
     assert "последнее чтение не удалось (11.11.2026 06:20:00): ответ 500" in cell["Nokian Hakka"]
     store.set_state(conn, "ads_spend_error:1", "2026-11-11T04:20:00: Авито ограничило частоту запросов (429)")
     page = owner.get("/economics/ads?p=90").get_data(as_text=True)
-    assert "последний сбор не удался (причина над таблицей)" in page.split("Очередная", 1)[1].split("</tr>", 1)[0]
+    assert "последний сбор не удался (причина над таблицей)" in page.split('id="ads-tree"', 1)[1].split("Очередная", 1)[1].split("</tr>", 1)[0]
 
 
 def two_accounts(tmp_path):
@@ -123,6 +133,11 @@ def test_the_tree_shows_the_accounts_the_brands_and_the_ads_with_the_total_on_to
     """Как в Roistat (the owner 2026-11-12): one tree instead of the summary and the tabs of the accounts; «Итого» in the head."""
     owner, conn = two_accounts(tmp_path)
     page = owner.get("/economics/ads?p=7").get_data(as_text=True)
+    head = page.split('id="ads-tree"', 1)[1].split("<tbody>", 1)[0]
+    shown = [h.split(">", 2)[2].split("<", 1)[0].split(" ▼")[0] for h in head.split("<th")[2:] if "<a " in h.split("</th>", 1)[0]]
+    assert shown == ["Расход", "Просмотры", "Контакты", "Цена контакта", "Прибыль после рекламы"]    # the default; the empty ones left out
+    all_columns(owner)
+    page = owner.get("/economics/ads?p=7").get_data(as_text=True)
     table = page.split('id="ads-tree"', 1)[1].split("</table>", 1)[0]
     head, body = table.split("<tbody>", 1)
     assert "Итого" in head and "1\u00a0360\u00a0₽" in head and "ads-total" in head
@@ -133,8 +148,8 @@ def test_the_tree_shows_the_accounts_the_brands_and_the_ads_with_the_total_on_to
     heads = [h.split("</th>", 1)[0] for h in head.split("<th")[2:]]
     order = [h.split(">", 2)[2].split("<", 1)[0].split(" ▼")[0] if "<a " in h else "" for h in heads]
     labels = [o for o in order if o]
-    assert labels[:6] == ["Расходы", "Просмотры", "CPM", "Контакты", "Конверсия в контакт", "CPL"]
-    assert "Прибыль" in labels and "ROMI" in labels and labels.index("Прибыль") < labels.index("ROMI")
+    assert labels[:6] == ["Расход", "Просмотры", "Цена 1000 просмотров", "Контакты", "Конверсия в контакт", "Цена контакта"]
+    assert labels.index("Прибыль после рекламы") < labels.index("Окупаемость (ROMI)")
     assert "Цена просмотра на Авито" in head and 'data-tip="Маржа − расходы на рекламу.' in head
     assert 'class="ads-neg"' in body                                                    # a loss: the profit in red
     assert owner.get("/economics/ads?a=abc&f=x&g=nonsense").status_code == 200
@@ -144,7 +159,7 @@ def test_the_sort_is_a_link_on_the_head_down_first_then_up(tmp_path):
     owner, conn = two_accounts(tmp_path)
     page = owner.get("/economics/ads?p=7").get_data(as_text=True)
     assert 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=views"' in page
-    assert 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=spend&amp;d=asc"' in page and "Расходы ▼" in page
+    assert 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=spend&amp;d=asc"' in page and "Расход ▼" in page
     page = owner.get("/economics/ads?p=7&s=views").get_data(as_text=True)
     assert "Просмотры ▼" in page and 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=views&amp;d=asc"' in page
     body = page.split("<tbody>", 1)[1]
@@ -171,7 +186,7 @@ def test_the_columns_are_chosen_and_kept_for_the_person(tmp_path):
     response = owner.post("/economics/ads/columns", data={"csrf": "tok", "show": ["spend", "romi"], "back": "/economics/ads?p=7&g=brand,ad"})
     assert response.status_code == 302 and response.headers["Location"].endswith("/economics/ads?p=7&g=brand,ad")
     head = owner.get("/economics/ads?p=7").get_data(as_text=True).split('id="ads-tree"', 1)[1].split("<tbody>", 1)[0]
-    assert ">Расходы" in head and ">ROMI" in head and ">Просмотры" not in head and "Цена просмотра на Авито" not in head
+    assert ">Расход" in head and ">Окупаемость (ROMI)" in head and ">Просмотры" not in head and "Цена просмотра на Авито" not in head
     assert owner.post("/economics/ads/columns", data={"csrf": "tok", "show": ["spend"], "back": "https://example.com/x"}).headers["Location"].endswith("/economics/ads")
     assert owner.post("/economics/ads/columns", data={"show": ["spend"]}).status_code == 400              # no csrf
 
@@ -182,24 +197,25 @@ def test_the_empty_columns_are_hidden_and_the_filters_kept_in_the_links(tmp_path
     conn.commit()
     page = owner.get("/economics/ads?p=7").get_data(as_text=True)
     head = page.split('id="ads-tree"', 1)[1].split("<tbody>", 1)[0]
-    assert ">Продано" not in head and "s=margin\"" not in head and "Цена просмотра на Авито" not in head and "Расходы" in head
-    assert 'href="/economics/ads?p=7&amp;g=account,brand,ad&amp;s=spend&amp;f=sales"' in page
+    assert ">Продано" not in head and "s=margin\"" not in head and "Цена просмотра на Авито" not in head and "Расход" in head
+    assert '<option value="sales">Только с продажами</option>' in page                    # «Фильтры» → «Показать»
     page = owner.get("/economics/ads?p=7&f=sales").get_data(as_text=True)
     assert "Cordiant" not in page and "Нет объявлений с продажами" in page
     assert 'name="f" value="sales"' in page and 'data-preset="30"' in page
+    assert "Только с продажами ×" in page                                                # the choice in sight
+    assert "Только с продажами ×" in owner.get("/economics/ads?p=7").get_data(as_text=True)   # and kept for the person
+    assert "Только с продажами ×" not in owner.get("/economics/ads?p=7&flt=1").get_data(as_text=True)
 
 
-def test_the_change_against_the_previous_period_is_shown_on_the_total_and_the_top_level(tmp_path):
+def test_the_change_against_the_previous_period_is_shown_on_the_cards_not_under_the_sums(tmp_path):
     owner, conn = two_accounts(tmp_path)
     conn.execute("INSERT INTO ad_spend_day (account_id, avito_id, day, spend, views) VALUES (1, 4242, '2026-11-01', 1000, 10)")
     conn.commit()
     page = owner.get("/economics/ads?p=7").get_data(as_text=True)
-    head, body = page.split('id="ads-tree"', 1)[1].split("</table>", 1)[0].split("<tbody>", 1)
-    assert "▲&nbsp;35,9&nbsp;%" in head and "ads-delta is-bad" in head                     # 1359,5 against 1000: more spending, in red
-    rows = body.split("</tr>")
-    first = next(r for r in rows if "Основной" in r)
-    assert "▲&nbsp;23,4&nbsp;%" in first                                                  # 1234,5 against 1000
-    assert all("ads-delta" not in r for r in rows if 'data-depth="1"' in r or 'data-depth="2"' in r)
+    card = page.split('data-kpi="spend"', 1)[1].split('data-kpi="pieces"', 1)[0]
+    assert "▲ +35,9 %" in card and "dash-delta down" in card                              # 1359,5 against 1000: more spending, in red
+    table = page.split('id="ads-tree"', 1)[1].split("</table>", 1)[0]
+    assert "ads-delta" not in table and "▲" not in table.split("<tbody>", 1)[1]          # no arrows under the sums (2026-12-07)
 
 
 def test_the_page_stands_on_an_empty_base(tmp_path):

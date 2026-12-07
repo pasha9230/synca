@@ -1,17 +1,23 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{# «Аналитика рекламы» как в Roistat (the owner 2026-11-12): the tree of groups (ads_tree), «Итого» on top and the head stuck while the
-   table scrolls in its own frame, the sort by a click on a head (a plain link), «Колонки», the change against the previous period. #}
+{# «Аналитика рекламы» (the owner 2026-11-12 «как в Roistat»; 2026-12-07 «раздел каша»): the cards of the main figures on top, one block
+   of the description, «Фильтры» as in «Заказы», the charts (the days, the brands, the ads without sales), the tree with 7 columns by
+   default (the rest in «Колонки»). The figures and the formulas are those of ads_tree / ads_spend: only the view changed. #}
 {% macro rub2(v) %}{% if v is none %}<span class="muted">—</span>{% else %}{{ v|pct(2) }}&nbsp;₽{% endif %}{% endmacro %}
 {% macro share(v) %}{% if v is none %}<span class="muted">—</span>{% else %}{{ v|pct }}&nbsp;%{% endif %}{% endmacro %}
-{% macro delta(d, key) %}{% if d and key in d and d[key] is not none %}{% set up = d[key] > 0 %}{% set good = up if key == "pieces" else not up %}<span class="ads-delta {{ 'is-good' if good else 'is-bad' }}{% if d[key] == 0 %} is-flat{% endif %}" title="Против прошлых {{ data.days }} дн. ({{ data.prev_since }} — {{ data.prev_until }})">{{ "▲" if up else "▼" if d[key] < 0 else "=" }}&nbsp;{{ (d[key]|abs)|pct }}&nbsp;%</span>{% endif %}{% endmacro %}
 {% macro value(key, m) %}{% set v = m[key] %}
 {%- if key in ("spend", "revenue", "margin") %}{{ v|money }}
 {%- elif key == "profit" %}<span class="{{ 'ads-neg' if v < 0 else 'ads-pos' if v > 0 else '' }}">{{ v|money }}</span>
 {%- elif key == "romi" %}{% if v is none %}<span class="muted">—</span>{% else %}<span class="{{ 'ads-neg' if v < 0 else 'ads-pos' if v > 0 else '' }}">{{ v|pct }}&nbsp;%</span>{% endif %}
 {%- elif key in ("cpm", "cpl", "cpa") %}{{ rub2(v) }}
 {%- elif key in ("contact_conv", "sale_conv", "drr") %}{{ share(v) }}
-{%- else %}{{ '{:,}'.format(v)|replace(',', ' ') }}{% endif %}{% endmacro %}
+{%- else %}{{ '{:,}'.format(v)|replace(',', ' ') }}{% endif %}{% endmacro %}
+{# the change of a card against the previous period: green when better (more sold, more profit), red when worse (more money spent) #}
+{% macro kdelta(key) %}{% set t = data.total %}{% set c = t.kpi.get(key) %}
+{%- if key == "drr" %}{% set a, b = t.m.drr, t.prev.drr %}{% if a is none or b is none %}<span class="dash-delta">нет сравнения</span>{% elif a == b %}<span class="dash-delta">без изменений</span>{% else %}{% set d = a - b %}<span class="dash-delta {{ 'down' if d > 0 else 'up' }}" title="к прошлому периоду: было {{ b|pct }} %">{{ "▲" if d > 0 else "▼" }} {{ "+" if d > 0 else "−" }}{{ d|abs|pct }} п.п.</span>{% endif %}
+{%- elif c is none %}<span class="dash-delta">нет сравнения</span>
+{%- elif c == 0 %}<span class="dash-delta">без изменений</span>
+{%- else %}{% set good = (c > 0) == (key in good_up) %}<span class="dash-delta {{ 'up' if good else 'down' }}" title="к прошлому периоду ({{ data.prev_since }} — {{ data.prev_until }})">{{ "▲" if c > 0 else "▼" }} {{ "+" if c > 0 else "−" }}{{ c|abs|pct }} %</span>{% endif %}{% endmacro %}
 {% macro bid_cell(r, aid) %}<td data-bid="{{ r.avito_id }}">{% if r.bid %}<div>{{ r.bid.short }}</div>{% if r.bid.limit %}<div class="xs">лимит {{ r.bid.limit|money }} в день</div>{% endif %}
 <details class="xs muted"><summary>подробнее</summary>
 {% if r.bid.rec_bid %}<div>рекомендуемая {{ rub2(r.bid.rec_bid) }}</div>{% endif %}
@@ -24,95 +30,133 @@
 {% with acc = {"id": aid} %}{% include "_ads_bid_button.html" %}{% endwith %}
 {% else %}<span class="muted" tabindex="0" data-tip-title="Цена просмотра не прочитана" data-tip="{% if r.bid_fail %}Авито отказал ({{ r.bid_fail.at|dt_utc }}): {{ r.bid_fail.why }}{% else %}{{ r.bid_why }}{% endif %}">не прочитано</span>{% endif %}</td>{% endmacro %}
 {% block title %}Аналитика рекламы · Tires Sync{% endblock %}
-{% block head %}<style>
-.ads-wrap{max-height:75vh;overflow:auto;max-width:100%;border-top:1px solid var(--gray-200)}
-.ads-wrap .table{min-width:100%}
-.ads-wrap thead th{position:sticky;top:0;z-index:3}
-.ads-wrap thead tr.ads-total th{top:36px;z-index:3;background:var(--gray-0,#fff);color:inherit;font-size:inherit;font-weight:600;height:auto;padding:8px 12px;text-align:right;white-space:nowrap}
-.ads-wrap thead tr.ads-total th:first-child{text-align:left}
-.ads-wrap th:first-child,.ads-wrap td:first-child{position:sticky;left:0;z-index:2;background:var(--gray-0,#fff);min-width:220px;max-width:340px}
-.ads-wrap thead th:first-child{z-index:4;background:var(--gray-50);overflow:hidden;text-overflow:ellipsis}
-.ads-wrap thead tr.ads-total th:first-child{background:var(--gray-0,#fff)}
-.ads-wrap th a{color:inherit;text-decoration:none}.ads-wrap th a:hover{text-decoration:underline}
-.ads-wrap th.is-sorted a{color:var(--gray-900,#111);font-weight:600}
-.ads-wrap td.num{white-space:nowrap}
-tr.ads-group>td{font-weight:500}tr.ads-group.d0>td{background:var(--gray-50)}tr.ads-group.d0>td:first-child{background:var(--gray-50)}
-.ads-tog{border:0;background:none;padding:0 4px 0 0;cursor:pointer;font:inherit;color:var(--gray-600)}
-.ads-lvl{font-size:var(--fs-xs);color:var(--gray-500);font-weight:400}
-.ads-neg{color:var(--err-600)}.ads-pos{color:var(--ok-700)}
-.ads-delta{display:block;font-size:var(--fs-xs);font-weight:400}.ads-delta.is-good{color:var(--ok-700)}.ads-delta.is-bad{color:var(--err-600)}.ads-delta.is-flat{color:var(--gray-500)}
-.ads-tools{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:flex-start}
-.ads-tools{min-width:0;max-width:100%}.ads-tools details{position:relative;max-width:100%}.ads-tools summary{white-space:normal;max-width:100%;height:auto;text-align:left}
-@media (max-width:600px){.ads-wrap th:first-child,.ads-wrap td:first-child{min-width:150px;max-width:190px}}
-.ads-pop{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;background:var(--gray-0,#fff);border:1px solid var(--gray-200);border-radius:var(--r-lg,8px);box-shadow:var(--sh-lg);padding:var(--s-3);min-width:240px;max-width:calc(100vw - 32px)}
-.ads-pop label{display:flex;gap:6px;align-items:center;padding:2px 0}
-.ads-levels{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center}
-.ads-range{position:relative}.ads-range-pop{position:absolute;z-index:35;top:100%;left:0;width:350px;max-width:calc(100vw - 32px);background:white;border:1px solid #ddd;border-radius:8px;box-shadow:0 5px 15px #0002;padding:12px}.ads-range-nav,.ads-range-actions,.ads-presets{display:flex;justify-content:space-between;align-items:center;gap:4px}.ads-range-nav button,.ads-presets button,.ads-calendar button,.ads-range-actions>button:first-child{border:0;background:transparent;cursor:pointer}.ads-calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;margin:8px 0}.ads-calendar button{height:34px;border-radius:4px}.ads-calendar button.in-range{background:#e3f5fc}.ads-calendar button.selected{background:#56b9e7;color:white}.ads-calendar button:disabled{color:#bbb;cursor:default}.ads-calendar .weekend{color:#ed381e}.ads-date-inputs{display:flex;gap:8px}.ads-date-inputs label{min-width:0;flex:1}.ads-date-inputs input{width:100%}.ads-range-actions{margin-top:10px}
-</style>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='finance_dash.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='ads_view.css') }}">{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Аналитика рекламы<span class="help-q" tabindex="0" data-tip="Сколько Авито взяло за объявления каждого аккаунта (размещение и продвижение вместе) и сколько они принесли. Таблица — дерево: аккаунт, бренд, модель, размер, объявление; уровни выбираются в «Группировке». Сортировка — по клику на заголовок колонки. Продажа — заказ на этапе «Выполнено» или «Отправлен в ТК», привязанный к объявлению через чат заказа. Только просмотр: здесь ничего не меняется на Авито.">?</span></h1>
-<p class="small muted">С {{ data.since }} по {{ data.until }}. Сегодняшний день ещё не закрыт Авито. Сравнение — с {{ data.prev_since }} по {{ data.prev_until }}. Расходы собираются раз в сутки.</p>{% set fin = finance_brief(data.since, data.until) %}{% if fin and fin.accounts %}<p class="small" data-finance-brief>Авито на 1 проданную шину: {% for name, a in fin.accounts.items() %}{{ name }} — <b>{{ a.avito_per_tyre|money }}</b>{{ "; " if not loop.last }}{% endfor %}{% if fin.avito_per_tyre is not none %}; всего {{ fin.avito_per_tyre|money }}{% endif %} (по аккаунтам «Раздела прибыли») · <a href="/dashboard?p=custom&from={{ data.since }}&to={{ data.until }}">Дашборд</a></p>{% endif %}</div></header>
-<section class="card">
+<div class="dash ads" data-ads>
+<header class="page-head dash-head"><div><h1>Аналитика рекламы</h1>
+<p class="small muted">С {{ data.since }} по {{ data.until }} · сравнение с {{ data.prev_since }} по {{ data.prev_until }}</p></div>
+<button class="dash-theme" type="button" data-ads-theme aria-pressed="false">Тёмная тема</button></header>
 {% if not data.accounts %}
-<div class="empty"><div class="empty-icon">{{ icon("chart") }}</div><h3>Нет аккаунтов с фидом</h3></div>
+<section class="card"><div class="empty"><div class="empty-icon">{{ icon("chart") }}</div><h3>Нет аккаунтов с фидом</h3></div></section>
 {% else %}
-<div class="card-head" style="flex-wrap:wrap">
-<details class="ads-range" data-ads-range><summary class="btn btn--secondary btn--sm">{{ data.since[8:10] }}.{{ data.since[5:7] }}.{{ data.since[:4] }} – {{ data.until[8:10] }}.{{ data.until[5:7] }}.{{ data.until[:4] }} &nbsp;▦</summary>
+{% set t = data.total %}
+{# ---- «Фильтры» as in «Заказы»: the search in sight, the rest under the button; the period is its own picker (a form of its own) ---- #}
+{% set acc_name = (data.account_options|selectattr("id", "equalto", data.account)|map(attribute="name")|first) if data.account else "" %}
+{% set brand_name = (data.brand_options|selectattr(0, "equalto", data.brand)|map(attribute=1)|first) if data.brand and data.brand != "-" else ("Без данных" if data.brand == "-" else "") %}
+<div class="ads-filters">
+<details class="ads-range" data-ads-range><summary class="btn btn--secondary">{{ icon("calendar") }}{{ data.since[8:10] }}.{{ data.since[5:7] }}.{{ data.since[:4] }} – {{ data.until[8:10] }}.{{ data.until[5:7] }}.{{ data.until[:4] }}</summary>
 <form method="get" action="/economics/ads" class="ads-range-pop" data-range-form>
-<input type="hidden" name="g" value="{{ data.levels|join(',') }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}{% if data.only %}<input type="hidden" name="f" value="{{ data.only }}">{% endif %}
+<input type="hidden" name="g" value="{{ data.levels|join(',') }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}{% if data.only %}<input type="hidden" name="f" value="{{ data.only }}">{% endif %}{% if data.account %}<input type="hidden" name="a" value="{{ data.account }}">{% endif %}{% if data.brand %}<input type="hidden" name="b" value="{{ data.brand }}">{% endif %}{% if data.query %}<input type="hidden" name="q" value="{{ data.query }}">{% endif %}
 <div class="ads-range-nav"><button type="button" data-month="-1" aria-label="Предыдущий месяц">‹</button><b data-month-label></b><button type="button" data-month="1" aria-label="Следующий месяц">›</button></div>
 <div class="ads-presets">{% for n in [7,30,90,180,365] %}<button type="button" data-preset="{{ n }}">{{ n }} дней</button>{% endfor %}</div>
 <div class="ads-calendar" data-calendar aria-label="Календарь выбора периода"></div>
-<div class="ads-date-inputs"><label>С <input type="date" name="start" value="{{ data.since }}" max="{{ today }}" required></label><label>По <input type="date" name="end" value="{{ data.until }}" max="{{ today }}" required></label></div>
-<div class="ads-range-actions"><button type="button" data-clear>Очистить</button><button class="btn btn--primary btn--sm">Выбрать</button></div></form></details>
-<div class="seg" role="group" aria-label="Фильтр">{% for key, label in filters.items() %}<a href="{{ url(f=key) }}"{% if key == data.only %} class="is-active" aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
+<div class="ads-date-inputs"><label>С <input class="input" type="date" name="start" value="{{ data.since }}" max="{{ today }}" required></label><label>По <input class="input" type="date" name="end" value="{{ data.until }}" max="{{ today }}" required></label></div>
+<div class="ads-range-actions"><button type="button" data-clear>Очистить</button><button class="btn btn--primary">Выбрать</button></div></form></details>
+<form method="get" action="/economics/ads" class="ads-f{% if data.only or data.account or data.brand %} is-open{% endif %}" data-ads-filters>
+<input type="hidden" name="flt" value="1"><input type="hidden" name="g" value="{{ data.levels|join(',') }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}<input type="hidden" name="start" value="{{ data.since }}"><input type="hidden" name="end" value="{{ data.until }}">
+<span class="input-icon ads-q">{{ icon("search") }}<input class="input" name="q" value="{{ data.query }}" aria-label="Поиск объявлений" placeholder="Объявление, бренд, модель, Id"></span>
+<button type="button" class="btn btn--secondary" data-ads-filters-toggle aria-expanded="{{ 'true' if data.only or data.account or data.brand else 'false' }}">{{ icon("sliders") }}Фильтры</button>
+<a class="btn btn--secondary" href="/economics/ads?flt=1&amp;start={{ data.since }}&amp;end={{ data.until }}&amp;g={{ data.levels|join(',') }}">Сбросить</a>
+<div class="ads-f-more">
+<label class="field"><span class="label">Аккаунт</span><select class="select" name="a"><option value="">Все</option>{% for a in data.account_options %}<option value="{{ a.id }}"{% if data.account == a.id %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Бренд</span><select class="select" name="b"><option value="">Все</option>{% for key, name in data.brand_options %}<option value="{{ key }}"{% if data.brand == key %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="-"{% if data.brand == "-" %} selected{% endif %}>Без данных</option></select></label>
+<label class="field"><span class="label">Показать</span><select class="select" name="f">{% for key, label in filters.items() %}<option value="{{ key }}"{% if key == data.only %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary">Показать</button></div></form></div>
+{% if data.only or data.account or data.brand or data.query %}<div class="ads-chips" aria-label="Выбранные фильтры">
+{% if data.query %}<a class="ads-chip" href="{{ url(q='') }}" title="Убрать">Поиск: {{ data.query }} ×</a>{% endif %}
+{% if data.account %}<a class="ads-chip" href="{{ url(a='') }}&amp;flt=1" title="Убрать">Аккаунт: {{ acc_name }} ×</a>{% endif %}
+{% if data.brand %}<a class="ads-chip" href="{{ url(b='') }}&amp;flt=1" title="Убрать">Бренд: {{ brand_name }} ×</a>{% endif %}
+{% if data.only %}<a class="ads-chip" href="{{ url(f='') }}&amp;flt=1" title="Убрать">{{ filters[data.only] }} ×</a>{% endif %}
+</div>{% endif %}
+
+{# ---- the main figures ---- #}
+<section class="dash-kpis ads-kpis" aria-label="Главные цифры" data-ads-kpis>
+<div class="dash-kpi" data-kpi="spend"><div class="dash-kpi-lbl">Расход на рекламу</div><div class="dash-kpi-val">{{ t.m.spend|money }}</div><div class="dash-kpi-sub"><span>{{ t.count }} объявл.</span>{{ kdelta("spend") }}</div></div>
+<div class="dash-kpi" data-kpi="pieces"><div class="dash-kpi-lbl">Продано шин</div><div class="dash-kpi-val">{{ t.m.pieces }}</div><div class="dash-kpi-sub"><span>{{ t.m.orders }} заказ.</span>{{ kdelta("pieces") }}</div></div>
+<div class="dash-kpi" data-kpi="cpa"><div class="dash-kpi-lbl">Реклама на 1 проданную шину</div><div class="dash-kpi-val">{% if t.m.cpa is none %}—{% else %}{{ t.m.cpa|money }}{% endif %}</div><div class="dash-kpi-sub"><span></span>{{ kdelta("cpa") }}</div>
+{% set fin = finance_brief(data.since, data.until) %}{% if fin and fin.accounts %}<div class="dash-kpi-sub" data-finance-brief><span>Авито на 1 шину по «Разделу прибыли»: {% for name, a in fin.accounts.items() %}{{ name }} — <b>{{ a.avito_per_tyre|money }}</b>{{ "; " if not loop.last }}{% endfor %}{% if fin.avito_per_tyre is not none %}; всего {{ fin.avito_per_tyre|money }}{% endif %} · <a href="/dashboard?p=custom&from={{ data.since }}&to={{ data.until }}">Дашборд</a></span></div>{% endif %}</div>
+<div class="dash-kpi" data-kpi="drr"><div class="dash-kpi-lbl">ДРР</div><div class="dash-kpi-val">{% if t.m.drr is none %}—{% else %}{{ t.m.drr|pct }} %{% endif %}</div><div class="dash-kpi-sub"><span>выручка {{ t.m.revenue|money }}</span>{{ kdelta("drr") }}</div></div>
+<div class="dash-kpi" data-kpi="profit"><div class="dash-kpi-lbl">Прибыль после рекламы</div><div class="dash-kpi-val{% if t.m.profit < 0 %} ads-neg{% endif %}">{{ t.m.profit|money }}</div><div class="dash-kpi-sub"><span>маржа {{ t.m.margin|money }}</span>{{ kdelta("profit") }}</div></div>
+<div class="dash-kpi" data-kpi="contacts"><div class="dash-kpi-lbl">Контакты</div><div class="dash-kpi-val">{{ '{:,}'.format(t.m.contacts)|replace(',', ' ') }}</div><div class="dash-kpi-sub"><span>цена {% if t.m.cpl is none %}—{% else %}{{ t.m.cpl|money }}{% endif %}</span>{{ kdelta("contacts") }}</div></div>
+</section>
+
+{# ---- the description: one block, two lines in sight ---- #}
+<section class="ads-about" data-ads-about><div class="ads-about-text" id="ads-about-text">
+<b>Сколько Авито взяло за объявления и что они принесли.</b> Расход — размещение и продвижение вместе, собирается раз в сутки; сегодняшний день Авито ещё не закрыл.
+<b>Продажа</b> — заказ на этапе «Выполнено» или «Отправлен в ТК», пришедший через чат объявления или звонок.
+<b>Реклама на шину</b> — расход ÷ проданные шины. <b>ДРР</b> — расход ÷ выручка. <b>Прибыль после рекламы</b> — маржа минус расход.
+<b>Стрелки</b> — к прошлому периоду той же длины: зелёная — к лучшему, красная — к худшему.
+<b>Таблица</b> — дерево: строка группы складывает свои объявления, формулы считаются от сумм группы; сортировка — по клику на заголовок (второй клик — наоборот), прочерки внизу; прочерк — делить не на что.
+<b>Бренды</b> собраны в одно имя, как на Авито (Гиславед и Gislaved — один бренд); «Без данных» — у объявления нет нашего Id или его позиции нет в каталоге.
+<b>Цена просмотра на Авито</b> (в «Колонках») читается раз в сутки у объявлений с расходом за 30 дней.
+{% for acc in data.accounts %}<b>{{ acc.name }}</b>: расходы загружены за {{ acc.covered }} из {{ data.days }} дн.{% if acc.bids_of %}, цена просмотра прочитана у {{ acc.bids_read }} из {{ acc.bids_of }}{% endif %}. {% endfor %}
+Только просмотр: здесь ничего не меняется на Авито, кроме кнопки «Изменить цену просмотра».</div>
+<button type="button" class="ads-about-btn" data-ads-about-toggle aria-expanded="false" aria-controls="ads-about-text">Показать полностью</button></section>
+{% set warn = data.accounts|selectattr("error")|list %}{% set short = data.accounts|rejectattr("covered", "ge", data.days)|list %}
+{% if data.comparison_incomplete or warn or short %}<div class="ads-warn small">{% if data.comparison_incomplete %}Данные за выбранный или предыдущий период неполные; сравнение может быть неточным. {% endif %}{% for acc in short %}{{ acc.name }}: расходы загружены за {{ acc.covered }} из {{ data.days }} дн. — суммы меньше настоящих. {% endfor %}{% for acc in warn %}{{ acc.name }}: последний сбор не удался: {{ acc.error }}. {% endfor %}</div>{% endif %}
+
+{# ---- the charts ---- #}
+<div class="dash-grid">
+<section class="dash-card c7" data-chart-card="trend"><div class="dash-card-head"><div><h3>Расход и продажи<span class="help-q" tabindex="0" data-tip="Расход объявлений из таблицы по дням или неделям и шины, проданные по ним. Сумма дней равна «Итого» таблицы.">?</span></h3><div class="dash-hint">Столбцы — расход, линия — проданные шины</div></div>
+<div class="dash-tools"><div class="dash-seg" data-ads-step role="group" aria-label="Шаг"><button type="button" data-s="day" class="on">Дни</button><button type="button" data-s="week">Недели</button></div><button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
+<div class="dash-box"><canvas id="ads-trend" role="img" aria-label="График расхода и продаж"></canvas></div>
+<div class="dash-table table-x"><table class="table small"><thead><tr><th>День</th><th class="num">Расход</th><th class="num">Продано шин</th></tr></thead><tbody>
+{% for d in data.series %}<tr><td>{{ d.day[8:10] }}.{{ d.day[5:7] }}</td><td class="num">{{ d.spend|money }}</td><td class="num">{{ d.pieces }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="dash-card c5" data-chart-card="brands"><div class="dash-card-head"><div><h3>Куда уходит реклама и что приносит<span class="help-q" tabindex="0" data-tip="Бренды по расходу (первые {{ data.brands|length }}): сколько ушло на рекламу и сколько осталось после неё (маржа − расход).">?</span></h3><div class="dash-hint">Бренды по расходу</div></div>
+<div class="dash-tools"><button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
+{% if data.brands %}<div class="dash-legend"><span><i class="s1"></i>Расход</span><span><i class="s2"></i>Прибыль после рекламы</span></div>
+<div class="dash-box"><canvas id="ads-brands" role="img" aria-label="Расход и прибыль по брендам"></canvas></div>
+<div class="dash-table table-x"><table class="table small"><thead><tr><th>Бренд</th><th class="num">Расход</th><th class="num">Продано шин</th><th class="num">На шину</th><th class="num">Прибыль после рекламы</th></tr></thead><tbody>
+{% for b in data.brands %}<tr><td>{{ b.name }}</td><td class="num">{{ b.m.spend|money }}</td><td class="num">{{ b.m.pieces }}</td><td class="num">{% if b.m.cpa is none %}—{% else %}{{ b.m.cpa|money }}{% endif %}</td><td class="num">{{ value("profit", b.m) }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="dash-empty">Нет расходов и продаж за период</p>{% endif %}</section>
+<section class="dash-card c12" data-ads-eaters><div class="dash-card-head"><div><h3>Расход есть, продаж нет<span class="help-q" tabindex="0" data-tip="Объявления, за которые Авито взяло деньги за период, а продаж по ним не было. Первые {{ data.eaters|length }} по расходу.">?</span></h3>
+<div class="dash-hint">Что сделать: проверить цену, фото и наличие; снизить цену просмотра или снять с продвижения</div></div></div>
+{% if data.eaters %}<ul class="ads-eat">{% for e in data.eaters %}<li><div class="ads-eat-name"><a href="https://www.avito.ru/{{ e.ad.avito_id }}" rel="noopener noreferrer" target="_blank">{{ e.label }}</a><span class="xs muted">{{ e.account }}</span></div>
+<div class="ads-eat-num"><b>{{ e.m.spend|money }}</b><span class="xs muted">{{ e.m.contacts }} контакт. · {{ '{:,}'.format(e.m.views)|replace(',', ' ') }} просм. · 0 продаж</span></div>
+<div class="ads-eat-act"><a class="btn btn--secondary btn--sm" href="https://www.avito.ru/cpxpromo/{{ e.ad.avito_id }}" rel="noopener noreferrer" target="_blank">В кабинете</a>{% with acc = {"id": e.account_id}, r = e.ad %}{% include "_ads_bid_button.html" %}{% endwith %}</div></li>{% endfor %}</ul>
+{% else %}<p class="dash-empty">Таких объявлений нет: всё, на что ушла реклама, продавалось</p>{% endif %}</section>
+</div>
+
+{# ---- the table ---- #}
+<section class="card ads-table-card">
+<div class="ads-thead"><div class="dash-seg ads-group" role="group" aria-label="Группировка">{% for key, (label, lv) in groupings.items() %}<a href="{{ url(g=lv) }}" class="{{ 'on' if key == grouping else '' }}"{% if key == grouping %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
 <div class="ads-tools">
 <details><summary class="btn btn--secondary btn--sm">Группировка: {% for l in data.levels %}{{ levels[l] }}{% if not loop.last %} → {% endif %}{% endfor %}</summary>
-<form method="get" action="/economics/ads" class="ads-pop"><input type="hidden" name="start" value="{{ data.since }}"><input type="hidden" name="end" value="{{ data.until }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}{% if data.only %}<input type="hidden" name="f" value="{{ data.only }}">{% endif %}
-<div class="ads-levels">{% for n in range(levels|length) %}<label for="ads-l{{ n }}" class="small">Уровень {{ n + 1 }}</label><select id="ads-l{{ n }}" name="l" class="input input--sm"><option value="">—</option>{% for key, label in levels.items() %}<option value="{{ key }}"{% if data.levels[n] == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endfor %}</div>
-<p class="xs muted">Уровни идут сверху вниз, «—» выключает уровень, повтор не учитывается. «Объявление» — последний уровень: ниже него ничего нет. Выбор запоминается.</p>
-<button class="btn btn--primary btn--sm">Показать</button> <a class="btn btn--ghost btn--sm" href="{{ url(g=['account', 'brand', 'ad']) }}">По умолчанию</a></form></details>
+<form method="get" action="/economics/ads" class="ads-pop"><input type="hidden" name="start" value="{{ data.since }}"><input type="hidden" name="end" value="{{ data.until }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}{% if data.query %}<input type="hidden" name="q" value="{{ data.query }}">{% endif %}
+<div class="ads-levels">{% for n in range(levels|length) %}<label for="ads-l{{ n }}" class="small">Уровень {{ n + 1 }}</label><select id="ads-l{{ n }}" name="l" class="select"><option value="">—</option>{% for key, label in levels.items() %}<option value="{{ key }}"{% if data.levels[n] == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endfor %}</div>
+<p class="xs muted">Свои уровни: модель, ширина, профиль, диаметр. «—» выключает уровень. «Объявление» — последний уровень. Выбор запоминается.</p>
+<button class="btn btn--primary btn--sm">Показать</button></form></details>
 <details><summary class="btn btn--secondary btn--sm">Колонки</summary>
 <form method="post" action="/economics/ads/columns" class="ads-pop"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ here }}">
 {% for key, label, tip in columns %}<label class="check small"><input type="checkbox" name="show" value="{{ key }}"{% if key not in hidden %} checked{% endif %}>{{ label }}</label>{% endfor %}
 <p class="xs muted">Колонки, пустые у всех объявлений, не показываются. Выбор запоминается.</p><button class="btn btn--primary btn--sm">Сохранить</button></form></details>
-</div>
-</div>
-<div class="card-head"><div>
-{% if data.comparison_incomplete %}<p class="small muted">Данные за выбранный или предыдущий период неполные; сравнение может быть неточным.</p>{% endif %}
-{% for acc in data.accounts %}<p class="small muted"><b>{{ acc.name }}</b>. Расходы загружены за {{ acc.covered }} из {{ data.days }} дн{% if acc.covered < data.days %}. — период неполный, суммы меньше настоящих{% endif %}.{% if acc.error %} Последний сбор не удался: {{ acc.error }}{% endif %}{% if acc.bids_of %} Цена просмотра прочитана у {{ acc.bids_read }} из {{ acc.bids_of }} объявлений{% if acc.bids_read < acc.bids_of %}, остальные дочитываются{% endif %}.{% endif %}</p>{% endfor %}
 </div></div>
 {% if data.rows %}
-{% set t = data.total %}
-<div class="ads-wrap" data-m-scroll><table class="table table--plain table--econ" id="ads-tree" data-m-scroll>
+<div class="table-x ads-wrap"><table class="table table--plain table--econ" id="ads-tree">
 <thead><tr><th>{% for l in data.levels %}{{ levels[l] }}{% if not loop.last %} → {% endif %}{% endfor %}</th>
 {% for key, label, tip in shown %}<th class="{{ 'num' if key != 'bid' else '' }}{% if key == data.sort %} is-sorted{% endif %}">{% if key == "bid" %}{{ label }}{% else %}<a href="{{ url(s=key, d='asc' if key == data.sort and data.desc else '') }}"{% if key == data.sort %} aria-sort="{{ 'descending' if data.desc else 'ascending' }}"{% endif %}>{{ label }}{% if key == data.sort %} {{ "▼" if data.desc else "▲" }}{% endif %}</a>{% endif %}<span class="help-q" tabindex="0" data-tip-title="{{ label }}" data-tip="{{ tip }}">?</span></th>{% endfor %}</tr>
 <tr class="ads-total"><th>Итого <span class="ads-lvl">{{ t.count }} объявл.</span></th>
-{% for key, label, tip in shown %}<th class="num">{% if key != "bid" %}{{ value(key, t.m) }}{{ delta(t.delta, key) }}{% endif %}</th>{% endfor %}</tr></thead>
+{% for key, label, tip in shown %}<th class="num">{% if key != "bid" %}{{ value(key, t.m) }}{% endif %}</th>{% endfor %}</tr></thead>
 <tbody>{% for r in data.rows %}<tr class="ads-{{ r.kind }} d{{ r.depth }}" data-node="{{ r.id }}" data-parent="{{ r.parent }}" data-depth="{{ r.depth }}">
-<td style="padding-left:calc(12px + {{ r.depth }} * 18px)">{% if r.kind == "group" %}{% if not r.leaf_level %}<button type="button" class="ads-tog" aria-expanded="true" hidden>▾</button>{% endif %}<span class="ads-lvl">{{ levels[r.level] }}</span> <span{% if r.label == no_data %} class="muted"{% endif %}>{{ r.label }}</span> <span class="ads-lvl">· {{ r.count }}</span>
+<td style="padding-left:calc(12px + {{ r.depth }} * 18px)">{% if r.kind == "group" %}{% if not r.leaf_level %}<button type="button" class="ads-tog" aria-expanded="true" hidden>▾</button>{% endif %}<span{% if r.label == no_data %} class="muted"{% endif %}>{{ r.label }}</span> <span class="ads-lvl">· {{ r.count }}</span>
 {% elif r.kind == "ad" and not r.ad.avito_id %}<div class="t-name">{{ r.label }}</div><span class="xs muted">продажи клиентов, звонивших в аккаунт, объявление звонка не известно{% if "account" not in data.levels %} · {{ r.account }}{% endif %}</span>
 {% elif r.kind == "ad" %}<div class="t-name"><a class="gname" href="https://www.avito.ru/{{ r.ad.avito_id }}" rel="noopener noreferrer" target="_blank">{{ r.label }}</a></div><span class="xs muted">{{ r.ad.ad_id or "наш Id не известен" }}{% if "account" not in data.levels %} · {{ r.account }}{% endif %}</span>
 {% else %}<span class="small muted">Показаны первые {{ r.shown }} из {{ r.of }}.</span>{% endif %}</td>
-{% for key, label, tip in shown %}{% if r.kind == "more" %}<td></td>{% elif key == "bid" %}{% if r.kind == "ad" and r.ad.avito_id %}{{ bid_cell(r.ad, r.account_id) }}{% else %}<td></td>{% endif %}{% else %}<td class="num">{% if key == "spend" %}<b class="strong">{{ value(key, r.m) }}</b>{% if r.kind == "ad" and r.ad.promo %}<div class="xs muted">продвижение {{ r.ad.promo|money }}</div>{% endif %}{% else %}{{ value(key, r.m) }}{% endif %}{% if key == "margin" and r.m.no_purchase %}<div class="xs muted">без закупки: {{ r.m.no_purchase }}</div>{% endif %}{{ delta(r.delta, key) }}</td>{% endif %}{% endfor %}
+{% for key, label, tip in shown %}{% if r.kind == "more" %}<td></td>{% elif key == "bid" %}{% if r.kind == "ad" and r.ad.avito_id %}{{ bid_cell(r.ad, r.account_id) }}{% else %}<td></td>{% endif %}{% else %}<td class="num">{% if key == "spend" %}<b class="strong">{{ value(key, r.m) }}</b>{% if r.kind == "ad" and r.ad.promo %}<div class="xs muted">продвижение {{ r.ad.promo|money }}</div>{% endif %}{% else %}{{ value(key, r.m) }}{% endif %}{% if key == "margin" and r.m.no_purchase %}<div class="xs muted">без закупки: {{ r.m.no_purchase }}</div>{% endif %}</td>{% endif %}{% endfor %}
 </tr>{% endfor %}</tbody></table></div>
-{% if t.m.no_purchase %}<p class="small muted" style="padding:var(--s-2) var(--s-5) 0">В {{ t.m.no_purchase }} заказах не указана закупка: их выручка учтена, маржа — нет.</p>{% endif %}
+{% if t.m.no_purchase %}<p class="small muted ads-pad">В {{ t.m.no_purchase }} заказах не указана закупка: их выручка учтена, маржа — нет.</p>{% endif %}
 {% elif data.only == "sales" %}
 <div class="empty"><p>Нет объявлений с продажами за период.</p></div>
 {% elif data.only == "spend" %}
 <div class="empty"><p>Нет объявлений с расходами за период.</p></div>
 {% else %}
-<div class="empty"><p>За период нет расходов и продаж по объявлениям.</p></div>
+<div class="empty"><p>За период нет расходов и продаж по объявлениям{% if data.query or data.account or data.brand %} с выбранными фильтрами{% endif %}.</p></div>
 {% endif %}
-{% endif %}
-<div class="card-head"><div><h3 style="font-size:var(--fs-lg)">Без объявления</h3>
-<p class="small muted">Продажи, которые не связаны с объявлением через чат заказа.{% for key, n in data.none.reasons.items() if n %} {{ reasons[key]|capitalize }}: {{ n }}.{% endfor %}</p></div></div>
-<div class="tiles" style="padding:var(--s-4) var(--s-5)">
-<div class="tile"><span class="tile-label">Заказов и продаж</span><span class="tile-value">{{ data.none.count }}</span><span class="tile-sub">{{ data.none.pieces }} шт.</span></div>
-<div class="tile"><span class="tile-label">Выручка</span><span class="tile-value">{{ data.none.revenue|money }}</span><span class="tile-sub">маржа {{ data.none.margin|money }}</span></div>
-</div>
-<div class="card-foot"><p class="small muted">Как читать: строка группы складывает свои объявления, формулы считаются от сумм группы. «Без данных» — у объявления нет нашего Id или его позиции нет в каталоге. Сортировка — по клику на заголовок: первый клик — по убыванию, второй — по возрастанию; сортируются строки внутри каждой группы, прочерки внизу. Стрелка под суммой — изменение против прошлого периода той же длины: зелёная — к лучшему, красная — к худшему. Прочерк — делить не на что. Подробности формулы — в «?» у заголовка. «Цена просмотра на Авито» читается не чаще раза в сутки у объявлений, за которые Авито брал деньги в последние 30 дней, по очереди; подробности — по «подробнее»; если цены ещё нет, причина — в подсказке.</p></div>
+<p class="small muted ads-pad" data-ads-none><b>Без объявления:</b> {{ data.none.count }} заказов и продаж, {{ data.none.pieces }} шт., выручка {{ data.none.revenue|money }}, маржа {{ data.none.margin|money }} — не связаны с объявлением через чат или звонок.{% for key, n in data.none.reasons.items() if n %} {{ reasons[key]|capitalize }}: {{ n }}.{% endfor %}</p>
 </section>
+<script type="application/json" id="ads-data">{{ chart|tojson }}</script>
+{% endif %}
+</div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='ads_tree.js') }}"></script><script src="{{ url_for('static', filename='ads_date_range.js') }}" defer></script>
+{% block scripts %}<script src="{{ url_for('static', filename='vendor/chart-4.4.1.umd.min.js') }}" defer></script><script src="{{ url_for('static', filename='ads_tree.js') }}"></script><script src="{{ url_for('static', filename='ads_date_range.js') }}" defer></script><script src="{{ url_for('static', filename='ads_view.js') }}" defer></script>
 {% endblock %}
