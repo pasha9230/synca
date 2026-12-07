@@ -427,7 +427,7 @@ def test_the_pages_upload_make_sent_and_undo(tmp_path):
     answer_id = int(response.headers["Location"].rsplit("/", 1)[1])
     page = client.get("/orders/km/files/%d" % answer_id).get_data(as_text=True)
     assert "Итого: Списать 4" in page and "data-km-line" in page and 'action="/orders/km/files/%d/sent"' % answer_id in page
-    assert client.get("/orders/km/files/%d/download" % answer_id).data[:2] == b"PK"
+    assert client.get("/orders/km/files/%d/download.xlsx" % answer_id).data[:2] == b"PK"
     assert post(client, "/orders/km/files/%d/sent" % answer_id, tok).status_code == 302 and mark_of(conn, one) == "2026-11-26"
     assert post(client, "/orders/km/files/%d/sent" % answer_id, tok).status_code == 302                  # the double press: nothing
     assert km_files.get_file(conn, answer_id)["marked"] == [[one, "2026-11-26", km_files._last_mark_event(conn, one)]]
@@ -452,14 +452,14 @@ def test_the_operator_looks_the_point_and_the_viewer_never(tmp_path):
     file_id = km_files.make_ours(conn, [one], dt.date(2026, 11, 26), NOW, "owner")
     chats, _ = person(app, "chats")
     assert chats.get("/orders/km?tab=files").status_code == 200 and chats.get("/orders/km/files/%d" % file_id).status_code == 200
-    assert chats.get("/orders/km/files/%d/download" % file_id).status_code == 200
+    assert chats.get("/orders/km/files/%d/download.xlsx" % file_id).status_code == 200
     assert "data-km-sent" not in chats.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
     for url in ("/orders/km/file", "/orders/km/answer", "/orders/km/files/%d/sent" % file_id, "/orders/km/files/%d/unsend" % file_id,
                 "/orders/km/files/%d/layout" % file_id):
         assert chats.post(url, data={"csrf": "tok", "order": str(one)}).status_code == 403
     for role in ("viewer", "point"):
         other, _ = person(app, role, point_id=orders.get_card(conn, one)["point_id"] if role == "point" else None)
-        for url in ("/orders/km?tab=files", "/orders/km?tab=history", "/orders/km/files/%d" % file_id, "/orders/km/files/%d/download" % file_id):
+        for url in ("/orders/km?tab=files", "/orders/km?tab=history", "/orders/km/files/%d" % file_id, "/orders/km/files/%d/download.xlsx" % file_id):
             assert other.get(url).status_code == 403
         assert other.post("/orders/km/files/%d/sent" % file_id, data={"csrf": "tok"}).status_code == 403
     assert mark_of(conn, one) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW

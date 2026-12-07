@@ -23,8 +23,8 @@
 </div></section>
 {% else %}
 <div class="row" style="gap:8px;flex-wrap:wrap;margin:var(--s-2,8px) 0">
-<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/download" data-km-download>{{ "Скачать ответ" if f.kind == "answer" else "Скачать" }}</a>
-{% if f.kind == "answer" %}<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/source">Файл MIM</a>{% endif %}
+<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/download.xlsx" data-km-download>{{ "Скачать ответ" if f.kind == "answer" else "Скачать" }}</a>
+{% if f.kind == "answer" %}<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/source.xlsx">Файл MIM</a>{% endif %}
 {% if f.status == "new" and can_post("orders_km_file_sent") %}<form method="post" action="/orders/km/files/{{ f.id }}/sent" class="inline" data-once data-confirm-title="Отметить файл отправленным?" data-confirm="Заказы со «Списать» ({{ f.orders|length }}) получат отметку «Списание» сегодняшним днём, галочка в Google-таблице появится сама." data-confirm-ok="Отправил"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary" data-km-sent>Отправил</button></form>{% endif %}
 {% if f.status == "sent" and can_post("orders_km_file_unsend") %}<form method="post" action="/orders/km/files/{{ f.id }}/unsend" class="inline" data-once data-confirm-danger data-confirm-title="Отменить отправку?" data-confirm="Снимутся только отметки, которые поставила эта отправка. Отмеченные раньше не тронутся. Всё пишется в журнал заказа." data-confirm-ok="Отменить отправку"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" data-km-unsend>Отменить отправку</button></form>{% endif %}
 <button class="btn btn--secondary" disabled title="после подключения почты">Отправить письмом</button>

@@ -225,12 +225,12 @@ def register(app) -> None:
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    @app.route("/orders/km/files/<int:file_id>/download")
+    @app.route("/orders/km/files/<int:file_id>/download.xlsx")
     @login_required
     def orders_km_file_download(file_id):
         return _send_file(file_id, False)
 
-    @app.route("/orders/km/files/<int:file_id>/source")
+    @app.route("/orders/km/files/<int:file_id>/source.xlsx")
     @login_required
     def orders_km_file_source(file_id):
         return _send_file(file_id, True)

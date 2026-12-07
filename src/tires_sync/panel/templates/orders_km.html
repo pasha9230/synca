@@ -78,7 +78,7 @@
 <thead><tr><th>Файл</th><th>Создан</th><th>Шт</th><th>Списать / не списывать / не заказ ИМ</th><th>Статус</th><th></th></tr></thead><tbody>
 {% for f in files %}<tr data-km-file="{{ f.id }}"><td><a href="/orders/km/files/{{ f.id }}">{{ f.title }}</a></td><td class="small">{{ f.created_at|short_dt }} · вручную</td><td>{{ f.pieces }}</td>
 <td>{{ f.write_off }} / {{ f.keep }} / {{ f.foreign_pcs }}</td><td>{% if f.status == "sent" %}отправлен {{ f.sent_at|short_dt }}{% else %}<b>{{ f.status_name }}</b>{% endif %}</td>
-<td><a class="btn btn--secondary btn--xs" href="/orders/km/files/{{ f.id }}/download">Скачать</a></td></tr>
+<td><a class="btn btn--secondary btn--xs" href="/orders/km/files/{{ f.id }}/download.xlsx">Скачать</a></td></tr>
 {% else %}<tr><td colspan="6" class="muted">Файлов пока нет. Наш файл — кнопкой «Сформировать файл на списание» во вкладке «К списанию».</td></tr>{% endfor %}
 </tbody></table></div></section>
 <p class="small muted">«Отправил» (в карточке файла) — заказы со «Списать» отмечаются сами, галочка в Google-таблице появится сама. Ошиблись — «Отменить отправку» (в журнал).</p>
