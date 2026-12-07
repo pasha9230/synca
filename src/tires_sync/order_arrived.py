@@ -112,6 +112,9 @@ def untold(conn, now: str, grace: int = GRACE_MINUTES) -> List[Dict]:
     """The orders on «Товар на точке» whose client was not told, longer than `grace` minutes there: [{card, reason}]. Not an order to another
     city (order_intercity): its client hears nothing of a pickup."""
     out = []
+    from . import message_texts
+    if not message_texts.enabled(conn, "arrived"):                     # ТЗ 108: «можно забирать» switched off: nobody is to be told of it
+        return out
     for (card_id,) in conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code = 'at_point' AND NOT EXISTS "
                                    "(SELECT 1 FROM order_intercity i WHERE i.order_id = c.id AND i.enabled = 1) ORDER BY c.id").fetchall():
         card = orders.get_card(conn, card_id)
@@ -163,8 +166,8 @@ def check(conn, now: str, tell: Tell, tell_point: Optional[Callable[[dict, str],
         conn.commit()
         text = "Заказ №%s: %s — %s. %s: %s" % (label, LINE.lower(), why, act, _link(conn, card["id"]))
         if order_points.of_account(conn, card["id"]) is not None:
-            if tell_point is not None:                                  # the point's own account: the point, never the office
-                from . import message_texts                             # the owner's words («Шаблоны сообщений»)
+            from . import message_texts                                 # the owner's words («Шаблоны сообщений»)
+            if tell_point is not None and message_texts.enabled(conn, message_texts.UNTOLD_POINT):   # the point's own account: the point, never the office (ТЗ 108: unless off)
                 tell_point(card, message_texts.text(conn, message_texts.UNTOLD_POINT, order_label=label, why=why))
         else:
             tell(order_alerts.told_people(conn, card["id"], [owner]), text)      # its responsible only (the owner 2026-11-03)

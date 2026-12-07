@@ -144,7 +144,13 @@ def _send(conn, card_id, who: dict, task: dict, now: str, author: str, send) -> 
 
 def _tell(conn, card_id, who: dict, webmim_id: str, now: str, author: str, send) -> str:
     """The message `who` of the order once per WebMIM order."""
+    from . import message_texts
     try:
+        if not message_texts.enabled_name(conn, who["template"]):         # ТЗ 108: switched off: no task, nothing goes
+            line = "%s «%s» не отправлено: %s." % (who["Whom"], who["template"], message_texts.OFF_RESULT)
+            orders.add_event(conn, card_id, now, who.get("author", AUTHOR), "chat", line, level="grey")
+            conn.commit()
+            return line
         template = _template(conn, who, card_id, now)
         if template is None:
             return _not_sent(conn, card_id, who, now, "шаблона с таким именем «%s» нет (переименован или удалён)." % who["whom"],
@@ -228,7 +234,10 @@ def send_waiting(conn, card_id, now: str, author: str, deliver: Optional[Deliver
     waiting, left = [], []                         # both found first: the first send brings every task of the card up to date
     try:
         card = orders._row(conn, card_id)
+        from . import message_texts
         for who, send in whom:
+            if not message_texts.enabled_name(conn, who["template"]):     # ТЗ 108: switched off: it waits for nothing
+                continue
             row = conn.execute("SELECT id FROM order_template WHERE name = ? AND audience = ? ORDER BY id LIMIT 1",
                                (who["template"], who["audience"])).fetchone()
             if row is None:

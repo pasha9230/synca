@@ -302,6 +302,9 @@ def tell_shipped(conn, card_id, now: str, who: str, deliver) -> Tuple[bool, str]
         logging.getLogger("tires_sync.orders").exception("the message of the shipped order %s", card_id)
         return False, "Клиенту сообщение «заказ отправлен» не отправлено: менеджер отправит его сам."
     sent = line.startswith("Клиенту отправлено")
+    from . import message_texts
+    if message_texts.OFF_RESULT in line:                                  # ТЗ 108: switched off, nobody sends it
+        return False, "Клиенту сообщение «заказ отправлен» не отправлено: оно выключено в «Шаблонах сообщений»."
     return sent, ("Клиенту отправлено сообщение «заказ отправлен»." if sent else
                   "Клиенту сообщение «заказ отправлен» не отправлено: менеджер отправит его сам.")
 
