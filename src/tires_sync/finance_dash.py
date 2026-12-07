@@ -428,7 +428,7 @@ def summary(f: dict, start: str, end: str, chosen: Optional[Dict[str, str]] = No
 
 # the cards of the page: (key, name, kind: money / pct / count / num, «больше — лучше»)
 CARDS = (("revenue", "Оборот", "money", True), ("profit", "Наценка", "money", True),
-         ("terms", "Бонус и ЕЖ поставщика (уже в наценке)", "money", True),           # «Условия расчёта» (the owner 2026-12-01): only when the page adds it
+         ("terms", "Бонус + ЕЖ", "money", True),           # «Условия расчёта» (the owner 2026-12-01): only when the page adds it
          ("expenses", "Расходы", "money", False),
          ("net", "Чистая прибыль", "money", True), ("margin", "Маржинальность", "pct", True), ("net_margin", "Чистая рентабельность", "pct", True),
          ("expense_share", "Доля расходов в наценке", "pct", False), ("pieces", "Шин продано", "count", True), ("per_day", "Шин в день", "num", True),
