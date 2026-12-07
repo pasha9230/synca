@@ -13,7 +13,7 @@ SEASON_WORD = {Season.WINTER: "зимняя", Season.SUMMER: "летняя", Sea
 MAX_LENGTH = 6000
 
 ALLOWED = (
-    "title", "title_ru", "brand", "brand_ru", "brand_full", "model", "size", "size_slash", "indexes", "season",
+    "title", "title_ru", "brand", "brand_ru", "brand_full", "model", "size", "size_slash", "size_space", "indexes", "season",
     "code", "country", "made_in", "price", "search", "stock", "old_model", "new_only",
 )
 NEW_ONLY = "{new_only}"     # a line marker, not a value: the line is left out for a position with the supplier's age note (owner, 2026-10-26)
@@ -48,6 +48,7 @@ PLACEHOLDER_HELP = {
     "model": "модель как в Авито",
     "size": "размер, например 205/55 R16",
     "size_slash": "размер, например 205/55/16",
+    "size_space": "размер через пробел, например 215 55 16",
     "indexes": "индексы скорости и нагрузки, например T 94",
     "season": "сезон: зимняя, летняя или всесезонная",
     "code": "артикул производителя",
@@ -156,7 +157,8 @@ def values(c: Candidate, price: int, old_model: str = "") -> Dict[str, str]:
         "title": o.name_orig, "title_ru": o.name, "brand": c.avito_brand, "brand_ru": brand_ru,
         "brand_full": BRAND_FULL.get(c.avito_brand) or ("%s / %s" % (c.avito_brand, brand_ru) if brand_ru else c.avito_brand),
         "model": c.avito_model, "size": "%d/%d R%d" % (o.width, o.height, o.diameter),
-        "size_slash": "%d/%d/%d" % (o.width, o.height, o.diameter), "indexes": speed_load,
+        "size_slash": "%d/%d/%d" % (o.width, o.height, o.diameter),
+        "size_space": "%d %d %d" % (o.width, o.height, o.diameter), "indexes": speed_load,
         "season": SEASON_WORD.get(o.season, ""), "code": o.code, "country": brand_country(c),
         "made_in": MADE_IN_TEXT if MADE_IN_CHINA.search(AGE_NOTE.sub(" ", o.name_orig or "")) else "",     # the whole line (the owner 2026-10-30)
         "price": str(price), "search": search_variants(o.width, o.height, o.diameter), "stock": stock_text(o.stock),

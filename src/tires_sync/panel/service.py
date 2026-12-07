@@ -676,7 +676,7 @@ def catalog_preview(conn, settings, parsed, ref, goods_id, today, gone_since="")
         state, reason = "no", OUT_OF_STOCK_TEXT + (" (нет у поставщика с %s.%s.%s)" % (day[8:10], day[5:7], day[:4]) if day else "")
     accounts = connections.list_feed_accounts(conn)
     account = accounts[0] if accounts else None
-    eff = connections.effective_settings(conn, account["id"], settings) if account else settings
+    eff = connections.effective_settings(conn, account["id"], settings, account_brands=False) if account else settings
     cand = ev.ok.get(goods_id)
     data = {"goods_id": goods_id, "name": offer.name_orig or offer.name, "code": offer.code, "stock": offer.stock,
             "image": offer.image, "built": cand is not None, "state": state, "reason": reason,

@@ -18,6 +18,7 @@ BEFORE = {
     "/accounts/1/addresses/split": [("csrf", "tok"), ("on", "1")],        # «Не повторять адрес на других аккаунтах» (2026-12-05): new on «Адреса»
     "/connections/accounts": [("csrf", "tok"), ("name", "")],
     "/connections/accounts/1/brand-pricing": [("brands", ""), ("csrf", "tok")],
+    "/connections/accounts/1/brands/preview": None,                       # «Бренды» (2026-12-07): new tab, checkboxes checked below by name
     "/connections/accounts/1/contact-name": [("contact_name", ""), ("csrf", "tok")],
     "/connections/accounts/1/exclude-types": None,                        # checkboxes: checked below by name
     "/connections/accounts/1/keys": [("client_id", ""), ("client_secret", ""), ("csrf", "tok")],
@@ -35,6 +36,7 @@ BEFORE = {
 }
 NAMES = {                                                                 # the forms with radios/checkboxes: the names of their fields
     "/connections/accounts/1/exclude-types": {"csrf", "exclude_types"},
+    "/connections/accounts/1/brands/preview": {"csrf", "on"},
     "/connections/accounts/1/modes": {"csrf", "feed_enabled", "chats_enabled", "chats_send"},
     "/connections/accounts/1/price-push": {"csrf", "mode"},
     "/connections/accounts/1/stock": {"csrf", "mode", "codes", "cap", "steps", "exclude"},
@@ -132,6 +134,9 @@ def test_each_form_saves_as_before(tmp_path):
         if action.endswith("/keys"):
             data.update(client_id="", client_secret="")                               # empty: the keys stay as they are
         reply = client.post(action, data=data)
+        if action.endswith("/brands/preview"):                                         # «Бренды»: a window «было → станет», nothing saved yet
+            assert reply.status_code in (200, 302) and not conn.execute("SELECT 1 FROM account_brand_off").fetchone(), action
+            continue
         assert reply.status_code == 302, action
         assert reply.headers["Location"].startswith("/connections/avito/1") or reply.headers["Location"].startswith("/accounts/1/"), action
     after = forms_of(client.get("/connections/avito/1").get_data(as_text=True))
@@ -143,7 +148,7 @@ def test_the_tabs_and_every_block_in_its_tab(tmp_path):
     app, conn, client = setup(tmp_path)
     page = client.get("/connections/avito/1").get_data(as_text=True)
     tabs = re.findall(r'data-acc-tab="([a-z]+)"', page)
-    assert tabs == ["main", "ads", "addr", "price", "stock", "conn"]
+    assert tabs == ["main", "ads", "brands", "addr", "price", "stock", "conn"]     # «Бренды» (2026-12-07): new
     panes = {m.group(1): m.start() for m in re.finditer(r'<div class="acc-pane" id="pane-([a-z]+)"', page)}
     assert list(panes) == tabs
     order = sorted(panes.items(), key=lambda kv: kv[1])

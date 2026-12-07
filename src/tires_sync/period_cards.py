@@ -31,7 +31,7 @@ def specs(c: dict) -> List[dict]:
                 "big": ("Чистая прибыль", _rub(n["net"]), OK if n["net"] >= 0 else ERR,
                         "%s в день · %s от продаж" % (_rub(c["net_per_day"]), _pct(n["net_margin"]))),
                 "rows": [("Продажи клиентам", _rub(n["revenue"]), INK, False, None), ("Наценка (валовая прибыль)", _rub(n["profit"]), INK, False, None)]
-                + ([("Бонус и ЕЖ поставщика (уже в наценке)", _rub(c["terms"]) if c["terms"] is not None else "нет условий", MUTED, False, None)]
+                + ([("Бонус + ЕЖ (входит в прибыль)", _rub(c["terms"]) if c["terms"] is not None else "нет условий", MUTED, False, None)]
                    if c.get("has_terms") else []) + [
                          ("Расходы всего", "− " + _rub(c["expenses"]), ERR, False, None), ("выплаты точкам", _rub(c["points"]), MUTED, True, None),
                          ("Авито", _rub(c["avito"]), MUTED, True, None), ("подписки и прочее", _rub(c["other"]), MUTED, True, None),
