@@ -21,6 +21,7 @@ from .. import order_partial as order_partial_store
 from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
+from .. import webmim_orders
 from . import economics_view, service
 from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
@@ -2250,6 +2251,7 @@ def register(app) -> None:
         conn = get_conn()
         card_or_404(conn, card_id)
         found, confirm, other = request.form.get("found") == "1", request.form.get("confirm", ""), request.form.get("other") == "1"
+        manual = request.form.get("found") == "manual"          # «недосоздан», the rest added in the cabinet by hand (webmim_create.manual_done)
         session.pop("webmim_check", None)
         state = webmim_create.get_state(conn, card_id)
         server = state["server"] if state else webmim_match.current_server(conn)    # the cabinet of the press, not of today's choice
@@ -2257,8 +2259,14 @@ def register(app) -> None:
         try:
             known = bool(state and state["webmim_id"])           # «Заказа нет» reads the order the button made first (webmim_create._gone)
             if (found or known) and server in webmim_create.CREATE_SERVERS and app.config.get("SECRET_BOX") is not None:
-                client = webmim_match.client_for(conn, app.config["SECRET_BOX"], app.config.get("WEBMIM_HTTP") or urllib_transport, server)
-            if found and not confirm:
+                try:
+                    client = webmim_match.client_for(conn, app.config["SECRET_BOX"], app.config.get("WEBMIM_HTTP") or urllib_transport, server)
+                except webmim_orders.OrdersError:
+                    if not manual:
+                        raise
+            if manual:
+                flash(webmim_create.manual_done(conn, card_id, client, local_iso(), author(), request.form.get("checked") == "1"), "ok")
+            elif found and not confirm:
                 seen = webmim_create.check(conn, card_id, client, local_iso(), webmim_id=request.form.get("webmim_id", ""),
                                            number=request.form.get("webmim_number", ""), other=other)
                 session["webmim_check"] = dict(seen, card=card_id, other_ok=other)

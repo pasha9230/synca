@@ -485,16 +485,45 @@ def card_block(conn, card: dict, with_hints: bool = True) -> dict:
     if order is not None and (card["id"] in foreign_cards(conn, snap) if card.get("id") is not None
                               else foreign(card, {i["goods_id"] for i in items}, order)):
         alien, order = order, None                                     # the number of another customer's order: no pair, grey
-    out = {"server": webmim_orders.SERVER_NAMES[server], "seen_at": seen_at(conn, server), "order": order, "differences": [], "hints": [], "purchase": {},
+    out = {"server": webmim_orders.SERVER_NAMES[server], "seen_at": seen_at(conn, server), "stale": stale(conn, server), "order": order,
+           "differences": [], "hints": [], "purchase": {},
            "test": server != "prod", "test_order": test_order, "borrowed": borrowed, "foreign": alien,
            "not_found": bool(order is None and alien is None and not test_order and not borrowed
                              and ((card.get("webmim_number") and not refused(card.get("webmim_number"))) or card.get("webmim_id")))}
+    if out["not_found"]:
+        out["made"] = made_here(conn, card, server)
     if order is not None:
         out["differences"] = differences(items, order)
         out["purchase"] = purchase_check(ordered, order)
     elif with_hints and server == "prod" and not out["not_found"] and alien is None and not test_order and not borrowed and card.get("deal_kind") != "stock":
         out["hints"] = hints(card, items, snap, taken(conn, snap))
     return out
+
+
+def stale(conn, server: str) -> str:
+    """Why the snapshot of WebMIM's orders stands still, for the card and «Сверка с WebMIM»: the login or the password of the API user was
+    refused and the hourly reading does not knock again (run, _refused_before) — then every new order reads as «нет в снимке». '' when not."""
+    if not _refused_before(conn):
+        return ""
+    at = seen_at(conn, server)
+    try:
+        since = " с " + datetime.fromisoformat(moscow(at)).strftime("%d.%m %H:%M") if at else ""
+    except ValueError:
+        since = ""
+    return ("Снимок заказов WebMIM не обновляется%s: логин или пароль API-пользователя не приняты. Обновите пароль или нажмите проверку в "
+            "«Подключения → WebMIM → Заказы в WebMIM»: до этого новые заказы WebMIM в сверке не видны." % since)
+
+
+def made_here(conn, card: dict, server: str) -> Optional[dict]:
+    """The card's WebMIM order made by the button «Оформить в WebMIM» on this server (webmim_create), not in the snapshot yet: {"at" (Moscow
+    time of the press), "state", "empty" (the button's last result says no position went in)}; None: the number came otherwise."""
+    if card.get("id") is None or not card.get("webmim_id"):
+        return None
+    row = conn.execute("SELECT first_at, state, result FROM webmim_create WHERE order_id = ? AND server = ? AND webmim_id = ?",
+                       (card["id"], server, str(card["webmim_id"]))).fetchone()
+    if row is None:
+        return None
+    return {"at": row[0], "state": row[1], "empty": row[1] != "done" and "пока пустой" in (row[2] or "")}
 
 
 def draft(order: dict) -> bool:
@@ -534,7 +563,7 @@ def reconcile(conn, today: date, days: int = DAYS) -> dict:
         card["hints"] = hints(card, goods.get(card["id"], []), snap, busy) if server == "prod" else []
         unpaired.append(card)
     alone = [o for o in snap if o["id"] not in busy and o["create_date"] >= start]
-    return {"server": webmim_orders.SERVER_NAMES[server], "seen_at": seen_at(conn, server), "days": days, "paired": len(busy),
+    return {"server": webmim_orders.SERVER_NAMES[server], "seen_at": seen_at(conn, server), "stale": stale(conn, server), "days": days, "paired": len(busy),
             "unpaired": unpaired, "not_found": not_found, "lonely": [o for o in alone if not draft(o)], "drafts": [o for o in alone if draft(o)],
             "shared": [{"order": by_id[k], "cards": v} for k, v in shared(conn, snap).items()], "total": len(snap), "test": server != "prod"}
 

@@ -8,7 +8,7 @@ import base64
 import inspect
 import json
 import urllib.parse
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import reliability
 from .transport import Transport, urllib_transport
@@ -21,6 +21,7 @@ DEFAULT_SERVER = "test"
 WRONG_PASSWORD = "неверный логин или пароль"
 CABINET_QUICK = 5.0          # seconds of the cabinet's list right after a press (webmim_cabinet.after_place): one attempt
 QUICK = 3.0                  # seconds of a quick read (OrdersClient.order after a press): one attempt
+STOCK_QUICK = 8.0            # seconds of the check of the supplier's stock before a press (OrdersClient.assessment): one attempt
 OPENAPI_PATH = "/api/v3/api/open-api/file/api.v2.openapi.yaml"
 DICTIONARIES = (
     ("payment_types", "/api/v2/account/payment-types"),
@@ -302,6 +303,24 @@ class OrdersClient:
         data = self.post("/api/v2/orders/%s/items" % _order_id(order_id),
                          {"goodsId": str(goods_id), "territoryId": str(territory_id), "stockType": int(stock_type), "quantity": int(quantity)})
         return data if isinstance(data, dict) else {}
+
+    def assessment(self, pairs: List[Tuple[str, str]]) -> list:
+        """POST /api/v2/assessment/goods-pack («Проценка», a read: nothing is made, docs/integrations/webmim-api.v2.openapi.yaml): the supplier's
+        positions of these (article, brand) pairs now — `available_quantity`, `storage_id`, `goods_id`. One attempt of STOCK_QUICK seconds,
+        outside the breaker (a check before a press must not hold it up nor count as WebMIM down). OrdersError: not read."""
+        self.token()
+        path = "/api/v2/assessment/goods-pack"
+        body = json.dumps({"search": [{"code": c, "brand": b} for c, b in pairs]}, ensure_ascii=False).encode("utf-8")
+        status, _, raw = self._authorized_full(path, method="POST", body=body, timeout=STOCK_QUICK)
+        if status != 200:
+            raise OrdersError("%s: код %s." % (path, status), status)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            raise OrdersError("%s: ответ не разобран." % path, status)
+        if not isinstance(data, list):
+            raise OrdersError("%s: ответ не список позиций." % path, status)
+        return [row for row in data if isinstance(row, dict)]
 
     def version(self) -> str:
         data = self.get("/api/v2/version")

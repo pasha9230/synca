@@ -483,6 +483,41 @@ def resolve(conn, card_id, found: bool, now: str, author: str, webmim_id: str = 
     return text
 
 
+def manual_done(conn, card_id, client, now: str, author: str, checked: bool = False) -> str:
+    """«Заказ есть: проверить в WebMIM» of an order «недосоздан» whose missing positions a person added in WebMIM's cabinet by hand: the order
+    the button made is read (its positions, GETs only, no snapshot needed) and, every position there, the mark becomes «оформлен» (the stage
+    and the messages are left as they are). WebMIM not read (no client, the login refused, the network): only with `checked` — the person's
+    own word that the cabinet holds them all. Something missing in what was read: OrderError, nothing changes. A record of the journal."""
+    card = orders.get_card(conn, card_id)
+    state = get_state(conn, card_id)
+    if not state or state["state"] != "partial" or not state["webmim_id"] or str(card.get("webmim_id") or "") != state["webmim_id"]:
+        raise orders.OrderError("Снимать нечего: заказ не «недосоздан» кнопкой (или ID WebMIM в карточке изменён вручную).")
+    wanted, names, _ = _wanted(conn, card)
+    number = card.get("webmim_number") or state["webmim_id"]
+    held, why = None, "API-пользователь WebMIM недоступен панели"
+    if client is not None:
+        try:
+            held = _held(client.items(state["webmim_id"]))
+        except (OSError, webmim_orders.OrdersError) as err:
+            why = _why(err)
+    listed = "; ".join("«%s» %d шт" % (names[g], q) for g, q in wanted.items()) or "позиций поставщика нет"
+    if held is not None:
+        lack = ["«%s»: в WebMIM %d шт, в заказе %d" % (names[g], held.get(g, 0), q) for g, q in wanted.items() if held.get(g, 0) < q]
+        if lack:
+            raise orders.OrderError("В заказе WebMIM №%s не хватает: %s. Добавьте в кабинете и проверьте снова или нажмите «Досоздать в WebMIM». "
+                                    "Отметка не снята." % (number, "; ".join(lack)))
+        text = "Отметка «недосоздан» снята (%s): заказ WebMIM №%s прочитан, все позиции на месте: %s." % (author, number, listed)
+    elif not checked:
+        raise orders.OrderError("Заказ WebMIM №%s не прочитан (%s). Проверьте его в кабинете и, если все позиции там есть, отметьте «я сам "
+                                "проверил в кабинете» и нажмите снова. Отметка не снята." % (number, why))
+    else:
+        text = ("Отметка «недосоздан» снята вручную (%s) без чтения WebMIM (%s): по словам человека, в заказе WebMIM №%s в кабинете есть все "
+                "позиции: %s." % (author, why, number, listed))
+    if (get_state(conn, card_id) or {}).get("state") != "partial":
+        raise orders.OrderError("Отметка изменилась, пока читался WebMIM: обновите страницу.")
+    _finish(conn, card_id, "done", text, now, author, "grey")
+    return text
+
 class _OutOfTime(Exception):
     """The press has spent its BUDGET: the positions left wait for the next press."""
 
@@ -640,10 +675,14 @@ def _press(conn, card_id, client, server: str, now: str, today: date, author: st
         raise orders.OrderError(str(err) + _addresses_hint(client, server, str(err))) from None
     where = "тестовый сервер" if server == "test" else "боевой сервер"
     start = clock()
-    created, chosen = False, ""
+    created, chosen, live = False, "", None
     try:
         try:
             if not webmim_id:
+                short, live = shortages(conn, card, client)              # no empty order of WebMIM for a position the supplier lacks now
+                if short:
+                    return _finish(conn, card_id, "refused", "Заказ в WebMIM не создан: %s. Измените количество или выберите другую позицию, "
+                                   "затем оформите снова." % "; ".join(short), now, author, "red")
                 body, chosen = _payload(conn, card, client)
                 try:
                     made = client.create_order(body)
@@ -664,7 +703,7 @@ def _press(conn, card_id, client, server: str, now: str, today: date, author: st
                                    "добавлены, кнопка остановлена. Сверьте: созданный заказ №%s (id %s)." % (line, order["number"], order["id"]),
                                    now, author, "red")
                 webmim_id, created = order["id"], True
-            return _positions(conn, card, client, webmim_id, where, chosen, now, author, start, clock)
+            return _positions(conn, card, client, webmim_id, where, chosen, now, author, start, clock, live)
         except (OSError, webmim_orders.OrdersError, _OutOfTime) as err:
             if webmim_id:
                 return _finish(conn, card_id, "partial", "Заказ WebMIM недосоздан (%s). Нажмите «Досоздать в WebMIM»: панель прочитает, что уже есть "
@@ -750,28 +789,124 @@ def _held(rows: list) -> Dict[str, int]:
     return held
 
 
-def _positions(conn, card: dict, client, webmim_id: str, where: str, chosen: str, now: str, author: str, start: float, clock) -> dict:
-    """Add what lacks: our quantity of each position less what WebMIM's order holds. More in WebMIM than ours is left as it is and said."""
+SHORT = "недостаточно товара"     # WebMIM's refusal of a position (openapi: «Недостаточно товара на территории N»)
+SHORT_HELP = ("WebMIM даёт заказать через API не всё, что видно в выгрузке и в кабинете (часть может быть в резерве или не продаваться "
+              "через API). Что делать: добавьте позицию в заказ WebMIM №%s вручную в кабинете и нажмите «Заказ есть: проверить в WebMIM» "
+              "(в блоке «WebMIM») — панель прочитает заказ и снимет отметку «недосоздан»; или уменьшите количество в заказе и нажмите "
+              "«Досоздать в WebMIM»; позиция не нужна — удалите её из заказа панели.")
+
+
+def _ident(value) -> str:
+    """An id of WebMIM's JSON (a number or a string) as the digits the panel keeps; '' when it is not one."""
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value if value is not None else "").strip()
+    return text if text.isascii() and text.isdigit() and len(text) <= 20 else ""
+
+
+def last_unload(conn, goods) -> Dict[str, dict]:
+    """goods id → what the last unload said of it (catalog_item): {"stock", "seen" (Moscow time), "gone", "code" (the article), "brand"}."""
+    goods = [str(g) for g in goods]
+    if not goods:
+        return {}
+    rows = conn.execute("SELECT goods_id, last_stock, last_seen, gone_since, json_extract(data, '$.code'), json_extract(data, '$.brand_raw') "
+                        "FROM catalog_item WHERE goods_id IN (%s)" % ", ".join("?" * len(goods)), goods).fetchall()
+    return {str(r[0]): {"stock": int(r[1] or 0), "seen": r[2] or "", "gone": r[3] or "", "code": str(r[4] or "").strip(),
+                        "brand": str(r[5] or "").strip()} for r in rows}
+
+
+def live_stock(conn, client, goods, territory: str) -> Dict[str, int]:
+    """goods id → the pieces the supplier has on `territory` right now, by «Проценка» of WebMIM (POST /api/v2/assessment/goods-pack, a read:
+    the article and the brand from the last unload). Only sure answers: a position without an article or a brand in the unload, missing from
+    the answer, answered for another territory only, or the request failed, is left out — the press then goes on as before (WebMIM itself
+    refuses a position it lacks)."""
+    goods = [str(g) for g in goods]
+    known = last_unload(conn, goods)
+    pairs = sorted({(k["code"], k["brand"]) for k in known.values() if k["code"] and k["brand"]})
+    if not pairs or not territory:
+        return {}
+    try:
+        rows = client.assessment(pairs)
+    except Exception:                                                 # noqa: BLE001 — a check only: never fails nor holds up the press
+        logging.getLogger("tires_sync.orders").warning("the supplier's stock was not read before the press (%s)", ", ".join(goods))
+        return {}
+    out: Dict[str, int] = {}
+    for row in rows:
+        gid, where, qty = _ident(row.get("goods_id")), _ident(row.get("storage_id")), row.get("available_quantity")
+        if gid in goods and where == str(territory) and isinstance(qty, (int, float)) and not isinstance(qty, bool) and qty >= 0:
+            out[gid] = out.get(gid, 0) + int(qty)
+    return out
+
+
+def _short(names: Dict[str, str], goods: str, have: int, qty: int, need: int) -> str:
+    added = "" if need == qty else ", добавить нужно %d" % need
+    return "«%s»: у поставщика сейчас %d шт (в заказе %d%s)" % (names[goods], have, qty, added)
+
+
+def _unload_note(conn, goods: str) -> str:
+    """Why WebMIM may refuse what the panel showed: the stock of the last unload and its time (the unload is hourly)."""
+    seen = last_unload(conn, [goods]).get(goods)
+    if not seen or not seen["seen"]:
+        return ""
+    if seen["gone"]:
+        return " Позиции нет в выгрузке поставщика с %s." % _moment(seen["gone"])
+    return (" В последней выгрузке (%s) было %d шт: выгрузка обновляется раз в час, остаток у поставщика мог уйти или быть в резерве."
+            % (_moment(seen["seen"]), seen["stock"]))
+
+
+def _moment(value: str) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d.%m %H:%M")
+    except ValueError:
+        return str(value)[:16]
+
+
+def shortages(conn, card: dict, client, held: Optional[Dict[str, int]] = None) -> Tuple[List[str], Dict[str, int]]:
+    """(the positions the supplier lacks now, as sentences; the live stock read) for what the press would add: our quantity less `held`."""
+    wanted, names, territory = _wanted(conn, card)
+    held = held or {}
+    need = {g: q - held.get(g, 0) for g, q in wanted.items() if q > held.get(g, 0)}
+    live = live_stock(conn, client, list(need), territory) if need else {}
+    return [_short(names, g, live[g], wanted[g], n) for g, n in need.items() if g in live and live[g] < n], live
+
+
+def _positions(conn, card: dict, client, webmim_id: str, where: str, chosen: str, now: str, author: str, start: float, clock,
+               live: Optional[Dict[str, int]] = None) -> dict:
+    """Add what lacks: our quantity of each position less what WebMIM's order holds. More in WebMIM than ours is left as it is and said.
+    A position the supplier lacks now (live_stock; `live`: read already by the press of a new order) is not sent: WebMIM would refuse it."""
     wanted, names, territory = _wanted(conn, card)
     held = _held(client.items(webmim_id))
-    refused, more = [], []
+    if live is None:
+        _, live = shortages(conn, card, client, held)
+    refused, more, short = [], [], False
     for goods, qty in wanted.items():
         need = qty - held.get(goods, 0)
         if need < 0:
             more.append("«%s»: в WebMIM %d шт, в заказе %d" % (names[goods], held[goods], qty))
         if need <= 0:
             continue
+        if goods in live and live[goods] < need:
+            refused.append(_short(names, goods, live[goods], qty, need) + ", не отправлена")
+            short = True
+            continue
         if clock() - start > BUDGET:
             raise _OutOfTime()
         try:
             client.add_item(webmim_id, goods, territory, need)
         except webmim_orders.OrdersRefused as err:
-            refused.append("«%s» (%d шт): %s" % (names[goods], need, err))
+            lacking = SHORT in str(err).casefold()
+            short = short or lacking
+            refused.append("«%s» (%d шт): %s%s" % (names[goods], need, err, _unload_note(conn, goods) if lacking else ""))
     number = orders._row(conn, card["id"])["webmim_number"] or webmim_id
     tail = (" В WebMIM больше, чем в заказе (не тронуто): %s." % "; ".join(more)) if more else ""
     if refused:
-        return _finish(conn, card["id"], "partial", "Заказ WebMIM №%s недосоздан (%s): позиций %d из %d. WebMIM не добавил: %s.%s Нажмите «Досоздать в WebMIM»."
-                       % (number, where, len(wanted) - len(refused), len(wanted), "; ".join(refused), tail), now, author, "red")
+        made = len(wanted) - len(refused)
+        empty = " Заказ WebMIM пока пустой: в нём нет ни одной позиции." if made == 0 and not any(held.values()) else ""
+        return _finish(conn, card["id"], "partial", "Заказ WebMIM №%s недосоздан (%s): позиций %d из %d. WebMIM не добавил: %s.%s%s %s"
+                       % (number, where, made, len(wanted), "; ".join(refused), tail, empty,
+                          SHORT_HELP % number if short else "Нажмите «Досоздать в WebMIM»."), now, author, "red")
     text = "Оформлен в WebMIM (%s): заказ №%s (id %s), позиций %d из %d%s.%s" % (
         where, number, webmim_id, len(wanted), len(wanted), "; " + chosen if chosen else "", tail)
     return _finish(conn, card["id"], "done", text, now, author, "green")
