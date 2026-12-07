@@ -155,7 +155,7 @@
 {% endif %}
 <p class="small muted ads-pad" data-ads-none><b>Без объявления:</b> {{ data.none.count }} заказов и продаж, {{ data.none.pieces }} шт., выручка {{ data.none.revenue|money }}, маржа {{ data.none.margin|money }} — не связаны с объявлением через чат или звонок.{% for key, n in data.none.reasons.items() if n %} {{ reasons[key]|capitalize }}: {{ n }}.{% endfor %}</p>
 </section>
-<script type="application/json" id="ads-data">{{ chart|tojson }}</script>
+<div hidden id="ads-data" data-json='{{ chart|tojson }}'></div>{# no inline script tag (CSP, test_review3_fixes); tojson escapes the quote, <, > and & #}
 {% endif %}
 </div>
 {% endblock %}

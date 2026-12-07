@@ -38,7 +38,7 @@
 
   // ---- the charts ----
   var src = document.getElementById("ads-data"), data = null;
-  try { data = src ? JSON.parse(src.textContent) : null; } catch (e) { data = null; }
+  try { data = src ? JSON.parse(src.getAttribute("data-json")) : null; } catch (e) { data = null; }
   var charts = [];
   var step = store.get("ads-step") === "week" ? "week" : "day";
 
