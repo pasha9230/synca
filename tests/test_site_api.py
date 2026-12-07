@@ -87,7 +87,7 @@ def test_only_the_digest_is_kept_and_an_unknown_route_answers_json(tmp_path):
     w = world(tmp_path)
     stored = store.get_state(w["conn"], site_api.TOKEN_KEY)
     assert stored != w["key"] and len(stored) == 64
-    r = call(w, "GET", "/catalog")
+    r = call(w, "GET", "/bookings")                                        # not made yet (stage 3); /catalog came with stage 2
     assert r.status_code == 404 and r.get_json()["error"] == "not_found"
 
 

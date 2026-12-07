@@ -989,6 +989,31 @@ CREATE TABLE IF NOT EXISTS order_notice (
 CREATE TABLE IF NOT EXISTS site_order (order_id INTEGER PRIMARY KEY, site_order_id TEXT NOT NULL UNIQUE, linked_at TEXT NOT NULL DEFAULT '');
 -- site_lead: a lead of the site «Стать партнёром» (POST /leads) — its siteId → the request of «B2B → Заявки» (b2b_request kind «partner»).
 CREATE TABLE IF NOT EXISTS site_lead (site_id TEXT PRIMARY KEY, request_id INTEGER NOT NULL, received_at TEXT NOT NULL);
+-- The site, stage 2 (site_catalog / site_orders / site_hooks, 2026-12-07). New tables only.
+-- site_catalog: a position as the site has it (data: TsTire without rev/updatedAt; inner: what an order needs, never sent), rev of its last
+-- change, removed_rev > 0 — taken off the site at that rev. site_order_sync: the version, the rev and the hash of a site's order as the site
+-- saw it last, the statuses for the buyer with their moments (history), the site's own fields. site_test_order: an order the site marked
+-- «test» — never an order of the panel. site_outbox: the webhooks to the site (pending|sent|failed) with their tries.
+CREATE TABLE IF NOT EXISTS site_catalog (
+    goods_id TEXT PRIMARY KEY, hash TEXT NOT NULL, rev INTEGER NOT NULL, data TEXT NOT NULL, inner TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL, removed_rev INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS site_catalog_rev ON site_catalog (rev);
+CREATE TABLE IF NOT EXISTS site_order_sync (
+    order_id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '', history TEXT NOT NULL DEFAULT '[]', site TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS site_order_sync_rev ON site_order_sync (rev);
+CREATE TABLE IF NOT EXISTS site_test_order (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, site_order_id TEXT NOT NULL UNIQUE, data TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+    rev INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', last_error TEXT NOT NULL DEFAULT '',
+    done_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS site_outbox_due ON site_outbox (status, next_at);
 """
 
 

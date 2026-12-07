@@ -3,7 +3,8 @@ a new key revokes the old one, none issued — always refused). Here: the key an
 `Idempotency-Key`, the requests «Перезвоните мне» (a task «Перезвонить» to the manager of the site, a row of the bell) and the journal of
 the notices to the buyer of an order («Уведомления клиенту»: the site's SMS/Telegram/Max and the manager's «Позвонили клиенту»).
 
-Nothing goes to the client, to Avito nor to WebMIM from here. The catalog, the orders of the site and the webhooks are stage 2."""
+Nothing goes to the client, to Avito nor to WebMIM from here. The catalog, the orders of the site and the webhooks are stage 2
+(site_catalog, site_orders, site_hooks)."""
 from __future__ import annotations
 
 import hashlib
@@ -44,9 +45,9 @@ _MOSCOW = timezone(timedelta(hours=3))
 class ApiError(Exception):
     """A refused request: the HTTP status, the code of the contract and a text for the people of the site."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, extra: Optional[dict] = None):
         super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.extra = status, code, message, extra or {}
 
 
 # ---- the key and the settings ------------------------------------------------------------------------------------------------------
@@ -96,8 +97,11 @@ def managers(conn) -> List[dict]:
             if u["active"] and u["role"] in chat_handover.OFFICE]
 
 
-def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, author: str) -> None:
+def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, author: str, hook_url=None) -> None:
+    """`hook_url` None: «Адрес вебхука сайта» is not touched (site_hooks.clean_url: https only, empty — no webhooks)."""
+    from . import site_hooks
     text = str(min_stock_text or "").strip()
+    hook = site_hooks.clean_url(hook_url) if hook_url is not None else None
     if not text.isdigit() or int(text) > MIN_STOCK_MAX:
         raise ValueError("Минимальный остаток: целое число от 0 до %d." % MIN_STOCK_MAX)
     if to and to not in {m["login"] for m in managers(conn)}:
@@ -105,7 +109,11 @@ def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, aut
     store.set_state(conn, MIN_STOCK_KEY, str(int(text)))
     store.set_state(conn, CALLBACKS_KEY, "1" if on else "0")
     store.set_state(conn, MANAGER_KEY, to)
-    store.write_audit(conn, now, author, "site_settings", {"min_stock": int(text), "callbacks": on, "to": to})
+    detail = {"min_stock": int(text), "callbacks": on, "to": to}
+    if hook is not None:
+        store.set_state(conn, site_hooks.URL_KEY, hook)
+        detail["hook"] = bool(hook)
+    store.write_audit(conn, now, author, "site_settings", detail)
 
 
 def recipients(conn) -> List[str]:

@@ -581,8 +581,14 @@ _MORE_TEXTS = {
     # the site of the shop (site_api, 2026-12-07)
     "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
     "site_key_revoke": lambda d: "Ключ API сайта отозван",
-    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s" % (
-        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else ""),
+    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s" % (
+        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else "",
+        "" if "hook" not in d else ", вебхук " + ("задан" if d.get("hook") else "не задан")),
+    "site_webhook_secret": lambda d: "Выпущен новый секрет вебхука сайта (прежний больше не действует)",
+    "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
+    "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),
+    "site_order_cancel": lambda d: "Клиент отменил заказ №%s на сайте%s" % (d.get("order", "—"), (": " + str(d.get("reason"))) if d.get("reason") else ""),
+    "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
     "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",
                                                                                         "closed": "закрыта"}.get(d.get("status"), d.get("status") or "—")),
