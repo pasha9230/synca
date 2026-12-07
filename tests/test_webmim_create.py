@@ -1399,7 +1399,7 @@ def test_the_live_server_is_open_to_a_persons_press_only():
     import pathlib
     assert webmim_create.CREATE_SERVERS == ("test", "prod")
     src = pathlib.Path(webmim_create.__file__).parent
-    callers = sorted(str(f.relative_to(src)) for f in src.rglob("*.py") if f.name != "webmim_create.py"
+    callers = sorted(f.relative_to(src).as_posix() for f in src.rglob("*.py") if f.name != "webmim_create.py"
                      and re.search(r"webmim_create\.(place|_press|resolve)\(", f.read_text(encoding="utf-8")))
     assert callers == ["panel/routes_orders.py"]
 
