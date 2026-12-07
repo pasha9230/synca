@@ -198,7 +198,7 @@ def register(app) -> None:
         offer = live.get(goods_id)
         article = (offer.code if offer else "") or goods_id                         # the maker's article is what the catalog search finds best
         return {"code": article, "catalog_url": "/catalog?" + urlencode({"q": article}), "stock": offer.stock if offer else None,
-                "mim_url": mim_search_url(goods_id, offer.code if offer else "")}
+                "mim_url": "" if own_point() is not None else mim_search_url(goods_id, offer.code if offer else "")}     # the supplier's cabinet: the office only
 
     def _live_offers(conn):
         try:
