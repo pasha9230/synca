@@ -890,6 +890,7 @@ def _cmd_stock_pass(args) -> int:
         parsed, _sha, notes = load_all_parsed(conn, active_settings(conn), Path(args.unload))
         for note in notes:
             print(note)
+        _site_catalog(conn, parsed, ref)
         results = stock_pass(conn, parsed, ref, date.today(), args.feed_root, now=moscow_now())
         failed = [r for r in results if not r.ok]
         tripped = [r for r in results if r.ok and r.guard_tripped]
@@ -982,6 +983,7 @@ def _run_cycle(args) -> int:
         _alert(conn, box, "Tires Sync: поставщик не используется в этом цикле, его объявления удерживаются.\n" + "\n".join(notes))
     _record_probe(conn, parsed, "cycle")
     _record_archive(conn, box, parsed, args.unload)
+    _site_catalog(conn, parsed, ref)
     with feed_lock(args.feed_root):
         results = run_for_accounts(conn, None, ref, date.today(), args.feed_root, parsed=parsed, input_sha=input_sha, now=moscow_now(), wheel_path=wheel_snapshot_path(args.unload))
         if args.publish:
@@ -3003,7 +3005,38 @@ def _cmd_chats_sync(args) -> int:
             return 0
         result = _chats_sync_locked(conn, box, args, now)
     _google_sheet_retries(conn, box, now)
+    _site_tick(conn, box)
     return result
+
+
+def _site_catalog(conn, parsed, ref) -> None:
+    """The catalog of the site (site_catalog.refresh_from: only with the site's key issued) after the cycle and the stock pass read the
+    loads. A failure is only a warning: the feed goes on."""
+    try:
+        from . import site_catalog
+        done = site_catalog.refresh_from(conn, parsed, active_settings(conn), ref, moscow_now().isoformat(timespec="seconds"))
+        if done and (done.get("changed") or done.get("removed")):
+            print("каталог сайта: ревизия %d, изменено %d, снято %d" % (done["rev"], done["changed"], done["removed"]))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: каталог сайта не обновлён (%s)" % type(err).__name__, file=sys.stderr)
+
+
+def _site_tick(conn, box) -> None:
+    """Every minute (chats-sync): the orders of the site that changed (site_orders.sync: version, rev, a webhook) and the webhooks that are
+    due (site_hooks.flush, a few a run). Nothing without the site's key or its address of webhooks. A failure is only a warning."""
+    try:
+        from . import site_api, site_hooks, site_orders
+        if not site_api.has_key(conn):
+            return
+        site_orders.sync(conn, moscow_now().isoformat(timespec="seconds"))
+        done = site_hooks.flush(conn, box, lambda m, u, h, b: urllib_transport(m, u, h, b, timeout=site_hooks.TIMEOUT),
+                                moscow_now().isoformat(timespec="seconds"), time.time)
+        if done["sent"] or done["failed"]:
+            print("вебхуки сайта: доставлено %d, не дошло %d" % (done["sent"], done["failed"]))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: заказы и вебхуки сайта не обработаны (%s)" % type(err).__name__, file=sys.stderr)
 
 
 def _google_sheet_retries(conn, box, now: str) -> None:
