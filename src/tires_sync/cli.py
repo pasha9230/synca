@@ -633,7 +633,7 @@ def _record_economics(conn, parsed, ref) -> None:
         from .settings_store import get_active
         accounts = connections.list_feed_accounts(conn)
         settings = active_settings(conn)
-        effective = connections.effective_settings(conn, accounts[0]["id"], settings) if accounts else settings
+        effective = connections.effective_settings(conn, accounts[0]["id"], settings, account_brands=False) if accounts else settings
         day = (datetime.utcnow() + timedelta(hours=3)).date().isoformat()        # the owner's day: Moscow
         visible = service.hide_excluded(parsed, get_active(conn)[1])
         rows = economics_view.positions(conn, effective, visible, ref, day, terms_store.get_params(conn))

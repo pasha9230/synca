@@ -38,7 +38,7 @@ def effective_settings(conn, settings, account_id=None):
     `settings` are the general ones, never those of an account already."""
     if account_id is None:
         account_id = account_for(conn)
-    return connections.effective_settings(conn, account_id, settings) if account_id is not None else settings
+    return connections.effective_settings(conn, account_id, settings, account_brands=False) if account_id is not None else settings
 
 
 def ad_prices(conn, account_id, goods_ids) -> dict:
