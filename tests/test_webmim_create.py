@@ -35,6 +35,7 @@ class FakeWebmim:
         self.orders, self.items, self.fail, self.calls = [], {}, {}, []
         self.cabinet = None              # the rows of GET /api/v3/orders (webmim_cabinet); None: the login does not see the list (404)
         self.sessions = 0                # the v3 sessions open now (the login +1, the logout −1)
+        self.stock = None                # the rows of POST /api/v2/assessment/goods-pack («Проценка»); None: the method is not there (404)
 
     def add_order(self, external, created="23.10.26 11:00:00"):
         order = {"id": 1000 + len(self.orders) + 1, "number": 5000 + len(self.orders) + 1, "externalNumber": external, "createDate": created,
@@ -92,6 +93,8 @@ class FakeWebmim:
             order = dict(self.add_order(payload.get("externalNumber"), "23.10.26 12:00:00"), **{k: v for k, v in payload.items()})
             self.orders[-1] = order
             return 201, order, {}
+        if path == "/api/v2/assessment/goods-pack":
+            return (404, {"message": "not found"}, {}) if self.stock is None else (200, list(self.stock), {})
         order_id = path.split("/")[4]
         if method == "GET" and not path.endswith("/items"):                         # the order itself (webmim_invoice.after_place)
             order = next((o for o in self.orders if str(o["id"]) == order_id), None)
@@ -1516,3 +1519,165 @@ def test_a_crash_of_the_read_after_the_press_never_fails_it(tmp_path, monkeypatc
     monkeypatch.setattr(webmim_invoice, "after_place", boom)
     result = place(conn, mine, FakeWebmim())
     assert result["ok"] and orders.get_card(conn, mine)["stage"]["code"] == "placed"
+
+
+# ---- the supplier's stock now (2026-12-07: an empty WebMIM order made for 6 tyres when the supplier had fewer) ---------------------------------
+
+UNLOAD_AT = "2026-10-23T11:40:00"
+
+
+def unloaded(conn, goods_id, stock, code="A-1", brand="IKON TYRES"):
+    """A position of the last unload (catalog_item), as catalog_archive.record writes it."""
+    data = json.dumps({"code": code, "brand_raw": brand, "name": "Шина " + goods_id}, ensure_ascii=False)
+    conn.execute("INSERT INTO catalog_item (goods_id, supplier_id, data, first_seen, last_seen, last_stock) VALUES (?, 1, ?, ?, ?, ?)",
+                 (goods_id, data, UNLOAD_AT, UNLOAD_AT, stock))
+    conn.commit()
+
+
+def stock_row(goods_id, qty, territory=TERRITORY, code="A-1"):
+    return {"brand": "IKON TYRES", "vendor_code": code, "name": "x", "available_quantity": qty, "delivery_duration": 1, "price": 4000,
+            "storage_id": int(territory), "goods_id": int(goods_id)}
+
+
+def test_a_new_order_is_not_made_when_the_supplier_lacks_the_pieces_now(tmp_path):
+    conn = db(tmp_path)
+    mine = card(conn, goods=(("111", 6),))
+    unloaded(conn, "111", 8)
+    fake = FakeWebmim()
+    fake.stock = [stock_row("111", 4)]
+    result = place(conn, mine, fake)
+    assert not result["ok"] and result["state"] == "refused"
+    assert "у поставщика сейчас 4 шт (в заказе 6)" in result["text"] and "Измените количество или выберите другую позицию" in result["text"]
+    assert not fake.posts("/api/v2/orders") and not fake.posts("/items") and not fake.orders          # no empty order in WebMIM
+    [ask] = fake.posts("/assessment/goods-pack")
+    assert ask[2] == {"search": [{"code": "A-1", "brand": "IKON TYRES"}]}
+    row = orders._row(conn, mine)
+    assert row["webmim_id"] == "" and row["webmim_number"] == ""
+    assert webmim_create.button(conn, orders.get_card(conn, mine), "test")["label"].startswith("Оформить")     # a new press is open
+    fake.stock = [stock_row("111", 6)]                                                     # enough now: the order is made
+    assert place(conn, mine, fake)["ok"] and fake.held(1001) == {"111": 6}
+    assert len(fake.posts("/assessment/goods-pack")) == 2                                 # once per press: the positions reuse it
+
+
+def test_an_unsure_stock_answer_never_stops_the_press(tmp_path):
+    conn = db(tmp_path)
+    for answer in (None, [stock_row("111", 0, territory="999")], [stock_row("555", 0)], [{"goods_id": "111", "storage_id": TERRITORY}]):
+        mine = card(conn, goods=(("111", 2),))
+        fake = FakeWebmim()
+        fake.stock = answer                                    # 404; another territory; another position; no quantity
+        if not conn.execute("SELECT 1 FROM catalog_item WHERE goods_id = '111'").fetchone():
+            unloaded(conn, "111", 8)
+        assert place(conn, mine, fake)["ok"]
+    other = card(conn, goods=(("333", 2),))                    # not in the unload: no article, WebMIM is not asked
+    fake = FakeWebmim()
+    fake.stock = [stock_row("333", 0)]
+    assert place(conn, other, fake)["ok"] and not fake.posts("/assessment/goods-pack")
+
+
+def test_a_refusal_for_lack_of_stock_says_the_unload_and_what_to_do(tmp_path):
+    conn = db(tmp_path)
+    mine = card(conn, goods=(("111", 6),))
+    unloaded(conn, "111", 8)
+    fake = FakeWebmim()                                          # the stock is not read (404): WebMIM itself refuses
+    fake.fail[("POST", "/api/v2/orders/{id}/items")] = ["Недостаточно товара на территории %s" % TERRITORY]
+    result = place(conn, mine, fake)
+    assert result["state"] == "partial" and len(fake.orders) == 1
+    text = result["text"]
+    assert "Недостаточно товара" in text and "В последней выгрузке (23.10 11:40) было 8 шт" in text and "раз в час" in text
+    assert "пока пустой" in text and "уменьшите количество" in text and "вручную в кабинете" in text
+    row = orders._row(conn, mine)
+    assert row["webmim_id"] == "1001" and row["webmim_number"] == "5001"                  # the number is kept
+    block = webmim_match.card_block(conn, orders.get_card(conn, mine))
+    assert block["not_found"] and block["made"]["empty"] and block["made"]["at"] == NOW
+    # «Досоздать» with the live stock short: nothing sent, the same order, no second one
+    fake.stock = [stock_row("111", 5)]
+    again = place(conn, mine, fake)
+    assert again["state"] == "partial" and "у поставщика сейчас 5 шт (в заказе 6)" in again["text"] and "не отправлена" in again["text"]
+    assert len(fake.orders) == 1 and len(fake.posts("/items")) == 1
+    conn.execute("UPDATE order_item SET qty = 5 WHERE order_id = ?", (mine,))          # the person lowers the quantity
+    conn.commit()
+    done = place(conn, mine, fake)
+    assert done["ok"] and fake.held(1001) == {"111": 5} and len(fake.orders) == 1
+    assert webmim_match.card_block(conn, orders.get_card(conn, mine))["made"] == {"at": NOW, "state": "done", "empty": False}
+
+
+def test_the_card_explains_an_order_made_by_the_button_and_not_in_the_snapshot(panel):
+    app, conn, fake = panel
+    mine = card(conn, goods=(("111", 6),), delivery_date="2026-10-08")
+    unloaded(conn, "111", 8)
+    fake.fail[("POST", "/api/v2/orders/{id}/items")] = ["Недостаточно товара на территории %s" % TERRITORY]
+    client = owner_client(app)
+    html = client.get("/orders/%d" % mine).get_data(as_text=True)
+    seen = re.search(r'name="seen" value="([0-9a-f]+)"', html).group(1)
+    post(client, "/orders/%d/webmim/create" % mine, "tok", seen=seen)
+    html = client.get("/orders/%d" % mine).get_data(as_text=True)
+    assert "data-webmim-made" in html and "создан кнопкой" in html and "Он пока пустой" in html
+    assert "нет в снимке WebMIM этого сервера" not in html
+
+
+def refused_partial(conn, fake, goods=(("111", 6), ("222", 2))):
+    """An order «недосоздан»: WebMIM refused «111» for lack of stock, «222» went in."""
+    mine = card(conn, goods=goods)
+    fake.fail[("POST", "/api/v2/orders/{id}/items")] = ["Недостаточно товара на территории %s" % TERRITORY]
+    assert place(conn, mine, fake)["state"] == "partial"
+    return mine
+
+
+def test_the_rest_added_in_the_cabinet_by_hand_takes_the_mark_off_after_a_reading(tmp_path):
+    conn = db(tmp_path)
+    fake = FakeWebmim()
+    mine = refused_partial(conn, fake)
+    assert "Заказ есть: проверить в WebMIM" in webmim_create.SHORT_HELP
+    with pytest.raises(orders.OrderError, match="не хватает: «Шина 111»: в WebMIM 0 шт, в заказе 6"):
+        webmim_create.manual_done(conn, mine, client_of(fake), NOW, "owner")
+    assert webmim_create.get_state(conn, mine)["state"] == "partial"
+    fake.items["1001"].append({"goodsId": "111", "territoryId": TERRITORY, "stockType": 0, "quantity": 6, "price": 4000})   # by hand
+    posts = len(fake.posts())
+    text = webmim_create.manual_done(conn, mine, client_of(fake), NOW, "owner")
+    assert "все позиции на месте" in text and webmim_create.get_state(conn, mine)["state"] == "done"
+    assert len(fake.posts()) == posts and len(fake.orders) == 1                      # nothing written to WebMIM
+    assert orders.get_card(conn, mine)["stage"]["code"] == "new"                       # the stage is the person's
+    assert text in events(conn, mine)
+    with pytest.raises(orders.OrderError, match="Снимать нечего"):
+        webmim_create.manual_done(conn, mine, client_of(fake), NOW, "owner")
+
+
+def test_without_a_reading_of_webmim_the_mark_goes_only_on_the_persons_word(tmp_path):
+    conn = db(tmp_path)
+    fake = FakeWebmim()
+    mine = refused_partial(conn, fake)
+    with pytest.raises(orders.OrderError, match="не прочитан"):
+        webmim_create.manual_done(conn, mine, None, NOW, "owner")
+    text = webmim_create.manual_done(conn, mine, None, NOW, "owner", checked=True)
+    assert "без чтения WebMIM" in text and webmim_create.get_state(conn, mine)["state"] == "done"
+
+
+def test_a_stale_snapshot_says_why_instead_of_an_old_order(tmp_path):
+    conn = db(tmp_path, server="prod")
+    fake = FakeWebmim()
+    mine = card(conn, goods=(("111", 2),), tags="")
+    assert place(conn, mine, fake, server="prod")["ok"]
+    assert webmim_match.card_block(conn, orders.get_card(conn, mine))["stale"] == ""
+    connections.record_check(conn, "webmim_orders", connections.supplier_owner(1), False,
+                             "снимок заказов: %s" % webmim_match.REFUSED, NOW)
+    conn.commit()
+    block = webmim_match.card_block(conn, orders.get_card(conn, mine))
+    assert "Снимок заказов WebMIM не обновляется" in block["stale"] and "Подключения" in block["stale"]
+    assert block["not_found"] and block["made"]["state"] == "done"
+    assert "не обновляется" in webmim_match.reconcile(conn, TODAY)["stale"]
+
+
+def test_the_card_offers_the_check_in_the_state_undermade(panel):
+    app, conn, fake = panel
+    mine = card(conn, goods=(("111", 6),), delivery_date="2026-10-08")
+    fake.fail[("POST", "/api/v2/orders/{id}/items")] = ["Недостаточно товара на территории %s" % TERRITORY]
+    client = owner_client(app)
+    html = client.get("/orders/%d" % mine).get_data(as_text=True)
+    post(client, "/orders/%d/webmim/create" % mine, "tok", seen=re.search(r'name="seen" value="([0-9a-f]+)"', html).group(1))
+    html = client.get("/orders/%d" % mine).get_data(as_text=True)
+    assert "data-webmim-manual" in html and "Заказ есть: проверить в WebMIM</button>" in html
+    order_id = str(fake.orders[0]["id"])
+    fake.items[order_id].append({"goodsId": "111", "territoryId": TERRITORY, "stockType": 0, "quantity": 6, "price": 4000})
+    post(client, "/orders/%d/webmim/resolve" % mine, "tok", found="manual")
+    assert webmim_create.get_state(conn, mine)["state"] == "done"
+    assert "data-webmim-manual" not in client.get("/orders/%d" % mine).get_data(as_text=True)
