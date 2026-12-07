@@ -98,7 +98,7 @@ def _lines(conn, ids: List[int], today: date, migrated: Optional[Dict[int, str]]
             if order_id in out:
                 out[order_id]["items"].append("%s × %d" % (name, int(qty)))
                 out[order_id]["pieces"] += int(qty)
-                out[order_id]["_card"]["items"].append({"id": item_id, "qty": qty, "supplier_price": buy, "brand_key": brand, "season": season,
+                out[order_id]["_card"]["items"].append({"id": item_id, "name": name, "qty": qty, "supplier_price": buy, "brand_key": brand, "season": season,
                                                         "diameter": diameter})
     return out
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import oth_point_sale, oth_storage
 from .orders import SHIPPED, OrderError, add_event
@@ -149,8 +149,11 @@ def preview_ids(conn, ids) -> dict:
     return dict(_plan(conn, found), numbers=[], missing=[])
 
 
-def apply(conn, order_ids: List[int], day: str, now: str, author: str) -> dict:
-    """The orders the preview offered get `day` where the mark is still empty (a second press, or a mark set meanwhile, changes nothing)."""
+def apply(conn, order_ids: List[int], day: str, now: str, author: str, event: str = EVENT, commit: bool = True,
+          out: Optional[List[int]] = None) -> dict:
+    """The orders the preview offered get `day` where the mark is still empty (a second press, or a mark set meanwhile, changes nothing).
+    «Отправил» of a file of «Списание КМ» (km_files) passes its own `event`, `commit=False` (its record of the file goes in the same
+    transaction) and `out`: the ids it marked, the only ones «Отменить отправку» may take the mark off."""
     ids = sorted({int(i) for i in order_ids})
     if not ids:
         raise OrderError("Отмечать нечего: в списке нет заказов без отметки.")
@@ -161,10 +164,13 @@ def apply(conn, order_ids: List[int], day: str, now: str, author: str) -> dict:
         cur = conn.execute("UPDATE order_card SET codes_written_off_at = ?, updated_at = ? WHERE id = ? AND codes_written_off_at = ''",
                            (day, now, card_id))
         if cur.rowcount == 1:
-            add_event(conn, card_id, now, author, "field", EVENT)
+            add_event(conn, card_id, now, author, "field", event)
             marked.append(card_id)
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                  (now, author, ACTION, json.dumps({"marked": len(marked), "skipped": len(ids) - len(marked), "orders": marked[:200]})))
-    conn.commit()
+    if out is not None:
+        out.extend(marked)
+    if commit:
+        conn.commit()
     unsold = len({o["id"] for o in plan["skip"]} & set(ids))
     return {"marked": len(marked), "skipped": len(ids) - len(marked), "kept": len(ids) - len(marked) - unsold, "unsold": unsold}
