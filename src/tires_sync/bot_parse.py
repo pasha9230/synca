@@ -1,0 +1,96 @@
+"""What a buyer writes to the bot (bot.py, the owner 2026-12-04 / 2026-12-08), read by plain rules: no model, no paid service.
+
+The size: «205/55 R16», «205/55R16», «205 55 16», «205-55-16», «205/55/16», «205/55» (no radius); the radius alone: «R17», «r 17»,
+«на 17», «радиус 17», «17 радиус», «17 дюймов». The season: «зима/зимние», «лето/летние», «всесезон…/круглый год». The studs: «шип…»
+(winter, studded), «без шипов / нешип… / липучка / фрикцион…» (winter, not studded). A question about the terms (сроки, доставка,
+оплата, гарантия, возврат, скидка, рассрочка, монтаж) is told apart: the bot never answers it itself — a manager does."""
+from __future__ import annotations
+
+import re
+from typing import Dict, Optional
+
+WIDTH = (125, 395)
+PROFILE = (25, 90)
+RADIUS = (12, 24)
+
+_SEP = r"\s*[/\\\-xх×*.,\s]\s*"
+_FULL = re.compile(r"(?<!\d)(\d{3})" + _SEP + r"(\d{2})(?:" + r"\s*[/\\\-\s]?\s*(?:z?r|zr|р)?\s*" + r"(\d{2}(?:[.,]5)?))?(?![\d])",
+                   re.IGNORECASE)
+_RADIUS = re.compile(r"(?:(?<![a-zа-яё])(?:r|р)\s*(\d{2})(?!\d)|(?:на|радиус|диаметр|диск)\s*(?:r|р)?\s*(\d{2})(?!\d)"
+                     r"|(?<!\d)(\d{2})\s*(?:-?й|-?ый)?\s*(?:радиус|дюйм|\"|”|''))", re.IGNORECASE)
+_NO_STUDS = re.compile(r"без\s*шип|нешип|не\s+шип|липучк|фрикцион|velcro", re.IGNORECASE)
+_STUDS = re.compile(r"шип", re.IGNORECASE)
+_WINTER = re.compile(r"зим|winter", re.IGNORECASE)
+_SUMMER = re.compile(r"лет[оан]|летн|summer", re.IGNORECASE)
+_ALL = re.compile(r"всесезон|круглый\s*год|круглогод|all\s*season", re.IGNORECASE)
+_QUESTION = re.compile(r"срок|когда\s+(?:привез|будет|доставят|придут|получ)|доставк|привез|оплат|предоплат|картой|налич|гаранти|"
+                       r"возврат|вернуть|обмен|скидк|рассрочк|кредит|монтаж|шиномонтаж|балансир|хранени|самовывоз|адрес|где\s+вы|"
+                       r"чек|документ|счёт|счет|ндс|юр\.?\s*лиц", re.IGNORECASE)
+_PHONE = re.compile(r"^[\s+()\-\d]{10,20}$")
+_HELLO = re.compile(r"^\s*(?:/start|привет|здравств|добрый|начать|старт|меню)", re.IGNORECASE)
+
+
+def _num(text: str) -> int:
+    return int(float(text.replace(",", ".")))
+
+
+def _in(value: int, bounds) -> bool:
+    return bounds[0] <= value <= bounds[1]
+
+
+def size(text: str) -> Dict[str, int]:
+    """{"width", "profile", "diameter"} found in the text (any of them may be missing)."""
+    out: Dict[str, int] = {}
+    for found in _FULL.finditer(text or ""):
+        width, profile = int(found.group(1)), int(found.group(2))
+        if _in(width, WIDTH) and _in(profile, PROFILE):
+            out.update(width=width, profile=profile)
+            if found.group(3) and _in(_num(found.group(3)), RADIUS):
+                out["diameter"] = _num(found.group(3))
+            break
+    if "diameter" not in out:
+        for found in _RADIUS.finditer(text or ""):
+            value = next(g for g in found.groups() if g)
+            if _in(int(value), RADIUS):
+                out["diameter"] = int(value)
+                break
+    return out
+
+
+def season(text: str) -> Optional[str]:
+    """winter / summer / all, or None (the studs say winter)."""
+    text = text or ""
+    if _ALL.search(text):
+        return "all"
+    if _WINTER.search(text) or _STUDS.search(text) or _NO_STUDS.search(text):
+        return "winter"
+    if _SUMMER.search(text):
+        return "summer"
+    return None
+
+
+def studs(text: str) -> Optional[bool]:
+    text = text or ""
+    if _NO_STUDS.search(text):
+        return False
+    if _STUDS.search(text):
+        return True
+    return None
+
+
+def is_question(text: str) -> bool:
+    """A question about the terms the bot never answers (сроки, оплата, гарантия, доставка…)."""
+    return bool(_QUESTION.search(text or ""))
+
+
+def is_phone(text: str) -> bool:
+    return bool(_PHONE.match(text or "")) and 10 <= len(re.sub(r"\D", "", text)) <= 15
+
+
+def is_hello(text: str) -> bool:
+    return bool(_HELLO.match(text or ""))
+
+
+def parse(text: str) -> dict:
+    """{"size": {...}, "season": .., "studs": .., "question": bool} of one message."""
+    return {"size": size(text), "season": season(text), "studs": studs(text), "question": is_question(text)}

@@ -51,6 +51,17 @@ def register(app) -> None:
     def _name(conn, channel: str) -> str:
         return channels.name_of(conn, channel)
 
+    def _is_bot(conn, channel: str) -> bool:
+        found = channels.extra_of(channel)
+        row = channels.get_extra(conn, found) if found is not None else None
+        return bool(row and row["kind"] == channels.BOT)
+
+    def _bot_mode(conn, extra) -> str:
+        if not extra or extra["kind"] != channels.BOT:
+            return ""
+        from .. import bot
+        return bot.mode(conn)
+
     def _feed_url(row) -> str:
         return "%schannel-feed/%s.xml" % (request.url_root, row["token"])
 
@@ -312,10 +323,13 @@ def register(app) -> None:
             off = channels.offs(conn, channel)
             account_id = channels.account_of(channel)
             extra = channels.get_extra(conn, channels.extra_of(channel)) if channels.extra_of(channel) is not None else None
-            kind = "Авито" if account_id is not None else ("Сайт" if extra is None else channels.KINDS[extra["kind"]])
+            kind = "Авито" if account_id is not None else ("Сайт" if extra is None else channels.KIND_NAMES.get(extra["kind"], extra["kind"]))
             if extra is not None:
                 count = None
                 status = "выгрузка по ссылке" if extra["enabled"] else "выключен"
+                if extra["kind"] == channels.BOT:
+                    from .. import bot
+                    status = "бот: свои настройки" if bot.mode(conn) == "own" else "бот: как сайт (эти настройки не действуют)"
                 price = len(channels.marks_on(conn, channel, today))
                 price_text = ("своих поправок: %d" % price) if price else "как общие"
             elif account_id is not None:
@@ -419,11 +433,11 @@ def register(app) -> None:
             planned=channels.planned(conn, channel, today), key_label=channels.key_label, mode=mode, accounts=accounts,
             others=[{"key": _key_of(c), "name": _name(conn, c)} for c in _all_channels(conn) if c != channel],
             preview=preview, error=error, seen=seen, history=history, no_loads=parsed is None,
-            differs=any(m for m in marks.values()), extra=extra, feed_url=_feed_url(extra) if extra else "", kinds=channels.KINDS,
+            differs=any(m for m in marks.values()), extra=extra, feed_url=_feed_url(extra) if extra else "", kinds=channels.KIND_NAMES,
             own_rows=_own_view(conn, channel, settings, parsed, channels.own_rows(conn, channel) if own is None else own),
             candidates=candidates, new_brand=new_brand or {}, pct_limits=(channels.PCT_MIN, channels.PCT_MAX),
             general_brands=account_brands.general_brands(settings), can_add_avito=has_right("connections"), feed_count=feed_count,
-            is_empty=channels.is_empty(conn, channel))
+            is_empty=channels.is_empty(conn, channel), bot_mode=_bot_mode(conn, extra))
 
     @app.route("/settings/channels/<key>")
     @login_required
@@ -434,7 +448,7 @@ def register(app) -> None:
         parsed, _ref = _loads(conn, settings)
         tab = request.args.get("tab", "export")
         tab = tab if tab in ("export", "prices", "brands", "feed", "history") else "export"
-        if tab == "feed" and channels.extra_of(channel) is None:
+        if tab == "feed" and (channels.extra_of(channel) is None or _is_bot(conn, channel)):
             tab = "export"
         marks = None
         copy = request.args.get("copy", "")
@@ -609,7 +623,7 @@ def register(app) -> None:
         """The file of an added channel: no sign-in, its own token in the address (as the feed of an account); off: nothing."""
         conn = get_conn()
         row = channels.by_token(conn, token) if len(token) == 32 else None
-        if row is None or not row["enabled"]:
+        if row is None or not row["enabled"] or row["kind"] == channels.BOT:          # the bot has no file
             abort(404)
         settings = active_settings(conn)
 

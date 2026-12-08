@@ -483,6 +483,8 @@ def create_app(config: dict) -> Flask:
     routes_unsent.register(app)
     from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
     routes_site.register(app)
+    from . import routes_bot                                           # the bot-seller: «Подключения → Боты», «Чаты → Бот» (2026-12-08)
+    routes_bot.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend

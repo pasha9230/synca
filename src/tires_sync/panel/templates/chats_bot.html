@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{# «Чаты → Бот» (routes_bot, the owner 2026-12-08): the dialogs of the buyers with the bot-seller (Telegram, Max), the journal of one, an
+   answer by hand (sent through the bot) #}
+{% from "_ui.html" import empty %}
+{% block title %}Чаты · Бот{% endblock %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Чаты · Бот</h1><p class="sub">Переписка покупателей с ботом-продавцом. Заявки бота — задачи «Перезвонить» и заказы «Откуда: Бот». <a href="/chats">← Чаты Авито</a></p></div></header>
+<div class="chats-layout">
+<section class="card chats-list">
+{% for c in rows %}<a class="chat-row{% if current and current.id == c.id %} is-active{% endif %}" href="/chats/bot/{{ c.id }}">
+<div class="row" style="gap:var(--s-2);align-items:baseline"><span class="chat-dot{% if c.unread %} is-on{% endif %}" aria-hidden="true"></span><span class="strong chat-name">{{ c.name }}</span><span class="badge badge--neutral">{{ c.transport_name }}</span><span class="small muted ml-auto nowrap">{{ c.at|short_dt }}</span></div>
+<div class="small muted chat-last">{{ "Бот: " if c.last_dir == "out" else "" }}{{ c.last or "—" }}</div>
+{% if c.phone or c.username %}<div class="small muted chat-last chat-meta">{{ c.phone }}{% if c.phone and c.username %} · {% endif %}{% if c.username %}@{{ c.username }}{% endif %}</div>{% endif %}</a>
+{% else %}{{ empty("chat", "Диалогов нет", "Они появятся, когда покупатели напишут боту. Подключение — «Подключения → Боты».") }}{% endfor %}
+</section>
+<section class="card chats-main">
+{% if current %}
+<div class="card-head chat-head"><h3 class="chat-title">{{ current.name }}</h3><span class="badge badge--neutral">{{ current.transport }}</span>{% if current.username %}<span class="small muted">@{{ current.username }}</span>{% endif %}{% if current.phone %}<span class="small">{{ current.phone }}</span>{% endif %}</div>
+<div class="card-body stack" style="max-height:60vh;overflow-y:auto">
+{% for m in current.messages %}<div class="bot-msg{% if m.dir == 'out' %} is-out{% endif %}"><div class="small muted">{{ m.at|dt }} · {% if m.dir == "in" %}покупатель{% elif m.author %}{{ m.author }} (вручную){% else %}бот{% endif %}{% if m.failed %} · <span class="text-err">не доставлено</span>{% endif %}{% if m.order_id %} · <a href="/orders/{{ m.order_id }}">заказ №{{ m.order_id }}</a>{% endif %}</div><div style="white-space:pre-wrap">{{ m.text }}</div></div>
+{% endfor %}</div>
+{% if can_post("chats_bot_send") %}<div class="card-foot">{% if current.can_send %}<form method="post" action="/chats/bot/{{ current.id }}/send" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><textarea class="input" name="text" rows="3" maxlength="2000" required style="font-size:16px" aria-label="Ответ покупателю"></textarea><button class="btn btn--primary" style="min-height:44px">Отправить через бота</button></form>{% else %}<p class="small muted">Бот этого мессенджера выключен: ответить отсюда нельзя.</p>{% endif %}</div>{% endif %}
+{% else %}<div class="card-body"><p class="muted">Выберите диалог слева.</p></div>{% endif %}
+</section>
+</div>
+<style>.bot-msg{padding:8px 10px;border-radius:8px;background:var(--surface-2, #f4f5f7);max-width:85%}.bot-msg.is-out{margin-left:auto;background:var(--info-50, #eef4ff)}</style>
+{% endblock %}
