@@ -4,10 +4,9 @@
 
 Nothing here is a formula of its own: every figure is one the page already has (finance_dash.dashboard: `now`, `before`, `sizes`, the
 signals, the waterfall of finance_dash_charts) or «Раздел прибыли» (finance_split.compute: the shares of the participants) for the same
-days. The only new reading is the orders lying «На точке» longer than the threshold (a count, no money). Read only."""
+days. Read only."""
 from __future__ import annotations
 
-from datetime import date, timedelta
 from typing import Dict, List, Optional
 
 from . import finance
@@ -50,40 +49,16 @@ def headline(d: dict) -> dict:
     return {"text": text, "main": main["title"] if main else "", "compare": "%s — %s" % (d["prev_start"], d["prev_end"])}
 
 
-def stuck_at_point(conn, today: str, days: int) -> List[dict]:
-    """The orders on a stage of the role «На точке» longer than `days` (by the day they entered it), oldest first."""
-    edge = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
-    return [{"id": r[0], "stage_id": r[1], "entered": r[2][:10], "point": r[3] or "—"} for r in conn.execute(
-        "SELECT c.id, c.stage_id, c.entered_at, p.name FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
-        "LEFT JOIN point p ON p.id = c.point_id WHERE s.role = 'at_point' AND substr(c.entered_at, 1, 10) < ? "
-        "ORDER BY c.entered_at", (edge,))]
-
-
 def actions(conn, d: dict, today: str) -> List[dict]:
-    """«Что сделать»: the signals of the page (the warnings first), each with the link into its section, and the orders «На точке»
-    longer than the threshold «stuck_days» (the money of the points and the clients hangs there)."""
+    """«Что сделать»: the signals of the page (the warnings first), each with the link into its section. No «На точке дольше N дней»:
+    the owner removed such a threshold 2026-11-26 (the orders move to «Согласование возврата» / ОТХ by themselves)."""
     out = []
     for s in d["signals"]:
         href, link = s.get("href"), s.get("link")
         if not href:
             href, link = LINKS.get(s["key"].split(":", 1)[0], ("", ""))
         out.append(dict(s, href=href, link=link or "Открыть"))
-    days = int(d["settings"].get("stuck_days", 5))
-    stuck = stuck_at_point(conn, today, days)
-    if stuck:
-        by_point: Dict[str, int] = {}
-        for o in stuck:
-            by_point[o["point"]] = by_point.get(o["point"], 0) + 1
-        out.append({"key": "stuck", "level": "warn", "title": "На точке дольше %d дн.: %d %s" % (days, len(stuck), _orders_word(len(stuck))),
-                    "text": "; ".join("%s — %d" % (k, v) for k, v in sorted(by_point.items(), key=lambda x: -x[1])) + ". Самый старый — с %s." % (
-                        ".".join(reversed(stuck[0]["entered"].split("-")))),
-                    "advice": "Узнайте у точки и клиента: забрать, отказ или на ОТХ — пока итога нет, деньги точки и клиента висят.",
-                    "href": "/orders?v=list&s=%d" % stuck[0]["stage_id"], "link": "Открыть заказы"})
     return sorted(out, key=lambda a: 0 if a["level"] == "warn" else 1)
-
-
-def _orders_word(n: int) -> str:
-    return "заказ" if n % 10 == 1 and n % 100 != 11 else "заказа" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "заказов"
 
 
 def money_flow(conn, d: dict) -> Optional[dict]:
