@@ -191,6 +191,8 @@ def register(app) -> None:
                 large = request.form.get("o|%s|%s|large" % (brand, season), "")
                 if small or large:
                     out[(brand, season)] = (small, large, on)
+            if not any(b == brand for b, _s in out):              # every season cleared: shown empty, never as «убрать»
+                out[(brand, next(iter(channels.SEASONS)))] = ("", "", on)
         return out
 
     def _form_own(conn, channel, settings, parsed, stored):

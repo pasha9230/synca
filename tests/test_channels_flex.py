@@ -228,3 +228,10 @@ def test_a_refused_form_keeps_the_edits_and_the_file_drops_control_characters(pa
             "studded": False, "images": [], "offer": {"price": 100, "totalQty": 4}}
     xml = channel_feed.to_xml({"1": (tire, {})}, NOW).decode("utf-8")
     assert "<Title>AB</Title>" in xml and "\x01" not in xml and "\x0b" not in xml
+
+
+def test_a_brand_with_every_season_cleared_is_not_ticked_for_removal(panel):
+    app, client, tok, conn = panel
+    channels.set_own(conn, "avito:1", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")
+    html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{"on|NORDMAN": "1"}).get_data(as_text=True)
+    assert "отметьте «Убрать»" in html and 'name="del|NORDMAN" value="1" checked' not in html
