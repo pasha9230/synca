@@ -18,14 +18,15 @@ manager fills the amount; nobody is asked about it, the client gets no reminder 
 The owner 2026-11-02: the client no longer waits for the point's answer: on the last day of the reservation from 12:30 (CLIENT_AT) the
 reminder goes by itself (`_client_step`); the point is still asked as before («на точке» / «выдан» on its «Рабочее место»), its «на точке»
 only marks the answer. When the reminder went and the client wrote nothing in that chat for 12 hours (NO_ANSWER), the order goes to «На ОТХ»
-by itself (`_no_answer_step`): not when the date was moved since, the order left «Товар на точке» or the reminder did not go.
+by itself (`_no_answer_step`): not when the date was moved since or the order left «Товар на точке» (a reminder that did not go: see
+2026-12-08 below).
 The owner 2026-11-04: that move tells the order's responsible «Позвонить клиенту» with a line of the order's data (order_oth.call_line). The 12 hours
 end at night (12:30 + 12 h): the move is made at the first tick after them, its alerts wait for the alert hours (order_oth.in_alert_hours; HELD_KEY,
 `_release_held`): nobody is woken, a catch-up late in the evening neither.
 The owner 2026-11-06 (a client who had written «забрал и поставил» got the reminder the next day): a client who wrote in the last 3 days
 (WROTE_BEFORE) in a chat of the order or another chat of the same client gets no reminder; the responsible gets «Клиент писал, проверьте
 заказ №…» once per stay (`_wrote_lately`; a call Avito puts in the chat is no message). A reminder that did not go by itself (a 402 the
-sync sends again included) starts no wait and is the responsible's (`tell_client`). The point's own sale (order_points.own_sales) is
+sync sends again included) is the responsible's (`tell_client`); since the owner 2026-12-08 it starts the wait all the same (`_planned`). The point's own sale (order_points.own_sales) is
 outside all of it.
 The owner 2026-11-12 (ТЗ, over 2026-11-02 and 2026-11-06): the wait after the reminder is 8 hours (NO_ANSWER), not 12. Only in these hours,
 only in the messages after the reminder, the client's answer is read by three lists of words kept in the settings of the orders (`words`):
@@ -37,6 +38,10 @@ two outcomes in one message are no answer (`decide`). Anything else, and anythin
 The owner 2026-11-12: an unclear answer in these hours (a word of the lists right after «не», or words of two outcomes) brings the client
 one question per stay, «Уточните, пожалуйста…» of «Шаблоны сообщений» (`unclear`, `_clarify`); the answer to it is read by the same lists,
 the 8 hours stay as they were. Nothing goes to VK.
+The owner 2026-12-08 (an order stood «На точке» a week after a 402): «не отправилось сообщение — ничего страшного, прописанные автошаги
+должны работать». A reminder that did not go (and an order without a chat, its «Позвонить, истекает срок резерва» made) waits from 12:30 of
+the last day as one that went (`_planned`): the answers of the 8 hours are read, then «На ОТХ» with «Позвонить клиенту»; no «Уточните…».
+`stuck` lists the orders that stood before this (read only, the CLI orders-reserve-stuck).
 """
 from __future__ import annotations
 
@@ -72,6 +77,7 @@ WROTE_BEFORE = timedelta(days=3)                  # the owner 2026-11-06: a clie
 NOT_A_MESSAGE = "('system', 'deleted', 'call')"   # avito_message.kind: a call in the chat (missed, rejected) is no message of the client
 WROTE_MARK = "[резерв:клиент-писал:%s]"           # once per stay at the point
 WROTE_TASK = "Клиент писал, проверьте заказ №%s"   # the owner's words
+ARRIVED_TODAY = "сегодня клиенту уже ушло «можно забирать»"
 NOT_SENT_TASK = "Напоминание о сроке резерва по заказу №%s клиенту не ушло (%s). Свяжитесь с клиентом."
 CLARIFY_MARK = "[резерв:уточнение:%s]"            # once per stay at the point: the question about an unclear answer (`_clarify`)
 REPLY_MARK = "[резерв:ответ:%d]"                  # a record of an answer read: the id of its message
@@ -130,8 +136,8 @@ def tell_client(conn, card: dict, deliver: Optional[order_manager.Deliver], now:
         conn.commit()
         return ""
     if _arrived_today(conn, card, now):                         # the owner 2026-10-25 (хвост З17): «можно забирать» went today, one message a day
-        orders.add_event(conn, card["id"], now, "система", "reserve", "Сообщение клиенту «%s» не отправлено: сегодня клиенту уже ушло «можно "
-                         "забирать» %s" % (CLIENT_TEMPLATE, marker), level="grey")
+        orders.add_event(conn, card["id"], now, "система", "reserve", "Сообщение клиенту «%s» не отправлено: %s %s" % (
+            CLIENT_TEMPLATE, ARRIVED_TODAY, marker), level="grey")
         conn.commit()
         return ""
     status, why, copy = order_manager.send_to_client(conn, card, _client_body(conn, card), token, deliver, now)
@@ -527,10 +533,46 @@ def took_open(conn, card: dict) -> bool:
 
 
 def _reminder(conn, card: dict):
-    """(at, chat_row) of the reminder of this stay that went by itself, else None: only from it the wait counts and the answers are read."""
+    """(at, chat_row, went) the wait of this stay counts from and the answers are read after, else None: the reminder that went by itself
+    (went True); one that did not go (`_planned`, went False) counts from the moment it was to go."""
     sent = conn.execute("SELECT at, chat_row FROM chat_send_log WHERE token = ? AND status = 'sent'",
                         ("reserve-%d-%s" % (card["id"], re.sub(r"\D", "", card["entered_at"] or "")),)).fetchone()
-    return sent if sent is not None and _sent_by_itself(conn, card) else None
+    if sent is not None and _sent_by_itself(conn, card):
+        return (sent[0], sent[1], True)
+    return _planned(conn, card, sent)
+
+
+def _planned(conn, card: dict, sent=None):
+    """The owner 2026-12-08 (a 402, an order stood at the point for a week): a message that did not go is no stop of the
+    steps. The reminder of this stay that did not go (a 402, no chat, an error, «неизвестно, ушло ли», the template switched off, «можно
+    забирать» went that day: tell_client's record) or an order without a chat whose «Позвонить, истекает срок резерва» was made
+    (order_call.expiring) waits all the same: from the last day of the reservation at 12:30 (CLIENT_AT) of the day it was to go. Not when the
+    client wrote in the last 3 days (WROTE_MARK: a person decides; checked here too when the template was off), «можно забирать» went that
+    very day (the client was just told to come) or the reminder was not due yet. A 402 the sync sent later that day (`sent`, the send mark
+    «sent» without tell_client's green record) counts from the moment it went, as one that went. (at, the order's chat or None, went)."""
+    stay = card["entered_at"] or ""
+    if _done(conn, card["id"], WROTE_MARK % stay):
+        return None
+    row = conn.execute("SELECT at, text FROM order_event WHERE order_id = ? AND kind = 'reserve' AND text LIKE ? ORDER BY id LIMIT 1",
+                       (card["id"], "%[резерв:клиенту:" + stay + "]%")).fetchone()
+    if row and ARRIVED_TODAY in str(row[1]):
+        return None
+    day = str(row[0])[:10] if row else None
+    if day is not None and sent is not None and str(sent[0])[:10] == day:
+        return (sent[0], sent[1], True)
+    if day is None and card.get("reserve_until"):
+        from . import order_call
+        key = order_call.EXPIRES_KEY % (card["id"], re.sub(r"\D", "", stay), card["reserve_until"])
+        if conn.execute("SELECT 1 FROM app_state WHERE key = ?", (key,)).fetchone():
+            day = card["reserve_until"]
+    if day is None:
+        return None
+    at = "%sT%02d:%02d:00" % ((day,) + CLIENT_AT)
+    if _wrote_lately(conn, card, at):                           # the template off skipped the check of `_client_step`
+        return None
+    from . import order_chain
+    chat = conn.execute("SELECT id FROM avito_chat WHERE order_id = ? ORDER BY id DESC LIMIT 1", (order_chain.chat_order(conn, card["id"]),)).fetchone()
+    return (at, chat[0] if chat else None, False)
 
 
 def _base(card: dict, sent, state: dict):
@@ -716,6 +758,8 @@ def _clarify(conn, card: dict, sent, state: dict, message, deliver: Optional[ord
     stay = card["entered_at"] or ""
     if state.get("asked") or state.get("extended") or now >= (datetime.fromisoformat(sent[0]) + NO_ANSWER).isoformat(timespec="seconds"):
         return
+    if not sent[2]:                                            # the reminder did not go: no question about an answer to it
+        return
     if _done(conn, card["id"], OTH_MARK % stay):
         return
     if not message_texts.enabled(conn, message_texts.RESERVE_CLARIFY):    # ТЗ 108: switched off: the wait goes on as without it
@@ -773,7 +817,7 @@ def _no_answer_step(conn, card: dict, now: str, notify: Optional[Notify] = None)
         return False
     wait_end = _base(card, sent, state) + NO_ANSWER
     fresh = (datetime.fromisoformat(now) - CHATS_FRESH).isoformat(timespec="seconds")
-    if not conn.execute("SELECT 1 FROM avito_chat WHERE account_id = (SELECT account_id FROM avito_chat WHERE id = ?) AND synced_at >= ? LIMIT 1",
+    if sent[1] is not None and not conn.execute("SELECT 1 FROM avito_chat WHERE account_id = (SELECT account_id FROM avito_chat WHERE id = ?) AND synced_at >= ? LIMIT 1",
                         (sent[1], fresh)).fetchone():           # our copy of the chats may be behind: tried again at the next tick
         late = now >= (wait_end + STALE_AFTER).isoformat(timespec="seconds")
         if late and not _done(conn, card["id"], STALE_MARK % stay):
@@ -783,6 +827,9 @@ def _no_answer_step(conn, card: dict, now: str, notify: Optional[Notify] = None)
         return False
     if state.get("extended"):
         head = "Продлённый резерв (до %s) закончился, заказ не выдан" % date.fromisoformat(state["extended"]).strftime("%d.%m.%Y")
+    elif not sent[2]:
+        head = "Резерв закончился, напоминание клиенту не ушло, за %d часов после срока его отправки клиент не написал ни «забрал», ни «продлить», ни «отказ»" % (
+            NO_ANSWER.seconds // 3600)
     else:
         head = "За %d часов после напоминания о сроке резерва клиент не написал ни «забрал», ни «продлить», ни «отказ»" % (NO_ANSWER.seconds // 3600)
     if _to_oth(conn, card, now, NO_ANSWER_REASON, head + ": заказ переведён на «%s»", head) is None:
@@ -827,7 +874,33 @@ def wait_list(conn, now: str) -> list:
         if why:
             hours = (datetime.fromisoformat(now) - datetime.fromisoformat(sent[0])).total_seconds() / 3600
             found.append({"id": card_id, "label": order_manager.label(card), "point": _point_name(card), "sent_at": sent[0], "hours": round(hours, 1),
-                          "why": why})
+                          "why": why, "went": sent[2]})
+    return found
+
+
+def stuck(conn, now: str) -> list:
+    """Read only (the owner 2026-12-08): the orders still «Товар на точке» whose reservation ended before today, whose reminder
+    of this stay did not go by itself and that never went to «На ОТХ» by the reservation's rules in this stay (OTH_MARK): mostly what stood
+    before `_planned` (older than NO_ANSWER_MAX, the tick no longer moves it); one that ended yesterday may still be moved by the tick. Not an order to another city, the point's own sale, a return
+    the point marked. [{id, label, point, until, entered, why}] by the last day of the reservation."""
+    today, found, own = now[:10], [], {}
+    for (card_id,) in conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (%s) AND c.reserve_until != '' "
+                                   "AND c.reserve_until < ? ORDER BY c.reserve_until, c.id" % ",".join("?" * len(STAGE_CODES)), STAGE_CODES + (today,)).fetchall():
+        card = orders.get_card(conn, card_id)
+        stay = card["entered_at"] or ""
+        if (card.get("intercity") or {}).get("on") or _own_sale(conn, card, own) or _returned(conn, card) or _sent_by_itself(conn, card):
+            continue
+        if _done(conn, card_id, OTH_MARK % stay):
+            continue
+        row = conn.execute("SELECT text FROM order_event WHERE order_id = ? AND kind = 'reserve' AND (text LIKE ? OR text LIKE ?) ORDER BY id DESC LIMIT 1",
+                           (card_id, "%[резерв:клиенту:" + stay + "]%", "%" + WROTE_MARK % stay + "%")).fetchone()
+        if row is None:
+            from . import order_call
+            why = "без чата Авито, напоминания клиенту не было" if order_call.no_chat(conn, card) else "напоминания клиенту не было"
+        else:
+            why = re.sub(r"\s*\[резерв:[^\]]*\]", "", str(row[0]))[:200]
+        found.append({"id": card_id, "label": order_manager.label(card), "point": _point_name(card), "until": card["reserve_until"],
+                      "entered": stay, "why": why})
     return found
 
 
