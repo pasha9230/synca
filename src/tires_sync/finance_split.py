@@ -45,6 +45,7 @@ SITE_LABEL, SITE_POSITION = "Сайт", 1000
 AUTO_KEY = "split_auto_channels"
 AUTO_CHANNELS = (("b2b", "B2B"), ("office", "Офис"), ("points", "Точки"))
 AUTO_POSITION = 1001
+MADE_KEY = "made"                                    # in AUTO_KEY: the ids of the channels made (not the owner's taken as they are)
 SOURCE_ROLE = {"shop": "b2b", "pvz": "points"}       # any other «Откуда» (avito, repeat, none) of an order without a chat: «Офис»
 MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES, MAX_ALIASES = 40, 50, 40, 50, 10
 POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
@@ -158,56 +159,69 @@ def settings(conn) -> dict:
     rules = {str(k): str(v) for k, v in (raw.get("rules") or {}).items()}
     next_id = raw.get("next_id") if isinstance(raw.get("next_id"), int) else 0
     return {"members": members, "channels": channels, "accounts": [c for c in channels if c["versions"]], "rules": rules,
-            "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1]), "auto": auto_channels(conn)}
+            "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1]), "auto_made": sorted(made_channels(conn))}
 
 
 def auto_channels(conn) -> Dict[str, int]:
-    """{role: channel id} of the channels made by ensure_auto_channels (a role whose channel is not there any more: left out)."""
+    """{role: channel id} of the channels of ensure_auto_channels (a role whose channel is not there any more: left out)."""
+    there = {r[0] for r in conn.execute("SELECT id FROM split_channel")}
+    return {str(k): int(v) for k, v in _auto_raw(conn).items() if k != MADE_KEY and isinstance(v, int) and v in there}
+
+
+def _auto_raw(conn) -> dict:
     row = conn.execute("SELECT value FROM app_state WHERE key = ?", (AUTO_KEY,)).fetchone()
     try:
         raw = json.loads(row[0]) if row else {}
     except ValueError:
         raw = {}
-    there = {r[0] for r in conn.execute("SELECT id FROM split_channel")}
-    return {str(k): int(v) for k, v in (raw if isinstance(raw, dict) else {}).items() if isinstance(v, int) and v in there}
+    return raw if isinstance(raw, dict) else {}
+
+
+def made_channels(conn) -> set:
+    """The channels ensure_auto_channels made itself (not those of the owner it took): shown only when a period has something of them."""
+    return {int(x) for x in _auto_raw(conn).get(MADE_KEY) or [] if isinstance(x, int)}
 
 
 def ensure_auto_channels(conn, now: str) -> Dict[str, int]:
     """The channels «B2B», «Офис», «Точки» (the owner 2026-12-08), each once: a channel the owner already has by that name (or another
     label) is taken as it is; else a new one («Свой»), its shares — the versions of account 1 (the first channel «Авито» with shares) as
     they are now; the owner changes them with «Действует с». Nothing while no account has shares yet (a new base: the next start).
-    The money of before is untouched: a closed period keeps its count; only the orders no channel took before go to them."""
-    raw_row = conn.execute("SELECT value FROM app_state WHERE key = ?", (AUTO_KEY,)).fetchone()
-    try:
-        made = json.loads(raw_row[0]) if raw_row else {}
-    except ValueError:
-        made = {}
-    made = made if isinstance(made, dict) else {}
-    if all(role in made for role, _ in AUTO_CHANNELS):
+    The money of before is untouched: a closed period keeps its count; only the orders no channel took before go to them. One process at
+    a time (BEGIN IMMEDIATE, read again inside: the panel and a timer starting at once make them once)."""
+    if all(role in _auto_raw(conn) for role, _ in AUTO_CHANNELS):
         return auto_channels(conn)
-    channels = _channels(conn)
-    first = next((c for c in channels if c["kind"] == "avito" and c["versions"]), None)
-    if first is None:
-        return auto_channels(conn)
-    position = max([AUTO_POSITION - 1] + [c["position"] for c in channels]) + 1
-    for role, label in AUTO_CHANNELS:
-        if role in made:
-            continue
-        have = next((c for c in channels if _norm(label) == _norm(c["label"]) or _norm(label) in {_norm(x) for x in c["aliases"]}), None)
-        if have is not None:
-            made[role] = have["id"]
-            continue
-        cid = conn.execute("INSERT INTO split_channel (label, kind, position) VALUES (?, 'own', ?)", (label, position)).lastrowid
-        position += 1
-        for v in first["versions"]:
-            conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?,?,?,?,?)",
-                         (cid, v["from"], json.dumps({str(k): x for k, x in v["shares"].items()}), "server", now))
-        made[role] = cid
-        _event(conn, now, "server", "split", cid, "settings", "Раздел прибыли, новый канал: %s (заказы без чата Авито; доли — как у «%s»)"
-               % (label, first["label"]))
-    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                 (AUTO_KEY, json.dumps(made)))
     conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        made = _auto_raw(conn)
+        channels = _channels(conn)
+        first = next((c for c in channels if c["kind"] == "avito" and c["versions"]), None)
+        if first is not None and not all(role in made for role, _ in AUTO_CHANNELS):
+            new_ids = [int(x) for x in made.get(MADE_KEY) or [] if isinstance(x, int)]
+            position = max([AUTO_POSITION - 1] + [c["position"] for c in channels]) + 1
+            for role, label in AUTO_CHANNELS:
+                if role in made:
+                    continue
+                have = next((c for c in channels if _norm(label) == _norm(c["label"]) or _norm(label) in {_norm(x) for x in c["aliases"]}), None)
+                if have is not None:
+                    made[role] = have["id"]
+                    continue
+                cid = conn.execute("INSERT INTO split_channel (label, kind, position) VALUES (?, 'own', ?)", (label, position)).lastrowid
+                position += 1
+                for v in first["versions"]:
+                    conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?,?,?,?,?)",
+                                 (cid, v["from"], json.dumps({str(k): x for k, x in v["shares"].items()}), "server", now))
+                made[role] = cid
+                new_ids.append(cid)
+                _event(conn, now, "server", "split", cid, "settings", "Раздел прибыли, новый канал: %s (заказы без чата Авито; доли — как у «%s»)"
+                       % (label, first["label"]))
+            made[MADE_KEY] = new_ids
+            conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                         (AUTO_KEY, json.dumps(made)))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return auto_channels(conn)
 
 
@@ -990,7 +1004,7 @@ def compute(conn, start: str, end: str) -> dict:
             accounts[label] = {"label": label, "kind": conf["kind"] if conf else "avito", "sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0,
                                "own": 0.0, "points": 0.0, "common": 0.0, "adjust": 0.0, "net": 0.0, "from_file": False, "from_panel": False}
         return accounts[label]
-    auto_ids = set(data.get("auto", {}).values())
+    auto_ids = set(data.get("auto_made") or [])
     for label in order:                                          # a hidden channel, «Офис», «Точки», «B2B»: only when the period has something of it
         if not conf_of[label]["hidden"] and conf_of[label]["id"] not in auto_ids:
             acc(label)

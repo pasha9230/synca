@@ -82,6 +82,22 @@ def test_a_channel_the_owner_already_has_is_taken_as_it_is(tmp_path):
     own = fs.add_channel(conn, "Точки", "own", NOW, "owner")
     assert fs.ensure_auto_channels(conn, NOW)["points"] == own
     assert not next(c for c in fs.settings(conn)["channels"] if c["id"] == own)["versions"]      # its shares: the owner's, none made up
+    assert own not in fs.made_channels(conn) and len(fs.made_channels(conn)) == 2
+
+
+def test_two_processes_make_them_once(tmp_path):
+    """The panel and a timer starting at once: one set of channels (BEGIN IMMEDIATE, the state read again inside)."""
+    conn = db(tmp_path)
+    two_accounts(conn)
+    other = store.connect(str(tmp_path / "x.db"))                       # its migration made them already
+    other.execute("SELECT 1").fetchone()
+    first = fs.ensure_auto_channels(conn, NOW)
+    second = fs.ensure_auto_channels(other, NOW)
+    conn.execute("DELETE FROM app_state WHERE key = ?", (fs.AUTO_KEY,))  # as if both had read the state before the other wrote it
+    conn.commit()
+    fs.ensure_auto_channels(other, NOW)
+    labels = [c["label"] for c in fs.settings(conn)["channels"]]
+    assert first == second and labels.count("Офис") == labels.count("Точки") == labels.count("B2B") == 1
 
 
 def test_the_orders_without_a_chat_go_by_their_source_and_those_of_a_chat_are_the_same(tmp_path):
