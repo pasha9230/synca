@@ -2,7 +2,7 @@
 (Дром, Маркет, a B2B price list) reads its positions by a link with its own token.
 
 One common XML for every such channel, with the field names of the Avito feed (Id, Title, Price, Brand, Model, the size, TireType,
-Quantity, Images) — the format of a given marketplace is for later. The positions are those the site's catalog would build
+Quantity in steps as «Остатки на Авито», Images) — the format of a given marketplace is for later. The positions are those the site's catalog would build
 (site_catalog.build: the suppliers' loads, the owner's exclusions, «На ОТХ» stays) with the channel's settings (channels.extra_settings:
 its «Что выгружать», its corrections, its own brands); the minimum of the whole stock: the site's «Минимальный остаток» for a site,
 the feed's general minimum for an own channel. The purchase price, the points and the phones are never in it."""
@@ -35,6 +35,13 @@ def build(conn, row: dict, settings, offers: Iterable, ref=None, brand_map=None,
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
+def quantity(total: int) -> int:
+    """The stock the file shows: steps as «Остатки на Авито» (avito_stock.shown, the owner 2026-12-08), never the exact count; less than
+    a set of four: 0."""
+    from . import avito_stock
+    return avito_stock.shown(total, 1, {}) if avito_stock.shown(total, 4, {}) else 0
+
+
 def _tag(name: str, value) -> str:
     """One field; the control characters a supplier's name may carry would break the whole XML: dropped."""
     return "<%s>%s</%s>" % (name, escape(_CONTROL.sub("", str(value))), name)
@@ -50,7 +57,7 @@ def to_xml(items, now: str) -> bytes:
             _tag("Id", tire["id"]), _tag("Title", tire["title"]), _tag("Price", tire["offer"]["price"]), _tag("Condition", "Новое"),
             _tag("GoodsType", "Шины"), _tag("Brand", tire["brand"]), _tag("Model", tire["model"]),
             _tag("TireSectionWidth", tire["width"]), _tag("TireAspectRatio", tire["profile"]), _tag("RimDiameter", tire["diameter"]),
-            _tag("TireType", _tire_type(Season(tire["season"]), bool(tire["studded"]))), _tag("Quantity", tire["offer"]["totalQty"]),
+            _tag("TireType", _tire_type(Season(tire["season"]), bool(tire["studded"]))), _tag("Quantity", quantity(tire["offer"]["totalQty"])),
             ("<Images>%s</Images>" % "".join("<Image url=%s/>" % quoteattr(_CONTROL.sub("", u)) for u in tire["images"])) if tire["images"] else ""))
                      + "</Ad>")
     lines.append("</Ads>")
