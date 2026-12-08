@@ -189,7 +189,8 @@ def _search_fields(item: Visible, wide: bool = False) -> tuple:
             "%d %d %d" % (o.width, o.height, o.diameter), "%d%d%d" % (o.width, o.height, o.diameter)]
     more = []
     if wide:
-        more = [o.country or "", str(o.mnf_year or ""), SEASONS.get(o.season.value, ""), "%s%s" % (o.load or "", o.speed or ""),
+        brand_c, made = of_offer(o, item.brand_label or item.brand)     # the countries of the card too (origin.py)
+        more = [o.country or "", SHOWN.get(brand_c, brand_c), SHOWN.get(made, made), str(o.mnf_year or ""), SEASONS.get(o.season.value, ""), "%s%s" % (o.load or "", o.speed or ""),
                 "шипы" if o.studded else "", "runflat" if o.runflat else ""]
     fields = [f.lower() for f in [_name(o), item.brand_label, item.brand, o.model_raw or ""] + size + more if f]
     return fields, [service._compact(f) for f in fields]

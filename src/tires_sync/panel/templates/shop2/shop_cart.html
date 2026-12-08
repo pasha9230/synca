@@ -39,7 +39,7 @@
 {% set dlv_err = ef in ("city", "street", "house", "recipient", "recipient_phone", "driver_note") %}
 {% if addresses %}{% set picked = v.get("address_id") or (addresses[0].id|string) %}{# the approved addresses of the client («B2B», 2026-12-07), «по умолчанию» first: the delivery goes to one of them #}
 <div class="shop2-addresses{% if ef == 'address_id' %} is-err{% endif %}" data-addresses>{% for a in addresses %}<label class="shop-radio-card"><input type="radio" name="address_id" value="{{ a.id }}"{% if picked == a.id|string %} checked{% endif %}><span><b>{{ a.label or a.address }}</b>{% if a.label %}<span class="muted">{{ a.address }}</span>{% endif %}{% if a.is_default %}<span class="muted">по умолчанию</span>{% endif %}</span></label>{% endfor %}</div>
-<p class="small muted">Нужен другой адрес — <a href="/shop/profile#addresses">заявка в «Профиле»</a>.</p>
+<p class="small muted">Нужен другой адрес — <a href="/shop/profile#addresses">заявка в «Личном кабинете»</a>.</p>
 {% else %}
 {% if delivery.saved and not dlv_err %}<div class="shop2-kept"><div><b>{{ delivery.address }}</b><span class="muted">Получатель: {{ delivery.recipient }}, {{ delivery.recipient_phone|phone }}</span>{% if delivery.driver_note %}<span class="muted">Водителю: {{ delivery.driver_note }}</span>{% endif %}</div></div>
 <details class="shop2-change"><summary>Изменить адрес</summary>{% endif %}
@@ -47,7 +47,7 @@
 {% for key, label, ph, need in (("city", "Город", "Город", true), ("street", "Улица", "Улица", true), ("house", "Дом", "12, корп. 1", true), ("recipient", "Получатель", "Имя получателя", true), ("recipient_phone", "Телефон получателя", "+7 900 000-00-00", true), ("driver_note", "Комментарий для водителя", "например: въезд со двора, позвонить за час", false)) %}
 <label class="field shop2-dlv-{{ key }}{% if ef == key %} is-err{% endif %}"><span class="label">{{ label }}{% if not need %} (по желанию){% endif %}</span><input class="input" name="{{ key }}" maxlength="{{ delivery.limits[key] }}"{% if key == "recipient_phone" %} type="tel" inputmode="tel" autocomplete="tel"{% endif %} placeholder="{{ ph }}" value="{{ v.get(key, delivery[key]) }}"{% if ef == key %} aria-invalid="true" autofocus{% endif %}></label>
 {% endfor %}
-<p class="small muted shop2-full">Вводится один раз — в следующих заказах подставится сам. Поменять можно здесь или в «Профиле».</p>
+<p class="small muted shop2-full">Вводится один раз — в следующих заказах подставится сам. Поменять можно здесь или в «Личном кабинете».</p>
 </div>
 {% if delivery.saved and not dlv_err %}</details>{% endif %}
 {% endif %}
@@ -56,7 +56,7 @@
 <div class="shop2-contacts"><span class="label">Контакты</span>
 {% if profile.phone and ef != "phone" %}<div class="shop2-kept"><div><b>{{ profile.phone|phone }}</b><span class="muted">менеджер позвонит, если нужно уточнить</span></div></div>
 <details class="shop2-change"><summary>Изменить телефон</summary>{% endif %}
-<label class="field{% if ef == 'phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" name="phone" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+7 900 000-00-00" value="{{ v.get('phone', profile.phone) }}"{% if ef == "phone" %} aria-invalid="true" autofocus{% endif %}>{% if not profile.phone %}<span class="hint">Спрашиваем один раз — при первом заказе. Потом меняется в «Профиле».</span>{% endif %}</label>
+<label class="field{% if ef == 'phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" name="phone" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+7 900 000-00-00" value="{{ v.get('phone', profile.phone) }}"{% if ef == "phone" %} aria-invalid="true" autofocus{% endif %}>{% if not profile.phone %}<span class="hint">Спрашиваем один раз — при первом заказе. Потом меняется в «Личном кабинете».</span>{% endif %}</label>
 {% if profile.phone and ef != "phone" %}</details>{% endif %}
 </div>
 <label class="field"><span class="label">Комментарий (по желанию)</span><textarea class="input" name="comment" rows="2" maxlength="1500" placeholder="Например: нужно к пятнице">{{ v.get('comment', '') }}</textarea></label>
