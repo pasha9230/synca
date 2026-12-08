@@ -497,6 +497,9 @@ NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_l
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
 SECTION_OF.update(finance_dash_page="analytics", finance_dash_settings="orders")
 NEEDS.update(finance_dash_settings="money")
+# «Дашборд → План» (the owner 2026-12-08): seen as the page; saved with the money right, and the route lets only the administrator (owner)
+SECTION_OF.update(finance_dash_plan_page="analytics", finance_dash_plan_save="orders")
+NEEDS.update(finance_dash_plan_save="money")
 # «Финансы → Отчёт за период» (routes_period_report, the owner 2026-12-01): as the rest of «Финансы»
 SECTION_OF.update(finance_report_page="analytics", finance_report_view="analytics", finance_report_act="analytics",
                   finance_report_saved_act="analytics", finance_report_cards="analytics", finance_report_saved_cards="analytics",
