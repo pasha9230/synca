@@ -219,7 +219,7 @@ def test_the_open_pages_are_exactly_these():
         "market_intake",                                       # the prices of the competitors from the Mac: its own bearer token (tests/test_market.py)
         "channel_feed_public",                                 # the file of an added channel of «Каналы продаж»: its own token (tests/test_channels_flex.py)
         "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
-        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel"}   # the site of the shop: its own bearer key (tests/test_site_api.py)
+        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel", "site_api.order_patch", "site_api.clients_upsert"}   # the site of the shop: its own bearer key (tests/test_site_api.py)
 
 
 def test_no_address_prefix_opens_a_page_without_a_sign_in(tmp_path):
