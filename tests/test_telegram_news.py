@@ -123,3 +123,21 @@ def test_a_new_b2b_order_switched_off_stays_off_telegram(tmp_path, monkeypatch):
     monkeypatch.setattr(telegram_news, "is_on", lambda conn, kind: False if kind == "b2b_order" else real(conn, kind))
     s = placed(tmp_path)
     assert _b2b_chats(s["tg"]) == []
+
+
+# --- «Списание КМ» (the owner 2026-12-08: nothing forgotten) -----------------------------------------------------------------------------
+
+def test_km_news_go_to_telegram_while_only_the_critical_go_and_its_switch_stops_them(w, monkeypatch):
+    from tires_sync import km_auto
+    conn, http = w["conn"], w["http"]
+    page = w["owner"].get("/settings/notify").get_data(as_text=True)
+    assert 'data-telegram-news="km"' in page and "Списание КМ" in page and "в Telegram администратору" in page
+    monkeypatch.setattr(km_auto, "tick", lambda c, now, tell: (tell(["owner"], "Tires Sync, Списание КМ: файл на списание"), "ок")[1])
+    monkeypatch.setattr(cli, "load_box", lambda key_file: w["box"])
+    cli._km_auto(conn, "key")
+    assert http.tg == ["1000"]                                           # the owner's chat, though only the critical go to Telegram
+    assert post(w["owner"], "/settings/notify/telegram", "tok", kind="km", on="0").status_code == 302
+    assert not telegram_news.is_on(conn, "km")
+    monkeypatch.setattr(km_auto, "tick", lambda c, now, tell: (tell(["owner"], "Tires Sync, Списание КМ: напоминание"), "ок")[1])
+    cli._km_auto(conn, "key")                                            # another text: the guard of repeats does not hide it
+    assert http.tg == ["1000"]                                           # switched off: the bell, not Telegram

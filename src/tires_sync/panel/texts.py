@@ -605,7 +605,7 @@ _MORE_TEXTS = {
     "connection_config": lambda d: "Изменены настройки подключения «%s»" % _q(d.get("kind")),
     "market_token": lambda d: "Выпущен новый токен парсера цен (прежний больше не действует)",
     "market_switch": lambda d: "Приём снимков цен конкурентов " + ("остановлен" if d.get("stopped") else "включён"),
-    "telegram_news": lambda d: "Telegram «%s»: %s" % ({"handover": "Точка передала клиента", "b2b_order": "Новый B2B-заказ"}.get(d.get("kind"), d.get("kind", "—")), "включено" if d.get("on") else "выключено"),
+    "telegram_news": lambda d: "Telegram «%s»: %s" % ({"handover": "Точка передала клиента", "b2b_order": "Новый B2B-заказ", "km": "Списание КМ"}.get(d.get("kind"), d.get("kind", "—")), "включено" if d.get("on") else "выключено"),
     # the site of the shop (site_api, 2026-12-07)
     "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
     "site_key_revoke": lambda d: "Ключ API сайта отозван",

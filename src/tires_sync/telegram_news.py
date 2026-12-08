@@ -1,6 +1,7 @@
 """The news that go to the office's Telegram even while only the critical ones go there (critical.TELEGRAM_ONLY_CRITICAL; the owner 2026-12-07):
 a client handed over by a point (chat_handover: a chat, a call, the form of «Рабочее место», the VK command) and a new B2B order (the client's
-catalog). The panel never calls them critical: «Настройки → Уведомления» shows each as its own switch (on unless switched off).
+catalog); and «Списание КМ» (km_auto: the file of the schedule and the reminders, the owner 2026-12-08:
+nothing forgotten). The panel never calls them critical: «Настройки → Уведомления» shows each as its own switch (on unless switched off).
 
 Who: chat_handover.recipients — the owner's login of the alerts and every active owner, partner and operator (chats); in Telegram only who
 has a chat bound (order_notify.tell_people: never a client; a point is not among them). Once: a mark per kind (app_state) moves before the
@@ -16,7 +17,10 @@ from . import connections, store
 from .transport import Transport, urllib_transport
 
 # kind -> its name in «Настройки → Уведомления»
-KINDS: Dict[str, str] = {"handover": "Точка передала клиента", "b2b_order": "Новый B2B-заказ"}
+KINDS: Dict[str, str] = {"handover": "Точка передала клиента", "b2b_order": "Новый B2B-заказ",
+                         "km": "Списание КМ: файл на списание и напоминания"}
+# kind -> who gets it (the line of «Настройки → Уведомления»); «km» is sent by km_auto (cli._km_auto), not by tell_new (no SOURCES row)
+WHO: Dict[str, str] = {"km": "администратору"}
 SETTING = "telegram_users"         # order_notify.KIND: the chats of the panel users live in this setting
 OFF_KEY = "news_off"               # {kind: True} of the kinds switched off; none: all on
 UPTO = "telegram_news_upto:"       # app_state: "<UPTO><kind>" -> the last id passed on
@@ -42,7 +46,7 @@ def set_on(conn, kind: str, on: bool, now: str, author: str) -> None:
 
 
 def switches(conn) -> List[dict]:
-    return [{"kind": k, "name": v, "on": is_on(conn, k)} for k, v in KINDS.items()]
+    return [{"kind": k, "name": v, "on": is_on(conn, k), "who": WHO.get(k, "администраторам и операторам")} for k, v in KINDS.items()]
 
 
 def _base(conn, base: str = "") -> str:
