@@ -135,3 +135,40 @@ def test_stuck_lists_what_stood_and_writes_nothing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "без напоминания клиенту: 1" in out and "(панель №%d)" % moved in out and "резерв до %s" % DAY in out
     assert main(["orders-reserve-stuck", "--db", str(tmp_path / "no.db")]) == 2 and not (tmp_path / "no.db").exists()
+
+
+# ---- the review of 2026-12-08 -----------------------------------------------------------------------------------------------------
+
+def test_the_day_the_goods_came_starts_no_wait(tmp_path):
+    """«Можно забирать» went that very day (the reservation ends the day the goods came): the client was just told to come, no move."""
+    from test_order_reserve import _arrived_sent
+    conn, cid, _chat, deliver, vk = ready(tmp_path)
+    orders.update_card(conn, cid, {"reserve_until": DAY}, DAY + "T09:05:00", "o")
+    _arrived_sent(conn, cid, DAY + "T09:01:00")
+    tick(conn, DAY + "T12:30:00", deliver, vk)
+    read_chats(conn, "2099-01-01T00:00:00")
+    assert events(conn, cid, reserve.ARRIVED_TODAY) and deliver.sent == []
+    tick(conn, NEXT + "T09:07:00", deliver, vk)
+    assert code(conn, cid) == "at_point"
+
+
+def test_a_switched_off_template_keeps_the_client_who_wrote_lately_with_the_responsible(tmp_path):
+    conn, cid, chat, deliver, vk = ready(tmp_path)
+    message_texts.switch(conn, "reserve_client", False, "o", DAY + "T09:00:00")
+    wrote(conn, chat, DAY + "T09:00:00")
+    tick(conn, DAY + "T12:30:00", deliver, vk)
+    read_chats(conn, "2099-01-01T00:00:00")
+    tick(conn, NEXT + "T09:07:00", deliver, vk)
+    assert code(conn, cid) == "at_point"
+
+
+def test_a_402_sent_again_later_that_day_counts_from_the_moment_it_went(tmp_path):
+    conn, cid, chat, deliver, vk = told_402(tmp_path)
+    conn.execute("UPDATE chat_send_log SET status = 'sent', at = ? WHERE token LIKE 'reserve-%'", (DAY + "T18:00:00",))   # chats.settle_sends
+    conn.commit()
+    tick(conn, DAY + "T21:07:00", deliver, vk)                                          # 8 hours after 12:30, not after 18:00
+    assert code(conn, cid) == "at_point"
+    tick(conn, NEXT + "T02:07:00", deliver, vk)
+    assert code(conn, cid) == "oth"
+    [moved] = events(conn, cid, "заказ переведён на «На ОТХ»")
+    assert moved["text"].startswith("За 8 часов после напоминания")
