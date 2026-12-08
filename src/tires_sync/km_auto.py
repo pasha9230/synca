@@ -129,7 +129,7 @@ def fill(text: str, values: Dict[str, str]) -> str:
 
 
 def last_file(conn) -> Optional[dict]:
-    return next((f for f in km_files.list_files(conn, limit=50) if f["status"] != km_files.DRAFT), None)
+    return next((f for f in km_files.list_files(conn, limit=50) if f["status"] not in (km_files.DRAFT, km_files.DELETED)), None)
 
 
 def preview(conn) -> Optional[dict]:
