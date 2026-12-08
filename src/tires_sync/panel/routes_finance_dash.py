@@ -9,11 +9,14 @@ from flask import abort, current_app, flash, g, redirect, render_template, reque
 
 from .. import finance, finance_dash, finance_dash_more, finance_dash_plan
 from ..users import person_name
-from .common import author, current_user, get_conn, login_required
+from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _who
 from .routes_orders import local_iso
 
 PAGE = "/dashboard"
+# «Дашборд → План» (the owner 2026-12-08): seen as the page; saved with the money right, and the route lets only the administrator (owner)
+SECTION_OF.update(finance_dash_plan_page="analytics", finance_dash_plan_save="orders")
+NEEDS.update(finance_dash_plan_save="money")
 
 
 def _owner() -> bool:
@@ -90,8 +93,7 @@ def register(app) -> None:
         return render_template("finance_dash_plan.html", month=month, plan=all_plans.get(month, {}), plans=all_plans,
                                targets=finance_dash_plan.TARGETS, month_name=finance_dash_plan.month_name,
                                journal=finance_dash_plan.journal(conn), can_plan=_admin(),
-                               progress=finance_dash.plan_progress(conn, finance_dash.facts(conn, today[:8] + "01", today),
-                                                                   today[:8] + "01", today, today))
+                               progress=_progress(conn, month, today))
 
     @app.route(PAGE + "/plan", methods=["POST"])
     @login_required
@@ -106,6 +108,15 @@ def register(app) -> None:
         except finance.FinanceError as err:
             flash(str(err))
         return redirect(PAGE + "/plan" + ("?m=" + month if finance_dash_plan.MONTH.match(month) else ""))
+
+
+def _progress(conn, month: str, today: str):
+    """The progress of the month opened on «План» (the dashboard's own: finance_dash.plan_progress over the days of that month)."""
+    first, last, _days = finance_dash_plan.month_days(month)
+    if first > today:
+        return None
+    to = min(last, today)
+    return finance_dash.plan_progress(conn, finance_dash.facts(conn, first, to), first, to, today)
 
 
 def _admin() -> bool:

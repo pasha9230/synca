@@ -67,10 +67,10 @@ def test_the_settings_lists_of_a_stale_supplier_come_from_its_file_and_are_marke
     conn.close()
     client = app_of(tmp_path).test_client()
     login(client)
-    for url in ("/settings/brands", "/settings/exclusions", "/settings/brands/card?supplier=2&brand=S2:IKON+TYRES"):
+    for url in ("/settings/channels/general", "/settings/exclusions", "/settings/channels/general/card?supplier=2&brand=S2:IKON+TYRES"):
         page = client.get(url)
         assert page.status_code == 200 and MARK in page.get_data(as_text=True), url
-    assert client.get("/settings/brands/card?supplier=1&brand=IKON+TYRES").get_data(as_text=True).count(MARK) == 0
+    assert client.get("/settings/channels/general/card?supplier=1&brand=IKON+TYRES").get_data(as_text=True).count(MARK) == 0
 
 
 def test_the_settings_of_a_stale_supplier_are_still_saved(tmp_path):
@@ -78,7 +78,7 @@ def test_the_settings_of_a_stale_supplier_are_still_saved(tmp_path):
     client = app_of(tmp_path).test_client()
     tok = login(client)
     r = post(client, "/settings/pricing", tok, scope="brand", supplier="2", brand="S2:IKON TYRES", winter_small="7", winter_large="8")
-    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/brands#pricing-2")   # the owner 2026-10-29: stays on the page
+    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/channels/general#pricing-2")   # the owner 2026-10-29: stays on the page
     conn = store.connect(tmp_path / "t.db")
     assert staging.summary(conn)["changes"]["pricing"]["S2:IKON TYRES|winter"] == {"pct_small": 7.0, "pct_large": 8.0}
     conn.close()
@@ -93,7 +93,7 @@ def test_a_fresh_second_unload_has_no_mark(tmp_path):
     stale_setup(tmp_path, fetched=datetime.utcnow().isoformat(timespec="seconds"))
     client = app_of(tmp_path).test_client()
     login(client)
-    assert MARK not in client.get("/settings/brands").get_data(as_text=True)
+    assert MARK not in client.get("/settings/channels/general").get_data(as_text=True)
     assert MARK not in client.get("/settings/exclusions").get_data(as_text=True)
 
 

@@ -281,7 +281,8 @@ for _section, _endpoints in {
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",      # a draft shows the markups: the owner's
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
-              "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices",
+              "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices", "settings_channel_terms",
+              "settings_brands_old",                       # 2026-12-08: «Бренды и условия» of a channel; /settings/brands → «Общие настройки»
               "settings_channel_plan_cancel",              # «Каналы продаж» (routes_channels, 2026-12-07): who edits the markups
               "settings_channel_brands", "settings_channels_add", "settings_channel_rename", "settings_channel_switch",
               "settings_channel_delete",                   # 2026-12-08: own brands, more channels (an Avito account: the right «connections» too)
@@ -497,9 +498,6 @@ NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_l
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
 SECTION_OF.update(finance_dash_page="analytics", finance_dash_settings="orders")
 NEEDS.update(finance_dash_settings="money")
-# «Дашборд → План» (the owner 2026-12-08): seen as the page; saved with the money right, and the route lets only the administrator (owner)
-SECTION_OF.update(finance_dash_plan_page="analytics", finance_dash_plan_save="orders")
-NEEDS.update(finance_dash_plan_save="money")
 # «Финансы → Отчёт за период» (routes_period_report, the owner 2026-12-01): as the rest of «Финансы»
 SECTION_OF.update(finance_report_page="analytics", finance_report_view="analytics", finance_report_act="analytics",
                   finance_report_saved_act="analytics", finance_report_cards="analytics", finance_report_saved_cards="analytics",
