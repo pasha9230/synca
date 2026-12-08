@@ -396,7 +396,9 @@ def field_chat(conn, order_id) -> Tuple[Optional[dict], str]:
         from . import order_chain
         other = conn.execute("SELECT client_phone, client_name FROM order_card WHERE id = ?", (chat["order"],)).fetchone()
         mine = conn.execute("SELECT client_phone, client_name FROM order_card WHERE id = ?", (int(order_id),)).fetchone()
-        if other is None or mine is None or not order_chain._same_client(tuple(mine), tuple(other)):
+        from . import clients
+        one_phone = bool(clients.normalize(mine[0])) != bool(clients.normalize(other[0])) if other and mine else True
+        if one_phone or not order_chain._same_client(tuple(mine), tuple(other)):    # a phone on one side only: never by the name
             return None, FIELD_OTHER % (deals.ref(chat_row), chat["order"])
     return dict(chat, field=True), ""
 

@@ -81,6 +81,17 @@ def test_a_chat_of_another_clients_order_gets_nothing(tmp_path):
     assert unsent.of_order(conn, cid)                                                       # shown as «не дошло»: a person decides
 
 
+def test_the_same_name_with_a_phone_on_one_side_only_is_not_the_same_client(tmp_path):
+    """Review: a chat order with no phone and a name from Avito is never taken by the name alone for an order with a phone."""
+    app, client, tok, conn, _tanya, ivan = ready(tmp_path, SENT)
+    other = orders.create_card(conn, dict(client_name="Иван"), NOW, "o")
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (other, ivan["id"]))
+    conn.commit()
+    cid = make(client, tok, avito_chat=_page_of(ivan), client_phone="+7 900 444-55-66")
+    chat, why = engine.send_target(conn, message(conn, cid))
+    assert chat is None and why == engine.FIELD_OTHER % ("Ч-%d" % ivan["id"], other)
+
+
 def test_a_link_that_names_no_chat_of_the_panel_says_so(tmp_path):
     app, client, tok, conn, _tanya, _ivan = ready(tmp_path, SENT)
     cid = make(client, tok, avito_chat="https://www.avito.ru/profile/messenger/channel/u2i-nothere123")

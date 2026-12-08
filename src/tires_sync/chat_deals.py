@@ -661,7 +661,8 @@ def bind_named_chats(conn, now: str) -> int:
         chat = chats_store.get_chat(conn, chat_row)
         if len(ids) != 1 or chat is None or chat["unlinked"] or chat["order_id"]:
             continue
-        if conn.execute("SELECT 1 FROM order_card WHERE avito_chat = ? AND id != ? LIMIT 1", (ref(chat_row), ids[0])).fetchone():
+        if conn.execute("SELECT 1 FROM order_card WHERE (avito_chat = ? OR avito_chat LIKE ?) AND id != ? LIMIT 1",
+                        (ref(chat_row), "%/channel/" + str(chat["chat_id"]) + "%", ids[0])).fetchone():
             continue                                                      # another order names it by our number: a person decides
         try:
             if bind_chat(conn, ids[0], chat_row, "field", now, SYSTEM_AUTHOR)["state"] == "linked":
