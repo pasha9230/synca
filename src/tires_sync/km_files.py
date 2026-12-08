@@ -287,9 +287,10 @@ def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
             qty = int(item["qty"])
             if qty >= 1:
                 pool[key(item.get("name"))].append({"order": r["id"], "number": r["number"], "point": r["point"] or "", "kind": kind,
-                                                    "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty})
-    for units in pool.values():
-        units.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u["order"]))
+                                                    "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty,
+                                                    "age": str(r.get("since") or r["_card"].get("created_at") or "")})
+    for units in pool.values():                                  # the oldest first: the day of the sale (of the stage), else of the order
+        units.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u.get("age", ""), u["order"]))
     return pool
 
 
@@ -310,6 +311,25 @@ def _take(units: List[dict], kind: str, need: int, point: Optional[str], used: l
     return got
 
 
+def _pick(units: List[dict], need: int, point: str, taken: set, partial: List[dict], name: str) -> List[int]:
+    """«Отправил» marks exactly the tyres the file writes off (the owner 2026-12-08): the sold orders without the mark of the position at
+    the point, the oldest first, each one whole while it fits in what is left of `need`. An order that does not fit whole is never
+    marked: it goes to `partial` (a person decides), and the next, younger orders that fit whole are still taken."""
+    got: List[int] = []
+    for u in units:
+        if need <= 0:
+            break
+        if u["kind"] != "sold" or u["marked"] or u["order"] in taken or u["point"].lower() != point.lower():
+            continue
+        if u["qty"] <= need:
+            got.append(u["order"])
+            taken.add(u["order"])
+            need -= u["qty"]
+        elif not any(p["order"] == u["order"] for p in partial):
+            partial.append({"name": name, "order": u["order"], "number": u["number"], "need": need, "qty": u["qty"]})
+    return got
+
+
 def foreign_text(who: str) -> str:
     who = " ".join(str(who or "").split())[:WHO_MAX]
     return "Не заказ интернет-магазина. Разобраться с точками." + (" %s" % who if who else "")
@@ -318,11 +338,13 @@ def foreign_text(who: str) -> str:
 def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") -> Tuple[List[dict], dict, List[dict]]:
     """The answer of each position (the rules the owner approved, km-sverka): the tyres of the file at a warehouse are the sold ones at
     its point first, then «вернули», then «не списывать» there; what is left — the same at any point; what is left then is no order of
-    ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders}, the totals and the orders that go
-    as «Списать»: every sold order without the mark of a key with something to write off (as the script: the sold ones beyond the file
-    were written off before)."""
+    ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders, ids}, the totals (with `partial`:
+    the orders that do not fit whole) and the orders that go as «Списать»: exactly the tyres of the file, whole orders, the oldest first
+    (_pick, the owner 2026-12-08: «списать то, что конкретно обработано в файле»)."""
     lines, totals, notes, unknown = [], collections.Counter(), [], []
-    write_keys = set()
+    taken: set = set()
+    partial: List[dict] = []
+    numbers: Dict[int, str] = {}
     for g in groups:
         k = key(g["name"])
         units = pool.get(k, [])
@@ -366,9 +388,13 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
             text = foreign_text(who)
             parts.append(text if left == g["n"] else text.replace("магазина.", "магазина %d шт." % left, 1))
         ids: List[int] = []
-        if sold:
-            write_keys.add(k)
-            ids = sorted({u["order"] for u in units if u["kind"] == "sold" and not u["marked"]})   # what «Отправил» marks of this position
+        by_point: Dict[str, int] = collections.OrderedDict()           # the sold tyres of the answer by the point of their order
+        for u, q in used:
+            if u["kind"] == "sold":
+                by_point[u["point"]] = by_point.get(u["point"], 0) + q
+                numbers[u["order"]] = u["number"]
+        for point, need in by_point.items():                           # what «Отправил» marks: exactly these tyres, whole orders only
+            ids += _pick(units, need, point, taken, partial, g["name"])
         lines.append({"ids": ids, "name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
                       "answer": ", ".join(parts), "yellow": bool(keep or left), "sold": sold, "returned": returned,
                       "keep": sum(keep.values()), "left": left, "notes": flags,
@@ -382,12 +408,9 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
         totals["keep"] += sum(keep.values())
         totals["left"] += left
         notes += flags
-    to_mark: Dict[int, dict] = {}
-    for k in write_keys:
-        for u in pool.get(k, []):
-            if u["kind"] == "sold" and not u["marked"]:
-                to_mark.setdefault(u["order"], {"id": u["order"], "number": u["number"]})
-    return lines, dict(totals, notes=notes, unknown=unknown), [to_mark[i] for i in sorted(to_mark)]
+    partial = [p for p in partial if p["order"] not in taken]          # an order taken whole by another position is no partial
+    return (lines, dict(totals, notes=notes, unknown=unknown, partial=partial),
+            [{"id": i, "number": numbers.get(i, "")} for i in sorted(taken)])
 
 
 def total_lines(totals: dict, who: str = "") -> List[str]:
@@ -634,6 +657,16 @@ def file_data(conn, file_id: int, source: bool = False) -> Optional[Tuple[str, b
         return None
     name, data = (row[1], row[3]) if source else (row[0], row[2])
     return (name or "file.xlsx", bytes(data)) if data else None
+
+
+def send_preview(conn, file_id: int, today: date) -> dict:
+    """«было → станет» of «Отправил»: `mark` — the lines of the orders that get the mark (№ MIM, positions, pieces), `kept` — marked
+    before (their date stays), `skip` — not sold any more, `partial` — the orders the file names only a part of (never marked)."""
+    f = get_file(conn, file_id)
+    plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f and f["orders"] else {"mark": [], "kept": [], "skip": []}
+    lines = km_queue._lines(conn, [o["id"] for o in plan["mark"]], today)
+    return {"file": f, "mark": [lines[o["id"]] for o in plan["mark"] if o["id"] in lines], "kept": plan["kept"], "skip": plan["skip"],
+            "partial": ((f or {}).get("summary") or {}).get("totals", {}).get("partial") or []}
 
 
 def send(conn, file_id: int, day: str, now: str, author: str) -> dict:

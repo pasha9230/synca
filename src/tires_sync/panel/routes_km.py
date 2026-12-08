@@ -307,9 +307,15 @@ def register(app) -> None:
     @app.route("/orders/km/files/<int:file_id>/sent", methods=["POST"])
     @login_required
     def orders_km_file_sent(file_id):
-        """«Отправил»: the orders the file gives as «Списать» get the mark of today."""
+        """«Отправил»: first «было → станет» (what gets the mark, what was marked, what is partial); «confirm=yes» of that page marks the
+        orders the file gives as «Списать» with today."""
         conn = get_conn()
-        _file_or_404(conn, file_id)
+        f = _file_or_404(conn, file_id)
+        if request.form.get("confirm") != "yes":
+            if f["status"] != km_files.NEW:
+                flash("Файл уже отмечен отправленным." if f["status"] == km_files.SENT else "Этот файл отправить нельзя.")
+                return redirect("/orders/km/files/%d" % file_id)
+            return render_template("orders_km_send.html", plan=km_files.send_preview(conn, file_id, local_now().date()))
         try:
             got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author())
         except km_files.FileError as err:
@@ -317,9 +323,11 @@ def register(app) -> None:
         except sqlite3.Error:
             flash("База была занята, ничего не изменено. Нажмите ещё раз.")
         else:
-            flash("Файл отмечен отправленным. Отмечено: %d, уже было отмечено (дата не менялась): %d%s."
+            partial = len((f["summary"].get("totals") or {}).get("partial") or [])
+            flash("Файл отмечен отправленным. Отмечено: %d, уже было отмечено (дата не менялась): %d%s%s."
                   % (got["marked"], got["kept"], ", не проданы: %d" % (got["orders"] - got["marked"] - got["kept"])
-                     if got["orders"] - got["marked"] - got["kept"] > 0 else ""), "ok")
+                     if got["orders"] - got["marked"] - got["kept"] > 0 else "",
+                     ", частично (не отмечены, решите вручную): %d" % partial if partial else ""), "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
     @app.route("/orders/km/files/<int:file_id>/unsend", methods=["POST"])

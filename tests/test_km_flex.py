@@ -175,26 +175,83 @@ def test_an_answer_repeating_a_file_is_said_and_never_deleted_by_itself(tmp_path
 
 # ---- 4. «уже отмечен» and «Отправил» ------------------------------------------------------------------------------------------------
 
-def test_sent_marks_only_the_orders_of_the_rows_to_write_off_and_keeps_the_dates(tmp_path):
-    """«Отправил» marks the sold orders of the positions with «Списать» (all of them, as the script v5: even beyond the qty of the file)
-    and nothing of another position; an order marked meanwhile keeps its date and is counted as «уже было»."""
+def sold_on(conn, card_id, day, qty=None):
+    conn.execute("UPDATE order_card SET entered_at = ? WHERE id = ?", (day + "T12:00:00", card_id))
+    if qty:
+        conn.execute("UPDATE order_item SET qty = ? WHERE order_id = ?", (qty, card_id))
+    conn.commit()
+    return card_id
+
+
+def file_orders(conn, file_id):
+    return [o["id"] for o in km_files.get_file(conn, file_id)["orders"]]
+
+
+def test_sent_marks_exactly_the_tyres_of_the_file_the_oldest_order_first(tmp_path):
+    """The owner 2026-12-08: «списать нужно то, что конкретно обработано в файле». 4 in the file, three orders of 4: one is marked — the
+    oldest sale (not the smallest id); another tyre is never touched; the preview names the same orders the confirmation marks."""
     app, conn = app_with_orders(tmp_path)
-    one, two, three = done(conn), done(conn), done(conn)            # the same tyre, 4 each
-    elsewhere = other(conn)                                          # another tyre, not in the file
+    one, two, three = done(conn), done(conn), done(conn)
+    sold_on(conn, one, "2026-11-08"), sold_on(conn, two, "2026-11-09"), sold_on(conn, three, "2026-11-03")
+    elsewhere = other(conn)
     file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    assert file_orders(conn, file_id) == [three] and km_files.get_file(conn, file_id)["summary"]["lines"][0]["ids"] == [three]
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
+    assert 'data-km-send-row="%d"' % three in page and 'data-km-send-row="%d"' % one not in page and "Будет отмечено: 1" in page
+    assert mark_of(conn, three) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW        # nothing without the confirmation
+    assert post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes").status_code == 302
+    assert [mark_of(conn, i) for i in (one, two, three, elsewhere)] == ["", "", "2026-11-26", ""]
+    assert [p[0] for p in km_files.get_file(conn, file_id)["marked"]] == [three]
+    assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1 and mark_of(conn, three) == ""      # the undo: exactly its round
+
+
+def test_eight_in_the_file_are_two_whole_orders_of_three(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    one, two, three = done(conn), done(conn), done(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 8)])
+    assert file_orders(conn, file_id) == [one, two] and km_files.get_file(conn, file_id)["summary"]["totals"]["partial"] == []
+    assert km_files.send(conn, file_id, DAY, NOW, "owner")["marked"] == 2 and mark_of(conn, three) == ""
+
+
+def test_an_order_that_does_not_fit_whole_is_partial_never_marked(tmp_path):
+    """2 in the file, the order has 4: nothing is marked, the order is «частично» for a person. A younger order that fits whole is
+    still taken, the older one that did not fit stays «частично»."""
+    app, conn = app_with_orders(tmp_path)
+    big = done(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 2)])
     f = km_files.get_file(conn, file_id)
-    assert f["summary"]["lines"][0]["answer"] == "Списать" and sorted(o["id"] for o in f["orders"]) == [one, two, three]
-    assert f["summary"]["lines"][0]["ids"] == [one, two, three]
-    km_mark.apply(conn, [three], "2026-11-15", NOW, "partner1")     # marked by the button before «Отправил»
+    assert f["orders"] == [] and f["summary"]["lines"][0]["answer"] == "Списать"       # the answer to MIM is as before: 2 of a sold order
+    number = orders.get_card(conn, big)["webmim_number"]
+    assert f["summary"]["totals"]["partial"] == [{"name": "Nokian 205/55/16", "order": big, "number": number, "need": 2, "qty": 4}]
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
+    assert "data-km-send-partial" in page and "нужно 2 шт, в заказе 4" in page and "частично (не отметятся): 1" in page
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    assert mark_of(conn, big) == "" and big in [r["id"] for r in km_queue.queue(conn, TODAY)]
+    small = sold_on(conn, done(conn), "2026-11-10", qty=2)                    # younger, 2 tyres: fits whole
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 2)])
+    f = km_files.get_file(conn, file_id)
+    assert file_orders(conn, file_id) == [small] and [p["order"] for p in f["summary"]["totals"]["partial"]] == [big]
+
+
+def test_a_marked_order_is_not_counted_and_keeps_its_date(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    old, one, two = done(conn), done(conn), done(conn)
+    km_mark.apply(conn, [old], "2026-11-15", NOW, "partner1")                 # marked before the file: not one of its 4
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    assert file_orders(conn, file_id) == [one]
+    km_mark.apply(conn, [one], "2026-11-16", NOW, "partner1")                 # marked meanwhile: «уже было», no other takes its place
     client = app.test_client()
     tok = login(client)
     page = client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
-    assert "data-km-already" in page and "%s уже отмечен 15.11" % orders.get_card(conn, three)["webmim_number"] in page
-    assert post(client, "/orders/km/files/%d/sent" % file_id, tok).status_code == 302
-    assert (mark_of(conn, one), mark_of(conn, two), mark_of(conn, three), mark_of(conn, elsewhere)) == ("2026-11-26", "2026-11-26", "2026-11-15", "")
-    flashes = client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
-    assert "Отмечено: 2, уже было отмечено (дата не менялась): 1" in flashes
-    assert sorted(p[0] for p in km_files.get_file(conn, file_id)["marked"]) == [one, two]
+    assert "%s уже отмечен 16.11" % orders.get_card(conn, one)["webmim_number"] in page
+    assert "уже было отмечено (дата не меняется): 1" in post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    assert [mark_of(conn, i) for i in (old, one, two)] == ["2026-11-15", "2026-11-16", ""]
+    assert "Отмечено: 0, уже было отмечено (дата не менялась): 1" in client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
 
 
 # ---- the rights ------------------------------------------------------------------------------------------------------------------------
