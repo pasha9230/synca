@@ -235,3 +235,11 @@ def test_a_brand_with_every_season_cleared_is_not_ticked_for_removal(panel):
     channels.set_own(conn, "avito:1", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{"on|NORDMAN": "1"}).get_data(as_text=True)
     assert "отметьте «Убрать»" in html and 'name="del|NORDMAN" value="1" checked' not in html
+
+
+@pytest.mark.parametrize("total,shown", [(0, 0), (3, 0), (4, 4), (8, 4), (9, 8), (30, 8), (31, 12), (49, 16), (63, 20), (500, 20)])
+def test_the_file_shows_the_stock_in_steps_as_avito(total, shown):
+    tire = {"id": "1", "title": "T", "brand": "X", "model": "M", "width": 205, "profile": 55, "diameter": 16, "season": "winter",
+            "studded": False, "images": [], "offer": {"price": 100, "totalQty": total}}
+    assert channel_feed.quantity(total) == shown
+    assert "<Quantity>%d</Quantity>" % shown in channel_feed.to_xml({"1": (tire, {})}, NOW).decode("utf-8")
