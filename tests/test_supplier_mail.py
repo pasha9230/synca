@@ -227,3 +227,24 @@ def test_send_supplier_mail_for_the_automatic_actions(tmp_path, fake_smtp):
     got = mail.send_supplier_mail(conn, box, "question", card, NOW)
     assert got["ok"] and mail.get(conn, got["id"])["auto"] == 1 and mail.get(conn, got["id"])["author"] == "авто"
     assert fake_smtp.sent[-1]["Subject"] == "Вопрос M-1"
+
+
+def test_a_letter_gone_but_not_recorded_says_so_and_bad_inputs_are_refused(tmp_path, fake_smtp, monkeypatch):
+    app, conn = app_mail(tmp_path)
+    cid = done(conn)
+    box = app.config["SECRET_BOX"]
+    with pytest.raises(mail.MailError, match="латинские"):
+        mail.save_config(conn, box, {"address": "shop@example.com", "to": "manager@example.com", "password": "пароль"}, NOW, "owner")
+    with pytest.raises(mail.MailError, match="не похоже"):
+        mail.save_config(conn, box, {"address": "магазин@example.com", "to": "manager@example.com"}, NOW, "owner")
+
+    def busy(*a, **k):
+        raise __import__("sqlite3").OperationalError("database is locked")
+    monkeypatch.setattr(mail, "_record", busy)
+    with pytest.raises(mail.MailError, match="УШЛО"):
+        mail.send(conn, box, key="order", subject="Заказ", body="Текст", now=NOW, author="owner", order_id=cid)
+    assert len(fake_smtp.sent) == 1
+    client = app.test_client()
+    tok = login(client)
+    post(client, "/orders/%d/supplier-mail" % cid, tok, key="km", subject="КМ", body="без файла")
+    assert len(fake_smtp.sent) == 1                                                              # the KM letter never goes from an order

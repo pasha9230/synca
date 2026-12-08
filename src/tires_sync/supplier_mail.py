@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import smtplib
 import socket
+import sqlite3
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -81,7 +82,7 @@ def _email(value, what: str, need: bool) -> str:
         if need:
             raise MailError("%s: впишите адрес почты." % what)
         return ""
-    if len(value) > MAIL_MAX or not EMAIL.fullmatch(value):
+    if len(value) > MAIL_MAX or not value.isascii() or not EMAIL.fullmatch(value):
         raise MailError("%s: «%s» не похоже на адрес почты." % (what, value[:40]))
     return value
 
@@ -97,8 +98,8 @@ def save_config(conn, box, form, now: str, author: str) -> dict:
            "cc_self": str(form.get("cc_self") or "") in ("1", "on", "yes")}
     password = "".join(str(form.get("password") or "").split())
     if password:
-        if len(password) > 64:
-            raise MailError("Пароль приложения: не длиннее 64 знаков.")
+        if len(password) > 64 or not (password.isascii() and password.isalnum()):
+            raise MailError("Пароль приложения: латинские буквы и цифры (16 знаков из Google), не длиннее 64.")
         connections.set_secret(conn, box, KIND, 0, SECRET, password, now, author)       # SecretKeyError: no master key — nothing kept
     if out != config(conn):
         connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), **out}, now, author)
@@ -153,7 +154,7 @@ def _open(address: str, password: str):
         _close(smtp)
         raise MailError("Gmail не принял адрес или пароль приложения. Проверьте адрес и создайте новый пароль приложения "
                         "(аккаунт Google → Безопасность → Пароли приложений).") from None
-    except (OSError, smtplib.SMTPException, socket.timeout) as err:
+    except (OSError, smtplib.SMTPException, socket.timeout, UnicodeError) as err:
         _close(smtp)
         raise MailError("Gmail не ответил на вход (%s). Попробуйте позже." % type(err).__name__) from None
     return smtp
@@ -362,7 +363,7 @@ def _deliver(conn, box, to: str, cc: List[str], subject: str, body: str, attachm
         refused = smtp.send_message(_message(sender, to, cc, subject, body, attachment))
     except smtplib.SMTPRecipientsRefused:
         raise MailError("Gmail не принял адрес получателя «%s»." % to) from None
-    except (OSError, smtplib.SMTPException) as err:
+    except (OSError, smtplib.SMTPException, UnicodeError) as err:
         raise MailError("Письмо не ушло: Gmail ответил ошибкой (%s)." % type(err).__name__) from None
     finally:
         _close(smtp)
@@ -410,15 +411,30 @@ def send(conn, box, *, key: str, subject, body, now: str, author: str, order_id:
     except MailError as err:
         error = str(err)
     ok = not error
+    try:
+        mail_id = _record(conn, now, author, key, order_id, km_file_id, to, copies, subject, body, attachment, ok, error, auto, item["name"])
+    except sqlite3.Error:
+        conn.rollback()
+        if ok:
+            raise MailError(GONE_UNSAVED % to) from None
+        raise
+    return {"id": mail_id, "ok": ok, "error": error}
+
+
+GONE_UNSAVED = ("Письмо УШЛО на %s, но не записалось в панель (база была занята). Не отправляйте его ещё раз — проверьте "
+                "папку «Отправленные» в Gmail.")
+
+
+def _record(conn, now, author, key, order_id, km_file_id, to, copies, subject, body, attachment, ok, error, auto, name) -> int:
     mail_id = conn.execute(
         "INSERT INTO supplier_mail (created_at, author, template, order_id, km_file_id, to_addr, cc_addr, subject, body, attachment, status, "
         "error, sent_at, tries, auto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
         (now, author, key, order_id, km_file_id, to, ", ".join(copies), subject, body, attachment[0] if attachment else "", SENT if ok else ERROR,
          error, now if ok else "", 1 if auto else 0)).lastrowid
-    _journal(conn, order_id, now, author, item["name"], ok, to, error)
-    store.write_audit(conn, now, author, ACTION_SENT, {"id": mail_id, "name": item["name"], "order": order_id, "file": km_file_id, "ok": ok})
+    _journal(conn, order_id, now, author, name, ok, to, error)
+    store.write_audit(conn, now, author, ACTION_SENT, {"id": mail_id, "name": name, "order": order_id, "file": km_file_id, "ok": ok})
     conn.commit()
-    return {"id": mail_id, "ok": ok, "error": error}
+    return mail_id
 
 
 def retry(conn, box, mail_id: int, now: str, author: str) -> dict:
@@ -436,12 +452,18 @@ def retry(conn, box, mail_id: int, now: str, author: str) -> dict:
     except MailError as err:
         error = str(err)
     ok = not error
-    conn.execute("UPDATE supplier_mail SET status = ?, error = ?, sent_at = ?, tries = tries + 1 WHERE id = ?",
-                 (SENT if ok else ERROR, error, now if ok else "", mail_id))
-    _journal(conn, row["order_id"], now, author, row["template_name"], ok, row["to_addr"], error)
-    store.write_audit(conn, now, author, ACTION_SENT, {"id": mail_id, "name": row["template_name"], "order": row["order_id"],
-                                                       "file": row["km_file_id"], "ok": ok, "retry": True})
-    conn.commit()
+    try:
+        conn.execute("UPDATE supplier_mail SET status = ?, error = ?, sent_at = ?, tries = tries + 1 WHERE id = ?",
+                     (SENT if ok else ERROR, error, now if ok else "", mail_id))
+        _journal(conn, row["order_id"], now, author, row["template_name"], ok, row["to_addr"], error)
+        store.write_audit(conn, now, author, ACTION_SENT, {"id": mail_id, "name": row["template_name"], "order": row["order_id"],
+                                                           "file": row["km_file_id"], "ok": ok, "retry": True})
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        if ok:
+            raise MailError(GONE_UNSAVED % row["to_addr"]) from None
+        raise
     return {"id": mail_id, "ok": ok, "error": error}
 
 

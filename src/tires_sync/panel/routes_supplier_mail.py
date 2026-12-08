@@ -140,6 +140,9 @@ def register(app) -> None:
         card_or_404(conn, card_id)
         f = request.form
         key = f.get("key", "")
+        if key not in mail.BY_KEY:                            # only the order's templates here (the KM letter: from its file)
+            flash("Такого шаблона письма нет.")
+            return redirect("/orders/%d/supplier-mail" % card_id)
         try:
             got = mail.send(conn, box(), key=key, subject=f.get("subject"), body=f.get("body"), now=local_iso(), author=author(), order_id=card_id)
         except mail.MailError as err:
