@@ -13,6 +13,6 @@
 {% if plan.kept %}<p class="small muted" data-km-send-kept>Уже отмечены (дата не меняется): {% for o in plan.kept %}{{ o.number or "№%d"|format(o.id) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 {% if plan.mismatch %}<section class="card"><div class="card-body small" data-km-send-mismatch><b>Расхождение — эти строки не отметятся, решите вручную:</b>{% for p in plan.mismatch %}<div>{{ p.name }}: нужно {{ p.need }} шт, найдено {{ p.found }} шт: заказы {{ p.orders|join(", ") }}</div>{% endfor %}</div></section>{% endif %}
 <form method="post" action="/orders/km/files/{{ f.id }}/sent" data-once>
-<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes"><input type="hidden" name="v" value="{{ plan.version }}">
 <button class="btn btn--primary" data-km-send-confirm>Подтвердить: отправил</button></form>
 {% endblock %}

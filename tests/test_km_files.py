@@ -260,8 +260,8 @@ def test_an_order_made_after_the_day_of_the_file_is_not_counted_and_a_formula_st
 
 def test_an_order_marked_before_is_no_sale_of_this_answer_and_every_unmarked_sale_goes_as_write_off(tmp_path):
     """The review of 2026-12-07 (the script v5, km_sverka: «уже списано» is no sale): a position whose only sale is marked already gets
-    «Не заказ ИМ». The owner 2026-12-08 changed «Отправил»: only the tyres of the file are marked (whole orders, the oldest first), no
-    more every unmarked sale of the position beyond the file."""
+    «Не заказ ИМ». The owner 2026-12-08 changed «Отправил»: only the orders found for the line «Списать» are marked, no more every
+    unmarked sale of the position beyond the file."""
     app, conn = app_with_orders(tmp_path)
     old = done(conn)
     conn.execute("UPDATE order_card SET codes_written_off_at = '2026-11-10' WHERE id = ?", (old,))
@@ -436,8 +436,8 @@ def test_the_pages_upload_make_sent_and_undo(tmp_path):
     assert client.get("/orders/km/files/%d/download.xlsx" % answer_id).data[:2] == b"PK"
     page = post(client, "/orders/km/files/%d/sent" % answer_id, tok).get_data(as_text=True)             # the preview first: no mark
     assert 'data-km-send-row="%d"' % one in page and mark_of(conn, one) == ""
-    assert post(client, "/orders/km/files/%d/sent" % answer_id, tok, confirm="yes").status_code == 302 and mark_of(conn, one) == "2026-11-26"
-    assert post(client, "/orders/km/files/%d/sent" % answer_id, tok, confirm="yes").status_code == 302    # the double press: nothing
+    assert post(client, "/orders/km/files/%d/sent" % answer_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, answer_id))).status_code == 302 and mark_of(conn, one) == "2026-11-26"
+    assert post(client, "/orders/km/files/%d/sent" % answer_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, answer_id))).status_code == 302    # the double press: nothing
     assert km_files.get_file(conn, answer_id)["marked"] == [[one, "2026-11-26", km_files._last_mark_event(conn, one)]]
     page = client.get("/orders/km?tab=history").get_data(as_text=True)
     assert 'data-km-round="%d"' % answer_id in page and "отмечено 1" in page
@@ -472,4 +472,4 @@ def test_the_operator_looks_the_point_and_the_viewer_never(tmp_path):
         assert other.post("/orders/km/files/%d/sent" % file_id, data={"csrf": "tok"}).status_code == 403
     assert mark_of(conn, one) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW
     partner, _ = person(app, "partner")
-    assert partner.post("/orders/km/files/%d/sent" % file_id, data={"csrf": "tok", "confirm": "yes"}).status_code == 302 and mark_of(conn, one) == "2026-11-26"
+    assert partner.post("/orders/km/files/%d/sent" % file_id, data={"csrf": "tok", "confirm": "yes", "v": km_files.version(km_files.get_file(conn, file_id))}).status_code == 302 and mark_of(conn, one) == "2026-11-26"

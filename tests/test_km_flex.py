@@ -198,7 +198,7 @@ def test_sent_marks_exactly_the_orders_found_for_the_line(tmp_path):
     page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
     assert 'data-km-send-row="%d"' % one in page and "Будет отмечено: 1" in page and 'data-km-send-row="%d"' % later not in page
     assert mark_of(conn, one) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW        # nothing without the confirmation
-    assert post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes").status_code == 302
+    assert post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, file_id))).status_code == 302
     assert [mark_of(conn, i) for i in (one, two, three, elsewhere, later)] == ["2026-11-26", "", "", "", ""]
     assert [p[0] for p in km_files.get_file(conn, file_id)["marked"]] == [one]
     assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1 and mark_of(conn, one) == ""      # the undo: exactly its round
@@ -227,7 +227,7 @@ def test_a_line_whose_orders_are_not_its_count_is_not_marked(tmp_path):
     tok = login(client)
     page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
     assert "data-km-send-mismatch" in page and "нужно 2 шт, найдено 4 шт: заказы %s" % number in page and "расхождением (не отметятся): 1" in page
-    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, file_id)))
     assert (mark_of(conn, big), mark_of(conn, fine)) == ("", "2026-11-26") and big in [r["id"] for r in km_queue.queue(conn, TODAY)]
 
 
@@ -278,7 +278,7 @@ def test_a_marked_order_is_not_counted_and_keeps_its_date(tmp_path):
     page = client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
     assert "%s уже отмечен 16.11" % orders.get_card(conn, one)["webmim_number"] in page
     assert "уже было отмечено (дата не меняется): 1" in post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
-    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, file_id)))
     assert [mark_of(conn, i) for i in (old, one, two)] == ["2026-11-15", "2026-11-16", ""]
     assert "Отмечено: 0, уже было отмечено (дата не менялась): 1" in client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
 
@@ -339,7 +339,7 @@ def test_the_totals_of_sent_count_the_clients_order_of_a_sale_from_oth(tmp_path)
     tok = login(client)
     page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
     assert "Будет отмечено: 2" in page and 'data-km-send-row="%d"' % a in page
-    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes", v=km_files.version(km_files.get_file(conn, file_id)))
     page = client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
     assert "Отмечено: 2, уже было отмечено (дата не менялась): 0." in page and "не проданы" not in page
     assert mark_of(conn, a) == mark_of(conn, b) == "2026-11-26"
@@ -356,3 +356,70 @@ def test_unmark_of_a_file_mark_leaves_the_file_and_its_undo(tmp_path):
     km_mark.apply(conn, [one], "2026-11-25", NOW, "owner")                     # set again by hand
     assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1
     assert (mark_of(conn, one), mark_of(conn, two)) == ("2026-11-25", "")
+
+
+# ---- the review of PR #214 ------------------------------------------------------------------------------------------------------------
+
+def test_an_answer_of_the_old_rule_is_made_again_or_refused(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    one, two = done(conn), done(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    f = km_files.get_file(conn, file_id)
+    old = dict(f["summary"], lines=[{k: v for k, v in line.items() if k not in ("ids", "mismatch")} for line in f["summary"]["lines"]])
+    conn.execute("UPDATE km_file SET summary = ?, orders = ? WHERE id = ?",
+                 (json.dumps(old), json.dumps([{"id": one, "number": ""}, {"id": two, "number": ""}]), file_id))
+    conn.commit()
+    with pytest.raises(km_files.FileError, match="старому правилу"):
+        km_files.send(conn, file_id, DAY, NOW, "owner")
+    plan = km_files.send_preview(conn, file_id, TODAY, NOW, "owner")              # the file of MIM is kept: made again by the new rule
+    assert [r["id"] for r in plan["mark"]] == [one] and file_orders(conn, file_id) == [one]
+    conn.execute("UPDATE km_file SET summary = ?, source = x'' WHERE id = ?", (json.dumps(old), file_id))
+    conn.commit()
+    client = app.test_client()
+    tok = login(client)
+    post(client, "/orders/km/files/%d/sent" % file_id, tok)
+    assert "старому правилу" in client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
+    assert (mark_of(conn, one), mark_of(conn, two)) == ("", "")
+
+
+def test_the_confirmation_is_of_the_version_of_the_preview(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    one, two = done(conn), done(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
+    seen = km_files.version(km_files.get_file(conn, file_id))
+    assert 'name="v" value="%s"' % seen in page
+    km_mark.apply(conn, [one], DAY, NOW, "owner")                                  # meanwhile: marked, the answer made again
+    km_files.answer(conn, file_id, km_files.get_file(conn, file_id)["summary"]["layout"], TODAY, NOW, "owner")
+    assert file_orders(conn, file_id) == [two]
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes", v=seen)
+    assert "Ответ изменился" in client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
+    assert mark_of(conn, two) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW
+
+
+def test_an_order_of_a_line_in_doubt_is_marked_by_no_other_line(tmp_path):
+    conn = db_of(tmp_path)
+    both = done(conn)                                                              # Nokian × 4 and another tyre × 4
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, brand_key, season, diameter, territory, qty, sale_unit, supplier_price,"
+                 " fee_pct, promo_pct) SELECT order_id, '2', ?, 'ikon', season, 13, territory, qty, sale_unit, supplier_price, fee_pct, promo_pct"
+                 " FROM order_item WHERE order_id = ?", (OTHER, both))
+    conn.commit()
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4), (OTHER, "Склад Бета", 2)])
+    lines = km_files.get_file(conn, file_id)["summary"]["lines"]
+    assert not lines[0]["mismatch"] and lines[1]["mismatch"] and lines[0]["ids"] == [] and file_orders(conn, file_id) == []
+
+
+def test_write_off_n_keep_m_and_several_warehouses(tmp_path):
+    from test_order_reserve import card_at
+    conn = db_of(tmp_path)
+    sold = done(conn)
+    waiting = card_at(conn, "at_point", "2026-11-05T12:00:00")                     # on the point, not sold: «не списывать»
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 8)])
+    line = km_files.get_file(conn, file_id)["summary"]["lines"][0]
+    assert line["answer"] == "Списать 4, не списывать 4 (Бета)" and not line["mismatch"] and line["ids"] == [sold] and waiting
+    second = done(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4), (None, "Склад Гамма", 4)])
+    line = km_files.get_file(conn, file_id)["summary"]["lines"][0]
+    assert line["sold"] == 8 and not line["mismatch"] and sorted(line["ids"]) == sorted([sold, second])

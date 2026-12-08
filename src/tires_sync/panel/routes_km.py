@@ -316,9 +316,14 @@ def register(app) -> None:
             if f["status"] != km_files.NEW:
                 flash("Файл уже отмечен отправленным." if f["status"] == km_files.SENT else "Этот файл отправить нельзя.")
                 return redirect("/orders/km/files/%d" % file_id)
-            return render_template("orders_km_send.html", plan=km_files.send_preview(conn, file_id, local_now().date()))
+            try:
+                plan = km_files.send_preview(conn, file_id, local_now().date(), local_iso(), author())
+            except km_files.FileError as err:
+                flash(str(err))
+                return redirect("/orders/km/files/%d" % file_id)
+            return render_template("orders_km_send.html", plan=plan)
         try:
-            got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author())
+            got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author(), seen=request.form.get("v", ""))
         except km_files.FileError as err:
             flash(str(err))
         except sqlite3.Error:

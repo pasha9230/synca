@@ -651,17 +651,42 @@ def file_data(conn, file_id: int, source: bool = False) -> Optional[Tuple[str, b
     return (name or "file.xlsx", bytes(data)) if data else None
 
 
-def send_preview(conn, file_id: int, today: date) -> dict:
+OLD_RULE = "Ответ собран по старому правилу — загрузите файл MIM заново («Файлы» → «Загрузить файл MIM»), этот удалите."
+CHANGED = "Ответ изменился после предпросмотра — проверьте ещё раз и нажмите «Отправил»."
+
+
+def old_rule(f: dict) -> bool:
+    """An answer made before the final rule of «Отправил» (2026-12-08): its lines have no `mismatch`, its orders are «every sale of the
+    position» — never marked as they are."""
+    lines = (f.get("summary") or {}).get("lines") or []
+    return f["kind"] == ANSWER and any("mismatch" not in line for line in lines)
+
+
+def version(f: dict) -> str:
+    """The version of the orders a file gives as «Списать»: the preview passes it, «Подтвердить» must bring the same."""
+    import hashlib
+    return hashlib.sha256(json.dumps(sorted(int(o["id"]) for o in f["orders"])).encode()).hexdigest()[:16]
+
+
+def send_preview(conn, file_id: int, today: date, now: str = "", author: str = "") -> dict:
     """«было → станет» of «Отправил»: `mark` — the lines of the orders that get the mark (№ MIM, positions, pieces), `kept` — marked
-    before (their date stays), `skip` — not sold any more, `mismatch` — the lines «Списать» not marked (нужно N, найдено K)."""
+    before (their date stays), `skip` — not sold any more, `mismatch` — the lines «Списать» not marked (нужно N, найдено K), `version`.
+    An answer of the old rule is made again by its columns from the file of MIM kept (the same as a new upload); without that file —
+    refused (OLD_RULE)."""
     f = get_file(conn, file_id)
+    if f and old_rule(f):
+        layout = (f["summary"] or {}).get("layout")
+        if not layout or file_data(conn, file_id, source=True) is None:
+            raise FileError(OLD_RULE)
+        answer(conn, file_id, layout, today, now or today.isoformat(), author or "система")
+        f = get_file(conn, file_id)
     plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f and f["orders"] else {"mark": [], "kept": [], "skip": []}
     lines = km_queue._lines(conn, [o["id"] for o in plan["mark"]], today)
     return {"file": f, "mark": [lines[o["id"]] for o in plan["mark"] if o["id"] in lines], "kept": plan["kept"], "skip": plan["skip"],
-            "mismatch": ((f or {}).get("summary") or {}).get("totals", {}).get("mismatch") or []}
+            "mismatch": ((f or {}).get("summary") or {}).get("totals", {}).get("mismatch") or [], "version": version(f) if f else ""}
 
 
-def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
+def send(conn, file_id: int, day: str, now: str, author: str, seen: Optional[str] = None) -> dict:
     """«Отправил»: the file is marked sent and the orders it gives as «Списать» get the mark of the day (km_mark.apply: only the sold ones
     with the mark empty, a sale by the point from «На ОТХ» with the client's row); the ids it marked are kept with the file — one
     transaction. A second press (or a file sent meanwhile): nothing. Each mark is kept with the record it wrote in the order's journal."""
@@ -675,6 +700,12 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
             f = get_file(conn, file_id)
             raise FileError("Файл уже отмечен отправленным." if f and f["status"] == SENT else "Этот файл отправить нельзя.")
         f = get_file(conn, file_id)
+        if old_rule(f):
+            conn.rollback()
+            raise FileError(OLD_RULE)
+        if seen is not None and seen != version(f):
+            conn.rollback()
+            raise FileError(CHANGED)
         marked: List[int] = []
         plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": [], "kept": [], "skip": []}
         want = [o["id"] for o in plan["mark"]]
