@@ -51,7 +51,8 @@ def register(app):
         return render_template("settings_calc_terms.html", groups=calc_terms.grouped(terms, today, query), count=len(terms), query=query,
                                brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]), seasons=calc_terms.SEASONS,
                                radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today), today=today,
-                               brand=request.args.get("brand", ""), is_owner=current_user()["role"] == "owner")
+                               brand=request.args.get("brand", ""), is_owner=current_user()["role"] == "owner",
+                               missing=calc_terms.without_terms(conn, today), missing_days=calc_terms.MISSING_DAYS)
 
     # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only; the preview reads only, the write needs the
     # token of the very list shown
