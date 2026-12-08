@@ -78,6 +78,10 @@ def settings(conn) -> dict:
         if isinstance(saved.get("tiers"), list):              # by the code: a level saved before (3 levels, no orders) keeps its figures
             by_code = {t.get("code"): t for t in saved["tiers"] if isinstance(t, dict)}
             out["tiers"] = [dict(d, **{k: v for k, v in by_code.get(d["code"], {}).items() if k in d}) for d in out["tiers"]]
+            for i in range(1, len(out["tiers"])):              # an old «Ключевой» from ≥ 72: the thresholds still grow
+                for key in ("from", "orders"):
+                    if int(out["tiers"][i][key]) <= int(out["tiers"][i - 1][key]):
+                        out["tiers"][i][key] = int(out["tiers"][i - 1][key]) + 1
     return out
 
 

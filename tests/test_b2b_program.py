@@ -310,6 +310,10 @@ def test_old_saved_settings_of_three_levels_keep_their_figures(tmp_path):
     conn.commit()
     tiers = bp.settings(conn)["tiers"]
     assert [t["code"] for t in tiers] == list(bp.CODES) and tiers[1]["from"] == 12 and tiers[1]["name"] == "П" and tiers[3]["from"] == 72
+    old["tiers"][2]["from"] = 80                                         # «Ключевой» above the default «Флагман»: still growing
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (bp.SETTINGS_KEY, json.dumps(old)))
+    conn.commit()
+    assert [t["from"] for t in bp.settings(conn)["tiers"]] == [0, 12, 80, 81]
 
 
 def test_a_level_by_orders_or_by_tyres(tmp_path):
