@@ -47,6 +47,33 @@
 {% if can_post("connections_webmim_orders_check") %}<button class="btn btn--secondary" formaction="/connections/webmim/orders-check"{% if not orders_cfg.login or not orders_secrets.password %} disabled title="Сначала сохраните логин и пароль"{% endif %}>{{ icon("refresh") }}Проверить доступ к заказам</button>{% endif %}</div>
 {% if can_post("connections_webmim_orders") %}</form>{% else %}</fieldset>{% endif %}
 </section>
+{% if oth_points is not none %}<section class="card" id="oth-storages" data-oth-storages>
+<div class="card-head"><h3>Склады ОТХ точек</h3><span class="sub">для кнопки «Есть покупатель — проверить в MIM» на «Согласовании возврата»</span></div>
+<div class="card-body stack">
+<p class="muted small">В MIM шины ОТХ каждой точки лежат на своём складе-партнёре («Территории → СПб-регион → Склады партнёры»). Выберите склад каждой точки: по нему панель проверяет, есть ли шины, прежде чем снова выставить их на продажу. В MIM ничего не создаётся — только чтение. Список берётся из MIM кнопкой «Обновить список» (нужен доступ «Заказы в WebMIM», боевой сервер). Если нужного склада в списке нет — впишите его номер вручную. Номер можно узнать у менеджера MIM или найти ниже по шине, которая точно лежит на ОТХ этой точки.</p>
+{% if oth_list.at %}<p class="small muted">Список из MIM: {{ oth_list.rows|length }} складов, обновлён {{ oth_list.at[:16]|replace("T", " ") }}.</p>{% endif %}
+{% if oth_list.error %}<p class="small text-err">{{ oth_list.error }}</p>{% endif %}
+{% if oth_points %}{% if can_post("connections_oth_storages_save") %}<form method="post" action="/connections/webmim/oth-storages">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="table-x"><table class="table"><thead><tr><th>Точка</th><th>Склад MIM из списка</th><th>или номер вручную</th></tr></thead><tbody>
+{% for p in oth_points %}<tr data-oth-point="{{ p.id }}"><td>{{ p.name }}</td>
+<td><select class="input" name="storage_{{ p.id }}" style="min-height:44px"><option value="">— не выбран —</option>{% for s in oth_list.rows %}<option value="{{ s.id }}"{% if p.storage and p.storage.id == s.id %} selected{% endif %}>№{{ s.id }} {{ s.name }}{% if s.parent %} ({{ s.parent }}){% endif %}</option>{% endfor %}{% if p.storage and not (oth_list.rows|selectattr("id", "equalto", p.storage.id)|list) %}<option value="{{ p.storage.id }}" selected>№{{ p.storage.id }}{% if p.storage.name %} {{ p.storage.name }}{% endif %} (введён вручную)</option>{% endif %}</select></td>
+<td><input class="input mono" name="manual_{{ p.id }}" inputmode="numeric" maxlength="20" placeholder="номер склада" style="min-height:44px;max-width:180px"></td></tr>{% endfor %}
+</tbody></table></div>
+<div class="card-foot"><button class="btn btn--primary" style="min-height:44px">Сохранить склады</button>
+{% if can_post("connections_oth_storages_refresh") %}<button class="btn btn--secondary" style="min-height:44px" formaction="/connections/webmim/oth-storages/refresh">{{ icon("refresh") }}Обновить список</button>{% endif %}</div>
+{% if can_post("connections_oth_storages_save") %}</form>{% else %}</fieldset>{% endif %}
+{% else %}<p class="small muted">Точек пока нет: добавьте их в «Пункты выдачи».</p>{% endif %}
+{% if can_post("connections_oth_storages_find") %}<form method="post" action="/connections/webmim/oth-storages/find" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Найти склад по шине: артикул</span><input class="input mono" name="code" maxlength="60" value="{{ oth_found.code if oth_found else '' }}" style="min-height:44px"></label>
+<label class="field"><span class="label">бренд</span><input class="input" name="brand" maxlength="60" value="{{ oth_found.brand if oth_found else '' }}" style="min-height:44px"></label>
+<button class="btn btn--secondary" style="min-height:44px">Найти</button></form>{% endif %}
+{% if oth_found and oth_found.rows %}<div class="table-x" data-oth-found><table class="table"><thead><tr><th>Склад MIM</th><th>Название</th><th>Шт</th></tr></thead><tbody>
+{% for r in oth_found.rows %}<tr><td class="mono">{{ r.id }}</td><td>{{ r.name or "—" }}</td><td>{{ r.qty }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted">Склад, где лежит столько шин, сколько у точки на ОТХ, — скорее всего её склад. Впишите его номер выше.</p>{% endif %}
+</div>
+</section>{% endif %}
 <section class="card" id="add">
 <div class="card-head"><h3>Добавить поставщика</h3><span class="sub">Ещё одно подключение WebMIM со своим каталогом: бренды, проценты и сопоставления отдельные, объявления публикуются во все аккаунты Авито</span></div>
 {% if can_post("connections_add_supplier") %}<form method="post" action="/connections/suppliers" class="card-foot">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
