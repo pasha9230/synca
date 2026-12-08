@@ -21,6 +21,7 @@
 <p class="small muted">Оформлен {{ order.created_at|short_dt }}.</p>
 {% if order.merged %}<p class="shop-recv muted">Менеджер объединил этот заказ с другим для общей доставки: этапы — общего заказа.</p>{% endif %}
 </section>
+{% include "_shop_program_order.html" %}
 <section class="card card-body">
 <h2>Получение</h2>
 <p class="shop-recv">{{ order.receive or "—" }}</p>

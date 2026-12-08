@@ -1,7 +1,51 @@
 {% extends "base.html" %}
-{# «B2B → Программы (KPI)»: a stub only — the programs are money and wait for the owner's mock-up (2026-12-07) #}
-{% block title %}Программы (KPI) · B2B · Tires Sync{% endblock %}
+{# «B2B → Программы» (routes_b2b_clients, b2b_program; the owner 2026-12-07, «2в. ВЕРСИЯ 3», model 1 «Продаёт»): the switch, the levels and
+   the hidden guard (all of them settings), the clients with a format ticked — the level, bought this month, the progress, the gain of the
+   month (the figures of the client's cabinet); «Проверить на прошлом месяце»: the levels by the rule, nothing written. Owner changes,
+   the partner looks. #}
+{% block title %}Программы · B2B · Tires Sync{% endblock %}
 {% block content %}
 {% include "_b2b_head.html" %}
-<section class="card"><div class="card-body"><div class="empty" data-programs-stub><h3>Скоро</h3><p>Программы для клиентов (бонусы, KPI) появятся здесь после согласования макета.</p></div></div></section>
+{% set edit = can_post("b2b_programs_save") %}
+<section class="card"><div class="card-body stack" data-program-settings>
+<h3 style="margin:0">Модель «Продаёт»: скидка от нашей цены на Авито {% if s.on %}<span class="badge badge--ok">включено</span>{% else %}<span class="badge badge--neutral">выключено</span>{% endif %}</h3>
+<p class="small muted" style="margin:0">Клиент с галочкой «Продаёт» (карточка → «Программа») покупает по нашей цене на Авито минус скидку своего уровня. Уровень месяца — по шинам, купленным клиентом в прошлом месяце (выполненные заказы его каталога); пересчёт 1-го числа, первый месяц — уровень из настроек ниже, вниз не больше одной ступени за месяц. Выключено — цены клиентов по их «Условиям», как раньше.</p>
+{% if edit %}<form method="post" action="/b2b/programs" class="stack">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<label class="row" style="gap:var(--s-2)"><input type="checkbox" name="on" value="1"{% if s.on %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>Программы включены</b> <span class="small muted">(общий переключатель; у клиента ещё нужна галочка «Продаёт»)</span></label>
+<div class="table-x"><table class="table"><thead><tr><th>Уровень</th><th>Название</th><th class="num">Куплено шин за месяц, от</th><th class="num">Скидка от цены Авито, %</th></tr></thead><tbody>
+{% for t in s.tiers %}<tr data-tier-row="{{ t.code }}"><td>{{ loop.index }}</td><td><input class="input" name="name_{{ t.code }}" value="{{ t.name }}" maxlength="30"{% if not edit %} disabled{% endif %}></td>
+<td class="num">{% if loop.first %}0{% else %}<input class="input" name="from_{{ t.code }}" value="{{ t.from }}" inputmode="numeric" size="5"{% if not edit %} disabled{% endif %}>{% endif %}</td>
+<td class="num"><input class="input" name="pct_{{ t.code }}" value="{{ t.pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></td></tr>{% endfor %}
+</tbody></table></div>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Уровень первого месяца</span><select class="input" name="first"{% if not edit %} disabled{% endif %}>{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == s.first %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Предохранитель: наш заработок с шины не меньше, % от закупки</span><input class="input" name="guard_pct" value="{{ s.guard_pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></label>
+<label class="field"><span class="label">Бонус за переданного клиента, ₽ (формат «Передаёт», следующий этап)</span><input class="input" name="hand_bonus" value="{{ s.hand_bonus }}" inputmode="numeric" size="7" placeholder="не задан"{% if not edit %} disabled{% endif %}></label>
+</div>
+<p class="small muted" style="margin:0">Предохранитель скрыт от клиента: если по бренду скидка уровня оставляет нам меньше заданного % от закупки (заработок = цена клиента − закупка + закупка × «Итого %» из «Условий расчёта»), скидка уменьшается — клиент видит просто свою цену. Позиция без нашей цены на Авито клиенту с «Продаёт» не показывается.</p>
+{% if edit %}<div><button class="btn btn--primary">Сохранить</button></div>
+</form>{% else %}</fieldset>{% endif %}</div></section>
+
+{% if hidden and hidden.count %}<section class="card"><div class="card-body stack" data-below-floor>
+<h3 style="margin:0">Не показываются партнёрам «Продаёт»: цена Авито ниже границы — {{ hidden.count }}</h3>
+<p class="small muted" style="margin:0">Наша цена на Авито ниже закупки или ниже предохранителя (устаревшая или своя цена позиции). Такие позиции клиенты с «Продаёт» не видят, пока цена на Авито не станет выше границы.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th class="num">Цена Авито</th><th class="num">Закупка</th><th class="num">Граница</th></tr></thead><tbody>
+{% for r in hidden.rows %}<tr><td class="small">{{ r.name }}</td><td class="num">{{ r.rec|money }}</td><td class="num">{{ r.mim|round|int|money }}</td><td class="num">{{ r.floor|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% if hidden.count > hidden.rows|length %}<p class="small muted" style="margin:0">Показаны первые {{ hidden.rows|length }}.</p>{% endif %}
+</div></section>{% endif %}
+<section class="card"><div class="card-body stack" data-program-clients>
+<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:var(--s-2)"><h3 style="margin:0">Клиенты в программах · {{ month[5:7] }}.{{ month[:4] }}</h3>
+{% if check %}<a class="btn btn--link-gray" href="/b2b/programs">Скрыть проверку</a>{% else %}<a class="btn btn--secondary" href="/b2b/programs?check=1" data-check>Проверить на прошлом месяце</a>{% endif %}</div>
+{% if check %}<p class="small muted" style="margin:0" data-check-note>Проверка: какой уровень правило даёт на {{ month[5:7] }}.{{ month[:4] }} по шинам, купленным за {{ prev[5:7] }}.{{ prev[:4] }}. Ничего не записано.</p>{% endif %}
+{% if rows %}<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th>Форматы</th><th>Уровень</th><th class="num">Куплено за месяц</th><th>Следующий уровень</th><th class="num">Выгода клиента за месяц</th>{% if check %}<th>По пересчёту</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr data-client="{{ r.login }}"><td><a href="/b2b/c/{{ r.login }}/program">{{ r.name }}</a></td>
+<td class="small">{{ r.formats }}</td>
+{% if r.progress %}{% set p = r.progress %}<td>{{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }})</span></td>
+<td class="num">{{ p.bought }}</td>
+<td class="small">с {{ p.next_month[5:7] }}: «{{ p.next.name }}»{% if p.upper %}; до «{{ p.upper.name }}» — ещё {{ p.left }} шин{% endif %}<br><progress max="100" value="{{ p.bar }}">{{ p.bar }} %</progress></td>
+<td class="num" data-gain>{{ r.month.gain|money }} <span class="small muted">· {{ r.month.count }} зак.</span></td>
+{% if check %}<td class="small" data-check-row>{{ r.check.name }} <span class="muted">(было «{{ r.check.was_name }}», куплено {{ r.check.count }})</span>{% if r.check.code != p.tier.code %} <span class="badge badge--warn">отличается</span>{% endif %}</td>{% endif %}
+{% else %}<td colspan="{{ 5 if check else 4 }}" class="small muted">«Продаёт» не отмечен</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Пока ни у одного клиента не отмечен формат. Отметьте его в карточке клиента → «Программа».</p>{% endif %}
+</div></section>
 {% endblock %}
