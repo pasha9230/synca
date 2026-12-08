@@ -434,7 +434,7 @@ def take_field_chat(conn, order_id, chat: dict, now: str, author: str) -> None:
     """Before a send to the chat of the field «Чат Авито» (field_chat): a free one is bound to the order the way a person binds it
     (chat_deals.bind_chat, «Чат … привязан по полю «Чат Авито»»); a chat of another order stays that order's. OrderError when it was taken
     meanwhile (nothing goes: the person looks again)."""
-    if not chat.get("field") or chat.get("order") is not None:
+    if not chat or not chat.get("field") or chat.get("order") is not None:
         return
     from . import chat_deals as deals
     result = deals.bind_chat(conn, int(order_id), chat["id"], "field", now, author)
@@ -447,7 +447,7 @@ def take_field_chat(conn, order_id, chat: dict, now: str, author: str) -> None:
 
 def note_field_send(conn, order_id, chat: dict, title: str, now: str, author: str) -> None:
     """A message went to the chat of another order named by the field «Чат Авито»: the journal says which (not saved)."""
-    if chat.get("field") and chat.get("order") is not None and chat["order"] != int(order_id):
+    if chat and chat.get("field") and chat.get("order") is not None and chat["order"] != int(order_id):
         from . import chat_deals as deals
         orders.add_event(conn, int(order_id), now, author, "chat", "Сообщение %sотправлено в чат %s заказа №%d (из поля «Чат Авито»)"
                          % ("«%s» " % title if title else "", deals.ref(chat["id"]), chat["order"]))
