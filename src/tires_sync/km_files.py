@@ -21,8 +21,8 @@ from . import km_mark, km_queue, orders
 from .orders import OrderError, add_event
 
 OURS, ANSWER = "ours", "answer"
-DRAFT, NEW, SENT = "draft", "new", "sent"
-STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отправлен", SENT: "отправлен"}
+DRAFT, NEW, SENT, DELETED = "draft", "new", "sent", "deleted"
+STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отправлен", SENT: "отправлен", DELETED: "удалён"}
 FILE_MAX = 2 * 1024 * 1024          # the panel takes no body over 2 MB (MAX_CONTENT_LENGTH): a file of MIM is a few hundred rows
 ROWS_MAX = 5000                     # rows of the file of MIM read at most
 HEAD_ROWS = 20                      # the header is looked for in the first rows
@@ -36,6 +36,7 @@ ACTION_FILE = "orders_km_file"
 ACTION_ANSWER = "orders_km_answer"
 ACTION_SENT = "orders_km_sent"
 ACTION_UNSENT = "orders_km_unsent"
+ACTION_DELETE = "orders_km_file_delete"
 SENT_EVENT = "Списание кодов маркировки отмечено: отправлен файл «%s»"
 UNSENT_EVENT = "Отметка списания кодов маркировки снята: отменена отправка файла «%s»"
 AUTO = "авто"                         # the author of a file the schedule made (km_auto.AUTHOR)
@@ -364,9 +365,11 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
         if left:
             text = foreign_text(who)
             parts.append(text if left == g["n"] else text.replace("магазина.", "магазина %d шт." % left, 1))
+        ids: List[int] = []
         if sold:
             write_keys.add(k)
-        lines.append({"name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
+            ids = sorted({u["order"] for u in units if u["kind"] == "sold" and not u["marked"]})   # what «Отправил» marks of this position
+        lines.append({"ids": ids, "name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
                       "answer": ", ".join(parts), "yellow": bool(keep or left), "sold": sold, "returned": returned,
                       "keep": sum(keep.values()), "left": left, "notes": flags,
                       "orders": ["%s · %s · %d шт · %s" % (u["number"] or "№%d" % u["order"], u["point"] or "—", q, u["stage"]) for u, q in used][:20]})
@@ -590,7 +593,7 @@ def answer(conn, file_id: int, layout: dict, today: date, now: str, author: str)
 
 
 _META = ("id", "kind", "name", "created_at", "created_by", "status", "source_name", "file_day", "pieces", "write_off", "keep", "returned",
-         "foreign_pcs", "orders", "summary", "sent_at", "sent_by", "mark_day", "marked", "undone_at", "undone_by")
+         "foreign_pcs", "orders", "summary", "sent_at", "sent_by", "mark_day", "marked", "undone_at", "undone_by", "deleted_at", "deleted_by")
 
 
 def _meta(row) -> dict:
@@ -648,7 +651,7 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
             raise FileError("Файл уже отмечен отправленным." if f and f["status"] == SENT else "Этот файл отправить нельзя.")
         f = get_file(conn, file_id)
         marked: List[int] = []
-        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": []}
+        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": [], "kept": []}
         want = [o["id"] for o in plan["mark"]]
         if want:
             km_mark.apply(conn, want, day, now, author, event=SENT_EVENT % f["title"], commit=False, out=marked)
@@ -660,7 +663,7 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
     except Exception:
         conn.rollback()
         raise
-    return {"marked": len(marked), "orders": len(f["orders"])}
+    return {"marked": len(marked), "orders": len(f["orders"]), "kept": len(plan["kept"])}
 
 
 def unsend(conn, file_id: int, now: str, author: str) -> dict:
@@ -727,15 +730,78 @@ def purge(conn, today: date) -> int:
 
 
 def history(conn) -> List[dict]:
-    """«История»: a round a file (the drafts not), the newest first."""
+    """«История»: a round a file (the drafts not; a deleted file stays with who and when deleted), the newest first."""
     out = []
     for f in list_files(conn, limit=500):
         if f["status"] == DRAFT:
             continue
-        if f["status"] == SENT:
+        if f["status"] == DELETED:
+            marks = "удалён %s (%s)" % (_ru(f["deleted_at"]), f["deleted_by"] or "—")
+        elif f["status"] == SENT:
             marks = "отмечено %d" % len(f["marked"]) if f["marked"] else "отметок нет"
         else:
             marks = "отправка отменена %s" % _ru(f["undone_at"]) if f["undone_at"] else "ждут отметки"
         out.append(dict(f, what=("Файл на списание" if f["kind"] == OURS else "Ответ на файл MIM %s" % _ru(f["file_day"])), how="авто" if f["created_by"] == AUTO else "вручную",
-                        when=f["sent_at"] or f["created_at"], who=f["sent_by"] or f["created_by"], marks=marks))
+                        when=f["deleted_at"] or f["sent_at"] or f["created_at"], who=f["deleted_by"] or f["sent_by"] or f["created_by"], marks=marks,
+                        deleted=f["status"] == DELETED))
+    return out
+
+
+def delete(conn, file_id: int, now: str, author: str) -> dict:
+    """«Удалить» (the owner 2026-12-08): a file not sent (a draft, «не отправлен», a sending undone) — its files are emptied, the record
+    stays in «История» with who and when. A file sent is refused: first «Отменить отправку» (it takes off the marks), then delete."""
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        f = get_file(conn, file_id)
+        cur = conn.execute("UPDATE km_file SET status = ?, deleted_at = ?, deleted_by = ?, data = x'', source = x'' WHERE id = ? AND status IN (?, ?)",
+                           (DELETED, now, author, int(file_id), DRAFT, NEW))
+        if not f or cur.rowcount != 1:
+            conn.rollback()
+            if f and f["status"] == SENT:
+                raise FileError("Файл отправлен: сначала «Отменить отправку» (отметки снимутся), потом удалите.")
+            raise FileError("Файл уже удалён." if f and f["status"] == DELETED else "Файл не найден.")
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                     (now, author, ACTION_DELETE, json.dumps({"file": int(file_id), "kind": f["kind"], "status": f["status"]})))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return f
+
+
+def _signature(f: dict) -> set:
+    """The positions of an answer as (name, warehouse, qty): two files of MIM with the same rows give the same set."""
+    out = set()
+    for line in (f["summary"] or {}).get("lines") or []:
+        for by in line.get("by") or []:
+            if len(by) >= 3:
+                out.add((line.get("name", ""), by[0], by[2]))
+    return out
+
+
+def repeats(files: List[dict]) -> Dict[int, int]:
+    """file → the earlier answer it repeats (the owner 2026-12-08): its positions are the same as that file's or a part of them. Only
+    a hint: the panel offers «Удалить», never deletes by itself. Drafts and deleted files compare with nothing."""
+    answers = sorted((f for f in files if f["kind"] == ANSWER and f["status"] in (NEW, SENT)), key=lambda f: f["id"])
+    sigs = {f["id"]: _signature(f) for f in answers}
+    out: Dict[int, int] = {}
+    for i, f in enumerate(answers):
+        mine = sigs[f["id"]]
+        if not mine:
+            continue
+        earlier = [e for e in answers[:i] if sigs[e["id"]] and mine <= sigs[e["id"]]]
+        if earlier:
+            out[f["id"]] = earlier[-1]["id"]
+    return out
+
+
+def marks_of(conn, ids) -> Dict[int, str]:
+    """order → the day of its mark «Списание» (only the marked ones), one query a chunk."""
+    want = sorted({int(i) for i in ids})
+    out: Dict[int, str] = {}
+    for part in range(0, len(want), 500):
+        chunk = want[part:part + 500]
+        out.update((r[0], r[1]) for r in conn.execute("SELECT id, codes_written_off_at FROM order_card WHERE codes_written_off_at != ''"
+                                                       " AND id IN (%s)" % ",".join("?" * len(chunk)), chunk))
     return out
