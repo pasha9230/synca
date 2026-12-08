@@ -1222,8 +1222,9 @@ def register(app) -> None:
             flash("Добавлено по тексту: %s." % "; ".join(found))
         for warning in warnings:
             flash(warning, "error")
-        named = deals.chat_of_field(conn, fields.get("avito_chat")) if can("chats", "edit") and fields.get("avito_chat") else None
-        if named is not None:
+        named = deals.chat_of_field(conn, fields.get("avito_chat")) if fields.get("avito_chat") else None     # a free chat only (bind_chat):
+        # the person typed it, the section «Чаты» is not needed for that (2026-12-08: a link saved without the binding, orders №725, №701)
+        if named is not None and (can("chats", "edit") or not chats_store.get_chat(conn, named)["unlinked"]):   # unlinked: «Чаты» only
             bind_chat(conn, card_id, named, "field", deliver=avito_deliver(conn, local_iso()))   # the chat is bound before the window offers the message
         if fields.get("webmim_number") and fields.get("transfer_number"):
             reconcile_saved_webmim(conn, card_id, fields)
@@ -1948,6 +1949,10 @@ def register(app) -> None:
                 named = deals.chat_of_field(conn, orders._row(conn, card_id)["avito_chat"])
                 if named is not None:
                     bind_chat(conn, card_id, named, "field", deliver=avito_deliver(conn, local_iso()))
+        elif "avito_chat" in changed:                                     # no section «Чаты»: the free chat of the typed field is bound all the same
+            named = deals.chat_of_field(conn, orders._row(conn, card_id)["avito_chat"])
+            if named is not None and not chats_store.get_chat(conn, named)["unlinked"]:    # a chat the owner unlinked: «Чаты» only
+                bind_chat(conn, card_id, named, "field", deliver=avito_deliver(conn, local_iso()))
         refused = None
         if typed_row:
             try:
