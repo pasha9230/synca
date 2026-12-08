@@ -528,6 +528,7 @@ def test_the_checkbox_closes_the_tails_of_a_failed_pickup_message(tmp_path):
     from tires_sync import chats, unsent
     app, client, tok, conn, pid, card = ready(tmp_path, (402, {"error": {"message": "Перейдите на подписку с API мессенджера"}}))
     conn.execute("UPDATE avito_chat SET order_id = NULL WHERE order_id = ?", (card,))           # no chat: «можно забирать» cannot go
+    conn.execute("UPDATE order_card SET avito_chat = '' WHERE id = ?", (card,))               # nor the field (2026-12-08: it names a chat to send to)
     conn.commit()
     hook(app, conn, "Приехал 5000100")
     arrived = [t for t in engine.list_tasks(conn, card) if t["rule_id"] == engine.ARRIVED_RULE]
