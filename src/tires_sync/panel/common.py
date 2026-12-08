@@ -60,7 +60,7 @@ def check_csrf() -> None:
         return
     # VK's and Avito's callbacks: their own secrets; «Хочу эти шины» of a buyer (/p/, routes_client_share): no session at all — the
     # token of the link, a limit per address and a trap field instead
-    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith(("/hook/", "/p/")):
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith("/hook/") and request.endpoint != "buyer_want":
         sent = request.form.get("csrf", "")
         expected = session.get("csrf", "")
         if not sent or not expected or not secrets.compare_digest(sent.encode("utf-8"), expected.encode("utf-8")):
