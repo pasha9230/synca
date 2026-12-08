@@ -1,7 +1,8 @@
 """The catalog of the site (API v1, stage 2, the owner 2026-12-07): what the site may sell, kept in site_catalog with the rev of its last change.
 
 There is no feed of its own for the site: the positions are those of the suppliers' loads (as the cycle reads them) that the feed of Avito
-would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed) and the price of the
+would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed) — or, with «Что выгружать → Свои настройки», the
+site's own choice (site_filters, the owner 2026-12-07) — and the price of the
 general settings (pricing.position_price: brand × season, as on Avito, no own price of an account). A position whose whole stock (the
 supplier's + ours at the points) is below «Минимальный остаток для показа на сайте» is not sent (the owner 2026-12-05). The stock of the
 supplier and of each point is an exact number (the site words it). The purchase price is never in what the site reads.
@@ -15,7 +16,7 @@ import json
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import filters, oth_stock, pricing, store
+from . import oth_stock, pricing, store
 from .suppliers import supplier_of_id
 
 REV_KEY = "site_catalog_rev"
@@ -49,18 +50,19 @@ def point_stock(conn) -> Dict[str, Dict[int, int]]:
     return found
 
 
-def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "") -> Dict[str, Tuple[dict, dict]]:
+def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", rule=None) -> Dict[str, Tuple[dict, dict]]:
     """goods_id → (the TsTire of the site without rev/updatedAt, the inner fields an order needs). Pure of the base but the stock of the
-    points and the setting of the minimum."""
-    from . import site_api
+    points, the setting of the minimum and «Что выгружать» (site_filters; `rule`: another one, for the preview)."""
+    from . import site_api, site_filters
     least = site_api.min_stock(conn)
+    rule = site_filters.get(conn) if rule is None else rule
     at_points = point_stock(conn)
     out = {}
     for o in offers:
         if not (100 <= int(o.width) <= 400 and 0 <= int(o.height) <= 100 and 10 <= int(o.diameter) <= 30):
             continue                                              # the site's schema refuses such a size
         ours = at_points.get(o.goods_id, {})
-        if filters.exclusion_reason(o, settings, on_oth=bool(ours)):
+        if not site_filters.admits(o, settings, rule, on_oth=bool(ours)):
             continue
         price = pricing.position_price(o, settings)
         if not price or price <= 0:
