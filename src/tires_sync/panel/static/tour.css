@@ -1,16 +1,47 @@
-/* «Обзор» (_tour.html, panel/tour.py): the window of the step; the light of the element is in the page's own <style>. Without a script the
-   window stands at the bottom right; tour.js puts it next to the element. Under a modal window (50) and the toasts (60). */
+/* «Обзор» (_tour.html, panel/tour.py): the window of the step, the dimmed page with a hole over the step's element (.tour-hole), the arrow.
+   tour.js (the staff's frame) puts the hole over the element and the window next to it (below, above, right or left), a phone gets a sheet.
+   Without a script (the client's catalog, its CSP): the frame of the element (the page's own <style>), the window at the bottom right; where
+   the browser anchors (CSS anchor positioning) the hole and the window follow the element. Above the bar at the bottom of a phone (45), under a modal window (50) and the toasts (60). */
+:root{--tour-dim:rgba(16,24,40,.42)}
 .tour-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.tour-pop{display:none;position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:45;width:360px;max-width:calc(100vw - 32px);padding:var(--s-4) var(--s-5);background:var(--gray-0);border:1px solid var(--gray-200);border-radius:var(--r-xl);box-shadow:var(--sh-xl);color:var(--gray-900)}
+.tour-hole{display:none;position:fixed;z-index:46;pointer-events:none;border-radius:var(--r-md);box-shadow:0 0 0 100vmax var(--tour-dim)}
+.tour.is-js .tour-hole{display:block;outline:3px solid var(--primary-600);outline-offset:0}
+.tour.is-js .tour-hole.is-off{outline:0;left:50%;top:50%;width:0;height:0}       /* no element: the page dimmed, no frame */
+.tour-pop{display:none;position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:47;width:360px;max-width:calc(100vw - 32px);padding:var(--s-4) var(--s-5);background:var(--gray-0);border:1px solid var(--gray-200);border-radius:var(--r-xl);box-shadow:var(--sh-xl);color:var(--gray-900)}
 .tour-radio:checked+.tour-pop{display:block}
 .tour-radio:focus-visible+.tour-pop{box-shadow:var(--sh-xl),var(--ring)}
 .tour-pop.is-placed{right:auto;bottom:auto}
+.tour-pop[data-side=center]{left:50%;top:50%;transform:translate(-50%,-50%)}
 .tour-step{color:var(--primary-700);font-size:var(--fs-xs);font-weight:600}
 .tour-title{margin:4px 0 6px;font-size:var(--fs-lg)}
 .tour-text{margin:0 0 var(--s-4);color:var(--gray-700);font-size:var(--fs-sm);line-height:var(--lh)}
 .tour-actions{display:flex;align-items:center;gap:var(--s-2)}
 .tour-skip{margin-right:auto}
 .tour-actions label{cursor:pointer}
+/* the arrow: a turned square on the side of the window that faces the element (data-side: where the window is) */
+.tour-arrow{display:none;position:absolute;width:14px;height:14px;background:var(--gray-0);border:1px solid var(--gray-200);transform:rotate(45deg)}
+.tour-pop[data-side=bottom] .tour-arrow{display:block;top:-8px;left:calc(var(--tour-ax,50%) - 7px);border-right:0;border-bottom:0}
+.tour-pop[data-side=top] .tour-arrow{display:block;bottom:-8px;left:calc(var(--tour-ax,50%) - 7px);border-left:0;border-top:0}
+.tour-pop[data-side=right] .tour-arrow{display:block;left:-8px;top:calc(var(--tour-ay,50%) - 7px);border-right:0;border-top:0}
+.tour-pop[data-side=left] .tour-arrow{display:block;right:-8px;top:calc(var(--tour-ay,50%) - 7px);border-left:0;border-bottom:0}
 .tour-again{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline}
 .tour-again-short{display:none}
-@media (max-width:720px){.tour-pop{left:16px;right:16px;bottom:16px;width:auto}.tour-again-long{display:none}.tour-again-short{display:inline}}
+/* without a script, where the browser anchors: the hole and the window follow the element (tried below, above, then the corner) */
+@supports (anchor-name:--tour){
+  .tour:not(.is-js) .tour-hole{display:block;position-anchor:--tour;top:anchor(top);left:anchor(left);right:anchor(right);bottom:anchor(bottom);margin:-10px}
+  @media (min-width:721px){
+    .tour:not(.is-js) .tour-pop{position-anchor:--tour;inset:auto;margin:14px 0;position-area:bottom span-right;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline,--tour-corner}
+  }
+}
+@position-try --tour-corner{position-area:none;margin:0;top:auto;left:auto;right:24px;bottom:24px}
+/* a phone: a sheet at the bottom (or the top when the element is low: tour.js), the whole width, buttons for a finger */
+@media (max-width:720px){
+  .tour-pop{left:16px;right:16px;bottom:16px;width:auto}
+  .tour-pop.is-placed{left:0;right:0;width:auto;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:calc(var(--s-4) + env(safe-area-inset-bottom,0px))}
+  .tour-pop.is-placed[data-side=sheet-top]{top:0;bottom:auto;border-radius:0 0 var(--r-xl) var(--r-xl);padding-top:calc(var(--s-4) + env(safe-area-inset-top,0px))}
+  .tour-pop.is-placed[data-side=sheet-bottom]{top:auto;bottom:0}
+  body.shop .tour-pop,body.shop .tour-pop.is-placed[data-side=sheet-bottom]{bottom:calc(72px + env(safe-area-inset-bottom,0px));border-radius:var(--r-xl)}   /* the client: above its sections at the bottom (shop.css) */
+  .tour-actions .btn{min-height:44px;padding-left:14px;padding-right:14px}
+  .tour-actions label.btn{flex:1;justify-content:center;text-align:center}
+  .tour-again-long{display:none}.tour-again-short{display:inline}
+}

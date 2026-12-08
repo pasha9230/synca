@@ -265,6 +265,15 @@ def register(app) -> None:
         return account_brands.accounts_note(conn, accounts, {a["id"]: connections.display_name(conn, a["id"]) for a in accounts})
 
     @app.route("/settings/brands")
+    @app.route("/settings/brands/card")
+    @login_required
+    def settings_brands_old():
+        """«Бренды и наценки» are «Каналы продаж → Общие настройки» since 2026-12-08 (the owner): the old addresses lead there."""
+        target = "/settings/channels/general" + ("/card" if request.path.endswith("/card") else "")
+        query = request.query_string.decode("utf-8", "replace")
+        return redirect(target + ("?" + query if query else ""))
+
+    @app.route("/settings/channels/general")
     @login_required
     def settings_brands_page():
         from .. import wheel_templates
@@ -287,7 +296,7 @@ def register(app) -> None:
              "tochki_off": service.tochki_off_state(conn, sp["id"], app.config["UNLOAD_PATH"])}
             for sp in connections.list_suppliers(conn)])
 
-    @app.route("/settings/brands/card")
+    @app.route("/settings/channels/general/card")
     @login_required
     def settings_brand_card():
         conn = get_conn()
@@ -343,8 +352,8 @@ def register(app) -> None:
                 staging.set_wheel_templates(conn, form.get("title", "").strip(), form.get("description", "").replace("\r\n", "\n").strip(), now_iso(), expect=form.get("rev"))
             except (ValueError, StaleDraftError, staging.DraftChangedError) as err:
                 flash(str(err), "error")
-                return redirect("/settings/brands#templates-wheels")
-            return review_or_back(conn, "/settings/brands#templates-wheels")
+                return redirect("/settings/channels/general#templates-wheels")
+            return review_or_back(conn, "/settings/channels/general#templates-wheels")
         if form.get("scope") == "wheel_account":
             try:
                 account_id = int(form.get("account", ""))
@@ -358,8 +367,8 @@ def register(app) -> None:
                 staging.set_wheel_account(conn, account_id, addresses, now_iso(), expect=form.get("rev"))
             except (ValueError, StaleDraftError, staging.DraftChangedError) as err:
                 flash(str(err), "error")
-                return redirect("/settings/brands#pricing-wheels")
-            return review_or_back(conn, "/settings/brands#pricing-wheels")
+                return redirect("/settings/channels/general#pricing-wheels")
+            return review_or_back(conn, "/settings/channels/general#pricing-wheels")
         if form.get("scope") == "wheel":
             try:
                 brands = _wheel_brands(conn)
@@ -371,17 +380,17 @@ def register(app) -> None:
                 staging.set_wheel_pricing(conn, brand, small, large, now_iso(), enabled=form.get("enabled") == "1", expect=form.get("rev"))
             except (ValueError, StaleDraftError, staging.DraftChangedError) as err:
                 flash(str(err), "error")
-                return redirect("/settings/brands#pricing-wheels")
-            return review_or_back(conn, "/settings/brands#pricing-wheels")
+                return redirect("/settings/channels/general#pricing-wheels")
+            return review_or_back(conn, "/settings/channels/general#pricing-wheels")
         try:
             supplier_id = int(form.get("supplier", ""))
         except ValueError:
             abort(404)
         if connections.get_supplier(conn, supplier_id) is None:
             abort(404)
-        back = "/settings/brands#pricing-%d" % supplier_id
+        back = "/settings/channels/general#pricing-%d" % supplier_id
         asked = safe_path(form.get("next", ""))
-        if asked.startswith("/settings/brands/card?"):
+        if asked.startswith("/settings/channels/general/card?"):
             back = asked
         table = {row["brand"]: row for row in service.pricing_table(conn, supplier_id, app.config["UNLOAD_PATH"])}
         entries, skipped = [], 0
@@ -467,7 +476,7 @@ def register(app) -> None:
     @login_required
     def settings_brand_plan_cancel(row_id):
         """«Отменить» a planned change of a brand's % (the owner 2026-12-04); the rights of «Бренды и наценки» (settings_pricing)."""
-        back = safe_path(request.form.get("next", "")) or "/settings/brands#brand-history"
+        back = safe_path(request.form.get("next", "")) or "/settings/channels/general#brand-history"
         try:
             found = brand_history.cancel(get_conn(), row_id, now_iso(), author())
         except ValueError as err:
@@ -486,7 +495,7 @@ def register(app) -> None:
         except ValueError:
             abort(404)
         back_url = return_page("/catalog", keep=True)
-        labels = (("/settings/brands", "Бренды и наценки"), ("/settings/exclusions", "Исключения"), ("/settings", "Настройки"),
+        labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Настройки"),
                   ("/mappings", "Сопоставления"))
         back_label = next((label for prefix, label in labels if back_url.startswith(prefix)), "Каталог")
         return render_template("draft.html", r=review, back_url=back_url, back_label=back_label)

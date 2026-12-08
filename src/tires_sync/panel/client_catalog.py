@@ -60,18 +60,33 @@ Pct = Tuple[Optional[float], Optional[float]]                       # (up to R17
 class Terms:
     ours: Dict[Tuple[str, str], Pct]            # our % by (the brand key of the supplier, the season): the feed's general settings
     rows: Dict[str, tuple]                      # the client's rows by the bare key (client_terms.Row)
+    off: frozenset = frozenset()                # «Каналы продаж → Панель клиента»: brand keys shown to no client
+    plus: frozenset = frozenset()               # … brand keys with no condition shown at the supplier's price (0 %)
 
 
-def terms_of(conn, login: str) -> Terms:
-    """The acting conditions of the client `login` (read on every request: a change acts at once)."""
-    from ..client_terms import rows
-    from ..settings_store import get_active
+def ours_of(pricing: dict, channel=None) -> Dict[Tuple[str, str], Pct]:
+    """Our % by (brand key, season): the general «Бренды и наценки» (`pricing` as kept: «BRAND|season» → {pct_small, pct_large}), with
+    the corrections of the channel «Панель клиента» (channels.b2b_terms; none: the very same numbers, as before 2026-12-08)."""
     ours = {}
-    for key, rule in (get_active(conn)[1].get("pricing") or {}).items():
+    for key, rule in (pricing or {}).items():
         brand, _, season = key.rpartition("|")
         if brand and isinstance(rule, dict):
-            ours[(brand, season)] = (rule.get("pct_small"), rule.get("pct_large"))
-    return Terms(ours, rows(conn, login))
+            small, large = rule.get("pct_small"), rule.get("pct_large")
+            if channel is not None and channel.marks:
+                small = small if small is None else float(small) + channel.delta(brand, season, "small")
+                large = large if large is None else float(large) + channel.delta(brand, season, "large")
+            ours[(brand, season)] = (small, large)
+    return ours
+
+
+def terms_of(conn, login: str, channel=None) -> Terms:
+    """The acting conditions of the client `login` (read on every request: a change acts at once). `channel`: other settings of the
+    channel «Панель клиента» (for «было → станет»); None: the saved ones."""
+    from .. import channels
+    from ..client_terms import rows
+    from ..settings_store import get_active
+    channel = channels.b2b_terms(conn) if channel is None else channel
+    return Terms(ours_of(get_active(conn)[1].get("pricing"), channel), rows(conn, login) if login else {}, channel.off, channel.plus)
 
 
 def _pct(value) -> Optional[float]:
@@ -85,15 +100,21 @@ def _pct(value) -> Optional[float]:
 def client_price(terms: Terms, offer) -> Optional[int]:
     """The client's price of a position, or None (no % — neither ours nor the client's own —, no purchase, a % out of −50…300): such a
     position is never shown. Our % of the tyre + the client's shift of the brand, or the client's own absolute % (the owner 2026-10-31)."""
+    from ..channels import b2b_level_pct
     from ..client_terms import EMPTY, client_pct
     if not offer.base_price or offer.base_price <= 0 or not math.isfinite(offer.base_price):
+        return None
+    if offer.brand_key in terms.off:                    # «Каналы продаж → Панель клиента»: the brand switched off
         return None
     diameter = "small" if offer.diameter <= 17 else "large"
     season = getattr(offer.season, "value", offer.season)
     our = terms.ours.get((offer.brand_key, season), (None, None))[0 if diameter == "small" else 1]
+    if our is None and offer.brand_key in terms.plus:   # switched on with no condition: the supplier's price
+        our = 0.0
     pct = _pct(client_pct(terms.rows.get(bare_brand(offer.brand_key), EMPTY), diameter, None if our is None else float(our)))
     if pct is None:
         return None
+    pct = b2b_level_pct(pct)                            # the client's level: TODO, the very same % for now
     return final_price(offer.base_price, PricingRule(pct, pct), offer.diameter, step=TENS)
 
 
@@ -105,7 +126,7 @@ def photo_token(secret, goods_id: str) -> str:
 
 def priced(terms: Terms) -> bool:
     """Some % acts (ours of a brand or a client's own one): else the catalog is not set up yet («Ассортимент ещё не настроен»)."""
-    return bool(terms.ours) or any(r[1] or r[3] for r in terms.rows.values())
+    return bool(terms.ours) or bool(terms.plus) or any(r[1] or r[3] for r in terms.rows.values())
 
 
 @dataclass(frozen=True)
@@ -138,8 +159,12 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
     that decides it: the catalog, the search, the lists of the filters, the cart, the checkout, the owner's preview and the photos all
     ask here."""
     from ..client_terms import warehouses
+    from .. import channels
     shown = warehouses(conn, login)
-    terms = terms_of(conn, login)
+    channel = channels.b2b_terms(conn)
+    if channel.tires_off:                               # «Каналы продаж → Панель клиента → Разделы»: no tyres
+        return []
+    terms = terms_of(conn, login, channel)
     if not priced(terms):
         return []
     from .. import b2b_program

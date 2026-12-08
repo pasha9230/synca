@@ -134,7 +134,7 @@
 <div class="grid-2">
 <label class="field"><span class="label">Порог остатка</span><div class="ig" style="width:100%"><input style="flex:1;text-align:left" name="min_stock" value="{{ a.pricing.min_stock if a.pricing.min_stock is not none else '' }}" placeholder="общий" inputmode="numeric"><span class="ig-addon">шт.</span></div><span class="hint">Пусто: берём общий из настроек.</span></label>
 </div>
-<p class="small muted" style="padding:10px 12px;background:var(--gray-50);border-radius:8px">Наценки этого аккаунта (поправки к общим «Брендам и наценкам» по брендам и сезонам, «Действует с», история) — в «Настройки → Каналы продаж». Сейчас: {% if marks_count %}своих поправок {{ marks_count }}{% else %}как общие наценки{% endif %}. <a href="/settings/channels/avito-{{ a.id }}?tab=prices">Цены и наценки → Каналы продаж</a></p>
+<p class="small muted" style="padding:10px 12px;background:var(--gray-50);border-radius:8px">Наценки этого аккаунта (поправки к «Общим настройкам» по брендам и сезонам, «Действует с», история) — в «Настройки → Каналы продаж». Сейчас: {% if marks_count %}своих поправок {{ marks_count }}{% else %}как общие наценки{% endif %}. <a href="/settings/channels/avito-{{ a.id }}?tab=terms">Бренды и условия → Каналы продаж</a></p>
 </div>
 <div class="card-foot"><button class="btn btn--primary">Сохранить</button><span class="small muted">Сохраняется сразу; в фиде цены поменяются при ближайшем цикле (раз в час).</span></div>
 {% if can_post("connections_account_pricing") %}</form>{% else %}</fieldset>{% endif %}
