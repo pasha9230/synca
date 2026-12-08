@@ -48,7 +48,9 @@ def test_the_switch_of_the_view_is_kept_for_the_client(tmp_path, state):
         assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert "data-fv2" in html and 'value="2" class="is-active" aria-pressed="true">Вид 2' in html
-    assert '<script src="/static/shop_v2.js' in html and html.count("<script") == 1
+    scripts = re.findall(r'<script[^>]*>', html)                                    # our own scripts only: the view's and the tour's (2026-12-08)
+    assert '<script src="/static/shop_v2.js' in html and all('src="/static/' in t for t in scripts)
+    assert len(scripts) == 1 + ("tour-radio" in html) and ('src="/static/tour.js' in html) == ("tour-radio" in html)
     csp = response.headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp and "connect-src 'self'" in csp and "default-src 'none'" in csp and "unsafe" not in csp.split("style-src")[0]
     assert client.get("/static/shop_v2.js").status_code == 200

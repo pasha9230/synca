@@ -2,8 +2,7 @@
    tour.js (the staff's frame) puts the hole over the element and the window next to it (below, above, right or left), a phone gets a sheet.
    Without a script (the client's catalog, its CSP): the frame of the element (the page's own <style>), the window at the bottom right; where
    the browser anchors (CSS anchor positioning) the hole and the window follow the element. Above the bar at the bottom of a phone (45), under a modal window (50) and the toasts (60). */
-:root{--tour-frame:3px solid var(--primary-600);--tour-dim:rgba(16,24,40,.42)}
-html.tour-js{--tour-frame:none}                         /* tour.js draws the frame on the hole: no second one on the element */
+:root{--tour-dim:rgba(16,24,40,.42)}
 .tour-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .tour-hole{display:none;position:fixed;z-index:46;pointer-events:none;border-radius:var(--r-md);box-shadow:0 0 0 100vmax var(--tour-dim)}
 .tour.is-js .tour-hole{display:block;outline:3px solid var(--primary-600);outline-offset:0}
