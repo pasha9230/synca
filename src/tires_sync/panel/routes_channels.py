@@ -4,7 +4,11 @@ the site — «Что выгружать» (blocks «Как общие» / «С�
 build of the catalog for the site); a big cut needs its own tick. The rights: «Настройка», as «Бренды и наценки» (owner, partner).
 2026-12-08 (the owner: «всё ещё не гибкий»): «+ Добавить канал» (an Avito account the way «Подключения» add it, another site, an own
 channel with a link to its file, channel_feed.py), rename, switch off, remove an empty new one; «Свои бренды» of a channel: a brand the
-general settings do not carry, its own percent, this channel only."""
+general settings do not carry, its own percent, this channel only.
+2026-12-08 (the owner: one section «Каналы продаж»): the general «Бренды и наценки» are its tab «Общие настройки» (routes_drafts,
+/settings/channels/general; /settings/brands leads there), and every channel has «Бренды и условия»: every brand on/off, its condition
+(the corrections of «Цены и наценки», shown with the % they make), the sections of the supplier — one «Проверить и сохранить». The
+panel of the client (B2B, «b2b») is a channel too: its brands, its conditions over a base (the general % or an Avito account's)."""
 from __future__ import annotations
 
 import dataclasses
@@ -33,6 +37,8 @@ def register(app) -> None:
     def _key_of(channel: str) -> str:
         if channel == channels.SITE:
             return "site"
+        if channel == channels.B2B:
+            return "b2b"
         if channels.extra_of(channel) is not None:
             return "ch-%d" % channels.extra_of(channel)
         return "avito-%d" % channels.account_of(channel)
@@ -40,6 +46,8 @@ def register(app) -> None:
     def _channel(key: str) -> str:
         if key == "site":
             return channels.SITE
+        if key == "b2b":
+            return channels.B2B
         if key.startswith("avito-") and key[6:].isdigit():
             account = connections.get_account(get_conn(), int(key[6:]))
             if account is not None:
@@ -94,8 +102,11 @@ def register(app) -> None:
         return {b: [{"value": v, "label": l, "count": count[b].get(v, 0)} for v, l in values[b]] for b in channels.BLOCKS}
 
     def _form_offs(universe, old):
-        new = {}
+        new = {b: set(v) for b, v in old.items()}            # the blocks apart from «Что выгружать» (sections…) as they are
         for block in channels.BLOCKS:
+            if "m_" + block not in request.form:              # not on the form (the brands: «Бренды и условия»): kept as they are
+                new[block] = set(old[block])
+                continue
             if request.form.get("m_" + block) != "own":
                 new[block] = set()
                 continue
@@ -114,8 +125,11 @@ def register(app) -> None:
             out.setdefault((channels.clean_brand(key[0]), season), (rule.pct_small, rule.pct_large))
         return out
 
-    def _price_rows(settings, marks):
+    def _price_rows(settings, marks, base_marks=None):
         general = _general_pct(settings)
+        if base_marks:                                       # the base is an Avito account's conditions: its corrections are in the base
+            general = {(b, s): (round(v[0] + channels.delta_of(base_marks, b, s, "small"), 4),
+                                round(v[1] + channels.delta_of(base_marks, b, s, "large"), 4)) for (b, s), v in general.items()}
         rows = []
         for brand in sorted({b for b, _ in general}):
             cells = []
@@ -215,7 +229,7 @@ def register(app) -> None:
             key = next((k for k in found if typed.upper() in (k.upper(), account_brands.label(k, suppliers).upper())), None)
             if key is None:
                 if typed.upper() in {b.upper() for b in account_brands.general_brands(settings)}:
-                    raise ValueError("Бренд «%s» уже есть в общих «Бренды и наценки»: его наценку канала задают поправки во вкладке «Цены и наценки»." % typed)
+                    raise ValueError("Бренд «%s» уже есть в «Общих настройках»: его условие в канале задаётся во вкладке «Бренды и условия»." % typed)
                 raise ValueError("Бренд «%s» не найден в каталоге поставщиков (или выключен в общих настройках). Выберите из списка." % typed)
             if any(b == key for b, _s in stored):
                 raise ValueError("Бренд «%s» уже есть в канале." % typed)
@@ -292,6 +306,118 @@ def register(app) -> None:
                 "by_brand": [{"label": account_brands.label(k, suppliers), "gone": gone.get(k, 0), "came": came.get(k, 0)}
                              for k in sorted(set(gone) | set(came), key=lambda k: account_brands.label(k, suppliers))]}
 
+    def _b2b_preview(conn, parsed, settings, new_off, new_marks, new_base):
+        """«Было → станет» of «Панель клиента»: the positions a client with no conditions of his own would see, and their prices."""
+        from . import client_catalog
+        from ..settings_store import get_active
+        if parsed is None:
+            raise ValueError("нет выгрузки поставщика")
+        raw = get_active(conn)[1].get("pricing")
+        was_ch = channels.b2b_terms(conn)
+        will_ch = channels.b2b_terms(conn, off=new_off, marks=new_marks, base=new_base)
+
+        def prices(ch):
+            if ch.tires_off:
+                return {}
+            terms = client_catalog.Terms(client_catalog.ours_of(raw, ch), {}, ch.off, ch.plus)
+            out = {}
+            for o in _offers(parsed):
+                if o.stock > 0 and client_catalog.bare_brand(o.brand_key):
+                    price = client_catalog.client_price(terms, o)
+                    if price is not None:
+                        out[o.goods_id] = (o.brand_key, price, o.name)
+            return out
+        was, will = prices(was_ch), prices(will_ch)
+        gone = Counter(was[g][0] for g in set(was) - set(will))
+        came = Counter(will[g][0] for g in set(will) - set(was))
+        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+        n_gone = sum(gone.values())
+        return {"gone": n_gone, "came": sum(came.values()), "before": len(was), "after": len(will), "warning": "",
+                "prices": _price_moves([(was[g][2], was[g][1], will[g][1]) for g in set(was) & set(will)]),
+                "big": len(was) > 0 and n_gone >= channels.BIG_CUT * len(was),
+                "by_brand": [{"label": account_brands.label(k, suppliers), "gone": gone.get(k, 0), "came": came.get(k, 0)}
+                             for k in sorted(set(gone) | set(came), key=lambda k: account_brands.label(k, suppliers))]}
+
+    # --- «Бренды и условия» (2026-12-08) -----------------------------------------------------------------------------------------------
+
+    def _b2b_keys(conn, settings, parsed):
+        """{brand key: has a condition}: every brand of the suppliers with stock and every brand with a % of ours."""
+        from ..settings_store import get_active
+        with_pct = {k.rpartition("|")[0] for k in (get_active(conn)[1].get("pricing") or {}) if "|" in k}
+        keys = {o.brand_key for o in _offers(parsed) if o.stock > 0 and o.brand_key.strip()} if parsed else set()
+        return {k: k in with_pct for k in keys | with_pct}
+
+    def _terms_keys(conn, channel, settings, parsed, off):
+        """{brand key: has a condition} of the table «Бренды и условия»: the general brands (and the ones switched off here) for a
+        channel of the feed; every brand for the panel of the client."""
+        if channel == channels.B2B:
+            found = _b2b_keys(conn, settings, parsed)
+            for k in off.get("brands", set()) | off.get("brands_on", set()):
+                found.setdefault(k, False)
+            return found
+        return {k: True for k in account_brands.general_brands(settings) | off.get("brands", set())}
+
+    def _terms_rows(conn, channel, settings, parsed, off, marks, base_marks=None):
+        """The rows of «Бренды и условия», one per brand (its keys of the suppliers inside): on/off per key, the cells of the corrections."""
+        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+        keys = _terms_keys(conn, channel, settings, parsed, off)
+        prices = {r["brand"]: r for r in _price_rows(settings, marks, base_marks)}
+        counts = Counter(o.brand_key for o in _offers(parsed)) if parsed else Counter()
+        by_brand = {}
+        for k, cond in keys.items():
+            by_brand.setdefault(channels.clean_brand(k), []).append((k, cond))
+        for b in prices:
+            by_brand.setdefault(b, [])
+        own = {b for b, _s in channels.own_rows(conn, channel)}
+        rows = []
+        for brand in sorted(by_brand):
+            ks = []
+            for k, cond in sorted(by_brand[brand]):
+                if channel == channels.B2B and not cond:
+                    on = k in off.get("brands_on", set())
+                else:
+                    on = k not in off.get("brands", set())
+                ks.append({"key": k, "label": account_brands.label(k, suppliers), "on": on, "cond": cond, "count": counts.get(k, 0)})
+            price = prices.get(brand)
+            rows.append({"brand": brand, "skeys": ks, "price": price, "on": any(x["on"] for x in ks),
+                         "cond": bool(price) or any(x["cond"] for x in ks),
+                         "differs": bool(price and price["differs"]) or any(
+                             x["on"] != (x["cond"] or channel != channels.B2B) for x in ks),
+                         "count": sum(x["count"] for x in ks)})
+        own_view = [{"brand": b, "label": account_brands.label(b, suppliers)} for b in sorted(own)]
+        return rows, own_view
+
+    def _form_terms_off(conn, channel, settings, parsed, old):
+        """The brands (and for the panel of the client the brands with no condition switched on) and the sections, as the form left them."""
+        new = {b: set(v) for b, v in old.items()}
+        listed = set(request.form.getlist("t_key"))
+        ticked = set(request.form.getlist("t_on"))
+        keys = _terms_keys(conn, channel, settings, parsed, old)
+        off_now, plus_now = set(old.get("brands", set())), set(old.get("brands_on", set()))
+        for k in listed:
+            if k not in keys:
+                continue
+            if channel == channels.B2B and not keys[k]:
+                plus_now.discard(k)
+                if k in ticked:
+                    plus_now.add(k)
+                off_now.discard(k)
+            else:
+                off_now.discard(k)
+                if k not in ticked:
+                    off_now.add(k)
+        new["brands"] = off_now
+        if channel == channels.B2B:
+            new["brands_on"] = plus_now
+        if request.form.get("sec_list"):
+            sections = set(old.get("sections", set()))
+            if request.form.get("sec_tires") == "1":
+                sections.discard("tires")
+            else:
+                sections.add("tires")
+            new["sections"] = sections
+        return new
+
     def _digest(*parts) -> str:
         return hashlib.sha256(json.dumps(parts, sort_keys=True, default=lambda v: sorted(v) if isinstance(v, set) else str(v))
                               .encode("utf-8")).hexdigest()[:16]
@@ -300,7 +426,7 @@ def register(app) -> None:
 
     def _all_channels(conn):
         out = [channels.avito(a["id"]) for a in connections.list_feed_accounts(conn)]
-        return out + [channels.SITE] + [channels.extra_key(r["id"]) for r in channels.list_extra(conn)]
+        return out + [channels.SITE, channels.B2B] + [channels.extra_key(r["id"]) for r in channels.list_extra(conn)]
 
     @app.route("/settings/channels")
     @login_required
@@ -313,7 +439,14 @@ def register(app) -> None:
             account_id = channels.account_of(channel)
             extra = channels.get_extra(conn, channels.extra_of(channel)) if channels.extra_of(channel) is not None else None
             kind = "Авито" if account_id is not None else ("Сайт" if extra is None else channels.KINDS[extra["kind"]])
-            if extra is not None:
+            if channel == channels.B2B:
+                kind = "B2B"
+                count, status = None, "каталог клиентов"
+                base = channels.b2b_base(conn)
+                price = len(channels.marks_on(conn, channel, today))
+                price_text = ("как на Авито: " + _name(conn, base) if base != "general" else "как общие") + (
+                    (", своих поправок: %d" % price) if price else "")
+            elif extra is not None:
                 count = None
                 status = "выгрузка по ссылке" if extra["enabled"] else "выключен"
                 price = len(channels.marks_on(conn, channel, today))
@@ -359,8 +492,9 @@ def register(app) -> None:
         return out
 
     def _render(conn, channel, tab, settings, parsed, *, off=None, marks=None, valid_from="", mode=None, preview=None, error="", seen="",
-                own=None, new_brand=None):
+                own=None, new_brand=None, base=None):
         today = channels.moscow_day()
+        base = channels.b2b_base(conn) if base is None else base
         stored_off = channels.site_offs(conn, _offers(parsed) if parsed else None) if channel == channels.SITE else channels.offs(conn, channel)
         off = stored_off if off is None else off
         marks = channels.marks_on(conn, channel, today) if marks is None else marks
@@ -387,7 +521,7 @@ def register(app) -> None:
             history = channels.history(conn, channel, today)
             for at, who, action, detail in conn.execute(
                     "SELECT at, author, action, detail FROM audit WHERE action IN ('channel_export','account_brands','site_price_mode',"
-                    "'channel_brand','sales_channel') "
+                    "'channel_brand','sales_channel','b2b_price_base') "
                     "AND (detail LIKE ? OR detail LIKE ? OR action = 'site_price_mode') ORDER BY id DESC LIMIT 500",
                     ('%%"channel": "%s"%%' % channel, '%%"account_id": %s,%%' % (channels.account_of(channel) or -1))).fetchall():
                 d = json.loads(detail or "{}")
@@ -397,6 +531,10 @@ def register(app) -> None:
                     what = "%s: %s%s" % (channels.BLOCK_NAMES.get(d.get("block"), d.get("block")),
                                          ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "",
                                          ((" · " if d.get("off") else "") + "вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else "")
+                elif action == "b2b_price_base" and channel == channels.B2B:
+                    what = "Основа цены панели клиента: %s → %s" % (
+                        "как общие" if d.get("was") == "general" else _name(conn, d.get("was")),
+                        "как общие" if d.get("mode") == "general" else _name(conn, d.get("mode")))
                 elif action == "site_price_mode" and channel == channels.SITE:
                     what = "Цена на сайте: %s → %s" % (d.get("was"), d.get("mode"))
                 elif action == "channel_brand" and d.get("channel") == channel:
@@ -411,8 +549,17 @@ def register(app) -> None:
                     continue
                 history.append({"at": at, "author": who, "label": what, "status": "export", "id": None})
             history.sort(key=lambda r: r["at"] or "", reverse=True)
+        terms_rows, own_view = ([], [])
+        if tab == "terms":
+            terms_rows, own_view = _terms_rows(conn, channel, settings, parsed, off, marks,
+                                               channels.marks_on(conn, base, today) if channel == channels.B2B and base != "general" else None)
+        wheels = None
+        if channels.account_of(channel) == connections.PRIMARY_ACCOUNT:
+            from ..settings_store import get_active
+            wheels = len(get_active(conn)[1].get("wheel_accounts", {}).get(str(connections.PRIMARY_ACCOUNT), []))
         return render_template(
-            "settings_channel.html", tab="channels", ctab=tab, key=_key_of(channel), channel=channel, name=_name(conn, channel),
+            "settings_channel.html", tab="channels", ctab=tab, is_b2b=channel == channels.B2B, terms_rows=terms_rows, own_view=own_view,
+            base=base, sections=channels.SECTIONS, tires_on="tires" not in off.get("sections", set()), wheels=wheels, key=_key_of(channel), channel=channel, name=_name(conn, channel),
             is_site=channel == channels.SITE, account_id=channels.account_of(channel), universe=universe, off=off, stored_off=stored_off,
             block_names=channels.BLOCK_NAMES, rows=_price_rows(settings, marks), all_delta=marks.get(channels.ALL, 0.0),
             seasons=channels.SEASONS, sizes=channels.SIZES, valid_from=valid_from, today=today,
@@ -432,13 +579,16 @@ def register(app) -> None:
         channel = _channel(key)
         settings = active_settings(conn)
         parsed, _ref = _loads(conn, settings)
-        tab = request.args.get("tab", "export")
-        tab = tab if tab in ("export", "prices", "brands", "feed", "history") else "export"
+        tab = request.args.get("tab", "terms")
+        tab = {"prices": "terms"}.get(tab, tab)              # «Цены и наценки» are in «Бренды и условия» since 2026-12-08
+        tab = tab if tab in ("terms", "export", "brands", "feed", "history") else "terms"
         if tab == "feed" and channels.extra_of(channel) is None:
-            tab = "export"
+            tab = "terms"
+        if channel == channels.B2B and tab in ("export", "brands"):
+            tab = "terms"
         marks = None
         copy = request.args.get("copy", "")
-        if tab == "prices" and copy:                         # «Скопировать с канала…»: the form filled, nothing saved
+        if tab == "terms" and copy:                         # «Скопировать с канала…»: the form filled, nothing saved
             marks = channels.marks_on(conn, _channel(copy), channels.moscow_day())
             flash("Заполнено поправками канала «%s». Проверьте и сохраните." % _name(conn, _channel(copy)))
         return _render(conn, channel, tab, settings, parsed, marks=marks)
@@ -450,8 +600,11 @@ def register(app) -> None:
         parsed, ref = _loads(conn, settings)
         today = channels.moscow_day()
         stored_off = channels.site_offs(conn, _offers(parsed) if parsed else None) if channel == channels.SITE else channels.offs(conn, channel)
-        off, marks, valid_from, mode = stored_off, None, "", None
+        off, marks, valid_from, mode, base = stored_off, None, "", None, None
         stored_own, own, new_brand, new_own = channels.own_rows(conn, channel), None, None, None
+        wanted = {}
+        if channel == channels.B2B and tab in ("export", "brands"):
+            abort(404)
         try:
             if tab == "brands":
                 day, new_marks_day = today, channels.marks_on(conn, channel, today)
@@ -464,6 +617,8 @@ def register(app) -> None:
                 new_marks_day = current
                 changed = off != stored_off
             else:
+                if tab == "terms":
+                    off = _form_terms_off(conn, channel, settings, parsed, stored_off)
                 valid_from = _valid_from(today)
                 day = valid_from or today
                 wanted = _form_marks(settings)
@@ -475,39 +630,52 @@ def register(app) -> None:
                         new_marks_day[k] = v
                     else:
                         new_marks_day.pop(k, None)
-                if channel == channels.SITE:
+                if channel == channels.SITE and (tab == "prices" or "price_mode" in request.form):
                     mode = request.form.get("price_mode", "general")
                     if mode not in ("general", "own") and channels.account_of(mode) is None:
                         raise ValueError("Неизвестный вариант цены сайта.")
-                changed = new_marks_day != base_day or (mode is not None and mode != channels.site_price_mode(conn))
+                if channel == channels.B2B and "b2b_base" in request.form:
+                    base = request.form.get("b2b_base", "general")
+                    if base != "general" and (channels.account_of(base) is None
+                                              or connections.get_account(conn, channels.account_of(base)) is None):
+                        raise ValueError("Неизвестная основа цены панели клиента.")
+                changed = (new_marks_day != base_day or (mode is not None and mode != channels.site_price_mode(conn))
+                           or (base is not None and base != channels.b2b_base(conn)) or off != stored_off)
         except ValueError as err:
-            return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=request.form.get("valid_from", ""),
+            return _render(conn, channel, "terms" if tab == "prices" else tab, settings, parsed, off=off, marks=marks,
+                           valid_from=request.form.get("valid_from", ""), base=base,
                            mode=mode, error=str(err), new_brand=_typed_brand(),
                            own=_form_own_raw(stored_own) if tab == "brands" else None)
+        page = "terms" if tab == "prices" else tab
         if not changed:
             flash("Изменений нет.")
-            return redirect("/settings/channels/%s?tab=%s" % (key, tab))
-        seen = _digest(tab, off, sorted(new_marks_day.items()), valid_from, mode, sorted((own or {}).items()))
+            return redirect("/settings/channels/%s?tab=%s" % (key, page))
+        seen = _digest(tab, off, sorted(new_marks_day.items()), valid_from, mode, sorted((own or {}).items()), base)
         preview, perr = None, ""
         try:
-            preview = _preview(conn, channel, settings, parsed, ref, off, new_marks_day, day, new_mode=mode, new_own=new_own)
+            if channel == channels.B2B:
+                preview = _b2b_preview(conn, parsed, settings, off, new_marks_day, base if base is not None else channels.b2b_base(conn))
+            else:
+                preview = _preview(conn, channel, settings, parsed, ref, off, new_marks_day, day, new_mode=mode, new_own=new_own)
             if tab == "brands":
                 low = sorted({b for (b, _s), (a, z, on) in own.items() if on and min(a, z) <= 0})
                 if low:
                     preview["low"] = "Наценка 0 % или меньше — цена не выше закупки: %s." % ", ".join(low)
         except Exception as err:                       # no unload or reference here: saving is still possible, said so
             perr = "Не удалось посчитать, что изменится (%s). Сохранить можно: применится в ближайший цикл." % err
-        if preview is None and tab == "export" and any(off[b] - stored_off[b] for b in channels.BLOCKS):
+        if preview is None and tab in ("export", "terms") and (any(off[b] - stored_off[b] for b in channels.BLOCKS)
+                                                             or off.get("sections", set()) - stored_off.get("sections", set())):
             preview = {"error": perr, "big": True, "gone": "?"}             # not counted: switching off needs the tick all the same
         if preview is None and tab == "brands" and set(channels.own_on(conn, channel)) - set(new_own):
             preview = {"error": perr, "big": True, "gone": "?"}
         do = request.form.get("do")
         if do != "save" or request.form.get("seen") != seen:
-            return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode,
+            return _render(conn, channel, page, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, base=base,
                            preview=preview or {"error": perr}, seen=seen, own=own, new_brand=new_brand)
         if preview and preview.get("big") and request.form.get("ack") != "1":
-            return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, preview=preview,
-                           seen=seen, error="Отметьте «Понимаю, снимется …» — изменение снимает много позиций.", own=own, new_brand=new_brand)
+            return _render(conn, channel, page, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, preview=preview,
+                           base=base, seen=seen, error="Отметьте «Понимаю, снимется …» — изменение снимает много позиций.", own=own,
+                           new_brand=new_brand)
         if tab == "brands":
             n = channels.set_own(conn, channel, own, now_iso(), author())
             flash("Свои бренды канала сохранены (изменений: %d). Применится в ближайший цикл." % n)
@@ -515,13 +683,17 @@ def register(app) -> None:
             said = channels.set_offs(conn, channel, off, now_iso(), author())
             flash("Сохранено: %s. Применится в ближайший цикл." % ("; ".join(said) or "без изменений"))
         else:
+            said = channels.set_offs(conn, channel, off, now_iso(), author()) if off != stored_off else []
             if mode is not None and mode != channels.site_price_mode(conn):
                 channels.set_site_price_mode(conn, mode, now_iso(), author())
+            if base is not None and base != channels.b2b_base(conn):
+                channels.set_b2b_base(conn, base, now_iso(), author())
             n = channels.set_marks(conn, channel, wanted, valid_from, today, now_iso(), author())
-            flash(("Запланировано изменений: %d, действуют с %s; применятся сами в этот день." % (n, _ru_day(valid_from))) if valid_from
-                  else "Цены канала сохранены (изменений: %d). Применятся в ближайший цикл." % n)
+            flash(("Запланировано изменений условий: %d, действуют с %s; применятся сами в этот день." % (n, _ru_day(valid_from)))
+                  if valid_from and n else "Сохранено (изменений условий: %d%s). Применится в ближайший цикл." % (
+                      n, ("; " + "; ".join(said)) if said else ""))
         conn.commit()
-        return redirect("/settings/channels/%s?tab=%s" % (key, tab))
+        return redirect("/settings/channels/%s?tab=%s" % (key, page))
 
     def _typed_brand():
         out = {"brand": " ".join((request.form.get("new_brand") or "").split())}
@@ -631,6 +803,12 @@ def register(app) -> None:
     def settings_channel_prices(key):
         return _save_flow(key, "prices")
 
+    @app.route("/settings/channels/<key>/terms", methods=["POST"])
+    @login_required
+    def settings_channel_terms(key):
+        """«Бренды и условия»: brands on/off, their conditions, the sections, the base of the price — one «было → станет»."""
+        return _save_flow(key, "terms")
+
     @app.route("/settings/channels/<key>/plan/<int:row_id>/cancel", methods=["POST"])
     @login_required
     def settings_channel_plan_cancel(key, row_id):
@@ -645,4 +823,4 @@ def register(app) -> None:
                                                          _ru_day(found["valid_from"])))
         except ValueError as err:
             flash(str(err))
-        return redirect("/settings/channels/%s?tab=prices" % key)
+        return redirect("/settings/channels/%s?tab=terms" % key)

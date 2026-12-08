@@ -95,7 +95,7 @@ def test_flat_and_grouped_price_sort_put_the_unpriced_last_by_brand_and_name():
 
 def test_page_explains_percents_and_has_segmented_filters_that_submit_themselves(tmp_path):
     html = app_with(tmp_path, *ROWS).get("/catalog").get_data(as_text=True)
-    assert "Бренды и наценки" in html and "Сопоставления" in html
+    assert "Общие настройки" in html and "Сопоставления" in html
     assert html.count('class="seg"') == 3
     for label in ("Все", "Лето", "Зима", "Шипы", "Без шипов", "В фиде", "Не в фиде", "Нет пары"):
         assert label in html

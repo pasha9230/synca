@@ -36,11 +36,11 @@ def test_several_changes_of_several_settings_pages_pile_up_in_one_draft_without_
     r = post(client, "/connections/suppliers/1/excluded-sizes", tok, diameter="16")   # «Исключаемые радиусы»
     assert r.headers["Location"].endswith("/settings/exclusions#excluded-sizes-1")
     r = post(client, "/settings/pricing", tok, scope="brand", supplier="1", brand="IKON TYRES", winter_small="-1", winter_large="-1")
-    assert r.headers["Location"].endswith("/settings/brands#pricing-1")
+    assert r.headers["Location"].endswith("/settings/channels/general#pricing-1")
     staged = staging.summary(conn)
     assert staged["count"] == 3 and staged["changes"]["min_stock"] == 5 and staged["changes"]["excluded_sizes"]
     assert conn.execute("SELECT COUNT(*) FROM draft WHERE status = 'open'").fetchone()[0] == 1
-    for page in ("/settings", "/settings/brands", "/settings/exclusions", "/settings/brands/card?supplier=1&brand=IKON%20TYRES", "/economics/terms"):
+    for page in ("/settings", "/settings/channels/general", "/settings/exclusions", "/settings/channels/general/card?supplier=1&brand=IKON%20TYRES", "/economics/terms"):
         html = client.get(page).get_data(as_text=True)
         assert "data-settings-bar" in html and "Не применено: 3 правки" in html and ">Применить</button>" in html, page
         assert 'action="/catalog/cancel"' in html and 'href="/catalog/review">Подробнее' in html
@@ -75,14 +75,14 @@ def test_the_line_of_the_bar_is_what_the_application_does_to_the_feed_and_apply_
     pending = client.get("/settings/pending", headers={"X-Requested-With": "fetch"}).get_json()
     assert pending["open"] and pending["line"] == "В фиде: войдёт 1, выйдет 1, цены изменятся у 4."
     assert not pending["guard"]["over"] and not pending["strong"]
-    page = client.get("/settings/brands").get_data(as_text=True)
+    page = client.get("/settings/channels/general").get_data(as_text=True)
     assert bar_rev(page) == pending["rev"]
-    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], next="/settings/brands")
-    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/brands")
+    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], next="/settings/channels/general")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/channels/general")
     after = published(conn)
     assert len(set(after) - set(before)) == 1 and len(set(before) - set(after)) == 1
     assert len([g for g in set(before) & set(after) if before[g] != after[g]]) == 4
-    shown = client.get("/settings/brands").get_data(as_text=True)
+    shown = client.get("/settings/channels/general").get_data(as_text=True)
     assert "Настройки применены." in shown and "Фид обновлён для Авито" in shown and 'id="pendbar" hidden data-settings-bar' in shown
     assert staging.summary(conn)["draft_id"] is None
 
@@ -166,11 +166,11 @@ def test_apply_from_the_bar_asks_the_strong_confirmation_of_a_percent_beyond_the
     app, client, tok, conn, _ = setup(tmp_path)
     post(client, "/settings/pricing", tok, scope="brand", supplier="1", brand="IKON TYRES", winter_small="30", winter_large="30")
     pending = client.get("/settings/pending").get_json()
-    assert pending["strong"] and 'data-check-strong' in client.get("/settings/brands").get_data(as_text=True)
-    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], next="/settings/brands")
+    assert pending["strong"] and 'data-check-strong' in client.get("/settings/channels/general").get_data(as_text=True)
+    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], next="/settings/channels/general")
     assert r.headers["Location"].endswith("/draft/%d" % pending["draft"]) and staging.summary(conn)["draft_id"] == pending["draft"]
-    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], strong="on", next="/settings/brands")
-    assert r.headers["Location"].endswith("/settings/brands") and staging.summary(conn)["draft_id"] is None
+    r = post(client, "/draft/%d/confirm" % pending["draft"], tok, rev=pending["rev"], strong="on", next="/settings/channels/general")
+    assert r.headers["Location"].endswith("/settings/channels/general") and staging.summary(conn)["draft_id"] is None
 
 
 def test_the_bar_counts_one_change_of_the_pack4_rules_once(tmp_path):
