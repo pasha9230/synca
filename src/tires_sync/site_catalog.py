@@ -50,12 +50,14 @@ def point_stock(conn) -> Dict[str, Dict[int, int]]:
     return found
 
 
-def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", site=None) -> Dict[str, Tuple[dict, dict]]:
+def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", site=None,
+          least: Optional[int] = None) -> Dict[str, Tuple[dict, dict]]:
     """goods_id → (the TsTire of the site without rev/updatedAt, the inner fields an order needs). Pure of the base but the stock of the
     points, the setting of the minimum and the channel «Сайт» of «Каналы продаж» (channels.site_settings: «Что выгружать» and the price
-    of the site; `site`: other settings of the site, for «было → станет»)."""
+    of the site; `site`: other settings of the site, for «было → станет»). `least`: another minimum of the whole stock (an added channel,
+    channel_feed.py); None: the site's «Минимальный остаток»."""
     from . import channels, filters, site_api
-    least = site_api.min_stock(conn)
+    least = site_api.min_stock(conn) if least is None else least
     offers = list(offers)
     site = channels.site_settings(conn, settings, offers) if site is None else site
     at_points = point_stock(conn)

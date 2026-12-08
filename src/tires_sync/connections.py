@@ -416,7 +416,10 @@ def effective_settings(conn, account_id: int, settings, account_brands: bool = T
         changes.update(
             point_mode=mode, point_rest=rest, point_values={r["address_id"]: r["share"] for r in enabled},
             point_text=({r["address_id"]: r["address_text"] for r in enabled} if get_address_mode(conn, account_id) == "text" else {}))
-    return dataclasses.replace(settings, **changes) if changes else settings
+    result = dataclasses.replace(settings, **changes) if changes else settings
+    if account_brands:                          # own brands of the channel (2026-12-08): only its feed; none: the same object
+        result = channels.with_own(result, channels.own_on(conn, channels.avito(account_id)), general=settings)
+    return result
 
 
 def set_description_template(conn, account_id: int, template: Optional[str], now: str, author: str) -> None:
