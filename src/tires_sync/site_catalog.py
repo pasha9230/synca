@@ -1,9 +1,9 @@
 """The catalog of the site (API v1, stage 2, the owner 2026-12-07): what the site may sell, kept in site_catalog with the rev of its last change.
 
 There is no feed of its own for the site: the positions are those of the suppliers' loads (as the cycle reads them) that the feed of Avito
-would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed) — or, with «Что выгружать → Свои настройки», the
-site's own choice (site_filters, the owner 2026-12-07) — and the price of the
-general settings (pricing.position_price: brand × season, as on Avito, no own price of an account). A position whose whole stock (the
+would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed), narrowed by «Каналы
+продаж → Сайт → Что выгружать» (channels.py, the owner 2026-12-07) — and the price of the general settings (pricing.position_price:
+brand × season, no own price of an account) or, by «Цена на сайте», as an Avito account or with the site's own corrections. A position whose whole stock (the
 supplier's + ours at the points) is below «Минимальный остаток для показа на сайте» is not sent (the owner 2026-12-05). The stock of the
 supplier and of each point is an exact number (the site words it). The purchase price is never in what the site reads.
 
@@ -50,12 +50,14 @@ def point_stock(conn) -> Dict[str, Dict[int, int]]:
     return found
 
 
-def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", rule=None) -> Dict[str, Tuple[dict, dict]]:
+def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", site=None) -> Dict[str, Tuple[dict, dict]]:
     """goods_id → (the TsTire of the site without rev/updatedAt, the inner fields an order needs). Pure of the base but the stock of the
-    points, the setting of the minimum and «Что выгружать» (site_filters; `rule`: another one, for the preview)."""
-    from . import site_api, site_filters
+    points, the setting of the minimum and the channel «Сайт» of «Каналы продаж» (channels.site_settings: «Что выгружать» and the price
+    of the site; `site`: other settings of the site, for «было → станет»)."""
+    from . import channels, filters, site_api
     least = site_api.min_stock(conn)
-    rule = site_filters.get(conn) if rule is None else rule
+    offers = list(offers)
+    site = channels.site_settings(conn, settings, offers) if site is None else site
     at_points = point_stock(conn)
     own = own_photos(conn)
     out = {}
@@ -63,9 +65,9 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
         if not (100 <= int(o.width) <= 400 and 0 <= int(o.height) <= 100 and 10 <= int(o.diameter) <= 30):
             continue                                              # the site's schema refuses such a size
         ours = at_points.get(o.goods_id, {})
-        if not site_filters.admits(o, settings, rule, on_oth=bool(ours)):
+        if filters.exclusion_reason(o, site, on_oth=bool(ours)):
             continue
-        price = pricing.position_price(o, settings)
+        price = pricing.position_price(o, site)
         if not price or price <= 0:
             continue
         supplier = max(int(o.stock or 0), 0)

@@ -22,7 +22,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
-    "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_filters", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed",   # the site of the shop (site_api, routes_site): local_iso
+    "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
@@ -403,13 +403,14 @@ def create_app(config: dict) -> Flask:
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 
-    from . import routes, routes_addresses, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
+    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
 
     routes.register(app)
     tour.register(app)
     routes_main.register(app)
     routes_mappings.register(app)
     routes_connections.register(app)
+    routes_channels.register(app)
     routes_description.register(app)
     routes_addresses.register(app)
     routes_catalog.register(app)

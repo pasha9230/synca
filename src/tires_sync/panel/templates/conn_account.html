@@ -115,23 +115,10 @@
 </details>
 </div>
 <div class="acc-pane" id="pane-brands" data-acc-pane="brands" role="tabpanel" aria-labelledby="tab-btn-brands">
-<p class="acc-pane-intro small muted" data-acc-title><b>Бренды</b> · какие бренды выгружаются на этот аккаунт.<span class="help-q" tabindex="0" data-tip="Список — бренды, включённые в «Настройки → Бренды и наценки». Там выключенный бренд не уходит никуда; здесь можно только сузить список для этого аккаунта. Шины на ОТХ выгружаются, даже если бренд снят.">?</span></p>
-<section class="card" id="brands">
-{% if can_post("connections_account_brands_preview") %}<form method="post" action="/connections/accounts/{{ a.id }}/brands/preview" data-acc-brands>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<div class="card-head"><h3>Бренды аккаунта</h3>{% set off_count = brands|rejectattr("on")|list|length %}<span class="small muted">{% if off_count %}выключено {{ off_count }} из {{ brands|length }}{% else %}выгружаются все{% endif %}</span></div>
-<div class="card-body stack">
-{% if brands %}
-<div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" style="max-width:280px" type="search" placeholder="Поиск бренда" aria-label="Поиск бренда" autocomplete="off" data-brand-search><button type="button" class="btn btn--secondary btn--xs" data-brand-all="1">Все</button><button type="button" class="btn btn--secondary btn--xs" data-brand-all="0">Никакие</button></div>
-<div class="table-x"><table class="table table--plain"><thead><tr><th>Бренд</th><th>Выгружать на этот аккаунт</th><th>Позиций у поставщика</th><th>Объявлений на аккаунте</th></tr></thead><tbody>
-{% for b in brands %}<tr data-brand-row="{{ b.label|lower }}"><td class="strong">{{ b.label }}</td><td><label class="check"><input type="checkbox" name="on" value="{{ b.key }}"{% if b.on %} checked{% endif %} aria-label="{{ b.label }}: выгружать на этот аккаунт"> выгружать</label></td><td>{{ b.positions }}</td><td>{{ b.placed }}</td></tr>{% endfor %}
-</tbody></table></div>
-<p class="muted small" data-brand-none hidden>Бренд не найден.</p>
-{% else %}<p class="muted">В «Настройки → Бренды и наценки» нет включённых брендов.</p>{% endif %}
-</div>
-{% if brands %}<div class="card-foot"><button class="btn btn--primary">Сохранить</button><span class="small muted">Сначала покажем, что изменится: сколько объявлений снимется и добавится. Применится после подтверждения, в ближайший цикл.</span></div>{% endif %}
-{% if can_post("connections_account_brands_preview") %}</form>{% else %}</fieldset>{% endif %}
-</section>
+<p class="acc-pane-intro small muted" data-acc-title><b>Бренды</b> · какие бренды выгружаются на этот аккаунт.<span class="help-q" tabindex="0" data-tip="Настраивается в «Настройки → Каналы продаж». Выключенное в общих «Брендах и наценках» не уходит никуда; канал может только сузить список. Шины на ОТХ выгружаются всегда.">?</span></p>
+<section class="card" id="brands"><div class="card-head"><h3>Бренды аккаунта</h3><span class="small muted">{% if brands_off %}не выгружается брендов: {{ brands_off }}{% else %}выгружаются все бренды общих настроек{% endif %}</span></div>
+<div class="card-body stack"><p class="small muted">Какие бренды, сезоны, радиусы, типы авто и поставщики уходят на этот аккаунт, — теперь в «Настройки → Каналы продаж». Там же «было → станет» перед сохранением и история.</p>
+<div><a class="btn btn--secondary btn--sm" href="/settings/channels/avito-{{ a.id }}">Что выгружать → Каналы продаж</a></div></div></section>
 </div>
 <div class="acc-pane" id="pane-addr" data-acc-pane="addr" role="tabpanel" aria-labelledby="tab-btn-addr">
 <p class="acc-pane-intro small muted" data-acc-title><b>Адреса</b> · откуда отгружаем.<span class="help-q" tabindex="0" data-tip="Каждое объявление привязано к одному адресу. Без адресов Авито не примет объявления.">?</span></p>
@@ -142,26 +129,15 @@
 <section class="card">
 {% if can_post("connections_account_pricing") %}<form method="post" action="/connections/accounts/{{ a.id }}/pricing">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<div class="card-head"><h3>Цены и остатки аккаунта</h3></div>
+<div class="card-head"><h3>Остатки аккаунта</h3></div>
 <div class="card-body stack">
 <div class="grid-2">
-<label class="field"><span class="label">Поправка к проценту, п. п.</span><div class="ig" style="width:100%"><input style="flex:1;text-align:left" name="delta" value="{{ a.pricing.delta }}" placeholder="0" inputmode="decimal"><span class="ig-addon">от −10 до +10</span></div></label>
 <label class="field"><span class="label">Порог остатка</span><div class="ig" style="width:100%"><input style="flex:1;text-align:left" name="min_stock" value="{{ a.pricing.min_stock if a.pricing.min_stock is not none else '' }}" placeholder="общий" inputmode="numeric"><span class="ig-addon">шт.</span></div><span class="hint">Пусто: берём общий из настроек.</span></label>
 </div>
-<p class="small muted" style="padding:10px 12px;background:var(--gray-50);border-radius:8px">Пример: у Nokian Зима до R17 стоит <b>−3 %</b>, поправка кабинета <b>+1 п. п.</b> → в этом кабинете цена будет <b>−2 %</b> от цены поставщика. Один и тот же товар в разных кабинетах можно продавать по разным ценам.</p>
+<p class="small muted" style="padding:10px 12px;background:var(--gray-50);border-radius:8px">Наценки этого аккаунта (поправки к общим «Брендам и наценкам» по брендам и сезонам, «Действует с», история) — в «Настройки → Каналы продаж». Сейчас: {% if marks_count %}своих поправок {{ marks_count }}{% else %}как общие наценки{% endif %}. <a href="/settings/channels/avito-{{ a.id }}?tab=prices">Цены и наценки → Каналы продаж</a></p>
 </div>
 <div class="card-foot"><button class="btn btn--primary">Сохранить</button><span class="small muted">Сохраняется сразу; в фиде цены поменяются при ближайшем цикле (раз в час).</span></div>
 {% if can_post("connections_account_pricing") %}</form>{% else %}</fieldset>{% endif %}
-</section>
-<section class="card">
-{% if can_post("connections_account_brand_pricing") %}<form method="post" action="/connections/accounts/{{ a.id }}/brand-pricing">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<div class="card-head"><h3>Наценка по брендам</h3></div>
-<div class="card-body stack">
-<label class="field"><span class="label">Поправка к проценту по брендам, п. п.</span><textarea name="brands" rows="4" style="width:100%" placeholder="Kumho: 1.5&#10;Nexen: -2">{{ a.brand_delta_text }}</textarea><span class="hint">Одна строка на бренд: «Бренд: число», от −10 до +10. Складывается с общей поправкой кабинета. Пусто или 0 — без поправки.</span></label>
-</div>
-<div class="card-foot"><button class="btn btn--primary">Сохранить</button></div>
-{% if can_post("connections_account_brand_pricing") %}</form>{% else %}</fieldset>{% endif %}
 </section>
 <details class="acc-fold" id="price-push-fold"><summary><span class="acc-fold-title">Цены сразу через API</span> <span class="small muted">отправка цен на Авито в обход фида — опасная настройка</span></summary>
 <section class="card" id="price-push">

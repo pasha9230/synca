@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Каналы продаж · Tires Sync{% endblock %}
+{% block content %}
+{# «Настройки → Каналы продаж» (channels.py, the owner 2026-12-07): every Avito account of the feed and the site; what differs from the general #}
+{% include "_settings_head.html" %}
+<p class="muted small">Что выгружать и по какой цене — для каждого аккаунта Авито и сайта. Основа — общие «Бренды и наценки» и «Исключения»; канал меняет только то, что нужно. Подключение, ключи, адреса, телефон и остатки — в «Подключениях».</p>
+<div class="grid-2" data-channel-cards>
+{% for c in cards %}<section class="card" data-channel="{{ c.key }}"><div class="card-head"><h3>{{ c.name }}</h3><span class="small muted">{{ c.status }}</span></div>
+<div class="card-body stack small">
+<div>{% if c.key == "site" %}На сайте позиций: <b>{{ c.count }}</b>{% else %}Объявлений: <b>{{ c.count }}</b>{% endif %}</div>
+{% set own = c.blocks.items()|rejectattr(1, "equalto", "как общие")|list %}
+<div>{% if own %}{% for b, v in own %}<span class="badge badge--info">{{ block_names[b] }} {{ v }}</span> {% endfor %}{% else %}<span class="badge badge--neutral">выгрузка как общие</span>{% endif %}
+<span class="badge badge--{{ 'neutral' if c.price in ('как общие', 'как общие наценки') else 'info' }}">цена: {{ c.price }}</span>{% if c.planned %} <span class="badge badge--warn">запланировано: {{ c.planned }}</span>{% endif %}</div>
+</div>
+<div class="card-foot"><a class="btn btn--secondary btn--sm" href="/settings/channels/{{ c.key }}">Открыть</a></div></section>
+{% endfor %}
+</div>
+<section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Чем отличаются каналы</h3><span class="small muted">только отличия от общих</span></div>
+<div class="card-body"><div class="table-x"><table class="table small"><thead><tr><th>Канал</th>{% for b, n in block_names.items() %}<th>{{ n }}</th>{% endfor %}<th>Цены</th></tr></thead><tbody>
+{% for c in cards %}<tr><td class="strong"><a href="/settings/channels/{{ c.key }}">{{ c.name }}</a></td>{% for b in block_names %}<td{% if c.blocks[b] != "как общие" %} class="strong"{% endif %}>{{ c.blocks[b] }}</td>{% endfor %}<td>{{ c.price }}</td></tr>{% endfor %}
+</tbody></table></div></div></section>
+{% endblock %}

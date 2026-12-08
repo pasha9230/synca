@@ -58,11 +58,13 @@ def test_account_page_has_a_form_for_the_account_pricing(tmp_path):
     tok = login(client)
     connections.create_account(store.connect(app.config["DB_PATH"]), "A", NOW, "owner")
     html = client.get("/connections/avito/1").get_data(as_text=True)
-    assert "Цены и остатки аккаунта" in html and 'name="delta"' in html and 'name="min_stock"' in html
+    # the delta: «Настройки → Каналы продаж» (2026-12-07); the page keeps the threshold and a link, the old form still saves both
+    assert "Остатки аккаунта" in html and 'name="delta"' not in html and 'name="min_stock"' in html and "/settings/channels/avito-1" in html
     assert post(client, "/connections/accounts/1/pricing", tok, delta="1.5", min_stock="6").status_code == 302
     conn = store.connect(app.config["DB_PATH"])
     assert connections.get_account_pricing(conn, 1) == {"delta": 1.5, "min_stock": 6}
     post(client, "/connections/accounts/1/pricing", tok, delta="99", min_stock="")
     assert connections.get_account_pricing(conn, 1)["delta"] == 1.5
-    assert "от −10 до +10" in client.get("/connections/avito/1").get_data(as_text=True)
+    assert post(client, "/connections/accounts/1/pricing", tok, min_stock="7").status_code == 302      # the page's form: the delta kept
+    assert connections.get_account_pricing(conn, 1) == {"delta": 1.5, "min_stock": 7}
     assert client.post("/connections/accounts/9/pricing", data={"csrf": tok}).status_code == 404

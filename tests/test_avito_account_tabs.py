@@ -17,8 +17,7 @@ BEFORE = {
     "/accounts/1/addresses": None,                                        # the addresses form: its own tests (test_panel_addresses)
     "/accounts/1/addresses/split": [("csrf", "tok"), ("on", "1")],        # «Не повторять адрес на других аккаунтах» (2026-12-05): new on «Адреса»
     "/connections/accounts": [("csrf", "tok"), ("name", "")],
-    "/connections/accounts/1/brand-pricing": [("brands", ""), ("csrf", "tok")],
-    "/connections/accounts/1/brands/preview": None,                       # «Бренды» (2026-12-07): new tab, checkboxes checked below by name
+    # «Наценка по брендам» and «Бренды» (2026-12-07): «Настройки → Каналы продаж» now, the tabs keep a link there
     "/connections/accounts/1/contact-name": [("contact_name", ""), ("csrf", "tok")],
     "/connections/accounts/1/exclude-types": None,                        # checkboxes: checked below by name
     "/connections/accounts/1/keys": [("client_id", ""), ("client_secret", ""), ("csrf", "tok")],
@@ -27,7 +26,7 @@ BEFORE = {
     "/connections/accounts/1/photo-base": [("base", ""), ("csrf", "tok")],
     "/connections/accounts/1/photo-style": [("border", ""), ("corner", "bottom-right"), ("crop", ""), ("csrf", "tok"), ("label", ""), ("quality", "")],
     "/connections/accounts/1/price-push": None,
-    "/connections/accounts/1/pricing": [("csrf", "tok"), ("delta", "0.0"), ("min_stock", "")],
+    "/connections/accounts/1/pricing": [("csrf", "tok"), ("min_stock", "")],     # the delta: «Каналы продаж» (2026-12-07); kept as it is
     "/connections/accounts/1/problems-to": [("csrf", "tok"), ("problems_to", "")],
     "/connections/accounts/1/responsible": [("csrf", "tok"), ("responsible", "")],
     "/connections/accounts/1/sheet-label": [("csrf", "tok"), ("sheet_label", "")],
@@ -36,7 +35,6 @@ BEFORE = {
 }
 NAMES = {                                                                 # the forms with radios/checkboxes: the names of their fields
     "/connections/accounts/1/exclude-types": {"csrf", "exclude_types"},
-    "/connections/accounts/1/brands/preview": {"csrf", "on"},
     "/connections/accounts/1/modes": {"csrf", "feed_enabled", "chats_enabled", "chats_send"},
     "/connections/accounts/1/price-push": {"csrf", "mode"},
     "/connections/accounts/1/stock": {"csrf", "mode", "codes", "cap", "steps", "exclude"},
@@ -134,9 +132,6 @@ def test_each_form_saves_as_before(tmp_path):
         if action.endswith("/keys"):
             data.update(client_id="", client_secret="")                               # empty: the keys stay as they are
         reply = client.post(action, data=data)
-        if action.endswith("/brands/preview"):                                         # «Бренды»: a window «было → станет», nothing saved yet
-            assert reply.status_code in (200, 302) and not conn.execute("SELECT 1 FROM account_brand_off").fetchone(), action
-            continue
         assert reply.status_code == 302, action
         assert reply.headers["Location"].startswith("/connections/avito/1") or reply.headers["Location"].startswith("/accounts/1/"), action
     after = forms_of(client.get("/connections/avito/1").get_data(as_text=True))

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import avito_report, avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
+from .. import account_brands, avito_report, channels, avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
 from ..avito import AvitoAuthError, AvitoClient, AvitoError
 from ..secretbox import SecretKeyError
 from ..settings_store import StaleDraftError, active_settings, get_active
@@ -321,71 +321,16 @@ def register(app) -> None:
                 price_mode=price_push.mode(conn, account_id), price_summary=price_push.summary(conn, account_id)),
             phones=service.phone_reconciliation(conn, app.config.get("FEED_ROOT")), tire_types=connections.TIRE_TYPES,
             report=avito_report.load(conn, account_id),        # only shown: the top card «Последняя выгрузка» (2026-12-04), nothing is asked of Avito
-            brands=_brand_rows(conn, account_id))
+            brands_off=len(account_brands.off(conn, account_id)),
+            marks_count=len(channels.marks_on(conn, channels.avito(account_id))))
 
-    def _parsed_or_none(conn, settings):
-        """The unload as the cycle sees it; None when it cannot be read (no file yet): the tab «Бренды» then shows no counts."""
-        from .data import load_merged
-        try:
-            return load_merged(conn, settings, app.config["UNLOAD_PATH"])
-        except Exception:                                        # a missing or broken unload must not take the account page down
-            return None
-
-    def _brand_rows(conn, account_id):
-        from .. import account_brands
-        settings = active_settings(conn)
-        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
-        return account_brands.rows(conn, account_id, settings, _parsed_or_none(conn, settings), suppliers)
-
-    def _brand_choice(conn, account_id):
-        """(general brands, the old switched-off set, the new one) from the form of the tab «Бренды»."""
-        from .. import account_brands
-        general = account_brands.general_brands(active_settings(conn))
-        old = account_brands.off(conn, account_id)
-        return general, old, account_brands.selection(general, old, request.form.getlist("on"))
-
-    @app.route("/connections/accounts/<int:account_id>/brands/preview", methods=["POST"])
-    @login_required
-    def connections_account_brands_preview(account_id):
-        """«Было → станет» of the tab «Бренды»: nothing is saved until «Подтвердить»."""
-        from .. import account_brands
-        from .common import now
-        from datetime import timedelta
-        _account_or_404(account_id)
-        conn = get_conn()
-        general, old, new = _brand_choice(conn, account_id)
-        if new == old:
-            flash("Бренды аккаунта не изменились.")
-            return redirect("/connections/avito/%d#tab-brands" % account_id)
-        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
-        error, data = "", None
-        try:
-            from .routes_main import context
-            _conn, settings, parsed, ref = context(app)
-            data = account_brands.preview(conn, account_id, settings, parsed, ref, new, now().date(), now=now() + timedelta(hours=3))
-        except Exception as err:                                  # no unload or reference here: the choice can still be saved, said so
-            error = "Не удалось посчитать, сколько объявлений изменится (%s). Сохранить можно: изменения применятся в ближайший цикл." % err
-        return render_template(
-            "conn_account_brands.html", tabs=tabs(conn, "avito", account_id), account_id=account_id, label=connections.display_name(conn, account_id),
-            turn_off=[account_brands.label(k, suppliers) for k in sorted(new - old)], turn_on=[account_brands.label(k, suppliers) for k in sorted(old - new)],
-            checked=sorted(general - new), p=data, error=error)
-
-    @app.route("/connections/accounts/<int:account_id>/brands", methods=["POST"])
+    @app.route("/connections/accounts/<int:account_id>/brands", methods=["GET", "POST"])
+    @app.route("/connections/accounts/<int:account_id>/brands/preview", methods=["GET", "POST"])
     @login_required
     def connections_account_brands(account_id):
-        from .. import account_brands
+        """The tab «Бренды» of before (PR #199) is «Настройки → Каналы продаж → Что выгружать» now (2026-12-07)."""
         _account_or_404(account_id)
-        conn = get_conn()
-        if request.form.get("confirm") != "1":                    # saved only from the window «было → станет»
-            abort(400)
-        _general, _old, new = _brand_choice(conn, account_id)
-        done = account_brands.set_off(conn, account_id, new, now_iso(), author())
-        if done["off"] or done["on"]:
-            flash("Бренды аккаунта сохранены: выключено %d, включено %d. Объявления изменятся в ближайший цикл (раз в час)." % (
-                len(done["off"]), len(done["on"])))
-        else:
-            flash("Бренды аккаунта не изменились.")
-        return redirect("/connections/avito/%d#tab-brands" % account_id)
+        return redirect("/settings/channels/avito-%d" % account_id)
 
     def save_webmim(supplier_id, owner):
         """Saves the WebMIM form; returns False (after flashing why) when it is invalid."""
@@ -761,7 +706,10 @@ def register(app) -> None:
     @login_required
     def connections_account_pricing(account_id):
         _account_or_404(account_id)
-        raw_delta = request.form.get("delta", "").strip().replace(",", ".") or "0"
+        if "delta" in request.form:             # the form of before; the page sends the threshold only (the prices: «Каналы продаж»)
+            raw_delta = request.form.get("delta", "").strip().replace(",", ".") or "0"
+        else:
+            raw_delta = str(connections.get_account_pricing(get_conn(), account_id)["delta"])
         raw_stock = request.form.get("min_stock", "").strip()
         try:
             delta = float(raw_delta)

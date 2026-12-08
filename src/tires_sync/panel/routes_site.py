@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, abort, flash, jsonify, make_response, redirect, render_template, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from .. import reliability, site_api, site_catalog, site_filters, site_hooks, site_orders
+from .. import reliability, site_api, site_catalog, site_hooks, site_orders
 from .common import author, current_user, get_conn, login_required, now, own_point, safe_path
 from .routes_orders import local_iso
 
@@ -253,72 +253,28 @@ def register(app) -> None:
         return site_api.notices_view(get_conn(), order_id)
     app.jinja_env.globals["order_notices"] = order_notices
 
-    def loads():
-        """(the loads as the cycle reads them, the general settings, a brand's name for a position) for «Что выгружать»."""
-        from .. import store
-        from ..settings_store import active_settings
-        from .data import load_merged, load_reference
+    def page(new_key: str = "", new_secret: str = ""):
         conn = get_conn()
-        settings = active_settings(conn)
-        parsed = load_merged(conn, settings, app.config["UNLOAD_PATH"])
-        ref, brand_map = load_reference(app.config["REFERENCE_PATH"]), store.load_brand_map(conn)
-        return parsed, settings, lambda o: site_catalog._brand(o, ref, brand_map)
-
-    def export_view(rule=None, counts=None) -> dict:
-        """«Что выгружать»: the choices from the loads, the rule shown (the posted one of a preview, else the saved one, else «Как на Авито»
-        with the boxes of «Свои настройки» set as Avito sells now) and the numbers of a preview."""
-        conn = get_conn()
-        parsed, settings, label = loads()
-        found = site_filters.choices(conn, parsed.offers.values(), settings, label)
-        if rule is None:
-            rule = site_filters.saved(conn) or dict(found["seed"], mode="avito")
-        return {"choices": found, "rule": rule, "counts": counts, "on_site": len(site_filters.on_site(conn)),
-                "season_names": site_filters.SEASONS, "stud_names": site_filters.STUDS}
-
-    def page(new_key: str = "", new_secret: str = "", tab: str = "", export=None):
-        conn = get_conn()
-        tab = "export" if tab == "export" else "main"
         resp = make_response(render_template(
             "conn_site.html", tabs={"active": "site", "services": reliability.status(conn)}, box_ok=app.config.get("SECRET_BOX") is not None,
             new_key=new_key, has_key=site_api.has_key(conn), min_stock=site_api.min_stock(conn), callbacks=site_api.callbacks_on(conn),
             to=site_api.manager(conn), managers=site_api.managers(conn), new_secret=new_secret, hook_url=site_hooks.url(conn),
-            has_secret=site_hooks.has_secret(conn), catalog_rev=site_catalog.rev(conn), outbox=site_hooks.pending(conn), tab=tab,
-            export=(export or export_view()) if tab == "export" else None))
+            has_secret=site_hooks.has_secret(conn), catalog_rev=site_catalog.rev(conn), outbox=site_hooks.pending(conn)))
         resp.headers["Cache-Control"] = "no-store"                       # the key is never kept by a cache nor put in a flash
         return resp
 
     @app.route("/connections/site")
     @login_required
     def connections_site_page():
-        return page(tab=request.args.get("tab", ""))
+        if request.args.get("tab") == "export":                         # «Что выгружать» of PR #198: «Каналы продаж → Сайт» now
+            return redirect("/settings/channels/site")
+        return page()
 
-    @app.route("/connections/site/filters", methods=["POST"])
+    @app.route("/connections/site/filters", methods=["GET", "POST"])
     @login_required
     def connections_site_filters():
-        """«Что выгружать»: «Проверить» shows «сейчас N → станет M» for the boxes as they are (nothing kept); «Сохранить» keeps them — when
-        it takes off 20 % of the site's catalog or more, only after «Да, сохранить» in the window of the numbers (do=save_confirmed); the
-        catalog of the site takes them at its next refresh (the cycle)."""
-        conn = get_conn()
-        rule = site_filters.from_form(request.form)
-        parsed, settings, _label = loads()
-        counts = site_filters.preview(conn, parsed.offers.values(), settings, rule, local_iso()[:10], parsed.unavailable)
-        do = request.form.get("do")
-        if do == "save_confirmed" and request.form.get("seen") != site_filters.digest(rule):
-            do = "save"                                                    # the boxes changed after the window: ask again
-        if do not in ("save", "save_confirmed"):
-            return page(tab="export", export=export_view(rule, counts))
-        try:
-            if do == "save" and rule["mode"] == "own":
-                site_filters.check(rule)
-            if do == "save" and site_filters.needs_confirm(counts):        # a big cut: only from the window of the numbers
-                return page(tab="export", export=dict(export_view(rule, counts), confirm=site_filters.digest(rule)))
-            site_filters.save(conn, rule, local_iso(), author(), counts)
-        except ValueError as err:
-            flash(str(err), "error")
-            return page(tab="export", export=export_view(rule, counts))
-        flash("Сохранено. Сейчас на сайте %d → станет %d (снимется %d, добавится %d). Применится при ближайшем обновлении каталога." % (
-            counts["now"], counts["then"], counts["removed"], counts["added"]))
-        return redirect("/connections/site?tab=export")
+        """«Что выгружать» of PR #198 is «Настройки → Каналы продаж → Сайт» now (2026-12-07)."""
+        return redirect("/settings/channels/site")
 
     @app.route("/connections/site", methods=["POST"])
     @login_required

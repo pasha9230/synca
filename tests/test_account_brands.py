@@ -123,32 +123,10 @@ def panel(tmp_path):
     return app, client, tok, conn
 
 
-def test_tab_lists_the_general_brands_ticked_by_default(tmp_path):
+def test_tab_leads_to_the_channels(tmp_path):
+    """The tab «Бренды» is «Настройки → Каналы продаж → Что выгружать» now (2026-12-07, test_channels): a link and the count."""
     app, client, tok, conn = panel(tmp_path)
+    account_brands.set_off(conn, 1, ["PIRELLI"], NOW, "owner")
     html = client.get("/connections/avito/1").get_data(as_text=True)
-    assert 'data-acc-tab="brands"' in html and "Выгружать на этот аккаунт" in html
-    assert 'name="on" value="IKON TYRES" checked' in html and 'name="on" value="PIRELLI" checked' in html
-
-
-def test_save_goes_through_the_window_and_only_then_writes(tmp_path):
-    app, client, tok, conn = panel(tmp_path)
-    r = post(client, "/connections/accounts/1/brands/preview", tok, on=["IKON TYRES"])
-    html = r.get_data(as_text=True)
-    assert r.status_code == 200 and "было → станет" in html and "Выключить:</b> PIRELLI" in html
-    assert "Снимется объявлений (позиций)" in html and "Не удалось посчитать" not in html          # counted by the cycle's own decisions
-    assert 'name="confirm" value="1"' in html and 'name="on" value="IKON TYRES"' in html
-    assert account_brands.off(conn, 1) == set()                                        # nothing saved yet
-    assert post(client, "/connections/accounts/1/brands", tok, on=["IKON TYRES"]).status_code == 400   # not without the window
-    r = post(client, "/connections/accounts/1/brands", tok, on=["IKON TYRES"], confirm="1")
-    assert r.status_code == 302 and r.headers["Location"].endswith("/connections/avito/1#tab-brands")
-    assert account_brands.off(conn, 1) == {"PIRELLI"} and account_brands.off(conn, 2) == set()
-    page = client.get("/connections/avito/1").get_data(as_text=True)
-    assert 'name="on" value="PIRELLI" aria-label' in page                               # unticked now
-    brands = client.get("/settings/brands").get_data(as_text=True)
-    assert "только: Второй" in brands
-
-
-def test_unchanged_choice_does_not_open_the_window(tmp_path):
-    app, client, tok, conn = panel(tmp_path)
-    r = post(client, "/connections/accounts/1/brands/preview", tok, on=["IKON TYRES", "PIRELLI"])
-    assert r.status_code == 302 and account_brands.off(conn, 1) == set()
+    assert 'data-acc-tab="brands"' in html and "/settings/channels/avito-1" in html and "не выгружается брендов: 1" in html
+    assert "только: Второй" in client.get("/settings/brands").get_data(as_text=True)
