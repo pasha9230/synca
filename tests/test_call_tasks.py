@@ -259,7 +259,9 @@ def test_a_date_moved_later_makes_a_new_task_on_the_new_last_day(tmp_path):
 
 # ---- the client, the stage, the alerts replaced ------------------------------------------------------------------------------------------
 
-def test_nothing_goes_to_the_client_and_the_order_stays_at_the_point(tmp_path):
+def test_nothing_goes_to_the_client_and_the_order_goes_to_oth_after_the_wait(tmp_path):
+    """The owner 2026-12-08 (over 2026-11-12 «never «На ОТХ» by itself»): no message is no stop of the steps: 8 hours after 12:30 of the
+    last day (the task «Позвонить, истекает срок резерва» made) the order goes to «На ОТХ» as one whose reminder did not go."""
     conn = db(tmp_path)
     cid = at_point(conn)
     notify = Notify()
@@ -267,7 +269,7 @@ def test_nothing_goes_to_the_client_and_the_order_stays_at_the_point(tmp_path):
     for when in (DAY + "T23:07:00", "2026-10-19T03:07:00", "2026-10-19T12:30:00", "2026-10-20T12:30:00"):
         tick(conn, when, notify, deliver)
     assert deliver.sent == []
-    assert orders.get_card(conn, cid)["stage"]["code"] == "at_point"                    # never «На ОТХ» by itself
+    assert orders.get_card(conn, cid)["stage"]["code"] == "oth"                         # order_reserve._planned
     assert conn.execute("SELECT COUNT(*) FROM chat_send_log").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0      # no line of «Входящие»
     texts = [t for _c, t in notify.sent]

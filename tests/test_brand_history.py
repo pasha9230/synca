@@ -185,7 +185,7 @@ def panel(tmp_path):
 
 def test_the_page_plans_shows_and_cancels(tmp_path):
     app, client, tok, conn = panel(tmp_path)
-    html = client.get("/settings/brands").get_data(as_text=True)
+    html = client.get("/settings/channels/general").get_data(as_text=True)
     assert 'name="valid_from"' in html and 'value="2026-10-07"' in html and "История наценок" in html
     version = get_active(conn)[0]
     r = post(client, "/settings/pricing", tok, scope="brand", supplier="1", brand="IKON TYRES", winter_small="1", winter_large="-4.28",
@@ -195,13 +195,13 @@ def test_the_page_plans_shows_and_cancels(tmp_path):
     plans = brand_history.planned(conn)
     assert [(p["pkey"], p["field"], p["old_value"], p["new_value"], p["valid_from"]) for p in plans] == [
         (IKON_W, "pct_small", -3.82, 1.0, "2026-11-01")]
-    html = client.get("/settings/brands").get_data(as_text=True)
+    html = client.get("/settings/channels/general").get_data(as_text=True)
     assert "data-brand-plans" in html and "01.11.2026" in html and "/settings/brands/plan/%d/cancel" % plans[0]["id"] in html
-    card = client.get("/settings/brands/card?supplier=1&brand=IKON+TYRES").get_data(as_text=True)
+    card = client.get("/settings/channels/general/card?supplier=1&brand=IKON+TYRES").get_data(as_text=True)
     assert "data-brand-plans" in card and 'name="valid_from"' in card
     r = post(client, "/settings/brands/plan/%d/cancel" % plans[0]["id"], tok)
     assert r.status_code == 302 and brand_history.planned(conn) == []
-    html = client.get("/settings/brands").get_data(as_text=True)
+    html = client.get("/settings/channels/general").get_data(as_text=True)
     assert "отменено" in html
 
 
