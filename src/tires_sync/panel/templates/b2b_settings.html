@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{# «B2B → Настройки» (routes_b2b_clients, the owner 2026-12-08): the settings of the client's panel — the phone of the line «При возникновении
+   вопросов: … (WhatsApp/Telegram)» in «Личный кабинет» and at the bottom of every page of the client. Owner changes, the partner looks. #}
+{% block title %}Настройки · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% set edit = can_post("b2b_settings_save") %}
+<section class="card"><div class="card-body stack" data-b2b-settings>
+<h3 style="margin:0">Панель клиента</h3>
+{% if edit %}<form method="post" action="/b2b/settings" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<div class="stack">{% endif %}
+<label class="field"><span class="label">Телефон для вопросов</span>
+<input class="input" type="tel" name="support_phone" inputmode="tel" maxlength="40" placeholder="+7 900 000-00-00" value="{{ support.phone }}"{% if not edit %} disabled{% endif %}>
+<span class="hint">Клиент видит строку «При возникновении вопросов: {{ support.phone or "+7 900 000-00-00" }} (WhatsApp/Telegram)» в «Личном кабинете» и внизу каждой страницы; номер нажимается для звонка. Пусто — строка не показывается.</span></label>
+{% if edit %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
+</div></section>
+{% endblock %}

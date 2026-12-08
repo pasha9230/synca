@@ -20,15 +20,17 @@ from urllib.parse import urlencode
 from .. import shop_cart, user_prefs
 from ..catalog import resolve_brand
 from ..models import PricingRule
+from ..origin import SHOWN, card_line, of_offer
 from ..pricing import TENS, final_price
 from ..suppliers import supplier_of_id
 from . import service
 
-FIELDS = ("brand", "model", "name", "size", "season", "studs", "load", "speed", "runflat", "country", "year", "stock", "warehouse", "price",
-          "photo", "qty", "qty_max", "rec", "gain")      # rec / gain: «Продаёт» of «B2B → Программы» only (the recommended price, the gain)
+FIELDS = ("brand", "model", "name", "size", "season", "studs", "load", "speed", "runflat", "country", "origin", "year", "stock", "warehouse",
+          "price", "photo", "qty", "qty_max", "rec", "gain")      # rec / gain: «Продаёт» of «B2B → Программы» only (the recommended price, the gain)
 QTY_DEFAULT = 4                       # «Количество» of «В корзину»: 4, never more than the stock (the owner 2026-11-09)
 # the columns of the client's table a client may hide («Колонки», the owner 2026-11-09); «Шина» and «Количество» always stay
-COLUMNS = (("season", "Сезон"), ("country", "Страна"), ("year", "Год"), ("wh", "Склад"), ("stock", "Остаток"), ("price", "Цена за шт."))
+# «Страна» is no column (the owner 2026-12-08): the card of a tyre says it (`origin`, origin.card_line)
+COLUMNS = (("season", "Сезон"), ("year", "Год"), ("wh", "Склад"), ("stock", "Остаток"), ("price", "Цена за шт."))
 COLUMNS_KEY = "shop.cols"             # user_pref of the client: the keys of COLUMNS hidden
 WAREHOUSE_MAIN, WAREHOUSE_TOCHKI = "Склад 1", "Склад 2"
 STOCK_MANY = "40+"                    # 4tochki sends 41 for «more than 40» (the owner 2026-10-29, В3)
@@ -187,7 +189,8 @@ def _search_fields(item: Visible, wide: bool = False) -> tuple:
             "%d %d %d" % (o.width, o.height, o.diameter), "%d%d%d" % (o.width, o.height, o.diameter)]
     more = []
     if wide:
-        more = [o.country or "", str(o.mnf_year or ""), SEASONS.get(o.season.value, ""), "%s%s" % (o.load or "", o.speed or ""),
+        brand_c, made = of_offer(o, item.brand_label or item.brand)     # the countries of the card too (origin.py)
+        more = [o.country or "", SHOWN.get(brand_c, brand_c), SHOWN.get(made, made), str(o.mnf_year or ""), SEASONS.get(o.season.value, ""), "%s%s" % (o.load or "", o.speed or ""),
                 "шипы" if o.studded else "", "runflat" if o.runflat else ""]
     fields = [f.lower() for f in [_name(o), item.brand_label, item.brand, o.model_raw or ""] + size + more if f]
     return fields, [service._compact(f) for f in fields]
@@ -370,9 +373,11 @@ def row(item: Visible, photo: Optional[str], qty: int = QTY_DEFAULT) -> dict:
     """The only thing the template gets of a position: exactly FIELDS."""
     o = item.offer
     stock = STOCK_MANY if item.warehouse == 2 and o.stock >= service.STOCK_CAP else str(o.stock)
+    brand_c, made = of_offer(o, item.brand_label or item.brand)            # one rule with the Avito feed (origin.py)
     out = {"brand": item.brand_label, "model": " ".join((o.model_raw or "").split()), "name": _name(o),
            "size": "%d/%d R%d" % (o.width, o.height, o.diameter), "season": SEASONS.get(o.season.value, ""), "studs": bool(o.studded),
-           "load": o.load or "", "speed": o.speed or "", "runflat": bool(o.runflat), "country": o.country or "", "year": o.mnf_year or "",
+           "load": o.load or "", "speed": o.speed or "", "runflat": bool(o.runflat), "country": SHOWN.get(brand_c, brand_c),
+           "origin": card_line(item.brand_label, brand_c, made), "year": o.mnf_year or "",
            "stock": stock, "warehouse": WAREHOUSE_TOCHKI if item.warehouse == 2 else WAREHOUSE_MAIN, "price": item.price, "photo": photo}
     most = max(1, min(int(o.stock), shop_cart.MAX_QTY))                 # the cart takes no more (shop_cart.put cuts it there too)
     out.update(qty=min(qty, most), qty_max=most, rec=item.rec, gain=(item.rec - item.price) if item.rec else None)
