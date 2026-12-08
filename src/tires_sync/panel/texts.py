@@ -694,6 +694,10 @@ _MORE_TEXTS = {
     "sheet_repair_blank": lambda d: "Google-таблица: строки, стёртые вручную, записаны заново — %s стр. в %s заказ(ах)%s" % (_q(d.get("rows")), _q(d.get("orders")),
         ", из них создано в конце листа (метки не было): %s" % d["remade"] if d.get("remade") else ""),
     "sheet_keep_from": lambda d: "Google-таблица: вести заказы, оформленные с %s (было %s)" % (_q(d.get("to") or "всех"), _q(d.get("from") or "всех")),
+    "tiktak_add": lambda d: "Тик-Так: создано автодействие «%s»%s (выключено)" % (_q(d.get("name")), " — копия №%s" % d["copy_of"] if d.get("copy_of") else ""),
+    "tiktak_update": lambda d: "Тик-Так: изменено автодействие «%s»" % _q(d.get("name")),
+    "tiktak_switch": lambda d: "Тик-Так: автодействие «%s» %s" % (_q(d.get("name")), "включено" if d.get("on") else "выключено"),
+    "tiktak_delete": lambda d: "Тик-Так: удалено автодействие «%s»" % _q(d.get("name")),
     "unsent_by_hand": lambda d: "Заказ №%s: сообщение клиенту отправлено вручную (не дошло из панели)" % _q(d.get("order")),
     "order_item_mim": lambda d: "Заказ №%s: номера WebMIM для строки с ОТХ — %s" % (_q(d.get("order")), (
         "№ %s, перемещение %s" % (d.get("number") or "—", d.get("transfer") or "—")) if d.get("number") or d.get("transfer") else "как у источника"),
@@ -767,6 +771,10 @@ _MORE_TEXTS = {
         _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
     "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
         _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+    "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
+        _count(d.get("removed") or 0), _q(d.get("reason"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s №%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM", _q(d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
     "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))

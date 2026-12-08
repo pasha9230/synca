@@ -3215,6 +3215,22 @@ def _critical_look(conn, box, now: str) -> None:
         print("предупреждение: критичные сбои по заказам не переданы (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
+def _refused_402_look(conn, box, now: str) -> None:
+    """Every minute with the chats: an account whose sends Avito refused with a 402 to the end (chats.flag_402) — the administrator is told
+    once a day per account, as a critical news (Telegram, VK, the bell). The repeats of the send are not changed. In its own guard."""
+    try:
+        today = str(now)[:10]
+        for account_id, name in chats.refused_402_due(conn, today):
+            _alert(conn, box, chats.REFUSED_402_TEXT % name, critical=True)
+            chats.refused_402_told(conn, account_id, today)
+    except Exception as err:      # noqa: BLE001
+        try:
+            conn.rollback()
+        except Exception:         # noqa: BLE001
+            pass
+        print("предупреждение: об отказе Авито 402 не сообщено (%s)" % type(err).__name__, file=sys.stderr)
+
+
 def _mim_retry_look(conn, box, now: str) -> None:
     """Every minute with the chats: the repeats of «№ Счета» of MIM's cabinet whose time has come (webmim_cabinet.retry_due, the owner
     2026-11-10: ~2, ~5, ~15 minutes after a read refused for the session limit). No login when nothing is due. In its own guard, as
@@ -3327,6 +3343,11 @@ def _chats_sync_locked(conn, box, args, now) -> int:
         print("аккаунт «%s»: чатов %d, новых %d, сообщений %d, ошибок %d" % (account["name"], stats["chats"], stats["new_chats"], stats["messages"], stats["errors"]))
         _settle_look(conn, client, account, client_id, client_secret, now)
     made = chat_deals.process_all(conn, now)
+    try:
+        made["linked"] += chat_deals.bind_named_chats(conn, now)             # «Чат Авито» of an order saved before its chat was read (2026-12-08)
+    except Exception as err:      # noqa: BLE001 - never a failed reading of the chats
+        conn.rollback()
+        print("предупреждение: чаты по полю «Чат Авито» не привязаны (%s)" % type(err).__name__, file=sys.stderr)
     _wait_replies(conn, box, now)
     _tiktak(conn, box, now)
     _autosend(conn, box, now)
@@ -3334,6 +3355,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
     _handoff_look(conn, box, now)
     _inquiry_look(conn, box, now)
     _critical_look(conn, box, now)
+    _refused_402_look(conn, box, now)
     _news_look(conn, box, now)
     _mim_retry_look(conn, box, now)
     if full:
