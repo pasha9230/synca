@@ -201,11 +201,13 @@ def update_id(update: dict) -> str:
     if not isinstance(update, dict):
         return ""
     if update.get("callback"):
-        return "cb:" + str((update.get("callback") or {}).get("callback_id") or "")
+        cid = (update.get("callback") or {}).get("callback_id")
+        return ("cb:" + str(cid)) if cid else ""
     mid = ((update.get("message") or {}).get("body") or {}).get("mid")
     if mid:
         return "m:" + str(mid)
-    return "t:%s:%s" % (update.get("timestamp"), (update.get("user") or {}).get("user_id"))
+    stamp, user = update.get("timestamp"), (update.get("user") or {}).get("user_id")
+    return "t:%s:%s" % (stamp, user) if stamp and user else ""      # no id: never taken for a repeat
 
 
 def answer_button(http: Transport, base: str, tok: str, callback_id: str) -> None:
@@ -214,6 +216,16 @@ def answer_button(http: Transport, base: str, tok: str, callback_id: str) -> Non
             call(http, base, tok, "POST", "/answers?callback_id=%s" % quote(callback_id, safe=""), {"notification": ""})
         except MaxError:
             pass
+
+
+def _hook_url(conn, box) -> str:
+    """The address Max was subscribed to (to unsubscribe it), '' when none or unreadable."""
+    if box is None:
+        return ""
+    try:
+        return connections.get_secret(conn, box, KIND, 0, "hook_url") or ""
+    except SecretKeyError:
+        return ""
 
 
 def _hash(secret: str) -> str:
@@ -236,7 +248,7 @@ def turn_on(conn, box, base: str, now: str, author: str, http: Transport = urlli
         raise ValueError("Сначала сохраните токен бота Max.")
     api = api_base(conn)
     me = call(http, api, tok, "GET", "/me") or {}
-    old = str(config(conn).get("hook_url") or "")
+    old = _hook_url(conn, box)
     if old:
         try:
             call(http, api, tok, "DELETE", "/subscriptions?url=%s" % quote(old, safe=""))
@@ -247,16 +259,17 @@ def turn_on(conn, box, base: str, now: str, author: str, http: Transport = urlli
     call(http, api, tok, "POST", "/subscriptions", {"url": url, "update_types": ["message_created", "message_callback", "bot_started"],
                                                     "secret": secret})
     store.set_state(conn, HOOK_KEY, _hash(secret))
+    connections.set_secret(conn, box, KIND, 0, "hook_url", url, now, author)      # the address holds the secret: kept encrypted
     name = str(me.get("username") or me.get("name") or "") if isinstance(me, dict) else ""
-    _set_config(conn, now, author, on=True, username=name, hook_at=now, hook_url=url)
+    _set_config(conn, now, author, on=True, username=name, hook_at=now)
     return name
 
 
 def turn_off(conn, box, now: str, author: str, http: Transport = urllib_transport) -> None:
     tok = token(conn, box)
-    old = str(config(conn).get("hook_url") or "")
+    old = _hook_url(conn, box)
     store.set_state(conn, HOOK_KEY, "")
-    _set_config(conn, now, author, on=False, hook_url="")
+    _set_config(conn, now, author, on=False)
     if tok and old:
         try:
             call(http, api_base(conn), tok, "DELETE", "/subscriptions?url=%s" % quote(old, safe=""))
@@ -267,7 +280,7 @@ def turn_off(conn, box, now: str, author: str, http: Transport = urllib_transpor
 def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None) -> int:
     uid = update_id(update)
     found = event_of(update)
-    if found is None or not uid or bot.seen(conn, "max", uid, now):
+    if found is None or (uid and bot.seen(conn, "max", uid, now)):
         return 0
     user_id, event, callback_id = found
     if answer and callback_id:

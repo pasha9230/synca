@@ -241,7 +241,7 @@ OPEN = frozenset({
     "share_public", "share_photo",                         # the client's page of a link (its own token)
     "vk_hook",                                             # VK's callbacks (their own secret)
     "avito_hook",                                          # Avito's messenger webhook (a secret in the address)
-    "telegram_hook", "max_hook",                                       # the bot's Telegram webhook (a secret in the address and in Telegram's header)
+    "telegram_hook", "max_hook",                           # the bot's webhooks of Telegram and Max (a secret in the address and in their header)
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token

@@ -41,6 +41,9 @@ def turn_on(w):
     sub = [c for c in w["fake"].calls if c[0] == "POST" and c[1].endswith("/subscriptions")][-1]
     assert sub[1].startswith(bot_max.API) and sub[2]["Authorization"] == TOKEN
     assert sub[3]["url"].startswith("https://panel.example.com/hook/max/") and sub[3]["secret"] == sub[3]["url"].rsplit("/", 1)[1]
+    assert sub[3]["secret"] not in json.dumps(bot_max.config(w["conn"]))             # the address with its secret: never in the open
+    page = w["owner"].get("/connections/bots").get_data(as_text=True)
+    assert "shiny_test_bot" in page and "Telegram" in page and TOKEN not in page and sub[3]["secret"] not in page
     return sub[3]["secret"]
 
 
@@ -109,6 +112,11 @@ def test_chats_bot_answers_through_max_and_off_unsubscribes(w):
     assert [c for c in w["fake"].calls if c[0] == "DELETE" and "/subscriptions?url=" in c[1]]
     assert hook(w, secret, message("m9", "лето")).status_code == 404
     assert bot.messages(w["conn"], dialog_id)[-1]["text"] == "Менеджер на связи"
+
+
+def test_an_update_without_an_id_is_never_taken_for_a_repeat():
+    assert bot_max.update_id({"update_type": "message_callback", "callback": {"payload": "new"}}) == ""
+    assert bot_max.update_id({"update_type": "bot_started", "user": {"user_id": 1}}) == ""
 
 
 def test_the_phone_of_a_contact_card():
