@@ -1,0 +1,18 @@
+{# «Списание КМ → файл → Отправил» (routes_km.orders_km_file_sent, km_files.send_preview; the owner 2026-12-08): «было → станет» before the marks. #}
+{% extends "base.html" %}
+{% block title %}Отправил · Списание КМ · Tires Sync{% endblock %}
+{% block content %}
+{% set f = plan.file %}
+<header class="page-head"><div><h1>Отправил: {{ f.title }}</h1><p class="sub" data-km-send-total>Будет отмечено: {{ plan.mark|length }}, уже было отмечено (дата не меняется): {{ plan.kept|length }}, строк с расхождением (не отметятся): {{ plan.mismatch|length }}{% if plan.skip %}, не проданы: {{ plan.skip|length }}{% endif %}.</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}">Назад</a></div></header>
+<section class="card"><div class="card-head"><h3>Отметятся «Списание» сегодняшним днём</h3></div><div class="table-x"><table class="table" data-km-send>
+<thead><tr><th>№ MIM</th><th>Заказ</th><th>Точка</th><th>Позиции</th><th>Шт</th></tr></thead><tbody>
+{% for r in plan.mark %}<tr data-km-send-row="{{ r.id }}"><td>{{ r.number or "без № MIM" }}</td><td><a href="/orders/{{ r.id }}">№{{ r.id }}</a></td><td>{{ r.point or "—" }}</td><td class="small">{{ r["items"]|join("; ") or "—" }}</td><td>{{ r.pieces }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">Отмечать нечего.</td></tr>{% endfor %}
+</tbody>{% if plan.mark %}<tfoot><tr><th colspan="4">Итого</th><th>{{ plan.mark|sum(attribute="pieces") }}</th></tr></tfoot>{% endif %}</table></div></section>
+{% if plan.kept %}<p class="small muted" data-km-send-kept>Уже отмечены (дата не меняется): {% for o in plan.kept %}{{ o.number or "№%d"|format(o.id) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if plan.mismatch %}<section class="card"><div class="card-body small" data-km-send-mismatch><b>Расхождение — эти строки не отметятся, решите вручную:</b>{% for p in plan.mismatch %}<div>{{ p.name }}: нужно {{ p.need }} шт, найдено {{ p.found }} шт: заказы {{ p.orders|join(", ") }}</div>{% endfor %}</div></section>{% endif %}
+<form method="post" action="/orders/km/files/{{ f.id }}/sent" data-once>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes"><input type="hidden" name="v" value="{{ plan.version }}">
+<button class="btn btn--primary" data-km-send-confirm>Подтвердить: отправил</button></form>
+{% endblock %}

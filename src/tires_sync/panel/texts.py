@@ -638,6 +638,10 @@ _MORE_TEXTS = {
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_cancel": lambda d: "Клиент отменил заказ №%s на сайте%s" % (d.get("order", "—"), (": " + str(d.get("reason"))) if d.get("reason") else ""),
     "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
+    "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
+    "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
+    "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
+    "bot_settings": lambda d: "Настройки бота: %s" % ("свои настройки канала «Бот»" if d.get("mode") == "own" else "как сайт"),
     "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",
                                                                                         "closed": "закрыта"}.get(d.get("status"), d.get("status") or "—")),
@@ -767,6 +771,10 @@ _MORE_TEXTS = {
         _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
     "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
         _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+    "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
+        _count(d.get("removed") or 0), _q(d.get("reason"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s №%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM", _q(d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
     "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))
