@@ -1313,7 +1313,22 @@ def _cmd_orders_tick(args) -> int:
     _period_reports(conn, args.key_file)
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
+    _km_auto(conn, args.key_file)
     return 0
+
+
+def _km_auto(conn, key_file) -> None:
+    """«Списание КМ»: the file of the schedules and the reminders (km_auto.tick); the Telegram to the owner through order_notify.tell_people.
+    A failure is only a warning."""
+    try:
+        from . import km_auto, order_notify
+        box = load_box(key_file) if key_file else None
+        now = moscow_now().replace(tzinfo=None, microsecond=0)
+        stamp = now.isoformat(timespec="seconds")
+        print(km_auto.tick(conn, now, lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=stamp)))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: списание КМ по расписанию не проверено (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _brand_plans(conn) -> None:

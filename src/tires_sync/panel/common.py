@@ -344,6 +344,11 @@ for _section, _endpoints in {
 SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders")
 SECTION_OF.update(handovers_page="chats", handover_take="chats", handover_order="chats", handover_nothing="chats")   # «Переданные точками» (2026-12-05)      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
 SECTION_OF.update(orders_km_page="orders", orders_km_export="orders", orders_km_mark_ids="orders", orders_km_skip="orders", orders_km_unskip="orders")   # «Списание КМ» (routes_km, 2026-12-07)
+SECTION_OF.update(orders_km_file_make="orders", orders_km_answer_upload="orders", orders_km_file_page="orders", orders_km_file_layout="orders",
+                  orders_km_file_download="orders", orders_km_file_source="orders", orders_km_file_sent="orders",
+                  orders_km_file_unsend="orders")   # «Списание КМ → Файлы» (routes_km, km_files, stage 2)
+SECTION_OF.update(orders_km_schedule_add="orders", orders_km_schedule_toggle="orders", orders_km_schedule_delete="orders",
+                  orders_km_settings="orders", orders_km_mail="orders")   # «Списание КМ → Расписание и отправка» (km_auto, stage 3)
 SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
 # «Сообщения» (routes_team, ТЗ №82, 2026-12-04): «смотреть» reads one's own chats, «менять» writes; groups: the right «team» (team_chat)
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
@@ -389,7 +394,11 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
-NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
+NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
+NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",
+             orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
+NEEDS.update(orders_km_schedule_add="supplier", orders_km_schedule_toggle="supplier", orders_km_schedule_delete="supplier",
+             orders_km_settings="supplier", orders_km_mail="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
 NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections",
              connections_site_hook_secret="connections", connections_site_filters="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito

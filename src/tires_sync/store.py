@@ -1043,6 +1043,31 @@ CREATE INDEX IF NOT EXISTS site_outbox_due ON site_outbox (status, next_at);
 CREATE TABLE IF NOT EXISTS km_skip (
     order_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
 );
+-- «Списание КМ → Файлы» (km_files, the owner 2026-12-07, stage 2): our file «На списание» (kind ours) and the answer to a file of MIM
+-- (kind answer: `source` — the file of MIM as uploaded, `data` — the answer); status draft (the columns of the file of MIM are to be chosen
+-- by hand) → new («не отправлен») → sent («Отправил»). `orders`: JSON [{id, number}] of the orders that go as «Списать»; `marked`: JSON
+-- [[order id, day]] of the marks «Отправил» put — the only ones «Отменить отправку» takes off. The files themselves are here, as the acts.
+CREATE TABLE IF NOT EXISTS km_file (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    status TEXT NOT NULL, data BLOB NOT NULL DEFAULT x'', source BLOB NOT NULL DEFAULT x'', source_name TEXT NOT NULL DEFAULT '',
+    file_day TEXT NOT NULL DEFAULT '', pieces INTEGER NOT NULL DEFAULT 0, write_off INTEGER NOT NULL DEFAULT 0, keep INTEGER NOT NULL DEFAULT 0,
+    returned INTEGER NOT NULL DEFAULT 0, foreign_pcs INTEGER NOT NULL DEFAULT 0, orders TEXT NOT NULL DEFAULT '[]',
+    summary TEXT NOT NULL DEFAULT '{}', sent_at TEXT NOT NULL DEFAULT '', sent_by TEXT NOT NULL DEFAULT '', mark_day TEXT NOT NULL DEFAULT '',
+    marked TEXT NOT NULL DEFAULT '[]', undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT ''
+);
+-- «Списание КМ → Расписание и отправка» (km_auto, the owner 2026-12-07, stage 3): the schedules of «Сформировать файл на списание»
+-- (weekday 0 = Monday, at «ЧЧ:ММ» Moscow); km_run — a schedule run on a day (one file a slot; file_id NULL: the queue was empty);
+-- km_remind — the open reminder of an event («made:<file>», «unsent:<file>», «answer:<file>», «old») with its task and the day it was told.
+CREATE TABLE IF NOT EXISTS km_schedule (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, weekday INTEGER NOT NULL, at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE (weekday, at)
+);
+CREATE TABLE IF NOT EXISTS km_run (
+    schedule_id INTEGER NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, file_id INTEGER, PRIMARY KEY (schedule_id, day)
+);
+CREATE TABLE IF NOT EXISTS km_remind (
+    event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
+);
 """
 
 
