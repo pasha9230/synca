@@ -1307,6 +1307,10 @@ def _migrate(conn) -> None:
                         ("outcome", "TEXT NOT NULL DEFAULT ''"), ("outcome_at", "TEXT"), ("outcome_by", "TEXT NOT NULL DEFAULT ''")):
         _add_column(conn, "chat_handover", column, ddl)
     conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
+    # «Списание КМ → Файлы» (km_files, the owner 2026-12-08): a file not sent deleted by a person (status «deleted», its files emptied);
+    # the record stays for «История» with who and when
+    _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1

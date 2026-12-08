@@ -1,0 +1,18 @@
+{# «Списание КМ → Списано → Снять отметку» (routes_km.orders_km_unmark, km_done): «было → станет» before the mark is taken off. #}
+{% extends "base.html" %}
+{% block title %}Снять отметку · Списание КМ · Tires Sync{% endblock %}
+{% block content %}
+{% set rows = plan.take %}
+<header class="page-head"><div><h1>Снять отметку «Списание»: {{ rows|length }} {{ plural(rows|length, "заказ", "заказа", "заказов") }}</h1><p class="sub">Причина: «{{ reason }}». Она запишется в журнал каждого заказа. Google-таблица обновится сама (колонка «Списание» станет пустой). Проданный заказ снова встанет в «К списанию».</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/km?tab=done">Назад</a></div></header>
+<section class="card"><div class="table-x"><table class="table" data-km-unmark>
+<thead><tr><th>№ MIM</th><th>Заказ</th><th>Точка</th><th>Позиции</th><th>Было</th><th>Станет</th></tr></thead><tbody>
+{% for r in rows %}<tr data-km-unmark-row="{{ r.id }}"><td>{{ r.number or "без № MIM" }}</td><td><a href="/orders/{{ r.id }}">№{{ r.id }}</a></td><td>{{ r.point or "—" }}</td><td class="small">{{ r["items"]|join("; ") or "—" }}</td><td class="nowrap">{{ r.day|day }} · {{ r.how }}</td><td>пусто</td></tr>
+{% else %}<tr><td colspan="6" class="muted">У выбранных заказов отметки нет: снимать нечего.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% if plan.none %}<p class="small muted">Без отметки (не меняются): {{ plan.none|length }}.</p>{% endif %}
+{% if rows %}<form method="post" action="/orders/km/unmark" data-once data-confirm-danger data-confirm-title="Снять отметку у {{ rows|length }} {{ plural(rows|length, 'заказа', 'заказов', 'заказов') }}?" data-confirm="Дата «Списание» станет пустой, в журнал заказа — причина «{{ reason }}»." data-confirm-ok="Снять отметку">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes"><input type="hidden" name="reason" value="{{ reason }}">
+{% for r in rows %}<input type="hidden" name="order" value="{{ r.id }}">{% endfor %}
+<button class="btn btn--primary" data-km-unmark-confirm>Подтвердить: снять {{ rows|length }}</button></form>{% endif %}
+{% endblock %}
