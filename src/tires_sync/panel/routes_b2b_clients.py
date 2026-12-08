@@ -394,6 +394,21 @@ def register(app) -> None:
             _field_error(err)
         return redirect("/b2b/c/%s/program" % login)
 
+    @app.route("/b2b/c/<login>/program/pin", methods=["POST"])
+    def b2b_program_pin_save(login):
+        """«Закрепить уровень» / «Снять закрепление» (b2b_program.set_pin): the administrator only (the rights of «B2B»)."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        code = request.form.get("pin", "") if request.form.get("action") != "unpin" else ""
+        try:
+            changed = program.set_pin(conn, login, code, request.form.get("pin_reason", ""), local_iso()[:7], now_iso(), author())
+            flash(("Уровень закреплён: пересчёт 1-го числа его не меняет." if code else
+                   "Закрепление снято: со следующего месяца уровень снова считается сам.") if changed else "Ничего не изменилось.", "ok")
+        except program.ProgramError as err:
+            _field_error(err)
+        return redirect("/b2b/c/%s/program" % login)
+
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):
         conn = get_conn()

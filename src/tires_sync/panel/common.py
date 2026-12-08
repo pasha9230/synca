@@ -318,7 +318,8 @@ for _section, _endpoints in {
               "b2b_programs_page", "b2b_client_new_page", "b2b_client_create", "b2b_client_page", "b2b_client_save",   # (2026-12-07):
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
-              "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
+              "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",
+              "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)   # «Программы» (b2b_program)
               "b2b_settings_page", "b2b_settings_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only

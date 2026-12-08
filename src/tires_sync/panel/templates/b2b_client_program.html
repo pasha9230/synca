@@ -16,14 +16,20 @@
 {% if models.sells %}{% set p = progress %}
 <section class="card"><div class="card-body stack" data-program-level>
 <h3 style="margin:0">Уровень за {{ p.month[5:7] }}.{{ p.month[:4] }}: {{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }}{% if p.tier.reason %}: {{ p.tier.reason }}{% endif %})</span></h3>
-<p style="margin:0">Скидка от цены Авито — {{ '%g'|format(p.tier.pct) }} %. Куплено шин в этом месяце: <b>{{ p.bought }}</b>. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} по правилу: «{{ p.next.name }}».{% for g in p.goals %} До «{{ g.name }}» — ещё {{ g.left }} шин.{% endfor %}</p>
+<p style="margin:0">Скидка от цены Авито — {{ '%g'|format(p.tier.pct) }} %. Куплено в этом месяце: <b>{{ p.orders }}</b> зак., <b>{{ p.bought }}</b> шин. {% if p.pinned %}Уровень закреплён: пересчёт его не меняет.{% else %}С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} по правилу: «{{ p.next.name }}».{% for g in p.goals %} До «{{ g.name }}» — ещё {{ g.left_orders }} зак. или {{ g.left }} шин.{% endfor %}{% endif %}</p>
 {% if p.upper %}<progress max="100" value="{{ p.bar }}" style="width:100%;max-width:420px">{{ p.bar }} %</progress>{% endif %}
-{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/tier" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-tier-form>
+{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/pin" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-pin-form>
+{% if p.pinned %}<input type="hidden" name="action" value="unpin"><p style="margin:0;flex:1;min-width:220px">Закреплён уровень «{{ p.tier.name }}»{% if p.tier.reason %} — {{ p.tier.reason }}{% endif %}.</p>
+<button class="btn btn--secondary">Снять закрепление</button>
+{% else %}<label class="field"><span class="label">Закрепить уровень (пересчёт его не меняет)</span><select class="input" name="pin">{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == p.tier.code %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1;min-width:220px"><span class="label">Причина (в журнал)</span><input class="input" name="pin_reason" maxlength="300" required></label>
+<button class="btn btn--secondary">Закрепить</button>{% endif %}</form>{% endif %}
+{% if edit and not p.pinned %}<form method="post" action="/b2b/c/{{ login }}/program/tier" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-tier-form>
 <label class="field"><span class="label">Уровень этого месяца вручную</span><select class="input" name="tier">{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == p.tier.code %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
 <label class="field" style="flex:1;min-width:220px"><span class="label">Причина (в журнал)</span><input class="input" name="reason" maxlength="300" required></label>
 <button class="btn btn--secondary">Изменить уровень</button></form>{% endif %}
-{% if history %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th>Уровень</th><th>Как назначен</th><th class="num">Куплено в прошлом месяце</th></tr></thead><tbody>
-{% for h in history %}<tr><td>{{ h.month[5:7] }}.{{ h.month[:4] }}</td><td>{{ h.name }}</td><td class="small">{{ sources.get(h.source, h.source) }}{% if h.reason %}: {{ h.reason }}{% endif %}{% if h.author and h.author != "system" %} · {{ h.author }}{% endif %}</td><td class="num">{{ h.count }}</td></tr>{% endfor %}
+{% if history %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th>Уровень</th><th>Как назначен</th><th class="num">Куплено в прошлом месяце (зак. · шин)</th></tr></thead><tbody>
+{% for h in history %}<tr><td>{{ h.month[5:7] }}.{{ h.month[:4] }}</td><td>{{ h.name }}</td><td class="small">{{ sources.get(h.source, h.source) }}{% if h.reason %}: {{ h.reason }}{% endif %}{% if h.author and h.author != "system" %} · {{ h.author }}{% endif %}</td><td class="num">{{ h.orders or 0 }} · {{ h.count }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 </div></section>
 {% set m = month_view %}

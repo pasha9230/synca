@@ -507,11 +507,13 @@ def b2b_terms(conn, day: Optional[str] = None, off=None, marks=None, base: Optio
                     marks=tuple(m for m in parts if m), tires_off="tires" in off.get("sections", ()))
 
 
-def b2b_level_pct(pct: float, level: Optional[str] = None) -> float:
-    """The % of a client's tyre after the client's level (Старт / Партнёр / Ключевой / the 4th; decisions 2026-12-08).
-    TODO: the owner has not said yet whether the level's −1,5 / −3 / −4 % are points to the condition or a % of the price; until then
-    the % is the very same (the price of the panel does not change)."""
-    return pct
+def b2b_level_pct(pct: float, level: Optional[float] = None) -> float:
+    """The % of a client's tyre after the discount of its level (Старт / Партнёр / Ключевой / Флагман of «B2B → Программы»; the owner
+    2026-12-08, «вариант Б»: the price × (1 − level %)): (1 + pct)(1 − level) − 1. `level` None or 0 — no level (the program is off or the
+    client does not «Продаёт»): the very same %, the price does not change. The program prices by it (b2b_program.level_price)."""
+    if not level:
+        return pct
+    return round(((1 + float(pct) / 100) * (1 - float(level) / 100) - 1) * 100, 6)
 
 
 def is_empty(conn, channel: str) -> bool:
