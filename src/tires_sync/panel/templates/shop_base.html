@@ -21,7 +21,7 @@
 <a href="/shop"{% if p == "/shop" %} class="is-active" aria-current="page"{% endif %}>{{ icon("tire") }}<span>Каталог</span></a>
 <a href="/shop/cart"{% if p.startswith("/shop/cart") %} class="is-active" aria-current="page"{% endif %} data-tour="cart" data-ico title="Корзина">{{ icon("cart") }}<span>Корзина</span>{% if cart_count %} <b class="shop-count">{{ cart_count }}</b>{% endif %}</a>
 <a href="/shop/orders"{% if p.startswith("/shop/orders") %} class="is-active" aria-current="page"{% endif %}>{{ icon("clipboard") }}<span>Мои заказы</span>{% if orders_count %} <b class="shop-count" title="Заказы в работе">{{ orders_count }}</b>{% endif %}</a>
-<a href="/shop/profile"{% if p.startswith("/shop/profile") or p.startswith("/account") %} class="is-active" aria-current="page"{% endif %} data-ico title="Профиль">{{ icon("user") }}<span>Профиль</span></a>
+<a href="/shop/profile"{% if p.startswith("/shop/profile") or p.startswith("/account") %} class="is-active" aria-current="page"{% endif %} title="Личный кабинет">{{ icon("user") }}<span>Личный кабинет</span></a>
 <a href="/whats-new"{% if p.startswith("/whats-new") %} class="is-active" aria-current="page"{% endif %}>{{ icon("sparkle") }}<span>Что нового</span>{% if whatsnew_dot() %}<i class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></i>{% endif %}</a></nav>
 <div class="shop-top-right">{% if me.display_name and me.display_name|lower != "тестовый клиент" %}<span class="shop-me">{{ me.display_name }}</span>{% endif %}<form method="post" action="/tour/again" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="tour-again" data-tour="again" aria-label="Пройти обзор заново"><span class="tour-again-long">Пройти обзор заново</span><span class="tour-again-short">Обзор</span></button></form>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти">{{ icon("logout") }}<span class="sr-only">Выйти</span></button></form></div></div>
@@ -30,6 +30,8 @@
 <div class="msgs" role="status" aria-live="polite">{% for kind, message in get_flashed_messages(with_categories=true) %}<div class="flash {{ 'flash--err' if kind == 'error' or kind.startswith('field:') else ('flash--ok' if kind == 'ok' else 'flash--info') }}"{% if kind == 'error' or kind.startswith('field:') %} role="alert"{% endif %}><div class="flash-text">{{ message }}</div></div>{% endfor %}</div>
 {% set pf = page_filter() if page_filter is defined else {} %}{% if pf %}<div class="flash flash--info" data-filter-on><div class="flash-text">Фильтр включён: {{ pf.count }} · {% if pf.mine %}<a href="{{ pf.mine }}">Мои фильтры</a> <span class="muted xs">(открыто по ссылке; ваши сохранённые фильтры не тронуты)</span>{% else %}<a href="{{ pf.reset }}">Сбросить фильтры</a> <span class="muted xs">(фильтры запоминаются в вашем аккаунте)</span>{% endif %}</div></div>{% endif %}
 {% block content %}{% endblock %}
+{# the phone for questions at the bottom of every page (the owner 2026-12-08, «B2B → Настройки»): no phone set — no line #}
+{% set sp = shop_support() %}{% if sp.href %}<footer class="shop-support shop-foot" data-support>При возникновении вопросов: <a class="shop-support-tel" href="{{ sp.href }}">{{ sp.phone }}</a> (WhatsApp/Telegram)</footer>{% endif %}
 </div></main>
 {% include "_tour.html" %}
 {% else %}

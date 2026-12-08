@@ -1,4 +1,4 @@
-{# «Колонки» of the client's table (/shop, both views, the owner 2026-11-09): the client hides or shows «Сезон», «Страна», «Год», «Склад»,
+{# «Колонки» of the client's table (/shop, both views, the owner 2026-11-09): the client hides or shows «Сезон», «Год», «Склад»,
    «Остаток», «Цена за шт.» (client_catalog.COLUMNS); «Шина» and «Количество» always stay. A form of the server (no script, the CSP of
    /shop), kept for the client (user_pref shop.cols). The client's own page only (`cart`), the table only. #}
 {% if cart and view != "tiles" %}<details class="shop-cols"><summary class="btn btn--secondary btn--sm">Колонки</summary>
