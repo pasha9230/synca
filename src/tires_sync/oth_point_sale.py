@@ -169,7 +169,7 @@ def _sell(conn, x: int, pieces: Dict[int, int], name: str, phone: str, number, t
     done = orders.role_stage(conn, "done", card)
     if done is None:
         raise SaleError("В воронке нет этапа «Выполнено».")
-    b = orders.create_card(conn, {"client_name": name, "client_phone": phone, "point_id": card["point_id"], "responsible": card.get("responsible") or "",
+    b = orders.create_card(conn, {"client_name": name, "client_phone": phone, "point_id": card["point_id"], "responsible": orders.inherit_responsible(conn, card.get("responsible"), who),
                                   "deal_kind": card.get("deal_kind") or "webmim",
                                   "comment": "Продажа с ОТХ на точке: шины записи хранения №%d" % x + (" (заказ №%d)" % a if a else "")},
                            now, who, require_contact=False, commit=False, many_open=True)

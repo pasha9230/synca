@@ -89,6 +89,32 @@ def default_responsible(conn) -> str:
     return row[0] if row else ""
 
 
+def responsible_gone(conn, login) -> str:
+    """Why the responsible `login` of an earlier order may not answer for a new one: "off" — a panel user switched off (not deleted),
+    "removed" — a panel user deleted (users.remove_user writes «user_removed» to the audit); "" — anybody else (a working user, a name that
+    never was a user)."""
+    login = str(login or "").strip().lower()
+    if not login:
+        return ""
+    row = conn.execute("SELECT COALESCE(r.active, 1) FROM panel_user u LEFT JOIN panel_user_role r ON r.login = u.login WHERE u.login = ?",
+                       (login,)).fetchone()
+    if row is not None:
+        return "" if row[0] else "off"
+    gone = conn.execute("SELECT 1 FROM audit WHERE action = 'user_removed' AND json_extract(detail, '$.login') = ? LIMIT 1", (login,)).fetchone()
+    return "removed" if gone else ""
+
+
+def inherit_responsible(conn, login, author: str) -> str:
+    """The responsible a new order made from an earlier one takes (the owner 2026-11-26): the earlier order's `login`, unless that user is
+    switched off or deleted (responsible_gone) — then the one who makes it, if an office person (order_alerts.people_kinds «staff»), else ''
+    (the usual rule of an order without its responsible)."""
+    login = str(login or "").strip()
+    if not responsible_gone(conn, login):
+        return login
+    who = str(author or "").strip()
+    return who if who and order_alerts.people_kinds(conn).get(who) == "staff" else ""
+
+
 def set_default_responsible(conn, login) -> None:
     login = _single(login, 60, "Ответственный по умолчанию")
     conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (DEFAULT_RESPONSIBLE_KEY, login))
