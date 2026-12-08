@@ -151,7 +151,7 @@ def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_
             page = user.get(url).get_data(as_text=True)
             head = page[page.index("<nav class=\"tabs\">"):page.index("data-history-tabs")]
             assert '<a href="/history/ads" class="is-active" aria-current="page">История</a>' in head, (role, url)
-            assert 'href="/settings"' not in head and 'href="/settings/brands"' not in head and 'href="/settings/calc-terms"' not in head
+            assert 'href="/settings"' not in head and 'href="/settings/channels/general"' not in head and 'href="/settings/calc-terms"' not in head
             assert '<a href="/settings/notify">Уведомления</a>' in head, (role, url)
             tabs = page[page.index("data-history-tabs"):].split("</nav>")[0]
             assert 'href="/history"' not in tabs and 'href="/history/points"' not in tabs, (role, url)
