@@ -104,7 +104,7 @@ def test_the_season_the_studs_and_the_questions():
     assert (bot_parse.season("липучка"), bot_parse.studs("без шипов")) == ("winter", False)
     assert bot_parse.season("летние 16") == "summer" and bot_parse.season("всесезонка") == "all" and bot_parse.studs("лето") is None
     assert all(bot_parse.is_question(t) for t in ("когда привезёте?", "какая гарантия", "можно оплатить картой", "сроки доставки"))
-    assert not bot_parse.is_question("зима 205/55 R16")
+    assert not bot_parse.is_question("зима 205/55 R16") and not bot_parse.is_question("что есть в наличии на 16?")
     assert bot_parse.is_phone("+7 (900) 000-00-01") and not bot_parse.is_phone("205 55 16")
 
 
@@ -159,9 +159,11 @@ def test_hochu_eti_makes_an_order_of_the_bot_after_the_phone(tmp_path):
     assert orders.SOURCES["bot"] == "Бот"
     _d, outs = say(w, {"data": "buy:101"})                                         # the phone is known: no question
     assert outs[0]["order_id"] != order_id
+    _d, outs = say(w, {"data": "buy:100"})
+    assert "уже принята" in outs[0]["text"] and not outs[0].get("order_id")
 
 
-def test_pozvonite_mne_makes_callback_tasks_and_a_day_limit_holds(tmp_path):
+def test_pozvonite_mne_makes_callback_tasks_and_repeats_and_a_day_limit_hold(tmp_path, monkeypatch):
     w = world(tmp_path)
     conn = w["conn"]
     say(w, {"data": "call"})
@@ -169,9 +171,14 @@ def test_pozvonite_mne_makes_callback_tasks_and_a_day_limit_holds(tmp_path):
     assert "перезвонит" in outs[0]["text"]
     rows = conn.execute("SELECT title, assignee FROM callback_task WHERE kind = 'callback'").fetchall()
     assert rows and all("Заявка из бота" in r[0] and "+7 900 000-00-02" in r[0] for r in rows)
-    for _ in range(bot.DAY_LIMIT):
-        _d, outs = say(w, {"data": "call"})
-    assert "уже переданы" in outs[0]["text"]
+    _d, outs = say(w, {"data": "call"})                                             # a second press while the task is open: none more
+    assert "уже передана" in outs[0]["text"] and len(conn.execute("SELECT id FROM callback_task").fetchall()) == len(rows)
+    _d, outs = say(w, {"data": "buy:100"})
+    _d, outs = say(w, {"data": "buy:100"})                                          # the same tyres again: the order made is told
+    assert "уже принята" in outs[0]["text"] and conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == 1
+    monkeypatch.setattr(bot, "DAY_LIMIT", 1)
+    _d, outs = say(w, {"data": "buy:101"})
+    assert "уже переданы" in outs[0]["text"] and conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == 1
 
 
 def test_own_settings_of_the_channel_bot_apply_only_when_chosen(tmp_path):

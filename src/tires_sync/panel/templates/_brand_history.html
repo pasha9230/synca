@@ -13,7 +13,7 @@
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="muted small">Нет запланированных изменений.</p>{% endif %}
 <div class="row"><h4>Журнал изменений</h4>
-{% if request.endpoint == "settings_brands_page" %}<form method="get" action="/settings/brands#brand-history" class="row ml-auto" style="gap:6px"><select class="select" name="hist" aria-label="Бренд" style="max-width:220px"><option value="">Все бренды</option>{% for b, label in hist_brands %}<option value="{{ b }}"{% if b == hist_brand %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn--secondary btn--xs">Показать</button></form>{% endif %}</div>
+{% if request.endpoint == "settings_brands_page" %}<form method="get" action="/settings/channels/general#brand-history" class="row ml-auto" style="gap:6px"><select class="select" name="hist" aria-label="Бренд" style="max-width:220px"><option value="">Все бренды</option>{% for b, label in hist_brands %}<option value="{{ b }}"{% if b == hist_brand %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn--secondary btn--xs">Показать</button></form>{% endif %}</div>
 {% if brand_journal %}<div class="table-x"><table class="table" data-brand-journal>
 <thead><tr><th>Когда изменено</th><th>Кто</th><th>Бренд</th><th>Сезон</th><th>Поле</th><th>Было → стало, %</th><th>Действует с</th><th>Статус</th></tr></thead>
 <tbody>{% for r in brand_journal %}<tr{% if r.status == "cancelled" %} class="is-off"{% endif %}>

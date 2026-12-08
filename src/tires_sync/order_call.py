@@ -11,7 +11,8 @@ came back: a move by mistake, «Отменить» of the point) is opened again
 are cancelled as no longer needed (tasks.close by «система»: the journal and the audit). The tick (hourly and 12:30) makes what a move
 past orders.move_card left out (a bulk move, a merge, an undo of the point), for the stays since the first tick of this code only (SINCE_KEY:
 no tasks for the orders standing there before). An order of a point's own Avito account (order_points.of_account) is the point's: no task
-(order_arrived tells the point, the owner 2026-10-26). The order is never moved to «На ОТХ» from here: a person decides.
+(order_arrived tells the point, the owner 2026-10-26). The order is never moved to «На ОТХ» from here; since the owner 2026-12-08
+order_reserve moves it 8 hours after 12:30 of the last day, once «Позвонить, истекает срок резерва» was made (order_reserve._planned).
 The sound (notify.js): an open task rings its assignee's open panel every 2 hours from its creation, day and night (the owner's decision),
 a new key per 2 hours (sounds); a done or cancelled task rings no more."""
 from __future__ import annotations

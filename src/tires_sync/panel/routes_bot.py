@@ -13,7 +13,7 @@ from .. import bot, bot_max, bot_telegram, channels, reliability, site_api, stor
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .common import author, current_user, get_conn, login_required
-from .routes_orders import local_iso
+from .routes_orders import from_panel, local_iso
 
 log = logging.getLogger("tires_sync.bot")
 
@@ -166,11 +166,22 @@ def register(app) -> None:
 
     # ---- the webhook (public: the secret in the address and in Telegram's header) ------------------------------------------------
 
-    def after_answer(job) -> None:
+    locks = {}
+    guard = threading.Lock()
+
+    def lock_of(key):
+        """The messages of one chat one after another (two quick presses never run at once in this process)."""
+        with guard:
+            if len(locks) > 2000:
+                locks.clear()
+            return locks.setdefault(key, threading.Lock())
+
+    def after_answer(job, key=None) -> None:
         def work():
-            conn = store.connect(app.config["DB_PATH"])
+            conn = store.open_db(app.config["DB_PATH"])          # the schema is the app's already: no migration a message
             try:
-                job(conn)
+                with lock_of(key):
+                    job(conn)
             except Exception:                                          # noqa: BLE001 — logged without the address (the secret)
                 conn.rollback()
                 log.exception("a message of the Telegram bot was not answered")
@@ -208,7 +219,8 @@ def register(app) -> None:
             link = http()
             bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
                               answer=lambda q: bot_telegram.answer_button(link, tok, q))
-        after_answer(job)
+        found = bot_telegram.event_of(update)
+        after_answer(job, ("tg", found[0]) if found else None)
         return app.response_class("ok", status=200, mimetype="text/plain")
 
     @app.route("/hook/max/<secret>", methods=["POST"])
@@ -237,7 +249,8 @@ def register(app) -> None:
             link, base = http(), bot_max.api_base(c)
             bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
                          answer=lambda cb: bot_max.answer_button(link, base, tok, cb))
-        after_answer(job)
+        found = bot_max.event_of(update)
+        after_answer(job, ("max", found[0]) if found else None)
         return app.response_class("ok", status=200, mimetype="text/plain")
 
     # ---- «Чаты → Бот» ---------------------------------------------------------------------------------------------------------------
@@ -257,7 +270,8 @@ def register(app) -> None:
             row = conn.execute("SELECT id, transport, name, username, phone, created_at FROM bot_dialog WHERE id = ?", (dialog_id,)).fetchone()
             if row is None:
                 abort(404)
-            bot.read(conn, dialog_id)
+            if from_panel():
+                bot.read(conn, dialog_id)
             current = {"id": row[0], "transport": bot.TRANSPORTS.get(row[1], row[1]), "name": row[2] or "Без имени", "username": row[3],
                        "phone": row[4], "created_at": row[5], "messages": bot.messages(conn, dialog_id),
                        "can_send": sender_for(conn)(row[1]) is not None}
