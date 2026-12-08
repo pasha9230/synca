@@ -43,7 +43,6 @@
 </nav>{% endif %}
 {% if can("orders") or can("chats") or can("calls") or can("alerts") %}{% call sb_section("sales", "Продажи") %}
 {% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/orders') and not path.startswith(('/orders/report', '/orders/settings', '/orders/templates', '/orders/km')) %} is-active{% endif %}" href="/orders">{{ icon("clipboard") }}Заказы{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">B2B {{ nav.b2b_new }}</span>{% endif %}</a>{% endif %}{# the point: hidden (the owner 2026-11-02) #}
-{% if can("orders") and current_user().role != "point" and has_right(("supplier", "oth_return")) %}<a class="sb-link{% if path.startswith('/orders/km') %} is-active{% endif %}" href="/orders/km" data-km-nav>{{ icon("check") }}Списание КМ</a>{% endif %}{# «Списание КМ» (routes_km, 2026-12-07) #}
 {% if can("orders") and current_user().role != "point" and has_right("supplier") %}<a class="sb-link{% if path.startswith('/supplier-mail') %} is-active{% endif %}" href="/supplier-mail" data-mim-mail-nav>{{ icon("send") }}Письма поставщику</a>{% endif %}{# «Письма поставщику» (routes_supplier_mail, 2026-12-08) #}
 {% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
@@ -56,6 +55,7 @@
 {% if current_user().role != "point" and (can("orders") or can("alerts") or can("analytics") or can("team")) %}{% call sb_section("org", "Организация") %}{# «Организация» (the owner 2026-12-02): the office's own work, apart from «Продажи»; a point keeps «Уведомления» in «Продажи» #}
 {% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% include "_nav_team.html" %}{% endif %}
 {% if can("alerts") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
+{% if can("orders") and has_right(("supplier", "oth_return")) %}<a class="sb-link{% if path.startswith('/orders/km') %} is-active{% endif %}" href="/orders/km" data-km-nav>{{ icon("check") }}Списание КМ</a>{% endif %}{# «Списание КМ» (routes_km): in «Организация» since 2026-12-08 #}
 {% if can("analytics") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/reviews') %} is-active{% endif %}" href="/reviews">{{ icon("sparkle") }}Отзывы</a>{% endif %}{# «Отзывы» (routes_reviews, 2026-12-01) #}
 {% endcall %}{% endif %}
 {% if can("catalog") %}{% call sb_section("goods", "Товар и фид") %}

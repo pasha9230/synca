@@ -16,6 +16,7 @@ from . import store
 
 log = logging.getLogger("tires_sync.unsent")
 SOURCES = {"chat": "чат Авито", "arrived": "«можно забирать»"}
+FIELD_WHYS = ("В поле «Чат Авито»", "Чат Ч-")             # order_engine.FIELD_MISSING / FIELD_UNLINKED / FIELD_BUSY / FIELD_OTHER
 NO_CHAT = "нет чата Авито"                         # order_engine.send_target: the panel cannot send it, only a person can
 TEXT_MAX, WHY_MAX = 4000, 500
 
@@ -76,7 +77,7 @@ def of_order(conn, order_id) -> List[dict]:
         why = task["result"]
         if task["status"] == "pending":                   # waits — shown only when the panel cannot send it at all: the order has no chat
             _chat, why = order_engine.send_target(conn, task)
-            if NO_CHAT not in why:
+            if NO_CHAT not in why and not why.startswith(FIELD_WHYS):     # the field «Чат Авито» names no chat it may take
                 continue
         out.append({"kind": "task", "id": task["id"], "at": task["created_at"], "why": why, "text": task["body"],
                     "source": "сообщение «%s»" % task["title"] if task["title"] else "сообщение по правилу"})

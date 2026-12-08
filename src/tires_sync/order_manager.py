@@ -954,17 +954,28 @@ def note_arrival(conn, card_id, who: str, now: str, sent: bool) -> None:
         logging.getLogger("tires_sync.orders").exception("the arrival of card %s could not be noted for the bell", card_id)
 
 
+def _client_target(conn, card_id) -> Tuple[Optional[dict], str]:
+    """The newest Avito chat of the order whose account may write (order_engine.client_chats: the order's own, an added order's chat of
+    the order it was added to, else the chat its field «Чат Авито» names), or why there is none, as order_engine.send_target says it."""
+    from . import order_engine as engine
+    chats_, why = engine.client_chats(conn, card_id)
+    if not chats_:
+        return None, why
+    may = [c for c in chats_ if c["may"]]
+    return (may[0], "") if may else (None, engine.NO_SEND_WHY)
+
+
 def _client_chat(conn, card_id) -> Tuple[Optional[int], str]:
-    """The newest Avito chat of the order whose account may write, or why there is none (as order_engine.send_target; an added order
-    without a chat of its own: the chat of the order it was added to, order_chain.chat_order)."""
-    from . import order_chain
-    chats = [(r[0], bool(r[1] and r[2])) for r in conn.execute(
-        "SELECT c.id, a.chats_enabled, a.chats_send FROM avito_chat c LEFT JOIN account a ON a.id = c.account_id WHERE c.order_id = ? "
-        "ORDER BY c.last_at DESC, c.id DESC", (order_chain.chat_order(conn, card_id),))]
-    if not chats:
+    """The row of the chat of _client_target, or why there is none in small letters without the tail: «у заказа нет чата Авито»."""
+    from . import order_engine as engine
+    chat, why = _client_target(conn, card_id)
+    if chat is not None:
+        return chat["id"], ""
+    if why == engine.NO_CHAT_WHY:
         return None, "у заказа нет чата Авито"
-    may = [c for c, ok in chats if ok]
-    return (may[0], "") if may else (None, "у аккаунта чата выключена отправка ответов")
+    if why == engine.NO_SEND_WHY:
+        return None, "у аккаунта чата выключена отправка ответов"
+    return None, why[:1].lower() + why[1:].rstrip(".")
 
 
 def _mark(conn, token):
@@ -974,6 +985,16 @@ def _mark(conn, token):
     except Exception:
         conn.rollback()
         return None
+
+
+def _note_field(conn, card_id, target: dict, now: str) -> None:
+    """The journal says the message went to the chat of another order the field «Чат Авито» named. Never raises: it went."""
+    from . import order_engine as engine
+    try:
+        engine.note_field_send(conn, card_id, target, "", now, chats.SYSTEM)
+        conn.commit()
+    except Exception:                                              # noqa: BLE001
+        conn.rollback()
 
 
 def send_to_client(conn, card: dict, body: str, token: str, deliver: Optional[Deliver], now: str) -> Tuple[str, str, str]:
@@ -989,7 +1010,8 @@ def send_to_client(conn, card: dict, body: str, token: str, deliver: Optional[De
             raise chats.ChatSendUnknown("an earlier send of this message is not finished")
         text, missing = templates.render(conn, card, body, now)
         copy = "" if missing else text                            # the text to send by hand; none while values are lacking
-        chat, why = _client_chat(conn, card["id"])
+        target, _why = _client_target(conn, card["id"])
+        chat, why = (target["id"], "") if target is not None else _client_chat(conn, card["id"])
         if earlier and earlier[0] == "sending" and (missing or chat is None or deliver is None):
             raise chats.ChatSendUnknown("an interrupted send of this message can be settled only by sending")    # never «send it by hand»
         if missing:
@@ -997,7 +1019,10 @@ def send_to_client(conn, card: dict, body: str, token: str, deliver: Optional[De
         elif chat is not None and deliver is None:
             why = "ключи Авито недоступны"
         elif chat is not None:
+            from . import order_engine as engine
+            engine.take_field_chat(conn, card["id"], target, now, chats.SYSTEM)    # a free chat of the field: bound first, as by a person
             deliver(chat, text, token)
+            _note_field(conn, card["id"], target, now)
             return "sent", "", ""
         return "failed", why, copy
     except chats.ChatSendUnknown as err:                          # it may have reached the client: a second one by hand would be a double
