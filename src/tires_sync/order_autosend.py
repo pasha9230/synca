@@ -12,6 +12,7 @@ goes the manager may change or cancel it. A manager of a point never sees any of
 Run every minute after the chats are read (cli._autosend); nothing here writes to Avito but `deliver`."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime, timedelta
@@ -151,7 +152,7 @@ def add(conn, order_id, kind: str, due_at: str, text: str, now: str, who: str) -
     return autosend_id
 
 
-def add_system(conn, order_id, due: str, text: str, now: str, who: str, kind: str = "tiktak") -> int:
+def add_system(conn, order_id, due: str, text: str, now: str, who: str, kind: str = "tiktak", commit: bool = True) -> int:
     """An auto message set by the system (an automation of «Тик-Так»): its time may be now (it goes with the next run, the same minute),
     the text is ready (filled, checked by its caller). The same journal record and audit as a person's; committed."""
     body = str(text or "").strip()[:MAX_TEXT]
@@ -161,7 +162,11 @@ def add_system(conn, order_id, due: str, text: str, now: str, who: str, kind: st
                                "VALUES (?,?,?,?, 'pending', ?,?,?,?)", (int(order_id), kind, due, body, now, who, now, who)).lastrowid
     orders.add_event(conn, int(order_id), now, who, EVENT, "Автосообщение клиенту поставлено: «%s» на %s. Текст: %s" % (SYSTEM_KINDS[kind], _shown(due), body),
                      level="grey")
-    store.write_audit(conn, now, who, "autosend_add", {"order": int(order_id), "autosend": autosend_id, "kind": kind, "due": due})
+    detail = {"order": int(order_id), "autosend": autosend_id, "kind": kind, "due": due}
+    if not commit:                                                   # the caller writes its own row with it, in one transaction
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, who, "autosend_add", json.dumps(detail, ensure_ascii=False)))
+        return autosend_id
+    store.write_audit(conn, now, who, "autosend_add", detail)
     conn.commit()
     return autosend_id
 

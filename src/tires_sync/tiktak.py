@@ -695,7 +695,7 @@ def _message(conn, item: dict, action: dict, card: dict, now: str, who: str, dry
         if dry:
             return "done", "сообщение клиенту «%s» %s: %s" % (template["name"], "сразу" if due == now[:16] else "в %s" % _shown(due), text[:300])
         from . import order_autosend
-        send_id = order_autosend.add_system(conn, card["id"], due, text, now, who)
+        send_id = order_autosend.add_system(conn, card["id"], due, text, now, who, commit=False)
         conn.execute("INSERT OR REPLACE INTO tiktak_send (autosend_id, auto_id, template_id, closed) VALUES (?,?,?,?)",
                      (send_id, item["id"], template["id"], 1 if card["stage"].get("kind") != "open" else 0))
         conn.commit()

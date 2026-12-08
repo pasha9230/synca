@@ -1092,12 +1092,12 @@ CREATE TABLE IF NOT EXISTS tiktak_log (
 );
 CREATE INDEX IF NOT EXISTS tiktak_log_at ON tiktak_log (at);
 CREATE INDEX IF NOT EXISTS tiktak_log_order ON tiktak_log (order_id, at);
--- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
 -- a message to the client an automation set (order_autosend, kind «tiktak»): checked again before it goes (tiktak.send_stop); closed: the
 -- order was closed already when it was set (a thank you on «Выполнено»)
 CREATE TABLE IF NOT EXISTS tiktak_send (
     autosend_id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, template_id INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
 );
+-- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
 CREATE TABLE IF NOT EXISTS tiktak_seen (
     auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)
 );
