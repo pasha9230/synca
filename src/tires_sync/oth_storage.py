@@ -242,7 +242,7 @@ def split(conn, card: dict, oth_stage: dict, now: str, author: str) -> dict:
         raise orders.OrderError("В воронке нет этапа «Отмена»: заказ не перевести на «%s»." % oth_stage["name"])
     a = int(card["id"])
     row = orders._row(conn, a)
-    x = orders.create_card(conn, {"point_id": card["point_id"], "responsible": card.get("responsible") or "", "deal_kind": card.get("deal_kind") or "webmim",
+    x = orders.create_card(conn, {"point_id": card["point_id"], "responsible": orders.inherit_responsible(conn, card.get("responsible"), author), "deal_kind": card.get("deal_kind") or "webmim",
                                   "comment": "Запись хранения: шины заказа №%d, клиент отказался" % a},
                            now, author, require_contact=False, commit=False, stage=oth_stage)
     columns = [c for c in _columns(conn, "order_item") if c not in ("id", "order_id")]
