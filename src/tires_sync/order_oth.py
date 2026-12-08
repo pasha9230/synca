@@ -673,7 +673,7 @@ def _split_off(conn, card: dict, parts: Dict[int, int], stage: dict, now: str, w
     No client, no message, no rule. No commit. Returns the new order."""
     from . import oth_sale, order_sheet
     label = card.get("webmim_number") or str(card["id"])
-    new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": card.get("responsible") or "", "deal_kind": card.get("deal_kind") or "webmim",
+    new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": orders.inherit_responsible(conn, card.get("responsible"), who), "deal_kind": card.get("deal_kind") or "webmim",
                                     "comment": "Выделен из заказа №%s: %s" % (label, why)}, now, who, require_contact=False, commit=False, stage=stage)
     items = {i["id"]: i for i in card["items"]}
     names = []
