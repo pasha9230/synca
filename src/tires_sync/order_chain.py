@@ -194,12 +194,12 @@ def again(conn, order_id: int, now: str, author: str, staff: Optional[set] = Non
     Returns (the order, made now): False — a press within TWIN_SECONDS gave the order made a moment ago (re-review N2: say so).
     `staff`: the logins that may answer for an order; a responsible no longer among them (the user deleted) gives way to `admin` with the
     tag GONE_TAG and a record (the owner 2026-11-20: never an order without its responsible). A responsible switched off (not deleted) is
-    never copied (the owner 2026-11-26, orders.inherit_responsible): the office maker, else none — the usual rule, not the admin."""
+    never copied (the owner 2026-11-26, orders.inherit_responsible): the office maker, else `admin` (the rule of 2026-11-20 wins), no tag."""
     card = orders.get_card(conn, order_id)
     fields = {k: card[k] for k in COPIED if card.get(k) not in (None, "")}
     if orders.responsible_gone(conn, fields.get("responsible")) == "off":     # switched off, not deleted (the owner 2026-11-26): never copied
-        fields["responsible"] = orders.inherit_responsible(conn, fields["responsible"], author)
-        if not fields["responsible"]:
+        fields["responsible"] = orders.inherit_responsible(conn, fields["responsible"], author) or admin   # not the office: the admin
+        if not fields["responsible"]:                                                                  # (20.11 wins over «empty»)
             del fields["responsible"]
     if staff is not None and author in staff:                  # the owner 2026-11-20: each order answers to who works it, whatever the
         fields["responsible"] = author                         # account, the channel or the earlier orders: the one who makes it
