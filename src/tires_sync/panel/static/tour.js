@@ -102,22 +102,22 @@
     doc.classList.remove("tour-js");
     window.removeEventListener("resize", moved);
     window.removeEventListener("scroll", moved, true);
-    document.removeEventListener("keydown", keys);
+    window.removeEventListener("keydown", keys, true);
   }
 
-  function typing(el) {                               // a field keeps its arrows; a focused radio of the tour moves by itself
-    if (!el || !el.tagName) return false;
-    var tag = el.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  // something open over the page (a window, a menu, the bell, a list of suggestions, the menu of a phone): its own Esc and arrows first
+  var OPEN = ".modal-backdrop.is-open, details.menu[open], details.msel-box[open], #bell-pop:not([hidden]), .app.is-nav-open, " +
+             ".suggest:not([hidden]) li:not(.s-empty), .shop-ms.is-open, .shop2-sheet:target, [data-order-panel].is-open";
+  function ours(el) {                                 // the keys of the tour: when nothing else has the focus (the page, the tour itself)
+    return !el || el === document.body || el === doc || root.contains(el);
   }
 
-  function keys(e) {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === "Escape") {
-      if (document.querySelector(".modal-backdrop.is-open")) return;   // a modal window closes first
-      e.preventDefault(); close(); return;
-    }
-    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !typing(e.target)) {
+  function keys(e) {                                  // caught before the page's own listeners (capture): they may close what is open
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !ours(e.target)) return;
+    if (document.querySelector(OPEN)) return;
+    var radio = e.target && e.target.classList && e.target.classList.contains("tour-radio");
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !radio) {   // a focused radio moves by itself (its change)
       e.preventDefault(); go(e.key === "ArrowRight" ? 1 : -1);
     }
   }
@@ -139,6 +139,6 @@
   }
   window.addEventListener("resize", moved);
   window.addEventListener("scroll", moved, true);    // the page and the menu (it scrolls on its own): the hole and the window follow
-  document.addEventListener("keydown", keys);
+  window.addEventListener("keydown", keys, true);
   show();
 })();

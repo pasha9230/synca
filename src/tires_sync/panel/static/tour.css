@@ -1,14 +1,14 @@
 /* «Обзор» (_tour.html, panel/tour.py): the window of the step, the dimmed page with a hole over the step's element (.tour-hole), the arrow.
    tour.js (the staff's frame) puts the hole over the element and the window next to it (below, above, right or left), a phone gets a sheet.
    Without a script (the client's catalog, its CSP): the frame of the element (the page's own <style>), the window at the bottom right; where
-   the browser anchors (CSS anchor positioning) the hole and the window follow the element. Under a modal window (50) and the toasts (60). */
+   the browser anchors (CSS anchor positioning) the hole and the window follow the element. Above the bar at the bottom of a phone (45), under a modal window (50) and the toasts (60). */
 :root{--tour-frame:3px solid var(--primary-600);--tour-dim:rgba(16,24,40,.42)}
 html.tour-js{--tour-frame:none}                         /* tour.js draws the frame on the hole: no second one on the element */
 .tour-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.tour-hole{display:none;position:fixed;z-index:44;pointer-events:none;border-radius:var(--r-md);box-shadow:0 0 0 100vmax var(--tour-dim)}
+.tour-hole{display:none;position:fixed;z-index:46;pointer-events:none;border-radius:var(--r-md);box-shadow:0 0 0 100vmax var(--tour-dim)}
 .tour.is-js .tour-hole{display:block;outline:3px solid var(--primary-600);outline-offset:0}
 .tour.is-js .tour-hole.is-off{outline:0;left:50%;top:50%;width:0;height:0}       /* no element: the page dimmed, no frame */
-.tour-pop{display:none;position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:45;width:360px;max-width:calc(100vw - 32px);padding:var(--s-4) var(--s-5);background:var(--gray-0);border:1px solid var(--gray-200);border-radius:var(--r-xl);box-shadow:var(--sh-xl);color:var(--gray-900)}
+.tour-pop{display:none;position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:47;width:360px;max-width:calc(100vw - 32px);padding:var(--s-4) var(--s-5);background:var(--gray-0);border:1px solid var(--gray-200);border-radius:var(--r-xl);box-shadow:var(--sh-xl);color:var(--gray-900)}
 .tour-radio:checked+.tour-pop{display:block}
 .tour-radio:focus-visible+.tour-pop{box-shadow:var(--sh-xl),var(--ring)}
 .tour-pop.is-placed{right:auto;bottom:auto}
@@ -38,10 +38,10 @@ html.tour-js{--tour-frame:none}                         /* tour.js draws the fra
 /* a phone: a sheet at the bottom (or the top when the element is low: tour.js), the whole width, buttons for a finger */
 @media (max-width:720px){
   .tour-pop{left:16px;right:16px;bottom:16px;width:auto}
-  body.shop .tour-pop{bottom:calc(72px + env(safe-area-inset-bottom,0px))}      /* the client: above the sections at the bottom (shop.css) */
   .tour-pop.is-placed{left:0;right:0;width:auto;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:calc(var(--s-4) + env(safe-area-inset-bottom,0px))}
   .tour-pop.is-placed[data-side=sheet-top]{top:0;bottom:auto;border-radius:0 0 var(--r-xl) var(--r-xl);padding-top:calc(var(--s-4) + env(safe-area-inset-top,0px))}
   .tour-pop.is-placed[data-side=sheet-bottom]{top:auto;bottom:0}
+  body.shop .tour-pop,body.shop .tour-pop.is-placed[data-side=sheet-bottom]{bottom:calc(72px + env(safe-area-inset-bottom,0px));border-radius:var(--r-xl)}   /* the client: above its sections at the bottom (shop.css) */
   .tour-actions .btn{min-height:44px;padding-left:14px;padding-right:14px}
   .tour-actions label.btn{flex:1;justify-content:center;text-align:center}
   .tour-again-long{display:none}.tour-again-short{display:inline}
