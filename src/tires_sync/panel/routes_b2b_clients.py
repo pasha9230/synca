@@ -14,7 +14,7 @@ from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
-                ("programs", "Программы (KPI)", "/b2b/programs"))
+                ("programs", "Программы (KPI)", "/b2b/programs"), ("settings", "Настройки", "/b2b/settings"))
 CARD_TABS = (("main", "Основное", ""), ("addresses", "Адреса", "/addresses"), ("terms", "Условия", "/terms"), ("orders", "Заказы", "/orders"),
              ("program", "Программа", "/program"), ("journal", "Журнал", "/journal"))
 
@@ -53,6 +53,14 @@ def register(app) -> None:
         except Exception:
             return 0
     app.jinja_env.globals.update(b2b_pending=b2b_pending)
+
+    def shop_support() -> dict:
+        """The line «При возникновении вопросов: <телефон>» of the client's panel (shop_base.html, «Личный кабинет»): {} when not set."""
+        try:
+            return b2b.support_phone(get_conn())
+        except Exception:
+            return {}
+    app.jinja_env.globals.update(shop_support=shop_support)
 
     # ---- the section ----------------------------------------------------------------------------------------------------------------
 
@@ -162,6 +170,22 @@ def register(app) -> None:
         except program.ProgramError as err:
             _field_error(err)
         return redirect("/b2b/programs")
+
+    # ---- «Настройки»: the client's panel (the owner 2026-12-08) ----------------------------------------------------------------------
+
+    @app.route("/b2b/settings")
+    def b2b_settings_page():
+        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings", methods=["POST"])
+    def b2b_settings_save():
+        try:
+            phone = b2b.set_support_phone(get_conn(), request.form.get("support_phone", ""), now_iso(), author())
+            flash("Телефон сохранён: клиенты видят его в «Личном кабинете» и внизу страниц." if phone else
+                  "Телефон убран: строка «При возникновении вопросов» клиентам не показывается.", "ok")
+        except b2b.ClientError as err:
+            _field_error(err)
+        return redirect("/b2b/settings")
 
     # ---- a new client ---------------------------------------------------------------------------------------------------------------
 

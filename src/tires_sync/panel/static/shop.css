@@ -569,3 +569,11 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-program h2{margin-top:0}
 .shop-program-bar{width:100%;max-width:420px;height:10px}
 .shop-program-table tfoot td{border-top:1px solid var(--cl-border,#d0d7de)}
+
+/* the country of a tyre in its card (origin.card_line, the owner 2026-12-08) and the phone for questions (in «Личный кабинет» and at the
+   bottom of every page): the number is a link of a finger's size on a phone (44px), long words wrap, nothing runs out at 375px */
+.shop2-sheet-origin{margin:0;font-size:14px;color:var(--cl-text-2);overflow-wrap:anywhere}
+.shop-support{margin:0;font-size:14px;color:var(--cl-text-2);line-height:1.4;overflow-wrap:anywhere}
+.shop-foot{margin-top:8px;padding:12px 0 4px;border-top:1px solid var(--cl-border-2);text-align:center}
+.shop-support-tel{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:600;white-space:nowrap}
+.shop .shop-nav a[href="/shop/profile"]>span{text-align:center}
