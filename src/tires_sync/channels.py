@@ -436,6 +436,8 @@ def add_extra(conn, kind: str, name: str, now: str, author: str) -> int:
 def name_of(conn, channel: str) -> str:
     if channel == SITE:
         return store.get_state(conn, SITE_NAME_KEY) or "Сайт"
+    if channel == B2B:
+        return "Панель клиента (B2B)"
     found = extra_of(channel)
     if found is not None:
         row = get_extra(conn, found)
@@ -489,7 +491,8 @@ class B2BTerms:
     tires_off: bool = False
 
     def delta(self, brand_key: str, season: str, size: str) -> float:
-        return round(sum(delta_of(m, brand_key, season, size) for m in self.marks), 4)
+        value = sum(delta_of(m, brand_key, season, size) for m in self.marks)   # the base's and the panel's: ±10 in all, as the page says
+        return round(max(-LIMIT, min(LIMIT, value)), 4)
 
 
 def b2b_terms(conn, day: Optional[str] = None, off=None, marks=None, base: Optional[str] = None) -> B2BTerms:

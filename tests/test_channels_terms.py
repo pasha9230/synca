@@ -75,6 +75,11 @@ def test_b2b_conditions_over_a_base(tmp_path):
     on_account = channels.b2b_terms(conn)
     assert on_account.delta("IKON TYRES", "winter", "small") == 1.0 and on_account.delta("PIRELLI", "winter", "small") == 0.0
     ours = client_catalog.ours_of(RAW, on_account)
+    channels.set_marks(conn, "avito:1", {("PIRELLI", "*", "*"): 8.0}, "", "2026-12-08", NOW, "owner")
+    channels.set_marks(conn, channels.B2B, {("PIRELLI", "*", "*"): 5.0}, "", "2026-12-08", NOW, "owner")
+    assert channels.b2b_terms(conn).delta("PIRELLI", "winter", "small") == 10.0                  # ±10 in all
+    channels.set_marks(conn, "avito:1", {("PIRELLI", "*", "*"): 0.0}, "", "2026-12-08", NOW, "owner")
+    channels.set_marks(conn, channels.B2B, {("PIRELLI", "*", "*"): 0.0}, "", "2026-12-08", NOW, "owner")
     assert ours[("IKON TYRES", "winter")] == (pytest.approx(-2.82), pytest.approx(-2.28)) and ours[("PIRELLI", "winter")] == (-5.85, -6.2)
     with pytest.raises(ValueError):
         channels.set_b2b_base(conn, "nonsense", NOW, "owner")
@@ -150,7 +155,7 @@ def test_the_old_addresses_lead_to_the_general_settings(panel):
 def test_every_channel_opens_on_brands_and_terms(panel):
     app, client, tok, conn = panel
     page = client.get("/settings/channels").get_data(as_text=True)
-    assert 'data-channel="b2b"' in page and "Панель клиента" not in "" and "B2B" in page
+    assert 'data-channel="b2b"' in page and "Панель клиента (B2B)" in page and ">None<" not in page
     for key in ("avito-1", "avito-2", "site", "b2b"):
         html = client.get("/settings/channels/%s" % key).get_data(as_text=True)
         assert "data-terms-table" in html and 'name="sec_tires" value="1" checked' in html, key
@@ -217,5 +222,5 @@ def test_the_partner_looks_and_cannot_change(panel):
     for key in ("avito-1", "b2b"):
         page = zaman.get("/settings/channels/%s" % key)
         assert page.status_code == 200 and "ro-form" in page.get_data(as_text=True)
-        assert post(zaman, "/settings/channels/%s/terms" % key, "tok", do="save", **{"t_key": ["PIRELLI"]}).status_code in (302, 403)
+        assert post(zaman, "/settings/channels/%s/terms" % key, "tok", do="save", **{"t_key": ["PIRELLI"]}).status_code == 403
     assert channels.offs(conn, "avito:1")["brands"] == set() and not conn.execute("SELECT 1 FROM channel_off").fetchone()
