@@ -123,6 +123,8 @@ def test_every_step_of_the_staff_lights_an_element_of_the_home_page_and_only_its
     assert shown(html) == [s["title"] for s in steps]
     for s in steps:
         assert len(select(html, s["sel"])) == 1, (role, s["sel"])
+        if "phone" in s:                                       # the menu is closed on a phone: the same section in the bar at the bottom
+            assert len(select(html, s["phone"])) == 1, (role, s["phone"])
         assert users.level(role, s["need"]) >= users.VIEW
     for s in tour.STEPS["staff"]:
         if s not in steps:                                              # a section the role cannot open: no step, no element to light
@@ -290,3 +292,31 @@ def test_enter_on_a_step_sends_nothing_the_radio_buttons_are_outside_the_forms(t
         assert node is None
     forms = [n for n in tree.all if n.tag == "form" and n.attrs.get("action") == "/tour/done"]
     assert len(forms) == len(radios)                                        # each step its own «Пропустить» / «Готово»
+
+
+def test_each_step_has_its_counter_and_buttons_the_hole_and_the_element_for_the_script(tmp_path):
+    client, conn, _ = _staff(tmp_path, "owner")
+    html = text(client.get("/"))
+    steps = tour.steps_for("owner")
+    n = len(steps)
+    assert html.count('class="tour-hole"') == 1 and 'data-tour-phone="%d"' % tour.PHONE in html          # tour.js: the dimmed page, a phone
+    for i, s in enumerate(steps, 1):
+        assert '<span class="tour-count">%d из %d</span>' % (i, n) in html                             # «3 из 8» (the owner 2026-12-08)
+        assert 'data-tour-sel="%s"' % s["sel"].replace('"', "&#34;") in html
+        if "phone" in s:
+            assert 'data-tour-phone="%s"' % s["phone"].replace('"', "&#34;") in html
+    assert html.count(">Далее</label>") == n - 1 and html.count(">Назад</label>") == n - 1 and html.count(">Пропустить</button>") == n
+    assert html.count('data-tour-go="1"') == n - 1 and html.count('data-tour-go="-1"') == n - 1
+    assert "tour.js" in html
+
+
+def test_the_client_view_with_its_own_script_gets_the_script_of_the_tour_the_plain_view_none(tmp_path):
+    app, client, conn, _ = make_shop(tmp_path, warehouses=(1, 2))
+    user_prefs.put(conn, "buyer", "shop.fview2", 2, NOW)
+    conn.commit()
+    response = client.get("/shop")
+    html = text(response)
+    assert shown(html) and "tour.js" in html and "script-src 'self'" in response.headers["Content-Security-Policy"]
+    user_prefs.put(conn, "buyer", "shop.fview2", 1, NOW)
+    conn.commit()
+    assert "<script" not in text(client.get("/shop"))

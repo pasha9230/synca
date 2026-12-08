@@ -1,48 +1,144 @@
-/* «Обзор» (_tour.html): the step's element scrolled into view and the window put next to it; Enter or Space on «Дальше»/«Назад».
-   A resize (a phone's keyboard, its address bar) or a scroll only moves the window: no scroll, no focus taken from a field.
+/* «Обзор» (_tour.html): the page dimmed but the step's element (a hole with a frame), the window next to it with an arrow (below, above,
+   right or left: where it fits), the page scrolled to the element; a resize or a scroll moves the hole and the window along. A phone: the
+   window is a sheet at the bottom (at the top when the element is low on the screen). No element on the page now (a section the role
+   does not see, a narrow screen): the window in the middle, no frame. «Далее»/«Назад», ←/→, Esc closes («Пропустить»).
    Without this script the tour still works (radio buttons and CSS). */
 (function () {
   var root = document.querySelector("[data-tour-root]");
-  if (!root) return;
-  var radios = root.querySelectorAll(".tour-radio");
+  if (!root || root.classList.contains("is-js")) return;          // none here, or already set up (a page with this script twice)
+  var doc = document.documentElement, hole = root.querySelector(".tour-hole");
+  var radios = Array.prototype.slice.call(root.querySelectorAll(".tour-radio"));
+  var PHONE = parseInt(root.getAttribute("data-tour-phone"), 10) || 720, GAP = 14, EDGE = 12, PAD = 6;
+  doc.classList.add("tour-js");
+  root.classList.add("is-js");
 
-  function show(moved) {
-    var radio = root.querySelector(".tour-radio:checked");
+  function phone() { return doc.clientWidth <= PHONE; }
+  function current() { return root.querySelector(".tour-radio:checked"); }
+
+  function find(pop) {
+    var sel = (phone() && pop.getAttribute("data-tour-phone")) || pop.getAttribute("data-tour-sel"), el = null;
+    try { el = document.querySelector(sel); } catch (e) { return null; }
+    if (!el || !el.getClientRects().length) return null;               // not drawn (closed, hidden on this screen)
+    var r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.right <= 0 || r.left >= doc.clientWidth) return null;   // a menu moved off the screen
+    return getComputedStyle(el).visibility === "hidden" ? null : el;
+  }
+
+  function scrollTo(el, pop) {
+    var r = el.getBoundingClientRect(), vh = doc.clientHeight;
+    if (phone()) {                                    // a sheet takes the bottom: the element goes up (its scroll-margin keeps it under the header)
+      if (r.top < 60 || r.bottom > vh - pop.offsetHeight - EDGE) el.scrollIntoView({block: "start", behavior: "auto"});
+    } else if (r.top < EDGE || r.bottom > vh - EDGE) {
+      el.scrollIntoView({block: r.height > vh / 2 ? "start" : "center", behavior: "auto"});
+    }
+  }
+
+  function place(scroll) {
+    var radio = current();
     if (!radio) return;
-    var pop = radio.nextElementSibling, target = document.querySelector(pop.getAttribute("data-tour-sel"));
-    pop.classList.remove("is-placed");
+    var pop = radio.nextElementSibling, el = find(pop);
+    pop.classList.add("is-placed");
     pop.style.left = pop.style.top = "";
-    if (!target || !target.getClientRects().length) return;          // not on the page now (no return yet): the window at the corner
-    if (!moved) target.scrollIntoView({block: "center", behavior: "auto"});
-    var r = target.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, gap = 16;
-    var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    var left = r.right + gap + w <= vw ? r.right + gap : Math.max(gap, Math.min(r.left, vw - w - gap));
-    var top = left === r.right + gap ? Math.max(gap, Math.min(r.top, vh - h - gap))
-      : (r.bottom + gap + h <= vh ? r.bottom + gap : Math.max(gap, r.top - h - gap));
+    if (!el) {                                        // nothing to show: the middle (a phone: the sheet), the page dimmed, no frame
+      hole.classList.add("is-off");
+      hole.style.left = hole.style.top = hole.style.width = hole.style.height = "";
+      pop.setAttribute("data-side", phone() ? "sheet-bottom" : "center");
+      return;
+    }
+    if (scroll) scrollTo(el, pop);
+    var r = el.getBoundingClientRect(), vw = doc.clientWidth, vh = doc.clientHeight;
+    hole.classList.remove("is-off");
+    hole.style.left = (r.left - PAD) + "px";
+    hole.style.top = (r.top - PAD) + "px";
+    hole.style.width = (r.width + 2 * PAD) + "px";
+    hole.style.height = (r.height + 2 * PAD) + "px";
+    if (phone()) {
+      pop.setAttribute("data-side", (r.top + r.bottom) / 2 > vh * 0.55 ? "sheet-top" : "sheet-bottom");
+      return;
+    }
+    var w = pop.offsetWidth, h = pop.offsetHeight, out = r.bottom + GAP + PAD;
+    var room = {bottom: vh - out - h >= EDGE, top: r.top - PAD - GAP - h >= EDGE,
+                right: vw - (r.right + PAD + GAP) - w >= EDGE, left: r.left - PAD - GAP - w >= EDGE};
+    var side = ["bottom", "top", "right", "left"].filter(function (s) { return room[s]; })[0];
+    if (!side) side = vh - r.bottom > r.top ? "bottom" : "top";       // a tall element: the side with more room, kept on the screen
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(v, hi)); }
+    var left, top;
+    if (side === "bottom" || side === "top") {
+      left = clamp(r.left + r.width / 2 - w / 2, EDGE, vw - w - EDGE);
+      top = side === "bottom" ? r.bottom + PAD + GAP : r.top - PAD - GAP - h;
+      top = clamp(top, EDGE, vh - h - EDGE);
+      pop.style.setProperty("--tour-ax", clamp(r.left + r.width / 2 - left, 20, w - 20) + "px");
+    } else {
+      top = clamp(r.top + r.height / 2 - h / 2, EDGE, vh - h - EDGE);
+      left = side === "right" ? r.right + PAD + GAP : r.left - PAD - GAP - w;
+      pop.style.setProperty("--tour-ay", clamp(r.top + r.height / 2 - top, 20, h - 20) + "px");
+    }
+    pop.setAttribute("data-side", side);
     pop.style.left = left + "px";
     pop.style.top = top + "px";
-    pop.classList.add("is-placed");
-    var focus = pop.querySelector(".btn--primary");
-    if (focus && !moved) focus.focus({preventScroll: true});
+  }
+
+  function show() {
+    place(true);
+    var radio = current(), focus = radio && radio.nextElementSibling.querySelector(".btn--primary");
+    if (focus) focus.focus({preventScroll: true});
+  }
+
+  function go(step) {
+    var i = radios.indexOf(current()) + step;
+    if (i < 0 || i >= radios.length) return;
+    radios[i].checked = true;
+    show();
+  }
+
+  function close() {                                  // Esc: as «Пропустить», without leaving the page
+    var form = root.querySelector(".tour-radio:checked + .tour-pop form") || root.querySelector("form");
+    if (form && window.fetch && window.FormData) {
+      var data = new FormData(form);
+      data.set("how", "skip");
+      fetch(form.action, {method: "POST", body: data, credentials: "same-origin", redirect: "manual"}).catch(function () {});
+    }
+    root.parentNode.removeChild(root);
+    doc.classList.remove("tour-js");
+    window.removeEventListener("resize", moved);
+    window.removeEventListener("scroll", moved, true);
+    document.removeEventListener("keydown", keys);
+  }
+
+  function typing(el) {                               // a field keeps its arrows; a focused radio of the tour moves by itself
+    if (!el || !el.tagName) return false;
+    var tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  }
+
+  function keys(e) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape") {
+      if (document.querySelector(".modal-backdrop.is-open")) return;   // a modal window closes first
+      e.preventDefault(); close(); return;
+    }
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !typing(e.target)) {
+      e.preventDefault(); go(e.key === "ArrowRight" ? 1 : -1);
+    }
   }
 
   root.querySelectorAll("[data-tour-go]").forEach(function (label) {
     label.tabIndex = 0;
     label.setAttribute("role", "button");
+    label.addEventListener("click", function (e) { e.preventDefault(); go(parseInt(label.getAttribute("data-tour-go"), 10)); });
     label.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); label.click(); }
     });
   });
-  radios.forEach(function (radio) { radio.addEventListener("change", function () { show(false); }); });
+  radios.forEach(function (radio) { radio.addEventListener("change", function () { place(true); }); });   // the arrows on a focused radio
   var queued = false;
   function moved() {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(function () { queued = false; show(true); });
+    requestAnimationFrame(function () { queued = false; if (root.parentNode) place(false); });
   }
   window.addEventListener("resize", moved);
-  window.addEventListener("scroll", moved, {passive: true});
-  var menu = document.querySelector(".sidebar");                       // the steps of the menu: it scrolls on its own
-  if (menu) menu.addEventListener("scroll", moved, {passive: true});
-  show(false);
+  window.addEventListener("scroll", moved, true);    // the page and the menu (it scrolls on its own): the hole and the window follow
+  document.addEventListener("keydown", keys);
+  show();
 })();

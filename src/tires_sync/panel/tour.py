@@ -6,8 +6,10 @@ All the texts of the tour are here. A step names the section it is about (`need`
 (`when`: a return, a card, the catalog of a client set up) is left out while that part is not there; a tour left with nothing but «можно
 пройти заново» is not shown at all (and not marked: it comes when there is something to show).
 
-The markup (_tour.html) works without a script: a radio button per step, the light and the window drawn by CSS (the client's catalog has
-no script at all, its CSP); tour.js of the staff's frame only scrolls to the element and puts the window next to it."""
+The markup (_tour.html) works without a script: a radio button per step, the frame and the window drawn by CSS (the client's catalog has
+no script at all, its CSP; where the browser anchors, the dimmed page and the window follow the element there too). tour.js (the staff's
+frame, the client's «Вид 2») dims the page but the element, scrolls to it, puts the window next to it with an arrow (a phone: a sheet),
+moves them along on a scroll or a resize; ←/→ and Esc (the owner 2026-12-08). No element on the page now: the window in the middle."""
 from __future__ import annotations
 
 import re
@@ -27,11 +29,11 @@ STEPS = {
     "staff": [
         {"sel": "[data-tour=attention]", "need": "home", "title": "Главная",
          "text": "Сводка дня: заказы, чаты, деньги. В блоке «Требует внимания» — то, что нужно сделать сейчас, с кнопкой перехода."},
-        {"sel": '.sb-link[href="/orders"]', "need": "orders", "title": "Заказы",
+        {"sel": '.sb-link[href="/orders"]', "phone": '.mobile-bottom-nav a[href="/orders"]', "need": "orders", "title": "Заказы",
          "text": "Все заказы по этапам. В карточке заказа — клиент, шины, сообщения и кнопки следующего шага."},
-        {"sel": '.sb-link[href="/chats"]', "need": "chats", "title": "Чаты",
+        {"sel": '.sb-link[href="/chats"]', "phone": '.mobile-bottom-nav a[href="/chats"]', "need": "chats", "title": "Чаты",
          "text": "Переписка с клиентами Авито. Отсюда отвечают клиенту и заводят заказ из чата."},
-        {"sel": '.sb-link[href="/catalog"]', "need": "catalog", "title": "Каталог",
+        {"sel": '.sb-link[href="/catalog"]', "phone": '.mobile-bottom-nav a[href="/catalog"]', "need": "catalog", "title": "Каталог",
          "text": "Все шины поставщиков: что в фиде, цены, остатки. Здесь включают и выключают позиции."},
         {"sel": '.sb-link[href="/settings"]', "need": "setup", "title": "Настройки",
          "text": "Наценки, порог остатка, бренды, уведомления точек. Правки сначала копятся в черновике, фид меняется только после «Применить». "
@@ -72,7 +74,8 @@ STEPS = {
     ],
 }
 assert all(SELECTOR.match(s[k]) for steps in STEPS.values() for s in steps for k in ("sel", "phone") if k in s), "a selector of the tour that <style> cannot hold"
-# `phone`: the element a step lights on a phone (PHONE wide at most) where its own `sel` is hidden (the client's filters: in a closed sheet)
+# `phone`: the element a step lights on a phone (PHONE wide at most) where its own `sel` is hidden (the client's filters: in a closed sheet;
+# the staff's menu: closed, the same section in the bar at the bottom)
 PHONE = 720
 # `when`: what of the page (_tour.html reads it from the page's own values) a step needs
 WHEN = ("point", "cards", "returns", "catalog", "warehouses")     # «warehouses»: the catalog with both warehouses on for the client
