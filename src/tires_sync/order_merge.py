@@ -402,7 +402,7 @@ def merge(conn, ids, stage_id, now: str, author: str, client_from=None, client_n
         fields = {"client_name": name, "point_id": plan["point_id"], "delivery_date": base["delivery_date"], "delivery_time": base["delivery_time"],
                   "transfer_number": base["transfer_number"], "deal_kind": base["deal_kind"],
                   "source": base["source"] if base["source"] in orders.SOURCES else "",      # an old value is never refused
-                  "responsible": orders._row(conn, base["id"])["responsible"]}       # the source's own, not «created_by» in its place
+                  "responsible": orders.inherit_responsible(conn, orders._row(conn, base["id"])["responsible"], author)}       # the source's own, not «created_by» in its place
         new = orders.create_card(conn, fields, now, author, require_contact=False, commit=False, stage=stage)   # no rule, no message
         from . import order_intercity
         intercity = order_intercity.on(moving[0])                       # all of them or none (check)

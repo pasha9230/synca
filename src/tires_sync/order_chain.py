@@ -196,6 +196,10 @@ def again(conn, order_id: int, now: str, author: str, staff: Optional[set] = Non
     tag GONE_TAG and a record (the owner 2026-11-20: never an order without its responsible)."""
     card = orders.get_card(conn, order_id)
     fields = {k: card[k] for k in COPIED if card.get(k) not in (None, "")}
+    if orders.responsible_gone(conn, fields.get("responsible")) == "off":     # switched off, not deleted (the owner 2026-11-26): never copied
+        fields["responsible"] = orders.inherit_responsible(conn, fields["responsible"], author)
+        if not fields["responsible"]:
+            del fields["responsible"]
     if staff is not None and author in staff:                  # the owner 2026-11-20: each order answers to who works it, whatever the
         fields["responsible"] = author                         # account, the channel or the earlier orders: the one who makes it
     away = staff is not None and admin and fields.get("responsible") and fields["responsible"] not in staff
