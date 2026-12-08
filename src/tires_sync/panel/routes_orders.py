@@ -21,7 +21,7 @@ from .. import order_partial as order_partial_store
 from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
-from .. import webmim_orders
+from .. import point_cash, webmim_orders
 from . import economics_view, service
 from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
@@ -1029,7 +1029,7 @@ def register(app) -> None:
                                owner_share=order_report.rate_on(rates, "owner_share", today), defaults=order_report.DEFAULTS,
                                handoff_fee=order_report.rate_on(rates, "handoff_fee", today), labels=order_report.share_labels(conn),
                                oth_sale_fee=order_report.rate_on(rates, "oth_sale_fee", today), income_shown=order_report.income_shown(conn),
-                               income_switch=current_user()["role"] == "owner",
+                               income_switch=current_user()["role"] == "owner", cash_over=point_cash.over_limit(conn),
                                kpi={name: order_report.rate_on(rates, name, today) for name in ("kpi_orders", "kpi_tyres", "kpi_bonus")},
                                kpi_from=order_report.KPI_FROM, per_tyre_from=order_report.HANDOFF_PER_TYRE_FROM,
                                issue_per_tyre_from=order_report.POINT_FEE_PER_TYRE_FROM,
@@ -1059,6 +1059,16 @@ def register(app) -> None:
             on = request.form.get("on") == "1"
             if order_report.set_income_shown(conn, on, now_iso(), author()):
                 flash("Точки видят страницу «Доход»." if on else "Страница «Доход» скрыта от точек.")
+            return redirect(MONEY_PAGE)
+        if request.form.get("what") == "cash_over":                     # «Сняли с кассы»: how far a point may go below 0 (the owner's)
+            if current_user()["role"] != "owner":
+                abort(403)
+            try:
+                changed = point_cash.set_over_limit(conn, parse_amount(request.form.get("cash_over", "")), local_iso(), author())
+            except (ValueError, point_cash.PayoutError) as err:
+                flash(str(err) if isinstance(err, point_cash.PayoutError) else "Порог: нужно число.")
+                return redirect(MONEY_PAGE)
+            flash("Порог «Сняли с кассы» сохранён." if changed else "Порог не менялся.")
             return redirect(MONEY_PAGE)
         if request.form.get("what") == "point_rates":                   # «Индивидуальные настройки» of a point (ТЗ 95): from a date, as «Ставки»
             try:

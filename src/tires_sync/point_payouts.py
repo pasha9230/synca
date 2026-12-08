@@ -19,7 +19,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from . import order_report, orders, store
 
 LEDGER_FROM = "2026-10-23"           # the first day the ledger keeps: the points were settled up to 2026-10-22 (the owner 2026-11-26)
-STATUSES = {"unpaid": "Не рассчитан", "paid": "Рассчитан", "extra": "Доплата", "over": "Переплата / к удержанию"}
+STATUSES = {"unpaid": "Не рассчитан", "paid": "Рассчитан", "extra": "Доплата", "over": "Переплата / к удержанию", "cash": "Снято с кассы"}
 REQUEST_TASK = "Точка «%s»: вычли с кассы и получили бонусы %s — проверить кассу и отметить «Рассчитан»"
 
 
@@ -65,6 +65,8 @@ def _parts(item: str) -> dict:
         return {"kind": "kpi", "order": None, "month": bits[1], "cycle": int(bits[2]) if bits[2].isdigit() else 0}
     if bits[0] == "adj":
         return {"kind": "adj", "order": None, "month": "", "cycle": 0}
+    if bits[0] == "cash":                                      # «Сняли с кассы» of the point (point_cash): a payment, no accrual
+        return {"kind": "cash", "order": None, "month": "", "cycle": 0}
     return {"kind": "order", "order": int(bits[1]) if len(bits) > 1 and bits[1].isdigit() else None, "month": "", "cycle": 0}
 
 
@@ -86,6 +88,8 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
     wanted = [k for k in set(report["payouts"]) | set(report["kpi"]["premiums"])
               if k[0] == "id" and k[1] in names and (point_id is None or k[1] == int(point_id))]
     paid = paid_items(conn, None if point_id is None else [point_id])
+    has_cash = any(k[1].startswith("cash:") for k in paid)        # «Сняли с кассы» (point_cash): their comments
+    cash_notes = {"cash:%d" % r[0]: r[1] for r in conn.execute("SELECT id, comment FROM point_cash")} if has_cash else {}
     out, seen = [], set()
     counted = set()                                           # every item of the count, whatever its day: «still in the report»
     for key in wanted:
@@ -103,6 +107,10 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
                      oth_pieces=0, kpi=0.0, adj=0.0, reason="", issue_pieces=0, arrived=False, fixed={}, counted={})
         entry.update(_parts(item))
         entry.update(parts)
+        if entry["kind"] == "cash":                            # the money the point took itself: «Снято с кассы» until a settle nets it
+            entry["status"] = "cash" if due else "paid"
+            entry["status_name"] = STATUSES[entry["status"]]
+            entry["reason"] = cash_notes.get(item, "")
         out.append(entry)
 
     for key in wanted:
@@ -132,14 +140,16 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
 
 def balance(conn, point_id: int, today: str, report: Optional[dict] = None) -> dict:
     """The point's account on `today` since LEDGER_FROM (ТЗ 91): {issue, bonus, kpi — of the items not paid yet; adj — the corrections not
-    paid yet; extra — the «доплаты»; over — «переплата / к удержанию» (≤ 0); due — what is owed (hold-backs aside); total — due + over, what
-    the office owes now; count, items — the items with something owed}."""
+    paid yet; extra — the «доплаты»; over — «переплата / к удержанию» (≤ 0); cash — «Сняли с кассы» not netted by a settle yet (≤ 0); due —
+    what is owed (hold-backs aside); total — due + over + cash, what the office owes now (below 0: the point's debt, covered by the next
+    accruals); count, items — the items with something owed}."""
     found = [e for e in items(conn, LEDGER_FROM, today, point_id, report) if e["due"]]
     unpaid = [e for e in found if e["status"] == "unpaid"]
     out = {"issue": round(sum(e["issue"] for e in unpaid), 2), "bonus": round(sum(e["handoff"] + e["oth"] for e in unpaid), 2),
            "kpi": round(sum(e["kpi"] for e in unpaid), 2), "adj": round(sum(e["adj"] for e in unpaid), 2),
            "extra": round(sum(e["due"] for e in found if e["status"] == "extra"), 2),
-           "over": round(sum(e["due"] for e in found if e["status"] == "over"), 2), "count": len([e for e in found if e["due"] > 0]),
+           "over": round(sum(e["due"] for e in found if e["status"] == "over"), 2),
+           "cash": round(sum(e["due"] for e in found if e["status"] == "cash"), 2), "count": len([e for e in found if e["due"] > 0]),
            "items": [e["item"] for e in found if e["due"] > 0]}
     out["due"] = round(sum(e["due"] for e in found if e["due"] > 0), 2)
     out["total"] = round(sum(e["due"] for e in found), 2)                  # the corrections and the hold-backs counted
@@ -150,6 +160,11 @@ def ledger_report(conn, start: str, end: str, today: str) -> dict:
     """The one count of the ledger's screens and of «Рассчитан»: from LEDGER_FROM (or `start`, if earlier) to `today` (or `end`, if later),
     so an order sold in parts keeps its whole sum and its day whatever the period shown."""
     return order_report.build(conn, min(start, LEDGER_FROM), max(end, today))
+
+
+def _paid_row(conn, row_id: int) -> float:
+    row = conn.execute("SELECT amount FROM point_paid WHERE id = ? AND cancelled_at IS NULL", (int(row_id),)).fetchone()
+    return round(row[0], 2) if row else 0.0
 
 
 def _paid_now(conn, point_id: int, item: str) -> float:
@@ -216,6 +231,14 @@ def unsettle(conn, point_id: int, item: str, now: str, author: str) -> float:
     mark = paid_items(conn, [point_id]).get((int(point_id), str(item)))
     if not mark:
         raise PayoutError("Эта позиция не рассчитана.")
+    if _parts(str(item))["kind"] == "cash":            # the withdrawal itself is cancelled by «Отменить снятие» (a reason); here only its settle
+        num = str(item).split(":")[1]
+        base = conn.execute("SELECT paid_id FROM point_cash WHERE id = ?", (int(num),)).fetchone() if num.isascii() and num.isdigit() else None
+        rest = [i for i in mark["ids"] if not base or i != base[0]]
+        if not rest:
+            raise PayoutError("Снятие с кассы отменяется кнопкой «Отменить снятие» (вкладка «Снятия с кассы»), с причиной.")
+        amount = round(mark["amount"] - (_paid_row(conn, base[0]) if base else 0.0), 2)
+        mark = dict(mark, ids=rest, amount=amount)
     for (paid_day,) in conn.execute("SELECT DISTINCT substr(paid_at, 1, 10) FROM point_paid WHERE id IN (%s) ORDER BY 1"
                                     % ",".join("?" * len(mark["ids"])), mark["ids"]).fetchall():
         _refuse_closed(conn, paid_day, "отмена расчёта (выплаты точке)", now[:10])
@@ -795,7 +818,7 @@ def close_preview(conn, upto, point_id, today: str, report: Optional[dict] = Non
     several = sorted(names) if isinstance(point_id, (list, tuple, set, frozenset)) and len(names) > 1 and len(point_id) else []
     point_id = _one(point_id) if not several else None
     report = report if report is not None else ledger_report(conn, LEDGER_FROM, upto, today[:10])
-    per = {pid: {"point_id": pid, "point": name, "count": 0, "amount": 0.0, "unpaid": 0.0, "extra": 0.0, "over": 0.0, "later_count": 0,
+    per = {pid: {"point_id": pid, "point": name, "count": 0, "amount": 0.0, "unpaid": 0.0, "extra": 0.0, "over": 0.0, "cash": 0.0, "later_count": 0,
                  "later_amount": 0.0, "waiting_count": 0, "waiting_pieces": 0, "waiting_sum": 0.0} for pid, name in names.items()}
     picked = []
     for e in items(conn, LEDGER_FROM, upto, point_id, report):
@@ -965,16 +988,17 @@ def payments(conn, start: str, end: str, point_id: Optional[int] = None) -> List
     """«История расчётов»: each press of «Рассчитан» (the rows of a point written at one moment, as the DDS reads them) of start..end by its
     day, the newest first: {point_id, point, at, author, count, amount (of the rows in force), cancelled (all its rows cancelled), close
     (the closing it is of, or None)}."""
-    query = "SELECT id, point_id, paid_at, author, amount, cancelled_at FROM point_paid WHERE substr(paid_at, 1, 10) BETWEEN ? AND ?"
+    query = "SELECT id, point_id, paid_at, author, amount, cancelled_at, item FROM point_paid WHERE substr(paid_at, 1, 10) BETWEEN ? AND ?"
     args: list = [start, end]
     if point_id is not None:
         query, args = query + " AND point_id = ?", args + [int(point_id)]
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     of_close = {i: c for c in closings(conn) for i in c["ids"]}
     groups: Dict[Tuple[int, str], dict] = {}
-    for row_id, pid, at, who, amount, cancelled in conn.execute(query + " ORDER BY id", args):
+    for row_id, pid, at, who, amount, cancelled, item in conn.execute(query + " ORDER BY id", args):
         got = groups.setdefault((pid, at), {"point_id": pid, "point": names.get(pid, "точка №%d" % pid), "at": at, "author": who, "count": 0,
-                                            "amount": 0.0, "active": 0, "close": None})
+                                            "amount": 0.0, "active": 0, "close": None, "cash": False})
+        got["cash"] = got["cash"] or item.startswith("cash:")             # «Сняли с кассы» of the point
         got["count"] += 1
         if not cancelled:
             got["active"] += 1
