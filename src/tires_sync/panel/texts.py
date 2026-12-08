@@ -582,6 +582,8 @@ _MORE_TEXTS = {
     "b2b_contact_changed": lambda d: "Клиент %s: контакт %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_contact_removed": lambda d: "Клиент %s: удалён контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),
     "b2b_level_added": lambda d: "B2B: добавлен уровень клиентов «%s»" % _q(d.get("name")),
+    "b2b_support_phone": lambda d: "B2B: телефон для вопросов в панели клиента: %s → %s" % (
+        d.get("was") or "не задан", d.get("now") or "не задан"),
     "b2b_level_removed": lambda d: "B2B: убран уровень клиентов «%s»" % _q(d.get("name")),
     "b2b_request_new": lambda d: "Клиент %s: заявка на адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
     "b2b_request_accepted": lambda d: "Клиент %s: заявка на адрес принята, «%s»" % (_q(d.get("login")), _q(d.get("address"))),
