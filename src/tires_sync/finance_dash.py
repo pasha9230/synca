@@ -697,10 +697,21 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
            "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)) + terms_signal(conn, today),
            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
+    out["plan"] = plan_progress(conn, f, min(p_start, w_first, week_before), end, today) if not chosen else None
     if visual:
         from . import finance_dash_charts
         out["charts"] = finance_dash_charts.build(conn, f, out, today)
     return out
+
+
+def plan_progress(conn, f: dict, loaded: str, end: str, today: str) -> Optional[dict]:
+    """The plan of the month of the period's end against its fact (finance_dash_plan.progress; the owner 2026-12-08): the fact is
+    `summary` of the days of the month up to today — the figures of the cards for those days; the days `f` does not hold are read anew."""
+    from . import finance_dash_plan
+
+    def fact_of(a: str, b: str) -> dict:
+        return summary(f if loaded <= a and b <= end else facts(conn, a, b), a, b)
+    return finance_dash_plan.progress(conn, end[:7], today, fact_of)
 
 
 def brief(conn, start: str, end: str) -> dict:
