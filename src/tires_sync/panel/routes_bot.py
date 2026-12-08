@@ -9,7 +9,7 @@ import threading
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import bot, bot_telegram, channels, reliability, site_api, store
+from .. import bot, bot_max, bot_telegram, channels, reliability, site_api, store
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .common import author, current_user, get_conn, login_required
@@ -53,6 +53,8 @@ def register(app) -> None:
         def pick(transport):
             if transport == "tg":
                 return bot_telegram.sender(conn, box, http())
+            if transport == "max":
+                return bot_max.sender(conn, box, http())
             return None
         return pick
 
@@ -62,13 +64,14 @@ def register(app) -> None:
         conn = get_conn()
         box = app.config.get("SECRET_BOX")
         tg = bot_telegram.config(conn)
-        status = {}
+        status, max_status = {}, {}
         if box is not None:
             from .. import connections
             status = connections.secret_status(conn, box, bot_telegram.KIND, 0).get("bot_token") or {}
+            max_status = connections.secret_status(conn, box, bot_max.KIND, 0).get("bot_token") or {}
         resp = make_response(render_template(
             "conn_bots.html", tabs={"active": "bots", "services": reliability.status(conn)}, box_ok=box is not None,
-            tg=tg, tg_token=status, mode=bot.mode(conn), modes=bot.MODES, to=bot.manager(conn), managers=site_api.managers(conn),
+            tg=tg, tg_token=status, mx=bot_max.config(conn), mx_token=max_status, mx_api=bot_max.api_base(conn), mx_default=bot_max.API, mode=bot.mode(conn), modes=bot.MODES, to=bot.manager(conn), managers=site_api.managers(conn),
             bot_channel=channels.bot_row(conn), dialogs=conn.execute("SELECT COUNT(*) FROM bot_dialog").fetchone()[0]))
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -125,6 +128,42 @@ def register(app) -> None:
         flash("Бот выключен: Telegram больше не передаёт ему сообщения.")
         return redirect("/connections/bots")
 
+    @app.route("/connections/bots/max/token", methods=["POST"])
+    @login_required
+    def connections_bots_max_token():
+        conn = get_conn()
+        try:
+            if "api" in request.form:
+                bot_max.save_api(conn, request.form.get("api", ""), local_iso(), author())
+            if request.form.get("token", "").strip():
+                bot_max.save_token(conn, app.config.get("SECRET_BOX"), request.form.get("token", ""), local_iso(), author())
+                channels.ensure_bot(conn, local_iso(), author())
+            flash("Настройки бота Max сохранены. Нажмите «Включить бота».")
+        except SecretKeyError:
+            flash("Мастер-ключ недоступен: токен не сохранён.", "error")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots#max")
+
+    @app.route("/connections/bots/max/on", methods=["POST"])
+    @login_required
+    def connections_bots_max_on():
+        conn = get_conn()
+        try:
+            name = bot_max.turn_on(conn, app.config.get("SECRET_BOX"), public_base(conn), local_iso(), author(), http())
+            channels.ensure_bot(conn, local_iso(), author())
+            flash("Бот Max включён%s." % ((" (%s)" % name) if name else ""))
+        except (ValueError, bot_max.MaxError) as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots#max")
+
+    @app.route("/connections/bots/max/off", methods=["POST"])
+    @login_required
+    def connections_bots_max_off():
+        bot_max.turn_off(get_conn(), app.config.get("SECRET_BOX"), local_iso(), author(), http())
+        flash("Бот Max выключен.")
+        return redirect("/connections/bots#max")
+
     # ---- the webhook (public: the secret in the address and in Telegram's header) ------------------------------------------------
 
     def after_answer(job) -> None:
@@ -169,6 +208,35 @@ def register(app) -> None:
             link = http()
             bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
                               answer=lambda q: bot_telegram.answer_button(link, tok, q))
+        after_answer(job)
+        return app.response_class("ok", status=200, mimetype="text/plain")
+
+    @app.route("/hook/max/<secret>", methods=["POST"])
+    def max_hook(secret):
+        try:
+            conn = get_conn()
+            if not bot_max.hook_ok(conn, secret, request.headers.get("X-Max-Bot-Api-Secret", "")):
+                return app.response_class("", status=404, mimetype="text/plain")
+            if (request.content_length or 0) > bot_max.MAX_BODY:
+                return app.response_class("", status=413, mimetype="text/plain")
+            raw = request.stream.read(bot_max.MAX_BODY + 1)
+            if len(raw) > bot_max.MAX_BODY:
+                return app.response_class("", status=413, mimetype="text/plain")
+            update = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return app.response_class("ok", status=200, mimetype="text/plain")
+        except Exception as err:                                           # noqa: BLE001 — Flask would log the address with the secret
+            log.error("Max's webhook: the request failed (%s)", type(err).__name__)
+            return app.response_class("", status=503, mimetype="text/plain")
+        box = app.config.get("SECRET_BOX")
+
+        def job(c):
+            tok = bot_max.token(c, box)
+            if not tok:
+                return
+            link, base = http(), bot_max.api_base(c)
+            bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
+                         answer=lambda cb: bot_max.answer_button(link, base, tok, cb))
         after_answer(job)
         return app.response_class("ok", status=200, mimetype="text/plain")
 
