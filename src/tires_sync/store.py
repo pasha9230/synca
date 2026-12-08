@@ -1312,6 +1312,10 @@ def _migrate(conn) -> None:
     _add_column(conn, "b2b_program_month", "orders", "INTEGER NOT NULL DEFAULT 0")
     for column in ("pin_tier", "pin_since", "pin_reason"):
         _add_column(conn, "b2b_program_client", column, "TEXT NOT NULL DEFAULT ''")
+    # «Списание КМ → Файлы» (km_files, the owner 2026-12-08): a file not sent deleted by a person (status «deleted», its files emptied);
+    # the record stays for «История» with who and when
+    _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1

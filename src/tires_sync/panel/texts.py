@@ -771,6 +771,10 @@ _MORE_TEXTS = {
         _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
     "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
         _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+    "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
+        _count(d.get("removed") or 0), _q(d.get("reason"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s №%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM", _q(d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
     "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))
