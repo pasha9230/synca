@@ -480,8 +480,15 @@ def without_terms(conn, today: str, days: int = MISSING_DAYS) -> List[dict]:
     start = (date.fromisoformat(today[:10]) - timedelta(days=int(days) - 1)).isoformat()
     out: dict = {}
 
+    known: dict = {}                       # (brand, season, R) → has a term today: one pick per size, not per position
+
     def mark(brand: str, season: str, diameter) -> Optional[dict]:
-        if not brand or pick(terms, brand, season, diameter, today) is not None:
+        if not brand:
+            return None
+        key = (brand, season, _diameter(diameter))
+        if key not in known:
+            known[key] = pick(terms, brand, season, diameter, today) is not None
+        if known[key]:
             return None
         row = out.setdefault(brand, {"brand": brand, "label": re.sub(r"^S\d+:", "", brand), "feed": 0, "sold": 0, "sizes": set()})
         d = _diameter(diameter)
