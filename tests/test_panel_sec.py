@@ -214,7 +214,7 @@ def test_the_open_pages_are_exactly_these():
     test_panel_security.test_every_page_except_login_requires_a_session; a POST only this one)."""
     assert common.OPEN == {
         "static", "login", "logout", "health", "invite_page", "login_reset_page", "account_photo", "stored_photo", "share_public", "share_photo", "vk_hook",
-        "avito_hook", "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo",
+        "avito_hook", "telegram_hook", "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo",
         "agent_review_sheet", "agent_work", "agent_run_done",
         "market_intake",                                       # the prices of the competitors from the Mac: its own bearer token (tests/test_market.py)
         "channel_feed_public",                                 # the file of an added channel of «Каналы продаж»: its own token (tests/test_channels_flex.py)

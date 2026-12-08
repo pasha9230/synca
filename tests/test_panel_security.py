@@ -48,9 +48,9 @@ def test_every_post_route_rejects_a_missing_csrf_token(tmp_path):
                                  "/api/market-snapshots",                                         # the prices of the competitors: the same (tests/test_market.py)
                                  "/api/site/")):                                                  # the site of the shop: its own bearer key (tests/test_site_api.py)
             assert "POST" not in rule.methods or client.post(concrete(rule), data={}).status_code == 403, rule.rule
-        elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
+        elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook", "telegram_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
             assert client.post(concrete(rule), data={}).status_code == 400, rule.rule
-    assert sorted(r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/hook/")) == ["avito_hook", "vk_hook"]
+    assert sorted(r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/hook/")) == ["avito_hook", "telegram_hook", "vk_hook"]
 
 
 def test_build_app_requires_secrets_from_the_environment(tmp_path):
