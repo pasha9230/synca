@@ -58,8 +58,10 @@ def parse(form) -> dict:
             "hours_to": form.get("hours_to", "20"), "per_order": form.get("per_order", "3"), "per_day": form.get("per_day", "100")}
 
 
-def _new_templates(conn, actions) -> None:
-    """«Новый шаблон» of a message action: made in «Шаблоны сообщений» first (its name may not be one of the texts the system sends itself)."""
+def _new_templates(conn, actions) -> list:
+    """«Новый шаблон» of a message action: made in «Шаблоны сообщений» first (its name may not be one of the texts the system sends itself).
+    Returns the ids made (taken back when the automation is refused)."""
+    out: list = []
     for action in actions:
         if action["kind"] != "message" or action["template"] != "new":
             continue
@@ -67,9 +69,12 @@ def _new_templates(conn, actions) -> None:
         if message_texts.taken(name):
             raise tiktak.TikTakError("Имя «%s» занято текстом, который система отправляет сама: назовите шаблон иначе." % name)
         try:
-            action["template"] = str(templates.add_template(conn, name, action["new_audience"], action["new_body"]))
+            made = templates.add_template(conn, name, action["new_audience"], action["new_body"])
         except orders.OrderError as err:
             raise tiktak.TikTakError("Новый шаблон: %s" % err)
+        action["template"] = str(made)
+        out.append(made)
+    return out
 
 
 def _choices(conn) -> dict:
@@ -154,15 +159,24 @@ def register(app) -> None:
         conn, f = get_conn(), request.form
         auto_id = int(f["id"]) if str(f.get("id") or "").isdigit() else None
         raw = parse(f)
+        made: list = []
         try:
             if auto_id is not None:
                 tiktak.get(conn, auto_id)
-            _new_templates(conn, raw["actions"])
+            made = _new_templates(conn, raw["actions"])
             saved = tiktak.save(conn, auto_id, name=raw["name"], trigger=raw["trigger"], conds=raw["conds"], actions=raw["actions"],
                                 hours_from=raw["hours_from"], hours_to=raw["hours_to"], per_order=raw["per_order"], per_day=raw["per_day"],
                                 now=local_iso(), who=author())
         except tiktak.TikTakError as err:
             conn.rollback()
+            for template_id in made:                               # no template left behind by a refused automation
+                try:
+                    templates.delete_template(conn, template_id)
+                except orders.OrderError:
+                    conn.rollback()
+            for action in raw["actions"]:
+                if action["kind"] == "message" and action["template"] in [str(t) for t in made]:
+                    action["template"] = "new"
             flash(str(err), "error")
             item = dict(raw, id=auto_id, enabled=bool(auto_id and tiktak.get(conn, auto_id)["enabled"]))
             item["trigger"] = dict(raw["trigger"], date_field=f.get("t_date_field", ""), dir=f.get("t_dir", "after"), unit=f.get("t_unit", "hours"),

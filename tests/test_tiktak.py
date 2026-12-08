@@ -123,7 +123,7 @@ def test_a_message_to_the_client_goes_as_an_auto_message_in_its_hours_and_a_fail
     assert "нет чата Авито" in logs(conn)[0][1]
 
 
-def test_the_message_of_a_closed_order_by_tiktak_is_not_cancelled_but_a_persons_is(env):
+def test_the_message_set_by_tiktak_has_its_kind_name(env):
     conn, _row, card = env
     order_autosend.add_system(conn, card, "2026-12-08T11:00", "Спасибо за покупку", T0, "Тик-Так «X»")
     orders.update_card(conn, card, {"tags": ""}, T0, "x")
@@ -257,3 +257,33 @@ def test_nothing_on_switched_on_runs_changes_nothing(env):
     counts = [conn.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0] for t in ("order_event", "order_task", "order_autosend", "callback_task")]
     assert tiktak.run(conn, LATER) == {"done": 0, "partial": 0, "error": 0, "skipped": 0}
     assert counts == [conn.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0] for t in ("order_event", "order_task", "order_autosend", "callback_task")]
+
+
+def test_a_new_order_is_no_change_of_a_field(env):
+    conn, _row, _card = env
+    aid = make(conn, {"kind": "field", "field": "std:prepay"}, [{"kind": "tag_add", "tag": "Поле"}])
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    new = orders.create_card(conn, {"client_name": "Пётр", "client_phone": "+79990000003"}, LATER, "worker2")
+    tiktak.run(conn, "2026-12-08T10:06:00")
+    assert tags(conn, new) == [] and logs(conn) == []
+    orders.update_card(conn, new, {"prepay": 1, "prepay_amount": 500}, "2026-12-08T10:07:00", "worker2")
+    tiktak.run(conn, "2026-12-08T10:08:00")
+    assert tags(conn, new) == ["Поле"]
+
+
+def test_a_waiting_message_does_not_go_once_the_automation_is_off_or_the_order_closed(env):
+    conn, _row, card = env
+    template = tpl.add_template(conn, "Клиенту: вечер", "client", "Добрый вечер, {client_name}")
+    aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "message", "template": template}])
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    orders.move_card(conn, card, stage(conn, "talk"), "2026-12-08T21:00:00", "worker2")
+    tiktak.run(conn, "2026-12-08T21:01:00")
+    item = order_autosend.of_order(conn, card)[0]
+    assert item["due_at"] == "2026-12-09T10:00" and order_autosend._why_not(conn, item) == ""
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage(conn, "cancel"), card))
+    conn.commit()
+    assert "закрыт" in order_autosend._why_not(conn, item)
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage(conn, "talk"), card))
+    conn.commit()
+    tiktak.set_enabled(conn, aid, False, "2026-12-08T22:00:00", "owner")
+    assert "выключено" in order_autosend._why_not(conn, item)

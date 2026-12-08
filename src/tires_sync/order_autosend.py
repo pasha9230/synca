@@ -217,7 +217,10 @@ def _why_not(conn, item: dict) -> str:
         card = orders.get_card(conn, item["order_id"])
     except orders.OrderError:
         return "заказ удалён"
-    why = "" if item["kind"] in SYSTEM_KINDS else _closed(card)     # «Тик-Так» may write on entering «Выполнено» (a thank you)
+    if item["kind"] in SYSTEM_KINDS:                                 # «Тик-Так» may write on entering «Выполнено» (a thank you): its own checks
+        from . import tiktak
+        return tiktak.send_stop(conn, item["id"])
+    why = _closed(card)
     if why:
         return why
     from . import message_texts

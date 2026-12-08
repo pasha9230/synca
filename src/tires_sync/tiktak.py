@@ -44,6 +44,8 @@ NO_MOVE = ("return_agree", "return_given")          # as order_rules: «На в�
 MAX_ACTIONS, MAX_NAME, MAX_TEXT, MAX_TAG = 5, 80, 1000, 30
 MAX_HOURS = 24 * 90
 LOOP_HOUR = 10                                      # firings on one order within an hour: more is a loop, stopped
+LOOP_DAY = 30                                       # firings of all automations on one order a day: more is a loop, stopped
+EVENT_TRIGGERS = ("client_msg", "field", "payment")  # their cursor moves on as they are looked at: always done whole, never cut by MAX_PER_RUN
 MAX_PER_RUN = 300
 CATCH_UP = timedelta(days=1)                        # a moment missed while the system did not run is acted on this long after it
 DAILY_LATE = timedelta(hours=1)                     # «каждый день в ЧЧ:ММ»: not later than this (an order that fits within it still gets it)
@@ -503,7 +505,11 @@ def occasions(conn, item: dict, now: str) -> List[Tuple[int, str, str]]:
                 seen.update({r[0]: r[1] for r in conn.execute("SELECT order_id, value FROM tiktak_seen WHERE auto_id = ? AND order_id IN (%s)"
                                                              % ",".join("?" * len(part)), [item["id"]] + part)})
             for oid in ids_list:
-                old, new = seen.get(oid, "0.00" if kind == "payment" else ""), now_values.get(oid, "0.00" if kind == "payment" else "")
+                new = now_values.get(oid, "0.00" if kind == "payment" else "")
+                if kind == "field" and oid not in seen:            # an order new since it was on: its first value is where a change starts
+                    conn.execute("INSERT OR REPLACE INTO tiktak_seen (auto_id, order_id, value) VALUES (?,?,?)", (item["id"], oid, new))
+                    continue
+                old = seen.get(oid, "0.00")
                 if old == new:
                     continue
                 conn.execute("INSERT OR REPLACE INTO tiktak_seen (auto_id, order_id, value) VALUES (?,?,?)", (item["id"], oid, new))
@@ -605,6 +611,30 @@ def _responsible(conn, card: dict) -> str:
     return tasks.default_assignee(conn, owner, owner, card["id"])
 
 
+def send_stop(conn, autosend_id) -> str:
+    """For order_autosend before a message set by an automation goes: why it must not ('' when it may) — the automation switched off or
+    deleted, its template switched off in «Шаблоны сообщений» or gone, the order closed since it was set (open then)."""
+    row = conn.execute("SELECT s.auto_id, s.template_id, s.closed, t.enabled, t.deleted, a.order_id FROM tiktak_send s LEFT JOIN tiktak t ON t.id = s.auto_id "
+                       "LEFT JOIN order_autosend a ON a.id = s.autosend_id WHERE s.autosend_id = ?", (int(autosend_id),)).fetchone()
+    if row is None:
+        return ""
+    auto_id, template_id, closed, enabled, deleted, order_id = row
+    if not enabled or deleted:
+        return "автодействие выключено или удалено"
+    from . import message_texts, order_templates as templates
+    try:
+        name = templates.get_template(conn, template_id)["name"]
+    except OrderError:
+        return "шаблон удалён"
+    if not message_texts.enabled_name(conn, name):
+        return message_texts.OFF_RESULT
+    if not closed and order_id is not None:
+        stage = conn.execute("SELECT s.kind FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
+        if stage and stage[0] != "open":
+            return "заказ закрыт после того, как сообщение поставлено"
+    return ""
+
+
 def window_due(item: dict, now: str) -> str:
     """When a message to the client may go: now inside the hours of the automation, else at the start of the next ones (ЧЧ:ММ local)."""
     moment = _dt(now)
@@ -665,7 +695,10 @@ def _message(conn, item: dict, action: dict, card: dict, now: str, who: str, dry
         if dry:
             return "done", "сообщение клиенту «%s» %s: %s" % (template["name"], "сразу" if due == now[:16] else "в %s" % _shown(due), text[:300])
         from . import order_autosend
-        order_autosend.add_system(conn, card["id"], due, text, now, who)
+        send_id = order_autosend.add_system(conn, card["id"], due, text, now, who)
+        conn.execute("INSERT OR REPLACE INTO tiktak_send (autosend_id, auto_id, template_id, closed) VALUES (?,?,?,?)",
+                     (send_id, item["id"], template["id"], 1 if card["stage"].get("kind") != "open" else 0))
+        conn.commit()
         return "done", "сообщение клиенту «%s» %s" % (template["name"], "отправляется" if due == now[:16] else "уйдёт %s" % _shown(due))
     point = card.get("point")
     if not point:
@@ -789,6 +822,8 @@ def _limit(conn, item: dict, order_id: int, now: str) -> str:
         return "лимит: не больше %d раз на один заказ" % item["per_order"]
     if conn.execute("SELECT COUNT(*) FROM tiktak_log WHERE auto_id = ? AND at >= ? AND %s" % fired, (item["id"], now[:10])).fetchone()[0] >= item["per_day"]:
         return "лимит: не больше %d раз в день" % item["per_day"]
+    if conn.execute("SELECT COUNT(*) FROM tiktak_log WHERE order_id = ? AND at >= ? AND %s" % fired, (order_id, now[:10])).fetchone()[0] >= LOOP_DAY:
+        return "защита от петли: на заказе уже %d срабатываний автодействий за день" % LOOP_DAY
     hour_ago = _iso(_dt(now) - timedelta(hours=1))
     if conn.execute("SELECT COUNT(*) FROM tiktak_log WHERE order_id = ? AND at >= ? AND %s" % fired, (order_id, hour_ago)).fetchone()[0] >= LOOP_HOUR:
         return "защита от петли: на заказе уже %d срабатываний автодействий за час" % LOOP_HOUR
@@ -819,7 +854,12 @@ def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, t
         return ""
     log_id = cur.lastrowid
     who = AUTHOR % item["name"]
-    results = _act(conn, item, card, now, who, False, log_id, vk, telegram)
+    try:
+        results = _act(conn, item, card, now, who, False, log_id, vk, telegram)
+    except Exception as err:                                       # noqa: BLE001 - never a row left «running» (it counts in the limits)
+        conn.rollback()
+        log.exception("tiktak %s on order %s", item["id"], order_id)
+        results = [("error", "сбой: %s" % type(err).__name__)]
     status = _outcome(results)
     text = "%s — %s" % (what, "; ".join("%s%s" % ("" if s == "done" else "[%s] " % STATUS_NAMES[s], line) for s, line in results))
     conn.execute("UPDATE tiktak_log SET status = ?, result = ? WHERE id = ?", (status, text[:4000], log_id))
@@ -846,8 +886,8 @@ def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram
             log.exception("tiktak %s: occasions", item["id"])
             continue
         for order_id, okey, what in found:
-            if budget <= 0:
-                return made
+            if budget <= 0 and item["trigger"].get("kind") not in EVENT_TRIGGERS:
+                break                                              # recounted next minute (each occasion stays once: UNIQUE)
             try:
                 status = _fire(conn, item, order_id, okey, what, now, vk, telegram)
             except Exception:                                      # noqa: BLE001
@@ -855,8 +895,8 @@ def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram
                 log.exception("tiktak %s on order %s", item["id"], order_id)
                 continue
             if status:
-                budget -= 1
                 made[status] = made.get(status, 0) + 1
+                budget -= 1 if status != "skipped" else 0
     return made
 
 
