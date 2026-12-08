@@ -287,3 +287,57 @@ def test_points_never_send_the_managers_name_or_phone():
     from tires_sync import site_catalog
     src = inspect.getsource(site_catalog.points)
     assert '"managerName": ""' in src and 'phone = ""' in src
+
+
+# ---- the photos ------------------------------------------------------------------------------------------------------------------------
+
+def _own(offer, links, card=None):
+    from tires_sync import photo_library
+    key = photo_library.set_key_for(offer).text()
+    cards = {"%s#%s" % (key, photo_library.card_variant(offer, False)): card} if card else {}
+    cards["%s#%s" % (key, photo_library.card_variant(offer, True))] = "https://cdn.example.com/photos/x4.jpg"     # the set's card: never on the site
+    return photo_library.OwnPhotos({key: links}, cards, frozenset(links))
+
+
+def test_the_photos_of_one_tire_own_first_then_the_supplier_only_https(tmp_path, monkeypatch):
+    from tires_sync import photo_library
+    w = world(tmp_path)
+    one = make_offer(goods_id="1", image="https://img.example.com/1.jpg")
+    plain = make_offer(goods_id="2", image="http://img.example.com/2.jpg", model_raw="Other Model")
+    links = ["https://cdn.example.com/photos/34.jpg", "https://cdn.example.com/photos/set4.jpg", "http://cdn.example.com/photos/crop.jpg"]
+    own = _own(one, links, card="https://cdn.example.com/photos/x1.jpg")
+    seen = []
+    monkeypatch.setattr(photo_library, "own_photos_for", lambda conn, account_id, base: seen.append(account_id) or own)
+    fill(w, [one, plain], {}, monkeypatch)
+    items = {i["id"]: i for i in call(w, "GET", "/catalog").get_json()["items"]}
+    assert items["1"]["images"] == ["https://cdn.example.com/photos/34.jpg", "https://cdn.example.com/photos/set4.jpg",
+                                    "https://cdn.example.com/photos/x1.jpg", "https://img.example.com/1.jpg"]
+    assert items["2"]["images"] == []                                   # no own set, the supplier's link is not https
+    assert all(isinstance(u, str) for i in items.values() for u in i["images"]) and seen == [1]
+
+
+def test_without_own_photos_the_supplier_link_and_a_new_photo_is_a_change(tmp_path, monkeypatch):
+    from tires_sync import photo_library
+    w = world(tmp_path)
+    box = SecretBox(Fernet.generate_key())
+    site_api.save_settings(w["conn"], min_stock_text="2", on=True, to="", now=NOW, author="owner", hook_url="https://site.example.com/hook")
+    site_hooks.issue_secret(w["conn"], box, NOW, "owner")
+    offer = make_offer(goods_id="1", image="https://img.example.com/1.jpg")
+    assert fill(w, [offer], {}, monkeypatch)["rev"] == 1                # own photos off (the default): the supplier's link
+    assert call(w, "GET", "/catalog/1").get_json()["images"] == ["https://img.example.com/1.jpg"]
+    assert fill(w, [offer], {}, monkeypatch)["changed"] == 0
+    monkeypatch.setattr(photo_library, "own_photos_for", lambda conn, account_id, base: _own(offer, ["https://cdn.example.com/photos/a.jpg"]))
+    assert fill(w, [offer], {}, monkeypatch) == {"rev": 2, "changed": 1, "removed": 0}
+    assert call(w, "GET", "/catalog/1").get_json()["images"] == ["https://cdn.example.com/photos/a.jpg", "https://img.example.com/1.jpg"]
+    kinds = [r[0] for r in w["conn"].execute("SELECT type FROM site_outbox ORDER BY id")]
+    assert kinds == ["catalog.changed", "catalog.changed"]
+
+
+def test_the_site_photos_never_change_the_avito_links():
+    from tires_sync import photo_library
+    offer = make_offer(goods_id="1", image="https://img.example.com/1.jpg")
+    own = _own(offer, ["https://cdn.example.com/photos/a.jpg", "https://cdn.example.com/photos/b.jpg"], card="https://cdn.example.com/photos/x1.jpg")
+    before = [photo_library.image_urls(own, offer, pack, offer.image) for pack in (False, True)]
+    site_catalog.images(own, offer)
+    assert [photo_library.image_urls(own, offer, pack, offer.image) for pack in (False, True)] == before
+    assert before[1][2] == "https://cdn.example.com/photos/x4.jpg"      # the ad of a set keeps the card of four
