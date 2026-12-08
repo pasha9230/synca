@@ -14,15 +14,15 @@ from . import finance
 
 # the working section of each signal of finance_dash.signals (the key before «:»)
 LINKS = {"drop": ("/analytics", "Аналитика продаж"), "refuse": ("/points/payouts", "Пункты выдачи"),
-         "avito": ("/economics/ads", "Аналитика рекламы"), "low_margin": ("/brands", "Бренды и наценки"),
-         "no_stock": ("/catalog", "Каталог"), "brand": ("/brands", "Бренды и наценки")}
+         "avito": ("/economics/ads", "Аналитика рекламы"), "low_margin": ("/settings/channels/general", "Бренды и наценки"),
+         "no_stock": ("/catalog", "Каталог"), "brand": ("/settings/channels/general", "Бренды и наценки")}
 MATRIX_SIZES = 12
 QUADRANTS = (("raise", "Поднять цену", "много продаём, наценка ниже средней"), ("keep", "Держать", "много продаём, наценка выше средней"),
              ("push", "Продвигать", "наценка выше средней, продаём мало"), ("drop", "Пересмотреть", "мало продаём, наценка ниже средней"))
 
 
 def _rel(c: Optional[dict]) -> str:
-    if not c or c.get("rel") is None:
+    if not c or c.get("rel") is None or round(c["rel"], 1) == 0:
         return ""
     return " (%s%s %%)" % ("+" if c["rel"] > 0 else "−", ("%g" % round(abs(c["rel"]), 1)).replace(".", ","))
 

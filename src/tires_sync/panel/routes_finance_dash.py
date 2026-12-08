@@ -58,7 +58,6 @@ def register(app) -> None:
         today = local_iso()[:10]
         data["more"] = {"headline": finance_dash_more.headline(data), "actions": finance_dash_more.actions(conn, data, today),
                         "flow": finance_dash_more.money_flow(conn, data), "matrix": finance_dash_more.matrix(data)}
-        data["charts"]["matrix"] = data["more"]["matrix"]
         main = current_app.config["AUTHOR"]
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}

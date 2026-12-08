@@ -32,6 +32,7 @@ def test_the_actions_have_links_and_the_orders_stuck_at_a_point(tmp_path, monkey
     assert acts["stuck"]["title"] == "На точке дольше 5 дн.: 1 заказ" and "Точка-А — 1" in acts["stuck"]["text"]
     assert acts["stuck"]["href"].startswith("/orders?v=list&s=")
     assert all(a["href"] for a in acts.values())                                  # every action leads somewhere
+    assert fm.LINKS["low_margin"][0] == fm.LINKS["brand"][0] == "/settings/channels/general"    # «Бренды и наценки» since 2026-12-08
     d["settings"]["stuck_days"] = 1
     assert "2 заказа" in {a["key"]: a for a in fm.actions(conn, d, "2026-11-30")}["stuck"]["title"]
     levels = [a["level"] for a in fm.actions(conn, d, "2026-11-30")]

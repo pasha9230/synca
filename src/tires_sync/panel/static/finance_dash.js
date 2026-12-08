@@ -36,6 +36,10 @@
         row.hidden = !!off;
         if (off) n++;
       });
+      var count = box.querySelector("[data-todo-count]"), all = box.querySelectorAll("[data-signal]").length;
+      if (count) count.textContent = all - n;
+      var none = box.querySelector("[data-todo-none]");
+      if (none) none.hidden = !(all && n === all);
       var note = box.querySelector("[data-todo-hidden]");
       if (note) { note.hidden = !n; note.querySelector("[data-todo-hidden-n]").textContent = n; }
     };

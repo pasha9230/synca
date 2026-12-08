@@ -37,6 +37,7 @@
 {% for s in d.more.actions %}<div class="dash-sig {{ 'bad' if s.level == 'warn' else 'warn' }}" data-signal="{{ s.key }}"><span class="dash-sig-ic" aria-hidden="true">!</span><div class="dash-sig-body"><b>{{ s.title }}</b><span>{{ s.text }}</span><span><b class="dash-inline">Что сделать:</b> {{ s.advice }}</span></div>
 <div class="dash-sig-act">{% if s.href %}<a class="btn btn--secondary btn--sm" href="{{ s.href }}" data-signal-link>{{ s.link }}</a>{% endif %}<button type="button" class="dash-hide" data-todo-hide="{{ s.key }}" hidden>Скрыть на неделю</button></div></div>
 {% else %}<div class="dash-sig good"><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сейчас ничего срочного</b><span>Всё в пределах порогов.</span></div></div>{% endfor %}
+<div class="dash-sig good" data-todo-none hidden><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сейчас ничего срочного</b><span>Остальное скрыто на неделю.</span></div></div>
 <p class="small muted" data-todo-hidden hidden>Скрыто на неделю: <span data-todo-hidden-n>0</span> · <button type="button" class="dash-hide" data-todo-show>Показать все</button></p>
 <details class="dash-thresholds"><summary class="small">Пороги сигналов</summary>
 <form method="post" action="/dashboard/settings" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-top:var(--s-2)" data-dash-settings>
