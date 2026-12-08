@@ -1,0 +1,30 @@
+/* «Шинный калькулятор» of the client (/shop/calc, shop_calc.html): the colours of shop.css (--cl-*), nothing of its own */
+.shop-calc{display:flex;flex-direction:column;gap:16px;max-width:860px}
+.shop-calc-sub{margin:0}
+.shop-calc-form{display:flex;flex-direction:column;gap:16px}
+.shop-calc-size{border:0;margin:0;padding:0;min-width:0}
+.shop-calc-size legend{font-weight:600;margin-bottom:8px;padding:0}
+.shop-calc-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.shop-calc-three .select{width:100%;font-size:16px;min-height:44px}
+.shop-calc-form .btn{min-height:44px}
+.shop-calc-result{display:flex;flex-direction:column;gap:16px}
+.shop-calc-result h2{margin:0 0 8px;font-size:16px;font-weight:600}
+.shop-calc-verdict{margin:0;padding:12px 14px;border-radius:8px;border:1px solid var(--cl-border)}
+.shop-calc-ok{background:#f6ffed;border-color:#b7eb8f}
+.shop-calc-acceptable{background:#fffbe6;border-color:#ffe58f}
+.shop-calc-bad{background:#fff2f0;border-color:#ffccc7}
+.shop-calc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.shop-calc-box p{margin:0 0 8px}
+.shop-calc-list{margin:0 0 8px;padding-left:18px}
+.shop-calc-big{font-size:20px}
+.shop-calc-table td.num,.shop-calc-table th.num{text-align:right;white-space:nowrap}
+.shop-calc-scale{margin:0}
+.shop-calc-result .btn{min-height:44px}
+@media (max-width:720px){
+  .shop-calc-grid{grid-template-columns:1fr}
+  .shop-calc-three{gap:8px}
+  .shop-calc-three .select{padding-left:10px;padding-right:26px;background-position:right 6px center}
+  .shop-calc .table-wrap{overflow-x:auto}
+  .shop-calc-table{font-size:13px}
+  .shop-calc-result .btn{width:100%;justify-content:center;white-space:normal;text-align:center}
+}
