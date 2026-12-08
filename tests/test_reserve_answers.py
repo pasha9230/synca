@@ -349,7 +349,8 @@ def test_the_wait_list_names_the_orders_the_next_tick_moves_and_writes_nothing(t
     assert reserve.wait_list(conn, DAY + "T20:29:00") == []
     before = conn.total_changes
     [row] = reserve.wait_list(conn, DAY + "T21:30:00")
-    assert row == {"id": cid, "label": NUMBER, "point": "Бета", "sent_at": DAY + "T12:30:00", "hours": 9.0, "why": "прошло 8 часов без ответа"}
+    assert row == {"id": cid, "label": NUMBER, "point": "Бета", "sent_at": DAY + "T12:30:00", "hours": 9.0, "why": "прошло 8 часов без ответа",
+                   "went": True}
     assert conn.total_changes == before and code(conn, cid) == "at_point" and tasks_of(conn, took) == []
     conn.close()
     assert main(["reserve-wait-list", "--db", str(tmp_path / "x.db"), "--now", DAY + "T21:30:00"]) == 0

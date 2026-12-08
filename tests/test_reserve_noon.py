@@ -1,7 +1,7 @@
 """The owner 2026-11-02: on the last day of the reservation the client gets «срок резерва истекает» by itself from 12:30, whatever the point
 answered (the point is still asked as before); when the 8 hours after it (the owner 2026-11-12; 12 before, and any message of the client
 kept the order) bring none of «забрал», «продлить», «отказ» (test_reserve_answers.py), the order goes to «На ОТХ» by itself — not when the
-point marked «выдан», the order left «Товар на точке», the date was moved, or the reminder did not go."""
+point marked «выдан», the order left «Товар на точке» or the date was moved (a reminder that did not go: since 2026-12-08 as one that went)."""
 from __future__ import annotations
 
 import pytest
@@ -157,11 +157,11 @@ def test_our_own_messages_and_the_clients_before_the_reminder_do_not_count(tmp_p
     assert code(conn, cid) == "oth"
 
 
-def test_a_reminder_that_did_not_go_never_moves_the_order(tmp_path):
+def test_a_reminder_that_did_not_go_moves_the_order_all_the_same(tmp_path):
+    """The owner 2026-12-08 (over 2026-11-06): a message that did not go is no stop: the wait counts from 12:30 of the last day."""
     conn, cid, _chat, deliver, vk = told(tmp_path, chats.ChatError("Авито не принял сообщение (403)."))
     tick(conn, NEXT + "T09:07:00", deliver, vk)
-    tick(conn, "2026-10-20T12:07:00", deliver, vk)
-    assert code(conn, cid) == "at_point"
+    assert code(conn, cid) == "oth"
 
 
 def test_a_moved_date_or_an_issue_after_the_reminder_moves_nothing(tmp_path):
