@@ -325,8 +325,7 @@ def register(app) -> None:
         else:
             partial = len((f["summary"].get("totals") or {}).get("partial") or [])
             flash("Файл отмечен отправленным. Отмечено: %d, уже было отмечено (дата не менялась): %d%s%s."
-                  % (got["marked"], got["kept"], ", не проданы: %d" % (got["orders"] - got["marked"] - got["kept"])
-                     if got["orders"] - got["marked"] - got["kept"] > 0 else "",
+                  % (got["marked"], got["kept"], ", не проданы: %d" % got["unsold"] if got["unsold"] else "",
                      ", частично (не отмечены, решите вручную): %d" % partial if partial else ""), "ok")
         return redirect("/orders/km/files/%d" % file_id)
 

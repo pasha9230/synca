@@ -324,7 +324,7 @@ def test_sent_marks_the_orders_and_the_sheet_and_the_undo_takes_it_off(tmp_path)
     sheet.flush(conn, box, fake, NOW)
     assert fake.rows and all(r["Списание"] is False for r in fake.rows.values())
     file_id = km_files.make_ours(conn, [mine], TODAY, NOW, "owner")
-    assert km_files.send(conn, file_id, DAY, NOW, "owner") == {"marked": 1, "orders": 1, "kept": 0}
+    assert km_files.send(conn, file_id, DAY, NOW, "owner") == {"marked": 1, "orders": 1, "kept": 0, "unsold": 0}
     assert mark_of(conn, mine) == DAY and km_files.SENT_EVENT % km_files.get_file(conn, file_id)["title"] in [
         e["text"] for e in orders.list_events(conn, mine)]
     sheet.flush(conn, box, fake, "2026-11-21T13:00:00")
@@ -345,7 +345,7 @@ def test_the_undo_takes_off_only_its_own_marks(tmp_path):
     one, two = done(conn), done(conn)
     file_id = km_files.make_ours(conn, [one, two], TODAY, NOW, "owner")
     km_mark.apply(conn, [two], "2026-11-20", NOW, "partner1")                  # marked by hand before «Отправил»
-    assert km_files.send(conn, file_id, DAY, NOW, "owner") == {"marked": 1, "orders": 2, "kept": 1}
+    assert km_files.send(conn, file_id, DAY, NOW, "owner") == {"marked": 1, "orders": 2, "kept": 1, "unsold": 0}
     conn.execute("UPDATE order_card SET codes_written_off_at = '2026-11-25' WHERE id = ?", (one,))   # the date changed by hand since
     conn.commit()
     assert km_files.unsend(conn, file_id, NOW, "owner") == {"removed": 0, "kept": 1, "passed": 0}

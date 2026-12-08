@@ -22,7 +22,7 @@ BULK, FILE, CARD, BEFORE = "bulk", "file", "card", "before"
 METHODS = {BULK: "Массово по списку", FILE: "Файл «Отправил»", CARD: "Вручную в карточке", BEFORE: "До раздела"}
 CARD_PREFIX = orders.MARKS["codes_written_off_at"] + ": "             # the card's record: «Списание кодов маркировки: 2026-12-05»
 SENT_PREFIX = km_files.SENT_EVENT.split("«")[0]
-UNMARK_EVENT = "Отметка списания кодов маркировки снята: %s"
+UNMARK_EVENT = "Отметка списания кодов маркировки снята вручную: %s"     # apart from km_files.UNSENT_EVENT («снята: отменена отправка…»)
 UNMARK_PREFIX = UNMARK_EVENT.split("%")[0]
 ACTION_UNMARK = "orders_km_unmark"
 REASON_MAX = 200
@@ -159,6 +159,15 @@ def unmark(conn, ids, reason: str, now: str, author: str) -> int:
         if not taken:
             conn.rollback()
             raise OrderError("Снимать нечего: у выбранных заказов отметки «Списание» нет.")
+        gone = set(taken)                                             # a mark a file put, taken off by hand: no more that file's
+        for file_id, marked in conn.execute("SELECT id, marked FROM km_file WHERE status = ?", (km_files.SENT,)).fetchall():
+            try:
+                pairs = json.loads(marked or "[]")
+                kept = [p for p in pairs if int(p[0]) not in gone]
+            except (TypeError, ValueError, IndexError):
+                continue
+            if len(kept) != len(pairs):
+                conn.execute("UPDATE km_file SET marked = ? WHERE id = ?", (json.dumps(kept), file_id))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                      (now, author, ACTION_UNMARK, json.dumps({"removed": len(taken), "reason": reason, "orders": taken[:200]}, ensure_ascii=False)))
         conn.commit()

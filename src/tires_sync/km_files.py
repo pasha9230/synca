@@ -684,7 +684,7 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
             raise FileError("Файл уже отмечен отправленным." if f and f["status"] == SENT else "Этот файл отправить нельзя.")
         f = get_file(conn, file_id)
         marked: List[int] = []
-        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": [], "kept": []}
+        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": [], "kept": [], "skip": []}
         want = [o["id"] for o in plan["mark"]]
         if want:
             km_mark.apply(conn, want, day, now, author, event=SENT_EVENT % f["title"], commit=False, out=marked)
@@ -696,7 +696,8 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
     except Exception:
         conn.rollback()
         raise
-    return {"marked": len(marked), "orders": len(f["orders"]), "kept": len(plan["kept"])}
+    # the counts of the plan, not of f["orders"]: a sale by the point from «На ОТХ» marks the client's order (its row of the sheet) too
+    return {"marked": len(marked), "orders": len(f["orders"]), "kept": len(plan["kept"]), "unsold": len(plan.get("skip") or [])}
 
 
 def unsend(conn, file_id: int, now: str, author: str) -> dict:
@@ -814,7 +815,8 @@ def _signature(f: dict) -> set:
 
 
 def repeats(files: List[dict]) -> Dict[int, int]:
-    """file → the earlier answer it repeats (the owner 2026-12-08): its positions are the same as that file's or a part of them. Only
+    """file → the earlier answer it repeats (the owner 2026-12-08): the same day of the file of MIM and its positions the same as that
+    file's or a part of them (a list of a week later with the same stock is no repeat). Only
     a hint: the panel offers «Удалить», never deletes by itself. Drafts and deleted files compare with nothing."""
     answers = sorted((f for f in files if f["kind"] == ANSWER and f["status"] in (NEW, SENT)), key=lambda f: f["id"])
     sigs = {f["id"]: _signature(f) for f in answers}
@@ -823,7 +825,7 @@ def repeats(files: List[dict]) -> Dict[int, int]:
         mine = sigs[f["id"]]
         if not mine:
             continue
-        earlier = [e for e in answers[:i] if sigs[e["id"]] and mine <= sigs[e["id"]]]
+        earlier = [e for e in answers[:i] if e["file_day"] == f["file_day"] and sigs[e["id"]] and mine <= sigs[e["id"]]]
         if earlier:
             out[f["id"]] = earlier[-1]["id"]
     return out

@@ -12,10 +12,13 @@ import pytest
 
 from panel_helpers import login, post
 from test_km_files import mim
-from test_km_section import TODAY, app_with_orders, done
+from test_km_section import TODAY, app_with_orders, done, sell
+from test_oth_storage import split
 from test_roles import person
+from test_order_reserve import db as db_of
 from tires_sync import km_done, km_files, km_mark, km_queue, orders
 
+OTH_SPLIT = True
 NOW = "2026-11-21T12:00:00"
 DAY = "2026-11-21"
 OTHER = "Ikon 175/70 R13 Nordman 7"
@@ -273,3 +276,57 @@ def test_the_operator_looks_the_point_and_the_viewer_never(tmp_path):
         assert who.get("/orders/km?tab=done").status_code == 403 and who.get("/orders/km/done.xlsx").status_code == 403
         assert who.post("/orders/km/unmark", data={"csrf": "tok", "order": str(one), "reason": "x", "confirm": "yes"}).status_code == 403
     assert mark_of(conn, one) == "2026-11-10" and km_files.get_file(conn, file_id)["status"] == km_files.NEW
+
+
+# ---- the review of 2026-12-08 ---------------------------------------------------------------------------------------------------------
+
+def test_an_undo_of_a_sending_is_no_press_of_the_manual_unmark(tmp_path):
+    conn = db_of(tmp_path)
+    one = done(conn)
+    file_id = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
+    km_files.send(conn, file_id, DAY, NOW, "owner")
+    km_files.unsend(conn, file_id, "2026-11-22T10:00:00", "owner")
+    assert mark_of(conn, one) == "" and [p for p in km_done.presses(conn) if p["kind"] == "unmark"] == []
+    km_mark.apply(conn, [one], DAY, NOW, "owner")
+    km_done.unmark(conn, [one], "ошибка", "2026-11-23T10:00:00", "owner")
+    assert [p["what"] for p in km_done.presses(conn) if p["kind"] == "unmark"] == ["Снята отметка: 1 заказ"]
+
+
+def test_a_repeat_is_only_of_the_same_day_of_the_file(tmp_path):
+    conn = db_of(tmp_path)
+    done(conn)
+    first = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)], day="2026-11-14")
+    later = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)], day="2026-11-21")
+    again = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)], day="2026-11-21")
+    assert km_files.repeats(km_files.list_files(conn)) == {again: later} and first
+
+
+def test_the_totals_of_sent_count_the_clients_order_of_a_sale_from_oth(tmp_path):
+    """A sale by the point from «На ОТХ» marks the client's order too (its row of the sheet): «отмечено 2» of 1 order of the file, never
+    a negative «не проданы»."""
+    app, conn = app_with_orders(tmp_path)
+    a, x = split(conn)
+    b = sell(conn, x, 4)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    assert file_orders(conn, file_id) == [b]
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
+    assert "Будет отмечено: 2" in page and 'data-km-send-row="%d"' % a in page
+    post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
+    page = client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)
+    assert "Отмечено: 2, уже было отмечено (дата не менялась): 0." in page and "не проданы" not in page
+    assert mark_of(conn, a) == mark_of(conn, b) == "2026-11-26"
+
+
+def test_unmark_of_a_file_mark_leaves_the_file_and_its_undo(tmp_path):
+    conn = db_of(tmp_path)
+    one, two = done(conn), done(conn)
+    file_id = km_files.make_ours(conn, [one, two], TODAY, NOW, "owner")
+    km_files.send(conn, file_id, DAY, NOW, "owner")
+    km_done.unmark(conn, [one], "не списан у MIM", NOW, "owner")
+    assert [p[0] for p in km_files.get_file(conn, file_id)["marked"]] == [two]
+    assert next(r for r in km_files.history(conn) if r["id"] == file_id)["marks"] == "отмечено 1"
+    km_mark.apply(conn, [one], "2026-11-25", NOW, "owner")                     # set again by hand
+    assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1
+    assert (mark_of(conn, one), mark_of(conn, two)) == ("2026-11-25", "")
