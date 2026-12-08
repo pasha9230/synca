@@ -234,7 +234,7 @@ def test_a_call_of_the_client_is_a_line_and_an_alert_in_the_open_order(tmp_path)
 SEND_CODE = {"send_reply": "adbc013ba5413761", "send_image": "246067c5cbb76d35", "_not_delivered": "d97ecba58cd512a4",
              "_definitely_not_sent": "54fccf3440320712", "prepare_image": "49124b261ee79487", "_ours_at_avito": "b314973f9e146a88",
              "_resume_interrupted": "686bad404debd3c7", "_avito_said": "c548573094ccd636", "_refused_hint": "43286dbe7edeb825",
-             "_send_record": "31f9efceaa31c6ea", "_quotes": "fd5e8049fdeab435", "_deliver": "5c90dafbf1d3311e",
+             "_send_record": "31f9efceaa31c6ea", "_quotes": "fd5e8049fdeab435", "_deliver": "967a66aa420598a4",
              "_mark": "d70d75c8ce7b5088", "_alert_not_sent": "74efc5b821020db2", "_retry_refused": "b326049e6ea8d7a9",
              "_check_unknown": "3aed91f55d552351", "settle_sends": "a7a2ee0cc2913edf", "_lost_is_there": "a5c7e7ea4c1266ec",
              "_claim_by_sync": "12aa42afe40970a8", "_same_text": "3f655b3cb9d97bfe", "_since": "6194713c717a8ee2",
@@ -281,6 +281,8 @@ SEND_CODE = {"send_reply": "adbc013ba5413761", "send_image": "246067c5cbb76d35",
 # (_alert_not_sent, order_manager._tell_arrived, order_reserve: NOT_SENT_MEANWHILE); a send the sync stopped for a skipped task or a closed
 # order answers its open lines «писать клиенту не нужно» (_halt); the sync's delivery answers the sync's alerts of an earlier try of the
 # same mark too (_inbox_done, review D1). What is sent is unchanged (tests/test_send_settle5.py).
+# 2026-12-08 send-chat-from-field (reviewed): _deliver notes the account of a 402 to the end (flag_402) for the administrator's once-a-day
+# news (cli._refused_402_look); what is sent, the repeats and the marks are unchanged (tests/test_send_chat_field.py).
 
 
 def test_the_functions_that_send_to_the_client_are_as_they_were():

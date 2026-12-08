@@ -640,6 +640,41 @@ def bind_chat(conn, card_id: int, chat_row: int, how: str, now: str, author: str
     return {"state": "linked", "chat": chat_row}
 
 
+FIELD_BIND_DAYS = 3               # bind_named_chats: the orders made in these days whose «Чат Авито» names a chat not read yet when saved
+
+
+def bind_named_chats(conn, now: str) -> int:
+    """Every minute with the chats (the owner 2026-12-08, orders №725 and №701): an open order made in the last FIELD_BIND_DAYS days with no
+    chat bound, whose field «Чат Авито» names a free chat of the panel (the link was saved before the chat was read, or while the chat was
+    another order's), gets that chat the way a person binds it (bind_chat, «Чат … привязан по полю «Чат Авито»»). Only when one order names
+    it; a chat the owner unlinked (unlinked) or of another order is never taken. Returns how many were bound."""
+    since = (datetime.fromisoformat(now[:19]) - timedelta(days=FIELD_BIND_DAYS)).isoformat(timespec="seconds")
+    named = {}
+    for order_id, field in conn.execute(
+            "SELECT c.id, c.avito_chat FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.kind = 'open' AND c.avito_chat != '' "
+            "AND c.created_at >= ? AND NOT EXISTS (SELECT 1 FROM avito_chat x WHERE x.order_id = c.id) ORDER BY c.id", (since,)).fetchall():
+        chat_row = chat_of_field(conn, field)
+        if chat_row is not None:
+            named.setdefault(chat_row, []).append(order_id)
+    bound = 0
+    for chat_row, ids in sorted(named.items()):
+        chat = chats_store.get_chat(conn, chat_row)
+        if len(ids) != 1 or chat is None or chat["unlinked"] or chat["order_id"]:
+            continue
+        if conn.execute("SELECT 1 FROM order_card WHERE (avito_chat = ? OR avito_chat LIKE ?) AND id != ? LIMIT 1",
+                        (ref(chat_row), "%/channel/" + str(chat["chat_id"]) + "%", ids[0])).fetchone():
+            continue                                                      # another order names it by our number: a person decides
+        try:
+            if bind_chat(conn, ids[0], chat_row, "field", now, SYSTEM_AUTHOR)["state"] == "linked":
+                orders.add_event(conn, ids[0], now, SYSTEM_AUTHOR, "chat", "Чат %s привязан по полю «Чат Авито»" % ref(chat_row))
+                conn.commit()
+                bound += 1
+        except Exception:                                                 # noqa: BLE001 - one order: logged, the others go on
+            conn.rollback()
+            logging.getLogger("tires_sync.orders").exception("chat %s of the field of order %s could not be bound", chat_row, ids[0])
+    return bound
+
+
 def unbind_chat(conn, card_id: int, chat_row: int, now: str, author: str) -> bool:
     """Unlink a chat of this order (a chat of another order is not touched). True when unlinked."""
     chat = chats_store.get_chat(conn, chat_row)
