@@ -772,5 +772,13 @@ _MORE_TEXTS = {
                                  if d.get("file") else "Списание КМ по расписанию: новых заказов в очереди нет, файл не сформирован"),
     "share_created": lambda d: "Создана подборка №%s: позиций %s, %s" % (_q(d.get("link")), _count(d.get("items")), _on(d.get("price"), "с ценами", "без цен")),
     "share_price_toggled": lambda d: "Подборка №%s: цены %s" % (_q(d.get("link")), _on(d.get("show"), "показаны", "скрыты")),
+    "supplier_mail_settings": lambda d: ("Почта для писем поставщику: пароль приложения удалён" if d.get("password") == "removed" else
+                                         "Почта для писем поставщику: адрес %s, менеджер MIM %s, копия себе — %s" % (
+                                             _q(d.get("address") or "—"), _q(d.get("to") or "—"), "да" if d.get("cc_self") else "нет")),
+    "supplier_mail_template": lambda d: "Шаблон письма поставщику «%s»: %s" % (_q(d.get("name")), {
+        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен"}.get(d.get("do"), _q(d.get("do")))),
+    "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
+        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
+        " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),
 }

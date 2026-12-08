@@ -109,7 +109,7 @@
 <form method="post" action="/orders/km/settings" data-km-settings>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <p><label><input type="checkbox" name="send_file" value="1"{% if s.send_file %} checked{% endif %}{% if not can %} disabled{% endif %}> Прислать файл: задача + Telegram администратору</label></p>
-<p><label><input type="checkbox" disabled data-km-mail-switch> Отправлять письмом менеджеру сам</label> <span class="small muted">после подключения почты</span></p>
+<p><label><input type="checkbox" disabled data-km-mail-switch> Отправлять письмом менеджеру сам</label> <span class="small muted">пока нет: письмо отправляете вы — «Файлы» → файл → «Отправить файл письмом»</span></p>
 <p><label><input type="checkbox" name="remind_unsent" value="1"{% if s.remind_unsent %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: файл на списание не отправлен</label> — через <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="unsent_days" value="{{ s.unsent_days }}"{% if not can %} disabled{% endif %}> дн.</p>
 <p><label><input type="checkbox" name="remind_answer" value="1"{% if s.remind_answer %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: нет ответа на файл MIM</label> — через <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="answer_days" value="{{ s.answer_days }}"{% if not can %} disabled{% endif %}> дн.</p>
 <p><label><input type="checkbox" name="remind_old" value="1"{% if s.remind_old %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: заказы ждут списания</label> — дольше <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="old_days" value="{{ s.old_days }}"{% if not can %} disabled{% endif %}> дн. (одно напоминание списком)</p>
@@ -118,7 +118,7 @@
 <p class="small muted">Напоминание — задача администратору и сообщение в Telegram (если Telegram настроен; пока в Telegram идёт только критичное — в колокольчик), с 9 до 21 по Москве, не чаще раза в сутки. Пока задача открыта, второе не приходит. Причина ушла (файл отправлен, заказы отмечены) — задача закрывается сама.</p>
 </div></section>
 
-<section class="card"><div class="card-head"><h3>Почта и шаблон письма (позже)</h3></div><div class="card-body">
+<section class="card"><div class="card-head"><h3>Почта и шаблон письма</h3></div><div class="card-body">
 <form method="post" action="/orders/km/mail" data-km-mail>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -126,7 +126,7 @@
 <label class="field"><span class="label">Копия (не обязательно)</span><input class="input input--sm" type="email" name="mail_cc" maxlength="120" value="{{ s.mail_cc }}"{% if not can %} disabled{% endif %}></label>
 <label class="field" style="flex:1 1 280px"><span class="label">Тема</span><input class="input input--sm" name="mail_subject" maxlength="200" value="{{ s.mail_subject }}"{% if not can %} disabled{% endif %}></label></div>
 <label class="field"><span class="label">Шаблон письма</span><textarea class="input" name="mail_body" rows="5" maxlength="3000"{% if not can %} disabled{% endif %}>{{ s.mail_body }}</textarea></label>
-<p class="small muted">Переменные: {% for v in vars %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. С какой почты — подключит администратор позже (пароль приложения вводит сам). Пока письма не отправляются.</p>
+<p class="small muted">Переменные: {% for v in vars %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. Кому пусто — письмо уйдёт менеджеру MIM из «Подключения → Почта». С какой почты — <a href="/connections/mail">«Подключения → Почта»</a> (администратор). Письмо уходит только кнопкой «Отправить файл письмом» у файла.</p>
 {% if can %}<button class="btn btn--primary">Сохранить</button>{% endif %}
 </form>
 {% if mail %}<div data-km-mail-preview style="margin-top:8px"><div class="small muted">Предпросмотр на последнем файле «{{ mail.file.title }}»:</div>

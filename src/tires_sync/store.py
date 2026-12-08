@@ -1075,6 +1075,19 @@ CREATE TABLE IF NOT EXISTS km_run (
 CREATE TABLE IF NOT EXISTS km_remind (
     event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
 );
+-- «Письма поставщику» (supplier_mail, the owner 2026-12-08): the owner's subject/text of a template (empty: the default) and its switch;
+-- every letter sent by a person (or later an automatic action) with its status (sent / error), kept for «Повторить».
+CREATE TABLE IF NOT EXISTS supplier_mail_template (
+    key TEXT PRIMARY KEY, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supplier_mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, author TEXT NOT NULL, template TEXT NOT NULL, order_id INTEGER,
+    km_file_id INTEGER, to_addr TEXT NOT NULL, cc_addr TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, body TEXT NOT NULL,
+    attachment TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL DEFAULT '',
+    tries INTEGER NOT NULL DEFAULT 1, auto INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS supplier_mail_order ON supplier_mail (order_id);
 """
 
 

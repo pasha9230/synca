@@ -59,14 +59,18 @@ def _tab_label(conn, account_id: int) -> str:
     return "%s · ID %s" % (label, number) if number and label != "ID %s" % number else label
 
 
+def connection_tabs(conn, active, account_id=None, supplier_id=None) -> dict:
+    """The tabs of «Подключения» (_conn_tabs.html); other modules' pages of the section use it too (routes_supplier_mail)."""
+    tochki = tochki_feed.config(conn)["supplier_id"]                 # the row of 4 точки has its own tab (the owner 2026-10-21)
+    return {"active": active, "account_id": account_id, "supplier_id": supplier_id, "suppliers": [
+        {"id": sp["id"], "label": sp["name"], "url": "/connections/webmim/%d" % sp["id"]}
+        for sp in connections.list_suppliers(conn) if sp["id"] != tochki], "accounts": [
+        {"id": a["id"], "label": _tab_label(conn, a["id"]), "url": "/connections/avito/%d" % a["id"]}
+        for a in connections.list_accounts(conn)], "services": reliability.status(conn)}
+
+
 def register(app) -> None:
-    def tabs(conn, active, account_id=None, supplier_id=None):
-        tochki = tochki_feed.config(conn)["supplier_id"]                 # the row of 4 точки has its own tab (the owner 2026-10-21)
-        return {"active": active, "account_id": account_id, "supplier_id": supplier_id, "suppliers": [
-            {"id": sp["id"], "label": sp["name"], "url": "/connections/webmim/%d" % sp["id"]}
-            for sp in connections.list_suppliers(conn) if sp["id"] != tochki], "accounts": [
-            {"id": a["id"], "label": _tab_label(conn, a["id"]), "url": "/connections/avito/%d" % a["id"]}
-            for a in connections.list_accounts(conn)], "services": reliability.status(conn)}
+    tabs = connection_tabs
 
     @app.route("/connections")
     @login_required
