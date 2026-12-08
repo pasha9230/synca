@@ -193,7 +193,7 @@ def test_an_own_brand_from_the_page_goes_through_the_window(panel):
     # the general brand typed: refused, nothing saved
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{"on|" + key: "1", "o|%s|winter|small" % key: "12",
                 "o|%s|winter|large" % key: "14", "new_brand": "PIRELLI", "n|winter|small": "5", "n|winter|large": "5"}).get_data(as_text=True)
-    assert "уже есть в общих" in html
+    assert "уже есть в «Общих настройках»" in html
     # removed through the window: the rows go, the journal stays
     form = {"del|" + key: "1", "o|%s|winter|small" % key: "12", "o|%s|winter|large" % key: "14"}
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **form).get_data(as_text=True)

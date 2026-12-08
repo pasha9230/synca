@@ -87,7 +87,7 @@ def test_bad_input_is_explained_and_nothing_is_staged(tmp_path):
     app, client, tok, conn = setup(tmp_path)
     post(client, "/settings/pricing", tok, scope="brand", supplier="1", brand="IKON TYRES", summer_small="", summer_large="3")
     assert staging.summary(conn)["count"] == 0
-    assert "Процент" in client.get("/settings/brands").get_data(as_text=True)
+    assert "Процент" in client.get("/settings/channels/general").get_data(as_text=True)
     assert post(client, "/catalog/stage", tok, op="weird").status_code in (302, 400)
     assert staging.summary(conn)["count"] == 0
 

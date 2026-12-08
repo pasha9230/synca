@@ -86,7 +86,7 @@ def test_wheel_markup_is_staged_and_does_not_enable_publication(tmp_path):
     territory = connections.supplier_territory(conn, 1, active_settings(conn))
     xml = ('<CATALOG>' + wheel(territory=territory) + '</CATALOG>').encode()
     wheel_snapshot_path(app.config['UNLOAD_PATH']).write_bytes(xml)
-    html = owner.get('/settings/brands').get_data(as_text=True)
+    html = owner.get('/settings/channels/general').get_data(as_text=True)
     assert 'Диски: калькуляция и публикация' in html and 'Публиковать' in html
     response = post(owner, '/settings/pricing', token, scope='wheel', brand='BRAND', small='10', large='15')
     assert response.status_code == 302
@@ -207,7 +207,7 @@ def test_wheel_settings_controls_are_in_page_content_not_title(tmp_path):
     app, owner, _, conn = setup(tmp_path)
     connections.create_account(conn, 'Основной', '2026-11-27', 'owner')
     conn.commit()
-    html = owner.get('/settings/brands').get_data(as_text=True)
+    html = owner.get('/settings/channels/general').get_data(as_text=True)
     title = html.split('<title>', 1)[1].split('</title>', 1)[0]
     main = html.split('<main', 1)[1].split('</main>', 1)[0]
     assert '<section' not in title and 'Диски:' not in title

@@ -146,7 +146,7 @@ def readiness(conn, unload_path, parsed, ref, settings, now=None) -> list:
     if pairs:
         steps.append(_step("ok", "Включённые сочетания", "Включено сочетаний: %d" % pairs, "/catalog"))
     else:
-        steps.append(_step("bad", "Включённые сочетания", "Включено сочетаний: 0. Включите хотя бы одно в «Настройки» → «Бренды и наценки»", "/settings/brands"))
+        steps.append(_step("bad", "Включённые сочетания", "Включено сочетаний: 0. Включите хотя бы одно в «Настройки» → «Каналы продаж» → «Общие настройки»", "/settings/channels/general"))
     return steps
 
 
