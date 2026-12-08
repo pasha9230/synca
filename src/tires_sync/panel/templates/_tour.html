@@ -1,27 +1,31 @@
-{# «Обзор» (panel/tour.py): the steps of the role on its start page until the person passes or skips it. Works without a script: a radio
-   button per step (the arrows move between them), outside the forms, so that Enter on it sends nothing; the light of the step's element is
-   drawn by the <style> below (the selectors are ours, checked by tour.SELECTOR) #}
+{# «Обзор» (panel/tour.py): the steps of the role on its start page until the person passes or skips it. Works without a script: a radio button per step (the arrows move between them), outside the forms, so that Enter on it sends nothing; the frame of the step's element is
+   drawn by the <style> below (without tour.js: it draws the frame on its hole) (the selectors are ours, checked by tour.SELECTOR). The dimmed page with a hole over the element (.tour-hole): tour.js
+   puts it over the element; without a script (the client's catalog, its CSP) CSS anchors it where the browser can (tour.css) #}
 {# what of the page the steps need (tour.WHEN): the values the page was drawn with #}
 {% set steps = tour({"point": point is defined and point, "cards": cards is defined and cards, "returns": returns is defined and returns and tab is defined and tab == "return",
                      "catalog": empty is defined and not empty,
                      "warehouses": empty is defined and not empty and wh_both is defined and wh_both}) if tour is defined else [] %}
 {% if steps %}
 <style>{% for s in steps %}
-body:has(#tour-s{{ loop.index }}:checked) {{ s.sel|safe }}{outline:3px solid var(--primary-600);outline-offset:4px;box-shadow:0 0 0 9px rgba(127,86,217,.22);border-radius:var(--r-md);scroll-margin:120px}
+body:has(#tour-s{{ loop.index }}:checked) {{ s.sel|safe }}{scroll-margin:120px;anchor-name:--tour}
+html:not(.tour-js) body:has(#tour-s{{ loop.index }}:checked) {{ s.sel|safe }}{outline:3px solid var(--primary-600);outline-offset:4px;border-radius:var(--r-md)}
 {%- if s.phone %}
-@media (max-width:{{ tour_phone }}px){body:has(#tour-s{{ loop.index }}:checked) {{ s.phone|safe }}{outline:3px solid var(--primary-600);outline-offset:4px;box-shadow:0 0 0 9px rgba(127,86,217,.22);border-radius:var(--r-md);scroll-margin:120px}}{% endif %}{% endfor %}
+@media (max-width:{{ tour_phone }}px){body:has(#tour-s{{ loop.index }}:checked) {{ s.phone|safe }}{scroll-margin:120px;anchor-name:--tour}
+html:not(.tour-js) body:has(#tour-s{{ loop.index }}:checked) {{ s.phone|safe }}{outline:3px solid var(--primary-600);outline-offset:4px;border-radius:var(--r-md)}}{% endif %}{% endfor %}
 </style>
-<div class="tour" role="region" data-tour-root aria-label="Обзор панели">
+<div class="tour" role="region" data-tour-root data-tour-phone="{{ tour_phone }}" aria-label="Обзор панели">
+<div class="tour-hole" aria-hidden="true"></div>
 {% for s in steps %}<input class="tour-radio" type="radio" name="tour-step" id="tour-s{{ loop.index }}" aria-label="Шаг {{ loop.index }}: {{ s.title }}"{% if loop.first %} checked{% endif %}>
-<section class="tour-pop" role="dialog" aria-label="Обзор: {{ s.title }}" data-tour-sel="{{ s.sel }}">
-<div class="tour-step">Обзор · шаг {{ loop.index }} из {{ steps|length }}</div>
+<section class="tour-pop" role="dialog" aria-label="Обзор: {{ s.title }}" data-tour-sel="{{ s.sel }}"{% if s.phone %} data-tour-phone="{{ s.phone }}"{% endif %}>
+<i class="tour-arrow" aria-hidden="true"></i>
+<div class="tour-step">Обзор · <span class="tour-count">{{ loop.index }} из {{ steps|length }}</span></div>
 <h3 class="tour-title">{{ s.title }}</h3>
 <p class="tour-text">{{ s.text }}</p>
 <form class="tour-actions" method="post" action="/tour/done"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.path }}">
 <button class="btn btn--link-gray btn--sm tour-skip" name="how" value="skip">Пропустить</button>
-{% if not loop.first %}<label class="btn btn--secondary btn--sm" for="tour-s{{ loop.index - 1 }}" data-tour-go>Назад</label>{% endif %}
+{% if not loop.first %}<label class="btn btn--secondary btn--sm" for="tour-s{{ loop.index - 1 }}" data-tour-go="-1">Назад</label>{% endif %}
 {% if loop.last %}<button class="btn btn--primary btn--sm" name="how" value="end">Готово</button>
-{% else %}<label class="btn btn--primary btn--sm" for="tour-s{{ loop.index + 1 }}" data-tour-go>Дальше</label>{% endif %}
+{% else %}<label class="btn btn--primary btn--sm" for="tour-s{{ loop.index + 1 }}" data-tour-go="1">Далее</label>{% endif %}
 </form></section>{% endfor %}
 </div>
 {% endif %}

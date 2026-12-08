@@ -58,3 +58,4 @@
 <label class="shop-filter-option"><input type="checkbox" name="commercial" value="1"{% if f.commercial %} checked{% endif %}> Коммерческая</label></div></details><a class="shop-v2-reset" href="{{ filters_reset }}" data-reset>{{ icon("minus-circle") }}Сбросить фильтры</a></div>
 </form><div class="shop-fhead"><h2 class="shop-fhead-t">Подбор шин</h2>{{ fview_toggle() }}</div></section>
 <script src="{{ url_for('static', filename='shop_v2.js') }}" defer></script>
+<script src="{{ url_for('static', filename='tour.js') }}" defer></script>{# «Обзор» next to its element: this view may run our own scripts (g.shop_script) #}
