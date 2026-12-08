@@ -1,4 +1,4 @@
-"""«Письма поставщику» (supplier_mail, the owner 2026-12-08): «Подключения → Почта» (the administrator: the right «connections»),
+"""«Письма поставщику» (supplier_mail; the clock: «Подключения → Почта» UTC as the other connections, the letters and templates Moscow, the owner 2026-12-08): «Подключения → Почта» (the administrator: the right «connections»),
 «Настройки заказов → Письма поставщику» (the templates), «Написать поставщику» of the order's card, «Отправить файл письмом» of
 «Списание КМ → файл», the list «Письма поставщику» with «Повторить». Write and send: the owner and the partner (the right «supplier»);
 a point never. No letter goes by itself."""
@@ -10,7 +10,7 @@ from flask import abort, flash, redirect, render_template, request
 
 from .. import connections, orders, supplier_mail as mail
 from ..secretbox import SecretKeyError
-from .common import author, current_user, get_conn, has_right, login_required
+from .common import author, current_user, get_conn, has_right, login_required, now_iso
 from .routes_orders import card_or_404, local_iso
 
 NO_KEY = "Мастер-ключ недоступен: пароль не сохраняется и не читается."
@@ -44,7 +44,7 @@ def register(app) -> None:
     def connections_mail():
         conn = get_conn()
         try:
-            mail.save_config(conn, box(), request.form, local_iso(), author())
+            mail.save_config(conn, box(), request.form, now_iso(), author())
         except mail.MailError as err:
             conn.rollback()
             flash(str(err))
@@ -59,21 +59,21 @@ def register(app) -> None:
     @login_required
     def connections_mail_check():
         conn = get_conn()
-        if not connections.check_allowed(conn, mail.KIND, 0, local_iso()):
+        if not connections.check_allowed(conn, mail.KIND, 0, now_iso()):
             flash("Проверку можно запускать не чаще раза в 10 секунд.")
             return redirect("/connections/mail")
         try:
             text = mail.check(conn, box())
         except mail.MailError as err:
-            connections.record_check(conn, mail.KIND, 0, False, str(err), local_iso())
+            connections.record_check(conn, mail.KIND, 0, False, str(err), now_iso())
         else:
-            connections.record_check(conn, mail.KIND, 0, True, text, local_iso())
+            connections.record_check(conn, mail.KIND, 0, True, text, now_iso())
         return redirect("/connections/mail")
 
     @app.route("/connections/mail/forget", methods=["POST"])
     @login_required
     def connections_mail_forget():
-        mail.forget_password(get_conn(), local_iso(), author())
+        mail.forget_password(get_conn(), now_iso(), author())
         flash("Пароль приложения удалён: письма не отправляются, пока не впишете новый.", "ok")
         return redirect("/connections/mail")
 
@@ -118,7 +118,7 @@ def register(app) -> None:
                             "Шаблон включён." if on else "Шаблон выключен: такие письма не отправляются.")
 
     # ---- «Написать поставщику» of the order ------------------------------------------------------------------------------------------
-    @app.route("/orders/<int:card_id>/supplier-mail")
+    @app.route("/orders/<int:card_id>/mim-mail")
     @login_required
     def order_supplier_mail_page(card_id):
         _need_send()
@@ -129,10 +129,10 @@ def register(app) -> None:
         got = mail.draft(conn, key, card, local_iso())
         to, cc = mail.recipients(conn)
         return render_template("supplier_mail_send.html", c=card, key=key, items=[t for t in mail.listing(conn) if not t["km"]], d=got, to=to,
-                               cc=cc, lacking=mail.lacking(conn), action="/orders/%d/supplier-mail" % card_id, back="/orders/%d" % card_id,
+                               cc=cc, lacking=mail.lacking(conn), action="/orders/%d/mim-mail" % card_id, back="/orders/%d" % card_id,
                                sent=mail.listing_mails(conn, order_id=card_id, limit=20), km=None)
 
-    @app.route("/orders/<int:card_id>/supplier-mail", methods=["POST"])
+    @app.route("/orders/<int:card_id>/mim-mail", methods=["POST"])
     @login_required
     def order_supplier_mail_send(card_id):
         _need_send()
@@ -142,16 +142,16 @@ def register(app) -> None:
         key = f.get("key", "")
         if key not in mail.BY_KEY:                            # only the order's templates here (the KM letter: from its file)
             flash("Такого шаблона письма нет.")
-            return redirect("/orders/%d/supplier-mail" % card_id)
+            return redirect("/orders/%d/mim-mail" % card_id)
         try:
             got = mail.send(conn, box(), key=key, subject=f.get("subject"), body=f.get("body"), now=local_iso(), author=author(), order_id=card_id)
         except mail.MailError as err:
             flash(str(err))
-            return redirect("/orders/%d/supplier-mail?t=%s" % (card_id, key if key in mail.BY_KEY else "order"))
+            return redirect("/orders/%d/mim-mail?t=%s" % (card_id, key if key in mail.BY_KEY else "order"))
         except sqlite3.Error:
             conn.rollback()
             flash("База была занята: письмо не отправлено. Нажмите ещё раз.")
-            return redirect("/orders/%d/supplier-mail" % card_id)
+            return redirect("/orders/%d/mim-mail" % card_id)
         flash("Письмо поставщику отправлено." if got["ok"] else "Письмо не отправлено: %s Оно сохранено в «Письма поставщику», "
               "его можно повторить." % got["error"], "ok" if got["ok"] else "error")
         return redirect("/orders/%d" % card_id)

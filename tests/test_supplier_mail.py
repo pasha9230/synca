@@ -105,12 +105,12 @@ def test_only_the_administrator_sets_the_mail_a_partner_sends(tmp_path):
     cid = done(conn)
     partner, _ = person(app, "partner")
     assert partner.post("/connections/mail", data={"csrf": "tok", "address": "x@example.com"}).status_code == 403
-    assert partner.get("/orders/%d/supplier-mail" % cid).status_code == 200
+    assert partner.get("/orders/%d/mim-mail" % cid).status_code == 200
     assert partner.get("/supplier-mail").status_code == 200
     for role in ("viewer", "chats"):
         other, _ = person(app, role)
-        assert other.get("/orders/%d/supplier-mail" % cid).status_code == 403
-        assert other.post("/orders/%d/supplier-mail" % cid, data={"csrf": "tok", "key": "order", "subject": "a", "body": "b"}).status_code == 403
+        assert other.get("/orders/%d/mim-mail" % cid).status_code == 403
+        assert other.post("/orders/%d/mim-mail" % cid, data={"csrf": "tok", "key": "order", "subject": "a", "body": "b"}).status_code == 403
         assert other.get("/supplier-mail").status_code == 403
 
 
@@ -121,13 +121,13 @@ def test_write_to_the_supplier_from_the_card(tmp_path, fake_smtp):
     conn.commit()
     client = app.test_client()
     tok = login(client)
-    assert 'href="/orders/%d/supplier-mail"' % cid in client.get("/orders/%d" % cid).get_data(as_text=True)
-    page = client.get("/orders/%d/supplier-mail?t=correction" % cid).get_data(as_text=True)
+    assert 'href="/orders/%d/mim-mail"' % cid in client.get("/orders/%d" % cid).get_data(as_text=True)
+    page = client.get("/orders/%d/mim-mail?t=correction" % cid).get_data(as_text=True)
     assert "Корректировка заказа M-777" in page and "manager@example.com" in page and "shop@example.com" in page   # to, and the copy to self
     card = orders.get_card(conn, cid)
     got = mail.draft(conn, "order", card)
     assert "M-777" in got["subject"] and " шт" in got["body"] and "₽" not in got["body"]         # positions without the prices
-    post(client, "/orders/%d/supplier-mail" % cid, tok, key="order", subject="Заявка M-777", body="Добрый день! Прошу оформить.")
+    post(client, "/orders/%d/mim-mail" % cid, tok, key="order", subject="Заявка M-777", body="Добрый день! Прошу оформить.")
     assert len(fake_smtp.sent) == 1
     msg = fake_smtp.sent[0]
     assert msg["To"] == "manager@example.com" and msg["Cc"] == "shop@example.com" and msg["From"] == "shop@example.com"
@@ -161,7 +161,7 @@ def test_a_failed_letter_is_kept_and_repeated(tmp_path, fake_smtp):
     client = app.test_client()
     tok = login(client)
     fake_smtp.fail = {"send": True}
-    post(client, "/orders/%d/supplier-mail" % cid, tok, key="return", subject="Возврат", body="Прошу согласовать возврат.")
+    post(client, "/orders/%d/mim-mail" % cid, tok, key="return", subject="Возврат", body="Прошу согласовать возврат.")
     row = mail.listing_mails(conn)[0]
     assert row["status"] == "error" and "ошибкой" in row["error"] and fake_smtp.sent == []
     assert any(e["text"].startswith("Письмо поставщику «Возврат / согласование возврата» не отправлено") for e in orders.list_events(conn, cid))
@@ -246,5 +246,5 @@ def test_a_letter_gone_but_not_recorded_says_so_and_bad_inputs_are_refused(tmp_p
     assert len(fake_smtp.sent) == 1
     client = app.test_client()
     tok = login(client)
-    post(client, "/orders/%d/supplier-mail" % cid, tok, key="km", subject="КМ", body="без файла")
+    post(client, "/orders/%d/mim-mail" % cid, tok, key="km", subject="КМ", body="без файла")
     assert len(fake_smtp.sent) == 1                                                              # the KM letter never goes from an order
