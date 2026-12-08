@@ -1,0 +1,10 @@
+{# The plan of the month against its fact (finance_dash_plan.progress): `progress` in the context. #}
+<section class="dash-plan" aria-label="План месяца" data-dash-plan><div class="dash-plan-head"><h2>План на {{ progress.name|lower }}<span class="help-q" tabindex="0" data-tip="Факт — с 1-го числа по сегодня, те же цифры, что карточки Дашборда за эти дни. Прогноз по темпу: факт ÷ прошедшие дни × дни месяца. Для чистой прибыли расход, внесённый в начале месяца (аренда, реклама), тоже растягивается на месяц — в первые дни прогноз чистой ниже реального. План задаёт администратор: «Дашборд → План».">?</span></h2>
+<span class="muted small">{% if progress.over %}месяц закончился{% else %}прошло {{ progress.gone }} из {{ progress.days }} дн.{% endif %}</span></div>
+<div class="dash-plan-rows">{% for r in progress.rows %}<div class="dash-plan-row" data-plan="{{ r.key }}">
+<div class="dash-plan-top"><span class="dash-kpi-lbl">{{ r.name }}</span><b class="dash-plan-pct {{ 'ok' if r.forecast_pct >= 100 else 'low' }}">{{ r.pct|pct(0) }} %</b></div>
+<div class="dash-plan-val">{% if r.kind == "money" %}{{ r.fact|money }}{% else %}{{ r.fact }} шт{% endif %} <span class="muted">из {% if r.kind == "money" %}{{ r.plan|money }}{% else %}{{ r.plan }} шт{% endif %}</span></div>
+<div class="dash-plan-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ [r.pct, 100]|min|round|int }}" aria-label="{{ r.name }}: {{ r.pct|pct(0) }} % плана"><i class="fc" style="width:{{ [r.forecast_pct, 100]|min|round(1) }}%"></i><i class="ft" style="width:{{ [r.pct, 100]|min|round(1) }}%"></i></div>
+<div class="dash-plan-sub"><span>{% if progress.over %}итог месяца{% else %}прогноз {% if r.kind == "money" %}{{ r.forecast|money }}{% else %}{{ r.forecast }} шт{% endif %} · {{ r.forecast_pct|pct(0) }} %{% endif %}</span>
+<span>{% if r.left > 0 %}осталось {% if r.kind == "money" %}{{ r.left|money }}{% else %}{{ r.left }} шт{% endif %}{% else %}план выполнен{% endif %}</span></div></div>{% endfor %}</div>
+</section>
