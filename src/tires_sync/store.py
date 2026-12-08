@@ -513,6 +513,18 @@ CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, ki
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
 CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
+-- «B2B → Программы» (b2b_program.py, the owner 2026-12-07): the formats of a client («Продаёт» / «Выдаёт» / «Передаёт», any together;
+-- only «Продаёт» acts now), its level of each month (kind «bought»: by the tyres bought the month before; «issued» — «Выдаёт», the next
+-- PR; source first / recount / manual with a reason) and the program's prices of each position of a placed order (the recommended
+-- price = our Avito price, the client's price; guarded: the hidden guard of our earning shrank the discount).
+CREATE TABLE IF NOT EXISTS b2b_program_client (login TEXT PRIMARY KEY, sells INTEGER NOT NULL DEFAULT 0, issues INTEGER NOT NULL DEFAULT 0,
+    hands INTEGER NOT NULL DEFAULT 0, sells_since TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_program_month (login TEXT NOT NULL, month TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'bought', tier TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    PRIMARY KEY (login, month, kind));
+CREATE TABLE IF NOT EXISTS b2b_program_line (order_id INTEGER NOT NULL, goods_id TEXT NOT NULL, login TEXT NOT NULL, tier TEXT NOT NULL,
+    rec_unit INTEGER NOT NULL, price_unit INTEGER NOT NULL, guarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    PRIMARY KEY (order_id, goods_id));
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL
