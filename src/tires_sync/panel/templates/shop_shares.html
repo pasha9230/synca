@@ -1,0 +1,26 @@
+{# «Мои подборки» (routes_client_share, the owner 2026-12-08): each link with Копировать / WhatsApp / Telegram while it lives (3 days),
+   «Отключить»; «Показывать мой телефон покупателям» #}
+{% extends "shop_base.html" %}
+{% block title %}Мои подборки{% endblock %}
+{% block content %}
+<h1 class="shop-h1">Мои подборки</h1>
+<div class="shop-narrow">
+{% include "_shop_cabinet_nav.html" %}
+<section class="card card-body stack" id="phone">
+<form method="post" action="/shop/shares/phone" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="shop-check"><input type="checkbox" name="show" value="1"{% if phone_shown %} checked{% endif %}> Показывать мой телефон покупателям{% if phone %} ({{ phone|phone }}){% endif %}</label>
+{% if not phone %}<p class="small muted" style="margin:0">Телефон не указан: впишите его в «Профиль и контакты».</p>{% endif %}
+<div><button class="btn btn--secondary">Сохранить</button></div></form>
+</section>
+{% for s in shares %}<section class="card card-body stack" id="share-{{ s.id }}" data-share>
+<div><b>{{ s.title }}</b> <span class="muted small">· {{ s.count }} шин · {{ s.state }}{% if s.requests %} · заявок: {{ s.requests }}{% endif %} · просмотров: {{ s.views }}</span></div>
+{% if s.live %}<label class="field"><span class="label">Ссылка (действует до {{ s.expires_at[:16]|replace("T", " ") }} UTC)</span><input class="input" readonly value="{{ s.url }}" data-share-url></label>
+<div class="shop-share-actions"><button type="button" class="btn btn--secondary" data-copy hidden>Копировать</button>
+<a class="btn btn--secondary" href="{{ s.wa }}" rel="noopener noreferrer" target="_blank">WhatsApp</a>
+<a class="btn btn--secondary" href="{{ s.tg }}" rel="noopener noreferrer" target="_blank">Telegram</a>
+<form method="post" action="/shop/shares/{{ s.id }}/off" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray">Отключить</button></form></div>
+{% else %}<p class="small muted" style="margin:0">Ссылка больше не открывается. Продлить нельзя: соберите новую подборку в каталоге.</p>{% endif %}
+</section>{% else %}<section class="card card-body"><p class="muted" style="margin:0">Подборок пока нет. Отметьте шины в каталоге галочками и нажмите «Поделиться».</p></section>{% endfor %}
+</div>
+<script src="{{ url_for('static', filename='shop-share.js') }}" defer></script>
+{% endblock %}

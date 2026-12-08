@@ -1,0 +1,21 @@
+{# «Заявки покупателей» (routes_client_share, the owner 2026-12-08): the requests «Хочу эти шины» of the client's links — the status
+   (новая / в работе / продано / отказ) and «Оформить заказ» (the tyres of the set into the cart) #}
+{% extends "shop_base.html" %}
+{% block title %}Заявки покупателей{% endblock %}
+{% block content %}
+<h1 class="shop-h1">Заявки покупателей</h1>
+<div class="shop-narrow">
+{% include "_shop_cabinet_nav.html" %}
+{% for r in requests %}<section class="card card-body stack" data-request>
+<div><b>{{ r.name }}</b> · <a class="shop-support-tel" href="tel:{{ r.phone }}">{{ r.phone|phone }}</a> <span class="badge{% if r.status == 'new' %} badge--warn{% endif %}">{{ r.status_label }}</span></div>
+<div class="small muted">Подборка «{{ r.title }}» · {{ r.created_at[:16]|replace("T", " ") }} UTC</div>
+{% if r.comment %}<p style="margin:0">{{ r.comment }}</p>{% endif %}
+<div class="shop-share-actions">
+<form method="post" action="/shop/requests/{{ r.id }}" class="shop-share-actions"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="sr-only" for="st-{{ r.id }}">Статус</label><select class="select" id="st-{{ r.id }}" name="status">{% for key, label in statuses.items() %}<option value="{{ key }}"{% if key == r.status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<button class="btn btn--secondary">Сохранить</button></form>
+<form method="post" action="/shop/requests/{{ r.id }}/order" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary">Оформить заказ</button></form>
+</div>
+</section>{% else %}<section class="card card-body"><p class="muted" style="margin:0">Заявок пока нет. Они появятся, когда покупатель нажмёт «Хочу эти шины» на странице вашей подборки.</p></section>{% endfor %}
+</div>
+{% endblock %}
