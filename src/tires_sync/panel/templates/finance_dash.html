@@ -25,6 +25,7 @@
 <div class="dash-filter-btns"><button class="btn btn--primary">Показать</button>{% if d.chosen %} <a class="btn btn--secondary" href="/dashboard?p={{ d.kind }}&from={{ d.start }}&to={{ d.end }}">Сбросить срезы</a>{% endif %}</div></form>
 {% if d.imported %}<p class="small muted">Проверенные периоды (импорт) в расчёте: {% for a, b in d.imported %}{{ a|day }}–{{ b|day }}{% if not loop.last %}, {% endif %}{% endfor %} — по строкам файла; менеджера и сезона в файле нет.</p>{% endif %}
 
+{% set hl = d.more.headline %}<p class="dash-headline" data-dash-headline>{{ hl.text }}{% if hl.main %} <b>Главное:</b> {{ hl.main }}.{% endif %}</p>
 {% if d.plan %}{% with progress = d.plan %}{% include "_dash_plan_progress.html" %}{% endwith %}{% elif can_plan and not d.chosen %}<p class="small muted" data-dash-no-plan>План на этот месяц не задан — <a href="/dashboard/plan?m={{ d.end[:7] }}">задать план</a>.</p>{% endif %}
 <section class="dash-kpis" aria-label="Главные цифры" data-dash-kpis><h2 class="sr-only">Главные цифры</h2>
 {% for k in ch.kpis %}<div class="dash-kpi" data-kpi="{{ k.key }}"><div class="dash-kpi-lbl">{{ k.name }}</div>
@@ -32,9 +33,12 @@
 <div class="dash-kpi-sub"><span>{{ k.extra }}</span>{{ delta(k) }}</div><svg class="dash-spark" data-spark="{{ loop.index0 }}" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true"></svg></div>{% endfor %}
 </section>
 
-<section class="dash-signals" aria-label="Точки роста и просадки" data-dash-signal-list>
-{% for s in d.signals %}<div class="dash-sig {{ 'bad' if s.level == 'warn' else 'warn' }}" data-signal="{{ s.key }}"><span class="dash-sig-ic" aria-hidden="true">!</span><div><b>{{ s.title }}</b><span>{{ s.text }}</span><span><b class="dash-inline">Что сделать:</b> {{ s.advice }}{% if s.href %} <a href="{{ s.href }}" data-signal-link>{{ s.link or "Открыть" }}</a>{% endif %}</span></div></div>
-{% else %}<div class="dash-sig good"><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сигналов нет</b><span>Всё в пределах порогов.</span></div></div>{% endfor %}
+<section class="dash-todo" aria-label="Что сделать" data-dash-signal-list data-dash-todo><div class="dash-todo-head"><h2>Что сделать<span class="help-q" tabindex="0" data-tip="Что требует внимания за период: сначала важное (красное), потом подсказки. Каждая строка — кнопка в нужный раздел. Пороги — внизу блока. «Скрыть на неделю» прячет строку только у вас в этом браузере.">?</span></h2><span class="muted small" data-todo-count>{{ d.more.actions|length }}</span></div>
+{% for s in d.more.actions %}<div class="dash-sig {{ 'bad' if s.level == 'warn' else 'warn' }}" data-signal="{{ s.key }}"><span class="dash-sig-ic" aria-hidden="true">!</span><div class="dash-sig-body"><b>{{ s.title }}</b><span>{{ s.text }}</span><span><b class="dash-inline">Что сделать:</b> {{ s.advice }}</span></div>
+<div class="dash-sig-act">{% if s.href %}<a class="btn btn--secondary btn--sm" href="{{ s.href }}" data-signal-link>{{ s.link }}</a>{% endif %}<button type="button" class="dash-hide" data-todo-hide="{{ s.key }}" hidden>Скрыть на неделю</button></div></div>
+{% else %}<div class="dash-sig good"><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сейчас ничего срочного</b><span>Всё в пределах порогов.</span></div></div>{% endfor %}
+<div class="dash-sig good" data-todo-none hidden><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сейчас ничего срочного</b><span>Остальное скрыто на неделю.</span></div></div>
+<p class="small muted" data-todo-hidden hidden>Скрыто на неделю: <span data-todo-hidden-n>0</span> · <button type="button" class="dash-hide" data-todo-show>Показать все</button></p>
 <details class="dash-thresholds"><summary class="small">Пороги сигналов</summary>
 <form method="post" action="/dashboard/settings" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-top:var(--s-2)" data-dash-settings>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ keep }}">
@@ -44,6 +48,17 @@
 </section>
 
 <div class="dash-grid">
+{% set fl = d.more.flow %}<section class="dash-card c6" data-chart-card="flow"><div class="dash-card-head"><div><h3>Куда ушли деньги<span class="help-q" tabindex="0" data-tip="Выручка → закупка → наценка → расходы → чистая прибыль, те же суммы, что карточки и «Из наценки в чистую прибыль». Ниже — доли участников за те же дни, как в «Финансы → Раздел прибыли» (без среза).">?</span></h3><div class="dash-hint">{{ d.start|day }} — {{ d.end|day }}</div></div></div>
+{% if fl %}<ul class="dash-flow" data-dash-flow>{% for s in fl.steps %}<li{% if s.total %} class="dash-strong"{% endif %}><span>{{ s.name }}</span><span class="num">{{ s.amount|money }}</span></li>{% endfor %}</ul>
+{% if fl.people %}<h4 class="dash-sub">Доли участников</h4><div class="table-x"><table class="table small" data-dash-people><thead><tr><th>Участник</th><th>Доля прибыли</th><th>Итог</th></tr></thead><tbody>
+{% for p in fl.people %}<tr><td>{{ p.name }}</td><td class="num">{{ p.share|money }}</td><td>{{ p.todo }}</td></tr>{% endfor %}</tbody></table></div><p class="small muted"><a href="/finance/split?from={{ d.start }}&to={{ d.end }}">Подробно в «Разделе прибыли»</a></p>
+{% elif d.chosen %}<p class="small muted">Доли участников — только без среза.</p>{% endif %}
+{% else %}{{ empty() }}{% endif %}</section>
+
+{% set mx = d.more.matrix %}<section class="dash-card c6" data-chart-card="matrix"><div class="dash-card-head"><div><h3>Объём × наценка на шину<span class="help-q" tabindex="0" data-tip="Самые продаваемые размеры периода делятся на 4 группы: продаём много или мало (граница — середина списка) и наценка на шину выше или ниже средней за период. Только подсказка: цены здесь не меняются.">?</span></h3><div class="dash-hint">{% if mx %}средняя наценка {{ mx.avg|money }} на шину{% else %}размеры периода{% endif %}</div></div></div>
+{% if mx %}<div class="dash-quads">{% for q in mx.groups %}<div class="dash-quad q-{{ q.key }}" data-quad="{{ q.key }}"><b>{{ q.name }}</b><span class="muted small">{{ q.text }}</span>
+{% if q.rows %}<ul>{% for r in q.rows %}<li><span>{{ r.name }}</span><span class="num">{{ r.pieces }} шт · {{ r.profit_per_tyre|money }}</span></li>{% endfor %}</ul>{% else %}<p class="muted small">—</p>{% endif %}</div>{% endfor %}</div>
+{% else %}{{ empty("Мало размеров с продажами за период") }}{% endif %}</section>
 <section class="dash-card c8" data-chart-card="trend"><div class="dash-card-head"><div><h3>Оборот и наценка<span class="help-q" tabindex="0" data-tip="Сумма продаж и наценка (до расходов) по дням или неделям выбранного периода. Пунктир — оборот прошлого периода той же длины, день к дню.">?</span></h3><div class="dash-hint">Сплошная — этот период, пунктир — прошлый</div></div>{{ tools(step=True) }}</div>
 {% if ch.has_sales %}<div class="dash-legend"><span><i class="s1"></i>Оборот</span><span><i class="s2"></i>Наценка</span><span><i class="dash"></i>Оборот, прошлый период</span></div>
 <div class="dash-box"><canvas id="dash-trend" role="img" aria-label="График оборота и наценки"></canvas></div>
