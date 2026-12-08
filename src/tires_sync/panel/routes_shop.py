@@ -267,7 +267,7 @@ def _listed_delivery(conn, login: str, f, phone: str, name: str):
     if not b2b_clients.addresses(conn, login):                # no approved address: typed by hand as before
         return None
     if not aid:                                               # approved addresses: the delivery goes to one of them (the owner 2026-12-07)
-        raise shop_cart.CartError("Выберите адрес доставки из списка. Нужен другой — заявка в «Профиле».", "address_id")
+        raise shop_cart.CartError("Выберите адрес доставки из списка. Нужен другой — заявка в «Личном кабинете».", "address_id")
     fields = b2b_clients.delivery_of(conn, login, aid, phone, name)
     if fields is None:
         raise shop_cart.CartError("Этого адреса больше нет: выберите другой.", "address_id")
@@ -557,7 +557,7 @@ def register(app) -> None:
         except (shop_cart.CartError, users.UserError) as err:
             return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
                          form=f, error=str(err)), 400
-        flash("Профиль сохранён.", "ok")
+        flash("Данные сохранены.", "ok")
         return redirect("/shop/profile")
 
     @app.route("/shop/address-request", methods=["POST"])
