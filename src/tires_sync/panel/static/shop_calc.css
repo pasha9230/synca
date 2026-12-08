@@ -1,4 +1,4 @@
-/* «Шинный калькулятор» of the client (/shop/calc, shop_calc.html): the colours of shop.css (--cl-*), nothing of its own */
+/* «Шинный калькулятор» of the client (/shop/calc, shop_calc.html): the colours of shop.css (--cl-*); the verdict: green / yellow / red as the badges of the catalog */
 .shop-calc{display:flex;flex-direction:column;gap:16px;max-width:860px}
 .shop-calc-sub{margin:0}
 .shop-calc-form{display:flex;flex-direction:column;gap:16px}

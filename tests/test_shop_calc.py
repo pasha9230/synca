@@ -94,9 +94,11 @@ def test_whats_new_has_the_express_tour_of_the_client(tmp_path):
     """«Что нового → Экспресс-тур» (the owner 2026-12-08): the steps of the panel as it is, «Пройти тур на странице» = /tour/again."""
     app, client, conn, _ = make_shop(tmp_path)
     updates = page(client, "/whats-new")
-    assert 'href="/whats-new?tab=tour"' in updates and "Пройти тур на странице" not in updates
+    assert 'href="/whats-new?tab=tour"' in updates and "Экспресс-тур по панели" not in updates
+    assert 'action="/tour/again" class="shop-express-start"' not in updates
     html = page(client, "/whats-new?tab=tour")
-    assert "Экспресс-тур по панели" in html and "Пройти тур на странице" in html and 'action="/tour/again"' in html
+    assert "Экспресс-тур по панели" in html and "Пройти тур на странице" in html
+    assert 'action="/tour/again" class="shop-express-start"' in html
     for section in ("Каталог", "Корзина", "Мои заказы", "Шинный калькулятор", "Личный кабинет"):
         assert section in html, section
     for never in ("гарант", "оплат", "рабочих дн", "срок доставки"):         # nothing the panel does not do or promise

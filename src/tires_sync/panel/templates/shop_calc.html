@@ -11,7 +11,7 @@
 {% for prefix, label, size in (("a", "Было (штатный размер)", c.a), ("b", "Стало (новый размер)", c.b)) %}
 <fieldset class="shop-calc-size"><legend>{{ label }}</legend><div class="shop-calc-three">
 {% for key, name, values, value in (("w", "Ширина", widths, size[0]), ("p", "Профиль", profiles, size[1]), ("d", "Диаметр", diameters, size[2])) %}
-<label class="field"><span class="label">{{ name }}</span><select class="select" name="{{ prefix }}{{ key }}" data-calc-in>{% for x in values %}<option value="{{ x }}"{% if x == value %} selected{% endif %}>{% if key == "d" %}R{% endif %}{{ x }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">{{ name }}</span><select class="select" name="{{ prefix }}{{ key }}">{% for x in values %}<option value="{{ x }}"{% if x == value %} selected{% endif %}>{% if key == "d" %}R{% endif %}{{ x }}</option>{% endfor %}</select></label>
 {% endfor %}</div></fieldset>
 {% endfor %}
 <div><button class="btn btn--primary" data-calc-submit>Посчитать</button></div>
