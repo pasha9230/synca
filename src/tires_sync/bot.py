@@ -271,7 +271,7 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
     phone = clients.normalize(event.get("phone") or "") if event.get("phone") else ""
     shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "")
     note(conn, d["id"], "in", shown or "[сообщение без текста]", now)
-    before = json.loads(json.dumps(d["state"]))
+    conn.commit()                                     # the message is kept whatever the answer does
     try:
         if phone:
             out = _phone(conn, d, phone, now, load)
@@ -285,7 +285,6 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
         conn.rollback()
         log.exception("the bot failed on a message")
         out = [{"text": "Не получилось ответить. Попробуйте ещё раз или нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
-        d["state"] = before
     _save(conn, d, now)
     conn.commit()
     return d, out
@@ -394,7 +393,33 @@ def _over_limit(d, now) -> bool:
     return False
 
 
+REPEAT_MINUTES = 30                    # «Хочу эти» of the same tyres again within this time: the order made is told, no second one
+
+
+def _made_order(conn, d, goods_id: str, now: str) -> Optional[int]:
+    """An order of the bot with these tyres for this phone made in the last REPEAT_MINUTES (a second press, a press of another worker)."""
+    since = (datetime.fromisoformat(now[:19]) - timedelta(minutes=REPEAT_MINUTES)).isoformat(timespec="seconds")
+    row = conn.execute("SELECT c.id FROM order_card c JOIN order_item i ON i.order_id = c.id WHERE c.source = 'bot' AND c.client_phone = ? "
+                       "AND i.goods_id = ? AND c.created_at >= ? ORDER BY c.id DESC LIMIT 1", (d["phone"], goods_id, since)).fetchone()
+    return row[0] if row else None
+
+
+def _open_callback(conn, d) -> bool:
+    """A task «Перезвонить» of the bot for this phone is still open: a second «Позвоните мне» makes none."""
+    client = clients._by_phone(conn, d["phone"])
+    return bool(client) and conn.execute("SELECT 1 FROM callback_task WHERE client_id = ? AND created_by = 'bot' AND done_at IS NULL "
+                                         "AND cancelled_at IS NULL LIMIT 1", (client,)).fetchone() is not None
+
+
 def _do(conn, d, action: dict, now, load) -> List[Out]:
+    if action.get("kind") == "buy":
+        made = _made_order(conn, d, str(action.get("goods") or ""), now)
+        if made:
+            return [{"text": "Заявка №%d на эти шины уже принята. Менеджер свяжется с вами по номеру %s." % (made, clients.display(d["phone"])),
+                     "buttons": [[("Новый подбор", "new")]]}]
+    elif _open_callback(conn, d):
+        return [{"text": "Заявка уже передана менеджеру: он перезвонит на номер %s." % clients.display(d["phone"]),
+                 "buttons": [[("Новый подбор", "new")]]}]
     if _over_limit(d, now):
         return [{"text": "Заявки за сегодня уже переданы менеджеру. Он свяжется с вами."}]
     if action.get("kind") == "buy":

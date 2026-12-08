@@ -766,7 +766,7 @@ def register(app) -> None:
     def settings_channel_switch(key):
         conn = get_conn()
         channel = _channel(key)
-        if channels.extra_of(channel) is None:
+        if channels.extra_of(channel) is None or _is_bot(conn, channel):     # the bot's channel: on/off in «Подключения → Боты»
             abort(404)
         on = request.form.get("on") == "1"
         channels.set_extra_enabled(conn, channels.extra_of(channel), on, now_iso(), author())
@@ -779,7 +779,7 @@ def register(app) -> None:
     def settings_channel_delete(key):
         conn = get_conn()
         channel = _channel(key)
-        if channels.extra_of(channel) is None:
+        if channels.extra_of(channel) is None or _is_bot(conn, channel):     # the bot's channel: on/off in «Подключения → Боты»
             abort(404)
         try:
             channels.delete_extra(conn, channels.extra_of(channel), now_iso(), author())
