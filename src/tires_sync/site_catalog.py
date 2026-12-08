@@ -59,6 +59,7 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
     offers = list(offers)
     site = channels.site_settings(conn, settings, offers) if site is None else site
     at_points = point_stock(conn)
+    own = own_photos(conn)
     out = {}
     for o in offers:
         if not (100 <= int(o.width) <= 400 and 0 <= int(o.height) <= 100 and 10 <= int(o.diameter) <= 30):
@@ -83,12 +84,32 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
                 "title": title[:500], "width": int(o.width), "profile": int(o.height), "diameter": int(o.diameter),
                 "loadIndex": str(o.load or "")[:20], "speedIndex": str(o.speed or "")[:10], "season": o.season.value, "studded": bool(o.studded),
                 "runflat": bool(o.runflat), "xl": bool(o.xl), "carType": "C" if car == "C" else "", "homologation": o.homologation or "",
-                "country": o.country or "", "dotYear": _year(o.mnf_year), "images": [],
+                "country": o.country or "", "dotYear": _year(o.mnf_year), "images": images(own, o),
                 "offer": {"id": o.goods_id, "price": int(price), "price4": int(price) * 4, "totalQty": total, "stock": stock, "available": True}}
         inner = {"code": o.code or "", "name": title[:200], "brand_key": o.brand_key, "season": o.season.value, "diameter": int(o.diameter),
                  "territory": o.territory_rn or "", "base_price": float(o.base_price)}
         out[o.goods_id] = (tire, inner)
     return out
+
+
+def own_photos(conn):
+    """Our own photos of the tires for the site (photo_library.own_photos_for): the links the primary account sends to Avito, else
+    those of the first other account that has them; None when own photos are off or no account has them."""
+    from . import connections, photo_library
+    ids = [connections.PRIMARY_ACCOUNT] + [a["id"] for a in connections.list_accounts(conn) if a["id"] != connections.PRIMARY_ACCOUNT]
+    for account_id in ids:
+        found = photo_library.own_photos_for(conn, account_id, connections.photo_address(conn, account_id))
+        if found is not None and found.by_set:
+            return found
+    return None
+
+
+def images(own, offer) -> List[str]:
+    """The photos of one tire on the site, the best first: as the ad of one tire on Avito (photo_library.image_urls with is_pack False:
+    three_quarter, set4, the card of one tire, crop), then the supplier's link. Only https, no repeats, not more than 10."""
+    from . import photo_library
+    urls = photo_library.image_urls(own, offer, False, (offer.image or "").strip() or None)
+    return [u for u in urls if u.lower().startswith("https://")][:photo_library.MAX_IMAGES]
 
 
 def _hash(tire: dict) -> str:
