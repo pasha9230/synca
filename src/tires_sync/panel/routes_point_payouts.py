@@ -160,6 +160,9 @@ def register(app) -> None:
                 got[key] = round(got[key] + value, 2)
             if e["due"]:
                 got["due_items"].append("%d|%s" % (e["point_id"], e["item"]))
+        for pid, got in summary.items():               # «Рассчитан (всё)»: «Сняли с кассы» only against what is owed (net_cash)
+            mine = [e for e in found if e["point_id"] == pid and e["due"]]
+            got["pay"] = round(sum(e["due"] for e in point_payouts.net_cash(mine)), 2)
         for w in waiting:
             summary[w["point_id"]]["waiting"] = round(summary[w["point_id"]]["waiting"] + w["expected"], 2)
             summary[w["point_id"]]["waiting_pieces"] += int(w["pieces"] or 0)
@@ -276,7 +279,8 @@ def register(app) -> None:
         point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
         found = point_metrics.report(conn, start, end, point_id)
         return render_template("points_analytics.html", start=start, end=end, names=names, point_id=point_id, rows=found["rows"],
-                               total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES)
+                               total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES,
+                               cash_waiting=sum(point_cash.waiting_count(conn).values()))
 
     @app.route(PAGE + "/settle", methods=["POST"])
     @login_required

@@ -162,6 +162,35 @@ def ledger_report(conn, start: str, end: str, today: str) -> dict:
     return order_report.build(conn, min(start, LEDGER_FROM), max(end, today))
 
 
+def net_cash(entries: List[dict]) -> List[dict]:
+    """The items of one «Рассчитан» / «Закрыть расчёт» with «Сняли с кассы» counted only against what the point is owed in it (the owner
+    2026-12-08: the debt of a point is covered by its accruals, never written off by a settle): per point, the withdrawals (oldest first)
+    take at most the sum of the other items picked; the rest of a withdrawal stays owed back (its item keeps a smaller «Снято с кассы»).
+    A withdrawal with nothing to net is left out."""
+    room: Dict[int, float] = {}
+    for e in entries:
+        if e["kind"] != "cash":
+            room[e["point_id"]] = round(room.get(e["point_id"], 0.0) + e["due"], 2)
+    room = {k: max(0.0, v) for k, v in room.items()}
+    out = []
+    for e in sorted(entries, key=lambda e: (e["kind"] != "cash", e["day"], e["item"])) if any(e["kind"] == "cash" for e in entries) else entries:
+        if e["kind"] == "cash" and e["due"] < 0:
+            take = round(min(-e["due"], room.get(e["point_id"], 0.0)), 2)
+            if take <= 0:
+                continue
+            room[e["point_id"]] = round(room[e["point_id"]] - take, 2)
+            e = dict(e, due=-take)
+        out.append(e)
+    if len(out) != len(entries) or any(e["kind"] == "cash" for e in entries):
+        out.sort(key=lambda e: (e["day"], e["point"], e["order"] or 0, e["item"]))
+    return out
+
+
+def cash_base_ids(conn) -> set:
+    """The point_paid rows that are withdrawals themselves («Сняли с кассы»), not a settle of them."""
+    return {r[0] for r in conn.execute("SELECT paid_id FROM point_cash WHERE paid_id IS NOT NULL")}
+
+
 def _paid_row(conn, row_id: int) -> float:
     row = conn.execute("SELECT amount FROM point_paid WHERE id = ? AND cancelled_at IS NULL", (int(row_id),)).fetchone()
     return round(row[0], 2) if row else 0.0
@@ -189,7 +218,7 @@ def settle(conn, chosen: Iterable[Tuple[int, str]], start: str, end: str, now: s
     conn.execute("BEGIN IMMEDIATE")
     try:
         known = {(e["point_id"], e["item"]): e for e in items(conn, start, end, report=ledger_report(conn, start, end, today or now[:10]))}
-        picked = [known[k] for k in sorted(chosen) if k in known and known[k]["due"]]
+        picked = net_cash([known[k] for k in sorted(chosen) if k in known and known[k]["due"]])
         if not picked:
             raise PayoutError("Нечего отмечать: эти позиции уже рассчитаны или не входят в период.")
         amount = round(sum(e["due"] for e in picked), 2)
@@ -258,8 +287,10 @@ def unsettle_many(conn, chosen: Iterable[Tuple[int, str]], now: str, author: str
     the items not paid are skipped. Returns {count, amount}."""
     count, amount = 0, 0.0
     paid = paid_items(conn)
+    base = cash_base_ids(conn)                         # «Сняли с кассы» itself is not a settle: never «returned to the debt» here
+    paid = {k: v for k, v in paid.items() if any(i not in base for i in v["ids"])}
     picked = [k for k in sorted({(int(p), str(i)) for p, i in chosen}) if k in paid]
-    ids = [i for k in picked for i in paid[k]["ids"]]
+    ids = [i for k in picked for i in paid[k]["ids"] if i not in base]
     for chunk in range(0, len(ids), 500):                 # a payment of a closed period refuses it all, before anything changes
         part = ids[chunk:chunk + 500]
         for (paid_day,) in conn.execute("SELECT DISTINCT substr(paid_at, 1, 10) FROM point_paid WHERE id IN (%s) ORDER BY 1"
@@ -821,7 +852,7 @@ def close_preview(conn, upto, point_id, today: str, report: Optional[dict] = Non
     per = {pid: {"point_id": pid, "point": name, "count": 0, "amount": 0.0, "unpaid": 0.0, "extra": 0.0, "over": 0.0, "cash": 0.0, "later_count": 0,
                  "later_amount": 0.0, "waiting_count": 0, "waiting_pieces": 0, "waiting_sum": 0.0} for pid, name in names.items()}
     picked = []
-    for e in items(conn, LEDGER_FROM, upto, point_id, report):
+    for e in net_cash([e for e in items(conn, LEDGER_FROM, upto, point_id, report) if e["due"]]):
         if e["due"] and e["point_id"] in per:
             got = per[e["point_id"]]
             got["count"] += 1

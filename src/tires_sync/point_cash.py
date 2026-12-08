@@ -137,6 +137,17 @@ def confirm(conn, ids: Iterable[int], now: str, author: str) -> int:
 def cancel(conn, cash_id: int, reason, now: str, author: str) -> float:
     """«Отменить снятие» (the office, a reason): the payment row is cancelled, «К выплате» grows back. Refused in a closed period, and while
     a settle of the office has netted it (cancel that settle first). Returns the sum."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                     # one write at a time: a settle pressed meanwhile is seen below
+    try:
+        return _cancel(conn, cash_id, reason, now, author)
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _cancel(conn, cash_id: int, reason, now: str, author: str) -> float:
     found = _row(conn, cash_id)
     if found is None:
         raise PayoutError("Такого снятия нет.")
@@ -155,7 +166,10 @@ def cancel(conn, cash_id: int, reason, now: str, author: str) -> float:
         raise PayoutError("Снятие уже учтено в расчёте с точкой («Рассчитан» или «Закрыть расчёт»): сначала отмените тот расчёт.")
     if found["paid_id"]:
         conn.execute("UPDATE point_paid SET cancelled_at = ?, cancelled_by = ? WHERE id = ? AND cancelled_at IS NULL", (now, author, found["paid_id"]))
-    conn.execute("UPDATE point_cash SET cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?", (now, author, reason, found["id"]))
+    cur = conn.execute("UPDATE point_cash SET cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ? AND cancelled_at IS NULL",
+                       (now, author, reason, found["id"]))
+    if not cur.rowcount:
+        raise PayoutError("Это снятие уже отменено.")
     store.write_audit(conn, now, author, "point_cash_cancel", {"id": found["id"], "point": found["point_id"], "amount": found["amount"],
                                                                "day": found["day"], "reason": reason})
     return found["amount"]

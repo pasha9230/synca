@@ -104,12 +104,34 @@ def test_unsettle_of_a_withdrawal_only_takes_back_the_settle(tmp_path):
     item = "cash:%d" % cash["id"]
     with pytest.raises(point_payouts.PayoutError):
         point_payouts.unsettle(conn, a, item, NOW, "owner")
-    point_payouts.settle(conn, [(a, item)], "2026-10-23", TODAY, "2026-12-15T13:00:00", "owner", today=TODAY)
+    with pytest.raises(point_payouts.PayoutError):                                           # alone: nothing to net it against
+        point_payouts.settle(conn, [(a, item)], "2026-10-23", TODAY, "2026-12-15T13:00:00", "owner", today=TODAY)
+    with pytest.raises(point_payouts.PayoutError):                                           # «Вернуть в долг» skips the withdrawal itself
+        point_payouts.unsettle_many(conn, [(a, item)], NOW, "owner")
+    point_payouts.settle(conn, [(a, item), (a, "order:1")], "2026-10-23", TODAY, "2026-12-15T13:00:00", "owner", today=TODAY)
     conn.commit()
-    assert _due(conn, a) == 1550                                                              # «Рассчитан» alone: the point gave it back
-    assert point_payouts.unsettle(conn, a, item, "2026-12-15T14:00:00", "owner") == -500
+    assert _due(conn, a) == 1050                                                              # order:1 (300) covered by the withdrawal
+    assert point_payouts.balance(conn, a, TODAY)["cash"] == -200                              # 200 of it is still against the point
+    done = point_payouts.unsettle_many(conn, [(a, item), (a, "order:1")], "2026-12-15T14:00:00", "owner")
     conn.commit()
-    assert _due(conn, a) == 1050 and point_cash.listing(conn, TODAY, TODAY, a)[0]["state"] == "wait"
+    assert done["count"] == 2 and _due(conn, a) == 1050 and point_cash.listing(conn, TODAY, TODAY, a)[0]["state"] == "wait"
+
+
+def test_a_settle_or_a_closing_never_writes_off_the_debt(tmp_path):
+    conn = db(tmp_path)
+    a, b = base(conn)
+    point_cash.add(conn, a, TODAY, 4550, "", NOW, "gamma", today=TODAY)
+    conn.commit()
+    assert _due(conn, a) == -3000
+    found = point_payouts.close_preview(conn, TODAY, a, TODAY)
+    assert found["amount"] == 0                                                               # 1 550 owed − 1 550 of the withdrawal
+    point_payouts.close_period(conn, TODAY, a, "2026-12-15T13:00:00", "owner", {a: 0}, today=TODAY)
+    conn.commit()
+    assert _due(conn, a) == -3000                                                             # the debt stays, nothing returned in the DDS
+    assert sum(p["amount"] for p in finance_ledger.point_payments(conn, TODAY) if p["point_id"] == a) == 4550
+    sell(conn, 9, a, day=TODAY)
+    conn.commit()
+    assert _due(conn, a) == -2700                                                             # an accrual covers it
 
 
 def test_the_office_confirms_and_cancels_with_a_reason(tmp_path):
