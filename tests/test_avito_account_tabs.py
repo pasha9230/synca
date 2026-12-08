@@ -17,7 +17,7 @@ BEFORE = {
     "/accounts/1/addresses": None,                                        # the addresses form: its own tests (test_panel_addresses)
     "/accounts/1/addresses/split": [("csrf", "tok"), ("on", "1")],        # «Не повторять адрес на других аккаунтах» (2026-12-05): new on «Адреса»
     "/connections/accounts": [("csrf", "tok"), ("name", "")],
-    "/connections/accounts/1/brand-pricing": [("brands", ""), ("csrf", "tok")],
+    # «Наценка по брендам» and «Бренды» (2026-12-07): «Настройки → Каналы продаж» now, the tabs keep a link there
     "/connections/accounts/1/contact-name": [("contact_name", ""), ("csrf", "tok")],
     "/connections/accounts/1/exclude-types": None,                        # checkboxes: checked below by name
     "/connections/accounts/1/keys": [("client_id", ""), ("client_secret", ""), ("csrf", "tok")],
@@ -26,7 +26,7 @@ BEFORE = {
     "/connections/accounts/1/photo-base": [("base", ""), ("csrf", "tok")],
     "/connections/accounts/1/photo-style": [("border", ""), ("corner", "bottom-right"), ("crop", ""), ("csrf", "tok"), ("label", ""), ("quality", "")],
     "/connections/accounts/1/price-push": None,
-    "/connections/accounts/1/pricing": [("csrf", "tok"), ("delta", "0.0"), ("min_stock", "")],
+    "/connections/accounts/1/pricing": [("csrf", "tok"), ("min_stock", "")],     # the delta: «Каналы продаж» (2026-12-07); kept as it is
     "/connections/accounts/1/problems-to": [("csrf", "tok"), ("problems_to", "")],
     "/connections/accounts/1/responsible": [("csrf", "tok"), ("responsible", "")],
     "/connections/accounts/1/sheet-label": [("csrf", "tok"), ("sheet_label", "")],
@@ -143,7 +143,7 @@ def test_the_tabs_and_every_block_in_its_tab(tmp_path):
     app, conn, client = setup(tmp_path)
     page = client.get("/connections/avito/1").get_data(as_text=True)
     tabs = re.findall(r'data-acc-tab="([a-z]+)"', page)
-    assert tabs == ["main", "ads", "addr", "price", "stock", "conn"]
+    assert tabs == ["main", "ads", "brands", "addr", "price", "stock", "conn"]     # «Бренды» (2026-12-07): new
     panes = {m.group(1): m.start() for m in re.finditer(r'<div class="acc-pane" id="pane-([a-z]+)"', page)}
     assert list(panes) == tabs
     order = sorted(panes.items(), key=lambda kv: kv[1])

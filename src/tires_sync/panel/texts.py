@@ -59,6 +59,8 @@ def audit_text(entry: dict) -> str:
         return "Публикация аккаунта %s %s" % (d.get("account_id", "?"), "включена" if d.get("live") else "выключена")
     if action == "account_addresses":
         return "Изменены Авито адреса аккаунта %s" % d.get("account_id", "?")
+    if action == "account_brands":
+        return "Бренд %s в аккаунте %s: %s" % (d.get("brand", "?"), d.get("account_id", "?"), "выгружается" if d.get("on") else "не выгружается")
     if action == "account_addr_split":
         return "«Не повторять адрес на других аккаунтах» в аккаунте %s %s" % (d.get("account_id", "?"), "включено" if d.get("on") else "выключено")
     if action == "point_rule":
@@ -420,6 +422,27 @@ def _b2b_changes(changes) -> str:
     return "; ".join("%s %s → %s" % (B2B_FIELDS.get(k, _q(k)), _q(v[0] or "—"), _q(v[1] or "—"))
                      for k, v in changes.items() if isinstance(v, list) and len(v) == 2) or "?"
 
+PROGRAM_MODELS = (("sells", "Продаёт"), ("issues", "Выдаёт"), ("hands", "Передаёт"))
+PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой"}
+
+
+def _program_models(value) -> str:
+    """«Продаёт, Выдаёт» of b2b_program.set_models; none ticked — «нет»."""
+    if not isinstance(value, dict):
+        return "?"
+    return ", ".join(name for key, name in PROGRAM_MODELS if value.get(key)) or "нет"
+
+
+def _program_settings_text(d: dict) -> str:
+    """«включено; Старт 0+ 2 % · Партнёр 12+ 3 % · …; предохранитель 3 %» of b2b_program.save_settings (the new settings)."""
+    now = d.get("now") if isinstance(d.get("now"), dict) else {}
+    tiers = " · ".join("%s %s+ %s %%" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("pct")))
+                       for t in now.get("tiers") or [] if isinstance(t, dict))
+    return "%s; %s; первый месяц — %s; предохранитель %s %% от закупки; бонус передачи %s" % (
+        "включены" if now.get("on") else "выключены", tiers or "?", PROGRAM_TIERS.get(now.get("first"), _q(now.get("first"))),
+        _q(now.get("guard_pct")), ("%s ₽" % _q(now.get("hand_bonus"))) if now.get("hand_bonus") not in ("", None) else "не задан")
+
+
 def _client_terms_text(d: dict) -> str:
     """«Условия клиента ivan: до R17 10 → 12 %, бренды +2 −1»; the role's conditions are «роли «Клиент»». Only %s and brand keys."""
     pct = lambda v: "—" if v is None else "%g" % v if isinstance(v, (int, float)) else _q(v)
@@ -568,6 +591,11 @@ _MORE_TEXTS = {
     "b2b_lead_rejected": lambda d: "Заявка «Стать партнёром» №%s отклонена: %s" % (d.get("lead", "—"), _q(d.get("reason"))),
     "b2b_lead_client": lambda d: "Заявка «Стать партнёром» №%s: создан клиент %s" % (d.get("lead", "—"), _q(d.get("login"))),
     "site_lead": lambda d: "Заявка с сайта «Стать партнёром» №%s: уведомлены %s" % (d.get("lead", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
+    "b2b_program_settings": lambda d: "B2B → Программы: %s" % _program_settings_text(d),
+    "b2b_program_models": lambda d: "Клиент %s: форматы %s → %s" % (_q(d.get("login")), _program_models(d.get("was")), _program_models(d.get("now"))),
+    "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
+        _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))),
+        _q(d.get("reason"))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),
@@ -584,6 +612,18 @@ _MORE_TEXTS = {
     "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s" % (
         d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else "",
         "" if "hook" not in d else ", вебхук " + ("задан" if d.get("hook") else "не задан")),
+    "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
+        "; ".join(d.get("changes") or []) or "без изменений",
+        "" if d.get("then") is None else " (было на сайте %s, станет %s)" % (d.get("now", "—"), d.get("then"))),
+    "channel_export": lambda d: "Каналы продаж · %s · %s: %s%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""), d.get("block", "?"),
+        ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "", (" вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else ""),
+    "channel_markup": lambda d: "Каналы продаж · %s · %s %s %s: %s → %s п. п.%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""),
+        d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("was", 0), d.get("delta", 0),
+        (" с %s" % d.get("from")) if d.get("planned") else ""),
+    "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
+    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
     "site_webhook_secret": lambda d: "Выпущен новый секрет вебхука сайта (прежний больше не действует)",
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),

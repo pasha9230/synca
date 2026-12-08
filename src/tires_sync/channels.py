@@ -1,0 +1,361 @@
+"""«Настройки → Каналы продаж» (the owner 2026-12-07, plans/2026-12-07-channel-terms-plan.md): what goes and at what price, per channel.
+
+A channel is an Avito account of the feed («avito:<id>») or the site («site»). The general «Бренды и наценки» and «Исключения» are the base;
+a channel only overrides them, block by block:
+
+* «Что выгружать» — blocks Бренды · Сезоны · Шипы · Радиусы · Тип авто · Поставщики. A block with nothing switched off is «Как общие» (it
+  follows the general settings). «Своё» keeps the values this channel does not carry (channel_off): a channel may only narrow — what the
+  general settings switch off stays off everywhere — and tyres lying «На ОТХ» stay, as with the general exclusion (filters.exclusion_reason).
+  The brands of an Avito account are its tab «Бренды» of before (account_brands, PR #199), the site's choice of PR #198 (site_filters)
+  is read as the site's blocks until the site's blocks are saved here.
+* «Цены и наценки» — a correction in percentage points to the general percent of a brand (the owner's decision 1 of 2026-12-07):
+  «ко всем брендам» (*, *, *), «весь бренд» (BRAND, *, *) and a cell (BRAND, season, small|large); the sum, never past ±10 points
+  (decision 3), is added to the brand's percent. Rows are dated (channel_markup): «Действует с» a future day is applied by itself on that
+  day, a planned row can be cancelled, every row is the history. The account's delta and its markups of brands (account.price_delta,
+  the config «brand_delta») were moved here once, 1:1 (move_once): the feed's prices do not change.
+* The price of the site (decision 2): «как общие наценки» (as before, the default), «как на Авито, аккаунт N» (with its corrections) or
+  «своя наценка» (the site's own corrections, the same table).
+
+Nothing here touches the Ids of the ads, the addresses, the phones, the terms of the supplier, the sales or the closed periods."""
+from __future__ import annotations
+
+import dataclasses
+import json
+from datetime import datetime, timedelta
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+from . import store
+
+SITE = "site"
+BLOCKS = ("brands", "seasons", "studs", "radii", "cars", "suppliers")
+BLOCK_NAMES = {"brands": "Бренды", "seasons": "Сезоны", "studs": "Шипы", "radii": "Радиусы", "cars": "Тип авто", "suppliers": "Поставщики"}
+SEASONS = {"winter": "Зима", "summer": "Лето", "all": "Всесезонные"}
+STUDS = {"studded": "Шипованные", "plain": "Нешипованные"}
+CARS = {"": "Легковые и внедорожники", "C": "Коммерческие «C»"}      # «LT» never goes (filters.exclusion_reason): not offered
+SIZES = {"small": "до R17", "large": "от R18"}
+ALL = ("*", "*", "*")
+LIMIT = 10.0                       # the owner's decision 3 (2026-12-07): ±10 points over the general percent, as the account's delta was
+MOVED_KEY = "channel_terms.moved"            # the account's delta, its markups of brands and its tab «Бренды» moved here (once)
+SITE_MOVED_KEY = "channel_terms.site_moved"  # the site's blocks saved here: the choice of PR #198 is no longer read
+SITE_PRICE_KEY = "site_price_mode"           # "general" (default) | "avito:<id>" | "own"
+BIG_CUT = 0.2                      # «было → станет» asks for its own tick when a save takes off this share of a channel or more
+
+
+def avito(account_id: int) -> str:
+    return "avito:%d" % int(account_id)
+
+
+def account_of(channel: str) -> Optional[int]:
+    if channel.startswith("avito:") and channel[6:].isdigit():
+        return int(channel[6:])
+    return None
+
+
+def moscow_day() -> str:
+    """The owner's day (Moscow, UTC+3) now: the day the dated corrections are read for."""
+    return (datetime.utcnow() + timedelta(hours=3)).date().isoformat()
+
+
+def clean_brand(text: str) -> str:
+    from .connections import _clean_brand
+    return _clean_brand(text)
+
+
+# --- «Что выгружать» ----------------------------------------------------------------------------------------------------------------
+
+def offs(conn, channel: str) -> Dict[str, Set[str]]:
+    """{block: the values this channel does not carry}; an empty set: «Как общие»."""
+    out: Dict[str, Set[str]] = {b: set() for b in BLOCKS}
+    for block, value in conn.execute("SELECT block, value FROM channel_off WHERE channel = ?", (channel,)):
+        out.setdefault(block, set()).add(value)
+    return out
+
+
+def set_offs(conn, channel: str, new: Dict[str, Iterable[str]], now: str, author: str) -> List[str]:
+    """Keep the switched-off values of the blocks given (a block not given keeps its values). The brands of an Avito account are written
+    with their journal of before (account_brands); every other block: one line «channel_export». Returns the changes in words."""
+    from . import account_brands
+    old = offs(conn, channel)
+    said = []
+    for block in BLOCKS:
+        if block not in new:
+            continue
+        want = {str(v) for v in new[block]}
+        gone, came = sorted(want - old[block]), sorted(old[block] - want)
+        if not gone and not came:
+            continue
+        if block == "brands" and account_of(channel) is not None:
+            account_brands.set_off(conn, account_of(channel), want, now, author)
+        else:
+            for value in gone:
+                conn.execute("INSERT OR IGNORE INTO channel_off (channel, block, value) VALUES (?,?,?)", (channel, block, value))
+            for value in came:
+                conn.execute("DELETE FROM channel_off WHERE channel = ? AND block = ? AND value = ?", (channel, block, value))
+            store.write_audit(conn, now, author, "channel_export", {"channel": channel, "block": block, "off": gone, "on": came})
+        said.append("%s: %s%s" % (BLOCK_NAMES[block].lower(), ("не выгружать " + ", ".join(gone[:15])) if gone else "",
+                                  ((" · " if gone else "") + "вернуть " + ", ".join(came[:15])) if came else ""))
+    if channel == SITE:
+        store.set_state(conn, SITE_MOVED_KEY, "1")
+        conn.commit()
+    return said
+
+
+def tokens(off: Dict[str, Set[str]]) -> frozenset:
+    """The blocks other than the brands as the feed's filter reads them (Settings.channel_off): «seasons|winter», «radii|15»…"""
+    return frozenset("%s|%s" % (block, value) for block in BLOCKS if block != "brands" for value in off.get(block, ()))
+
+
+def blocked(offer, marks: frozenset) -> bool:
+    """Whether a block of the channel keeps this position off (not the brands: they join excluded_brands)."""
+    if not marks:
+        return False
+    from .suppliers import supplier_of_id
+    season = offer.season.value
+    if "seasons|" + season in marks:
+        return True
+    if season == "winter" and "studs|" + ("studded" if offer.studded else "plain") in marks:
+        return True
+    if "radii|%d" % int(offer.diameter) in marks:
+        return True
+    if "cars|" + (getattr(offer, "car_type", "") or "").strip().upper() in marks:
+        return True
+    return "suppliers|%d" % supplier_of_id(offer.goods_id) in marks
+
+
+def narrowed(settings, off: Dict[str, Set[str]]):
+    """The settings with this channel's «Что выгружать»: its brands join the excluded ones, its other blocks go to channel_off. Nothing
+    switched off: the very same object (the feed as before)."""
+    changes = {}
+    brands = set(off.get("brands", ()))
+    if brands - set(settings.excluded_brands):
+        changes["excluded_brands"] = frozenset(set(settings.excluded_brands) | brands)
+    marks = tokens(off)
+    if marks:
+        changes["channel_off"] = frozenset(set(getattr(settings, "channel_off", frozenset())) | marks)
+    return dataclasses.replace(settings, **changes) if changes else settings
+
+
+def summary(off: Dict[str, Set[str]]) -> Dict[str, str]:
+    """{block: «как общие» | «− 2»} for the list of channels."""
+    return {b: ("как общие" if not off.get(b) else "− %d" % len(off[b])) for b in BLOCKS}
+
+
+# --- «Цены и наценки» ---------------------------------------------------------------------------------------------------------------
+
+def _num(value) -> float:
+    return round(float(value), 4)
+
+
+def _rows(conn, channel: str) -> List[dict]:
+    rows = conn.execute("SELECT id, brand, season, size, delta, valid_from, at, author, cancelled_at, cancelled_by FROM channel_markup "
+                        "WHERE channel = ? ORDER BY valid_from, id", (channel,)).fetchall()
+    return [dict(zip(("id", "brand", "season", "size", "delta", "valid_from", "at", "author", "cancelled_at", "cancelled_by"), r))
+            for r in rows]
+
+
+def marks_on(conn, channel: str, day: Optional[str] = None) -> Dict[Tuple[str, str, str], float]:
+    """{(brand, season, size): points} in force on `day` (Moscow; today by default), the zero ones left out (they are «как общие»)."""
+    day = day or moscow_day()
+    found: Dict[Tuple[str, str, str], float] = {}
+    for r in _rows(conn, channel):
+        if r["cancelled_at"] or r["valid_from"] > day:
+            continue
+        found[(r["brand"], r["season"], r["size"])] = float(r["delta"])
+    return {k: v for k, v in found.items() if v}
+
+
+def delta_of(marks: Dict[Tuple[str, str, str], float], brand_key: str, season: str, size: str) -> float:
+    """The points of a brand's percent on this channel: «ко всем брендам» + «весь бренд» + the cell, never past ±10."""
+    if not marks:
+        return 0.0
+    brand = clean_brand(brand_key)
+    value = marks.get(ALL, 0.0) + marks.get((brand, "*", "*"), 0.0)
+    cell = marks.get((brand, season, size))
+    if cell:
+        value += cell
+    return round(max(-LIMIT, min(LIMIT, value)), 4)
+
+
+def priced(settings, marks: Dict[Tuple[str, str, str], float]):
+    """The settings with this channel's corrections on the percents of every brand × season; none: the very same object."""
+    if not marks:
+        return settings
+    pricing = {}
+    for key, rule in settings.pricing.items():
+        season = getattr(key[1], "value", str(key[1]))
+        small, large = delta_of(marks, key[0], season, "small"), delta_of(marks, key[0], season, "large")
+        pricing[key] = dataclasses.replace(rule, pct_small=rule.pct_small + small, pct_large=rule.pct_large + large)
+    return dataclasses.replace(settings, pricing=pricing)
+
+
+def check_value(value: float) -> float:
+    import math
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -LIMIT <= value <= LIMIT:
+        raise ValueError("Поправка: число от −10 до +10 процентных пунктов.")
+    return _num(value)
+
+
+def set_marks(conn, channel: str, wanted: Dict[Tuple[str, str, str], float], valid_from: str, today: str, now: str, author: str,
+              mirror: bool = True) -> int:
+    """Write the corrections that differ from the ones in force on their day. `valid_from` empty or not after today: at once (today);
+    a later day: planned, applied by itself that day. Returns the number of rows written. An Avito account's «ко всем брендам» and
+    «весь бренд» are copied to its old fields too (account.price_delta, «brand_delta»), so a rollback of the code keeps its prices."""
+    day = valid_from if valid_from and valid_from > today else today
+    base = marks_on(conn, channel, day)
+    written = 0
+    for key, value in sorted(wanted.items()):
+        value = check_value(value)
+        if value == _num(base.get(key, 0.0)):
+            continue
+        conn.execute("INSERT INTO channel_markup (channel, brand, season, size, delta, valid_from, at, author) VALUES (?,?,?,?,?,?,?,?)",
+                     (channel, key[0], key[1], key[2], value, day, now, author))
+        store.write_audit(conn, now, author, "channel_markup", {"channel": channel, "brand": key[0], "season": key[1], "size": key[2],
+                                                                "was": _num(base.get(key, 0.0)), "delta": value, "from": day,
+                                                                "planned": day > today})
+        written += 1
+    if written and mirror and day <= today and account_of(channel) is not None:
+        _mirror(conn, account_of(channel), today)
+    return written
+
+
+def _mirror(conn, account_id: int, today: str) -> None:
+    from . import connections
+    marks = marks_on(conn, avito(account_id), today)
+    conn.execute("UPDATE account SET price_delta = ? WHERE id = ?", (float(marks.get(ALL, 0.0)), account_id))
+    config = connections.get_config(conn, "avito", account_id)
+    brands = {b: v for (b, s, z), v in marks.items() if b != "*" and s == "*" and z == "*"}
+    if brands:
+        config["brand_delta"] = brands
+    else:
+        config.pop("brand_delta", None)
+    if conn.execute("SELECT 1 FROM connection WHERE kind = 'avito' AND owner_id = ?", (account_id,)).fetchone():
+        conn.execute("UPDATE connection SET config = ? WHERE kind = 'avito' AND owner_id = ?", (json.dumps(config, ensure_ascii=False), account_id))
+    elif brands:
+        connections.set_config(conn, "avito", account_id, config, datetime.utcnow().isoformat(timespec="seconds"), "server")
+    conn.commit()
+
+
+def planned(conn, channel: str, today: str) -> List[dict]:
+    return [r for r in _rows(conn, channel) if not r["cancelled_at"] and r["valid_from"] > today]
+
+
+def cancel(conn, row_id: int, today: str, now: str, author: str) -> dict:
+    row = conn.execute("SELECT channel, brand, season, size, delta, valid_from, cancelled_at FROM channel_markup WHERE id = ?",
+                       (row_id,)).fetchone()
+    if row is None:
+        raise ValueError("Запись не найдена.")
+    if row[6] or row[5] <= today:
+        raise ValueError("Отменить можно только запланированное изменение, которое ещё не применилось.")
+    conn.execute("UPDATE channel_markup SET cancelled_at = ?, cancelled_by = ? WHERE id = ?", (now, author, row_id))
+    store.write_audit(conn, now, author, "channel_markup_cancel", {"channel": row[0], "brand": row[1], "season": row[2], "size": row[3],
+                                                                   "delta": row[4], "from": row[5]})
+    return {"channel": row[0], "brand": row[1], "season": row[2], "size": row[3], "delta": row[4], "valid_from": row[5]}
+
+
+def key_label(brand: str, season: str, size: str) -> str:
+    if (brand, season, size) == ALL:
+        return "Ко всем брендам"
+    if season == "*" and size == "*":
+        return "%s · весь бренд" % brand
+    return "%s · %s %s" % (brand, SEASONS.get(season, season), SIZES.get(size, size))
+
+
+def history(conn, channel: str, today: str, limit: int = 300) -> List[dict]:
+    """The rows of the corrections, newest first: «было → стало», the day it acts from, planned / cancelled / in force."""
+    last: Dict[Tuple[str, str, str], float] = {}
+    out = []
+    for r in _rows(conn, channel):
+        key = (r["brand"], r["season"], r["size"])
+        was = last.get(key, 0.0)
+        status = "cancelled" if r["cancelled_at"] else ("planned" if r["valid_from"] > today else "done")
+        if not r["cancelled_at"]:
+            last[key] = float(r["delta"])
+        out.append(dict(r, was=was, label=key_label(*key), status=status, moved=(r["valid_from"] == "")))
+    out.sort(key=lambda r: (r["at"] or "", r["id"]), reverse=True)
+    return out[:limit]
+
+
+# --- the site ------------------------------------------------------------------------------------------------------------------------
+
+def site_price_mode(conn) -> str:
+    mode = store.get_state(conn, SITE_PRICE_KEY) or "general"
+    if mode in ("general", "own"):
+        return mode
+    account = account_of(mode)
+    if account is not None and conn.execute("SELECT 1 FROM account WHERE id = ?", (account,)).fetchone():
+        return mode
+    return "general"
+
+
+def set_site_price_mode(conn, mode: str, now: str, author: str) -> None:
+    if mode not in ("general", "own") and account_of(mode) is None:
+        raise ValueError("Неизвестный вариант цены сайта.")
+    was = site_price_mode(conn)
+    store.set_state(conn, SITE_PRICE_KEY, mode)
+    store.write_audit(conn, now, author, "site_price_mode", {"was": was, "mode": mode})
+
+
+def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
+    """The site's blocks. Until they are saved here, a choice «Свои настройки» of PR #198 (site_filters) is read as blocks: what it did
+    not tick among the values of the loads is off."""
+    off = offs(conn, SITE)
+    if store.get_state(conn, SITE_MOVED_KEY) or any(off.values()) or offers is None:
+        return off
+    from . import site_filters
+    return site_filters.legacy_offs(conn, offers) or off
+
+
+def site_settings(conn, settings, offers: Optional[Iterable] = None, day: Optional[str] = None, off=None, mode: Optional[str] = None,
+                  marks=None):
+    """The settings the catalog of the site is built with: its «Что выгружать» and its price (general / as an Avito account / own)."""
+    s = narrowed(settings, site_offs(conn, offers) if off is None else off)
+    mode = site_price_mode(conn) if mode is None else mode
+    if marks is None:
+        if mode == "own":
+            marks = marks_on(conn, SITE, day)
+        elif account_of(mode) is not None:
+            marks = marks_on(conn, mode, day)
+        else:
+            marks = {}
+    return priced(s, marks)
+
+
+# --- the move of before (once) -------------------------------------------------------------------------------------------------------
+
+def move_once(conn, now: str) -> int:
+    """Move the account's delta (account.price_delta), its markups of brands (config «brand_delta») and its tab «Бренды»
+    (account_brand_off) here, 1:1, once: rows «с самого начала» (valid_from ''), author «перенос». The old fields stay as they are."""
+    if store.get_state(conn, MOVED_KEY):
+        return 0
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM app_state WHERE key = ?", (MOVED_KEY,)).fetchone():     # another process was first
+            conn.commit()
+            return 0
+        moved = 0
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(account)")}
+        accounts = conn.execute("SELECT id, %s FROM account" % ("price_delta" if "price_delta" in columns else "0")).fetchall()
+        for account_id, delta in accounts:
+            channel = avito(account_id)
+            if delta:
+                conn.execute("INSERT INTO channel_markup (channel, brand, season, size, delta, valid_from, at, author) VALUES (?,?,?,?,?,?,?,?)",
+                             (channel, "*", "*", "*", float(delta), "", now, "перенос"))
+                moved += 1
+            row = conn.execute("SELECT config FROM connection WHERE kind = 'avito' AND owner_id = ?", (account_id,)).fetchone()
+            config = json.loads(row[0]) if row and row[0] else {}
+            for brand, value in sorted((config.get("brand_delta") or {}).items()):
+                if float(value) and clean_brand(brand) == brand:         # the old code found only a clean key (set_brand_deltas)
+                    conn.execute("INSERT INTO channel_markup (channel, brand, season, size, delta, valid_from, at, author) "
+                                 "VALUES (?,?,?,?,?,?,?,?)", (channel, clean_brand(brand), "*", "*", float(value), "", now, "перенос"))
+                    moved += 1
+        if conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'account_brand_off'").fetchone():
+            for account_id, key in conn.execute("SELECT account_id, brand_key FROM account_brand_off").fetchall():
+                conn.execute("INSERT OR IGNORE INTO channel_off (channel, block, value) VALUES (?,?,?)", (avito(account_id), "brands", key))
+                moved += 1
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (MOVED_KEY, now))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return moved

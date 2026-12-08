@@ -13,18 +13,21 @@ from .. import ads_spend, ads_tree, users, user_prefs
 from .common import current_user, get_conn, local_today, login_required, now_iso, safe_path
 
 PERIOD_NAMES = {7: "7 дней", 30: "30 дней", 90: "90 дней"}
-FILTER_NAMES = {"": "Все", "sales": "Только с продажами", "spend": "Только с расходами"}
+FILTER_NAMES = {"": "Все объявления", "sales": "Только с продажами", "spend": "Только с расходами"}
+GROUPINGS = {"account": ("Аккаунт", ("account", "brand", "ad")), "brand": ("Бренд", ("brand", "ad")), "ad": ("Объявление", ("ad",))}
+FILTERS_PREF = "ads.filters"        # 2026-12-07: «Показать», the account and the brand of «Фильтры», kept for the person
 REASON_NAMES = {ads_spend.NO_CHAT: "у заказа нет чата Авито и звонка", ads_spend.NO_ITEM: "в чате заказа нет объявления",
                 ads_spend.NO_FEED: "чат или звонок аккаунта без фида", ads_spend.CALL_NO_ITEM: "звонок без объявления, аккаунт без фида",
                 ads_spend.MANUAL: "продажа вручную"}
 PATH = "/economics/ads"
 
 
-def address(p: int, g, s: str, d: str, f: str, start: str = "", end: str = "") -> str:
+def address(p: int, g, s: str, d: str, f: str, start: str = "", end: str = "", a=None, b: str = "", q: str = "") -> str:
     """The address of the page with this choice: the default sort (by the spending, the most first) is spelled too, «d=asc» only when up."""
     query = [("p", p), ("g", ",".join(g)), ("s", s)] + ([("d", "asc")] if d == "asc" else []) + ([("f", f)] if f else [])
     if start and end:
         query += [("start", start), ("end", end)]
+    query += ([("a", a)] if a else []) + ([("b", b)] if b else []) + ([("q", q)] if q else [])
     return PATH + "?" + urlencode(query, safe=",")
 
 
@@ -69,18 +72,36 @@ def register(app) -> None:
             levels = ads_tree.saved_levels(conn, login)
         sort = request.args.get("s", "")
         desc = request.args.get("d", "") != "asc"
-        only = request.args.get("f", "")
-        data = ads_tree.build(conn, end + timedelta(days=1), days, levels, sort, desc, only, custom=True, reference_today=today)
+        if any(k in request.args for k in ("f", "a", "b", "flt")):           # «Фильтры» chosen: kept for the next visit
+            chosen = {"f": request.args.get("f", ""), "a": request.args.get("a", ""), "b": request.args.get("b", "")}
+            if user_prefs.get(conn, login, FILTERS_PREF) != chosen:
+                user_prefs.put(conn, login, FILTERS_PREF, chosen, now_iso())
+        else:
+            chosen = user_prefs.get(conn, login, FILTERS_PREF)
+            chosen = chosen if isinstance(chosen, dict) else {}
+        only = str(chosen.get("f") or "")
+        try:
+            acc = int(chosen.get("a") or 0) or None
+        except (TypeError, ValueError):
+            acc = None
+        query = request.args.get("q", "")[:100]
+        data = ads_tree.build(conn, end + timedelta(days=1), days, levels, sort, desc, only, custom=True, reference_today=today,
+                              query=query, account=acc, brand=str(chosen.get("b") or ""))
         hidden = set(ads_tree.hidden_columns(conn, login))
         shown = [c for c in ads_tree.COLUMNS if c[0] not in hidden and c[0] in data["filled"] | {"spend"}]
-        state = {"p": data["days"], "g": data["levels"], "s": data["sort"], "d": "" if data["desc"] else "asc", "f": data["only"], "start": start_raw if explicit or saved else "", "end": end_raw if explicit or saved else ""}
+        state = {"p": data["days"], "g": data["levels"], "s": data["sort"], "d": "" if data["desc"] else "asc", "f": data["only"], "start": start_raw if explicit or saved else "", "end": end_raw if explicit or saved else "",
+                 "a": data["account"] or "", "b": data["brand"], "q": data["query"]}
 
         def url(**changes):
             return address(**dict(state, **changes))
 
+        grouping = next((k for k, (_, lv) in GROUPINGS.items() if tuple(data["levels"]) == lv), "")
         return render_template("ads_analytics.html", data=data, periods=PERIOD_NAMES, filters=FILTER_NAMES, reasons=REASON_NAMES,
                                levels=ads_tree.LEVELS, columns=ads_tree.COLUMNS, shown=shown, hidden=hidden, url=url,
-                               here=url(), no_data=ads_tree.NO_DATA, today=today.isoformat())
+                               here=url(), no_data=ads_tree.NO_DATA, today=today.isoformat(), groupings=GROUPINGS, grouping=grouping,
+                               good_up=ads_tree.GOOD_UP, chart={"series": data["series"], "brands": [
+                                   {"name": b["name"], "spend": b["m"]["spend"], "pieces": b["m"]["pieces"], "profit": b["m"]["profit"]}
+                                   for b in data["brands"]]})
 
     @app.route(PATH + "/columns", methods=["POST"])
     @login_required

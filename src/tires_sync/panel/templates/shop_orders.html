@@ -5,6 +5,7 @@
 {% block title %}Мои заказы{% endblock %}
 {% block content %}
 <h1 class="shop-h1">Мои заказы</h1>
+{% include "_shop_program.html" %}
 <section class="card">
 {% if orders_list %}<div class="table-wrap"><table class="table shop-orders-table">
 <thead><tr><th>Заказ</th><th>Дата</th><th>Получение</th><th>Статус</th><th class="num">Сумма</th></tr></thead>

@@ -266,7 +266,15 @@ def register(app) -> None:
     @app.route("/connections/site")
     @login_required
     def connections_site_page():
+        if request.args.get("tab") == "export":                         # «Что выгружать» of PR #198: «Каналы продаж → Сайт» now
+            return redirect("/settings/channels/site")
         return page()
+
+    @app.route("/connections/site/filters", methods=["GET", "POST"])
+    @login_required
+    def connections_site_filters():
+        """«Что выгружать» of PR #198 is «Настройки → Каналы продаж → Сайт» now (2026-12-07)."""
+        return redirect("/settings/channels/site")
 
     @app.route("/connections/site", methods=["POST"])
     @login_required

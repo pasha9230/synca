@@ -5,6 +5,7 @@
 {% set w = webmim %}{% set point_view = current_user().role == "point" %}
 {% if w and not point_view %}{# the manager of a point: no WebMIM at all (the owner 2026-10-30: the point orders nothing from the supplier) #}
 {% call entity_ui.section("WebMIM", id="webmim", sub=w.server ~ (" · снимок " ~ (w.seen_at|short_dt_utc) if w.seen_at else " · снимка ещё нет"), fold=true, open=part == "webmim" or (webmim_create and webmim_create.held) or (webmim_create and webmim_create.state and webmim_create.state.result and webmim_create.state.state not in ("done", "running"))) %}{# folded (the owner 2026-11-05); open with the red result of «Досоздать» #}<div class="card-body stack" data-webmim>
+{% if w.stale %}<p class="small text-err" data-webmim-stale>{{ w.stale }}</p>{% endif %}
 {% if w.test and w.order %}<p class="small text-err">Тестовый сервер WebMIM: номер совпал с тестовым заказом, это может быть не наш заказ.</p>{% endif %}
 {% if w.order %}{% set o = w.order %}
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap"><b>Заказ WebMIM №{{ o.number or o.id }}</b><span class="badge badge--neutral" data-webmim-status>{{ o.status_text or ("статус " ~ o.status_code if o.status_code else "статус не указан") }}</span>
@@ -21,7 +22,8 @@
 {% elif w.test_order %}<p class="small" data-webmim-test-order>Тестовый заказ WebMIM №{{ c.webmim_number or c.webmim_id }}: создан кнопкой на другом сервере, с заказами выбранного сервера не сопоставляется.</p>
 {% elif w.borrowed %}<p class="small muted" data-webmim-borrowed>Номер {{ c.webmim_number }} взят с шинами с ОТХ из заказа, по которому они куплены: своего заказа в WebMIM у этого заказа нет.</p>
 {% elif w.foreign %}<p class="small muted" data-webmim-foreign>Заказ №{{ w.foreign.number or c.webmim_number }} учётке панели не виден (вероятно, оформлен под другим заказчиком). Сверка недоступна.</p>
-{% elif w.not_found %}<p class="small">Номера {{ c.webmim_number or c.webmim_id }} нет в снимке WebMIM этого сервера: заказ старше окна снимка или номер другой.</p>
+{% elif w.not_found and w.made %}<p class="small" data-webmim-made>Заказ WebMIM №{{ c.webmim_number or c.webmim_id }} создан кнопкой {{ w.made.at|dt_at }}.{% if w.made.empty %} <b>Он пока пустой:</b> ни одна позиция не добавилась (причина и что делать — в итоге кнопки ниже).{% elif w.made.state != "done" %} В него добавлены не все позиции (итог кнопки ниже).{% endif %} {% if w.stale %}В снимке заказов WebMIM его нет, потому что снимок не обновляется (см. выше); заказ проверяется кнопкой ниже, без снимка.{% else %}Сверка с WebMIM покажет его после следующего обновления снимка заказов{% if w.seen_at %} (последний снимок {{ w.seen_at|short_dt_utc }}){% endif %}; не появится — проверьте его в кабинете WebMIM.{% endif %}</p>
+{% elif w.not_found %}<p class="small">Номера {{ c.webmim_number or c.webmim_id }} нет в снимке WebMIM этого сервера: {% if w.stale %}снимок не обновляется (см. выше).{% else %}заказ старше окна снимка или номер другой.{% endif %}</p>
 {% elif c.deal_kind == "stock" %}<p class="small muted">Сделка из наличия точки: заказа в WebMIM не ждём.</p>
 {% elif w.test %}<p class="small muted">Выбран тестовый сервер WebMIM: его заказы не наши, подсказок и сопоставления нет.</p>
 {% else %}{% if w.hints %}<p class="small muted">Номера WebMIM у заказа нет. Похожие заказы WebMIM (проверьте и подтвердите сами):</p>
@@ -53,6 +55,10 @@
  data-confirm-title="{{ b.label }}?" data-confirm="{{ b.confirm }} Когда все позиции будут в заказе, заказ на более раннем этапе перейдёт в «Заказ оформлен». Когда заказ будет создан полностью, сообщения об оформлении уйдут сами: клиенту в чат Авито и менеджеру точки в ВК, если хватает данных. Сообщение подождёт в задачах заказа, если не хватает данных (например, номера перемещения) или нет чата Авито (у точки — ВК); не уйдёт второй раз, если уже отправлено, и не уйдёт, если его пропустили вручную.{% if b.test %} Это тестовый сервер: у поставщика ничего не заказывается, но номер тестового заказа впишется в карточку и может уйти в сообщениях. Ушедшее сообщение не удалить; поля WebMIM в карточке после проверки можно очистить.{% endif %}" data-confirm-ok="{{ b.label }}">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary btn--sm">{{ b.label }}</button></form>
 <span class="small muted">{{ b.server }}</span></div>
+{% if can_post("order_webmim_resolve") %}<form method="post" action="/orders/{{ c.id }}/webmim/resolve" data-once class="stack" data-webmim-manual><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="found" value="manual">
+<p class="small muted">Добавили недостающее вручную в кабинете WebMIM? Панель прочитает заказ WebMIM №{{ c.webmim_number or c.webmim_id }} (без снимка) и снимет отметку «недосоздан», если все позиции на месте. Этап заказа не меняется, сообщения не уходят.</p>
+<label class="row small" style="gap:var(--s-2);align-items:center"><input type="checkbox" name="checked" value="1"> Если WebMIM не прочитается: я сам проверил в кабинете, все позиции заказа там есть</label>
+<div><button class="btn btn--secondary btn--sm">Заказ есть: проверить в WebMIM</button></div></form>{% endif %}
 {% else %}<p class="small muted">Этот сервер WebMIM закрыт для кнопки.</p>{% endif %}{% endif %}
 </div>{% endif %}
 {% if can("orders") and not point_view %}<p class="small"><a href="/orders/webmim">Сверка с WebMIM</a></p>{% endif %}

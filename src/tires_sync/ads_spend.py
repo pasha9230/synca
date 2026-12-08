@@ -481,6 +481,7 @@ def sold_units(conn, since: str, until: str) -> List[dict]:
         key = ("order", by_sale[sale_id]) if sale_id in by_sale else ("sale", sale_id)
         unit = grouped.setdefault(key, {"order": by_sale.get(sale_id), "pieces": 0, "revenue": 0.0, "margin": 0.0, "no_purchase": 0, "done": ""})
         unit["done"] = max(unit["done"], str(day) + "T23:59:59")
+        unit["day"] = unit["done"][:10]                                   # the day the chart of «Аналитика рекламы» puts it on
         unit["pieces"] += pieces
         unit["revenue"] += revenue
         unit["margin"] += margin
@@ -502,7 +503,7 @@ def sold_units(conn, since: str, until: str) -> List[dict]:
         units.append({"order": card_id, "pieces": money["qty"], "revenue": money["sale"],
                       "margin": money["margin"] if money["margin"] is not None else
                       round(sum(i["money"]["margin"] for i in items if float(i["supplier_price"]) > 0), 2),
-                      "no_purchase": 1 if money["margin"] is None else 0, "done": moments[card_id]})
+                      "no_purchase": 1 if money["margin"] is None else 0, "done": moments[card_id], "day": moments[card_id][:10]})
     return units
 
 
@@ -563,13 +564,15 @@ def _add(bucket: dict, unit: dict) -> None:
         bucket["call_count"] += 1
 
 
-def sales_by_ad(conn, since: str, until: str, feed: Iterable[int] = ()) -> Tuple[Dict[Tuple[int, int], dict], Dict[int, dict], dict]:
+def sales_by_ad(conn, since: str, until: str, feed: Iterable[int] = (), per_day: Optional[dict] = None) -> Tuple[Dict[Tuple[int, int], dict], Dict[int, dict], dict]:
     """The sales of the days (sold_units) by the ad they came from (the owner 2026-11-13), each sale once, its `source` kept:
     а) the order → its first chat with an ad (avito_chat.item_id) → the ad and the account of the chat (FROM_CHAT);
     б) else the call of the order's client (_call_links) with an ad → that ad (FROM_CALL);
     в) else such a call without an ad → its account, the line «Звонки без объявления» (FROM_CALL_ACCOUNT; the second dict, by account);
     г) the rest is «без объявления», with why: no chat nor call, a chat without an ad, the chat or the call of an account without a feed
-    (`feed`: the ids of the feed accounts), a call without an ad of such an account, a manual sale."""
+    (`feed`: the ids of the feed accounts), a call without an ad of such an account, a manual sale.
+    `per_day` (2026-12-07, the chart of «Аналитика рекламы»): filled with {(account, ad or 0): {day: pieces}} of the sales put to an ad or to
+    the line of an account; the sums above do not change."""
     units = sold_units(conn, since, until)
     link, chats = _chat_links(conn)
     calls = _call_links(conn, {u["order"]: u.get("done", "") for u in units if u["order"] is not None and u["order"] not in link})
@@ -589,6 +592,7 @@ def sales_by_ad(conn, since: str, until: str, feed: Iterable[int] = ()) -> Tuple
             unit["source"] = FROM_CHAT
             if key[0] in feed:
                 _add(by_ad.setdefault(key, _bucket()), unit)
+                _on_day(per_day, key, unit)
             else:
                 _add(none, unit)
                 none["reasons"][NO_FEED] += 1
@@ -606,9 +610,17 @@ def sales_by_ad(conn, since: str, until: str, feed: Iterable[int] = ()) -> Tuple
             none["reasons"][NO_FEED if ad is not None else CALL_NO_ITEM] += 1
         elif ad is not None:
             _add(by_ad.setdefault((account_id, ad), _bucket()), unit)
+            _on_day(per_day, (account_id, ad), unit)
         else:
             _add(by_account.setdefault(account_id, _bucket()), unit)
+            _on_day(per_day, (account_id, 0), unit)
     return by_ad, by_account, none
+
+
+def _on_day(per_day: Optional[dict], key: Tuple[int, int], unit: dict) -> None:
+    if per_day is not None and unit.get("day"):
+        days = per_day.setdefault(key, {})
+        days[unit["day"]] = days.get(unit["day"], 0) + unit["pieces"]
 
 
 def calls_by_ad(conn, since: str, until: str) -> Dict[Tuple[int, int], dict]:
@@ -807,7 +819,8 @@ def _summary(accounts: List[dict]) -> dict:
     return {"rows": lines, "total": total}
 
 
-def report(conn, today: date, days: int, sort: str = "spend", account: Optional[int] = None, only: str = "", *, custom: bool = False, reference_today: Optional[date] = None) -> dict:
+def report(conn, today: date, days: int, sort: str = "spend", account: Optional[int] = None, only: str = "", *, custom: bool = False, reference_today: Optional[date] = None,
+           per_day: Optional[dict] = None) -> dict:
     """The page: the summary per feed account and the total; per account its ads (those with spending, views or sales in the period, `only`
     those with sales / with spending), their totals (whatever the filter), how many days of the period are read, how many prices of a view
     are read; `account` the one shown (the first by default); the sales without an ad apart, with why. Read only."""
@@ -817,7 +830,7 @@ def report(conn, today: date, days: int, sort: str = "spend", account: Optional[
     only = only if only in FILTERS else ""
     since, until = bounds(today, days)
     feed = connections.list_feed_accounts(conn)
-    sold, by_call, none = sales_by_ad(conn, since, until, [a["id"] for a in feed])
+    sold, by_call, none = sales_by_ad(conn, since, until, [a["id"] for a in feed], per_day)
     calls = calls_by_ad(conn, since, until)
     accounts = [_account(conn, a, reference_today or today, since, until, sold, sort, only, calls, by_call.get(a["id"])) for a in feed]
     chosen = next((a for a in accounts if a["id"] == account), accounts[0] if accounts else None)

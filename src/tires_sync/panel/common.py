@@ -280,7 +280,9 @@ for _section, _endpoints in {
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",      # a draft shows the markups: the owner's
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
-              "history", "history_rollback", "connections_page", "connections_add_account", "connections_account_brand_pricing",
+              "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices",
+              "settings_channel_plan_cancel",              # «Каналы продаж» (routes_channels, 2026-12-07): who edits the markups
+              "history", "history_rollback", "connections_page", "connections_add_account", "connections_account_brand_pricing", "connections_account_brands",
               "connections_account_check", "account_contact_name", "account_sheet_label", "account_problems_to", "account_responsible", "account_exclude_types", "connections_account_keys",
               "connections_account_live", "account_modes", "account_phone", "account_phone_source", "connections_account_photo_base",
               "connections_account_own_photos", "connections_account_photo_style", "connections_account_pricing", "connections_account_stock", "connections_account_title", "connections_avito_page",
@@ -312,6 +314,7 @@ for _section, _endpoints in {
               "b2b_programs_page", "b2b_client_new_page", "b2b_client_create", "b2b_client_page", "b2b_client_save",   # (2026-12-07):
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
+              "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
@@ -358,7 +361,7 @@ SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_
 # «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
 # The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
-                  connections_site_hook_secret="setup",
+                  connections_site_hook_secret="setup", connections_site_filters="setup",
                   site_callback_status="orders", order_notice_call="orders")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
@@ -397,7 +400,7 @@ NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier",
 NEEDS.update(orders_km_schedule_add="supplier", orders_km_schedule_toggle="supplier", orders_km_schedule_delete="supplier",
              orders_km_settings="supplier", orders_km_mail="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
 NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections",
-             connections_site_hook_secret="connections")
+             connections_site_hook_secret="connections", connections_site_filters="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
 SECTION_OF.update(connections_stock_page="setup", connections_stock_check="setup", connections_stock_push="setup", connections_stock_accounts="setup")
 NEEDS.update(connections_stock_check="publish", connections_stock_push="publish", connections_stock_accounts="publish")

@@ -236,8 +236,11 @@ def clear_point_rule(conn, account_id: int, brand_key: str, season: str, now: st
 
 
 def get_account_pricing(conn, account_id: int) -> dict:
-    row = conn.execute("SELECT price_delta, min_stock FROM account WHERE id = ?", (account_id,)).fetchone()
-    return {"delta": float(row[0] or 0.0), "min_stock": row[1]} if row else {"delta": 0.0, "min_stock": None}
+    """«delta»: the account's correction «ко всем брендам» in force today («Каналы продаж», channels.py); «min_stock»: its own threshold."""
+    from . import channels
+    row = conn.execute("SELECT min_stock FROM account WHERE id = ?", (account_id,)).fetchone()
+    delta = channels.marks_on(conn, channels.avito(account_id)).get(channels.ALL, 0.0)
+    return {"delta": float(delta), "min_stock": row[0]} if row else {"delta": 0.0, "min_stock": None}
 
 
 def set_account_pricing(conn, account_id: int, delta, min_stock, now: str, author: str) -> None:
@@ -245,7 +248,9 @@ def set_account_pricing(conn, account_id: int, delta, min_stock, now: str, autho
         raise ValueError("Поправка к проценту: число от −10 до +10 процентных пунктов.")
     if min_stock is not None and (isinstance(min_stock, bool) or not isinstance(min_stock, int) or not 1 <= min_stock <= 1000):
         raise ValueError("Порог остатка: целое число от 1 до 1000 или пусто (общий).")
-    conn.execute("UPDATE account SET price_delta = ?, min_stock = ? WHERE id = ?", (float(delta), min_stock, account_id))
+    from . import channels
+    conn.execute("UPDATE account SET min_stock = ? WHERE id = ?", (min_stock, account_id))
+    channels.set_marks(conn, channels.avito(account_id), {channels.ALL: float(delta)}, "", channels.moscow_day(), now, author)
     store.write_audit(conn, now, author, "account_pricing", {"account_id": account_id, "delta": float(delta), "min_stock": min_stock})
 
 
@@ -277,9 +282,10 @@ def known_brands(settings) -> list:
 
 
 def get_brand_deltas(conn, account_id: int) -> dict:
-    """{BRAND KEY: percentage points} added to the account's markup of that brand (on top of the account's general delta)."""
-    raw = get_config(conn, "avito", account_id).get("brand_delta") or {}
-    return {str(k): float(v) for k, v in raw.items()}
+    """{BRAND KEY: percentage points} added to the account's markup of that brand (on top of the account's general delta): «весь бренд»
+    of «Каналы продаж» in force today (channels.py)."""
+    from . import channels
+    return {b: v for (b, s, z), v in channels.marks_on(conn, channels.avito(account_id)).items() if b != "*" and s == "*" and z == "*"}
 
 
 def parse_brand_deltas(text: str) -> dict:
@@ -301,6 +307,8 @@ def parse_brand_deltas(text: str) -> dict:
 
 
 def set_brand_deltas(conn, account_id: int, deltas: dict, now: str, author: str) -> None:
+    """Write «весь бренд» of «Каналы продаж» at once (a brand left out goes back to the general); the config «brand_delta» too."""
+    from . import channels
     config = get_config(conn, "avito", account_id)
     clean = {_clean_brand(k): float(v) for k, v in deltas.items() if float(v) != 0.0}
     if clean:
@@ -308,6 +316,9 @@ def set_brand_deltas(conn, account_id: int, deltas: dict, now: str, author: str)
     else:
         config.pop("brand_delta", None)
     set_config(conn, "avito", account_id, config, now, author)
+    wanted = {(b, "*", "*"): 0.0 for b in get_brand_deltas(conn, account_id)}
+    wanted.update({(b, "*", "*"): v for b, v in clean.items()})
+    channels.set_marks(conn, channels.avito(account_id), wanted, "", channels.moscow_day(), now, author)
 
 
 def get_photo_style(conn, account_id: int) -> dict:
@@ -372,8 +383,10 @@ def _file_phone(conn, account_id: int) -> str:
         return ""
 
 
-def effective_settings(conn, account_id: int, settings):
-    """General settings with this account's own addresses, phone, price delta, stock threshold and own prices of positions."""
+def effective_settings(conn, account_id: int, settings, account_brands: bool = True):
+    """General settings with this account's own addresses, phone, price delta, stock threshold, own prices of positions and brands.
+    `account_brands`: «Что выгружать» of the channel («Каналы продаж», channels.py: its brands join the excluded ones, its other blocks
+    channel_off); False for the general views that only take the first account's prices (catalog, economics, orders), so a brand one feed does not carry stays there."""
     pricing = get_account_pricing(conn, account_id)
     changes = {}
     identity = get_avito_identity(conn, account_id)
@@ -382,16 +395,17 @@ def effective_settings(conn, account_id: int, settings):
         changes["contact_phone"] = phone
     elif account_id != PRIMARY_ACCOUNT:                            # the owner's general number belongs to the primary account only
         changes["contact_phone"] = _file_phone(conn, account_id)
-    brand_delta = get_brand_deltas(conn, account_id)
-    if pricing["delta"] or brand_delta:
-        def total(key):
-            value = pricing["delta"] + brand_delta.get(_clean_brand(key[0]), 0.0)        # the account's delta plus its own markup of this brand
-            return round(max(-10.0, min(10.0, value)), 4)                                # never more than ten points either way, no float dust
-        changes["pricing"] = {
-            key: dataclasses.replace(rule, pct_small=rule.pct_small + total(key), pct_large=rule.pct_large + total(key))
-            for key, rule in settings.pricing.items()}
+    from . import channels                      # «Каналы продаж» (2026-12-07): the corrections of this channel in force today, ±10 points
+    marks = channels.marks_on(conn, channels.avito(account_id))
+    if marks:
+        changes["pricing"] = channels.priced(settings, marks).pricing
     if pricing["min_stock"] is not None:
         changes["min_stock"] = pricing["min_stock"]
+    if account_brands:                          # «Что выгружать» of the channel (its «Бренды» and the other blocks); none: the same object
+        narrowed = channels.narrowed(settings, channels.offs(conn, channels.avito(account_id)))
+        if narrowed is not settings:
+            changes["excluded_brands"] = narrowed.excluded_brands
+            changes["channel_off"] = narrowed.channel_off
     prefix = "%d:" % account_id
     own = {key[len(prefix):]: value for key, value in settings.price_overrides.items() if key.startswith(prefix)}
     if own or settings.own_prices:                                 # only this account's own prices, never another's

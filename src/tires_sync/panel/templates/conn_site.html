@@ -1,15 +1,10 @@
 {% extends "base.html" %}
 {# «Подключения → Сайт» (site_api, the owner 2026-12-07): the key of the site's API v1 (shown once), the minimal stock for the site, the
    intake of the requests «Перезвоните мне» and whom they go to #}
-{% block title %}Подключения · Сайт<section class="card"><div class="card-head"><h3>Секрет вебхука</h3><span class="help-q" tabindex="0" data-tip="Им панель подписывает вебхуки (заголовок X-TS-Signature). Хранится зашифрованным; показывается один раз. Новый секрет сразу заменяет прежний: впишите его в настройки сайта.">?</span></div>
-<div class="card-body stack">
-{% if new_secret %}<div class="flash flash--ok" data-site-secret><div class="flash-text"><b>Новый секрет вебхука</b> (показан один раз; вставьте его в настройки сайта):<br><code>{{ new_secret }}</code></div></div>{% endif %}
-<p>Состояние: {% if has_secret %}<span class="badge badge--ok">секрет выпущен</span>{% else %}<span class="badge badge--neutral">секрета нет — вебхуки не отправляются</span>{% endif %}{% if outbox %} · в очереди: {{ outbox }}{% endif %}</p>
-{% if can_post("connections_site_hook_secret") %}<form method="post" action="/connections/site/hook-secret" class="inline" data-once{% if has_secret %} data-confirm-title="Выпустить новый секрет?" data-confirm="Сайт перестанет принимать вебхуки, пока в него не впишут новый секрет." data-confirm-ok="Выпустить"{% endif %}><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm"{% if not box_ok %} disabled{% endif %}>{{ "Выпустить новый секрет" if has_secret else "Выпустить секрет" }}</button></form>{% endif %}
-</div></section>
-{% endblock %}
+{% block title %}Подключения · Сайт{% endblock %}
 {% block content %}
 {% include "_conn_tabs.html" %}
+<section class="card" id="site-channel"><div class="card-body row" style="gap:12px;flex-wrap:wrap;align-items:center"><span><b>Что выгружать и цена на сайте</b> — в «Настройки → Каналы продаж → Сайт».</span><a class="btn btn--secondary btn--sm" href="/settings/channels/site">Открыть «Каналы продаж»</a></div></section>
 <section class="card"><div class="card-head"><h3>Ключ API сайта</h3><span class="help-q" tabindex="0" data-tip="Сайт передаёт его в заголовке Authorization: Bearer. В панели хранится только отпечаток ключа. Новый ключ показывается один раз, прежний сразу перестаёт работать.">?</span></div>
 <div class="card-body stack">
 {% if new_key %}<div class="flash flash--ok" data-site-key><div class="flash-text"><b>Новый ключ сайта</b> (показан один раз, прежний больше не работает; вставьте его в настройки сайта):<br><code>{{ new_key }}</code></div></div>{% endif %}

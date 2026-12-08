@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{# «B2B» → a client → «Программа» (routes_b2b_clients, b2b_program): the formats («Продаёт» acts; «Выдаёт» / «Передаёт» — ticks, the next
+   stage), the level of this month and the progress, a hand change with a reason, the months, the client's gain of a month (the same
+   function as its cabinet). #}
+{% block title %}Программа · {{ card.name or login }} · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_client_head.html" %}
+{% set edit = can_post("b2b_program_models_save") %}
+{% if not s.on %}<div class="alert alert--warn" data-program-off>Программы выключены в «B2B → <a href="/b2b/programs">Программы</a>»: цены клиента — по его «Условиям», как раньше.</div>{% endif %}
+<section class="card"><div class="card-body stack">
+<h3 style="margin:0">Форматы работы</h3>
+{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/models" class="stack" data-models>{% else %}<fieldset disabled class="ro-form stack" data-models style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+{% for key, name, hint in model_list %}<label class="row" style="gap:var(--s-2)"><input type="checkbox" name="{{ key }}" value="1"{% if models[key] %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>{{ name }}</b> <span class="small muted">— {{ hint }}</span></label>{% endfor %}
+{% if edit %}<div><button class="btn btn--secondary">Сохранить форматы</button></div>
+</form>{% else %}</fieldset>{% endif %}</div></section>
+{% if models.sells %}{% set p = progress %}
+<section class="card"><div class="card-body stack" data-program-level>
+<h3 style="margin:0">Уровень за {{ p.month[5:7] }}.{{ p.month[:4] }}: {{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }}{% if p.tier.reason %}: {{ p.tier.reason }}{% endif %})</span></h3>
+<p style="margin:0">Скидка от цены Авито — {{ '%g'|format(p.tier.pct) }} %. Куплено шин в этом месяце: <b>{{ p.bought }}</b>. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} по правилу: «{{ p.next.name }}».{% for g in p.goals %} До «{{ g.name }}» — ещё {{ g.left }} шин.{% endfor %}</p>
+{% if p.upper %}<progress max="100" value="{{ p.bar }}" style="width:100%;max-width:420px">{{ p.bar }} %</progress>{% endif %}
+{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/tier" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-tier-form>
+<label class="field"><span class="label">Уровень этого месяца вручную</span><select class="input" name="tier">{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == p.tier.code %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1;min-width:220px"><span class="label">Причина (в журнал)</span><input class="input" name="reason" maxlength="300" required></label>
+<button class="btn btn--secondary">Изменить уровень</button></form>{% endif %}
+{% if history %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th>Уровень</th><th>Как назначен</th><th class="num">Куплено в прошлом месяце</th></tr></thead><tbody>
+{% for h in history %}<tr><td>{{ h.month[5:7] }}.{{ h.month[:4] }}</td><td>{{ h.name }}</td><td class="small">{{ sources.get(h.source, h.source) }}{% if h.reason %}: {{ h.reason }}{% endif %}{% if h.author and h.author != "system" %} · {{ h.author }}{% endif %}</td><td class="num">{{ h.count }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</div></section>
+{% set m = month_view %}
+<section class="card"><div class="card-body stack" data-program-month>
+<h3 style="margin:0">Выгода клиента за {{ m.month[5:7] }}.{{ m.month[:4] }} <span class="small muted">(так же видит клиент в «Мои заказы»)</span></h3>
+<p class="small" style="margin:0"><a href="/b2b/c/{{ login }}/program?m={{ prev }}">← {{ prev[5:7] }}.{{ prev[:4] }}</a>{% if next %} · <a href="/b2b/c/{{ login }}/program?m={{ next }}">{{ next[5:7] }}.{{ next[:4] }} →</a>{% endif %}</p>
+{% if m.orders %}<div class="table-x"><table class="table"><thead><tr><th>Заказ</th><th>Статус для клиента</th><th class="num">Цена клиента</th><th class="num">Рекомендованная (Авито)</th><th class="num">Выгода клиента</th></tr></thead><tbody>
+{% for o in m.orders %}<tr{% if not o.counted %} class="muted"{% endif %}><td><a href="/orders/{{ o.id }}">№{{ o.id }}</a></td><td>{{ o.status }}{% if not o.counted %} · не в итоге{% endif %}</td><td class="num">{{ o.price|money }}</td><td class="num">{{ o.rec|money }}</td><td class="num">{{ o.gain|money }} · {{ o.gain_pct|string|replace('.', ',') }} %</td></tr>{% endfor %}
+</tbody><tfoot><tr><td colspan="2"><b>Итого</b> ({{ m.count }})</td><td class="num"><b>{{ m.price|money }}</b></td><td class="num"><b>{{ m.rec|money }}</b></td><td class="num"><b data-sum-gain>{{ m.gain|money }}</b> · {{ m.gain_pct|string|replace('.', ',') }} %</td></tr></tfoot></table></div>
+{% else %}<p class="muted" style="margin:0">Заказов по программе за месяц нет.</p>{% endif %}
+</div></section>
+{% endif %}
+{% endblock %}

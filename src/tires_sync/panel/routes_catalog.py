@@ -65,7 +65,7 @@ def _view_settings(conn, raw, changes):
     """Settings as the first account sees them (its own price delta and stock threshold): what the catalog shows."""
     effective = settings_from_dict({**raw, **changes}, enforce_pct_limit=False)
     accounts = connections.list_feed_accounts(conn)
-    return connections.effective_settings(conn, accounts[0]["id"], effective) if accounts else effective
+    return connections.effective_settings(conn, accounts[0]["id"], effective, account_brands=False) if accounts else effective
 
 
 def _own_value(text: str) -> dict:

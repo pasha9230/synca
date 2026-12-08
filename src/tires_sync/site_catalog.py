@@ -1,8 +1,9 @@
 """The catalog of the site (API v1, stage 2, the owner 2026-12-07): what the site may sell, kept in site_catalog with the rev of its last change.
 
 There is no feed of its own for the site: the positions are those of the suppliers' loads (as the cycle reads them) that the feed of Avito
-would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed) and the price of the
-general settings (pricing.position_price: brand × season, as on Avito, no own price of an account). A position whose whole stock (the
+would sell — the same exclusions of the owner (filters.exclusion_reason; tyres on «На ОТХ» give way as in the feed), narrowed by «Каналы
+продаж → Сайт → Что выгружать» (channels.py, the owner 2026-12-07) — and the price of the general settings (pricing.position_price:
+brand × season, no own price of an account) or, by «Цена на сайте», as an Avito account or with the site's own corrections. A position whose whole stock (the
 supplier's + ours at the points) is below «Минимальный остаток для показа на сайте» is not sent (the owner 2026-12-05). The stock of the
 supplier and of each point is an exact number (the site words it). The purchase price is never in what the site reads.
 
@@ -15,7 +16,7 @@ import json
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import filters, oth_stock, pricing, store
+from . import oth_stock, pricing, store
 from .suppliers import supplier_of_id
 
 REV_KEY = "site_catalog_rev"
@@ -49,20 +50,24 @@ def point_stock(conn) -> Dict[str, Dict[int, int]]:
     return found
 
 
-def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "") -> Dict[str, Tuple[dict, dict]]:
+def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str = "", site=None) -> Dict[str, Tuple[dict, dict]]:
     """goods_id → (the TsTire of the site without rev/updatedAt, the inner fields an order needs). Pure of the base but the stock of the
-    points and the setting of the minimum."""
-    from . import site_api
+    points, the setting of the minimum and the channel «Сайт» of «Каналы продаж» (channels.site_settings: «Что выгружать» and the price
+    of the site; `site`: other settings of the site, for «было → станет»)."""
+    from . import channels, filters, site_api
     least = site_api.min_stock(conn)
+    offers = list(offers)
+    site = channels.site_settings(conn, settings, offers) if site is None else site
     at_points = point_stock(conn)
+    own = own_photos(conn)
     out = {}
     for o in offers:
         if not (100 <= int(o.width) <= 400 and 0 <= int(o.height) <= 100 and 10 <= int(o.diameter) <= 30):
             continue                                              # the site's schema refuses such a size
         ours = at_points.get(o.goods_id, {})
-        if filters.exclusion_reason(o, settings, on_oth=bool(ours)):
+        if filters.exclusion_reason(o, site, on_oth=bool(ours)):
             continue
-        price = pricing.position_price(o, settings)
+        price = pricing.position_price(o, site)
         if not price or price <= 0:
             continue
         supplier = max(int(o.stock or 0), 0)
@@ -79,12 +84,32 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
                 "title": title[:500], "width": int(o.width), "profile": int(o.height), "diameter": int(o.diameter),
                 "loadIndex": str(o.load or "")[:20], "speedIndex": str(o.speed or "")[:10], "season": o.season.value, "studded": bool(o.studded),
                 "runflat": bool(o.runflat), "xl": bool(o.xl), "carType": "C" if car == "C" else "", "homologation": o.homologation or "",
-                "country": o.country or "", "dotYear": _year(o.mnf_year), "images": [],
+                "country": o.country or "", "dotYear": _year(o.mnf_year), "images": images(own, o),
                 "offer": {"id": o.goods_id, "price": int(price), "price4": int(price) * 4, "totalQty": total, "stock": stock, "available": True}}
         inner = {"code": o.code or "", "name": title[:200], "brand_key": o.brand_key, "season": o.season.value, "diameter": int(o.diameter),
                  "territory": o.territory_rn or "", "base_price": float(o.base_price)}
         out[o.goods_id] = (tire, inner)
     return out
+
+
+def own_photos(conn):
+    """Our own photos of the tires for the site (photo_library.own_photos_for): the links the primary account sends to Avito, else
+    those of the first other account that has them; None when own photos are off or no account has them."""
+    from . import connections, photo_library
+    ids = [connections.PRIMARY_ACCOUNT] + [a["id"] for a in connections.list_accounts(conn) if a["id"] != connections.PRIMARY_ACCOUNT]
+    for account_id in ids:
+        found = photo_library.own_photos_for(conn, account_id, connections.photo_address(conn, account_id))
+        if found is not None and found.by_set:
+            return found
+    return None
+
+
+def images(own, offer) -> List[str]:
+    """The photos of one tire on the site, the best first: as the ad of one tire on Avito (photo_library.image_urls with is_pack False:
+    three_quarter, set4, the card of one tire, crop), then the supplier's link. Only https, no repeats, not more than 10."""
+    from . import photo_library
+    urls = photo_library.image_urls(own, offer, False, (offer.image or "").strip() or None)
+    return [u for u in urls if u.lower().startswith("https://")][:photo_library.MAX_IMAGES]
 
 
 def _hash(tire: dict) -> str:

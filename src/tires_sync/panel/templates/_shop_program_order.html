@@ -1,0 +1,12 @@
+{# «Продаёт» (b2b_program.order_view) on the page of one order: per position the client's price, the recommended price (= our Avito price)
+   and the gain; the totals. Nothing else of the money. #}
+{% if program_order %}{% set po = program_order %}
+<section class="card card-body shop-program" data-program-order>
+<h2>Ваша выгода по заказу</h2>
+<div class="table-wrap"><table class="table shop-program-table">
+<thead><tr><th>Шина</th><th class="num">Шт.</th><th class="num">Ваша цена</th><th class="num">Рекомендованная</th><th class="num">Выгода</th></tr></thead>
+<tbody>{% for v in po["items"] %}<tr><td>{{ v.name }}</td><td class="num">{{ v.qty }}</td><td class="num">{{ v.price|money }}</td><td class="num">{{ v.rec|money }}</td><td class="num">{{ v.gain|money }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2"><b>Итого</b></td><td class="num"><b>{{ po.price|money }}</b></td><td class="num"><b>{{ po.rec|money }}</b></td><td class="num"><b data-order-gain>{{ po.gain|money }}</b> · {{ po.gain_pct|string|replace('.', ',') }} %</td></tr></tfoot>
+</table></div>
+</section>
+{% endif %}

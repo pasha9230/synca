@@ -13,6 +13,7 @@ of the period per ad and its sales from the orders) put into a tree of groups.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -23,30 +24,35 @@ LEVELS = {"account": "Аккаунт", "brand": "Бренд", "model": "Моде
 DEFAULT_LEVELS = ("account", "brand", "ad")
 NO_DATA = "Без данных"
 LEVELS_PREF = "ads.levels"
-COLUMNS_PREF = "ads.cols"
-HIDDEN_DEFAULT: Tuple[str, ...] = ()
+COLUMNS_PREF = "ads.cols2"           # 2026-12-07: the new default of 7 columns for everybody (the old choice under «ads.cols» is left)
+SHOWN_DEFAULT = ("spend", "views", "contacts", "cpl", "pieces", "cpa", "profit")
 SUMS = ("spend", "views", "contacts", "pieces", "orders", "revenue", "margin", "no_purchase", "promo")
 # (key, the header, how it is counted): the order of the funnel (the owner 2026-11-12)
 COLUMNS = (
-    ("spend", "Расходы", "Всё, что Авито взяло за объявления за период: размещение и продвижение."),
+    ("spend", "Расход", "Всё, что Авито взяло за объявления за период: размещение и продвижение."),
     ("views", "Просмотры", "Просмотры объявлений за период по статистике Авито."),
-    ("cpm", "CPM", "Цена тысячи просмотров: расходы ÷ просмотры × 1000. Прочерк — просмотров нет."),
+    ("cpm", "Цена 1000 просмотров", "Цена тысячи просмотров: расходы ÷ просмотры × 1000. Прочерк — просмотров нет."),
     ("contacts", "Контакты", "Контакты за период по статистике Авито: показ телефона и сообщения."),
     ("contact_conv", "Конверсия в контакт", "Контакты ÷ просмотры × 100 %. Прочерк — просмотров нет."),
-    ("cpl", "CPL", "Цена контакта: расходы ÷ контакты. Прочерк — контактов нет."),
-    ("pieces", "Продано", "Шины, проданные по объявлению: заказы на этапе «Выполнено» или «Отправлен в ТК», "
+    ("cpl", "Цена контакта", "Цена контакта: расходы ÷ контакты. Прочерк — контактов нет."),
+    ("pieces", "Продано шин", "Шины, проданные по объявлению: заказы на этапе «Выполнено» или «Отправлен в ТК», "
                                "пришедшие через чат объявления, и записанные по ним продажи."),
     ("sale_conv", "Конверсия в продажу", "Заказы с продажей ÷ контакты × 100 %. Считаются заказы, а не штуки. Прочерк — контактов нет."),
-    ("cpa", "CPA", "Цена продажи: расходы ÷ проданные штуки. Прочерк — продаж нет."),
+    ("cpa", "Реклама на шину", "Сколько рекламы ушло на одну проданную шину: расходы ÷ проданные штуки. Прочерк — продаж нет."),
     ("revenue", "Выручка", "Сумма продаж объявления за период."),
     ("margin", "Маржа", "Как в «Продажах»: выручка минус закупка с условиями поставщика, комиссия и продвижение позиции."),
-    ("profit", "Прибыль", "Маржа − расходы на рекламу. Минус — реклама не окупилась."),
+    ("profit", "Прибыль после рекламы", "Маржа − расходы на рекламу. Минус — реклама не окупилась."),
     ("drr", "ДРР", "Доля рекламных расходов: расходы ÷ выручка × 100 %. Прочерк — выручки нет."),
-    ("romi", "ROMI", "Окупаемость рекламы: (маржа − расходы на рекламу) ÷ расходы на рекламу × 100 %. Прочерк — расходов нет."),
+    ("romi", "Окупаемость (ROMI)", "Окупаемость рекламы: (маржа − расходы на рекламу) ÷ расходы на рекламу × 100 %. Прочерк — расходов нет."),
     ("bid", "Цена просмотра на Авито", "Текущая цена просмотра объявления в кабинете Авито и дневной лимит. Только в строке объявления."),
 )
 SORTABLE = tuple(c[0] for c in COLUMNS if c[0] != "bid")
+HIDDEN_DEFAULT: Tuple[str, ...] = tuple(c[0] for c in COLUMNS if c[0] not in SHOWN_DEFAULT)
 DELTAS = ("spend", "pieces", "drr")
+KPI_DELTAS = ("spend", "pieces", "cpa", "drr", "profit", "contacts", "cpl")      # the cards on top (2026-12-07): the change of «Итого»
+GOOD_UP = ("pieces", "profit", "contacts")                                        # a growth is good; for the rest (the money spent) bad
+TOP_BRANDS = 8
+EATERS = 10
 
 
 # ---- the levels and the columns of the person --------------------------------------------------------------------------------------
@@ -135,6 +141,7 @@ def attributes(conn, ads: Iterable[Tuple[int, str]], today: date) -> Dict[Tuple[
     known = {a: _id_codes(conn, a, today) for a in {a for a, _ in ads}}
     code_of = {(a, i): known[a].get(i) or mirror_feed.supplier_code(i) for a, i in ads}
     found: Dict[str, dict] = {}
+    names = brand_names(conn)
     for goods_id, text in conn.execute("SELECT goods_id, data FROM catalog_item WHERE goods_id IN (SELECT value FROM json_each(?))",
                                        (json.dumps(sorted(set(code_of.values()))),)):
         try:
@@ -142,9 +149,38 @@ def attributes(conn, ads: Iterable[Tuple[int, str]], today: date) -> Dict[Tuple[
         except ValueError:
             continue
         brand = str(data.get("brand_raw") or "").strip()
-        found[goods_id] = {"brand": brand, "model": str(data.get("model_raw") or "").strip(),
+        key = brand_key(data.get("brand_key") or brand) if brand else ""
+        found[goods_id] = {"brand": brand_label(key, brand, names) if brand else "", "brand_key": key, "model": str(data.get("model_raw") or "").strip(),
                            "width": int(data.get("width") or 0), "profile": int(data.get("height") or 0), "diameter": int(data.get("diameter") or 0)}
     return {k: found.get(code) for k, code in code_of.items()}
+
+
+def brand_key(raw: str) -> str:
+    """One key of a brand however the suppliers spell it (2026-12-07: Гиславед / Gislaved, КОРДИАНТ / Cordiant): the key of the catalog
+    (webmim.brand_key: the Russian names of MIM to the Latin key) without the mark of the supplier («S2:»)."""
+    from . import webmim
+    text = re.sub(r"^S\d+:", "", str(raw or "").strip())
+    return webmim.brand_key(text)
+
+
+def brand_names(conn) -> Dict[str, str]:
+    """{key: the name of the brand on Avito} of the brand map (brand_map, «Сопоставления»): the name a group of a brand shows."""
+    from . import store
+    out: Dict[str, str] = {}
+    for key, name in store.load_brand_map(conn).items():
+        if name:
+            out.setdefault(brand_key(key), name)
+    return out
+
+
+def brand_label(key: str, raw: str, names: Dict[str, str]) -> str:
+    """The name of the brand: as on Avito (brand_map); else the supplier's spelling when it is Latin and not all capitals; else the key
+    in the usual case («GISLAVED» → «Gislaved»)."""
+    if key in names:
+        return names[key]
+    if raw and not re.search("[А-Яа-яЁё]", raw) and not raw.isupper():
+        return raw
+    return key.title() if key.isupper() else key
 
 
 def _group(level: str, leaf: dict) -> Tuple[object, str]:
@@ -153,12 +189,12 @@ def _group(level: str, leaf: dict) -> Tuple[object, str]:
         return leaf["account_id"], leaf["account"]
     attrs = leaf["attrs"]
     if level == "brand":
-        return (attrs["brand"].casefold(), attrs["brand"]) if attrs and attrs["brand"] else (None, NO_DATA)
+        return (attrs["brand_key"], attrs["brand"]) if attrs and attrs["brand"] else (None, NO_DATA)
     if level == "model":
         if not attrs or not attrs["model"]:
             return None, NO_DATA
         label = ("%s %s" % (attrs["brand"], attrs["model"])).strip()
-        return label.casefold(), label
+        return "%s %s" % (attrs.get("brand_key", ""), attrs["model"].casefold()), label
     value = attrs.get(level) if attrs else 0
     if not value:
         return None, NO_DATA
@@ -232,24 +268,101 @@ def _filled(leaves: List[dict]) -> set:
     return out
 
 
-def build(conn, today: date, days: int, levels: Iterable[str], sort: str = "spend", desc: bool = True, only: str = "", *, custom: bool = False, reference_today: Optional[date] = None) -> dict:
-    """The page: the tree of the period, «Итого» and the change against the previous period of the same length. Read only."""
+def _matches(leaf: dict, words: List[str]) -> bool:
+    """The search of the page: every word in the name of the ad, our Id, the number on Avito, the brand or the model."""
+    r, a = leaf["row"], leaf["attrs"] or {}
+    text = " ".join(str(x) for x in (r["title"], r["ad_id"], r["avito_id"], a.get("brand", ""), a.get("model", ""), leaf["account"])).casefold()
+    return all(w in text for w in words)
+
+
+def _series(conn, leaves: List[dict], since: str, until: str, per_day: dict) -> List[dict]:
+    """The days of the period: the spending of the ads shown and the tyres they sold (the chart «Расход и продажи»). The same rows as the
+    table: the sum of the days is «Итого»."""
+    keys = {(leaf["account_id"], leaf["row"]["avito_id"]) for leaf in leaves}
+    days: Dict[str, dict] = {}
+    start, end = date.fromisoformat(since), date.fromisoformat(until)
+    for n in range((end - start).days + 1):
+        day = (start + timedelta(days=n)).isoformat()
+        days[day] = {"day": day, "spend": 0.0, "pieces": 0}
+    for account_id, avito_id, day, rub in conn.execute(
+            "SELECT account_id, avito_id, day, SUM(spend) FROM ad_spend_day WHERE avito_id <> ? AND day >= ? AND day <= ? "
+            "GROUP BY account_id, avito_id, day", (ads_spend.MARK, since, until)):
+        if (account_id, avito_id) in keys and day in days:
+            days[day]["spend"] += rub or 0.0
+    for key, sold in per_day.items():
+        if key in keys:
+            for day, pieces in sold.items():
+                if day in days:
+                    days[day]["pieces"] += pieces
+    for d in days.values():
+        d["spend"] = round(d["spend"], 2)
+    return list(days.values())
+
+
+def _brands(leaves: List[dict]) -> List[dict]:
+    """«Куда уходит реклама и что приносит»: the brands by the spending, the first TOP_BRANDS and the rest in one line."""
+    buckets: Dict[object, dict] = {}
+    for leaf in leaves:
+        key, label = _group("brand", leaf)
+        buckets.setdefault(key, {"name": label, "leaves": []})["leaves"].append(leaf)
+    lines = sorted(({"name": b["name"], "key": k, "m": metrics(_sums(b["leaves"]))} for k, b in buckets.items()),
+                   key=lambda x: (-x["m"]["spend"], x["key"] is None, x["name"]))
+    lines = [x for x in lines if x["m"]["spend"] or x["m"]["pieces"]]
+    if len(lines) > TOP_BRANDS:
+        rest = lines[TOP_BRANDS:]
+        sums = {k: sum(x["m"][k] for x in rest) for k in SUMS}
+        lines = lines[:TOP_BRANDS] + [{"name": "Остальные (%d)" % len(rest), "key": "", "m": metrics(sums)}]
+    return lines
+
+
+def _eaters(leaves: List[dict]) -> List[dict]:
+    """The ads that took money and sold nothing in the period, the most spending first (the list of what to do)."""
+    out = [leaf for leaf in leaves if leaf["m"]["spend"] > 0 and not leaf["m"]["pieces"] and leaf["row"]["avito_id"]]
+    out.sort(key=lambda leaf: (-leaf["m"]["spend"], leaf["account_id"], leaf["row"]["avito_id"]))
+    return [{"label": leaf["row"]["title"] or "№%s" % leaf["row"]["avito_id"], "ad": leaf["row"], "m": leaf["m"],
+             "account": leaf["account"], "account_id": leaf["account_id"]} for leaf in out[:EATERS]]
+
+
+def build(conn, today: date, days: int, levels: Iterable[str], sort: str = "spend", desc: bool = True, only: str = "", *, custom: bool = False,
+          reference_today: Optional[date] = None, query: str = "", account: Optional[int] = None, brand: str = "") -> dict:
+    """The page: the tree of the period, «Итого» and the change against the previous period of the same length. Read only.
+    2026-12-07: the search `query`, the account and the brand (its key) narrow the ads (both periods); the days for the chart, the brands,
+    the ads without sales; the choices of the filters."""
     if days not in ads_spend.PERIODS and not (custom and 1 <= days <= ads_spend.KEEP_DAYS):
         raise ValueError("invalid period")
     levels = parse_levels(",".join(levels)) or DEFAULT_LEVELS
     sort = sort if sort in SORTABLE else "spend"
     only = only if only in ads_spend.FILTERS else ""
-    now = ads_spend.report(conn, today, days, custom=custom, reference_today=reference_today)
+    per_day: dict = {}
+    now = ads_spend.report(conn, today, days, custom=custom, reference_today=reference_today, per_day=per_day)
     before = ads_spend.report(conn, today - timedelta(days=days), days, custom=custom, reference_today=reference_today)
     leaves, old = _leaves(now["accounts"], only), _leaves(before["accounts"], only)
     attrs = attributes(conn, [(leaf["account_id"], leaf["row"]["ad_id"]) for leaf in leaves + old], reference_today or today)
     for leaf in leaves + old:
         leaf["attrs"] = attrs.get((leaf["account_id"], str(leaf["row"]["ad_id"]))) if leaf["row"]["ad_id"] else None
+    brand_options: Dict[str, str] = {}
+    for leaf in leaves:
+        key, label = _group("brand", leaf)
+        if key is not None:
+            brand_options.setdefault(key, label)
+    accounts = [{"id": a["id"], "name": a["name"]} for a in now["accounts"]]
+    account = account if account in {a["id"] for a in accounts} else None
+    brand = brand if brand in brand_options or brand == "-" else ""
+    words = [w for w in str(query or "").casefold().split() if w][:5]
+
+    def keep(leaf):
+        return ((account is None or leaf["account_id"] == account)
+                and (not brand or (_group("brand", leaf)[0] or "-") == brand)
+                and (not words or _matches(leaf, words)))
+    if account is not None or brand or words:
+        leaves, old = [x for x in leaves if keep(x)], [x for x in old if keep(x)]
     rows: List[dict] = []
     _tree(leaves, levels, sort, desc, "", 0, rows)
     total = {"m": metrics(_sums(leaves)), "count": len(leaves)}
     prev_total = metrics(_sums(old))
     total["delta"] = {k: change(total["m"][k], prev_total[k]) for k in DELTAS}
+    total["prev"] = prev_total
+    total["kpi"] = {k: change(total["m"][k], prev_total[k]) for k in KPI_DELTAS}
     if levels[0] != "ad":
         prev_top: Dict[object, List[dict]] = {}
         for leaf in old:
@@ -260,5 +373,7 @@ def build(conn, today: date, days: int, levels: Iterable[str], sort: str = "spen
                 row["delta"] = {k: change(row["m"][k], was[k]) for k in DELTAS}
     return {"days": days, "since": now["since"], "until": now["until"], "prev_since": before["since"], "prev_until": before["until"],
             "levels": levels, "sort": sort, "desc": desc, "only": only, "rows": rows, "total": total, "filled": _filled(leaves),
-            "accounts": now["accounts"], "none": now["none"],
+            "accounts": now["accounts"], "none": now["none"], "query": " ".join(words), "account": account, "brand": brand,
+            "account_options": accounts, "brand_options": sorted(brand_options.items(), key=lambda kv: kv[1].casefold()),
+            "series": _series(conn, leaves, now["since"], now["until"], per_day), "brands": _brands(leaves), "eaters": _eaters(leaves),
             "comparison_incomplete": any(a["covered"] < days for a in now["accounts"] + before["accounts"])}

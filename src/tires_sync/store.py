@@ -223,6 +223,18 @@ CREATE TABLE IF NOT EXISTS tire_spec (goods_id TEXT PRIMARY KEY, weight_kg REAL,
 CREATE TABLE IF NOT EXISTS tire_spec_log (id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL,
     at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tire_spec_log_goods ON tire_spec_log (goods_id);
+-- «Бренды» of an Avito account (account_brand_off, the owner 2026-12-07): a brand of the general «Бренды» this account does not carry.
+-- No row: the account carries every brand (the feed as before). The general switch-off stays above it: an account only narrows.
+CREATE TABLE IF NOT EXISTS account_brand_off (account_id INTEGER NOT NULL, brand_key TEXT NOT NULL, PRIMARY KEY (account_id, brand_key));
+-- «Каналы продаж» (channels.py, the owner 2026-12-07). channel: «avito:<id>» or «site». channel_off: a value of a block of «Что выгружать»
+-- (brands, seasons, studs, radii, cars, suppliers) this channel does not carry; none: «Как общие». channel_markup: the dated corrections
+-- in percentage points over the general percent (brand '*' = all brands; season/size '*' = the whole brand); valid_from '' = since always
+-- (moved once from account.price_delta and the config «brand_delta», channels.move_once), a later day = planned, cancelled_at = cancelled.
+CREATE TABLE IF NOT EXISTS channel_off (channel TEXT NOT NULL, block TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (channel, block, value));
+CREATE TABLE IF NOT EXISTS channel_markup (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, brand TEXT NOT NULL, season TEXT NOT NULL,
+    size TEXT NOT NULL, delta REAL NOT NULL, valid_from TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    cancelled_at TEXT, cancelled_by TEXT);
+CREATE INDEX IF NOT EXISTS channel_markup_channel ON channel_markup (channel, valid_from, id);
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.
@@ -510,6 +522,18 @@ CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, ki
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
 CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
+-- «B2B → Программы» (b2b_program.py, the owner 2026-12-07): the formats of a client («Продаёт» / «Выдаёт» / «Передаёт», any together;
+-- only «Продаёт» acts now), its level of each month (kind «bought»: by the tyres bought the month before; «issued» — «Выдаёт», the next
+-- PR; source first / recount / manual with a reason) and the program's prices of each position of a placed order (the recommended
+-- price = our Avito price, the client's price; guarded: the hidden guard of our earning shrank the discount).
+CREATE TABLE IF NOT EXISTS b2b_program_client (login TEXT PRIMARY KEY, sells INTEGER NOT NULL DEFAULT 0, issues INTEGER NOT NULL DEFAULT 0,
+    hands INTEGER NOT NULL DEFAULT 0, sells_since TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_program_month (login TEXT NOT NULL, month TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'bought', tier TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    PRIMARY KEY (login, month, kind));
+CREATE TABLE IF NOT EXISTS b2b_program_line (order_id INTEGER NOT NULL, goods_id TEXT NOT NULL, login TEXT NOT NULL, tier TEXT NOT NULL,
+    rec_unit INTEGER NOT NULL, price_unit INTEGER NOT NULL, guarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    PRIMARY KEY (order_id, goods_id));
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL
@@ -1278,6 +1302,9 @@ def _migrate(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
     from . import chat_handover
     chat_handover.move_marks(conn)
+    # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1
+    from . import channels
+    channels.move_once(conn, datetime.utcnow().isoformat(timespec="seconds"))
     # 2026-12-05: the open tasks given to «owner», a login nobody has, go to the owner found by the role (order_notify.get_owner_login)
     from . import order_notify
     try:

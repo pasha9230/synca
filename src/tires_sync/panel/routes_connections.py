@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import avito_report, avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
+from .. import account_brands, avito_report, channels, avito_stock, connections, price_push, feed as feed_module, order_notify, orders, users as panel_users
 from ..avito import AvitoAuthError, AvitoClient, AvitoError
 from ..secretbox import SecretKeyError
 from ..settings_store import StaleDraftError, active_settings, get_active
@@ -320,7 +320,17 @@ def register(app) -> None:
                 stock=avito_stock.config(conn, account_id), stock_summary=avito_stock.summary(conn, account_id),
                 price_mode=price_push.mode(conn, account_id), price_summary=price_push.summary(conn, account_id)),
             phones=service.phone_reconciliation(conn, app.config.get("FEED_ROOT")), tire_types=connections.TIRE_TYPES,
-            report=avito_report.load(conn, account_id))        # only shown: the top card «Последняя выгрузка» (2026-12-04), nothing is asked of Avito
+            report=avito_report.load(conn, account_id),        # only shown: the top card «Последняя выгрузка» (2026-12-04), nothing is asked of Avito
+            brands_off=len(account_brands.off(conn, account_id)),
+            marks_count=len(channels.marks_on(conn, channels.avito(account_id))))
+
+    @app.route("/connections/accounts/<int:account_id>/brands", methods=["GET", "POST"])
+    @app.route("/connections/accounts/<int:account_id>/brands/preview", methods=["GET", "POST"])
+    @login_required
+    def connections_account_brands(account_id):
+        """The tab «Бренды» of before (PR #199) is «Настройки → Каналы продаж → Что выгружать» now (2026-12-07)."""
+        _account_or_404(account_id)
+        return redirect("/settings/channels/avito-%d" % account_id)
 
     def save_webmim(supplier_id, owner):
         """Saves the WebMIM form; returns False (after flashing why) when it is invalid."""
@@ -696,7 +706,10 @@ def register(app) -> None:
     @login_required
     def connections_account_pricing(account_id):
         _account_or_404(account_id)
-        raw_delta = request.form.get("delta", "").strip().replace(",", ".") or "0"
+        if "delta" in request.form:             # the form of before; the page sends the threshold only (the prices: «Каналы продаж»)
+            raw_delta = request.form.get("delta", "").strip().replace(",", ".") or "0"
+        else:
+            raw_delta = str(connections.get_account_pricing(get_conn(), account_id)["delta"])
         raw_stock = request.form.get("min_stock", "").strip()
         try:
             delta = float(raw_delta)
