@@ -312,14 +312,18 @@ def test_an_answer_of_the_last_minute_read_late_still_counts(tmp_path):
 
 # ---- an order without a chat; VK ------------------------------------------------------------------------------------------------------
 
-def test_an_order_without_a_chat_is_not_touched(tmp_path):
+def test_an_order_without_a_chat_reads_nothing_and_still_goes_to_oth(tmp_path):
+    """No chat to read an answer in; since the owner 2026-12-08 the reminder that could not go is no stop: «На ОТХ» after the 8 hours."""
     conn = db(tmp_path)
     cid = card_at(conn, "at_point", "2026-10-15T10:00:00")
     from test_reserve_noon import Deliver
     deliver, notify = Deliver(conn), Notify()
-    for when in (DAY + "T12:30:00", DAY + "T13:07:00", END, NEXT + "T10:07:00"):
+    for when in (DAY + "T12:30:00", DAY + "T13:07:00"):
         run(conn, when, deliver, notify)
     assert code(conn, cid) == "at_point" and until(conn, cid) == DAY and tasks_of(conn, cid) == []
+    for when in (END, NEXT + "T10:07:00"):
+        run(conn, when, deliver, notify)
+    assert code(conn, cid) == "oth" and deliver.sent == [] and tasks_of(conn, cid) == ["Позвоните клиенту — заказ №5200001"]   # of the move
     assert reserve.wait_list(conn, NEXT + "T10:07:00") == []
 
 
@@ -349,7 +353,8 @@ def test_the_wait_list_names_the_orders_the_next_tick_moves_and_writes_nothing(t
     assert reserve.wait_list(conn, DAY + "T20:29:00") == []
     before = conn.total_changes
     [row] = reserve.wait_list(conn, DAY + "T21:30:00")
-    assert row == {"id": cid, "label": NUMBER, "point": "Бета", "sent_at": DAY + "T12:30:00", "hours": 9.0, "why": "прошло 8 часов без ответа"}
+    assert row == {"id": cid, "label": NUMBER, "point": "Бета", "sent_at": DAY + "T12:30:00", "hours": 9.0, "why": "прошло 8 часов без ответа",
+                   "went": True}
     assert conn.total_changes == before and code(conn, cid) == "at_point" and tasks_of(conn, took) == []
     conn.close()
     assert main(["reserve-wait-list", "--db", str(tmp_path / "x.db"), "--now", DAY + "T21:30:00"]) == 0

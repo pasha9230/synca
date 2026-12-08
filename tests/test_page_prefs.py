@@ -160,8 +160,8 @@ def test_a_page_coming_back_after_its_own_form_post_keeps_the_saved_filters(tmp_
 
 def test_the_tab_general_of_a_brand_card_opens_general(tmp_path):
     app, owner, conn = setup(tmp_path)
-    owner.get("/settings/brands")
-    r = owner.get("/settings", headers=on("/settings/brands/card?supplier=1&brand=IKON%20TYRES"))
+    owner.get("/settings/channels/general")
+    r = owner.get("/settings", headers=on("/settings/channels/general/card?supplier=1&brand=IKON%20TYRES"))
     assert r.status_code == 200
 
 

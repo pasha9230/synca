@@ -94,3 +94,66 @@
   });
   if (clear) clear.addEventListener("click", function () { each(function (i) { i.value = ""; }); });
 })();
+
+// «Бренды и условия» (2026-12-08): search, the filter (on / off / with a condition / without / differs), «Включить все» / «Выключить все» /
+// «Как в общих» for the visible rows, the same for the ticked rows, a correction for the ticked rows. Saving: the one button, «было → станет».
+(function () {
+  function all(root, sel) { return [].slice.call(root.querySelectorAll(sel)); }
+  var table = document.querySelector("[data-terms-table]");
+  if (!table) return;
+  var rows = all(table, "[data-terms-row]");
+  var search = document.querySelector("[data-terms-search]"), filt = document.querySelector("[data-terms-filter]");
+  function isOn(r) { return all(r, "[data-on]").some(function (c) { return c.checked; }); }
+  function differs(r) {
+    return all(r, "[data-on]").some(function (c) { return c.checked !== (c.getAttribute("data-default") === "1"); }) ||
+      all(r, "input[data-col]").some(function (i) { return i.value.trim() !== ""; });
+  }
+  function filter() {
+    var q = search ? search.value.trim().toLowerCase() : "", f = filt ? filt.value : "";
+    rows.forEach(function (r) {
+      var hide = q && r.getAttribute("data-terms-row").indexOf(q) === -1;
+      if (!hide && f === "on") hide = !isOn(r);
+      if (!hide && f === "off") hide = isOn(r);
+      if (!hide && f === "cond") hide = r.getAttribute("data-cond") !== "1";
+      if (!hide && f === "nocond") hide = r.getAttribute("data-cond") === "1";
+      if (!hide && f === "diff") hide = !differs(r);
+      r.hidden = hide;
+    });
+  }
+  if (search) search.addEventListener("input", filter);
+  if (filt) filt.addEventListener("change", filter);
+  function act(r, what) {
+    if (what === "on" || what === "off") all(r, "[data-on]").forEach(function (c) { c.checked = what === "on"; });
+    if (what === "general") {
+      all(r, "[data-on]").forEach(function (c) { c.checked = c.getAttribute("data-default") === "1"; });
+      all(r, "input[data-col]").forEach(function (i) { i.value = ""; });
+    }
+  }
+  all(document, "[data-terms-all]").forEach(function (b) {
+    b.addEventListener("click", function () { rows.forEach(function (r) { if (!r.hidden) act(r, b.getAttribute("data-terms-all")); }); });
+  });
+  function picked() { return rows.filter(function (r) { return r.querySelector("[data-pick]").checked; }); }
+  var count = document.querySelector("[data-terms-mass] [data-picked]");
+  function recount() { if (count) count.textContent = picked().length; }
+  all(table, "[data-pick]").forEach(function (c) { c.addEventListener("change", recount); });
+  var pickAll = table.querySelector("[data-pick-all]");
+  if (pickAll) pickAll.addEventListener("change", function () {
+    rows.forEach(function (r) { if (!r.hidden) r.querySelector("[data-pick]").checked = pickAll.checked; });
+    recount();
+  });
+  all(document, "[data-terms-mass] [data-mass]").forEach(function (b) {
+    b.addEventListener("click", function () { picked().forEach(function (r) { act(r, b.getAttribute("data-mass")); }); });
+  });
+  var apply = document.querySelector("[data-terms-mass] [data-mass-apply]");
+  if (apply) apply.addEventListener("click", function () {
+    var v = document.querySelector("[data-terms-mass] [data-mass-value]").value.trim();
+    var col = document.querySelector("[data-terms-mass] [data-mass-col]").value;
+    if (!v) return;
+    picked().forEach(function (r) {
+      all(r, "input[data-col]").forEach(function (i) {
+        var c = i.getAttribute("data-col");
+        if (col === "" ? c !== "whole" : c === col) i.value = v;
+      });
+    });
+  });
+})();

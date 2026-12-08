@@ -47,7 +47,7 @@ def test_templates_are_staged_and_require_permission(tmp_path):
     from tires_sync.settings_store import get_active
 
     app, client, conn, _, _ = setup_world(tmp_path)
-    page = client.get('/settings/brands').get_data(as_text=True)
+    page = client.get('/settings/channels/general').get_data(as_text=True)
     assert 'Диски: название и описание для Авито' in page
     data = {'csrf': 'tok', 'scope': 'wheel_templates', 'rev': staging.rev({}),
             'title': '{brand} R{diameter}', 'description': '{name}\nЦена: {price}'}

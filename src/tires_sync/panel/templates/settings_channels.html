@@ -4,7 +4,8 @@
 {# «Настройки → Каналы продаж» (channels.py, the owner 2026-12-07; 2026-12-08: «+ Добавить канал»): every Avito account of the feed, the site
    and the channels added here; what differs from the general #}
 {% include "_settings_head.html" %}
-<p class="muted small">Что выгружать и по какой цене — для каждого канала: аккаунтов Авито, сайта и своих каналов (Дром, Маркет, B2B-прайс…). Основа — общие «Бренды и наценки» и «Исключения»; канал меняет только то, что нужно. Подключение, ключи, адреса, телефон и остатки Авито — в «Подключениях».</p>
+{% set chtab = "list" %}{% include "_channels_nav.html" %}
+<p class="muted small">Каждый канал — аккаунты Авито, сайт, панель клиента (B2B) и свои каналы (Дром, Маркет, B2B-прайс…) — настраивается отдельно: какие бренды и по каким условиям, что выгружать. Основа — <a href="/settings/channels/general">«Общие настройки»</a> (бренды, наценки по сезонам и R17/R18, разделы поставщика) и «Исключения»; канал меняет только то, что нужно. Подключение, ключи, адреса, телефон и остатки Авито — в «Подключениях».</p>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">
 <input class="input" style="max-width:260px;font-size:16px" type="search" placeholder="Поиск канала" aria-label="Поиск канала" data-channel-search>
 {% if can_post("settings_channels_add") %}<details class="ml-auto" data-add-channel{% if not cards %} open{% endif %}><summary class="btn btn--primary btn--sm">+ Добавить канал</summary>
