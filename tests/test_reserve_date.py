@@ -275,7 +275,7 @@ class Refused(Deliver):
         raise chats.ChatSendRetry("Авито отказал (402), система повторит сама.")
 
 
-def test_a_refused_reminder_starts_no_wait_and_is_the_responsibles(tmp_path):
+def test_a_refused_reminder_is_the_responsibles_and_the_wait_goes_on(tmp_path):
     conn = db(tmp_path)
     cid = card_at(conn, "at_point", "2026-10-15T10:00:00")
     chat_of(conn, cid)
@@ -288,7 +288,7 @@ def test_a_refused_reminder_starts_no_wait_and_is_the_responsibles(tmp_path):
     read_chats(conn, "2099-01-01T00:00:00")
     tick(conn, DAY + "T13:07:00", deliver, notify)
     tick(conn, NEXT + "T03:07:00", deliver, notify)
-    assert code(conn, cid) == "at_point"                                # no wait from a send that did not go by itself
+    assert code(conn, cid) == "oth"                                     # the owner 2026-12-08: the wait counts all the same
     assert len([t for c, t in notify.sent if "не ушло" in t]) == 1
 
 
