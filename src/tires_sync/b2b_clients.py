@@ -75,6 +75,45 @@ def _tx(conn, work):
     return out
 
 
+# ---- «B2B → Настройки»: the phone of the client's panel (the owner 2026-12-08) ---------------------------------------------------------
+
+SUPPORT_PHONE_KEY = "shop.support_phone"     # app_state; not set: the line «При возникновении вопросов…» is not drawn
+PHONE_MAX = 40
+
+
+def phone_href(phone: str) -> str:
+    """«tel:+7…» of a phone as typed («+7 900 000-00-00», «8 900 …», «900 …»); "" when it is no phone."""
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) == 11 and digits[0] == "8":
+        digits = "7" + digits[1:]
+    elif len(digits) == 10:
+        digits = "7" + digits
+    return "tel:+" + digits if 10 <= len(digits) <= 15 else ""
+
+
+def support_phone(conn) -> dict:
+    """{"phone": as the owner typed it, "href": "tel:+7…"}; empty when not set."""
+    from .store import get_state
+    phone = " ".join((get_state(conn, SUPPORT_PHONE_KEY) or "").split())
+    href = phone_href(phone)
+    return {"phone": phone if href else "", "href": href}
+
+
+def set_support_phone(conn, phone, now: str, author: str) -> str:
+    """Empty clears it (the line is not drawn). Journal «b2b_support_phone»."""
+    phone = " ".join(str(phone or "").split())[:PHONE_MAX]
+    if phone and not phone_href(phone):
+        raise ClientError("Телефон: впишите номер, например +7 900 000-00-00.", "support_phone")
+    before = support_phone(conn)["phone"]
+
+    def work():
+        conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (SUPPORT_PHONE_KEY, phone))
+        if phone != before:
+            _audit(conn, now, author, "b2b_support_phone", {"was": before, "now": phone})
+    _tx(conn, work)
+    return phone
+
+
 def is_client(conn, login: str) -> bool:
     login = users.normalize(login)
     return users.exists(conn, login) and users.get_role(conn, login)["role"] == "client"
