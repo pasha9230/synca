@@ -2973,6 +2973,22 @@ def _wait_replies(conn, box, now: str) -> None:
         print("предупреждение: ответы на сообщение о наличии не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
+def _tiktak(conn, box, now: str) -> None:
+    """«Тик-Так» (tiktak.py): the administrator's own automations switched on, every minute, before the auto messages go (a message to the
+    client it sets goes in the same run). A failure is only a warning."""
+    try:
+        from . import order_notify, tiktak, vk_send
+        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone():
+            return
+        made = tiktak.run(conn, now, vk=vk_send.sender_for(conn, box, http=_http()),
+                          telegram=lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=now, kind="tiktak"))
+        if made.get("done") or made.get("partial") or made.get("error"):
+            print("Тик-Так: выполнено %(done)d, частично %(partial)d, с ошибкой %(error)d, пропущено %(skipped)d" % made)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: Тик-Так не проверен (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
 def _autosend(conn, box, now: str) -> None:
     """«Автосообщение клиенту» (order_autosend): after the chats are read, what is due goes to the order's Avito chat by the chat's account.
     A failure is only a warning."""
@@ -3287,6 +3303,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
         _settle_look(conn, client, account, client_id, client_secret, now)
     made = chat_deals.process_all(conn, now)
     _wait_replies(conn, box, now)
+    _tiktak(conn, box, now)
     _autosend(conn, box, now)
     _reviews_look(conn, box, now)
     _handoff_look(conn, box, now)

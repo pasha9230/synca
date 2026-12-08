@@ -20,6 +20,7 @@ from typing import Callable, List, Optional
 from . import order_templates as templates, orders, store
 
 KINDS = {"ask": "Спросить, решил ли брать", "deal": "Договорённость"}
+SYSTEM_KINDS = {"tiktak": "Автодействие «Тик-Так»"}  # set by the system (tiktak.py), never in the manager's form; a closed order does not cancel it
 SAMPLE = {"ask": templates.AUTOSEND_ASK_SAMPLE, "deal": templates.AUTOSEND_DEAL_SAMPLE}
 STATUS_NAMES = {"pending": "ждёт", "sending": "отправляется", "waiting": "неизвестно, ушло ли", "sent": "отправлено", "cancelled": "отменено",
                 "failed": "не отправлено"}
@@ -67,7 +68,7 @@ def office_sends(sends: List[dict], point: bool) -> List[dict]:
 
 def _row(row) -> dict:
     item = dict(zip([f.strip() for f in FIELDS.split(",")], row))
-    item["kind_name"] = KINDS.get(item["kind"], item["kind"])
+    item["kind_name"] = KINDS.get(item["kind"]) or SYSTEM_KINDS.get(item["kind"], item["kind"])
     item["status_name"] = STATUS_NAMES.get(item["status"], item["status"])
     item["token"] = TOKEN % (item["order_id"], item["id"])
     return item
@@ -150,6 +151,21 @@ def add(conn, order_id, kind: str, due_at: str, text: str, now: str, who: str) -
     return autosend_id
 
 
+def add_system(conn, order_id, due: str, text: str, now: str, who: str, kind: str = "tiktak") -> int:
+    """An auto message set by the system (an automation of «Тик-Так»): its time may be now (it goes with the next run, the same minute),
+    the text is ready (filled, checked by its caller). The same journal record and audit as a person's; committed."""
+    body = str(text or "").strip()[:MAX_TEXT]
+    if kind not in SYSTEM_KINDS or not body or templates.unfilled(body) or not DUE.match(str(due)):
+        raise AutosendError("Автосообщение не поставлено: нет текста или времени.")
+    autosend_id = conn.execute("INSERT INTO order_autosend (order_id, kind, due_at, text, status, created_at, created_by, updated_at, updated_by) "
+                               "VALUES (?,?,?,?, 'pending', ?,?,?,?)", (int(order_id), kind, due, body, now, who, now, who)).lastrowid
+    orders.add_event(conn, int(order_id), now, who, EVENT, "Автосообщение клиенту поставлено: «%s» на %s. Текст: %s" % (SYSTEM_KINDS[kind], _shown(due), body),
+                     level="grey")
+    store.write_audit(conn, now, who, "autosend_add", {"order": int(order_id), "autosend": autosend_id, "kind": kind, "due": due})
+    conn.commit()
+    return autosend_id
+
+
 def update(conn, autosend_id, due_at: str, text: str, now: str, who: str, order_id=None) -> None:
     """A change of the time and the text, only while it waits (never once it is being sent); the kind stays."""
     item = get(conn, autosend_id)
@@ -201,7 +217,7 @@ def _why_not(conn, item: dict) -> str:
         card = orders.get_card(conn, item["order_id"])
     except orders.OrderError:
         return "заказ удалён"
-    why = _closed(card)
+    why = "" if item["kind"] in SYSTEM_KINDS else _closed(card)     # «Тик-Так» may write on entering «Выполнено» (a thank you)
     if why:
         return why
     from . import message_texts

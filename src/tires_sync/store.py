@@ -1075,6 +1075,27 @@ CREATE TABLE IF NOT EXISTS km_run (
 CREATE TABLE IF NOT EXISTS km_remind (
     event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
 );
+-- «Тик-Так» (tiktak.py, the owner 2026-12-08): the administrator's own automations «Когда → Если → Сделать». trigger/conds/actions: JSON;
+-- enabled_at: since when it is on (what happened before is never acted on); cursor: the last message / journal record looked at;
+-- ran_at: its last run. A new one is off. deleted: put aside (its journal stays). Nothing of before is changed by these tables.
+CREATE TABLE IF NOT EXISTS tiktak (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, trigger TEXT NOT NULL DEFAULT '{}',
+    conds TEXT NOT NULL DEFAULT '[]', actions TEXT NOT NULL DEFAULT '[]', hours_from INTEGER NOT NULL DEFAULT 10, hours_to INTEGER NOT NULL DEFAULT 20,
+    per_order INTEGER NOT NULL DEFAULT 3, per_day INTEGER NOT NULL DEFAULT 100, enabled_at TEXT NOT NULL DEFAULT '',
+    cursor INTEGER NOT NULL DEFAULT 0, ran_at TEXT NOT NULL DEFAULT '', preset TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT ''
+);
+-- one row per firing (an automation, an order, the occasion `okey`: never twice); status running / done / partial / error / skipped
+CREATE TABLE IF NOT EXISTS tiktak_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, okey TEXT NOT NULL, at TEXT NOT NULL,
+    status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', UNIQUE (auto_id, order_id, okey)
+);
+CREATE INDEX IF NOT EXISTS tiktak_log_at ON tiktak_log (at);
+CREATE INDEX IF NOT EXISTS tiktak_log_order ON tiktak_log (order_id, at);
+-- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
+CREATE TABLE IF NOT EXISTS tiktak_seen (
+    auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)
+);
 """
 
 
