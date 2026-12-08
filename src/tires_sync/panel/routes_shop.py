@@ -482,7 +482,9 @@ def register(app) -> None:
                 raise shop_cart.CartError("Выберите: самовывоз с точки или доставка.")
             # a delivery: an agreed address only (the owner 2026-12-08); at a point the kept address stays (or the point's own)
             listed = _listed_delivery(conn, login, f, connections.normalize_phone(f.get("phone", "")), name) if not point else None
-            kept = view["profile"]["address"] or (view["addresses"][0]["address"] if view["addresses"] else "") or                 (point["address"] if point and point.get("address") else "Самовывоз: %s" % point["name"] if point else "")
+            kept = view["profile"]["address"] or (view["addresses"][0]["address"] if view["addresses"] else "")
+            if not kept and point:
+                kept = point.get("address") or "Самовывоз: %s" % point["name"]
             contacts = shop_cart.clean_contacts(f.get("phone", ""), shop_cart.delivery_address(listed) if listed else kept)
             stamp = local_iso()
             seen = f.get("total", "")
@@ -492,7 +494,7 @@ def register(app) -> None:
         except (shop_cart.CartError, orders.OrderError) as err:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f)), 400
         _after_order(app, conn, card_id, name, stamp)
-        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % f.get("address_id", ""), view, stamp)
+        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         flash("Заказ №%d принят, менеджер свяжется с вами." % card_id, "ok")
         return redirect("/shop/orders/%d" % card_id)
 
@@ -521,7 +523,7 @@ def register(app) -> None:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), error_field=getattr(err, "field", ""),
                          **_cart_new(conn, login)), 400
         _after_order(app, conn, card_id, name, stamp)                   # the order is saved: its rules and its manager first
-        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % f.get("address_id", ""), view, stamp)
+        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         return redirect("/shop/orders/%d?placed=1" % card_id)              # the page says «Заказ №… принят» itself (no flash twice)
 
     @app.route("/shop/orders")
