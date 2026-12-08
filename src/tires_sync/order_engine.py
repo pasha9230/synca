@@ -359,22 +359,96 @@ def _no_marks(text: str) -> None:
         raise OrderError("Текст не отправлен: в нём остались незаполненные поля %s. Заполните их." % ", ".join(left))
 
 
+NO_CHAT_WHY = "У заказа нет чата Авито: отправьте текст вручную и отметьте «Отправлено вручную»."
+NO_SEND_WHY = "У аккаунта чата выключена отправка ответов (Подключения → Авито → аккаунт)."
+FIELD_MISSING = "В поле «Чат Авито» ссылка, которой нет в чатах панели — проверьте ссылку или аккаунт."
+FIELD_UNLINKED = "Чат %s из поля «Чат Авито» отвязан от заказов: привяжите его в окне заказа кнопкой «Привязать» и повторите."
+FIELD_BUSY = "Чат %s из поля «Чат Авито» сейчас оформляется в заказ: повторите через минуту."
+FIELD_BOUND = "Чат %s привязан по полю «Чат Авито»"
+FIELD_OTHER = "Чат %s из поля «Чат Авито» — чат заказа №%d другого клиента (телефон или имя не совпадают): проверьте ссылку."
+
+
+def _chats(conn, where: str, arg) -> List[dict]:
+    return [{"id": r[0], "account_id": r[1], "may": bool(r[2] and r[3]), "order": r[4] if r[4] and r[4] > 0 else None, "unlinked": bool(r[5]),
+             "busy": r[4] == -1} for r in conn.execute(
+        "SELECT c.id, c.account_id, a.chats_enabled, a.chats_send, c.order_id, c.unlinked FROM avito_chat c LEFT JOIN account a ON a.id = c.account_id "
+        "WHERE " + where + " ORDER BY c.last_at DESC, c.id DESC", (arg,))]
+
+
+def field_chat(conn, order_id) -> Tuple[Optional[dict], str]:
+    """The chat of the panel the order's field «Чат Авито» names (the owner 2026-12-08: a link typed in the field is where its messages go
+    when no chat is bound), with "field": True and "order": the order it is bound to (None: free); or why there is none. A chat the owner
+    unlinked is not taken (avito_chat.unlinked: never bound by itself), nor one a deal is being made of right now."""
+    from . import chat_deals as deals
+    row = conn.execute("SELECT avito_chat FROM order_card WHERE id = ?", (int(order_id),)).fetchone()
+    field = str(row[0] if row else "").strip()
+    if not field:
+        return None, NO_CHAT_WHY
+    chat_row = deals.chat_of_field(conn, field)
+    if chat_row is None:                                           # an ad's page or a word is no chat; a chat's page the panel has not is
+        return None, FIELD_MISSING if orders.CHAT_REF.match(field) or deals.AVITO_CHAT_PAGE.match(field) else NO_CHAT_WHY
+    chat = _chats(conn, "c.id = ?", chat_row)[0]
+    if chat["busy"]:
+        return None, FIELD_BUSY % deals.ref(chat_row)
+    if chat["unlinked"] and chat["order"] is None:
+        return None, FIELD_UNLINKED % deals.ref(chat_row)
+    if chat["order"] is not None and chat["order"] != int(order_id):    # a chat of another order: only that order's client is this one
+        from . import order_chain
+        other = conn.execute("SELECT client_phone, client_name FROM order_card WHERE id = ?", (chat["order"],)).fetchone()
+        mine = conn.execute("SELECT client_phone, client_name FROM order_card WHERE id = ?", (int(order_id),)).fetchone()
+        if other is None or mine is None or not order_chain._same_client(tuple(mine), tuple(other)):
+            return None, FIELD_OTHER % (deals.ref(chat_row), chat["order"])
+    return dict(chat, field=True), ""
+
+
+def client_chats(conn, order_id) -> Tuple[List[dict], str]:
+    """The chats a message to the client of the order may go to, newest first: the chats bound to it (an added order without one: the
+    chat of the order it was added to, order_chain.chat_order); with none, the chat its field «Чат Авито» names (field_chat). Or why none."""
+    from . import order_chain
+    chats_ = _chats(conn, "c.order_id = ?", order_chain.chat_order(conn, order_id))
+    if chats_:
+        return chats_, ""
+    chat, why = field_chat(conn, order_id)
+    return ([chat] if chat else []), why
+
+
 def send_target(conn, task: dict, prefer=None) -> Tuple[Optional[dict], str]:
     """The Avito chat a message to the client goes to (the preferred chat when it is the order's and may write, else the newest that may),
     and why it cannot go when there is none. Messages to the manager never go to a chat of the client. An order added to a client's order
-    without a chat of its own writes to that order's chat (order_chain.chat_order, #83 stage 2)."""
+    without a chat of its own writes to that order's chat (order_chain.chat_order, #83 stage 2); an order with no chat bound, to the chat
+    its field «Чат Авито» names (field_chat, the owner 2026-12-08)."""
     if audience(conn, task) != "client":
         return None, "Это сообщение не клиенту: в чат Авито оно не отправляется."
-    from . import order_chain
-    chats = [{"id": r[0], "account_id": r[1], "may": bool(r[2] and r[3])} for r in conn.execute(
-        "SELECT c.id, c.account_id, a.chats_enabled, a.chats_send FROM avito_chat c LEFT JOIN account a ON a.id = c.account_id WHERE c.order_id = ? "
-        "ORDER BY c.last_at DESC, c.id DESC", (order_chain.chat_order(conn, task["order_id"]),))]
-    if not chats:
-        return None, "У заказа нет чата Авито: отправьте текст вручную и отметьте «Отправлено вручную»."
-    may = [c for c in chats if c["may"]]
+    chats_, why = client_chats(conn, task["order_id"])
+    if not chats_:
+        return None, why
+    may = [c for c in chats_ if c["may"]]
     if not may:
-        return None, "У аккаунта чата выключена отправка ответов (Подключения → Авито → аккаунт)."
+        return None, NO_SEND_WHY
     return next((c for c in may if c["id"] == prefer), may[0]), ""
+
+
+def take_field_chat(conn, order_id, chat: dict, now: str, author: str) -> None:
+    """Before a send to the chat of the field «Чат Авито» (field_chat): a free one is bound to the order the way a person binds it
+    (chat_deals.bind_chat, «Чат … привязан по полю «Чат Авито»»); a chat of another order stays that order's. OrderError when it was taken
+    meanwhile (nothing goes: the person looks again)."""
+    if not chat.get("field") or chat.get("order") is not None:
+        return
+    from . import chat_deals as deals
+    result = deals.bind_chat(conn, int(order_id), chat["id"], "field", now, author)
+    if result["state"] == "linked":
+        orders.add_event(conn, int(order_id), now, author, "chat", FIELD_BOUND % deals.ref(chat["id"]))
+        conn.commit()
+    elif result["state"] != "same":
+        raise OrderError("Чат %s из поля «Чат Авито» только что занят другим заказом: обновите страницу." % deals.ref(chat["id"]))
+
+
+def note_field_send(conn, order_id, chat: dict, title: str, now: str, author: str) -> None:
+    """A message went to the chat of another order named by the field «Чат Авито»: the journal says which (not saved)."""
+    if chat.get("field") and chat.get("order") is not None and chat["order"] != int(order_id):
+        from . import chat_deals as deals
+        orders.add_event(conn, int(order_id), now, author, "chat", "Сообщение %sотправлено в чат %s заказа №%d (из поля «Чат Авито»)"
+                         % ("«%s» " % title if title else "", deals.ref(chat["id"]), chat["order"]))
 
 
 IN_PANEL = "Точка «%s» работает в панели: в ВК ей не пишем, заказ виден на её «Рабочем месте». Это сообщение можно пропустить."
@@ -519,6 +593,7 @@ def send_task(conn, task_id, text: str, deliver, now: str, author: str, prefer=N
         raise OrderError(why)
     if prefer is not None and chat["id"] != prefer:                # the window named another chat: never send where the person did not see
         raise OrderError("Чат Ч-%d больше не может принять это сообщение: обновите страницу." % prefer)
+    take_field_chat(conn, task["order_id"], chat, now, author)    # a free chat of the field: bound first, as a person binds it
     claim = conn.execute("UPDATE order_task SET status = 'running', done_at = ? WHERE id = ? AND status = 'pending'", (now, task_id))
     conn.commit()
     if claim.rowcount != 1:
@@ -536,6 +611,7 @@ def send_task(conn, task_id, text: str, deliver, now: str, author: str, prefer=N
         _finish(conn, task, "done", SENT_TO_CLIENT + " раньше (текст — в чате)", now, author)
         return chat["id"]
     conn.execute("UPDATE order_task SET body = ? WHERE id = ? AND status = 'running'", (text, task_id))
+    note_field_send(conn, task["order_id"], chat, task["title"], now, author)
     _finish(conn, task, "done", SENT_TO_CLIENT + ("" if text.strip() == str(task["body"] or "").strip() else ", текст изменён"), now, author, text)
     if token.startswith("arrived-"):                               # «…Отправьте вручную.» of «Входящие» about it: answered, nobody writes it twice
         try:
