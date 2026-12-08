@@ -87,8 +87,8 @@ def test_view2_has_three_glued_lists_chips_counters_and_the_clients_brands(tmp_p
     assert sorted(re.findall(r'data-v="([^"]+)"', brands)) == ["ikon tyres", "laufenn"]               # the client's own brands only
     assert '<input type="hidden" name="b" value="ikon tyres">' in box and 'value="nobody"' not in box and ">nobody<" not in box
     assert "Показать" not in box and "msel-go" not in box and '<details class="shop-extra">' in box
-    for word in ("Подбор по авто", "Шинный калькулятор"):
-        assert word not in html, word
+    assert "Подбор по авто" not in html                    # the prototype's tabs are not in the block of the filters
+    assert "Шинный калькулятор" not in box                 # the calculator is its own page of the menu (/shop/calc, 2026-12-08), not a tab here
     assert 'class="shop-v2-reset"' in box and '<path d="M8 12h8"/>' in box       # «Сбросить» with its icon
     assert "WebMIM" not in html and "4Точки" not in html and "мим" not in html.lower()
     assert found(html) == 2                                                                          # IKON 205/55 R16 of both warehouses
