@@ -577,3 +577,4 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-foot{margin-top:8px;padding:12px 0 4px;border-top:1px solid var(--cl-border-2);text-align:center}
 .shop-support-tel{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:600;white-space:nowrap}
 .shop .shop-nav a[href="/shop/profile"]>span{text-align:center}
+@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]>span{font-size:10px;letter-spacing:-.3px}}   /* 6 items of ~62px on a 375px phone: «Калькулятор» in one line */
