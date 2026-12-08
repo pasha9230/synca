@@ -7,12 +7,15 @@ import json
 import pytest
 
 from panel_helpers import post
-from test_point_oth_sell import setup
-from test_point_return_tabs import to_return_stage
+from test_order_reserve import stage as stage_id
+from test_oth_sale import panel
+from test_oth_storage import LATER, split
 from test_return_act import person
 from test_webmim_create import unloaded
 from tires_sync import oth_buyer, orders
 from tires_sync.panel import MOSCOW_AUDIT
+
+OTH_SPLIT = True                       # conftest: the records of storage are made, as on the server (HANDOFF §7)
 
 
 class FakeMim:
@@ -41,6 +44,20 @@ def row(goods_id, qty, storage):
     return {"brand": "IKON TYRES", "vendor_code": "A-1", "available_quantity": qty, "storage_id": int(storage), "goods_id": int(goods_id)}
 
 
+def setup(tmp_path):
+    """A client's order refused at the point: its tyres are a record of storage on «На ОТХ» (4 pieces)."""
+    app, owner, tok, conn = panel(tmp_path)
+    cid, card = split(conn)
+    pid = orders.get_card(conn, card)["point_id"]
+    assert pid and sum(int(i["qty"]) for i in orders.get_card(conn, card)["items"]) == 4
+    return app, owner, conn, pid, card
+
+
+def to_return_stage(conn, card):
+    assert orders.move_card(conn, card, stage_id(conn, orders.RETURN_AGREE), LATER, "o")
+    conn.commit()
+
+
 def ready(tmp_path):
     app, owner, conn, pid, card = setup(tmp_path)
     to_return_stage(conn, card)
@@ -57,7 +74,7 @@ def stage(conn, card):
     return orders.get_card(conn, card)["stage"]["code"]
 
 
-NOW = "2026-10-16T11:00:00"
+NOW = "2026-10-22T11:00:00"
 
 
 # ---- the check itself ----------------------------------------------------------------------------------------------------------------
@@ -122,7 +139,7 @@ def test_only_on_the_agreement_and_never_after_the_return_is_agreed(tmp_path):
     oth_buyer.set_storage(conn, pid, "5001", NOW, "owner")
     order_card = orders.get_card(conn, card)
     from tires_sync import order_oth
-    order_oth.agree(conn, order_card, __import__("datetime").date(2026, 10, 16), NOW, "owner", day="2026-10-19")
+    order_oth.agree(conn, order_card, __import__("datetime").date(2026, 10, 22), NOW, "owner", day="2026-10-23")
     done, text = oth_buyer.check(conn, card, FakeMim([row(goods, 4, 5001)]), NOW, "owner")
     assert not done and "Возврат уже согласован" in text
 
@@ -190,3 +207,31 @@ def test_the_card_button_checks_and_the_rights(tmp_path, monkeypatch):
     post(owner, "/orders/%d/oth-buyer-check" % card, "tok")
     assert stage(conn, card) == "oth"
     assert "data-oth-buyer-check" not in owner.get("/orders/%d" % card).get_data(as_text=True)      # on sale again: no button
+
+
+def test_the_marks_of_the_return_go_and_the_tyres_stay_whole(tmp_path):
+    """Review: a position marked «На возврат» on «На ОТХ», then the agreement; back on sale the mark must not read as given back."""
+    from tires_sync import order_oth
+    app, owner, conn, pid, card = setup(tmp_path)
+    item = orders.get_card(conn, card)["items"][0]
+    assert order_oth.item_to_return(conn, item["id"], "2026-10-20T12:00:00", "o")
+    to_return_stage(conn, card)
+    unloaded(conn, item["goods_id"], 8)
+    oth_buyer.set_storage(conn, pid, "5001", NOW, "owner")
+    assert sum(order_oth.pieces_here(conn, orders.get_card(conn, card)).values()) == 4
+    assert conn.execute("SELECT SUM(qty) FROM oth_return WHERE order_id = ?", (card,)).fetchone()[0] == 4      # the mark is there
+    done, text = oth_buyer.check(conn, card, FakeMim([row(item["goods_id"], 4, 5001)]), NOW, "owner")
+    assert done, text
+    after = orders.get_card(conn, card)
+    assert after["stage"]["code"] == "oth" and sum(order_oth.pieces_here(conn, after).values()) == 4
+    assert not order_oth.given_back(conn, card) and not order_oth.agreeing(conn, after)
+
+
+def test_a_position_without_a_supplier_code_is_never_let_through(tmp_path):
+    app, owner, conn, pid, card, goods = ready(tmp_path)
+    oth_buyer.set_storage(conn, pid, "5001", NOW, "owner")
+    conn.execute("UPDATE order_item SET goods_id = '' WHERE order_id = ?", (card,))
+    conn.commit()
+    fake = FakeMim([row(goods, 4, 5001)])
+    done, text = oth_buyer.check(conn, card, fake, NOW, "owner")
+    assert not done and "нет кода поставщика" in text and not fake.calls and stage(conn, card) == orders.RETURN_AGREE

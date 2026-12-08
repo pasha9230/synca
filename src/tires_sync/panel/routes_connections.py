@@ -566,7 +566,7 @@ def register(app) -> None:
             return redirect("/connections/webmim/1#oth-storages")
         try:
             rows = oth_buyer.find_by_tyre(conn, client, code, brand)
-            session["oth_storage_find"] = {"code": code.strip()[:60], "brand": brand.strip()[:60], "rows": rows[:50]}
+            session["oth_storage_find"] = {"code": code.strip()[:60], "brand": brand.strip()[:60], "rows": [dict(r, name=r["name"][:60], goods=r["goods"][:60]) for r in rows[:10]]}
             if not rows:
                 flash("MIM не показал ни одного склада с этой шиной.", "error")
         except oth_buyer.BuyerError as err:

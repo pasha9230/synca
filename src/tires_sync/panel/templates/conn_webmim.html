@@ -60,10 +60,10 @@
 <td><select class="input" name="storage_{{ p.id }}" style="min-height:44px"><option value="">— не выбран —</option>{% for s in oth_list.rows %}<option value="{{ s.id }}"{% if p.storage and p.storage.id == s.id %} selected{% endif %}>№{{ s.id }} {{ s.name }}{% if s.parent %} ({{ s.parent }}){% endif %}</option>{% endfor %}{% if p.storage and not (oth_list.rows|selectattr("id", "equalto", p.storage.id)|list) %}<option value="{{ p.storage.id }}" selected>№{{ p.storage.id }}{% if p.storage.name %} {{ p.storage.name }}{% endif %} (введён вручную)</option>{% endif %}</select></td>
 <td><input class="input mono" name="manual_{{ p.id }}" inputmode="numeric" maxlength="20" placeholder="номер склада" style="min-height:44px;max-width:180px"></td></tr>{% endfor %}
 </tbody></table></div>
-<div class="card-foot"><button class="btn btn--primary" style="min-height:44px">Сохранить склады</button>
-{% if can_post("connections_oth_storages_refresh") %}<button class="btn btn--secondary" style="min-height:44px" formaction="/connections/webmim/oth-storages/refresh">{{ icon("refresh") }}Обновить список</button>{% endif %}</div>
+<div class="card-foot"><button class="btn btn--primary" style="min-height:44px">Сохранить склады</button></div>
 {% if can_post("connections_oth_storages_save") %}</form>{% else %}</fieldset>{% endif %}
 {% else %}<p class="small muted">Точек пока нет: добавьте их в «Пункты выдачи».</p>{% endif %}
+{% if can_post("connections_oth_storages_refresh") %}<form method="post" action="/connections/webmim/oth-storages/refresh"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">{{ icon("refresh") }}Обновить список складов из MIM</button></form>{% endif %}
 {% if can_post("connections_oth_storages_find") %}<form method="post" action="/connections/webmim/oth-storages/find" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Найти склад по шине: артикул</span><input class="input mono" name="code" maxlength="60" value="{{ oth_found.code if oth_found else '' }}" style="min-height:44px"></label>

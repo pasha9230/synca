@@ -224,14 +224,17 @@ def find_by_tyre(conn, client, code: str, brand: str) -> List[dict]:
 
 
 def needed(conn, card: dict) -> Dict[str, dict]:
-    """goods id → {"qty" (the pieces of the order lying at the point), "name"}: what the buyer would take."""
+    """goods id → {"qty" (the pieces of the order lying at the point), "name"}: what the buyer would take. A position lying there without a
+    code of the supplier (out of the feed, typed by hand) cannot be asked of MIM: BuyerError (the whole order is checked or none of it)."""
     here = order_oth.pieces_here(conn, card)
     out: Dict[str, dict] = {}
     for item in card["items"]:
         pieces = int(here.get(item["id"], 0) or 0)
         goods = str(item.get("goods_id") or "")
-        if pieces < 1 or not goods or goods == orders.POINT_GOODS:
+        if pieces < 1 or goods == orders.POINT_GOODS:
             continue
+        if not goods:
+            raise BuyerError("у позиции «%s» нет кода поставщика — в MIM её проверить не по чему" % item["name"])
         entry = out.setdefault(goods, {"qty": 0, "name": item["name"], "code": str(item.get("code") or "")})
         entry["qty"] += pieces
     return out
@@ -289,12 +292,15 @@ def check(conn, card_id, client, now: str, author: str) -> Tuple[bool, str]:
     if storage is None:
         return _refused(conn, card, now, author, "no_storage",
                         "Для точки «%s» не выбран склад ОТХ в MIM — проверить нельзя. Выберите его: %s." % (point, WHERE))
-    goods = needed(conn, card)
+    try:
+        goods = needed(conn, card)
+    except BuyerError as err:
+        return _refused(conn, card, now, author, "no_api", "Проверить в MIM не удалось: %s. Продажа не открыта, уточните у поставщика." % err)
     if not goods:
         return _refused(conn, card, now, author, "nothing", "На точке «%s» по заказу №%s нет шин для продажи (отданы поставщику?)." % (point, label_))
     if client is None:
-        return _refused(conn, card, now, author, "no_api", "Проверить в MIM не удалось: не настроен доступ к API MIM («Подключения → WebMIM → "
-                                                         "Заказы в WebMIM»). Продажа не открыта.")
+        return _refused(conn, card, now, author, "no_api", "Проверить в MIM не удалось: не настроен доступ к API MIM на боевом сервере "
+                                                         "(«Подключения → WebMIM → Заказы в WebMIM»). Продажа не открыта.")
     try:
         have = mim_stock(conn, client, goods, storage["id"])
     except BuyerError as err:
@@ -330,7 +336,7 @@ def _release(conn, card: dict, now: str, author: str, text: str, have: dict, sto
     ordered = sum(int(i["qty"]) for i in card["items"] if int(i["qty"]) >= 1)
     why = "часть шин уже отдана поставщику" if held < ordered else ("в воронке нет этапа «На ОТХ»" if oth is None else "")
     if not why:
-        try:
+        try:                                    # entering «На ОТХ» drops the marks «На возврат» of the stay (order_oth.detach): the tyres stay whole
             moved = orders.move_card(conn, card["id"], oth["id"], now, author, fire_rules=False)
         except orders.OrderError as err:
             moved, why = False, str(err) or "перенос не разрешён"
@@ -340,5 +346,6 @@ def _release(conn, card: dict, now: str, author: str, text: str, have: dict, sto
             conn.commit()
             return True, "%s Заказ снова на «%s»: продайте обычным путём («Продать» у точки или «Новый клиент»)." % (text, oth["name"])
         if not why:
+            conn.rollback()
             return False, "Заказ уже перевели на другой этап: обновите страницу."
     return _refused(conn, card, now, author, "move", "%s Но заказ не возвращён на «На ОТХ»: %s." % (text, why), have=have)
