@@ -179,6 +179,20 @@ def register(app) -> None:
             out[season] = (small, large)
         return out
 
+    def _form_own_raw(stored):
+        """The rows of «Свои бренды» as typed (strings), to show the form again after a refusal without losing the edits."""
+        out = {}
+        for brand in sorted({b for b, _s in stored}):
+            if request.form.get("del|" + brand) == "1":
+                continue
+            on = request.form.get("on|" + brand) == "1"
+            for season in channels.SEASONS:
+                small = request.form.get("o|%s|%s|small" % (brand, season), "")
+                large = request.form.get("o|%s|%s|large" % (brand, season), "")
+                if small or large:
+                    out[(brand, season)] = (small, large, on)
+        return out
+
     def _form_own(conn, channel, settings, parsed, stored):
         """(the rows wanted, the new brand as typed): the brands of the channel as the form left them, plus the one added."""
         wanted = {}
@@ -466,7 +480,8 @@ def register(app) -> None:
                 changed = new_marks_day != base_day or (mode is not None and mode != channels.site_price_mode(conn))
         except ValueError as err:
             return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=request.form.get("valid_from", ""),
-                           mode=mode, error=str(err), new_brand=_typed_brand())
+                           mode=mode, error=str(err), new_brand=_typed_brand(),
+                           own=_form_own_raw(stored_own) if tab == "brands" else None)
         if not changed:
             flash("Изменений нет.")
             return redirect("/settings/channels/%s?tab=%s" % (key, tab))

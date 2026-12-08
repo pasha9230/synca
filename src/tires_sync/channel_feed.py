@@ -8,6 +8,7 @@ its «Что выгружать», its corrections, its own brands); the minimum
 the feed's general minimum for an own channel. The purchase price, the points and the phones are never in it."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Dict, Iterable, Tuple
 from xml.sax.saxutils import escape, quoteattr
@@ -31,8 +32,12 @@ def build(conn, row: dict, settings, offers: Iterable, ref=None, brand_map=None,
                               least=least(conn, row, settings))
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def _tag(name: str, value) -> str:
-    return "<%s>%s</%s>" % (name, escape(str(value)), name)
+    """One field; the control characters a supplier's name may carry would break the whole XML: dropped."""
+    return "<%s>%s</%s>" % (name, escape(_CONTROL.sub("", str(value))), name)
 
 
 def to_xml(items, now: str) -> bytes:
@@ -46,7 +51,7 @@ def to_xml(items, now: str) -> bytes:
             _tag("GoodsType", "Шины"), _tag("Brand", tire["brand"]), _tag("Model", tire["model"]),
             _tag("TireSectionWidth", tire["width"]), _tag("TireAspectRatio", tire["profile"]), _tag("RimDiameter", tire["diameter"]),
             _tag("TireType", _tire_type(Season(tire["season"]), bool(tire["studded"]))), _tag("Quantity", tire["offer"]["totalQty"]),
-            ("<Images>%s</Images>" % "".join("<Image url=%s/>" % quoteattr(u) for u in tire["images"])) if tire["images"] else ""))
+            ("<Images>%s</Images>" % "".join("<Image url=%s/>" % quoteattr(_CONTROL.sub("", u)) for u in tire["images"])) if tire["images"] else ""))
                      + "</Ad>")
     lines.append("</Ads>")
     return ("\n".join(lines) + "\n").encode("utf-8")

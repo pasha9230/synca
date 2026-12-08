@@ -215,3 +215,16 @@ def test_the_partner_looks_and_cannot_add(panel):
     assert page.status_code == 200 and "ro-form" in page.get_data(as_text=True)
     assert post(zaman, "/settings/channels/avito-1/brands", "tok", do="save", new_brand="X").status_code in (302, 403)
     assert channels.own_rows(conn, "avito:1") == {}
+
+
+def test_a_refused_form_keeps_the_edits_and_the_file_drops_control_characters(panel):
+    app, client, tok, conn = panel
+    channels.set_own(conn, "avito:1", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")
+    html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{
+        "on|NORDMAN": "1", "o|NORDMAN|winter|small": "17", "o|NORDMAN|winter|large": "", }).get_data(as_text=True)
+    assert "укажите наценку и до R17, и от R18" in html and 'name="o|NORDMAN|winter|small" value="17"' in html
+    assert channels.own_rows(conn, "avito:1") == {("NORDMAN", "winter"): (12.0, 14.0, True)}
+    tire = {"id": "1", "title": "A\x01B", "brand": "X", "model": "M\x0b", "width": 205, "profile": 55, "diameter": 16, "season": "winter",
+            "studded": False, "images": [], "offer": {"price": 100, "totalQty": 4}}
+    xml = channel_feed.to_xml({"1": (tire, {})}, NOW).decode("utf-8")
+    assert "<Title>AB</Title>" in xml and "\x01" not in xml and "\x0b" not in xml
