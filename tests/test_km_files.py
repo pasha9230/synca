@@ -274,7 +274,7 @@ def test_an_order_marked_before_is_no_sale_of_this_answer_and_every_unmarked_sal
     client = app.test_client()
     login(client)
     page = client.get("/orders/km/files/%d" % f["id"]).get_data(as_text=True)
-    assert "data-km-hint" in page and "ровно столько шин" in page and "уже отмеченные" in page
+    assert "data-km-hint" in page and "ровно заказы, найденные" in page and "уже отмеченные" in page
 
 
 def test_the_day_of_an_order_is_the_day_of_its_invoice_in_webmim(tmp_path):

@@ -36,7 +36,7 @@ def _day_arg(name):
 def _done_filters():
     how = request.args.get("how", "")
     return {"query": request.args.get("q", "").strip()[:60], "since": _day_arg("from"), "until": _day_arg("to"),
-            "method": how if how in km_done.METHODS else ""}
+            "method": how if how in km_done.METHODS else "", "file_id": _int(request.args.get("file"))}
 
 
 def register(app) -> None:
@@ -61,7 +61,8 @@ def register(app) -> None:
                         done_count=conn.execute("SELECT COUNT(*) FROM order_card WHERE codes_written_off_at != ''").fetchone()[0])
         elif tab == "done":
             rows, df = km_done.written(conn, today), _done_filters()
-            data.update(done=rows, shown=km_done.filtered(rows, **df), df=df, methods=km_done.METHODS)
+            data.update(done=rows, shown=km_done.filtered(rows, **df), df=df, methods=km_done.METHODS,
+                        done_files=sorted({r["file_id"] for r in rows if r["file_id"]}))
         elif tab == "queue":
             rows = km_queue.queue(conn, today, no_number=nonum, with_bonus=not nonum)
             shown = km_queue.filtered(rows, **f)
@@ -307,7 +308,7 @@ def register(app) -> None:
     @app.route("/orders/km/files/<int:file_id>/sent", methods=["POST"])
     @login_required
     def orders_km_file_sent(file_id):
-        """«Отправил»: first «было → станет» (what gets the mark, what was marked, what is partial); «confirm=yes» of that page marks the
+        """«Отправил»: first «было → станет» (what gets the mark, what was marked, the lines «Списать» in doubt); «confirm=yes» of that page marks the
         orders the file gives as «Списать» with today."""
         conn = get_conn()
         f = _file_or_404(conn, file_id)
@@ -323,10 +324,10 @@ def register(app) -> None:
         except sqlite3.Error:
             flash("База была занята, ничего не изменено. Нажмите ещё раз.")
         else:
-            partial = len((f["summary"].get("totals") or {}).get("partial") or [])
+            doubt = len((f["summary"].get("totals") or {}).get("mismatch") or [])
             flash("Файл отмечен отправленным. Отмечено: %d, уже было отмечено (дата не менялась): %d%s%s."
                   % (got["marked"], got["kept"], ", не проданы: %d" % got["unsold"] if got["unsold"] else "",
-                     ", частично (не отмечены, решите вручную): %d" % partial if partial else ""), "ok")
+                     ", строк с расхождением (не отмечены, решите вручную): %d" % doubt if doubt else ""), "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
     @app.route("/orders/km/files/<int:file_id>/unsend", methods=["POST"])

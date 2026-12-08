@@ -87,8 +87,8 @@ def written(conn, today: date) -> List[dict]:
     return out
 
 
-def filtered(rows: List[dict], query: str = "", since: str = "", until: str = "", method: str = "") -> List[dict]:
-    """The search by № MIM (its digits), the day of the mark from / to, the way."""
+def filtered(rows: List[dict], query: str = "", since: str = "", until: str = "", method: str = "", file_id: Optional[int] = None) -> List[dict]:
+    """The search by № MIM (its digits), the day of the mark from / to, the way, the file whose «Отправил» put it («Файл №N»)."""
     digits = re.sub(r"\D", "", query or "")
     out = []
     for r in rows:
@@ -97,6 +97,8 @@ def filtered(rows: List[dict], query: str = "", since: str = "", until: str = ""
         if since and r["day"] < since or until and r["day"] > until:
             continue
         if method and r["method"] != method:
+            continue
+        if file_id and r["file_id"] != file_id:
             continue
         out.append(r)
     return out

@@ -178,66 +178,92 @@ def test_an_answer_repeating_a_file_is_said_and_never_deleted_by_itself(tmp_path
 
 # ---- 4. «уже отмечен» and «Отправил» ------------------------------------------------------------------------------------------------
 
-def sold_on(conn, card_id, day, qty=None):
-    conn.execute("UPDATE order_card SET entered_at = ? WHERE id = ?", (day + "T12:00:00", card_id))
-    if qty:
-        conn.execute("UPDATE order_item SET qty = ? WHERE order_id = ?", (qty, card_id))
-    conn.commit()
-    return card_id
-
-
 def file_orders(conn, file_id):
     return [o["id"] for o in km_files.get_file(conn, file_id)["orders"]]
 
 
-def test_sent_marks_exactly_the_tyres_of_the_file_the_oldest_order_first(tmp_path):
-    """The owner 2026-12-08: «списать нужно то, что конкретно обработано в файле». 4 in the file, three orders of 4: one is marked — the
-    oldest sale (not the smallest id); another tyre is never touched; the preview names the same orders the confirmation marks."""
+def test_sent_marks_exactly_the_orders_found_for_the_line(tmp_path):
+    """The owner 2026-12-08 (final): «Отправил» marks the orders the answer found for a line «Списать» — fixed when the answer is made:
+    the preview names them, the confirmation marks them, an order sold later changes nothing; another tyre is never touched."""
     app, conn = app_with_orders(tmp_path)
     one, two, three = done(conn), done(conn), done(conn)
-    sold_on(conn, one, "2026-11-08"), sold_on(conn, two, "2026-11-09"), sold_on(conn, three, "2026-11-03")
     elsewhere = other(conn)
     file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
-    assert file_orders(conn, file_id) == [three] and km_files.get_file(conn, file_id)["summary"]["lines"][0]["ids"] == [three]
+    line = km_files.get_file(conn, file_id)["summary"]["lines"][0]
+    assert file_orders(conn, file_id) == [one] and line["ids"] == [one] and not line["mismatch"]
+    assert line["orders"][0].startswith(orders.get_card(conn, one)["webmim_number"])          # the order the answer shows
+    later = done(conn)                                                         # sold after the answer: not one of its orders
     client = app.test_client()
     tok = login(client)
     page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
-    assert 'data-km-send-row="%d"' % three in page and 'data-km-send-row="%d"' % one not in page and "Будет отмечено: 1" in page
-    assert mark_of(conn, three) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW        # nothing without the confirmation
+    assert 'data-km-send-row="%d"' % one in page and "Будет отмечено: 1" in page and 'data-km-send-row="%d"' % later not in page
+    assert mark_of(conn, one) == "" and km_files.get_file(conn, file_id)["status"] == km_files.NEW        # nothing without the confirmation
     assert post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes").status_code == 302
-    assert [mark_of(conn, i) for i in (one, two, three, elsewhere)] == ["", "", "2026-11-26", ""]
-    assert [p[0] for p in km_files.get_file(conn, file_id)["marked"]] == [three]
-    assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1 and mark_of(conn, three) == ""      # the undo: exactly its round
+    assert [mark_of(conn, i) for i in (one, two, three, elsewhere, later)] == ["2026-11-26", "", "", "", ""]
+    assert [p[0] for p in km_files.get_file(conn, file_id)["marked"]] == [one]
+    assert km_files.unsend(conn, file_id, NOW, "owner")["removed"] == 1 and mark_of(conn, one) == ""      # the undo: exactly its round
 
 
-def test_eight_in_the_file_are_two_whole_orders_of_three(tmp_path):
+def test_eight_in_the_file_are_the_two_orders_found(tmp_path):
     app, conn = app_with_orders(tmp_path)
     one, two, three = done(conn), done(conn), done(conn)
     file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 8)])
-    assert file_orders(conn, file_id) == [one, two] and km_files.get_file(conn, file_id)["summary"]["totals"]["partial"] == []
+    assert file_orders(conn, file_id) == [one, two] and km_files.get_file(conn, file_id)["summary"]["totals"]["mismatch"] == []
     assert km_files.send(conn, file_id, DAY, NOW, "owner")["marked"] == 2 and mark_of(conn, three) == ""
 
 
-def test_an_order_that_does_not_fit_whole_is_partial_never_marked(tmp_path):
-    """2 in the file, the order has 4: nothing is marked, the order is «частично» for a person. A younger order that fits whole is
-    still taken, the older one that did not fit stays «частично»."""
+def test_a_line_whose_orders_are_not_its_count_is_not_marked(tmp_path):
+    """2 in the file, the order found has 4: «нужно 2 шт, найдено 4 шт: заказы …», nothing marked, nothing guessed."""
     app, conn = app_with_orders(tmp_path)
     big = done(conn)
-    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 2)])
+    fine = other(conn)
+    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 2), (OTHER, "Склад Бета", 4)])
     f = km_files.get_file(conn, file_id)
-    assert f["orders"] == [] and f["summary"]["lines"][0]["answer"] == "Списать"       # the answer to MIM is as before: 2 of a sold order
     number = orders.get_card(conn, big)["webmim_number"]
-    assert f["summary"]["totals"]["partial"] == [{"name": "Nokian 205/55/16", "order": big, "number": number, "need": 2, "qty": 4}]
+    assert f["summary"]["lines"][0]["answer"] == "Списать" and f["summary"]["lines"][0]["mismatch"]    # the answer to MIM is as before
+    assert f["summary"]["totals"]["mismatch"] == [{"name": "Nokian 205/55/16", "need": 2, "found": 4, "orders": [number]}]
+    assert file_orders(conn, file_id) == [fine]
     client = app.test_client()
     tok = login(client)
     page = post(client, "/orders/km/files/%d/sent" % file_id, tok).get_data(as_text=True)
-    assert "data-km-send-partial" in page and "нужно 2 шт, в заказе 4" in page and "частично (не отметятся): 1" in page
+    assert "data-km-send-mismatch" in page and "нужно 2 шт, найдено 4 шт: заказы %s" % number in page and "расхождением (не отметятся): 1" in page
     post(client, "/orders/km/files/%d/sent" % file_id, tok, confirm="yes")
-    assert mark_of(conn, big) == "" and big in [r["id"] for r in km_queue.queue(conn, TODAY)]
-    small = sold_on(conn, done(conn), "2026-11-10", qty=2)                    # younger, 2 tyres: fits whole
-    file_id = upload(conn, [("Nokian 205/55/16", "Склад Бета", 2)])
-    f = km_files.get_file(conn, file_id)
-    assert file_orders(conn, file_id) == [small] and [p["order"] for p in f["summary"]["totals"]["partial"]] == [big]
+    assert (mark_of(conn, big), mark_of(conn, fine)) == ("", "2026-11-26") and big in [r["id"] for r in km_queue.queue(conn, TODAY)]
+
+
+def test_unmark_sends_false_to_the_sheet(tmp_path):
+    from cryptography.fernet import Fernet
+    from test_order_sheet import FakeScript, placed, stage as sheet_stage, turn_on
+    from test_webmim_create import db as sheet_db
+    from tires_sync import order_sheet
+    from tires_sync.secretbox import SecretBox
+    conn = sheet_db(tmp_path)
+    box = SecretBox(Fernet.generate_key())
+    turn_on(conn, box)
+    fake = FakeScript()
+    mine = placed(conn, webmim_number="7001")
+    orders.move_card(conn, mine, sheet_stage(conn, "done")["id"], NOW, "owner")
+    km_mark.apply(conn, [mine], DAY, NOW, "owner")
+    order_sheet.flush(conn, box, fake, NOW)
+    assert fake.rows and all(r["Списание"] is True for r in fake.rows.values())
+    km_done.unmark(conn, [mine], "отмечено по ошибке", "2026-11-21T13:00:00", "owner")
+    order_sheet.flush(conn, box, fake, "2026-11-21T14:00:00")
+    assert all(r["Списание"] is False for r in fake.rows.values())
+
+
+def test_the_filter_by_the_file(tmp_path):
+    app, conn = app_with_orders(tmp_path)
+    one, two = done(conn), other(conn)
+    first = upload(conn, [("Nokian 205/55/16", "Склад Бета", 4)])
+    second = upload(conn, [(OTHER, "Склад Бета", 4)])
+    km_files.send(conn, first, DAY, NOW, "owner")
+    km_files.send(conn, second, DAY, NOW, "owner")
+    rows = km_done.written(conn, TODAY)
+    assert [r["id"] for r in km_done.filtered(rows, file_id=first)] == [one] and [r["id"] for r in km_done.filtered(rows, file_id=second)] == [two]
+    client = app.test_client()
+    login(client)
+    page = client.get("/orders/km?tab=done&file=%d" % second).get_data(as_text=True)
+    assert 'data-km-done-row="%d"' % two in page and 'data-km-done-row="%d"' % one not in page and "Файл №%d</option>" % first in page
 
 
 def test_a_marked_order_is_not_counted_and_keeps_its_date(tmp_path):

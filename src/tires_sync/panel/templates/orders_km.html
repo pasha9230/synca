@@ -153,9 +153,10 @@
 <label class="field"><span class="label">Отмечено с</span><input class="input input--sm" type="date" name="from" value="{{ df.since }}"></label>
 <label class="field"><span class="label">по</span><input class="input input--sm" type="date" name="to" value="{{ df.until }}"></label>
 <label class="field"><span class="label">Как отмечено</span><select class="input input--sm" name="how"><option value="">все</option>{% for k, name in methods.items() %}<option value="{{ k }}"{% if df.method == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Файл</span><select class="input input--sm" name="file" data-km-done-file><option value="">любой</option>{% for i in done_files %}<option value="{{ i }}"{% if df.file_id == i %} selected{% endif %}>Файл №{{ i }}</option>{% endfor %}</select></label>
 <button class="btn btn--secondary btn--xs">Показать</button>
 <a class="btn btn--secondary btn--xs" href="/orders/km?tab=done">Сбросить</a>
-<a class="btn btn--secondary btn--xs" href="/orders/km/done.xlsx?q={{ df.query|urlencode }}&amp;from={{ df.since }}&amp;to={{ df.until }}&amp;how={{ df.method }}">Excel</a>
+<a class="btn btn--secondary btn--xs" href="/orders/km/done.xlsx?q={{ df.query|urlencode }}&amp;from={{ df.since }}&amp;to={{ df.until }}&amp;how={{ df.method }}{% if df.file_id %}&amp;file={{ df.file_id }}{% endif %}">Excel</a>
 </form>
 {% if can_post("orders_km_unmark") %}<form method="post" action="/orders/km/unmark"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
 <section class="card"><div class="table-x"><table class="table" data-km-done>
