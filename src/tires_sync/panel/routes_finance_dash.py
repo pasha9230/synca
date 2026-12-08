@@ -9,11 +9,14 @@ from flask import abort, current_app, flash, g, redirect, render_template, reque
 
 from .. import finance, finance_dash, finance_dash_plan
 from ..users import person_name
-from .common import author, current_user, get_conn, login_required
+from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _who
 from .routes_orders import local_iso
 
 PAGE = "/dashboard"
+# «Дашборд → План» (the owner 2026-12-08): seen as the page; saved with the money right, and the route lets only the administrator (owner)
+SECTION_OF.update(finance_dash_plan_page="analytics", finance_dash_plan_save="orders")
+NEEDS.update(finance_dash_plan_save="money")
 
 
 def _owner() -> bool:
