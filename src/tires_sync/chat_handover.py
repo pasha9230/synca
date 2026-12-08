@@ -297,7 +297,7 @@ def make_order(conn, handover_id: int, who: str, now: str) -> int:
     try:
         card_id = orders.create_card(conn, {"client_phone": phone, "client_name": chat_deals.client_name_for(conn, chat) if chat else "",
                                             "comment": found["need"], "source": "pvz", "point_id": str(found["point_id"] or ""),
-                                            "responsible": found["taken_by"] or who,      # the first «Взять клиента» answers for it
+                                            "responsible": orders.inherit_responsible(conn, found["taken_by"], who) or who,      # the first «Взять клиента» answers for it
                                             "tags": order_manager.HANDOFF_TAG},
                                      now, author, require_contact=False, commit=False)
     except orders.OpenOrderExists as busy:

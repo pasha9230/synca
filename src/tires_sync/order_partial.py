@@ -125,7 +125,7 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         total, got, left = sum(line["qty"] for line in lines.values()), sum(parts.values()), sum(rest.values())
         oth, done = orders.role_stage(conn, "oth", card), orders.role_stage(conn, "done", card)
         label = _label(card)
-        new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": card.get("responsible") or "",
+        new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": orders.inherit_responsible(conn, card.get("responsible"), author),
                                         "deal_kind": card.get("deal_kind") or "webmim",
                                         "comment": "Остаток заказа №%s: клиент забрал %d шт из %d (частичная выдача)" % (label, got, total)},
                                  now, author, require_contact=False, commit=False, stage=oth, many_open=True)
