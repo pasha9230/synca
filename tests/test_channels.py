@@ -290,13 +290,13 @@ def test_the_list_and_the_channel_pages_open(panel):
         for tab in ("export", "prices", "history"):
             r = client.get("/settings/channels/%s?tab=%s" % (key, tab))
             assert r.status_code == 200, (key, tab)
-    page = client.get("/settings/channels/avito-1").get_data(as_text=True)
-    assert 'name="m_brands" value="general" checked' in page
-    assert 'name="v_brands" value="PIRELLI" checked' in page
+    page = client.get("/settings/channels/avito-1").get_data(as_text=True)       # «Бренды и условия» first since 2026-12-08
+    assert 'name="t_on" value="PIRELLI" checked' in page
+    assert 'name="m_seasons" value="general" checked' in client.get("/settings/channels/avito-1?tab=export").get_data(as_text=True)
     prices = client.get("/settings/channels/avito-1?tab=prices").get_data(as_text=True)
     assert 'class="table-x"' in prices and 'name="all"' in prices and 'type="date" name="valid_from"' in prices
     assert client.get("/settings/channels/avito-77").status_code == 404
-    assert "Каналы продаж" in client.get("/settings/brands").get_data(as_text=True)
+    assert "Каналы продаж" in client.get("/settings/brands", follow_redirects=True).get_data(as_text=True)
 
 
 def test_export_goes_through_the_window_and_saves_once(panel):
