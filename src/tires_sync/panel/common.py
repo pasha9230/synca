@@ -244,6 +244,7 @@ OPEN = frozenset({
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
+    "channel_feed_public",                                 # the file of an added channel of «Каналы продаж» (its own token in the address)
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
     "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote",
     "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",   # the site of the shop (routes_site): its own bearer key
@@ -282,6 +283,8 @@ for _section, _endpoints in {
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
               "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices",
               "settings_channel_plan_cancel",              # «Каналы продаж» (routes_channels, 2026-12-07): who edits the markups
+              "settings_channel_brands", "settings_channels_add", "settings_channel_rename", "settings_channel_switch",
+              "settings_channel_delete",                   # 2026-12-08: own brands, more channels (an Avito account: the right «connections» too)
               "history", "history_rollback", "connections_page", "connections_add_account", "connections_account_brand_pricing", "connections_account_brands",
               "connections_account_check", "account_contact_name", "account_sheet_label", "account_problems_to", "account_responsible", "account_exclude_types", "connections_account_keys",
               "connections_account_live", "account_modes", "account_phone", "account_phone_source", "connections_account_photo_base",

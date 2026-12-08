@@ -235,6 +235,13 @@ CREATE TABLE IF NOT EXISTS channel_markup (id INTEGER PRIMARY KEY AUTOINCREMENT,
     size TEXT NOT NULL, delta REAL NOT NULL, valid_from TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
     cancelled_at TEXT, cancelled_by TEXT);
 CREATE INDEX IF NOT EXISTS channel_markup_channel ON channel_markup (channel, valid_from, id);
+-- More channels (channels.py, the owner 2026-12-08): sales_channel — a channel added on «Каналы продаж» («ch:<id>»): another site or an own
+-- channel (Дром, Маркет…), its link to a file of positions by `token`, switched off by `enabled`. channel_brand — a brand the general
+-- «Бренды и наценки» do not carry, added to one channel only: its own percent per season (до R17 / от R18), on or off.
+CREATE TABLE IF NOT EXISTS sales_channel (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1, token TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS channel_brand (channel TEXT NOT NULL, brand_key TEXT NOT NULL, season TEXT NOT NULL, pct_small REAL NOT NULL,
+    pct_large REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (channel, brand_key, season));
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.

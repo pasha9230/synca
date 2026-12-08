@@ -624,6 +624,12 @@ _MORE_TEXTS = {
         (" с %s" % d.get("from")) if d.get("planned") else ""),
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
     "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
+    "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
+        d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
+        ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),
+    "sales_channel": lambda d: "Каналы продаж · %s · %s" % (d.get("channel", "?"), {
+        "add": "добавлен «%s»" % d.get("name", ""), "rename": "название «%s» → «%s»" % (d.get("was", ""), d.get("name", "")),
+        "on": "включён", "off": "выключен", "delete": "удалён «%s»" % d.get("name", "")}.get(d.get("action"), d.get("action", "?"))),
     "site_webhook_secret": lambda d: "Выпущен новый секрет вебхука сайта (прежний больше не действует)",
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),
