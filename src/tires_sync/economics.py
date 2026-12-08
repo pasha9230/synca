@@ -24,13 +24,17 @@ def pick_terms(rows: Iterable[dict], brand_key: str, season: str, diameter: int,
 
 
 def unit(price: float, sale: float, terms: Optional[dict], fee_pct: float = 0.0, promo_pct: float = 0.0, pieces: int = 1) -> Dict[str, float]:
-    """Money of one tire (pieces=1) or of a set (pieces=4): supplier price → what we pay and get back → margin."""
+    """Money of one tire (pieces=1) or of a set (pieces=4): supplier price → what we pay and get back → margin. The margin is the one
+    expected profit of a position (calc_terms.profit_parts: (sale − purchase MIM) + purchase × (supplier % + ЕЖ %), the owner 2026-12-07)
+    less the commission and the promotion of Avito, two lines of their own. `terms` as counted (calc_terms.counted): the supplier % =
+    discount + bonus (0 for a discount brand); a moved row's discount stays apart only for the line «cost» (the purchase less it)."""
+    from .calc_terms import profit_parts
     t = terms or {}
     discount, bonus, monthly = (float(t.get(k) or 0.0) for k in ("discount_pct", "bonus_pct", "monthly_pct"))
-    cost = price * (1 - discount / 100.0)
-    bonus_rub, monthly_rub = price * bonus / 100.0, price * monthly / 100.0
+    parts = profit_parts(price, sale, bonus, monthly, discount)
+    cost, bonus_rub, monthly_rub = parts["cost"], parts["bonus"], parts["ezh"]
     fee, promo = sale * fee_pct / 100.0, sale * promo_pct / 100.0
-    margin = sale - cost + bonus_rub + monthly_rub - fee - promo
+    margin = parts["profit"] - fee - promo
     out = {"price": price, "sale": sale, "cost": cost, "bonus": bonus_rub, "monthly": monthly_rub, "fee": fee, "promo": promo,
            "margin": margin}
     out = {key: round(value * pieces, 2) for key, value in out.items()}

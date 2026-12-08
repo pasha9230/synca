@@ -32,7 +32,7 @@
 </section>
 
 <section class="dash-signals" aria-label="Точки роста и просадки" data-dash-signal-list>
-{% for s in d.signals %}<div class="dash-sig {{ 'bad' if s.level == 'warn' else 'warn' }}" data-signal="{{ s.key }}"><span class="dash-sig-ic" aria-hidden="true">!</span><div><b>{{ s.title }}</b><span>{{ s.text }}</span><span><b class="dash-inline">Что сделать:</b> {{ s.advice }}</span></div></div>
+{% for s in d.signals %}<div class="dash-sig {{ 'bad' if s.level == 'warn' else 'warn' }}" data-signal="{{ s.key }}"><span class="dash-sig-ic" aria-hidden="true">!</span><div><b>{{ s.title }}</b><span>{{ s.text }}</span><span><b class="dash-inline">Что сделать:</b> {{ s.advice }}{% if s.href %} <a href="{{ s.href }}" data-signal-link>{{ s.link or "Открыть" }}</a>{% endif %}</span></div></div>
 {% else %}<div class="dash-sig good"><span class="dash-sig-ic" aria-hidden="true">✓</span><div><b>Сигналов нет</b><span>Всё в пределах порогов.</span></div></div>{% endfor %}
 <details class="dash-thresholds"><summary class="small">Пороги сигналов</summary>
 <form method="post" action="/dashboard/settings" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-top:var(--s-2)" data-dash-settings>
