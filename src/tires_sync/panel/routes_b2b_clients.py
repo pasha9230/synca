@@ -9,14 +9,14 @@ from datetime import date
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import b2b_clients as b2b, users
+from .. import b2b_clients as b2b, b2b_program as program, users
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
                 ("programs", "Программы (KPI)", "/b2b/programs"))
 CARD_TABS = (("main", "Основное", ""), ("addresses", "Адреса", "/addresses"), ("terms", "Условия", "/terms"), ("orders", "Заказы", "/orders"),
-             ("journal", "Журнал", "/journal"))
+             ("program", "Программа", "/program"), ("journal", "Журнал", "/journal"))
 
 
 def client_or_404(conn, login: str) -> str:
@@ -135,7 +135,33 @@ def register(app) -> None:
 
     @app.route("/b2b/programs")
     def b2b_programs_page():
-        return render_template("b2b_programs.html", **section_values(get_conn(), "programs"))
+        """«Программы»: the switch, the levels and the guard (settings), every client with a format ticked — the level, bought this
+        month, the progress, the gain of the month (the same figures as the client's cabinet); «Проверить на прошлом месяце» (?check=1):
+        the levels the rule gives this month from the month before, nothing written."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        today = local_iso()[:10]
+        check = request.args.get("check") == "1"
+        try:                                                  # «не показываются: цена Авито ниже границы» (no unload: no list)
+            from flask import current_app
+            from .routes_shop import _offers
+            hidden = program.below_floor(conn, _offers(current_app, conn).offers.values(), today)
+        except Exception:
+            current_app.logger.exception("b2b programs: the positions below the floor")
+            hidden = None
+        return render_template("b2b_programs.html", s=program.settings(conn), codes=program.CODES, rows=program.clients_table(conn, today, check),
+                               hidden=hidden,
+                               check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
+                               **section_values(conn, "programs"))
+
+    @app.route("/b2b/programs", methods=["POST"])
+    def b2b_programs_save():
+        try:
+            changed = program.save_settings(get_conn(), request.form, now_iso(), author())
+            flash("Настройки программ сохранены." if changed else "Ничего не изменилось.", "ok")
+        except program.ProgramError as err:
+            _field_error(err)
+        return redirect("/b2b/programs")
 
     # ---- a new client ---------------------------------------------------------------------------------------------------------------
 
@@ -306,6 +332,43 @@ def register(app) -> None:
         rows = b2b.orders_of(conn, login, since, until)
         return render_template("b2b_client_orders.html", orders_list=rows, summary=b2b.orders_summary(rows), since=since, until=until,
                                **card_values(conn, login, "orders"))
+
+    # ---- the card: «Программа» ----------------------------------------------------------------------------------------------------
+
+    @app.route("/b2b/c/<login>/program")
+    def b2b_client_program(login):
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        today = local_iso()[:10]
+        month = request.args.get("m", "")
+        month = month if program.month_valid(month) and month <= today[:7] else today[:7]
+        s = program.settings(conn)
+        return render_template("b2b_client_program.html", s=s, models=program.models(conn, login), model_list=program.MODELS,
+                               progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
+                               history=program.history(conn, login), sources=program.SOURCES, codes=program.CODES,
+                               prev=program.prev_month(month), next=program.next_month(month) if month < today[:7] else "",
+                               **card_values(conn, login, "program"))
+
+    @app.route("/b2b/c/<login>/program/models", methods=["POST"])
+    def b2b_program_models_save(login):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        changed = program.set_models(conn, login, request.form, now_iso(), author())
+        flash("Форматы работы сохранены." if changed else "Ничего не изменилось.", "ok")
+        return redirect("/b2b/c/%s/program" % login)
+
+    @app.route("/b2b/c/<login>/program/tier", methods=["POST"])
+    def b2b_program_tier_save(login):
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            program.set_tier(conn, login, request.form.get("tier", ""), request.form.get("reason", ""), local_iso()[:7], now_iso(), author())
+            flash("Уровень этого месяца изменён; причина — в журнале.", "ok")
+        except program.ProgramError as err:
+            _field_error(err)
+        return redirect("/b2b/c/%s/program" % login)
 
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):

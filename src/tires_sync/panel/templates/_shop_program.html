@@ -1,0 +1,24 @@
+{# «Продаёт» of «B2B → Программы» in «Мои заказы» (routes_shop._program, b2b_program): the client's level and the progress to the next by
+   the tyres bought (the issued ones — «Выдаёт», the next stage), each order of the month with its price, the recommended price (= our
+   Avito price) and the gain, the totals. Only the client's own figures: never the purchase, our earning or the supplier's percents. #}
+{% if program %}{% set p = program.progress %}{% set m = program.month %}
+<section class="card card-body shop-program" data-program>
+<h2>Ваш уровень: <b data-tier>{{ p.tier.name }}</b></h2>
+<p>Скидка от рекомендованной цены — до {{ "%g"|format(p.tier.pct)|replace('.', ',') }} %. Уровень пересчитывается 1-го числа по шинам, купленным за месяц.</p>
+<p data-bought>Куплено шин в этом месяце: <b>{{ p.bought }}</b>. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} ваш уровень будет «{{ p.next.name }}».
+{% for g in p.goals %}{% if loop.first %}Чтобы{% else %},{% endif %} {{ "сохранить" if g.code == p.tier.code else "получить" }} «{{ g.name }}» — ещё <b{% if loop.first %} data-left{% endif %}>{{ g.left }}</b> шин{% if loop.last %}.{% endif %}{% endfor %}{% if not p.goals %}Это высший уровень.{% endif %}</p>
+{% if p.upper %}<progress class="shop-program-bar" max="100" value="{{ p.bar }}" aria-label="Прогресс до уровня {{ p.upper.name }}">{{ p.bar }} %</progress>{% endif %}
+</section>
+<section class="card card-body shop-program" data-program-month>
+<h2>Ваша выгода за {{ m.month[5:7] }}.{{ m.month[:4] }}</h2>
+<p class="small"><a href="/shop/orders?m={{ program.prev }}">← {{ program.prev[5:7] }}.{{ program.prev[:4] }}</a>{% if program.next %} · <a href="/shop/orders?m={{ program.next }}">{{ program.next[5:7] }}.{{ program.next[:4] }} →</a>{% endif %}</p>
+{% if m.orders %}<div class="table-wrap"><table class="table shop-program-table">
+<thead><tr><th>Заказ</th><th>Статус</th><th class="num">Ваша цена</th><th class="num">Рекомендованная цена</th><th class="num">Ваша выгода</th></tr></thead>
+<tbody>{% for o in m.orders %}<tr{% if not o.counted %} class="muted"{% endif %}><td><a href="/shop/orders/{{ o.id }}">№ {{ o.id }}</a></td><td>{{ o.status }}{% if not o.counted %} · не в итоге{% endif %}</td>
+<td class="num">{{ o.price|money }}</td><td class="num">{{ o.rec|money }}</td><td class="num">{{ o.gain|money }} · {{ o.gain_pct|string|replace('.', ',') }} %</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2"><b>Итого за месяц</b> ({{ m.count }} {{ "заказ" if m.count == 1 else "заказа" if m.count in (2, 3, 4) else "заказов" }})</td><td class="num"><b data-sum-price>{{ m.price|money }}</b></td><td class="num"><b data-sum-rec>{{ m.rec|money }}</b></td><td class="num"><b data-sum-gain>{{ m.gain|money }}</b> · {{ m.gain_pct|string|replace('.', ',') }} %</td></tr></tfoot>
+</table></div>
+<p class="small muted">Рекомендованная цена — наша цена на Авито. Выгода — разница между ней и вашей ценой; продавайте своим клиентам по своей цене.</p>
+{% else %}<p class="muted">В этом месяце заказов пока нет.</p>{% endif %}
+</section>
+{% endif %}

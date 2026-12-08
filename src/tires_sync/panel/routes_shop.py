@@ -207,6 +207,19 @@ def _page(template: str, conn, login: str, **values):
     return response
 
 
+def _program(conn, login: str):
+    """«Ваш уровень» and «Ваша выгода за месяц» of «Продаёт» (b2b_program): only the client's own figures — its price, the recommended
+    one (our Avito price), its gain; never the purchase nor our earning. None: the program does not price this client."""
+    from .. import b2b_program
+    if not b2b_program.sells(conn, login):
+        return None
+    today = local_iso()[:10]
+    month = request.args.get("m", "")
+    month = month if b2b_program.month_valid(month) and month <= today[:7] else today[:7]
+    return {"progress": b2b_program.progress(conn, login, today), "month": b2b_program.month_orders(conn, login, month),
+            "prev": b2b_program.prev_month(month), "next": b2b_program.next_month(month) if month < today[:7] else ""}
+
+
 def _back_to_catalog() -> str:
     """The catalog page «В корзину» was pressed on (its filters and page), by the Referer of our own host; never written into a page."""
     parts = urlsplit(request.headers.get("Referer", ""))
@@ -466,7 +479,7 @@ def register(app) -> None:
     @app.route("/shop/orders")
     def shop_orders_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login))
+        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login))
 
     @app.route("/shop/orders/<order_id>")
     def shop_order_page(order_id):
@@ -474,7 +487,9 @@ def register(app) -> None:
         order = shop_cart.my_order(conn, login, order_id)
         if order is None:
             abort(404)                                          # another client's, not of the catalog, or no such: the same answer
-        return _page("shop_order.html", conn, login, order=order, confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1")
+        from .. import b2b_program
+        return _page("shop_order.html", conn, login, order=order, confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
+                     program_order=b2b_program.order_view(conn, order["id"]) if b2b_program.sells(conn, login) else None)
 
     @app.route("/shop/orders/<order_id>/cancel", methods=["POST"])
     def shop_order_cancel(order_id):

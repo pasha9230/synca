@@ -563,3 +563,9 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
   .shop-ff-toggle:checked+.shop-ff-open{background:var(--cl-primary-bg);color:var(--cl-primary)}
   .shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}
 }
+/* «Продаёт» of «B2B → Программы» (b2b_program): the recommended price under the client's own, «Ваш уровень», «Ваша выгода» */
+.shop-rec{display:block;font-size:12px;font-weight:400;color:var(--cl-text-3,#6e7781);white-space:nowrap}
+.shop-program{margin-bottom:14px}
+.shop-program h2{margin-top:0}
+.shop-program-bar{width:100%;max-width:420px;height:10px}
+.shop-program-table tfoot td{border-top:1px solid var(--cl-border,#d0d7de)}

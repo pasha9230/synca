@@ -22,6 +22,7 @@
 {% if order.receive %}<p class="shop-recv"><span class="muted">Получение:</span> {{ order.receive }}</p>{% endif %}
 {% if order.hold_until %}<p class="shop-recv"><span class="muted">Храним до:</span> <b>{{ order.hold_until|day }}</b></p>{% endif %}
 </section>
+{% include "_shop_program_order.html" %}
 <section class="card card-body">
 <h2>Этапы</h2>
 <ol class="shop-steps">{% if order.status == "Отменён" %}<li class="is-done"><b>Принят</b></li><li class="is-err is-cur"><b>Отменён</b></li>
