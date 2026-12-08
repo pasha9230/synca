@@ -198,6 +198,10 @@ def _build_parser() -> argparse.ArgumentParser:
     rw = sub.add_parser("reserve-wait-list", help="заказы на точке, которые ближайшая проверка резерва переведёт на «На ОТХ» после напоминания клиенту (только чтение, в базу ничего не пишется)")
     rw.add_argument("--db", required=True)
     rw.add_argument("--now", default="", help="момент проверки по Москве, ГГГГ-ММ-ДДTЧЧ:ММ:СС; без него сейчас")
+    rst = sub.add_parser("orders-reserve-stuck", help="заказы «На точке»: резерв кончился, напоминание клиенту не ушло, на «На ОТХ» не переведены "
+                         "(только чтение, в базу ничего не пишется)")
+    rst.add_argument("--db", required=True)
+    rst.add_argument("--now", default="", help="момент проверки по Москве, ГГГГ-ММ-ДДTЧЧ:ММ:СС; без него сейчас")
     of = sub.add_parser("oth-numbers-fill", help="вписать номер WebMIM и перемещение из заказа-источника заказам, взявшим шины с ОТХ до правила 2026-11-04: только перечисленным; вписанное человеком остаётся, никому ничего не отправляется")
     of.add_argument("--db", required=True)
     of.add_argument("--order", type=int, action="append", required=True, help="номер заказа панели; можно несколько раз")
@@ -1497,8 +1501,29 @@ def _cmd_reserve_wait_list(args) -> int:
         conn.close()
     print("на %s уйдут на «На ОТХ» при ближайшей проверке: %d" % (now.replace("T", " "), len(found)))
     for row in found:
-        print("заказ №%s | точка: %s | напоминание ушло %s | прошло %s ч | %s" % (row["label"], row["point"], row["sent_at"].replace("T", " "),
-                                                                                    ("%.1f" % row["hours"]).replace(".", ","), row["why"]))
+        print("заказ №%s | точка: %s | напоминание %s %s | прошло %s ч | %s" % (row["label"], row["point"], "ушло" if row["went"] else "не ушло, срок",
+                                                                                 row["sent_at"].replace("T", " "), ("%.1f" % row["hours"]).replace(".", ","), row["why"]))
+    return 0
+
+
+def _cmd_orders_reserve_stuck(args) -> int:
+    """orders-reserve-stuck: order_reserve.stuck over a base opened for reading only (the owner 2026-12-08: what stood before the fix)."""
+    from pathlib import Path
+    from . import order_reserve
+    now = args.now or moscow_now().isoformat(timespec="seconds")
+    if not Path(args.db).is_file():
+        print("ошибка: базы %s нет" % args.db, file=sys.stderr)
+        return 2
+    conn = store.open_db(args.db)                               # not store.connect: no schema, no migration is written
+    conn.execute("PRAGMA query_only = ON")                      # any write fails
+    try:
+        found = order_reserve.stuck(conn, now)
+    finally:
+        conn.close()
+    print("на %s стоят «На точке» с кончившимся резервом без напоминания клиенту: %d" % (now.replace("T", " "), len(found)))
+    for row in found:
+        print("заказ №%s (панель №%d) | точка: %s | резерв до %s | на точке с %s | %s" % (
+            row["label"], row["id"], row["point"], row["until"], row["entered"].replace("T", " ")[:16], row["why"]))
     return 0
 
 
@@ -3764,6 +3789,8 @@ def main(argv=None) -> int:
             return _cmd_inbox_dismiss(args)
         if args.command == "reserve-wait-list":
             return _cmd_reserve_wait_list(args)
+        if args.command == "orders-reserve-stuck":
+            return _cmd_orders_reserve_stuck(args)
         if args.command == "oth-numbers-fill":
             return _cmd_oth_numbers_fill(args)
         if args.command == "vk-catchup":
