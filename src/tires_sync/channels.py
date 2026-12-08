@@ -28,7 +28,15 @@ from . import store
 
 SITE = "site"
 BLOCKS = ("brands", "seasons", "studs", "radii", "cars", "suppliers")
-BLOCK_NAMES = {"brands": "Бренды", "seasons": "Сезоны", "studs": "Шипы", "radii": "Радиусы", "cars": "Тип авто", "suppliers": "Поставщики"}
+BLOCK_NAMES = {"brands": "Бренды", "seasons": "Сезоны", "studs": "Шипы", "radii": "Радиусы", "cars": "Тип авто", "suppliers": "Поставщики",
+               "sections": "Разделы", "brands_on": "Бренды без условия"}
+# 2026-12-08 (the owner: one section «Каналы продаж», «Бренды и условия» in every channel): two more blocks of channel_off, kept apart from
+# BLOCKS (the blocks of «Что выгружать»): «sections» — a section of the supplier a channel does not carry («tires»); «brands_on» — the
+# panel of the client only: a brand with no condition switched on (it goes at the supplier's price; none: hidden, as before).
+EXTRA_BLOCKS = ("sections", "brands_on")
+SECTIONS = {"tires": "Шины", "wheels": "Диски"}
+B2B = "b2b"                                  # «Панель клиента (B2B)»: the catalog of the clients (panel/client_catalog.py)
+B2B_BASE_KEY = "b2b_price_base"              # "general" (default: as before) | "avito:<id>": the conditions of an Avito account
 SEASONS = {"winter": "Зима", "summer": "Лето", "all": "Всесезонные"}
 STUDS = {"studded": "Шипованные", "plain": "Нешипованные"}
 CARS = {"": "Легковые и внедорожники", "C": "Коммерческие «C»"}      # «LT» never goes (filters.exclusion_reason): not offered
@@ -65,7 +73,7 @@ def clean_brand(text: str) -> str:
 
 def offs(conn, channel: str) -> Dict[str, Set[str]]:
     """{block: the values this channel does not carry}; an empty set: «Как общие»."""
-    out: Dict[str, Set[str]] = {b: set() for b in BLOCKS}
+    out: Dict[str, Set[str]] = {b: set() for b in BLOCKS + EXTRA_BLOCKS}
     for block, value in conn.execute("SELECT block, value FROM channel_off WHERE channel = ?", (channel,)):
         out.setdefault(block, set()).add(value)
     return out
@@ -77,11 +85,11 @@ def set_offs(conn, channel: str, new: Dict[str, Iterable[str]], now: str, author
     from . import account_brands
     old = offs(conn, channel)
     said = []
-    for block in BLOCKS:
+    for block in BLOCKS + EXTRA_BLOCKS:
         if block not in new:
             continue
         want = {str(v) for v in new[block]}
-        gone, came = sorted(want - old[block]), sorted(old[block] - want)
+        gone, came = sorted(want - old.get(block, set())), sorted(old.get(block, set()) - want)
         if not gone and not came:
             continue
         if block == "brands" and account_of(channel) is not None:
@@ -102,13 +110,18 @@ def set_offs(conn, channel: str, new: Dict[str, Iterable[str]], now: str, author
 
 def tokens(off: Dict[str, Set[str]]) -> frozenset:
     """The blocks other than the brands as the feed's filter reads them (Settings.channel_off): «seasons|winter», «radii|15»…"""
-    return frozenset("%s|%s" % (block, value) for block in BLOCKS if block != "brands" for value in off.get(block, ()))
+    marks = {"%s|%s" % (block, value) for block in BLOCKS if block != "brands" for value in off.get(block, ())}
+    if "tires" in off.get("sections", ()):                 # «Разделы → Шины» off: no tyre at all, «На ОТХ» too (filters.exclusion_reason)
+        marks.add("sections|tires")
+    return frozenset(marks)
 
 
 def blocked(offer, marks: frozenset) -> bool:
     """Whether a block of the channel keeps this position off (not the brands: they join excluded_brands)."""
     if not marks:
         return False
+    if "sections|tires" in marks:
+        return True
     from .suppliers import supplier_of_id
     season = offer.season.value
     if "seasons|" + season in marks:
@@ -302,7 +315,8 @@ def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
     if store.get_state(conn, SITE_MOVED_KEY) or any(off.values()) or offers is None:
         return off
     from . import site_filters
-    return site_filters.legacy_offs(conn, offers) or off
+    legacy = site_filters.legacy_offs(conn, offers)
+    return dict(off, **legacy) if legacy else off
 
 
 def site_settings(conn, settings, offers: Optional[Iterable] = None, day: Optional[str] = None, off=None, mode: Optional[str] = None,
@@ -446,6 +460,55 @@ def rename(conn, channel: str, name: str, now: str, author: str) -> None:
 def set_extra_enabled(conn, channel_id: int, on: bool, now: str, author: str) -> None:
     conn.execute("UPDATE sales_channel SET enabled = ? WHERE id = ?", (1 if on else 0, channel_id))
     store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(channel_id), "action": "on" if on else "off"})
+
+
+def b2b_base(conn) -> str:
+    """The base of the prices of «Панель клиента»: "general" (the general «Бренды и наценки», no correction of an account: as before) or
+    "avito:<id>" (the conditions of that Avito account, its corrections included)."""
+    mode = store.get_state(conn, B2B_BASE_KEY) or "general"
+    account = account_of(mode)
+    if account is not None and conn.execute("SELECT 1 FROM account WHERE id = ?", (account,)).fetchone():
+        return mode
+    return "general"
+
+
+def set_b2b_base(conn, mode: str, now: str, author: str) -> None:
+    if mode != "general" and account_of(mode) is None:
+        raise ValueError("Неизвестная основа цены панели клиента.")
+    was = b2b_base(conn)
+    store.set_state(conn, B2B_BASE_KEY, mode)
+    store.write_audit(conn, now, author, "b2b_price_base", {"channel": B2B, "was": was, "mode": mode})
+
+
+@dataclasses.dataclass(frozen=True)
+class B2BTerms:
+    """What «Панель клиента (B2B)» of «Каналы продаж» changes in the catalog of the clients: nothing set — nothing changes."""
+    off: frozenset = frozenset()             # brand keys not shown to any client
+    plus: frozenset = frozenset()            # brand keys with no condition shown at the supplier's price (0 %)
+    marks: tuple = ()                        # the corrections in points: the base's (an Avito account) and the panel's own, added
+    tires_off: bool = False
+
+    def delta(self, brand_key: str, season: str, size: str) -> float:
+        return round(sum(delta_of(m, brand_key, season, size) for m in self.marks), 4)
+
+
+def b2b_terms(conn, day: Optional[str] = None, off=None, marks=None, base: Optional[str] = None) -> B2BTerms:
+    """The settings of the channel «Панель клиента» (the arguments: other values, for «было → станет»)."""
+    off = offs(conn, B2B) if off is None else off
+    base = b2b_base(conn) if base is None else base
+    parts = []
+    if account_of(base) is not None:
+        parts.append(marks_on(conn, base, day))
+    parts.append(marks_on(conn, B2B, day) if marks is None else marks)
+    return B2BTerms(off=frozenset(off.get("brands", ())), plus=frozenset(off.get("brands_on", ())),
+                    marks=tuple(m for m in parts if m), tires_off="tires" in off.get("sections", ()))
+
+
+def b2b_level_pct(pct: float, level: Optional[str] = None) -> float:
+    """The % of a client's tyre after the client's level (Старт / Партнёр / Ключевой / the 4th; decisions 2026-12-08).
+    TODO: the owner has not said yet whether the level's −1,5 / −3 / −4 % are points to the condition or a % of the price; until then
+    the % is the very same (the price of the panel does not change)."""
+    return pct
 
 
 def is_empty(conn, channel: str) -> bool:

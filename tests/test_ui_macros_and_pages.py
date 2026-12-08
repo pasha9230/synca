@@ -57,7 +57,7 @@ def test_every_page_renders_logged_in_and_requires_login(tmp_path):
     connections.create_account(conn, "A", T, "owner")
     staging.set_override(conn, "1", "off", T)
     urls = ["/", "/catalog", "/catalog?sup=1&s=winter&t=studded&st=nopair&p=2", "/new", "/new?days=7", "/mappings",
-            "/history", "/settings", "/settings/brands", "/settings/exclusions", "/connections/webmim", "/connections/webmim/1", "/connections/telegram",
+            "/history", "/settings", "/settings/channels/general", "/settings/exclusions", "/connections/webmim", "/connections/webmim/1", "/connections/telegram",
             "/connections/avito", "/connections/avito/1", "/connections/accounts/1/live",
             "/catalog/table?q=ikon", "/catalog/review"]
     for url in urls:
