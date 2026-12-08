@@ -94,4 +94,6 @@ def test_the_dashboard_shows_the_progress(tmp_path, monkeypatch):
     html = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30").get_data(as_text=True)
     assert "data-dash-plan" in html and 'data-plan="revenue"' in html and "План на ноябрь 2026" in html and "итог месяца" in html
     assert 'href="/dashboard/plan"' in html
+    page = owner.get("/dashboard/plan?m=2026-11").get_data(as_text=True)             # the month opened: its own progress
+    assert "План на ноябрь 2026" in page and "итог месяца" in page
     assert "data-dash-plan" not in owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&brand=Бетатайр").get_data(as_text=True)

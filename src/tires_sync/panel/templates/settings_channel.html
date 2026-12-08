@@ -6,12 +6,12 @@
    Every save: «Проверить» → the window «было → станет» → «Сохранить» (a big cut: its own tick) #}
 {% include "_settings_head.html" %}
 <p class="small muted"><a href="/settings/channels">Каналы продаж</a> › <b>{{ name }}</b> ·
-{% if is_site %}ключ и приём заказов — в <a href="/connections/site">«Подключения → Сайт»</a>{% elif extra %}{{ kinds[extra.kind] }}{% if not extra.enabled %} · <span class="badge badge--warn">выключен</span>{% endif %} · файл по ссылке — во вкладке «Выгрузка»{% else %}подключение, адреса, телефон, остатки, включение публикации — в <a href="/connections/avito/{{ account_id }}">«Подключения → Авито → {{ name }}»</a>; имя — из кабинета Авито{% endif %}</p>
+{% if is_site %}ключ и приём заказов — в <a href="/connections/site">«Подключения → Сайт»</a>{% elif is_b2b %}каталог клиентов; клиенты и их условия — в <a href="/b2b">«B2B → Клиенты»</a>{% elif extra %}{{ kinds[extra.kind] }}{% if not extra.enabled %} · <span class="badge badge--warn">выключен</span>{% endif %} · файл по ссылке — во вкладке «Выгрузка»{% else %}подключение, адреса, телефон, остатки, включение публикации — в <a href="/connections/avito/{{ account_id }}">«Подключения → Авито → {{ name }}»</a>; имя — из кабинета Авито{% endif %}</p>
 {% if is_site and can_post("settings_channel_rename") %}<details class="small" style="margin-bottom:var(--s-2)"><summary>Переименовать</summary><form method="post" action="/settings/channels/{{ key }}/rename" class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" style="max-width:260px;font-size:16px" name="name" value="{{ name }}" maxlength="60" required aria-label="Название канала"><button class="btn btn--secondary btn--sm">Сохранить название</button></form></details>{% endif %}
 <nav class="tabs" aria-label="{{ name }}">
-<a href="/settings/channels/{{ key }}?tab=export"{% if ctab == "export" %} class="is-active" aria-current="page"{% endif %}>Что выгружать</a>
-<a href="/settings/channels/{{ key }}?tab=prices"{% if ctab == "prices" %} class="is-active" aria-current="page"{% endif %}>Цены и наценки</a>
-<a href="/settings/channels/{{ key }}?tab=brands"{% if ctab == "brands" %} class="is-active" aria-current="page"{% endif %}>Свои бренды</a>
+<a href="/settings/channels/{{ key }}?tab=terms"{% if ctab == "terms" %} class="is-active" aria-current="page"{% endif %}>Бренды и условия</a>
+{% if not is_b2b %}<a href="/settings/channels/{{ key }}?tab=export"{% if ctab == "export" %} class="is-active" aria-current="page"{% endif %}>Что выгружать</a>
+<a href="/settings/channels/{{ key }}?tab=brands"{% if ctab == "brands" %} class="is-active" aria-current="page"{% endif %}>Свои бренды</a>{% endif %}
 {% if extra %}<a href="/settings/channels/{{ key }}?tab=feed"{% if ctab == "feed" %} class="is-active" aria-current="page"{% endif %}>Выгрузка</a>{% endif %}
 <a href="/settings/channels/{{ key }}?tab=history"{% if ctab == "history" %} class="is-active" aria-current="page"{% endif %}>История</a>
 </nav>
@@ -23,7 +23,7 @@
 <div class="card-body stack">
 {% if preview.error %}<p class="small">{{ preview.error }}</p>{% else %}
 <div class="grid-2 small">
-<div>{{ "На сайте позиций" if is_site else ("Позиций в файле" if extra else "Объявлений") }}: <b>{{ preview.before }}</b> → <b>{{ preview.after }}</b></div>
+<div>{{ "На сайте позиций" if is_site else ("Позиций в файле" if extra else ("Позиций у клиентов (без их условий)" if is_b2b else "Объявлений")) }}: <b>{{ preview.before }}</b> → <b>{{ preview.after }}</b></div>
 <div>Снимется: <b>{{ preview.gone }}</b> · добавится: <b>{{ preview.came }}</b></div>
 <div>Изменится цена: <b>{{ preview.prices.count }}</b> {{ plural(preview.prices.count, "позиции", "позиций", "позиций") }}</div>
 {% if preview.prices.count %}<div>Изменение цены: <b>{{ "%+d"|format(preview.prices.min) }} … {{ "%+d"|format(preview.prices.max) }} ₽</b> за шт.</div>{% endif %}
@@ -36,7 +36,7 @@
 </tbody></table></div>{% endif %}
 {% endif %}
 {% if preview.big %}<label class="check" data-ack><input type="checkbox" name="ack" value="1"> <b>{% if preview.gone == "?" %}Понимаю: {{ "с сайта" if is_site else ("с канала" if extra else "с аккаунта") }} снимутся позиции выключенных значений (сколько — не посчитано){% else %}Понимаю: {{ "с сайта" if is_site else ("с канала" if extra else "с аккаунта") }} снимется {{ preview.gone }} {{ plural(preview.gone, "позиция", "позиции", "позиций") }}{% endif %}</b></label>{% endif %}
-<p class="small muted">Применится: в ближайший цикл фида{% if what == "prices" %} (цены — с даты «Действует с»){% endif %}. Id объявлений, адреса и телефоны не меняются. Запись в «Историю».</p>
+<p class="small muted">Применится: в ближайший цикл фида{% if what == "terms" %} (условия — с даты «Действует с»){% endif %}. Id объявлений, адреса и телефоны не меняются. Запись в «Историю».</p>
 <input type="hidden" name="seen" value="{{ seen }}">
 </div>
 <div class="card-foot"><a class="btn btn--secondary" href="/settings/channels/{{ key }}?tab={{ what }}">Отмена</a><button class="btn btn--primary" name="do" value="save">Сохранить</button></div></section>
@@ -46,8 +46,8 @@
 {% if ctab == "export" %}
 {% if can_post("settings_channel_export") %}<form method="post" action="/settings/channels/{{ key }}/export" data-channel-export>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<p class="small muted">«Как общие» — блок повторяет общие настройки и меняется вместе с ними. «Своё» — снимите галочки с того, что на этот канал не выгружать. Выключенное в общих «Бренды и наценки» и «Исключения» не уходит никуда — канал может только сузить. Шины на ОТХ выгружаются всегда.</p>
-{% for block, values in universe.items() %}{% set own = off[block]|length > 0 %}
+<p class="small muted">«Как общие» — блок повторяет общие настройки и меняется вместе с ними. «Своё» — снимите галочки с того, что на этот канал не выгружать. Выключенное в «Общих настройках» и «Исключениях» не уходит никуда — канал может только сузить. Шины на ОТХ выгружаются всегда. Бренды — во вкладке <a href="/settings/channels/{{ key }}?tab=terms">«Бренды и условия»</a>.</p>
+{% for block, values in universe.items() if block != "brands" %}{% set own = off[block]|length > 0 %}
 <section class="card" data-block="{{ block }}"><div class="card-head"><h3>{{ block_names[block] }}</h3>
 <span class="row ml-auto" style="gap:12px;flex-wrap:wrap"><label class="check"><input type="radio" name="m_{{ block }}" value="general"{% if not own %} checked{% endif %} data-block-mode> Как общие</label><label class="check"><input type="radio" name="m_{{ block }}" value="own"{% if own %} checked{% endif %} data-block-mode> Своё</label></span></div>
 <div class="card-body stack" data-block-values{% if not own %} data-follow{% endif %}>
@@ -66,47 +66,70 @@
 {% if can_post("settings_channel_export") %}</form>{% else %}</fieldset>{% endif %}
 {% endif %}
 
-{% if ctab == "prices" %}
-{% if can_post("settings_channel_prices") %}<form method="post" action="/settings/channels/{{ key }}/prices" data-channel-prices>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+{% if ctab == "terms" %}
+{# «Бренды и условия» (2026-12-08): every brand on/off, its condition (a correction in points over the base, shown with the % it makes),
+   the sections of the supplier, the base of the price — one form, one «Проверить и сохранить» through «было → станет» #}
+{% if can_post("settings_channel_terms") %}<form method="post" action="/settings/channels/{{ key }}/terms" data-channel-terms>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 {% if is_site %}<section class="card" id="site-price"><div class="card-head"><h3>Цена на сайте</h3></div><div class="card-body stack">
-<label class="check"><input type="radio" name="price_mode" value="general"{% if mode == "general" %} checked{% endif %}> <b>Как общие наценки</b> — как сейчас: общие «Бренды и наценки», без поправок аккаунтов</label>
-{% for a in accounts %}<label class="check"><input type="radio" name="price_mode" value="{{ a.channel }}"{% if mode == a.channel %} checked{% endif %}> <b>Как на Авито: {{ a.name }}</b> — вместе с его поправками</label>{% endfor %}
-<label class="check"><input type="radio" name="price_mode" value="own"{% if mode == "own" %} checked{% endif %}> <b>Своя наценка</b> — поправки сайта из таблицы ниже</label>
-<p class="small muted">Таблица ниже действует для сайта только при «Своя наценка».</p>
+<label class="check"><input type="radio" name="price_mode" value="general"{% if mode == "general" %} checked{% endif %}> <b>Как общие наценки</b> — общие настройки, без поправок аккаунтов</label>
+{% for a in accounts %}<label class="check"><input type="radio" name="price_mode" value="{{ a.channel }}"{% if mode == a.channel %} checked{% endif %}> <b>Как на Авито: {{ a.name }}</b> — вместе с его условиями</label>{% endfor %}
+<label class="check"><input type="radio" name="price_mode" value="own"{% if mode == "own" %} checked{% endif %}> <b>Свои условия</b> — условия сайта из таблицы ниже</label>
+<p class="small muted">Условия в таблице действуют для цены сайта только при «Свои условия»; включение брендов — всегда.</p>
 </div></section>{% endif %}
-<section class="card"><div class="card-head"><h3>Цены и наценки</h3><span class="small muted ml-auto">{% if differs %}есть свои поправки{% else %}как общие{% endif %}</span></div>
+{% if is_b2b %}<section class="card" id="b2b-base"><div class="card-head"><h3>Основа цены для клиентов</h3></div><div class="card-body stack">
+<label class="check"><input type="radio" name="b2b_base" value="general"{% if base == "general" %} checked{% endif %}> <b>Как общие условия</b> — общие «Бренды и наценки» без поправок аккаунтов (как было)</label>
+{% for a in accounts %}<label class="check"><input type="radio" name="b2b_base" value="{{ a.channel }}"{% if base == a.channel %} checked{% endif %}> <b>Как аккаунт Авито: {{ a.name }}</b> — вместе с его условиями</label>{% endfor %}
+<p class="small muted">Цена клиента = закупка + условие бренда (основа + поправка ниже) + условия самого клиента (раздел «B2B → Клиенты»). Бренд включён, но условия нет — цена поставщика. Уровни клиентов (Старт, Партнёр, Ключевой) цену пока не меняют.</p>
+</div></section>{% endif %}
+<section class="card"><div class="card-head"><h3>Бренды и условия</h3><span class="small muted ml-auto">{% if differs %}есть свои условия{% else %}условия как в общих{% endif %}</span></div>
 <div class="card-body stack">
-<p class="small muted">Свои бренды канала (только в этом канале) — во вкладке <a href="/settings/channels/{{ key }}?tab=brands">«Свои бренды»</a>: их наценка задаётся там, поправки ниже к ним не применяются.</p>
-<p class="small muted">Значение — поправка к общей наценке бренда в процентных пунктах (± п. п.). Пусто — как общие: канал сам следует за общими «Брендами и наценками». Итог = общая + «ко всем брендам» + «весь бренд» + ячейка, не больше ±10 п. п. от общей.</p>
+<p class="small muted">Галочка — бренд {{ "показывается клиентам" if is_b2b else "выгружается в этот канал" }}. Условие — поправка к {{ "основе" if is_b2b else "общей наценке бренда" }} в процентных пунктах (± п. п.), под полем — итоговый %. Пусто — как в общих: канал сам следует за <a href="/settings/channels/general">«Общими настройками»</a>. Итог = основа + «ко всем брендам» + «весь бренд» + ячейка, не больше ±10 п. п.{% if not is_b2b %} Выключенное в общих никуда не уходит; шины на ОТХ выгружаются всегда.{% endif %}</p>
 <div class="grid-2">
-<label class="field"><span class="label">Ко всем брендам, п. п.</span><input class="input" style="font-size:16px" name="all" value="{{ pp(all_delta) }}" placeholder="как общие" inputmode="decimal"></label>
-<label class="field"><span class="label">Действует с</span><input class="input" style="font-size:16px" type="date" name="valid_from" value="{{ valid_from }}" min="{{ today }}"><span class="hint">Пусто — сразу (в ближайший цикл). Будущая дата применится сама.</span></label>
+<label class="field"><span class="label">Ко всем брендам, п. п.</span><input class="input" style="font-size:16px" name="all" value="{{ pp(all_delta) }}" placeholder="как в общих" inputmode="decimal"></label>
+<label class="field"><span class="label">Условия действуют с</span><input class="input" style="font-size:16px" type="date" name="valid_from" value="{{ valid_from }}" min="{{ today }}"><span class="hint">Пусто — сразу (в ближайший цикл). Будущая дата применится сама. Включение брендов и разделов — сразу.</span></label>
 </div>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-<input class="input" style="max-width:220px;font-size:16px" type="search" placeholder="Поиск бренда" aria-label="Поиск бренда" data-price-search>
-<label class="check"><input type="checkbox" data-only-diff> только отличия</label>
-<span class="small muted">Выбрано: <b data-picked>0</b></span>
-<input class="input" style="max-width:90px;font-size:16px" data-mass-value placeholder="+1,5" inputmode="decimal" aria-label="Поправка для выбранных">
-<select class="input" style="max-width:180px;font-size:16px" data-mass-col aria-label="Куда"><option value="">все ячейки</option><option value="whole">весь бренд</option>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<option value="{{ s }}|{{ z }}">{{ sn }} {{ zn }}</option>{% endfor %}{% endfor %}</select>
-<button type="button" class="btn btn--secondary btn--xs" data-mass-apply>Применить к выбранным</button>
-<button type="button" class="btn btn--secondary btn--xs" data-mass-clear>Вернуть к общим</button>
-{% if others %}<span class="small">Скопировать с канала: {% for o in others %}<a href="/settings/channels/{{ key }}?tab=prices&amp;copy={{ o.key }}">{{ o.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+<input class="input" style="max-width:220px;font-size:16px" type="search" placeholder="Поиск бренда" aria-label="Поиск бренда" data-terms-search>
+<select class="input" style="max-width:200px;font-size:16px" data-terms-filter aria-label="Показать"><option value="">все бренды</option><option value="on">включённые</option><option value="off">выключенные</option><option value="cond">с условием</option><option value="nocond">без условия</option><option value="diff">отличаются от общих</option></select>
+<button type="button" class="btn btn--secondary btn--xs" data-terms-all="on">Включить все</button>
+<button type="button" class="btn btn--secondary btn--xs" data-terms-all="off">Выключить все</button>
+<button type="button" class="btn btn--secondary btn--xs" data-terms-all="general">Как в общих</button>
 </div>
-<div class="table-x"><table class="table small" data-price-table><thead><tr><th><input type="checkbox" data-pick-all aria-label="Выбрать все"></th><th>Бренд</th><th>Весь бренд</th>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<th>{{ sn }} {{ zn }}</th>{% endfor %}{% endfor %}</tr></thead><tbody>
-{% for r in rows %}<tr data-price-row="{{ r.brand|lower }}"{% if r.differs %} data-differs{% endif %}><td><input type="checkbox" data-pick aria-label="Выбрать {{ r.brand }}"></td><td class="strong">{{ r.brand }}</td>
-<td><input class="input" style="width:76px;font-size:16px" name="b|{{ r.brand }}" value="{{ pp(r.whole) }}" placeholder="—" inputmode="decimal" data-col="whole" aria-label="{{ r.brand }}: весь бренд"></td>
-{% for c in r.cells %}<td>{% if c %}<input class="input" style="width:76px;font-size:16px{% if c.own %};border-color:var(--primary-500){% endif %}" name="c|{{ r.brand }}|{{ c.season }}|{{ c.size }}" value="{{ pp(c.own) }}" placeholder="—" inputmode="decimal" data-col="{{ c.season }}|{{ c.size }}" aria-label="{{ r.brand }}: {{ seasons[c.season] }} {{ sizes[c.size] }}">
-<div class="{{ 'muted' if not c.total else '' }}" style="font-size:12px">{% if c.total %}своё: {{ "%+g"|format(c.total) }} → {{ "%g"|format(c.result) }} %{% else %}как общие {{ "%g"|format(c.base) }} %{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center" data-terms-mass>
+<span class="small">Отмечено: <b data-picked>0</b></span>
+<button type="button" class="btn btn--secondary btn--xs" data-mass="on">Включить</button>
+<button type="button" class="btn btn--secondary btn--xs" data-mass="off">Выключить</button>
+<button type="button" class="btn btn--secondary btn--xs" data-mass="general">Как в общих</button>
+<input class="input" style="max-width:90px;font-size:16px" data-mass-value placeholder="+1,5" inputmode="decimal" aria-label="Поправка для отмеченных">
+<select class="input" style="max-width:180px;font-size:16px" data-mass-col aria-label="Куда"><option value="">все ячейки</option><option value="whole">весь бренд</option>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<option value="{{ s }}|{{ z }}">{{ sn }} {{ zn }}</option>{% endfor %}{% endfor %}</select>
+<button type="button" class="btn btn--secondary btn--xs" data-mass-apply>Поправку отмеченным</button>
+{% if others %}<span class="small">Скопировать условия с канала: {% for o in others %}<a href="/settings/channels/{{ key }}?tab=terms&amp;copy={{ o.key }}">{{ o.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+</div>
+<div class="table-x"><table class="table small" data-terms-table><thead><tr><th><input type="checkbox" data-pick-all aria-label="Отметить все"></th><th>Бренд</th><th>{{ "Показывать" if is_b2b else "Выгружать" }}</th><th>Весь бренд</th>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<th>{{ sn }} {{ zn }}</th>{% endfor %}{% endfor %}</tr></thead><tbody>
+{% for r in terms_rows %}<tr data-terms-row="{{ r.brand|lower }}" data-cond="{{ 1 if r.cond else 0 }}"{% if r.differs %} data-differs{% endif %}><td><input type="checkbox" data-pick aria-label="Отметить {{ r.brand }}"></td>
+<td class="strong">{{ r.brand }}{% if r.count %}<div class="muted" style="font-size:12px">позиций: {{ r.count }}</div>{% endif %}</td>
+<td>{% for k in r.skeys %}<input type="hidden" name="t_key" value="{{ k.key }}"><label class="check" style="white-space:nowrap"><input type="checkbox" name="t_on" value="{{ k.key }}"{% if k.on %} checked{% endif %} data-on data-default="{{ 1 if (k.cond or not is_b2b) else 0 }}"> {% if r.skeys|length > 1 or k.label != r.brand %}{{ k.label }}{% else %}вкл{% endif %}{% if is_b2b and not k.cond %} <span class="muted">· без условия</span>{% endif %}</label>{% else %}<span class="muted">не в общих</span>{% endfor %}</td>
+{% if r.price %}<td><input class="input" style="width:76px;font-size:16px" name="b|{{ r.brand }}" value="{{ pp(r.price.whole) }}" placeholder="—" inputmode="decimal" data-col="whole" aria-label="{{ r.brand }}: весь бренд"></td>
+{% for c in r.price.cells %}<td>{% if c %}<input class="input" style="width:76px;font-size:16px{% if c.own %};border-color:var(--primary-500){% endif %}" name="c|{{ r.brand }}|{{ c.season }}|{{ c.size }}" value="{{ pp(c.own) }}" placeholder="—" inputmode="decimal" data-col="{{ c.season }}|{{ c.size }}" aria-label="{{ r.brand }}: {{ seasons[c.season] }} {{ sizes[c.size] }}">
+<div class="{{ 'muted' if not c.total else '' }}" style="font-size:12px">{% if c.total %}своё: {{ "%+g"|format(c.total) }} → {{ "%g"|format(c.result) }} %{% else %}как в общих {{ "%g"|format(c.base) }} %{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+{% else %}<td colspan="{{ 1 + seasons|length * sizes|length }}" class="muted">нет условия{% if is_b2b %} — цена поставщика, если включить{% endif %}</td>{% endif %}
 </tr>{% endfor %}
 </tbody></table></div>
-{% if not rows %}<p class="muted">В «Бренды и наценки» нет брендов с процентами.</p>{% endif %}
+{% if not terms_rows %}<p class="muted">Брендов нет: нет выгрузки поставщика или в «Общих настройках» нет брендов с процентами.</p>{% endif %}
+{% if own_view %}<p class="small">Только в этом канале: {% for o in own_view %}<b>{{ o.label }}</b>{% if not loop.last %}, {% endif %}{% endfor %} — их наценка во вкладке <a href="/settings/channels/{{ key }}?tab=brands">«Свои бренды»</a>.</p>{% endif %}
 </div></section>
-{{ window("prices") }}
+<section class="card" style="margin-top:var(--s-3)" id="sections"><div class="card-head"><h3>Разделы поставщика</h3></div><div class="card-body stack small">
+<input type="hidden" name="sec_list" value="tires">
+<label class="check"><input type="checkbox" name="sec_tires" value="1"{% if tires_on %} checked{% endif %}> <b>{{ sections.tires }}</b> — {{ "показываются клиентам" if is_b2b else "выгружаются" }}; выключить — {{ "каталог клиентов станет пустым" if is_b2b else "с канала снимутся все шины, и с ОТХ тоже" }}</label>
+<div><b>{{ sections.wheels }}</b> — {% if wheels is not none %}{% if wheels %}выгружаются (адресов: {{ wheels }}){% else %}не выгружаются: не выбран адрес{% endif %}; наценки, адреса и шаблоны — в <a href="/settings/channels/general#pricing-wheels">«Общие настройки → Диски»</a>{% else %}<span class="muted">пока только у основного аккаунта Авито</span>{% endif %}</div>
+<p class="muted">Новые разделы поставщика появятся здесь, когда их можно будет выгружать.</p>
+</div></section>
+{{ window("terms") }}
 {% if not preview %}<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:var(--s-3)"><button class="btn btn--primary" name="do" value="preview">Проверить и сохранить</button><span class="small muted">Сначала покажем «было → станет».</span></div>{% endif %}
-{% if can_post("settings_channel_prices") %}</form>{% else %}</fieldset>{% endif %}
+{% if can_post("settings_channel_terms") %}</form>{% else %}</fieldset>{% endif %}
 {% if planned %}<section class="card" id="planned" style="margin-top:var(--s-4)"><div class="card-head"><h3>Запланировано</h3></div><div class="card-body"><div class="table-x"><table class="table small"><thead><tr><th>С какой даты</th><th>Что</th><th>Станет</th><th></th></tr></thead><tbody>
-{% for p in planned %}<tr><td>{{ p.valid_from|ru_day }}</td><td>{{ key_label(p.brand, p.season, p.size) }}</td><td>{{ "%+g"|format(p.delta) if p.delta else "как общие" }}</td>
+{% for p in planned %}<tr><td>{{ p.valid_from|ru_day }}</td><td>{{ key_label(p.brand, p.season, p.size) }}</td><td>{{ "%+g"|format(p.delta) if p.delta else "как в общих" }}</td>
 <td>{% if can_post("settings_channel_plan_cancel") %}<form method="post" action="/settings/channels/{{ key }}/plan/{{ p.id }}/cancel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--xs">Отменить</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div></div></section>{% endif %}
 {% endif %}
@@ -115,9 +138,9 @@
 {% macro pct_cell(prefix, season, v) %}{% set sm = v[0] if v else "" %}{% set lg = v[1] if v else "" %}<div class="row" style="gap:4px;flex-wrap:nowrap"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|small" value="{{ '%g'|format(sm) if sm is number else sm }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} до R17"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|large" value="{{ '%g'|format(lg) if lg is number else lg }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} от R18"></div>{% endmacro %}
 {% if can_post("settings_channel_brands") %}<form method="post" action="/settings/channels/{{ key }}/brands" data-channel-brands>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<section class="card"><div class="card-head"><h3>Свои бренды — только в этом канале</h3><span class="small muted ml-auto">общих брендов: {{ general_brands|length }} — в «Бренды и наценки»</span></div>
+<section class="card"><div class="card-head"><h3>Свои бренды — только в этом канале</h3><span class="small muted ml-auto">общих брендов: {{ general_brands|length }} — в «Общих настройках»</span></div>
 <div class="card-body stack">
-<p class="small muted">Бренд, которого нет в общих «Бренды и наценки», можно выгружать только в этот канал. Наценка — % к закупке, как в общих: до R17 / от R18, по сезонам. Пустой сезон — не выгружается. В общих настройках и в других каналах такой бренд не появляется. Выключенный в общих бренд добавить нельзя.</p>
+<p class="small muted">Бренд, которого нет в «Общих настройках», можно выгружать только в этот канал. Наценка — % к закупке, как в общих: до R17 / от R18, по сезонам. Пустой сезон — не выгружается. В общих настройках и в других каналах такой бренд не появляется. Выключенный в общих бренд добавить нельзя.</p>
 {% if own_rows %}<div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" style="max-width:220px;font-size:16px" type="search" placeholder="Поиск бренда" aria-label="Поиск своего бренда" data-own-search><button type="button" class="btn btn--secondary btn--xs" data-own-all="1">Включить все</button><button type="button" class="btn btn--secondary btn--xs" data-own-all="0">Выключить все</button></div>
 <div class="table-x"><table class="table small" data-own-table><thead><tr><th>Бренд</th><th>Выгружать</th>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}<th>Убрать</th></tr></thead><tbody>
 {% for r in own_rows %}<tr data-own-row="{{ r.label|lower }}"><td class="strong">{{ r.label }} <span class="badge badge--info">только в этом канале</span><div class="muted" style="font-size:12px">позиций у поставщиков: {{ r.positions }}</div>{% for w in r.waits %}<div class="small" style="color:var(--warn-600, #b45309)">Не действует: {{ w }}</div>{% endfor %}</td>

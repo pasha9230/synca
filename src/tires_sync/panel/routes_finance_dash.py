@@ -89,8 +89,7 @@ def register(app) -> None:
         return render_template("finance_dash_plan.html", month=month, plan=all_plans.get(month, {}), plans=all_plans,
                                targets=finance_dash_plan.TARGETS, month_name=finance_dash_plan.month_name,
                                journal=finance_dash_plan.journal(conn), can_plan=_admin(),
-                               progress=finance_dash.plan_progress(conn, finance_dash.facts(conn, today[:8] + "01", today),
-                                                                   today[:8] + "01", today, today))
+                               progress=_progress(conn, month, today))
 
     @app.route(PAGE + "/plan", methods=["POST"])
     @login_required
@@ -105,6 +104,15 @@ def register(app) -> None:
         except finance.FinanceError as err:
             flash(str(err))
         return redirect(PAGE + "/plan" + ("?m=" + month if finance_dash_plan.MONTH.match(month) else ""))
+
+
+def _progress(conn, month: str, today: str):
+    """The progress of the month opened on «План» (the dashboard's own: finance_dash.plan_progress over the days of that month)."""
+    first, last, _days = finance_dash_plan.month_days(month)
+    if first > today:
+        return None
+    to = min(last, today)
+    return finance_dash.plan_progress(conn, finance_dash.facts(conn, first, to), first, to, today)
 
 
 def _admin() -> bool:

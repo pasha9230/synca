@@ -129,4 +129,4 @@ def test_tab_leads_to_the_channels(tmp_path):
     account_brands.set_off(conn, 1, ["PIRELLI"], NOW, "owner")
     html = client.get("/connections/avito/1").get_data(as_text=True)
     assert 'data-acc-tab="brands"' in html and "/settings/channels/avito-1" in html and "не выгружается брендов: 1" in html
-    assert "только: Второй" in client.get("/settings/brands").get_data(as_text=True)
+    assert "только: Второй" in client.get("/settings/channels/general").get_data(as_text=True)
