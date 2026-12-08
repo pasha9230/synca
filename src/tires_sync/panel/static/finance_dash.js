@@ -22,6 +22,38 @@
     set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* no storage: the choice lives till the reload */ } }
   };
 
+  // ---- «Что сделать»: «Скрыть на неделю» — только у этого человека в этом браузере (localStorage), через 7 дней строка вернётся ----
+  (function () {
+    var box = root.querySelector("[data-dash-todo]");
+    if (!box) return;
+    var KEY = "dash-todo-hidden", WEEK = 7 * 864e5;
+    var read = function () { try { return JSON.parse(store.get(KEY) || "{}") || {}; } catch (e) { return {}; } };
+    var apply = function () {
+      var hidden = read(), now = Date.now(), n = 0;
+      box.querySelectorAll("[data-signal]").forEach(function (row) {
+        var until = hidden[row.getAttribute("data-signal")];
+        var off = until && until > now;
+        row.hidden = !!off;
+        if (off) n++;
+      });
+      var note = box.querySelector("[data-todo-hidden]");
+      if (note) { note.hidden = !n; note.querySelector("[data-todo-hidden-n]").textContent = n; }
+    };
+    box.querySelectorAll("[data-todo-hide]").forEach(function (b) {
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        var hidden = read(), now = Date.now();
+        Object.keys(hidden).forEach(function (k) { if (hidden[k] <= now) delete hidden[k]; });
+        hidden[b.getAttribute("data-todo-hide")] = now + WEEK;
+        store.set(KEY, JSON.stringify(hidden));
+        apply();
+      });
+    });
+    var show = box.querySelector("[data-todo-show]");
+    if (show) show.addEventListener("click", function () { store.set(KEY, "{}"); apply(); });
+    apply();
+  })();
+
   // ---- «Таблица» ----
   root.querySelectorAll("[data-dash-table]").forEach(function (b) {
     b.addEventListener("click", function () {
