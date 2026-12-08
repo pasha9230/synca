@@ -25,6 +25,14 @@
 {% else %}<p class="small muted">Добавлять условия могут администратор и партнёр.</p>{% endif %}
 </div></details></section>
 
+{% if missing %}<section class="card" id="calc-terms-missing" data-calc-missing>
+<div class="card-head"><div><h3>Позиции без условий поставщика</h3><span class="sub">Проданы за {{ missing_days }} дней или есть в фиде сейчас, но условия на сегодня нет: бонус и ЕЖ по ним не считаются (в карточке заказа, таблице, Дашборде, Юнит-экономике)</span></div></div>
+<div class="card-body"><div class="table-wrap"><table class="table table--plain">
+<thead><tr><th>Бренд</th><th>Сезон и радиус</th><th class="num">В фиде, позиций</th><th class="num">Продано, шин</th><th></th></tr></thead>
+<tbody>{% for m in missing %}<tr data-calc-missing-brand="{{ m.brand }}"><td><b>{{ m.label }}</b></td><td class="small">{{ m.sizes|join("; ") }}</td><td class="num">{{ m.feed }}</td><td class="num">{{ m.sold }}</td>
+<td><a class="btn btn--secondary btn--xs" href="/settings/calc-terms?brand={{ m.brand|urlencode }}#calc-terms-new">Задать условие</a></td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted">Только список: сами условия не создаются. Условие на все сезоны и радиусы бренда закрывает все его строки.</p></div></section>{% endif %}
+
 <section class="card">
 <div class="card-head"><div><h3>Условия по брендам</h3><span class="sub">{{ count }} {{ plural(count, "запись", "записи", "записей") }}, вместе с историей</span></div>
 <form method="get" action="/settings/calc-terms" class="row" style="gap:6px" role="search"><input class="input input--sm" type="search" name="q" value="{{ query }}" placeholder="Поиск по бренду" aria-label="Поиск по бренду"><button class="btn btn--secondary btn--sm">Найти</button>{% if query %}<a class="btn btn--link-gray btn--sm" href="/settings/calc-terms">Сбросить</a>{% endif %}</form></div>

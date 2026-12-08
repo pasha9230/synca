@@ -630,6 +630,25 @@ def signals(conn, f: dict, start: str, end: str, avito_now: Dict[str, float], av
     return out
 
 
+def terms_signal(conn, today: str) -> List[dict]:
+    """The one line «Позиции без условий поставщика» of the Dashboard (calc_terms.without_terms: sold in 30 days or in the feed now, no
+    term today — their bonus and ЕЖ are not counted); [] when there are none. No threshold of its own; not in «Отчёт за период»."""
+    from . import calc_terms
+    missing = calc_terms.without_terms(conn, today)
+    if not missing:
+        return []
+    brands = ", ".join("«%s»" % m["label"] for m in missing[:5]) + (" и ещё %d" % (len(missing) - 5) if len(missing) > 5 else "")
+    return [{"key": "no_terms", "level": "info", "title": "Позиции без условий поставщика: %d %s" % (len(missing), _brands_word(len(missing))),
+             "text": "%s — продано %d шин за %d дней, в фиде %d позиций; бонус и ЕЖ по ним не считаются." % (
+                 brands, sum(m["sold"] for m in missing), calc_terms.MISSING_DAYS, sum(m["feed"] for m in missing)),
+             "advice": "Задайте условия в «Настройки → Условия расчёта».", "href": "/settings/calc-terms#calc-terms-missing",
+             "link": "Задать условия"}]
+
+
+def _brands_word(n: int) -> str:
+    return "бренд" if n % 10 == 1 and n % 100 != 11 else "бренда" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "брендов"
+
+
 # ---- the page --------------------------------------------------------------------------------------------------------------------------------
 
 def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] = None) -> Tuple[float, int]:
@@ -676,7 +695,7 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
            "before": before, "cards": compare(now, before), "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
            "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
-           "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)),
+           "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)) + terms_signal(conn, today),
            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
     if visual:
         from . import finance_dash_charts

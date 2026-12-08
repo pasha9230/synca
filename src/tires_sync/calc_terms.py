@@ -296,6 +296,21 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
             "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2)}
 
 
+def profit_parts(purchase: float, sale: float, supplier_pct: float, ezh_pct: float, discount_pct: float = 0.0) -> dict:
+    """THE formula of the expected profit of a position (the owner 2026-12-07), unrounded: profit = (sale − purchase MIM) + purchase MIM ×
+    (supplier % + ЕЖ %) / 100. `supplier_pct`: the supplier % that counts (calc_terms.counted: 0 for a discount brand); a moved row of the
+    old «Условия поставщика» may hold a part of it as a discount at purchase (`discount_pct`, then supplier_pct is its bonus part only):
+    the same sum, kept apart for the line «cost» of the unit economics. A sale below the purchase (a concession) gives a negative diff: it
+    takes its part off the bonus. {"cost": purchase less the discount, "diff": sale − cost, "bonus", "ezh", "profit"}. Each caller rounds as
+    it always did: position_profit (the card, the table) per part to kopecks, economics.unit (the unit economics, a sale, an order's
+    position) once at the end; the commission and the promotion of Avito are not in it (economics.unit takes them off after)."""
+    purchase = float(purchase)
+    cost = purchase * (1 - float(discount_pct) / 100.0)
+    bonus, ezh = purchase * float(supplier_pct) / 100.0, purchase * float(ezh_pct) / 100.0
+    diff = float(sale) - cost
+    return {"cost": cost, "diff": diff, "bonus": bonus, "ezh": ezh, "profit": diff + bonus + ezh}
+
+
 def position_profit(item: dict, terms: Iterable[dict], day: str, pricing: Optional[dict] = None) -> Optional[dict]:
     """The expected profit of one position by the owner's rule (2026-12-07): profit = (sale − purchase MIM) + purchase MIM × (bonus % + ЕЖ %),
     the bonus 0 for a discount brand; a sale below the purchase (a concession) takes its difference off the bonus. expected_margin's keys
@@ -308,8 +323,9 @@ def position_profit(item: dict, terms: Iterable[dict], day: str, pricing: Option
         sale = float(item.get("sale_unit") or 0) * int(item.get("qty") or 0)
     except (TypeError, ValueError):
         sale = 0.0
-    if sale > 0:
-        diff = round(sale - one["purchase"], 2)
+    if sale > 0:                         # profit_parts; the card shows each part in kopecks and the profit as their sum (as before)
+        parts = profit_parts(one["purchase"], sale, one["supplier_pct"], one["ezh_pct"])
+        diff = round(parts["diff"], 2)
         return dict(one, name=item.get("name") or "", sale=round(sale, 2), diff=diff, profit=round(diff + one["bonus"] + one["ezh"], 2))
     return dict(one, name=item.get("name") or "", sale=None, diff=None, profit=None)
 
@@ -441,3 +457,57 @@ def _move(conn, now: str) -> dict:
                            new["brand_key"], SEASONS.get(new["season"], new["season"]), size_label(new), round(new["supplier_pct"], 2),
                            new["discount_pct"], new["bonus_pct"], new["our_pct"], new["markdown_pct"], new["valid_from"])})
     return {"rows": len(old), "written": len(plan), "report": report}
+
+
+# --- «Позиции без условий поставщика» (the plan of «Расчеты» 2026-12-07): only shown, nothing is filled in by itself -------------------
+
+MISSING_DAYS = 30
+
+
+def _season(value) -> str:
+    """The season a term is picked by (as the unit economics, economics_view.season_of): winter / summer, else all-season."""
+    return value if value in ("winter", "summer", "all") else "all"
+
+
+def without_terms(conn, today: str, days: int = MISSING_DAYS) -> List[dict]:
+    """The brands whose positions are sold in the last `days` days (the sales, not reversed) or are in the feed now (published_state ×
+    the supplier's card) and have no term of «Условия расчёта» in force today: their bonus and ЕЖ are not counted anywhere (pick → None).
+    [{"brand", "label", "feed" (positions in the feed), "sold" (tyres sold), "sizes" (["Зима R16, R17", …])}], the most sold first; [] when
+    every position has a term. Today's term, not the sale's day: a term added now takes the brand off the list at once."""
+    from datetime import timedelta
+    import json
+    terms = list_terms(conn)
+    start = (date.fromisoformat(today[:10]) - timedelta(days=int(days) - 1)).isoformat()
+    out: dict = {}
+
+    def mark(brand: str, season: str, diameter) -> Optional[dict]:
+        if not brand or pick(terms, brand, season, diameter, today) is not None:
+            return None
+        row = out.setdefault(brand, {"brand": brand, "label": re.sub(r"^S\d+:", "", brand), "feed": 0, "sold": 0, "sizes": set()})
+        d = _diameter(diameter)
+        row["sizes"].add((season, d))
+        return row
+
+    for brand, season, diameter, pieces in conn.execute(
+            "SELECT brand_key, season, diameter, SUM(pieces) FROM sale WHERE reversed_at IS NULL AND day >= ? AND day <= ?"
+            " GROUP BY brand_key, season, diameter", (start, today[:10])):
+        row = mark(brand, _season(season), diameter)
+        if row is not None:
+            row["sold"] += int(pieces or 0)
+    goods = sorted({r[0] for r in conn.execute("SELECT DISTINCT goods_id FROM published_state")})
+    for i in range(0, len(goods), 500):
+        part = goods[i:i + 500]
+        for (data,) in conn.execute("SELECT data FROM catalog_item WHERE goods_id IN (%s)" % ",".join("?" * len(part)), part):
+            try:
+                d = json.loads(data)
+            except ValueError:
+                continue
+            row = mark(str(d.get("brand_key") or ""), _season(d.get("season")), d.get("diameter"))
+            if row is not None:
+                row["feed"] += 1
+    for row in out.values():                 # «Зима R16, R17», one line per season
+        seasons: dict = {}
+        for s, d in sorted(row["sizes"]):
+            seasons.setdefault(s, []).append("R%d" % d if d else "")
+        row["sizes"] = [(SEASONS.get(s, s) + " " + ", ".join(x for x in radii if x)).strip() for s, radii in seasons.items()]
+    return sorted(out.values(), key=lambda r: (-r["sold"], -r["feed"], r["label"].casefold()))
