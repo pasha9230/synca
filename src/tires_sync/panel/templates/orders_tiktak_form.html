@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name if item else "Новое автодействие" }} · Тик-Так · Tires Sync{% endblock %}
+{# The constructor of «Тик-Так» (routes_tiktak): «Когда → Если → Сделать» in one form. Every part is in the page; tiktak.js shows only the
+   parts of the chosen event and actions (without it all are shown, the server reads only what the choice needs). `edit`: the administrator. #}
+{% macro picked(values, id) %}{% if values and id|string in (values|map("string")|list) %} checked{% endif %}{% endmacro %}
+{% macro sel(value, key) %}{% if value is not none and value|string == key|string %} selected{% endif %}{% endmacro %}
+{% block content %}
+{% include "_orders_settings_head.html" %}
+{% set t = (item.trigger if item else {}) or {} %}{% set c = (item.conds if item else {}) or {} %}{% set acts = (item.actions if item else []) or [] %}
+{% set dis = "" if edit else " disabled" %}
+<p><a href="/orders/settings/tiktak">← Все автодействия</a></p>
+{% if item and item.id %}<section class="card" style="margin-bottom:var(--s-4)" id="check"><div class="card-head"><h3>Проверить на заказе</h3></div><div class="card-body stack">
+<form method="get" action="/orders/settings/tiktak/{{ item.id }}#check" class="row" style="gap:var(--s-2);align-items:flex-end;flex-wrap:wrap">
+<label class="field" style="width:180px"><span class="label">Заказ панели №</span><input class="input" name="check" inputmode="numeric" value="{{ check.order if check else '' }}" required></label>
+<button class="btn btn--secondary btn--sm">Проверить</button><span class="small muted">Ничего не отправляется и не меняется: только что сделалось бы сейчас.</span></form>
+{% if check %}<div class="stack small" data-check-result><b>Заказ №{{ check.order }}.</b> Когда: {{ check.when }}.
+<div>Условия: {% for name, ok in check.conds %}<span class="badge {{ 'badge--ok' if ok else 'badge--err' }}">{{ "✓" if ok else "✗" }} {{ name }}</span> {% else %}без условий{% endfor %}</div>
+{% if not check.fits %}<div class="flash flash--info"><div class="flash-text">Условия не выполнены: на этом заказе автодействие сейчас ничего бы не сделало. Ниже — что сделалось бы, если бы выполнились.</div></div>{% endif %}
+{% if check.limit %}<div class="muted">{{ check.limit }}</div>{% endif %}
+<ol>{% for a in check.actions %}<li><span class="badge {{ {'done': 'badge--ok', 'error': 'badge--err'}.get(a.status, 'badge--neutral') }}">{{ {'done': 'сделалось бы', 'error': 'не получится', 'skipped': 'пропустится'}.get(a.status, a.status) }}</span> <span style="white-space:pre-line">{{ a.text }}</span></li>{% endfor %}</ol></div>{% endif %}
+</div></section>{% endif %}
+{% set ftag = "form" if edit else "div" %}<{{ ftag }}{% if edit %} method="post" action="/orders/settings/tiktak/save"{% endif %} class="stack" data-tiktak-form>{% if edit %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+{% if item and item.id %}<input type="hidden" name="id" value="{{ item.id }}">{% endif %}
+<section class="card"><div class="card-body row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field grow" style="min-width:220px"><span class="label">Название</span><input class="input" name="name" maxlength="80" required value="{{ item.name if item else '' }}"{{ dis }}></label>
+{% if item and item.id %}<span class="badge {{ 'badge--ok' if item.enabled else 'badge--warn' }}">{{ "включено" if item.enabled else "выключено" }}</span>{% else %}<span class="small muted">Сохранится выключенным — включите после проверки.</span>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-head"><h3>1. Когда</h3></div><div class="card-body stack">
+<label class="field"><span class="label">Событие</span><select class="select" name="t_kind" data-trigger{{ dis }}>{% for k, v in triggers.items() %}<option value="{{ k }}"{{ sel(t.kind, k) }}>{{ v }}</option>{% endfor %}</select></label>
+<div data-for="enter stale"><span class="label">Этап (не выбран — любой{% if t.kind == "stale" %} открытый{% endif %})</span>{% for p in pipelines %}<div class="small"><b>{{ p.name }}:</b> {% for s in stages if s.pipeline_id == p.id %}<label class="check"><input type="checkbox" name="t_stages" value="{{ s.id }}"{{ picked(t.stages, s.id) }}{{ dis }}> {{ s.name }}</label> {% endfor %}</div>{% endfor %}</div>
+<div class="row" style="gap:var(--s-2);align-items:flex-end" data-for="stale no_answer"><label class="field" style="width:120px"><span class="label">Сколько</span><input class="input" type="number" min="1" name="t_hours" value="{{ t.hours or '' }}"{{ dis }}></label>
+<label class="field"><span class="label">&nbsp;</span><select class="select" name="t_unit"{{ dis }}><option value="hours"{{ sel(t.unit, 'hours') }}>часов</option><option value="days"{{ sel(t.unit, 'days') }}>дней</option></select></label></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="field"><label class="field"><span class="label">Поле</span><select class="select" name="t_field"{{ dis }}>{% for k, v in std_fields.items() %}<option value="std:{{ k }}"{{ sel(t.field, 'std:' ~ k) }}>{{ v }}</option>{% endfor %}{% for f in cf %}<option value="cf:{{ f.id }}"{{ sel(t.field, 'cf:' ~ f.id) }}>Своё: {{ f.name }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:180px"><span class="label">Стало равно (пусто — любое изменение)</span><input class="input" name="t_value" maxlength="200" value="{{ t.value or '' }}"{{ dis }}></label></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="date"><label class="field"><span class="label">Дата из поля</span><select class="select" name="t_date_field"{{ dis }}>{% for k, v in date_fields.items() %}<option value="std:{{ k }}"{{ sel(t.date_field, 'std:' ~ k) }}>{{ v }}</option>{% endfor %}{% for f in cf_dates %}<option value="cf:{{ f.id }}"{{ sel(t.date_field, 'cf:' ~ f.id) }}>Своё: {{ f.name }}</option>{% endfor %}</select></label>
+<label class="field" style="width:100px"><span class="label">Дней</span><input class="input" type="number" min="0" max="60" name="t_days" value="{{ t.days or 0 }}"{{ dis }}></label>
+<label class="field"><span class="label">&nbsp;</span><select class="select" name="t_dir"{{ dis }}><option value="before"{{ sel(t.dir, 'before') }}>до даты</option><option value="after"{{ sel(t.dir, 'after') }}>после даты (0 — в день)</option></select></label></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="date daily"><label class="field" style="width:120px"><span class="label">Время, МСК</span><input class="input" type="time" name="t_time" value="{{ t.time or '10:00' }}"{{ dis }}></label>
+<span data-for="daily">{% for name in weekday_names %}<label class="check"><input type="checkbox" name="t_weekdays" value="{{ loop.index0 }}"{{ picked(t.weekdays or [0,1,2,3,4,5,6], loop.index0) }}{{ dis }}> {{ name }}</label> {% endfor %}</span></div>
+<p class="small muted" style="margin:0" data-for="daily">Каждый день срабатывает по каждому открытому заказу, подходящему под «Если» (этап в «Если» — только эти этапы).</p>
+<p class="small muted" style="margin:0" data-for="payment">Оплата: отмечена «Предоплата» с суммой или добавлена запись «Получено на карту» с этим заказом.</p>
+<p class="small muted" style="margin:0" data-for="client_msg no_answer">Сообщения в чате Авито, привязанном к заказу. «Не отвечает» — после нашего последнего сообщения клиент молчит столько времени (только открытые заказы).</p>
+</div></section>
+
+<section class="card"><div class="card-head"><h3>2. Если <span class="small muted">— по желанию, все условия вместе</span></h3></div><div class="card-body stack">
+{% for key, title, rows, label in (("pipelines", "Воронка", pipelines, "name"), ("channels", "Канал продажи", channels, "label"), ("points", "Точка", points, "name"), ("accounts", "Аккаунт Авито", accounts, "name")) %}
+{% if rows %}<div class="small"><b>{{ title }}:</b> {% for r in rows %}<label class="check"><input type="checkbox" name="c_{{ key }}" value="{{ r.id }}"{{ picked(c[key], r.id) }}{{ dis }}> {{ r[label] }}</label> {% endfor %}</div>{% endif %}{% endfor %}
+<details class="small"{% if c.stages %} open{% endif %}><summary>Этап заказа{% if c.stages %} (выбрано: {{ c.stages|length }}){% endif %}</summary>{% for p in pipelines %}<div><b>{{ p.name }}:</b> {% for s in stages if s.pipeline_id == p.id %}<label class="check"><input type="checkbox" name="c_stages" value="{{ s.id }}"{{ picked(c.stages, s.id) }}{{ dis }}> {{ s.name }}</label> {% endfor %}</div>{% endfor %}</details>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Тег есть</span><input class="input" name="c_tag_has" maxlength="30" value="{{ c.tag_has or '' }}"{{ dis }}></label>
+<label class="field"><span class="label">Тега нет</span><input class="input" name="c_tag_not" maxlength="30" value="{{ c.tag_not or '' }}"{{ dis }}></label>
+<label class="field" style="width:130px"><span class="label">Сумма от, ₽</span><input class="input" type="number" min="0" name="c_sum_min" value="{{ c.sum_min if c.sum_min is not none else '' }}"{{ dis }}></label>
+<label class="field" style="width:130px"><span class="label">Сумма до, ₽</span><input class="input" type="number" min="0" name="c_sum_max" value="{{ c.sum_max if c.sum_max is not none else '' }}"{{ dis }}></label></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+{% for key, title in (("chat", "Чат Авито"), ("phone", "Телефон"), ("mim", "№ MIM")) %}<label class="field"><span class="label">{{ title }}</span><select class="select" name="c_{{ key }}"{{ dis }}><option value="">не важно</option><option value="yes"{{ sel(c[key], 'yes') }}>есть</option><option value="no"{{ sel(c[key], 'no') }}>нет</option></select></label>{% endfor %}</div>
+{% if cf %}{% set cfc = c.field or {} %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><label class="field"><span class="label">Своё поле</span><select class="select" name="c_field_key"{{ dis }}><option value="">—</option>{% for f in cf %}<option value="cf:{{ f.id }}"{{ sel(cfc.key, 'cf:' ~ f.id) }}>{{ f.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">&nbsp;</span><select class="select" name="c_field_op"{{ dis }}><option value="eq"{{ sel(cfc.op, 'eq') }}>равно</option><option value="empty"{{ sel(cfc.op, 'empty') }}>пусто</option><option value="filled"{{ sel(cfc.op, 'filled') }}>заполнено</option></select></label>
+<label class="field"><span class="label">Значение</span><input class="input" name="c_field_value" maxlength="200" value="{{ cfc.value or '' }}"{{ dis }}></label></div>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-head"><h3>3. Сделать <span class="small muted">— по порядку, до {{ slots }} действий; не получилось одно — остальные всё равно выполняются</span></h3></div><div class="card-body stack">
+{% for n in range(1, slots + 1) %}{% set a = acts[n - 1] if acts|length >= n else {} %}{% set p = "a%d_"|format(n) %}
+<fieldset class="stack" style="border:1px solid var(--gray-200);border-radius:8px;padding:var(--s-3)" data-action{% if not a and n > 1 %} data-empty{% endif %}><legend class="small"><b>Действие {{ n }}</b></legend>
+<label class="field"><span class="label">Что сделать</span><select class="select" name="{{ p }}kind" data-action-kind{{ dis }}><option value="">— нет —</option>{% for k, v in actions.items() %}<option value="{{ k }}"{{ sel(a.kind, k) }}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" data-for="move"><span class="label">Этап</span><select class="select" name="{{ p }}stage"{{ dis }}>{% for pl in pipelines %}<optgroup label="{{ pl.name }}">{% for s in stages if s.pipeline_id == pl.id and s.code not in no_move and s.role not in no_move %}<option value="{{ s.id }}"{{ sel(a.stage, s.id) }}>{{ s.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+<label class="field" data-for="tag_add tag_remove"><span class="label">Тег</span><input class="input" name="{{ p }}tag" maxlength="30" value="{{ a.tag or '' }}"{{ dis }}></label>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="task"><label class="field"><span class="label">Вид задачи</span><select class="select" name="{{ p }}task_kind"{{ dis }}>{% for k, v in task_kinds.items() %}<option value="{{ k }}"{{ sel(a.task_kind, k) }}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:200px"><span class="label">Что сделать (можно {client_name}, {order_label}…)</span><input class="input" name="{{ p }}title" maxlength="200" value="{{ a.title or '' }}"{{ dis }}></label>
+<label class="field"><span class="label">Кому</span><select class="select" name="{{ p }}task_to"{{ dis }}>{% for k, v in task_to.items() %}<option value="{{ k }}"{{ sel(a.to, k) }}>{{ v }}</option>{% endfor %}{% for u in staff %}<option value="{{ u.login }}"{{ sel(a.to, u.login) }}>{{ u.name }}</option>{% endfor %}</select></label>
+<label class="field" style="width:120px"><span class="label">Срок, часов</span><input class="input" type="number" min="0" name="{{ p }}hours" value="{{ a.hours if a.hours is not none else 0 }}"{{ dis }}></label></div>
+<div class="stack" data-for="message"><label class="field"><span class="label">Шаблон из «Шаблонов сообщений» (клиенту — в чат Авито заказа; менеджеру — точке в ВК)</span><select class="select" name="{{ p }}template" data-template{{ dis }}>{% for tp in templates %}<option value="{{ tp.id }}"{{ sel(a.template, tp.id) }}>{{ audiences.get(tp.audience, tp.audience)|capitalize }}: {{ tp.name }}</option>{% endfor %}{% if edit %}<option value="new"{{ sel(a.template, 'new') }}>+ Новый шаблон…</option>{% endif %}</select></label>
+{% if edit %}<div class="stack" data-new-template style="border-left:3px solid var(--gray-200);padding-left:var(--s-3)"><span class="small muted">Новый шаблон (только если выбрано «+ Новый шаблон…»): сохранится в «Шаблонах сообщений».</span>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><label class="field grow"><span class="label">Название шаблона</span><input class="input" name="{{ p }}new_name" maxlength="80" value="{{ a.new_name or '' }}"></label>
+<label class="field"><span class="label">Кому</span><select class="select" name="{{ p }}new_audience">{% for k, v in audiences.items() %}<option value="{{ k }}"{{ sel(a.new_audience, k) }}>{{ v }}</option>{% endfor %}</select></label></div>
+<label class="field"><span class="label">Текст</span><textarea class="textarea" name="{{ p }}new_body" rows="3">{{ a.new_body or '' }}</textarea></label>
+<div class="small muted">Переменные: {% for k, v in variables.items() %}<code title="{{ v }}">{{ "{" ~ k ~ "}" }}</code> {% endfor %}</div></div>{% endif %}
+<p class="small muted" style="margin:0">Клиенту сообщение уходит только в часы ниже («Сообщения клиенту»), иначе — в начале следующих. Не хватает данных для текста или нет чата — сообщение не уходит, остальные действия выполняются, в журнале — причина.</p></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="notify"><label class="field"><span class="label">Куда</span><select class="select" name="{{ p }}channel"{{ dis }}><option value="bell"{{ sel(a.channel, 'bell') }}>Колокольчик</option><option value="telegram"{{ sel(a.channel, 'telegram') }}>Telegram</option></select></label>
+<label class="field"><span class="label">Кому</span><select class="select" name="{{ p }}notify_to"{{ dis }}>{% for k, v in notify_to.items() %}<option value="{{ k }}"{{ sel(a.to, k) }}>{{ v }}</option>{% endfor %}{% for u in staff %}<option value="{{ u.login }}"{{ sel(a.to, u.login) }}>{{ u.name }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:220px"><span class="label">Текст (можно {client_name}, {order_label}…)</span><input class="input" name="{{ p }}text" maxlength="500" value="{{ a.text or '' }}"{{ dis }}></label></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-for="set_field"><label class="field"><span class="label">Поле</span><select class="select" name="{{ p }}field"{{ dis }}>{% for k, v in set_fields.items() %}<option value="std:{{ k }}"{{ sel(a.field, 'std:' ~ k) }}>{{ v }}</option>{% endfor %}{% for f in cf %}<option value="cf:{{ f.id }}"{{ sel(a.field, 'cf:' ~ f.id) }}>Своё: {{ f.name }}</option>{% endfor %}</select></label>
+<label class="field grow" style="min-width:200px"><span class="label">Значение (ответственный — логин; резерв — число дней)</span><input class="input" name="{{ p }}value" maxlength="500" value="{{ a.value or '' }}"{{ dis }}></label></div>
+</fieldset>{% endfor %}
+</div></section>
+
+<section class="card"><div class="card-head"><h3>Защита</h3></div><div class="card-body row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field" style="width:150px"><span class="label">Сообщения клиенту с, ч</span><input class="input" type="number" min="0" max="23" name="hours_from" value="{{ item.hours_from if item else 10 }}"{{ dis }}></label>
+<label class="field" style="width:150px"><span class="label">до, ч (МСК)</span><input class="input" type="number" min="1" max="24" name="hours_to" value="{{ item.hours_to if item else 20 }}"{{ dis }}></label>
+<label class="field" style="width:200px"><span class="label">Не больше раз на заказ (0 — без ограничения)</span><input class="input" type="number" min="0" max="1000" name="per_order" value="{{ item.per_order if item else 3 }}"{{ dis }}></label>
+<label class="field" style="width:200px"><span class="label">Не больше раз в день</span><input class="input" type="number" min="1" max="5000" name="per_day" value="{{ item.per_day if item else 100 }}"{{ dis }}></label>
+<p class="small muted" style="margin:0;flex-basis:100%">Одно событие заказа — одно срабатывание. Больше {{ 10 }} срабатываний автодействий на одном заказе за час — остановка (защита от петли, например два автодействия переводят заказ туда-обратно).</p>
+</div></section>
+{% if edit %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary">Сохранить</button><a class="btn btn--secondary" href="/orders/settings/tiktak">Отмена</a></div>{% endif %}
+</{{ ftag }}>
+{% if edit and item and item.id %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)">
+<form method="post" action="/orders/settings/tiktak/{{ item.id }}/switch" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '0' if item.enabled else '1' }}"><input type="hidden" name="back" value="/orders/settings/tiktak/{{ item.id }}"><button class="btn btn--secondary">{{ "Выключить" if item.enabled else "Включить" }}</button></form>
+<form method="post" action="/orders/settings/tiktak/{{ item.id }}/copy" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary">Копия</button></form>
+<form method="post" action="/orders/settings/tiktak/{{ item.id }}/delete" class="inline" data-confirm="Удалить автодействие? Его журнал сохранится."><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger">Удалить</button></form></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='tiktak.js') }}"></script>{% endblock %}

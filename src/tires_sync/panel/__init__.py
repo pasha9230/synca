@@ -475,6 +475,8 @@ def create_app(config: dict) -> Flask:
     routes_team.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
+    from . import routes_tiktak                                        # «Тик-Так»: own automations (tiktak, 2026-12-08)
+    routes_tiktak.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)
     routes_stock.register(app)
     from . import routes_tire_spec                                     # «Вес и объём» of a position (tire_spec, 2026-12-04)
