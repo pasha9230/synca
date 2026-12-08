@@ -891,6 +891,42 @@ def _alert_not_sent(conn, chat: dict, token: str, now: str, why: str, text: str,
         log.warning("the failed send %s to chat %s could not be put into «Входящие»", token, chat["id"])
 
 
+REFUSED_402_DUE = "avito402_due:"    # app_state: "<mark><account id>" -> when Avito refused a send with a 402 for the last time (RETRIES over)
+REFUSED_402_TOLD = "avito402_told:"  # app_state: "<mark><account id>" -> the day the administrator was told of it (once a day, cli)
+REFUSED_402_TEXT = "Авито не принимает сообщения: нет подписки с API мессенджера на аккаунте %s — проверьте оплату."
+
+
+def flag_402(conn, account_id, now: str) -> None:
+    """Avito refused a send of the account with a 402 RETRIES + 1 times (the owner 2026-12-08: no subscription with the messenger's API):
+    the minute's sync tells the administrator (cli._refused_402_look). Never raises: the send is what it is."""
+    try:
+        store.set_state(conn, REFUSED_402_DUE + str(int(account_id)), now[:19])
+    except Exception:                                                                # noqa: BLE001
+        conn.rollback()
+        log.warning("the 402 of account %s could not be noted for the administrator", account_id)
+
+
+def refused_402_due(conn, today: str) -> List[tuple]:
+    """(account id, its name) of the accounts whose 402 is to be told now: once a day (`today`, Moscow). The marks of the accounts told
+    today already are cleared (a second refusal the same day says nothing new)."""
+    out = []
+    for key, _at in conn.execute("SELECT key, value FROM app_state WHERE key LIKE ?", (REFUSED_402_DUE + "%",)).fetchall():
+        account_id = int(key[len(REFUSED_402_DUE):])
+        if (store.get_state(conn, REFUSED_402_TOLD + str(account_id)) or "") == today:
+            conn.execute("DELETE FROM app_state WHERE key = ?", (key,))
+            conn.commit()
+            continue
+        row = conn.execute("SELECT name FROM account WHERE id = ?", (account_id,)).fetchone()
+        out.append((account_id, str(row[0]) if row and row[0] else str(account_id)))
+    return out
+
+
+def refused_402_told(conn, account_id, today: str) -> None:
+    store.set_state(conn, REFUSED_402_TOLD + str(int(account_id)), today)
+    conn.execute("DELETE FROM app_state WHERE key = ?", (REFUSED_402_DUE + str(int(account_id)),))
+    conn.commit()
+
+
 def _deliver(conn, client, chat: dict, user_id, token: str, now: str, author: str, tries: int, text: str, photo: bool = False,
              by_sync: bool = False, note: str = "") -> None:
     """The send itself once its mark is «sending», for a press (tries 0) and for the minute's sync (tries: the 402s before it); `text` is
@@ -917,6 +953,8 @@ def _deliver(conn, client, chat: dict, user_id, token: str, now: str, author: st
                 _keep_unsent(conn, chat, token, now, str(said), text)
             if by_sync:
                 _alert_not_sent(conn, chat, token, now, str(said), "" if photo else text)
+            if err.status == 402:                                            # the last 402: the administrator is told once a day (cli)
+                flag_402(conn, chat["account_id"], now)
             raise _not_delivered(conn, chat, now, author, what, said) from None
         _mark(conn, token, "unknown", record, tries=0, next_at=_later(now, CHECK_FIRST))
         raise _not_delivered(conn, chat, now, author, what, ChatSendUnknown(
