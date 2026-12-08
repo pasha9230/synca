@@ -306,8 +306,9 @@ def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
 
 
 def site_settings(conn, settings, offers: Optional[Iterable] = None, day: Optional[str] = None, off=None, mode: Optional[str] = None,
-                  marks=None):
-    """The settings the catalog of the site is built with: its «Что выгружать» and its price (general / as an Avito account / own)."""
+                  marks=None, own=None):
+    """The settings the catalog of the site is built with: its «Что выгружать», its price (general / as an Avito account / own) and its
+    own brands (2026-12-08; `own`: other rows, for «было → станет»)."""
     s = narrowed(settings, site_offs(conn, offers) if off is None else off)
     mode = site_price_mode(conn) if mode is None else mode
     if marks is None:
@@ -317,7 +318,7 @@ def site_settings(conn, settings, offers: Optional[Iterable] = None, day: Option
             marks = marks_on(conn, mode, day)
         else:
             marks = {}
-    return priced(s, marks)
+    return with_own(priced(s, marks), own_on(conn, SITE) if own is None else own, general=settings)
 
 
 # --- the move of before (once) -------------------------------------------------------------------------------------------------------
@@ -359,3 +360,199 @@ def move_once(conn, now: str) -> int:
         conn.rollback()
         raise
     return moved
+
+
+# --- more channels: another site, own channels (the owner 2026-12-08) ------------------------------------------------------------------
+# A channel added on «Каналы продаж» («+ Добавить канал»): «ch:<id>», a row of sales_channel — kind «site» (another site) or «custom»
+# (Дром, Маркет, a B2B price list…). It has «Что выгружать» and «Цены и наценки» as the others and a link to a file of its positions
+# (channel_feed.py). Switched off: the link gives nothing. Removed only while nothing of it was ever saved; otherwise only switched off.
+# An Avito account is added the way «Подключения» add it (connections.create_account): its keys are entered there.
+
+KINDS = {"site": "Сайт", "custom": "Свой канал"}
+SITE_NAME_KEY = "channel_name.site"
+NAME_MAX = 60
+
+
+def extra_key(channel_id: int) -> str:
+    return "ch:%d" % int(channel_id)
+
+
+def extra_of(channel: str) -> Optional[int]:
+    if channel.startswith("ch:") and channel[3:].isdigit():
+        return int(channel[3:])
+    return None
+
+
+def _extra(row) -> dict:
+    return dict(zip(("id", "kind", "name", "enabled", "token", "created_at", "author"), row))
+
+
+def list_extra(conn) -> List[dict]:
+    return [_extra(r) for r in conn.execute("SELECT id, kind, name, enabled, token, created_at, author FROM sales_channel ORDER BY id")]
+
+
+def get_extra(conn, channel_id: int) -> Optional[dict]:
+    row = conn.execute("SELECT id, kind, name, enabled, token, created_at, author FROM sales_channel WHERE id = ?", (channel_id,)).fetchone()
+    return _extra(row) if row else None
+
+
+def by_token(conn, token: str) -> Optional[dict]:
+    row = conn.execute("SELECT id, kind, name, enabled, token, created_at, author FROM sales_channel WHERE token = ?", (token,)).fetchone()
+    return _extra(row) if row else None
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join(str(name or "").split())
+    if not 1 <= len(name) <= NAME_MAX:
+        raise ValueError("Название канала: от 1 до %d символов." % NAME_MAX)
+    return name
+
+
+def add_extra(conn, kind: str, name: str, now: str, author: str) -> int:
+    import secrets
+    if kind not in KINDS:
+        raise ValueError("Неизвестный тип канала.")
+    name = _clean_name(name)
+    cur = conn.execute("INSERT INTO sales_channel (kind, name, enabled, token, created_at, author) VALUES (?,?,1,?,?,?)",
+                       (kind, name, secrets.token_hex(16), now, author))
+    store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(cur.lastrowid), "action": "add", "kind": kind, "name": name})
+    return cur.lastrowid
+
+
+def name_of(conn, channel: str) -> str:
+    if channel == SITE:
+        return store.get_state(conn, SITE_NAME_KEY) or "Сайт"
+    found = extra_of(channel)
+    if found is not None:
+        row = get_extra(conn, found)
+        return row["name"] if row else channel
+    from . import connections
+    return connections.display_name(conn, account_of(channel))
+
+
+def rename(conn, channel: str, name: str, now: str, author: str) -> None:
+    """The site and an added channel; an Avito account is named by its cabinet (connections.display_name)."""
+    name = _clean_name(name)
+    was = name_of(conn, channel)
+    if channel == SITE:
+        store.set_state(conn, SITE_NAME_KEY, name)
+    elif extra_of(channel) is not None:
+        conn.execute("UPDATE sales_channel SET name = ? WHERE id = ?", (name, extra_of(channel)))
+    else:
+        raise ValueError("Имя аккаунта Авито берётся из его кабинета.")
+    store.write_audit(conn, now, author, "sales_channel", {"channel": channel, "action": "rename", "was": was, "name": name})
+
+
+def set_extra_enabled(conn, channel_id: int, on: bool, now: str, author: str) -> None:
+    conn.execute("UPDATE sales_channel SET enabled = ? WHERE id = ?", (1 if on else 0, channel_id))
+    store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(channel_id), "action": "on" if on else "off"})
+
+
+def is_empty(conn, channel: str) -> bool:
+    """Nothing of the channel was ever saved: no «Что выгружать», no correction (planned or cancelled too), no own brand."""
+    return not any(conn.execute("SELECT 1 FROM %s WHERE channel = ? LIMIT 1" % table, (channel,)).fetchone()
+                   for table in ("channel_off", "channel_markup", "channel_brand"))
+
+
+def delete_extra(conn, channel_id: int, now: str, author: str) -> None:
+    channel = extra_key(channel_id)
+    if not is_empty(conn, channel):
+        raise ValueError("У канала есть сохранённые настройки и история: его можно только выключить.")
+    row = get_extra(conn, channel_id)
+    conn.execute("DELETE FROM sales_channel WHERE id = ?", (channel_id,))
+    store.write_audit(conn, now, author, "sales_channel", {"channel": channel, "action": "delete", "name": row["name"] if row else ""})
+
+
+# --- own brands of a channel (the owner 2026-12-08) ------------------------------------------------------------------------------------
+# A brand the general «Бренды и наценки» do not carry, added to one channel only: its own percent over the purchase per season and size
+# (as the general percent of a brand), on or off. The general settings never see it; the general exclusion of a brand stays above it,
+# and a brand × season the general settings carry is theirs (the row then waits). The corrections «Цены и наценки» do not apply to it.
+
+PCT_MIN, PCT_MAX = -50.0, 300.0
+
+
+def check_pct(value) -> float:
+    import math
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not PCT_MIN <= value <= PCT_MAX:
+        raise ValueError("Наценка бренда: число от −50 до +300 %.")
+    return _num(value)
+
+
+def own_rows(conn, channel: str) -> Dict[Tuple[str, str], Tuple[float, float, bool]]:
+    """{(brand, season): (pct_small, pct_large, on)} of the channel."""
+    return {(b, s): (float(a), float(z), bool(on)) for b, s, a, z, on in conn.execute(
+        "SELECT brand_key, season, pct_small, pct_large, enabled FROM channel_brand WHERE channel = ?", (channel,))}
+
+
+def own_on(conn, channel: str) -> Dict[Tuple[str, str], Tuple[float, float]]:
+    return {k: (a, z) for k, (a, z, on) in own_rows(conn, channel).items() if on}
+
+
+def own_waits(general, brand: str, season: str) -> str:
+    """Why an own row does not act now: «» — it acts."""
+    from .models import Season
+    if brand in set(general.excluded_brands):
+        return "бренд выключен в общих настройках"
+    if (brand, Season(season)) in general.enabled:
+        return "этот сезон бренда теперь есть в общих «Бренды и наценки» — действует общая наценка"
+    return ""
+
+
+def with_own(settings, own: Dict[Tuple[str, str], Tuple[float, float]], general=None):
+    """The settings with the channel's own brands: their seasons switched on and priced by their own percent. None: the very same object.
+    `general`: the general settings the conflicts are read from (the general exclusion and a brand × season of the general win)."""
+    if not own:
+        return settings
+    from .models import PricingRule, Season
+    general = settings if general is None else general
+    enabled, pricing = set(settings.enabled), dict(settings.pricing)
+    for (brand, season), (small, large) in sorted(own.items()):
+        if own_waits(general, brand, season):
+            continue
+        enabled.add((brand, Season(season)))
+        pricing[(brand, Season(season))] = PricingRule(pct_small=float(small), pct_large=float(large))
+    if enabled == set(settings.enabled) and pricing == settings.pricing:
+        return settings
+    return dataclasses.replace(settings, enabled=frozenset(enabled), pricing=pricing)
+
+
+def set_own(conn, channel: str, wanted: Dict[Tuple[str, str], Tuple[float, float, bool]], now: str, author: str) -> int:
+    """Keep exactly the rows `wanted` of the channel's own brands; every change into the journal. Returns the number of changes."""
+    old = own_rows(conn, channel)
+    changed = 0
+    for key in sorted(set(old) | set(wanted)):
+        was, will = old.get(key), wanted.get(key)
+        if was == will:
+            continue
+        if will is None:
+            conn.execute("DELETE FROM channel_brand WHERE channel = ? AND brand_key = ? AND season = ?", (channel,) + key)
+        else:
+            small, large = check_pct(will[0]), check_pct(will[1])
+            conn.execute("INSERT INTO channel_brand (channel, brand_key, season, pct_small, pct_large, enabled, at, author) VALUES (?,?,?,?,?,?,?,?) "
+                         "ON CONFLICT(channel, brand_key, season) DO UPDATE SET pct_small = excluded.pct_small, pct_large = excluded.pct_large, "
+                         "enabled = excluded.enabled, at = excluded.at, author = excluded.author",
+                         (channel, key[0], key[1], small, large, 1 if will[2] else 0, now, author))
+        store.write_audit(conn, now, author, "channel_brand", {
+            "channel": channel, "brand": key[0], "season": key[1],
+            "was": list(was) if was else None, "now": list(will) if will else None})
+        changed += 1
+    return changed
+
+
+def brand_candidates(conn, settings, offers: Optional[Iterable] = None) -> Dict[str, int]:
+    """{brand key: positions in the loads now}: every brand of the loads and of the brands ever seen (seen_brand), but the ones the general
+    «Бренды» publish and the ones the general settings exclude."""
+    found: Dict[str, int] = {}
+    for o in offers or ():
+        found[o.brand_key] = found.get(o.brand_key, 0) + 1
+    for (key,) in conn.execute("SELECT brand_key FROM seen_brand WHERE brand_key != ''"):
+        found.setdefault(key, 0)
+    published = {b for b, _s in settings.enabled}
+    return {k: v for k, v in found.items() if k not in published and k not in set(settings.excluded_brands) and k.strip()}
+
+
+def extra_settings(conn, channel: str, settings, day: Optional[str] = None, off=None, marks=None, own=None):
+    """The settings an added channel («ch:<id>») is built with: its «Что выгружать», its corrections, its own brands."""
+    s = narrowed(settings, offs(conn, channel) if off is None else off)
+    s = priced(s, marks_on(conn, channel, day) if marks is None else marks)
+    return with_own(s, own_on(conn, channel) if own is None else own, general=settings)

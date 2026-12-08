@@ -15,6 +15,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
     app = make_app(tmp_path)
     client = app.test_client()
     public = {"share_public", "share_photo", "account_photo", "stored_photo"}   # the client link and the photos: open by design, guarded by an unguessable token / content hash
+    public |= {"channel_feed_public"}                            # the file of an added channel of «Каналы продаж»: its own token, 404 without it (test_channels_flex)
     status = {"health"}                                          # the outside watchdog: only ok / fail and codes, no data (tests/test_health.py)
     invite = {"invite_page", "login_reset_page"}                 # the one-time invitation and «Сбросить вход»: open by design, an unknown token is a 404 (tests/test_roles.py, tests/test_login_reset.py)
     agent = {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/api/image-jobs", "/api/photo-copies", "/api/review-sheet"))}
@@ -27,7 +28,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
         if "GET" in rule.methods and rule.rule != "/login" and rule.endpoint != "static" and rule.endpoint not in public | agent | status | invite:
             r = client.get(concrete(rule))
             assert r.status_code == 302 and "/login" in r.headers["Location"], rule.rule
-    assert {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/s/", "/img/"))} == public - {"stored_photo"}
+    assert {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/s/", "/img/"))} == public - {"stored_photo", "channel_feed_public"}
     assert [r.rule for r in app.url_map.iter_rules() if r.endpoint in status] == ["/health"]
     assert [r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/photos/<")] == ["stored_photo"]
     for rule in app.url_map.iter_rules():
