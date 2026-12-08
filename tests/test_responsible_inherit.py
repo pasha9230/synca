@@ -72,11 +72,14 @@ def test_add_order_of_a_card_and_of_crm(tmp_path):
     assert resp(conn, order_chain.again(conn, first, NOW, "boss", staff=staff, admin="boss")[0]) == "boss"
     acting = "boss" + orders.ACTING_MARK + "Альфа»"
     second = orders.create_card(conn, dict(client_name="Пётр", client_phone="+7 900 222-33-44", responsible="old"), NOW, "boss")
-    assert resp(conn, order_chain.again(conn, second, NOW, acting, staff=staff, admin="boss")[0]) == ""   # was «old»
+    assert resp(conn, order_chain.again(conn, second, NOW, acting, staff=staff, admin="boss")[0]) == "boss"   # was «old»: the admin (20.11)
     third = orders.create_card(conn, dict(client_name="Олег", client_phone="+7 900 333-44-55", responsible="keep"), NOW, "boss")
     assert resp(conn, order_chain.again(conn, third, NOW, acting, staff=staff, admin="boss")[0]) == "keep"
     client = conn.execute("SELECT client_id FROM client_order WHERE order_id = ?", (second,)).fetchone()[0]
-    assert resp(conn, order_chain.for_client(conn, client, "2026-12-10T16:00:00", acting, staff=staff, admin="boss")[0]) == ""
+    assert resp(conn, order_chain.for_client(conn, client, "2026-12-10T16:00:00", acting, staff=staff, admin="boss")[0]) == "boss"
+    fourth = orders.create_card(conn, dict(client_name="Анна", client_phone="+7 900 444-55-66", responsible="old"), NOW, "boss")
+    made = order_chain.again(conn, fourth, NOW, acting)[0]                                 # no staff, no admin given: none, as before
+    assert resp(conn, made) == "" and not orders.get_card(conn, made)["tags"]
 
 
 def test_the_rest_of_a_partial_issue(tmp_path):
