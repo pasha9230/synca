@@ -64,14 +64,19 @@ def test_a_stale_version_a_placed_order_and_a_bad_body_are_refused(tmp_path, mon
     assert call(w, "PATCH", "/orders/%d" % oid, {"client": {"phone": "12"}}).status_code == 400
     assert call(w, "PATCH", "/orders/%d" % oid, {"pointId": 9999}).status_code == 400
     assert call(w, "PATCH", "/orders/%d" % oid, {"comment": "x"}, headers={"If-Match": "abc"}).status_code == 400
+    assert call(w, "PATCH", "/orders/%d" % oid, {"wishDate": "завтра"}).status_code == 400
+    orders.update_card(conn, oid, {"client_name": "Менеджер поправил"}, "2026-10-23T12:30:00", "owner")      # not yet seen by the site
+    r = call(w, "PATCH", "/orders/%d" % oid, {"comment": "x"}, headers={"If-Match": str(order["version"])})
+    assert r.status_code == 409 and r.get_json()["error"] == "version_conflict" and r.get_json()["current"]["version"] == order["version"] + 1
     assert call(w, "PATCH", "/orders/424242", {"comment": "x"}).status_code == 404
     orders.move_card(conn, oid, _stage(conn, "placed"), "2026-10-23T13:00:00", "owner", changes={"delivery_date": "2026-10-25"})
     before = orders.get_card(conn, oid)
-    r = call(w, "PATCH", "/orders/%d" % oid, {"client": {"name": "Другой"}})
-    assert r.status_code == 409 and r.get_json()["error"] == "in_work" and r.get_json()["current"]["status"] == "placed"
+    for _ in range(2):
+        r = call(w, "PATCH", "/orders/%d" % oid, {"client": {"name": "Другой"}})
+        assert r.status_code == 202 and r.get_json()["pendingManager"] is True and r.get_json()["order"]["status"] == "placed"
     after = orders.get_card(conn, oid)
-    assert (after["client_name"], after["comment"]) == (before["client_name"], before["comment"])
-    assert any("хочет изменить заказ №%d" % oid in t for t in _bells(conn))
+    assert (after["client_name"], after["comment"]) == (before["client_name"], before["comment"])     # not applied after the supplier
+    assert sum("хочет изменить заказ №%d" % oid in t for t in _bells(conn)) == 1                     # one row, however many tries
 
 
 def test_a_delivery_order_keeps_its_way_and_a_repeat_key_answers_the_same(tmp_path, monkeypatch):
@@ -146,3 +151,31 @@ def test_a_position_gone_with_no_order_sends_nothing(tmp_path, monkeypatch):
     fill(w, three(), {}, monkeypatch)
     fill(w, three()[:2], {}, monkeypatch)
     assert w["conn"].execute("SELECT COUNT(*) FROM audit WHERE action = 'site_offer_unavailable'").fetchone()[0] == 0
+
+
+def test_a_long_comment_of_the_manager_is_never_cut(tmp_path, monkeypatch):
+    w = world(tmp_path)
+    oid = _order(w, monkeypatch)["id"]
+    long = "М" * (orders.MAX_COMMENT - 100)
+    orders.update_card(w["conn"], oid, {"comment": long}, "2026-10-23T12:30:00", "owner")
+    assert call(w, "PATCH", "/orders/%d" % oid, {"comment": "К" * 500}).status_code == 200
+    text = orders.get_card(w["conn"], oid)["comment"]
+    assert text.startswith(long) and len(text) <= orders.MAX_COMMENT and text.endswith("…")
+
+
+def test_the_same_phone_twice_at_once_makes_one_client(tmp_path, monkeypatch):
+    w = world(tmp_path)
+    conn = w["conn"]
+    real = clients._by_phone
+    calls = []
+
+    def racing(c, phone):                     # the other request wrote the phone between the look and the write
+        calls.append(phone)
+        if len(calls) == 1:
+            return None
+        return real(c, phone)
+    first = call(w, "POST", "/clients", {"name": "Первый", "phone": "+79005553344"}).get_json()["client"]["id"]
+    monkeypatch.setattr(clients, "_by_phone", racing)
+    again = call(w, "POST", "/clients", {"name": "Второй", "phone": "+79005553344"}).get_json()
+    assert again["client"]["id"] == first and again["created"] is False
+    assert conn.execute("SELECT COUNT(*) FROM client").fetchone()[0] == 1
