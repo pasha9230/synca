@@ -2,14 +2,15 @@
    city, the street, the house, the recipient and the phone, a word for the driver: the next delivery takes them), the password
    (/account/password, back here). Two forms of /shop/profile by `part`. #}
 {% extends "shop_base.html" %}
-{% block title %}Профиль{% endblock %}
+{% block title %}Личный кабинет{% endblock %}
 {% block content %}
 {% set v = form or {} %}{% set ef = error_field|default("") %}{% set part = part|default("") %}
 <div class="shop2 shop2-profile">
-<h1 class="shop-h1">Профиль</h1>
+<h1 class="shop-h1">Личный кабинет</h1>
 <div class="shop-narrow">
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
 <section class="card card-body shop-me-card"><span class="shop-avatar">{{ (name or "?")[:1]|upper }}</span><div><b>{{ name or current_user().login }}</b><span class="muted">{{ profile.phone|phone if profile.phone else "телефон не указан" }}</span></div></section>
+{% set sp = shop_support() %}{% if sp.href %}<p class="card card-body shop-support shop-support--card" data-support>При возникновении вопросов: <a class="shop-support-tel" href="{{ sp.href }}">{{ sp.phone }}</a> (WhatsApp/Telegram)</p>{% endif %}
 <section class="card card-body">
 <h2>Контакты</h2>
 {% set c = v if part == "contacts" else {} %}

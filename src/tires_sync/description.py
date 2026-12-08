@@ -4,7 +4,9 @@ import re
 from typing import Dict, List, Optional
 
 from .candidates import Candidate
+from . import origin
 from .models import Season
+from .origin import BRAND_COUNTRY, COUNTRY_WORDS, MADE_IN_CHINA  # noqa: F401  (one rule of the country: origin.py; kept importable here)
 
 BRAND_RU = {"Ikon Tyres": "Айкон Тайерс", "Kumho": "Кумхо", "Yokohama": "Йокохама", "Cordiant": "Кордиант", "Pirelli": "Пирелли",
             "Formula": "Пирелли Формула", "Nexen": "Нексен", "Gislaved": "Гиславед"}
@@ -53,7 +55,7 @@ PLACEHOLDER_HELP = {
     "season": "сезон: зимняя, летняя или всесезонная",
     "code": "артикул производителя",
     "country": "страна происхождения бренда (из выгрузки поставщика, обычными словами: «Корея», «КНР», «США»)",
-    "made_in": "строка целиком: «Страна производства: КНР», если в названии у поставщика в конце «CN»; иначе пусто — строка не выводится",
+    "made_in": "строка целиком: «Страна производства: КНР», если в названии у поставщика в конце «CN», «China» или «Китай»; иначе пусто — строка не выводится",
     "price": "цена в рублях, целое число",
     "search": "варианты написания размера для поиска",
     "stock": "остаток у поставщика: число до 4, больше 4 — «более 4» (например «В наличии: более 4 шт.»); в Авито количество передаётся отдельно, точным числом",
@@ -65,18 +67,7 @@ PLACEHOLDER_HELP = {
 }
 
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-COUNTRY_WORDS = {           # the supplier's uppercase country names in a normal form; any other one is title-cased (owner, 2026-10-27)
-    "КИТАЙ": "КНР", "КОРЕЯ": "Корея", "КОРЕЯ, РЕСПУБЛИКА": "Корея", "СОЕДИНЕННЫЕ ШТАТЫ АМЕРИКИ": "США", "РОССИЯ": "Россия",
-    "ИТАЛИЯ": "Италия", "ГЕРМАНИЯ": "Германия", "ЯПОНИЯ": "Япония", "ТАИЛАНД": "Таиланд", "БЕЛАРУСЬ": "Беларусь",
-    "ФРАНЦИЯ": "Франция", "ВЕНГРИЯ": "Венгрия",
-}
-BRAND_COUNTRY = {           # brand -> its country over the supplier's value: Gislaved by the owner's word, the rest have none in the unload
-    "GISLAVED": "Россия", "BARS": "Россия", "HAIDA": "КНР",
-    "ATTAR": "Казахстан",   # KamaTyresKZ (Tatneft and Allur), the plant in Saran
-    "PACE": "КНР",          # SD-International, Shanghai
-}                           # Satoya: no reliable source, the line drops
-MADE_IN_CHINA = re.compile(r"\bCN\b\W*$")     # the supplier marks a tire made in China with «CN» at the end of the name (before its age note)
-MADE_IN_TEXT = "Страна производства: КНР"       # {made_in}: the whole line, so a template carries it as «{made_in}» alone (the owner 2026-10-30)
+MADE_IN_TEXT = "Страна производства: КНР"       # {made_in}: the whole line, so a template carries it as «{made_in}» alone (the owner 2026-10-30; «CN»/«China»/«Китай»: origin.py)
 OLD_MODEL_WORDS = "Прежнее название шин"      # {old_model} prints these words before the former name (owner, 2026-10-27)
 _OLD_MODEL_WORDS_BEFORE = re.compile(r"прежнее\s+название\s+шин[\W_]*$", re.IGNORECASE)     # the template line already says them itself (a colon, a dash, a quote after them is fine)
 _LATIN_TWINS = str.maketrans("aceopxyABCEHKMOPTXY", "асеорхуАВСЕНКМОРТХУ")     # the owner types some Cyrillic letters as Latin ones
@@ -140,16 +131,10 @@ def _starts_with_words(name: str) -> bool:
 
 
 def brand_country(c: Candidate) -> str:
-    key = re.sub(r"^S\d+:", "", c.offer.brand_key or "").upper()
-    override = BRAND_COUNTRY.get((c.avito_brand or "").upper()) or BRAND_COUNTRY.get(key)
-    if override:
-        return override
-    raw = " ".join((c.offer.country or "").split()).upper()
-    return COUNTRY_WORDS.get(raw) or raw.title()
+    return origin.brand_country(c.avito_brand, c.offer.brand_key, c.offer.country)
 
 
 def values(c: Candidate, price: int, old_model: str = "") -> Dict[str, str]:
-    from .feed import AGE_NOTE                          # feed imports this module
     o = c.offer
     brand_ru = BRAND_RU.get(c.avito_brand, "")
     speed_load = ("%s %s" % (o.speed, o.load.split("/")[0].strip())).strip()
@@ -160,7 +145,7 @@ def values(c: Candidate, price: int, old_model: str = "") -> Dict[str, str]:
         "size_slash": "%d/%d/%d" % (o.width, o.height, o.diameter),
         "size_space": "%d %d %d" % (o.width, o.height, o.diameter), "indexes": speed_load,
         "season": SEASON_WORD.get(o.season, ""), "code": o.code, "country": brand_country(c),
-        "made_in": MADE_IN_TEXT if MADE_IN_CHINA.search(AGE_NOTE.sub(" ", o.name_orig or "")) else "",     # the whole line (the owner 2026-10-30)
+        "made_in": MADE_IN_TEXT if origin.made_in(o.name_orig) else "",     # the whole line (the owner 2026-10-30; «CN»/«China»/«Китай»: origin.py)
         "price": str(price), "search": search_variants(o.width, o.height, o.diameter), "stock": stock_text(o.stock),
         "old_model": ("%s %s" % (OLD_MODEL_WORDS, old_model)) if old_model and not _starts_with_words(old_model) else old_model,
     }
