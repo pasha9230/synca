@@ -1,22 +1,39 @@
 {% extends "base.html" %}
 {% block title %}Каналы продаж · Tires Sync{% endblock %}
 {% block content %}
-{# «Настройки → Каналы продаж» (channels.py, the owner 2026-12-07): every Avito account of the feed and the site; what differs from the general #}
+{# «Настройки → Каналы продаж» (channels.py, the owner 2026-12-07; 2026-12-08: «+ Добавить канал»): every Avito account of the feed, the site
+   and the channels added here; what differs from the general #}
 {% include "_settings_head.html" %}
-<p class="muted small">Что выгружать и по какой цене — для каждого аккаунта Авито и сайта. Основа — общие «Бренды и наценки» и «Исключения»; канал меняет только то, что нужно. Подключение, ключи, адреса, телефон и остатки — в «Подключениях».</p>
+<p class="muted small">Что выгружать и по какой цене — для каждого канала: аккаунтов Авито, сайта и своих каналов (Дром, Маркет, B2B-прайс…). Основа — общие «Бренды и наценки» и «Исключения»; канал меняет только то, что нужно. Подключение, ключи, адреса, телефон и остатки Авито — в «Подключениях».</p>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">
+<input class="input" style="max-width:260px;font-size:16px" type="search" placeholder="Поиск канала" aria-label="Поиск канала" data-channel-search>
+{% if can_post("settings_channels_add") %}<details class="ml-auto" data-add-channel{% if not cards %} open{% endif %}><summary class="btn btn--primary btn--sm">+ Добавить канал</summary>
+<form method="post" action="/settings/channels/add" class="card stack" style="margin-top:8px;padding:var(--s-3);max-width:520px">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<fieldset class="stack" style="border:0;padding:0;margin:0"><legend class="label">Тип канала</legend>
+{% if can_add_avito %}<label class="check"><input type="radio" name="kind" value="avito" required> <b>Аккаунт Авито</b> — как в «Подключениях»; ключи и адреса вводятся там, сразу после добавления</label>{% endif %}
+<label class="check"><input type="radio" name="kind" value="site" required> <b>Сайт</b> — ещё один сайт: свои «Что выгружать» и цены, файл по ссылке</label>
+<label class="check"><input type="radio" name="kind" value="custom" required checked> <b>Свой канал</b> — Дром, Маркет, B2B-прайс…: файл позиций по ссылке</label>
+</fieldset>
+<label class="field"><span class="label">Название</span><input class="input" style="font-size:16px" name="name" maxlength="60" required placeholder="Например: Дром"></label>
+<p class="small muted">Новый канал начинается «как общие»: те же бренды и цены. Файл — общий XML с полями как в фиде Авито; формат конкретной площадки — позже.</p>
+<div><button class="btn btn--primary btn--sm">Добавить</button></div>
+</form></details>{% endif %}
+</div>
 <div class="grid-2" data-channel-cards>
-{% for c in cards %}<section class="card" data-channel="{{ c.key }}"><div class="card-head"><h3>{{ c.name }}</h3><span class="small muted">{{ c.status }}</span></div>
+{% for c in cards %}<section class="card" data-channel="{{ c.key }}" data-name="{{ c.name|lower }}"><div class="card-head"><h3>{{ c.name }}</h3><span class="badge badge--neutral">{{ c.kind }}</span><span class="small muted ml-auto">{% if c.off %}<span class="badge badge--warn">выключен</span>{% else %}{{ c.status }}{% endif %}</span></div>
 <div class="card-body stack small">
-<div>{% if c.key == "site" %}На сайте позиций: <b>{{ c.count }}</b>{% else %}Объявлений: <b>{{ c.count }}</b>{% endif %}</div>
+{% if c.count is not none %}<div>{% if c.key == "site" %}На сайте позиций: <b>{{ c.count }}</b>{% else %}Объявлений: <b>{{ c.count }}</b>{% endif %}</div>{% endif %}
 {% set own = c.blocks.items()|rejectattr(1, "equalto", "как общие")|list %}
 <div>{% if own %}{% for b, v in own %}<span class="badge badge--info">{{ block_names[b] }} {{ v }}</span> {% endfor %}{% else %}<span class="badge badge--neutral">выгрузка как общие</span>{% endif %}
-<span class="badge badge--{{ 'neutral' if c.price in ('как общие', 'как общие наценки') else 'info' }}">цена: {{ c.price }}</span>{% if c.planned %} <span class="badge badge--warn">запланировано: {{ c.planned }}</span>{% endif %}</div>
+<span class="badge badge--{{ 'neutral' if c.price in ('как общие', 'как общие наценки') else 'info' }}">цена: {{ c.price }}</span>{% if c.own_brands %} <span class="badge badge--info">только в этом канале: {{ c.own_brands }} {{ plural(c.own_brands, "бренд", "бренда", "брендов") }}</span>{% endif %}{% if c.planned %} <span class="badge badge--warn">запланировано: {{ c.planned }}</span>{% endif %}</div>
 </div>
 <div class="card-foot"><a class="btn btn--secondary btn--sm" href="/settings/channels/{{ c.key }}">Открыть</a></div></section>
 {% endfor %}
 </div>
 <section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Чем отличаются каналы</h3><span class="small muted">только отличия от общих</span></div>
-<div class="card-body"><div class="table-x"><table class="table small"><thead><tr><th>Канал</th>{% for b, n in block_names.items() %}<th>{{ n }}</th>{% endfor %}<th>Цены</th></tr></thead><tbody>
-{% for c in cards %}<tr><td class="strong"><a href="/settings/channels/{{ c.key }}">{{ c.name }}</a></td>{% for b in block_names %}<td{% if c.blocks[b] != "как общие" %} class="strong"{% endif %}>{{ c.blocks[b] }}</td>{% endfor %}<td>{{ c.price }}</td></tr>{% endfor %}
+<div class="card-body"><div class="table-x"><table class="table small"><thead><tr><th>Канал</th>{% for b, n in block_names.items() %}<th>{{ n }}</th>{% endfor %}<th>Цены</th><th>Свои бренды</th></tr></thead><tbody>
+{% for c in cards %}<tr data-name="{{ c.name|lower }}"><td class="strong"><a href="/settings/channels/{{ c.key }}">{{ c.name }}</a>{% if c.off %} <span class="muted">(выкл)</span>{% endif %}</td>{% for b in block_names %}<td{% if c.blocks[b] != "как общие" %} class="strong"{% endif %}>{{ c.blocks[b] }}</td>{% endfor %}<td>{{ c.price }}</td><td>{{ c.own_brands or "—" }}</td></tr>{% endfor %}
 </tbody></table></div></div></section>
+<script src="{{ url_for('static', filename='channels.js') }}" defer></script>
 {% endblock %}

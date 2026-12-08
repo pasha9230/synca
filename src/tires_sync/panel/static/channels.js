@@ -33,6 +33,30 @@
     sync();
   });
 
+  // The list of channels: search by name (2026-12-08).
+  var chSearch = document.querySelector("[data-channel-search]");
+  if (chSearch) chSearch.addEventListener("input", function () {
+    var q = chSearch.value.trim().toLowerCase();
+    all(document, "[data-channel-cards] [data-name], tr[data-name]").forEach(function (el) {
+      el.hidden = q && el.getAttribute("data-name").indexOf(q) === -1;
+    });
+  });
+
+  // «Свои бренды»: search, «Включить все» / «Выключить все» (the visible rows; saved by the one button, through «было → станет»).
+  var ownTable = document.querySelector("[data-own-table]");
+  if (ownTable) {
+    var ownSearch = document.querySelector("[data-own-search]");
+    if (ownSearch) ownSearch.addEventListener("input", function () {
+      var q = ownSearch.value.trim().toLowerCase();
+      all(ownTable, "[data-own-row]").forEach(function (r) { r.hidden = q && r.getAttribute("data-own-row").indexOf(q) === -1; });
+    });
+    all(document, "[data-own-all]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        all(ownTable, "[data-own-row]").forEach(function (r) { if (!r.hidden) r.querySelector("[data-own-on]").checked = b.getAttribute("data-own-all") === "1"; });
+      });
+    });
+  }
+
   // «Цены и наценки»: search, «только отличия», pick rows, «Применить к выбранным» / «Вернуть к общим».
   var table = document.querySelector("[data-price-table]");
   if (!table) return;

@@ -1,7 +1,10 @@
 """«Настройки → Каналы продаж» (the owner 2026-12-07, plans/2026-12-07-channel-terms-plan.md; channels.py): per Avito account of the feed and
 the site — «Что выгружать» (blocks «Как общие» / «Своё»), «Цены и наценки» (corrections in points over the general «Бренды и наценки»,
 «Действует с», planned rows cancelled), «История». Every save goes through «было → станет» (the cycle's own decisions for an account, the
-build of the catalog for the site); a big cut needs its own tick. The rights: «Настройка», as «Бренды и наценки» (owner, partner)."""
+build of the catalog for the site); a big cut needs its own tick. The rights: «Настройка», as «Бренды и наценки» (owner, partner).
+2026-12-08 (the owner: «всё ещё не гибкий»): «+ Добавить канал» (an Avito account the way «Подключения» add it, another site, an own
+channel with a link to its file, channel_feed.py), rename, switch off, remove an empty new one; «Свои бренды» of a channel: a brand the
+general settings do not carry, its own percent, this channel only."""
 from __future__ import annotations
 
 import dataclasses
@@ -10,11 +13,11 @@ import json
 from collections import Counter
 from datetime import date, timedelta
 
-from flask import abort, flash, redirect, render_template, request
+from flask import Response, abort, flash, redirect, render_template, request
 
-from .. import account_brands, channels, connections, store
+from .. import account_brands, channel_feed, channels, connections, store
 from ..settings_store import active_settings
-from .common import author, get_conn, login_required, now, now_iso
+from .common import author, get_conn, has_right, login_required, now, now_iso
 
 
 def _ru_day(day: str) -> str:
@@ -28,7 +31,11 @@ def register(app) -> None:
     app.jinja_env.filters["ru_day"] = _ru_day
 
     def _key_of(channel: str) -> str:
-        return "site" if channel == channels.SITE else "avito-%d" % channels.account_of(channel)
+        if channel == channels.SITE:
+            return "site"
+        if channels.extra_of(channel) is not None:
+            return "ch-%d" % channels.extra_of(channel)
+        return "avito-%d" % channels.account_of(channel)
 
     def _channel(key: str) -> str:
         if key == "site":
@@ -37,10 +44,15 @@ def register(app) -> None:
             account = connections.get_account(get_conn(), int(key[6:]))
             if account is not None:
                 return channels.avito(account["id"])
+        if key.startswith("ch-") and key[3:].isdigit() and channels.get_extra(get_conn(), int(key[3:])) is not None:
+            return channels.extra_key(int(key[3:]))
         abort(404)
 
     def _name(conn, channel: str) -> str:
-        return "Сайт" if channel == channels.SITE else connections.display_name(conn, channels.account_of(channel))
+        return channels.name_of(conn, channel)
+
+    def _feed_url(row) -> str:
+        return "%schannel-feed/%s.xml" % (request.url_root, row["token"])
 
     def _loads(conn, settings):
         """(parsed, ref) as the cycle reads them; (None, None) when they cannot be read (no unload yet): the page still opens."""
@@ -143,6 +155,62 @@ def register(app) -> None:
                                                          channels.key_label(brand, season, size))
         return wanted
 
+    # --- «Свои бренды» ---------------------------------------------------------------------------------------------------------------
+
+    def _pct(raw: str, what: str):
+        raw = (raw or "").strip().replace(",", ".").replace("−", "-").replace(" ", "").rstrip("%")
+        if not raw:
+            return None
+        try:
+            return channels.check_pct(float(raw))
+        except ValueError:
+            raise ValueError("%s: наценка — число от −50 до +300 %%." % what)
+
+    def _season_pcts(prefix: str, label: str):
+        """{season: (small, large)} of the form's fields «<prefix>|<season>|small/large»; a season with both empty is not carried."""
+        out = {}
+        for season, name in channels.SEASONS.items():
+            small = _pct(request.form.get("%s|%s|small" % (prefix, season)), "%s · %s до R17" % (label, name))
+            large = _pct(request.form.get("%s|%s|large" % (prefix, season)), "%s · %s от R18" % (label, name))
+            if small is None and large is None:
+                continue
+            if small is None or large is None:
+                raise ValueError("%s · %s: укажите наценку и до R17, и от R18." % (label, name))
+            out[season] = (small, large)
+        return out
+
+    def _form_own(conn, channel, settings, parsed, stored):
+        """(the rows wanted, the new brand as typed): the brands of the channel as the form left them, plus the one added."""
+        wanted = {}
+        for brand in sorted({b for b, _s in stored}):
+            if request.form.get("del|" + brand) == "1":
+                continue
+            on = request.form.get("on|" + brand) == "1"
+            pcts = _season_pcts("o|" + brand, brand)
+            if not pcts:
+                raise ValueError("%s: оставьте наценку хотя бы одного сезона или отметьте «Убрать»." % brand)
+            for season, (small, large) in pcts.items():
+                wanted[(brand, season)] = (small, large, on)
+        typed = " ".join((request.form.get("new_brand") or "").split())
+        new = {"brand": typed}
+        if typed:
+            suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+            found = channels.brand_candidates(conn, settings, _offers(parsed) if parsed else ())
+            key = next((k for k in found if typed.upper() in (k.upper(), account_brands.label(k, suppliers).upper())), None)
+            if key is None:
+                if typed.upper() in {b.upper() for b in account_brands.general_brands(settings)}:
+                    raise ValueError("Бренд «%s» уже есть в общих «Бренды и наценки»: его наценку канала задают поправки во вкладке «Цены и наценки»." % typed)
+                raise ValueError("Бренд «%s» не найден в каталоге поставщиков (или выключен в общих настройках). Выберите из списка." % typed)
+            if any(b == key for b, _s in stored):
+                raise ValueError("Бренд «%s» уже есть в канале." % typed)
+            pcts = _season_pcts("n", typed)
+            new.update({s: v for s, v in pcts.items()})
+            if not pcts:
+                raise ValueError("Новый бренд «%s»: укажите наценку хотя бы одного сезона." % typed)
+            for season, (small, large) in pcts.items():
+                wanted[(key, season)] = (small, large, True)
+        return wanted, new
+
     def _valid_from(today: str) -> str:
         raw = (request.form.get("valid_from") or "").strip()
         if not raw:
@@ -161,16 +229,21 @@ def register(app) -> None:
         return {"count": len(moves), "min": min((m["diff"] for m in moves), default=0), "max": max((m["diff"] for m in moves), default=0),
                 "examples": moves[:5]}
 
-    def _preview(conn, channel, settings, parsed, ref, new_off, new_marks_day, day, new_mode=None):
-        """{gone, came, before, after, by_brand, prices, warning, big}. `new_marks_day`: the corrections as they would be on `day`."""
+    def _preview(conn, channel, settings, parsed, ref, new_off, new_marks_day, day, new_mode=None, new_own=None):
+        """{gone, came, before, after, by_brand, prices, warning, big}. `new_marks_day`: the corrections as they would be on `day`;
+        `new_own`: the own brands that would be on (None: as now)."""
         if parsed is None:
             raise ValueError("нет выгрузки поставщика")
+        own_now = channels.own_on(conn, channel)
+        own_new = own_now if new_own is None else new_own
         account_id = channels.account_of(channel)
         if account_id is not None:
             before = connections.effective_settings(conn, account_id, settings)
             base = connections.effective_settings(conn, account_id, settings, account_brands=False)
-            before = dataclasses.replace(before, pricing=channels.priced(settings, channels.marks_on(conn, channel, day)).pricing)
-            after = dataclasses.replace(channels.narrowed(base, new_off), pricing=channels.priced(settings, new_marks_day).pricing)
+            before = channels.with_own(dataclasses.replace(before, pricing=channels.priced(settings, channels.marks_on(conn, channel, day)).pricing),
+                                       own_now, general=settings)
+            after = channels.with_own(dataclasses.replace(channels.narrowed(base, new_off), pricing=channels.priced(settings, new_marks_day).pricing),
+                                      own_new, general=settings)
             if ref is None:
                 raise ValueError("нет справочника Авито")
             p = account_brands.preview(conn, account_id, settings, parsed, ref, set(), now().date(), now=now() + timedelta(hours=3),
@@ -180,11 +253,16 @@ def register(app) -> None:
             return p
         from .. import site_catalog
         offers = _offers(parsed)
-        mode = channels.site_price_mode(conn) if new_mode is None else new_mode
-        was = site_catalog.build(conn, offers, settings, site=channels.site_settings(conn, settings, offers, day=day))
-        will_marks = new_marks_day if mode == "own" else (channels.marks_on(conn, mode, day) if channels.account_of(mode) is not None else {})
-        will = site_catalog.build(conn, offers, settings, site=channels.site_settings(conn, settings, offers, off=new_off, mode=mode,
-                                                                                    marks=will_marks))
+        if channels.extra_of(channel) is not None:                          # an added channel: its file (channel_feed)
+            row = channels.get_extra(conn, channels.extra_of(channel))
+            was = channel_feed.build(conn, row, settings, offers, day=day)
+            will = channel_feed.build(conn, row, settings, offers, day=day, off=new_off, marks=new_marks_day, own=own_new)
+        else:
+            mode = channels.site_price_mode(conn) if new_mode is None else new_mode
+            was = site_catalog.build(conn, offers, settings, site=channels.site_settings(conn, settings, offers, day=day))
+            will_marks = new_marks_day if mode == "own" else (channels.marks_on(conn, mode, day) if channels.account_of(mode) is not None else {})
+            will = site_catalog.build(conn, offers, settings, site=channels.site_settings(conn, settings, offers, off=new_off, mode=mode,
+                                                                                        marks=will_marks, own=own_new))
         gone, came = Counter(), Counter()
         for g in set(was) - set(will):
             gone[was[g][1]["brand_key"]] += 1
@@ -206,7 +284,7 @@ def register(app) -> None:
 
     def _all_channels(conn):
         out = [channels.avito(a["id"]) for a in connections.list_feed_accounts(conn)]
-        return out + [channels.SITE]
+        return out + [channels.SITE] + [channels.extra_key(r["id"]) for r in channels.list_extra(conn)]
 
     @app.route("/settings/channels")
     @login_required
@@ -217,7 +295,14 @@ def register(app) -> None:
         for channel in _all_channels(conn):
             off = channels.offs(conn, channel)
             account_id = channels.account_of(channel)
-            if account_id is not None:
+            extra = channels.get_extra(conn, channels.extra_of(channel)) if channels.extra_of(channel) is not None else None
+            kind = "Авито" if account_id is not None else ("Сайт" if extra is None else channels.KINDS[extra["kind"]])
+            if extra is not None:
+                count = None
+                status = "выгрузка по ссылке" if extra["enabled"] else "выключен"
+                price = len(channels.marks_on(conn, channel, today))
+                price_text = ("своих поправок: %d" % price) if price else "как общие"
+            elif account_id is not None:
                 account = connections.get_account(conn, account_id)
                 count, status = store.count_published_ads(conn, account_id), ("выгружается" if account and account["live"] else "публикация выключена")
                 price = len(channels.marks_on(conn, channel, today))
@@ -233,25 +318,60 @@ def register(app) -> None:
                 rule = site_filters.saved(conn)
                 if rule and rule["mode"] == "own":                     # the choice of PR #198, read as the site's blocks
                     blocks = {b: "прежнее правило" for b in channels.BLOCKS}
+            own = channels.own_rows(conn, channel)
             cards.append({"key": _key_of(channel), "name": _name(conn, channel), "count": count, "status": status,
-                          "blocks": blocks, "price": price_text,
-                          "planned": len(channels.planned(conn, channel, today))})
-        return render_template("settings_channels.html", tab="channels", cards=cards, block_names=channels.BLOCK_NAMES)
+                          "blocks": blocks, "price": price_text, "kind": kind, "off": bool(extra is not None and not extra["enabled"]),
+                          "own_brands": len({b for b, _s in own}), "planned": len(channels.planned(conn, channel, today))})
+        return render_template("settings_channels.html", tab="channels", cards=cards, block_names=channels.BLOCK_NAMES, kinds=channels.KINDS,
+                               can_add_avito=has_right("connections"))
 
-    def _render(conn, channel, tab, settings, parsed, *, off=None, marks=None, valid_from="", mode=None, preview=None, error="", seen=""):
+    def _own_view(conn, channel, settings, parsed, own):
+        """The rows of «Свои бренды»: the brands saved for the channel (a brand being added is in the block «+ Добавить бренд»), with the
+        values of `own` (the form's, while «было → станет» is open): label, positions now, per season (small, large, on) or None, on,
+        removed, why it waits."""
+        stored = channels.own_rows(conn, channel)
+        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+        positions = Counter(o.brand_key for o in _offers(parsed)) if parsed else Counter()
+        out = []
+        for brand in sorted({b for b, _s in stored}, key=lambda k: account_brands.label(k, suppliers)):
+            removed = not any(b == brand for b, _s in own)
+            source = stored if removed else own
+            seasons = {s: source.get((brand, s)) for s in channels.SEASONS}
+            waits = sorted({channels.own_waits(settings, brand, s) for s, v in seasons.items() if v} - {""})
+            out.append({"brand": brand, "label": account_brands.label(brand, suppliers), "positions": positions.get(brand, 0),
+                        "seasons": seasons, "on": any(v and v[2] for v in seasons.values()), "waits": waits, "removed": removed})
+        return out
+
+    def _render(conn, channel, tab, settings, parsed, *, off=None, marks=None, valid_from="", mode=None, preview=None, error="", seen="",
+                own=None, new_brand=None):
         today = channels.moscow_day()
         stored_off = channels.site_offs(conn, _offers(parsed) if parsed else None) if channel == channels.SITE else channels.offs(conn, channel)
         off = stored_off if off is None else off
         marks = channels.marks_on(conn, channel, today) if marks is None else marks
         mode = channels.site_price_mode(conn) if mode is None else mode
         universe = _universe(conn, settings, parsed, off)
+        extra = channels.get_extra(conn, channels.extra_of(channel)) if channels.extra_of(channel) is not None else None
+        candidates, feed_count = [], None
+        if tab == "feed" and extra is not None and parsed is not None:
+            try:
+                feed_count = channel_feed.cached(conn, extra, settings, lambda: (_offers(parsed), _loads(conn, settings)[1],
+                                                                                 store.load_brand_map(conn)))[1]
+            except Exception:                                   # the page opens all the same
+                feed_count = None
+        if tab == "brands":
+            suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+            mine = {b for b, _s in channels.own_rows(conn, channel)}
+            candidates = sorted(({"key": k, "label": account_brands.label(k, suppliers), "count": n}
+                                 for k, n in channels.brand_candidates(conn, settings, _offers(parsed) if parsed else ()).items() if k not in mine),
+                                key=lambda c: c["label"])
         accounts = [{"channel": channels.avito(a["id"]), "name": connections.display_name(conn, a["id"])}
                     for a in connections.list_feed_accounts(conn)]
         history = []
         if tab == "history":
             history = channels.history(conn, channel, today)
             for at, who, action, detail in conn.execute(
-                    "SELECT at, author, action, detail FROM audit WHERE action IN ('channel_export','account_brands','site_price_mode') "
+                    "SELECT at, author, action, detail FROM audit WHERE action IN ('channel_export','account_brands','site_price_mode',"
+                    "'channel_brand','sales_channel') "
                     "AND (detail LIKE ? OR detail LIKE ? OR action = 'site_price_mode') ORDER BY id DESC LIMIT 500",
                     ('%%"channel": "%s"%%' % channel, '%%"account_id": %s,%%' % (channels.account_of(channel) or -1))).fetchall():
                 d = json.loads(detail or "{}")
@@ -263,6 +383,14 @@ def register(app) -> None:
                                          ((" · " if d.get("off") else "") + "вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else "")
                 elif action == "site_price_mode" and channel == channels.SITE:
                     what = "Цена на сайте: %s → %s" % (d.get("was"), d.get("mode"))
+                elif action == "channel_brand" and d.get("channel") == channel:
+                    def pct(v):
+                        return ("%g / %g %%%s" % (v[0], v[1], "" if v[2] else ", выкл")) if v else "нет"
+                    what = "Свой бренд %s · %s: %s → %s" % (d.get("brand"), channels.SEASONS.get(d.get("season"), d.get("season")),
+                                                         pct(d.get("was")), pct(d.get("now")))
+                elif action == "sales_channel" and d.get("channel") == channel:
+                    what = {"add": "Канал добавлен: «%s»" % d.get("name"), "rename": "Название: «%s» → «%s»" % (d.get("was"), d.get("name")),
+                            "on": "Канал включён", "off": "Канал выключен"}.get(d.get("action"), d.get("action"))
                 else:
                     continue
                 history.append({"at": at, "author": who, "label": what, "status": "export", "id": None})
@@ -275,7 +403,11 @@ def register(app) -> None:
             planned=channels.planned(conn, channel, today), key_label=channels.key_label, mode=mode, accounts=accounts,
             others=[{"key": _key_of(c), "name": _name(conn, c)} for c in _all_channels(conn) if c != channel],
             preview=preview, error=error, seen=seen, history=history, no_loads=parsed is None,
-            differs=any(m for m in marks.values()))
+            differs=any(m for m in marks.values()), extra=extra, feed_url=_feed_url(extra) if extra else "", kinds=channels.KINDS,
+            own_rows=_own_view(conn, channel, settings, parsed, channels.own_rows(conn, channel) if own is None else own),
+            candidates=candidates, new_brand=new_brand or {}, pct_limits=(channels.PCT_MIN, channels.PCT_MAX),
+            general_brands=account_brands.general_brands(settings), can_add_avito=has_right("connections"), feed_count=feed_count,
+            is_empty=channels.is_empty(conn, channel))
 
     @app.route("/settings/channels/<key>")
     @login_required
@@ -285,7 +417,9 @@ def register(app) -> None:
         settings = active_settings(conn)
         parsed, _ref = _loads(conn, settings)
         tab = request.args.get("tab", "export")
-        tab = tab if tab in ("export", "prices", "history") else "export"
+        tab = tab if tab in ("export", "prices", "brands", "feed", "history") else "export"
+        if tab == "feed" and channels.extra_of(channel) is None:
+            tab = "export"
         marks = None
         copy = request.args.get("copy", "")
         if tab == "prices" and copy:                         # «Скопировать с канала…»: the form filled, nothing saved
@@ -301,8 +435,14 @@ def register(app) -> None:
         today = channels.moscow_day()
         stored_off = channels.site_offs(conn, _offers(parsed) if parsed else None) if channel == channels.SITE else channels.offs(conn, channel)
         off, marks, valid_from, mode = stored_off, None, "", None
+        stored_own, own, new_brand, new_own = channels.own_rows(conn, channel), None, None, None
         try:
-            if tab == "export":
+            if tab == "brands":
+                day, new_marks_day = today, channels.marks_on(conn, channel, today)
+                own, new_brand = _form_own(conn, channel, settings, parsed, stored_own)
+                new_own = {k: (a, z) for k, (a, z, on) in own.items() if on}
+                changed = own != stored_own
+            elif tab == "export":
                 off = _form_offs(_universe(conn, settings, parsed, stored_off), stored_off)
                 day, current = today, channels.marks_on(conn, channel, today)
                 new_marks_day = current
@@ -326,26 +466,35 @@ def register(app) -> None:
                 changed = new_marks_day != base_day or (mode is not None and mode != channels.site_price_mode(conn))
         except ValueError as err:
             return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=request.form.get("valid_from", ""),
-                           mode=mode, error=str(err))
+                           mode=mode, error=str(err), new_brand=_typed_brand())
         if not changed:
             flash("Изменений нет.")
             return redirect("/settings/channels/%s?tab=%s" % (key, tab))
-        seen = _digest(tab, off, sorted(new_marks_day.items()), valid_from, mode)
+        seen = _digest(tab, off, sorted(new_marks_day.items()), valid_from, mode, sorted((own or {}).items()))
         preview, perr = None, ""
         try:
-            preview = _preview(conn, channel, settings, parsed, ref, off, new_marks_day, day, new_mode=mode)
+            preview = _preview(conn, channel, settings, parsed, ref, off, new_marks_day, day, new_mode=mode, new_own=new_own)
+            if tab == "brands":
+                low = sorted({b for (b, _s), (a, z, on) in own.items() if on and min(a, z) <= 0})
+                if low:
+                    preview["low"] = "Наценка 0 % или меньше — цена не выше закупки: %s." % ", ".join(low)
         except Exception as err:                       # no unload or reference here: saving is still possible, said so
             perr = "Не удалось посчитать, что изменится (%s). Сохранить можно: применится в ближайший цикл." % err
         if preview is None and tab == "export" and any(off[b] - stored_off[b] for b in channels.BLOCKS):
             preview = {"error": perr, "big": True, "gone": "?"}             # not counted: switching off needs the tick all the same
+        if preview is None and tab == "brands" and set(channels.own_on(conn, channel)) - set(new_own):
+            preview = {"error": perr, "big": True, "gone": "?"}
         do = request.form.get("do")
         if do != "save" or request.form.get("seen") != seen:
             return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode,
-                           preview=preview or {"error": perr}, seen=seen)
+                           preview=preview or {"error": perr}, seen=seen, own=own, new_brand=new_brand)
         if preview and preview.get("big") and request.form.get("ack") != "1":
             return _render(conn, channel, tab, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, preview=preview,
-                           seen=seen, error="Отметьте «Понимаю, снимется …» — изменение снимает много позиций.")
-        if tab == "export":
+                           seen=seen, error="Отметьте «Понимаю, снимется …» — изменение снимает много позиций.", own=own, new_brand=new_brand)
+        if tab == "brands":
+            n = channels.set_own(conn, channel, own, now_iso(), author())
+            flash("Свои бренды канала сохранены (изменений: %d). Применится в ближайший цикл." % n)
+        elif tab == "export":
             said = channels.set_offs(conn, channel, off, now_iso(), author())
             flash("Сохранено: %s. Применится в ближайший цикл." % ("; ".join(said) or "без изменений"))
         else:
@@ -356,6 +505,104 @@ def register(app) -> None:
                   else "Цены канала сохранены (изменений: %d). Применятся в ближайший цикл." % n)
         conn.commit()
         return redirect("/settings/channels/%s?tab=%s" % (key, tab))
+
+    def _typed_brand():
+        out = {"brand": " ".join((request.form.get("new_brand") or "").split())}
+        for season in channels.SEASONS:
+            small, large = request.form.get("n|%s|small" % season, ""), request.form.get("n|%s|large" % season, "")
+            if small or large:
+                out[season] = (small, large)
+        return out
+
+    @app.route("/settings/channels/<key>/brands", methods=["POST"])
+    @login_required
+    def settings_channel_brands(key):
+        return _save_flow(key, "brands")
+
+    # --- the channels themselves: add, rename, switch off, remove (2026-12-08) --------------------------------------------------------
+
+    @app.route("/settings/channels/add", methods=["POST"])
+    @login_required
+    def settings_channels_add():
+        conn = get_conn()
+        kind = request.form.get("kind", "")
+        name = request.form.get("name", "")
+        try:
+            if kind == "avito":                         # the way «Подключения» add an account; its keys are entered there
+                if not has_right("connections"):
+                    abort(403)
+                new_id = connections.create_account(conn, name, now_iso(), author())
+                conn.commit()
+                flash("Аккаунт Авито добавлен. Подключите его: ключи и адреса — здесь, в «Подключениях». Публикация выключена, пока вы её не включите.")
+                return redirect("/connections/avito/%d" % new_id)
+            new_id = channels.add_extra(conn, kind, name, now_iso(), author())
+            conn.commit()
+            flash("Канал «%s» добавлен. Выберите, что выгружать и по какой цене; ссылка на файл — во вкладке «Выгрузка»." % name.strip())
+            return redirect("/settings/channels/ch-%d?tab=feed" % new_id)
+        except ValueError as err:
+            flash(str(err))
+            return redirect("/settings/channels")
+
+    @app.route("/settings/channels/<key>/rename", methods=["POST"])
+    @login_required
+    def settings_channel_rename(key):
+        conn = get_conn()
+        channel = _channel(key)
+        try:
+            channels.rename(conn, channel, request.form.get("name", ""), now_iso(), author())
+            conn.commit()
+            flash("Название сохранено.")
+        except ValueError as err:
+            flash(str(err))
+        if request.form.get("back") == "list":
+            return redirect("/settings/channels")
+        return redirect("/settings/channels/%s%s" % (key, "?tab=feed" if channels.extra_of(channel) is not None else ""))
+
+    @app.route("/settings/channels/<key>/switch", methods=["POST"])
+    @login_required
+    def settings_channel_switch(key):
+        conn = get_conn()
+        channel = _channel(key)
+        if channels.extra_of(channel) is None:
+            abort(404)
+        on = request.form.get("on") == "1"
+        channels.set_extra_enabled(conn, channels.extra_of(channel), on, now_iso(), author())
+        conn.commit()
+        flash("Канал включён: файл снова отдаётся по ссылке." if on else "Канал выключен: по ссылке файл больше не отдаётся. Настройки и история сохранены.")
+        return redirect("/settings/channels/%s?tab=feed" % key)
+
+    @app.route("/settings/channels/<key>/delete", methods=["POST"])
+    @login_required
+    def settings_channel_delete(key):
+        conn = get_conn()
+        channel = _channel(key)
+        if channels.extra_of(channel) is None:
+            abort(404)
+        try:
+            channels.delete_extra(conn, channels.extra_of(channel), now_iso(), author())
+            conn.commit()
+            flash("Канал удалён.")
+            return redirect("/settings/channels")
+        except ValueError as err:
+            flash(str(err))
+            return redirect("/settings/channels/%s?tab=feed" % key)
+
+    @app.route("/channel-feed/<token>.xml")
+    def channel_feed_public(token):
+        """The file of an added channel: no sign-in, its own token in the address (as the feed of an account); off: nothing."""
+        conn = get_conn()
+        row = channels.by_token(conn, token) if len(token) == 32 else None
+        if row is None or not row["enabled"]:
+            abort(404)
+        settings = active_settings(conn)
+
+        def load():
+            parsed, ref = _loads(conn, settings)
+            if parsed is None:
+                abort(503)
+            return _offers(parsed), ref, store.load_brand_map(conn)
+        body, _n = channel_feed.cached(conn, row, settings, load)
+        return Response(body, mimetype="application/xml")
 
     @app.route("/settings/channels/<key>/export", methods=["POST"])
     @login_required
