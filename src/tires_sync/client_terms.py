@@ -109,8 +109,17 @@ def ours_of(pricing: dict) -> Dict[str, List[dict]]:
 
 
 def active_ours(conn) -> Dict[str, List[dict]]:
+    """Our % as the clients get them: the general ones with the corrections of «Каналы продаж → Панель клиента» (none: the general)."""
+    from . import channels
     from .settings_store import get_active
-    return ours_of(get_active(conn)[1].get("pricing"))
+    out = ours_of(get_active(conn)[1].get("pricing"))
+    channel = channels.b2b_terms(conn)
+    if channel.marks:
+        for entries in out.values():
+            for e in entries:
+                e["small"] = round(e["small"] + channel.delta(e["key"], e["season"], "small"), 4)
+                e["large"] = round(e["large"] + channel.delta(e["key"], e["season"], "large"), 4)
+    return out
 
 
 def mode_of(ours: List[dict], diameter: str) -> Tuple[str, Optional[float]]:
