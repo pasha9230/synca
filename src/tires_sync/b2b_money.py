@@ -182,16 +182,20 @@ def _groups(conn, login: str, since: str, targets: Dict[int, int]) -> Dict[int, 
     return out
 
 
-def _outside(conn, ids: List[int]) -> float:
-    """What the orders were paid outside this page and ДДС counts by itself: the transfers of «Получено на карту» tied to them, or the
-    «Предоплата» of their cards when larger (finance_dds: the prepayment not covered by the transfers is its own row)."""
+def _outside(conn, ids: List[int], total: float, cancelled: bool) -> float:
+    """What the orders were paid outside this page, the way ДДС counts it by itself (finance_dds.wanted): the transfers of «Получено на
+    карту» tied to them in full, and the «Предоплата» of their cards not covered by them, up to the sum — only for an order not cancelled
+    (ДДС takes a prepayment with the sale only)."""
     if not ids:
         return 0.0
     marks = ",".join("?" * len(ids))
-    receipts = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s)" % marks,
-                            ids).fetchone()[0]
-    prepay = conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks, ids).fetchone()[0]
-    return _round(max(float(receipts or 0), float(prepay or 0)))
+    receipts = float(conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s)"
+                                  % marks, ids).fetchone()[0] or 0)
+    if cancelled:
+        return _round(receipts)
+    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks,
+                                ids).fetchone()[0] or 0)
+    return _round(receipts + max(0.0, min(prepay, float(total)) - receipts))
 
 
 def orders(conn, login: str, all_days: bool = False) -> List[dict]:
@@ -213,7 +217,9 @@ def orders(conn, login: str, all_days: bool = False) -> List[dict]:
             (order_id,)).fetchone()
         ids = sorted(set(groups[order_id]["ids"]) | {order_id})
         created = groups[order_id]["created"]
-        outside = _outside(conn, ids)
+        money_only = bool(groups[order_id].get("money_only"))  # not the client's order now: only the client's own money here
+        early_state = "cancelled" if card is None or money_only else _state(role, kind)
+        outside = 0.0 if money_only else _outside(conn, ids, total, early_state == "cancelled")
         got = _round(sum(paid.get(i, 0.0) for i in ids) + outside)
         if card is None and abs(got) <= CENT:                 # a deleted order with no money: not here
             continue

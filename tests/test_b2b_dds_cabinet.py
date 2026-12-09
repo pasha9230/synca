@@ -141,3 +141,33 @@ def test_the_money_of_an_unmerged_order_stays_with_the_client(tmp_path, monkeypa
     assert rows[3]["paid"] == 3000 and rows[3]["over"] == 3000                     # the order is not the client's now: its money — back
     bm.settle_all(conn, NOW, "2026-12-07")
     assert bm.balance(conn, "buyer") == 3000 and bm.order_pay(conn, 1)["paid"] == 0
+
+
+def test_a_prepayment_counts_as_dds_counts_it(tmp_path, monkeypatch):
+    """Предоплата 15 000 при заказе 10 000 — оплачено 10 000 (не 15 000); отменённый заказ с предоплатой — ничего на баланс (в ДДС её нет)."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, cost=7000, prepay=15000)
+    shop(conn, 1)
+    assert bm.order_pay(conn, 1)["paid"] == 10000 and bm.summary(conn, "buyer", "2026-12")["over"] == 0
+    order(conn, 2, code="cancel", prepay=5000)
+    shop(conn, 2)
+    bm.settle_all(conn, NOW, "2026-12-07")
+    assert bm.balance(conn, "buyer") == 0
+
+
+def test_an_unmerged_order_brings_no_money_of_another_buyer(tmp_path, monkeypatch):
+    from test_finance_dds import receipt
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, code="new")
+    shop(conn, 1)
+    order(conn, 3, code="new")
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, qty, sale_unit, supplier_price) VALUES (3, 'g', 'x', 4, 2500, 1750)")
+    mid = conn.execute("INSERT INTO order_merge (into_order, at, author) VALUES (3, ?, 'owner')", (NOW,)).lastrowid
+    conn.execute("INSERT INTO order_merge_source (merge_id, order_id, stage_id) VALUES (?, 1, ?)", (mid, stage(conn, "new")))
+    conn.commit()
+    bm.pay(conn, "buyer", 1, {"amount": "1000", "wallet": "points", "day": "2026-12-04"}, NOW, "owner")
+    conn.execute("UPDATE order_merge SET undone_at = ? WHERE id = ?", (NOW, mid))
+    conn.commit()
+    receipt(conn, 3, 5000)                                                          # another buyer paid the order 3 on a card
+    rows = {o["id"]: o for o in bm.orders(conn, "buyer")}
+    assert rows[3]["paid"] == 1000 and rows[3]["over"] == 1000
