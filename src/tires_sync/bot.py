@@ -1,0 +1,573 @@
+"""The bot-seller of tyres (the owner 2026-12-04 and 2026-12-08, item 9): a buyer writes in plain words («нужна зима 205/55 R16», «шипы
+на 17») or presses the buttons of the radius, the width, the profile, the season and the studs; the bot answers with 3–5 offers of the
+catalog — a photo, the price, the stock in words as the site says it (never the exact number) — and two buttons: «Хочу эти» (an order
+«Новый» of «Воронка 1», «Откуда» «Бот») and «Позвоните мне» (a task «Перезвонить» to the people of the requests, as the site's request).
+
+One engine, the transports apart (bot_telegram.py, bot_max.py): an event in, a list of messages out ({"text", "photo", "buttons":
+[[(label, data)]], "ask_phone", "remove_kb"}), each transport draws them its own way. No model and no paid service: the words are read by
+bot_parse (regular expressions and a dictionary).
+
+What the bot offers: the catalog of the site (site_catalog.build: the suppliers' loads, the owner's exclusions, the price of the site,
+its minimum stock) — «как сайт», the default — or the channel «Бот» of «Каналы продаж» (its «Что выгружать», prices, own brands) when the
+owner chose «Свои настройки» in «Подключения → Боты». The purchase price, the points and the phones never reach a buyer.
+
+The bot never answers about the terms (сроки, оплата, доставка, гарантия): «уточнит менеджер» and the button to be called. Every message
+in and out is kept (bot_dialog / bot_message): «Чаты → Бот» of the panel, where a person may answer by hand."""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import Callable, Dict, List, Optional, Tuple
+
+from . import bot_parse, clients, store
+
+log = logging.getLogger(__name__)
+
+TRANSPORTS = {"tg": "Telegram", "max": "Max"}
+MODE_KEY = "bot_catalog_mode"          # app_state: "site" (default) — as the site; "own" — the channel «Бот» of «Каналы продаж»
+TO_KEY = "bot_to"                      # app_state: the login the requests of the bot go to; '' — as the site's requests (site_api.recipients)
+MODES = {"site": "Как сайт", "own": "Свои настройки канала «Бот»"}
+SHOW = 5                               # offers in one answer (the owner: 3–5)
+SET = 4                                # «Хочу эти»: a set of four (fewer when fewer are there)
+DAY_LIMIT = 5                          # requests (orders and calls) of one dialog a day: more is a flood, the bot asks to wait
+TEXT_MAX = 1000
+BUTTONS_MAX = 24                       # options of one question (radii, widths, profiles)
+TTL = timedelta(minutes=10)
+SEASON_WORDS = {"winter": "Зимние", "summer": "Летние", "all": "Всесезонные"}
+MANAGER = ("Это подскажет менеджер: сроки, оплату, доставку и гарантию он уточнит сам. Нажмите «Позвоните мне» — "
+           "он свяжется с вами.")
+ASK_PHONE = ("Чтобы менеджер связался с вами, отправьте номер телефона кнопкой ниже или напишите его, например +7 900 000-00-00.")
+HELP = ("Напишите размер, например: «зима 205/55 R16» или «шипы на 17», — или выберите радиус кнопкой.")
+
+Out = dict
+
+
+class SendError(Exception):
+    """A message the messenger did not take (no network, refused): the text never carries a key."""
+
+
+# ---- the settings --------------------------------------------------------------------------------------------------------------------
+
+def mode(conn) -> str:
+    """"own" only while the channel «Бот» is there; else "site"."""
+    from . import channels
+    return "own" if store.get_state(conn, MODE_KEY) == "own" and channels.bot_row(conn) is not None else "site"
+
+
+def manager(conn) -> str:
+    return store.get_state(conn, TO_KEY) or ""
+
+
+def save_settings(conn, *, new_mode: str, to: str, now: str, author: str) -> None:
+    from . import channels, site_api
+    if new_mode not in MODES:
+        raise ValueError("Выберите, что предлагает бот.")
+    if to and to not in {m["login"] for m in site_api.managers(conn)}:
+        raise ValueError("Такого сотрудника офиса нет.")
+    channels.ensure_bot(conn, now, author)
+    store.set_state(conn, MODE_KEY, new_mode)
+    store.set_state(conn, TO_KEY, to)
+    store.write_audit(conn, now, author, "bot_settings", {"mode": new_mode, "to": to})
+
+
+def recipients(conn) -> List[str]:
+    """Whom a request of the bot goes to: the chosen manager while an active one of the office, else as the site's requests."""
+    from . import site_api
+    chosen = manager(conn)
+    if chosen and chosen in {m["login"] for m in site_api.managers(conn)}:
+        return [chosen]
+    return site_api.recipients(conn)
+
+
+def responsible(conn) -> str:
+    from . import shop_cart, site_api
+    chosen = manager(conn)
+    if chosen and chosen in {m["login"] for m in site_api.managers(conn)}:
+        return chosen
+    return shop_cart.responsible(conn)
+
+
+# ---- the catalog --------------------------------------------------------------------------------------------------------------------
+
+_cache: Dict[tuple, Tuple[datetime, dict]] = {}
+
+Loader = Callable[[], tuple]           # () → (offers, settings, ref, brand_map); offers None: no loads yet
+
+
+def catalog(conn, load: Loader, today: str) -> Dict[str, tuple]:
+    """goods_id → (the tire as the site's catalog has it, inner) of what the bot offers now, built once per TTL (and at once after a change
+    of «Каналы продаж» or of the settings)."""
+    from . import channel_feed, channels, site_catalog
+    how = mode(conn)
+    row = channels.bot_row(conn) if how == "own" else None
+    key = (how, row["id"] if row else 0, channel_feed.store_version(conn), today)
+    hit = _cache.get(key)
+    now = datetime.utcnow()
+    if hit and now - hit[0] < TTL:
+        return hit[1]
+    offers, settings, ref, brand_map = load()
+    if offers is None:
+        return hit[1] if hit else {}
+    if row is not None:
+        items = channel_feed.build(conn, row, settings, offers, ref, brand_map, day=today)
+    else:
+        items = site_catalog.build(conn, offers, settings, ref, brand_map, today)
+    _cache.clear()
+    _cache[key] = (now, items)
+    return items
+
+
+def stock_words(total: int) -> str:
+    """The stock as the site words it (the owner 2026-12-05): 2–12 «мало», 13–24 «более 12», 25–48 «более 24», more «много»."""
+    if total > 48:
+        return "много"
+    if total > 24:
+        return "более 24"
+    if total > 12:
+        return "более 12"
+    return "мало"
+
+
+def _money(value) -> str:
+    return "{:,}".format(int(value)).replace(",", " ")
+
+
+DIMS = (("diameter", "diameter"), ("width", "width"), ("profile", "profile"))
+
+
+def _fits(tire: dict, q: dict) -> bool:
+    for key, field in DIMS:
+        if q.get(key) and int(tire[field]) != int(q[key]):
+            return False
+    if q.get("season") and tire["season"] != q["season"]:
+        return False
+    if q.get("studs") is not None and q.get("season") == "winter" and bool(tire["studded"]) != bool(q["studs"]):
+        return False
+    return True
+
+
+def _pool(items: Dict[str, tuple], q: dict) -> List[dict]:
+    found = [t for t, _i in items.values() if _fits(t, q)]
+    found.sort(key=lambda t: (t["offer"]["price"], t["title"], t["id"]))
+    return found
+
+
+def _rows(buttons: List[tuple], per: int = 4) -> List[List[tuple]]:
+    return [buttons[i:i + per] for i in range(0, len(buttons), per)]
+
+
+SEASON_ROW = [("Зима", "s:winter"), ("Лето", "s:summer"), ("Всесезонные", "s:all")]
+QUESTIONS = {"diameter": ("Какой радиус (диаметр диска)?", "R%d", "d"), "width": ("Какая ширина шины?", "%d", "wd"),
+             "profile": ("Какой профиль (высота)?", "%d", "h")}
+
+
+def _card(tire: dict) -> Out:
+    """One offer: the photo, the name, the season, the price of one and of a set, the stock in words; «Хочу эти»."""
+    price = int(tire["offer"]["price"])
+    total = int(tire["offer"]["totalQty"])
+    qty = min(SET, total)
+    season = SEASON_WORDS.get(tire["season"], "")
+    if tire["season"] == "winter":
+        season += ", шипы" if tire["studded"] else ", без шипов"
+    lines = [tire["title"], season, "%s ₽ за 1 шт · %s ₽ за %d шт" % (_money(price), _money(price * qty), qty),
+             "В наличии: " + stock_words(total)]
+    return {"text": "\n".join(l for l in lines if l), "photo": (tire.get("images") or [""])[0],
+            "buttons": [[("Хочу эти, %d шт" % qty, "buy:" + tire["id"])]]}
+
+
+def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
+    """The next question of the size (only one choice: taken by itself), or the offers."""
+    q = state.setdefault("q", {})
+    pool = _pool(items, q)
+    if not pool:
+        text = "По этим условиям сейчас ничего нет в наличии."
+        if q.get("season") or q.get("studs") is not None:
+            text += " Попробуйте другой сезон или напишите другой размер."
+        return [{"text": ((lead + "\n") if lead else "") + text,
+                 "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
+    for key, _field in DIMS:
+        if q.get(key):
+            continue
+        values = sorted({int(t[key]) for t in pool})
+        if len(values) == 1:
+            q[key] = values[0]
+            continue
+        question, label, code = QUESTIONS[key]
+        buttons = [(label % v, "%s:%d" % (code, v)) for v in values[:BUTTONS_MAX]]
+        rows = _rows(buttons, 4)
+        if key == "diameter" and not q.get("season"):
+            rows.append(SEASON_ROW)
+        return [{"text": ((lead + "\n") if lead else "") + question + ("" if len(values) <= BUTTONS_MAX else " Или напишите размер."),
+                 "buttons": rows}]
+    start = int(state.get("offset") or 0)
+    shown = pool[start:start + SHOW]
+    out = [_card(t) for t in shown]
+    rest = len(pool) - start - len(shown)
+    size = "%s/%s R%s" % (q.get("width"), q.get("profile"), q.get("diameter"))
+    head = "Нашлось вариантов: %d (%s). Показаны %s." % (len(pool), size, "самые недорогие" if start == 0 else "следующие")
+    rows: List[List[tuple]] = []
+    if not q.get("season"):
+        rows.append(SEASON_ROW)
+    elif q["season"] == "winter" and q.get("studs") is None:
+        rows.append([("Только шипы", "st:1"), ("Без шипов", "st:0")])
+    if rest > 0:
+        rows.append([("Показать ещё (%d)" % rest, "more")])
+    rows.append([("Позвоните мне", "call"), ("Новый подбор", "new")])
+    return ([{"text": lead}] if lead else []) + out + [{"text": head + " Цены и наличие уточнит менеджер.", "buttons": rows}]
+
+
+# ---- the dialogs and the journal ----------------------------------------------------------------------------------------------------
+
+def dialog(conn, transport: str, chat_id: str, name: str, username: str, now: str) -> dict:
+    """The dialog of the chat (made with the first message); its name follows what the messenger says."""
+    chat_id = str(chat_id)[:64]
+    conn.execute("INSERT INTO bot_dialog (transport, chat_id, name, username, created_at, updated_at) VALUES (?,?,?,?,?,?) "
+                 "ON CONFLICT(transport, chat_id) DO NOTHING", (transport, chat_id, name[:120], username[:64], now, now))
+    if name or username:
+        conn.execute("UPDATE bot_dialog SET name = CASE WHEN ? != '' THEN ? ELSE name END, username = CASE WHEN ? != '' THEN ? ELSE username END "
+                     "WHERE transport = ? AND chat_id = ?", (name[:120], name[:120], username[:64], username[:64], transport, chat_id))
+    row = conn.execute("SELECT id, name, username, phone, state FROM bot_dialog WHERE transport = ? AND chat_id = ?", (transport, chat_id)).fetchone()
+    try:
+        state = json.loads(row[4] or "{}")
+    except ValueError:
+        state = {}
+    return {"id": row[0], "transport": transport, "chat_id": chat_id, "name": row[1], "username": row[2], "phone": row[3],
+            "state": state if isinstance(state, dict) else {}}
+
+
+def _save(conn, d: dict, now: str) -> None:
+    conn.execute("UPDATE bot_dialog SET state = ?, phone = ?, updated_at = ? WHERE id = ?",
+                 (json.dumps(d["state"], ensure_ascii=False), d["phone"], now, d["id"]))
+
+
+def note(conn, dialog_id: int, direction: str, text: str, now: str, author: str = "", failed: bool = False, order_id: int = 0) -> None:
+    conn.execute("INSERT INTO bot_message (dialog_id, at, dir, text, author, failed, order_id) VALUES (?,?,?,?,?,?,?)",
+                 (dialog_id, now, direction, str(text or "")[:TEXT_MAX * 2], author, 1 if failed else 0, order_id))
+    if direction == "in":
+        conn.execute("UPDATE bot_dialog SET unread = unread + 1, updated_at = ? WHERE id = ?", (now, dialog_id))
+    else:
+        conn.execute("UPDATE bot_dialog SET updated_at = ? WHERE id = ?", (now, dialog_id))
+
+
+def seen(conn, transport: str, update_id: str, now: str) -> bool:
+    """True when this update was already taken (a messenger repeats one it thinks lost); marks it taken. The marks of more than two days go."""
+    cut = (datetime.fromisoformat(now[:19]) - timedelta(days=2)).isoformat(timespec="seconds")
+    conn.execute("DELETE FROM bot_seen WHERE at < ?", (cut,))
+    taken = conn.execute("INSERT OR IGNORE INTO bot_seen (transport, update_id, at) VALUES (?,?,?)",
+                         (transport, str(update_id)[:64], now)).rowcount == 0
+    conn.commit()
+    return taken
+
+
+# ---- one event -----------------------------------------------------------------------------------------------------------------------
+
+def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Loader) -> Tuple[dict, List[Out]]:
+    """(the dialog, the answers) to one event of a buyer: {"text"} a message, {"data", "label"} a button, {"phone"} a contact; "name" and
+    "username" as the messenger gives them. The event is in the journal; the answers are kept by deliver() once sent."""
+    d = dialog(conn, transport, chat_id, str(event.get("name") or ""), str(event.get("username") or ""), now)
+    text = " ".join(str(event.get("text") or "").split())[:TEXT_MAX]
+    data = str(event.get("data") or "")[:64]
+    phone = clients.normalize(event.get("phone") or "") if event.get("phone") else ""
+    shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "")
+    note(conn, d["id"], "in", shown or "[сообщение без текста]", now)
+    conn.commit()                                     # the message is kept whatever the answer does
+    try:
+        if phone:
+            out = _phone(conn, d, phone, now, load)
+        elif data:
+            out = _button(conn, d, data, now, load)
+        elif text:
+            out = _text(conn, d, text, now, load)
+        else:
+            out = [{"text": "Я понимаю только текст. " + HELP}]
+    except Exception:
+        conn.rollback()
+        log.exception("the bot failed on a message")
+        out = [{"text": "Не получилось ответить. Попробуйте ещё раз или нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
+    _save(conn, d, now)
+    conn.commit()
+    return d, out
+
+
+def _items(conn, load, now):
+    return catalog(conn, load, now[:10])
+
+
+def _text(conn, d, text, now, load) -> List[Out]:
+    state = d["state"]
+    if state.get("pending") and bot_parse.is_phone(text):
+        found = clients.normalize(text)
+        if found:
+            return _phone(conn, d, found, now, load)
+    if bot_parse.is_hello(text):
+        state.clear()
+        return _search(_items(conn, load, now), state, "Здравствуйте! Я подберу шины из наличия. " + HELP)
+    got = bot_parse.parse(text)
+    if got["question"] and not got["size"]:
+        return [{"text": MANAGER, "buttons": [[("Позвоните мне", "call")]]}]
+    if bot_parse.is_phone(text):
+        found = clients.normalize(text)
+        if found:
+            d["phone"] = found
+            return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(found),
+                     "buttons": [[("Позвоните мне", "call")]]}]
+    if not got["size"] and got["season"] is None and got["studs"] is None:
+        return [{"text": "Не понял размер. " + HELP, "buttons": [[("Подобрать кнопками", "new"), ("Позвоните мне", "call")]]}]
+    q = state.setdefault("q", {})
+    if got["size"]:
+        for key in ("width", "profile", "diameter"):
+            q.pop(key, None)
+        q.update(got["size"])
+    if got["season"]:
+        if got["season"] != q.get("season"):
+            q.pop("studs", None)
+        q["season"] = got["season"]
+    if got["studs"] is not None:
+        q["studs"] = got["studs"]
+    state["offset"] = 0
+    lead = MANAGER if got["question"] else ""
+    return _search(_items(conn, load, now), state, lead)
+
+
+def _button(conn, d, data, now, load) -> List[Out]:
+    state = d["state"]
+    q = state.setdefault("q", {})
+    code, _sep, value = data.partition(":")
+    if code == "new":
+        state.clear()
+        return _search(_items(conn, load, now), state, HELP)
+    if code == "call":
+        return _ask_or_do(conn, d, {"kind": "call"}, now, load)
+    if code == "buy" and value:
+        return _ask_or_do(conn, d, {"kind": "buy", "goods": value}, now, load)
+    if code == "more":
+        state["offset"] = int(state.get("offset") or 0) + SHOW
+        return _search(_items(conn, load, now), state)
+    if code in ("d", "wd", "h") and value.isdigit():
+        key = {"d": "diameter", "wd": "width", "h": "profile"}[code]
+        q[key] = int(value)
+        state["offset"] = 0
+        return _search(_items(conn, load, now), state)
+    if code == "s" and value in SEASON_WORDS:
+        if q.get("season") != value:
+            q.pop("studs", None)
+        q["season"] = value
+        state["offset"] = 0
+        return _search(_items(conn, load, now), state)
+    if code == "st" and value in ("0", "1"):
+        q["season"] = "winter"
+        q["studs"] = value == "1"
+        state["offset"] = 0
+        return _search(_items(conn, load, now), state)
+    return _search(_items(conn, load, now), state, "Эта кнопка устарела. " + HELP)
+
+
+def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
+    if d["phone"]:
+        return _do(conn, d, action, now, load)
+    d["state"]["pending"] = action
+    return [{"text": ASK_PHONE, "ask_phone": True}]
+
+
+def _phone(conn, d, phone, now, load) -> List[Out]:
+    if not phone:
+        return [{"text": "Не похоже на номер телефона. " + ASK_PHONE, "ask_phone": True}]
+    d["phone"] = phone
+    action = d["state"].pop("pending", None)
+    if not action:
+        return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(phone), "remove_kb": True,
+                 "buttons": [[("Позвоните мне", "call")]]}]
+    out = _do(conn, d, action, now, load)
+    out[0]["remove_kb"] = True
+    return out
+
+
+def _over_limit(d, now) -> bool:
+    state = d["state"]
+    if state.get("day") != now[:10]:
+        state["day"], state["made"] = now[:10], 0
+    if int(state.get("made") or 0) >= DAY_LIMIT:
+        return True
+    state["made"] = int(state.get("made") or 0) + 1
+    return False
+
+
+REPEAT_MINUTES = 30                    # «Хочу эти» of the same tyres again within this time: the order made is told, no second one
+
+
+def _made_order(conn, d, goods_id: str, now: str) -> Optional[int]:
+    """An order of the bot with these tyres for this phone made in the last REPEAT_MINUTES (a second press, a press of another worker)."""
+    since = (datetime.fromisoformat(now[:19]) - timedelta(minutes=REPEAT_MINUTES)).isoformat(timespec="seconds")
+    row = conn.execute("SELECT c.id FROM order_card c JOIN order_item i ON i.order_id = c.id WHERE c.source = 'bot' AND c.client_phone = ? "
+                       "AND i.goods_id = ? AND c.created_at >= ? ORDER BY c.id DESC LIMIT 1", (d["phone"], goods_id, since)).fetchone()
+    return row[0] if row else None
+
+
+def _open_callback(conn, d) -> bool:
+    """A task «Перезвонить» of the bot for this phone is still open: a second «Позвоните мне» makes none."""
+    client = clients._by_phone(conn, d["phone"])
+    return bool(client) and conn.execute("SELECT 1 FROM callback_task WHERE client_id = ? AND created_by = 'bot' AND done_at IS NULL "
+                                         "AND cancelled_at IS NULL LIMIT 1", (client,)).fetchone() is not None
+
+
+def _do(conn, d, action: dict, now, load) -> List[Out]:
+    if action.get("kind") == "buy":
+        made = _made_order(conn, d, str(action.get("goods") or ""), now)
+        if made:
+            return [{"text": "Заявка №%d на эти шины уже принята. Менеджер свяжется с вами по номеру %s." % (made, clients.display(d["phone"])),
+                     "buttons": [[("Новый подбор", "new")]]}]
+    elif _open_callback(conn, d):
+        return [{"text": "Заявка уже передана менеджеру: он перезвонит на номер %s." % clients.display(d["phone"]),
+                 "buttons": [[("Новый подбор", "new")]]}]
+    if _over_limit(d, now):
+        return [{"text": "Заявки за сегодня уже переданы менеджеру. Он свяжется с вами."}]
+    if action.get("kind") == "buy":
+        items = _items(conn, load, now)
+        found = items.get(str(action.get("goods") or ""))
+        if found is None:
+            d["state"]["made"] = max(int(d["state"].get("made") or 1) - 1, 0)
+            return [{"text": "Этих шин уже нет в наличии. Подберём другие?", "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
+        order_id, qty = make_order(conn, d, found, now)
+        return [{"text": "Заявка №%d принята: %s, %d шт. Менеджер свяжется с вами по номеру %s, подтвердит наличие и цену." % (
+            order_id, found[0]["title"], qty, clients.display(d["phone"])), "buttons": [[("Новый подбор", "new")]], "order_id": order_id}]
+    make_callback(conn, d, now)
+    return [{"text": "Спасибо! Передал менеджеру: он перезвонит на номер %s." % clients.display(d["phone"]),
+             "buttons": [[("Новый подбор", "new")]]}]
+
+
+# ---- the requests --------------------------------------------------------------------------------------------------------------------
+
+def _who(d: dict) -> str:
+    return ", ".join(p for p in (d["name"], ("@" + d["username"]) if d["username"] else "", clients.display(d["phone"])) if p)
+
+
+def _client(conn, d: dict, now: str) -> int:
+    found = clients._by_phone(conn, d["phone"])
+    if found:
+        return found
+    client_id = clients._new_client(conn, d["name"] or "Покупатель из бота", now, "bot")
+    clients._add_phone(conn, client_id, d["phone"])
+    return client_id
+
+
+def make_callback(conn, d: dict, now: str) -> List[int]:
+    """«Позвоните мне»: a task «Перезвонить» to each recipient (the time to call as the site's «как можно скорее»), a row of their bell."""
+    from . import critical, site_api, tasks
+    to = recipients(conn)
+    client_id = _client(conn, d, now)
+    conn.commit()
+    where = TRANSPORTS.get(d["transport"], d["transport"])
+    q = d["state"].get("q") or {}
+    looked = "%s/%s R%s" % (q.get("width") or "?", q.get("profile") or "?", q.get("diameter") or "?") if q else ""
+    note_text = " · ".join(p for p in ("Бот %s" % where, ("искал: " + looked + (" " + SEASON_WORDS.get(q.get("season"), "").lower() if q.get("season") else "")) if looked else "",
+                                       "переписка: «Чаты → Бот»") if p)
+    made = []
+    for login in to:
+        made.append(tasks.add(conn, kind="callback", title="Заявка из бота: %s" % _who(d), due_at=site_api.due_of("asap", now), note=note_text,
+                              now=now, author="bot", assignee=login, owner_login=to[0], client_id=client_id))
+    critical.note(conn, to, "Бот %s «Позвоните мне»: %s. Задача «Перезвонить» в «Задачах»." % (where, _who(d)), now)
+    store.write_audit(conn, now, "bot", "bot_callback", {"dialog": d["id"], "tasks": made, "to": to})
+    return made
+
+
+def make_order(conn, d: dict, found: tuple, now: str) -> Tuple[int, int]:
+    """«Хочу эти»: an order on the first stage of «Воронка 1» («Новый заказ»), «Откуда» «Бот», the position with the bot's price and the
+    supplier's purchase and terms (as an order of the site). Nothing goes to the supplier by itself. (order id, pieces)."""
+    from . import critical, economics, orders, terms as terms_store
+    tire, inner = found
+    qty = min(SET, int(tire["offer"]["totalQty"]))
+    where = TRANSPORTS.get(d["transport"], d["transport"])
+    fields = {"client_name": d["name"] or "Покупатель из бота", "client_phone": d["phone"], "source": "bot", "responsible": responsible(conn),
+              "comment": ("Заявка из бота %s%s. Покупатель нажал «Хочу эти»: подтвердите наличие, цену и способ получения."
+                          % (where, (" (@%s)" % d["username"]) if d["username"] else ""))[:orders.MAX_COMMENT]}
+    season = inner["season"] if inner["season"] in ("winter", "summer", "all") else "all"
+    try:
+        card_id = orders.create_card(conn, fields, now, "bot", require_contact=False, commit=False, stage=orders._first_stage(conn), many_open=True)
+        orders.add_item(conn, card_id, goods_id=tire["id"], code=inner["code"], name=inner["name"], brand_key=inner["brand_key"], season=season,
+                        diameter=inner["diameter"], territory=inner["territory"], qty=qty, sale_unit=int(tire["offer"]["price"]),
+                        supplier_price=inner["base_price"], terms=economics.pick_terms(terms_store.list_terms(conn), inner["brand_key"], season,
+                                                                                         inner["diameter"], now[:10]),
+                        fee_pct=0, promo_pct=0, now=now, author="bot", commit=False)
+        orders.add_event(conn, card_id, now, "bot", "note", "Заказ из бота %s, переписка: «Чаты → Бот»" % where)
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    try:
+        orders._fire_rules(conn, card_id, now, ())
+    except Exception:
+        conn.rollback()
+        log.exception("the rules of the bot's order %s failed", card_id)
+    critical.note(conn, recipients(conn), "Заказ из бота %s №%d: %s — %s, %d шт. Откройте заказ и подтвердите с покупателем." % (
+        where, card_id, _who(d), tire["title"], qty), now)
+    store.write_audit(conn, now, "bot", "bot_order", {"order": card_id, "dialog": d["id"], "goods": tire["id"], "qty": qty})
+    return card_id, qty
+
+
+# ---- sending -------------------------------------------------------------------------------------------------------------------------
+
+Sender = Callable[[str, Out], None]    # (chat id, message) → sent, or SendError
+
+
+def deliver(conn, d: dict, outs: List[Out], send: Sender, now: str, author: str = "") -> int:
+    """Send the answers one by one and keep each in the journal (one not taken: marked «не доставлено», the next still tried). The number sent."""
+    sent = 0
+    for out in outs:
+        failed = False
+        try:
+            send(d["chat_id"], out)
+            sent += 1
+        except SendError as err:
+            failed = True
+            log.warning("the bot's message was not delivered: %s", err)
+        note(conn, d["id"], "out", out.get("text") or "", now, author=author, failed=failed, order_id=int(out.get("order_id") or 0))
+        conn.commit()
+    return sent
+
+
+def reply(conn, dialog_id: int, text: str, who: str, now: str, sender_for: Callable[[str], Optional[Sender]]) -> bool:
+    """A person's answer from «Чаты → Бот». False: the bot of that transport is off (nothing sent, nothing kept)."""
+    text = str(text or "").strip()[:TEXT_MAX * 2]
+    if not text:
+        raise ValueError("Пустое сообщение не отправляется.")
+    row = conn.execute("SELECT id, transport, chat_id FROM bot_dialog WHERE id = ?", (dialog_id,)).fetchone()
+    if row is None:
+        raise ValueError("Такого диалога нет.")
+    send = sender_for(row[1])
+    if send is None:
+        return False
+    d = {"id": row[0], "transport": row[1], "chat_id": row[2]}
+    deliver(conn, d, [{"text": text}], send, now, author=who)
+    store.write_audit(conn, now, who, "bot_reply", {"dialog": dialog_id})
+    return True
+
+
+# ---- the journal for the panel -------------------------------------------------------------------------------------------------------
+
+def dialogs(conn, limit: int = 300) -> List[dict]:
+    out = []
+    for r in conn.execute("SELECT d.id, d.transport, d.name, d.username, d.phone, d.updated_at, d.unread, "
+                          "(SELECT text FROM bot_message m WHERE m.dialog_id = d.id ORDER BY m.id DESC LIMIT 1), "
+                          "(SELECT dir FROM bot_message m WHERE m.dialog_id = d.id ORDER BY m.id DESC LIMIT 1) "
+                          "FROM bot_dialog d ORDER BY d.updated_at DESC, d.id DESC LIMIT ?", (limit,)):
+        out.append({"id": r[0], "transport": r[1], "transport_name": TRANSPORTS.get(r[1], r[1]), "name": r[2] or "Без имени",
+                    "username": r[3], "phone": clients.display(r[4]) if r[4] else "", "at": r[5], "unread": r[6], "last": r[7] or "",
+                    "last_dir": r[8] or ""})
+    return out
+
+
+def messages(conn, dialog_id: int, limit: int = 500) -> List[dict]:
+    rows = conn.execute("SELECT at, dir, text, author, failed, order_id FROM bot_message WHERE dialog_id = ? ORDER BY id DESC LIMIT ?",
+                        (dialog_id, limit)).fetchall()
+    return [{"at": r[0], "dir": r[1], "text": r[2], "author": r[3], "failed": bool(r[4]), "order_id": r[5]} for r in reversed(rows)]
+
+
+def read(conn, dialog_id: int) -> None:
+    conn.execute("UPDATE bot_dialog SET unread = 0 WHERE id = ?", (dialog_id,))
+    conn.commit()
+
+
+def unread(conn) -> int:
+    row = conn.execute("SELECT COUNT(*) FROM bot_dialog WHERE unread > 0").fetchone()
+    return int(row[0] or 0)

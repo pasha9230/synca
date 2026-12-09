@@ -23,6 +23,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
     "supplier_mail_template", "supplier_mail_sent",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
+    "bot_callback", "bot_order", "bot_reply", "bot_settings",   # the bot-seller (bot.py, routes_bot): local_iso
     "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
@@ -498,6 +499,8 @@ def create_app(config: dict) -> Flask:
     routes_unsent.register(app)
     from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
     routes_site.register(app)
+    from . import routes_bot                                           # the bot-seller: «Подключения → Боты», «Чаты → Бот» (2026-12-08)
+    routes_bot.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend
