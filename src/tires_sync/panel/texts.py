@@ -572,6 +572,7 @@ _MORE_TEXTS = {
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
     "b2b_stock_rules": lambda d: "Остатки в каталоге клиента: показывать от %s шт., границы слов %s" % ((d.get("now") or {}).get("min_show", "?"), ", ".join(str(x) for x in (d.get("now") or {}).get("bounds", []))),
+    "b2b_made_rule": lambda d: "Страна производства для панели клиента: %s%s — %s%s" % (d.get("brand", "?"), (" " + d["model"]) if d.get("model") else "", d.get("country", "?"), " (убрано)" if d.get("removed") else ""),
     "b2b_rec_pct": lambda d: "Рекомендованная цена клиенту: наша цена + %s %% (было %s %%)" % (d.get("now", "?"), d.get("was", "?")),
     "client_share_created": lambda d: "Клиент %s создал подборку «Поделиться»: %s шин, цена %s" % (_q(d.get("login")), d.get("items", "?"), "показана" if d.get("price") else "скрыта"),
     "client_pickup": lambda d: "Клиент %s выбрал пункт выдачи по умолчанию: %s" % (_q(d.get("login")), _q(d.get("name") or "—")),

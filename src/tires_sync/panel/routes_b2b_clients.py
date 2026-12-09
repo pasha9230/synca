@@ -185,10 +185,26 @@ def register(app) -> None:
     def b2b_settings_page():
         from .. import shop_stock
         sr = shop_stock.rules(get_conn())
-        from .. import client_prices
+        from .. import brand_info, client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
-                               rec_pct=client_prices.rec_pct(get_conn()), credit=money.settings(get_conn()),
+                               rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
                                tiers=program.settings(get_conn())["tiers"], **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings/made", methods=["POST"])
+    def b2b_made_save():
+        """«Страна производства» (the owner 2026-12-09, brand_info): the owner's word for a brand or a model, shown in «Подробнее» of the
+        client's panel; never the Avito feed. The owner changes, the partner looks; the journal keeps each word."""
+        from .. import brand_info
+        try:
+            if request.form.get("drop", "") != "":
+                brand_info.drop_rule(get_conn(), request.form.get("drop"), now_iso(), author())
+                flash("Правило убрано.", "ok")
+            else:
+                brand_info.add_rule(get_conn(), request.form, now_iso(), author())
+                flash("Сохранено: «Подробнее» в панели клиента покажет страну производства.", "ok")
+        except brand_info.MadeError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#made")
 
     @app.route("/b2b/settings/rec", methods=["POST"])
     def b2b_rec_save():

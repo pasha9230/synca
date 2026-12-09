@@ -1338,7 +1338,8 @@ def _migrate(conn) -> None:
     for column in ("city", "street", "house", "recipient", "recipient_phone", "driver_note"):   # the delivery of «Новый вид» (2026-11-02)
         _add_column(conn, "client_profile", column, "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "client_profile", "pickup", "TEXT NOT NULL DEFAULT ''")
-    _add_column(conn, "client_profile", "share_phone", "INTEGER NOT NULL DEFAULT 0")   # «Показывать мой телефон покупателям» (2026-12-08)   # «Пункт выдачи по умолчанию» of the client (2026-12-08): point:N / address:N
+    _add_column(conn, "client_profile", "share_phone", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "client_share_request", "items", "TEXT NOT NULL DEFAULT ''")   # the tyres «Хочу эту» and their quantities (2026-12-09)   # «Показывать мой телефон покупателям» (2026-12-08)   # «Пункт выдачи по умолчанию» of the client (2026-12-08): point:N / address:N
     if not conn.execute("SELECT 1 FROM client_terms WHERE subject = '*'").fetchone():          # the role's conditions: empty (no price, no brand)
         conn.execute("INSERT OR IGNORE INTO client_terms (subject, brands_mode) VALUES ('*', 'own')")
         conn.commit()

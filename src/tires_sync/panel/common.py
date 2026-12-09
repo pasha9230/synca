@@ -329,7 +329,7 @@ for _section, _endpoints in {
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
               "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»
               "b2b_referral_nothing", "b2b_referral_level_save", "b2b_referral_pay", "b2b_referral_undo",   # (b2b_referral, 2026-12-08)
-              "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
+              "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save", "b2b_made_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
