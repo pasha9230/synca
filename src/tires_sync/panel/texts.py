@@ -668,6 +668,12 @@ _MORE_TEXTS = {
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_cancel": lambda d: "Клиент отменил заказ №%s на сайте%s" % (d.get("order", "—"), (": " + str(d.get("reason"))) if d.get("reason") else ""),
+    "site_order_patch": lambda d: "Клиент изменил заказ №%s на сайте: %s" % (d.get("order", "—"), ", ".join(
+        {"client_name": "имя", "client_phone": "телефон", "point_id": "точка", "comment": "комментарий"}.get(x, str(x))
+        for x in (d.get("changed") if isinstance(d.get("changed"), list) else [])) or "пожелания"),
+    "site_client": lambda d: "Сайт передал клиента №%s в CRM%s" % (d.get("client", "—"), " (новый)" if d.get("created") else ""),
+    "site_offer_unavailable": lambda d: "Позиции пропали с сайта (%s): сайт и менеджер оповещены по заказам %s" % (
+        ", ".join(str(x) for x in (d.get("ids") or []))[:200] or "—", ", ".join("№%s" % x for x in (d.get("orders") or [])) or "—"),
     "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
     "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
