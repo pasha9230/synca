@@ -305,7 +305,8 @@ def set_site_price_mode(conn, mode: str, now: str, author: str) -> None:
         raise ValueError("Неизвестный вариант цены сайта.")
     was = site_price_mode(conn)
     store.set_state(conn, SITE_PRICE_KEY, mode)
-    store.write_audit(conn, now, author, "site_price_mode", {"was": was, "mode": mode})
+    store.write_audit(conn, now, author, "site_price_mode", {"was": was, "mode": mode, "was_name": base_label(conn, was),
+                                                             "mode_name": base_label(conn, mode)})
 
 
 def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
@@ -433,6 +434,22 @@ def add_extra(conn, kind: str, name: str, now: str, author: str) -> int:
     return cur.lastrowid
 
 
+BASE_WORDS = {"general": "как общие", "own": "своя наценка"}
+
+
+def base_label(conn, mode: str) -> str:
+    """The words of a base of the prices for the journal: «как общие», «своя наценка» or the name of the Avito account (the review of #223:
+    never «general → avito:2»)."""
+    if mode in BASE_WORDS:
+        return BASE_WORDS[mode]
+    if account_of(mode or "") is not None:
+        try:
+            return name_of(conn, mode)
+        except Exception:                                    # noqa: BLE001 — a journal line never fails a save
+            return "аккаунт Авито №%d" % account_of(mode)
+    return str(mode or "—")
+
+
 def name_of(conn, channel: str) -> str:
     if channel == SITE:
         return store.get_state(conn, SITE_NAME_KEY) or "Сайт"
@@ -479,7 +496,8 @@ def set_b2b_base(conn, mode: str, now: str, author: str) -> None:
         raise ValueError("Неизвестная основа цены панели клиента.")
     was = b2b_base(conn)
     store.set_state(conn, B2B_BASE_KEY, mode)
-    store.write_audit(conn, now, author, "b2b_price_base", {"channel": B2B, "was": was, "mode": mode})
+    store.write_audit(conn, now, author, "b2b_price_base", {"channel": B2B, "was": was, "mode": mode, "was_name": base_label(conn, was),
+                                                            "mode_name": base_label(conn, mode)})
 
 
 @dataclasses.dataclass(frozen=True)

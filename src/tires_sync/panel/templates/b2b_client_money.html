@@ -35,7 +35,7 @@
 <section class="card"><div class="card-body stack" data-money-orders>
 <h3 style="margin:0">Заказы и оплата</h3>
 {% if rows %}<div class="table-x"><table class="table"><thead><tr><th>Заказ</th><th>Этап</th><th class="num">Сумма</th><th class="num">Оплачено</th><th>Оплата</th>{% if edit %}<th>Записать оплату</th>{% endif %}</tr></thead><tbody>
-{% for o in rows %}<tr{% if o.state == "cancelled" %} class="muted"{% endif %} data-order="{{ o.id }}"><td>{% if o.stage == "Удалён" %}№{{ o.id }}{% else %}<a href="/orders/{{ o.id }}">№{{ o.id }}</a>{% endif %}<br><span class="small muted">{{ o.created_at[8:10] }}.{{ o.created_at[5:7] }}.{{ o.created_at[:4] }}</span></td>
+{% for o in rows %}<tr{% if o.state == "cancelled" %} class="muted"{% endif %} data-order="{{ o.id }}"><td>{% if o.stage == "Удалён" %}№{{ o.id }}{% else %}<a href="/orders/{{ o.id }}">№{{ o.id }}</a>{% endif %}<br><span class="small muted">{{ o.created_at|day }}</span></td>
 <td class="small">{{ o.stage }}{% if o.state == "sold" %} <span class="badge badge--neutral">к оплате</span>{% endif %}</td>
 <td class="num">{{ o.total|money }}</td><td class="num">{{ o.paid|money }}</td>
 <td>{% if o.state == "cancelled" %}<span class="small">отменён</span>{% elif o.pay == "paid" %}<span class="badge badge--ok">{{ o.pay_word }}</span>{% elif o.pay == "partial" %}<span class="badge badge--warn">{{ o.pay_word }}</span>{% else %}<span class="badge badge--neutral">{{ o.pay_word }}</span>{% endif %}{% if o.due > 0 %}<br><span class="small muted">осталось {{ o.due|money }}</span>{% endif %}{% if o.over > 0 %}<br><span class="badge badge--warn">переплата {{ o.over|money }}</span>{% endif %}</td>
