@@ -105,3 +105,39 @@ def test_wallet_must_be_known(tmp_path, monkeypatch):
     conn, a, b, v = base(tmp_path, monkeypatch)
     with pytest.raises(bm.MoneyError):
         bm.deposit(conn, "buyer", {"amount": "100", "wallet": "supplier"}, NOW, "owner")
+
+
+def test_a_transfer_on_a_card_or_a_prepayment_pays_the_b2b_order_once(tmp_path, monkeypatch):
+    """B2B-заказ 10 000 продан; перевод «Получено на карту» 4 000 (журнал). Заказ: оплачено 4 000, долг 6 000; приход в ДДС — 4 000, не 8 000."""
+    from test_finance_dds import receipt
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, cost=7000)
+    shop(conn, 1)
+    receipt(conn, 1, 4000)
+    assert (bm.order_pay(conn, 1)["paid"], bm.summary(conn, "buyer", "2026-12")["debt"]) == (4000, 6000)
+    assert fl.dds(conn, *DEC)["total"]["in"] == 4000
+    with pytest.raises(bm.MoneyError):
+        bm.pay(conn, "buyer", 1, {"amount": "7000", "wallet": "points", "day": "2026-12-05"}, NOW, "owner")
+    bm.pay(conn, "buyer", 1, {"wallet": "points", "day": "2026-12-05"}, NOW, "owner")       # the rest 6 000
+    assert fl.dds(conn, *DEC)["total"]["in"] == 10000
+    order(conn, 2, sale=10000, cost=7000, prepay=10000)                                       # a card's prepayment: one income
+    shop(conn, 2)
+    assert bm.order_pay(conn, 2)["pay"] == "paid" and fl.dds(conn, *DEC)["total"]["in"] == 20000
+
+
+def test_the_money_of_an_unmerged_order_stays_with_the_client(tmp_path, monkeypatch):
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, code="new")
+    shop(conn, 1)
+    order(conn, 3, code="new")
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, qty, sale_unit, supplier_price) VALUES (3, 'g', 'x', 4, 2500, 1750)")
+    mid = conn.execute("INSERT INTO order_merge (into_order, at, author) VALUES (3, ?, 'owner')", (NOW,)).lastrowid
+    conn.execute("INSERT INTO order_merge_source (merge_id, order_id, stage_id) VALUES (?, 1, ?)", (mid, stage(conn, "new")))
+    conn.commit()
+    bm.pay(conn, "buyer", 1, {"amount": "3000", "wallet": "points", "day": "2026-12-04"}, NOW, "owner")    # written on the order 3
+    conn.execute("UPDATE order_merge SET undone_at = ? WHERE id = ?", (NOW, mid))                          # «Разъединить»
+    conn.commit()
+    rows = {o["id"]: o for o in bm.orders(conn, "buyer")}
+    assert rows[3]["paid"] == 3000 and rows[3]["over"] == 3000                     # the order is not the client's now: its money — back
+    bm.settle_all(conn, NOW, "2026-12-07")
+    assert bm.balance(conn, "buyer") == 3000 and bm.order_pay(conn, 1)["paid"] == 0

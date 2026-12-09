@@ -173,7 +173,25 @@ def _groups(conn, login: str, since: str, targets: Dict[int, int]) -> Dict[int, 
         got = out.setdefault(target, {"created": created, "ids": []})
         got["created"] = min(got["created"], created)
         got["ids"].append(int(order_id))
+    # an order the client's money was written to (a merged order, then «Разъединить»): it stays a row, its money never vanishes
+    for order_id, at in conn.execute("SELECT order_id, MIN(at) FROM b2b_money WHERE login = ? AND order_id IS NOT NULL AND undone_at = '' "
+                                     "GROUP BY order_id", (login,)):
+        target = targets.get(int(order_id), int(order_id))
+        if target not in out:
+            out[target] = {"created": at, "ids": [int(order_id)], "money_only": True}
     return out
+
+
+def _outside(conn, ids: List[int]) -> float:
+    """What the orders were paid outside this page and ДДС counts by itself: the transfers of «Получено на карту» tied to them, or the
+    «Предоплата» of their cards when larger (finance_dds: the prepayment not covered by the transfers is its own row)."""
+    if not ids:
+        return 0.0
+    marks = ",".join("?" * len(ids))
+    receipts = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s)" % marks,
+                            ids).fetchone()[0]
+    prepay = conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks, ids).fetchone()[0]
+    return _round(max(float(receipts or 0), float(prepay or 0)))
 
 
 def orders(conn, login: str, all_days: bool = False) -> List[dict]:
@@ -195,17 +213,18 @@ def orders(conn, login: str, all_days: bool = False) -> List[dict]:
             (order_id,)).fetchone()
         ids = sorted(set(groups[order_id]["ids"]) | {order_id})
         created = groups[order_id]["created"]
-        got = _round(sum(paid.get(i, 0.0) for i in ids))
+        outside = _outside(conn, ids)
+        got = _round(sum(paid.get(i, 0.0) for i in ids) + outside)
         if card is None and abs(got) <= CENT:                 # a deleted order with no money: not here
             continue
-        state = "cancelled" if card is None else _state(role, kind)
+        state = "cancelled" if card is None or groups[order_id].get("money_only") else _state(role, kind)   # not the client's now: all back
         total = _round(total)
         due = 0.0 if state == "cancelled" else max(0.0, _round(total - got))
         over = max(0.0, _round(got - (0.0 if state == "cancelled" else total)))
         status = pay_status(total, got)
         out.append({"id": int(order_id), "created_at": created, "stage": stage if card is not None else "Удалён", "state": state,
                     "total": total, "pieces": int(pieces), "paid": got, "due": due, "over": over, "pay": status, "pay_word": PAY_WORDS[status],
-                    "ids": ids, "merged": [i for i in ids if i != order_id]})
+                    "ids": ids, "merged": [i for i in ids if i != order_id], "outside": outside})
     return out
 
 
