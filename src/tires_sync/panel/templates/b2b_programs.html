@@ -21,7 +21,7 @@
 <div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
 <label class="field"><span class="label">Уровень первого месяца</span><select class="input" name="first"{% if not edit %} disabled{% endif %}>{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == s.first %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Предохранитель: наш заработок с шины не меньше, % от закупки</span><input class="input" name="guard_pct" value="{{ s.guard_pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></label>
-<label class="field"><span class="label">Бонус за переданного клиента, ₽ (формат «Передаёт», следующий этап)</span><input class="input" name="hand_bonus" value="{{ s.hand_bonus }}" inputmode="numeric" size="7" placeholder="не задан"{% if not edit %} disabled{% endif %}></label>
+<p class="small" style="margin:0;align-self:center">Бонус за переданного клиента (формат «Передаёт») — в «<a href="/b2b/referrals#rates">Передачах</a>».</p>
 </div>
 <p class="small muted" style="margin:0">Предохранитель скрыт от клиента: если по бренду скидка уровня оставляет нам меньше заданного % от закупки (заработок = цена клиента − закупка + закупка × «Итого %» из «Условий расчёта»), скидка уменьшается — клиент видит просто свою цену. Позиция без нашей цены на Авито клиенту с «Продаёт» не показывается.</p>
 {% if edit %}<div><button class="btn btn--primary">Сохранить</button></div>
