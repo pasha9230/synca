@@ -1,0 +1,41 @@
+{# «Управление ценами» (routes_client_share, client_prices; the owner 2026-12-08): «Ваша цена» = a hand price of a tyre, else the % of the
+   most exact rule (brand / season / radius), else the recommended one (our price to the client + rec_pct %) #}
+{% extends "shop_base.html" %}
+{% block title %}Управление ценами{% endblock %}
+{% block content %}
+{% set v = form or {} %}
+<h1 class="shop-h1">Управление ценами</h1>
+<div class="shop-narrow">
+{% include "_shop_cabinet_nav.html" %}
+{% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+<section class="card card-body stack">
+<p style="margin:0">«Ваша цена» — цена, по которой вы продаёте своим покупателям. Она видна в каталоге рядом с рекомендованной и подставляется в подборки «Поделиться».</p>
+<ul class="small muted" style="margin:0">
+<li>Рекомендованная цена = ваша цена покупки + {{ ('%g' % rec_pct)|replace('.', ',') }} %.</li>
+<li>Правило с наценкой: на все шины, на бренд, сезон или радиус. Если подходят несколько — действует самое точное (бренд + сезон + радиус главнее, чем только бренд).</li>
+<li>Ручная цена шины главнее правил: задаётся в карточке шины в каталоге.</li>
+<li>Без правил и ручной цены «Ваша цена» равна рекомендованной.</li></ul>
+</section>
+<section class="card card-body stack" id="rules">
+<h2>Правила наценки</h2>
+{% for r in rules %}<div class="shop-rule"><span><b>{{ r.label }}</b>: {{ ('%+g' % r.pct)|replace('.', ',') }} % к цене покупки</span>
+<form method="post" action="/shop/prices" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="drop"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn btn--link-gray btn--sm">Убрать</button></form></div>
+{% else %}<p class="muted" style="margin:0">Правил нет: «Ваша цена» равна рекомендованной.</p>{% endfor %}
+<form method="post" action="/shop/prices#rules" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="rule">
+<div class="shop-share-grid">
+<label class="field"><span class="label">Бренд</span><select class="select" name="brand"><option value="">Все бренды</option>{% for key, label in brands %}<option value="{{ key }}"{% if v.get('brand') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сезон</span><select class="select" name="season"><option value="">Все сезоны</option>{% for key, label in seasons.items() %}<option value="{{ key }}"{% if v.get('season') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field{% if error_field == 'radius' %} is-err{% endif %}"><span class="label">Радиус</span><input class="input input--num" name="radius" inputmode="numeric" maxlength="3" placeholder="все, или 17" value="{{ v.get('radius', '') }}"></label>
+<label class="field{% if error_field == 'pct' %} is-err{% endif %}"><span class="label">Наценка, %</span><input class="input input--num" name="pct" required inputmode="decimal" maxlength="8" placeholder="15" value="{{ v.get('pct', '') }}"></label>
+</div>
+<div><button class="btn btn--primary">Добавить правило</button></div>
+</form>
+</section>
+<section class="card card-body stack" id="hand">
+<h2>Ручные цены шин</h2>
+{% for h in hand %}<div class="shop-rule"><span>{{ h.label or "Шина" }}: <b>{{ h.price|money }}</b></span>
+<form method="post" action="/shop/prices" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="hand"><input type="hidden" name="key" value="{{ h.key }}"><input type="hidden" name="price" value=""><button class="btn btn--link-gray btn--sm">Убрать</button></form></div>
+{% else %}<p class="muted" style="margin:0">Ручных цен нет. Задать: каталог → карточка шины → «Ваша цена».</p>{% endfor %}
+</section>
+</div>
+{% endblock %}

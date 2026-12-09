@@ -13,6 +13,14 @@
 <span class="hint">Клиент видит строку «При возникновении вопросов: {{ support.phone or "+7 900 000-00-00" }} (WhatsApp/Telegram)» в «Личном кабинете» и внизу каждой страницы; номер нажимается для звонка. Пусто — строка не показывается.</span></label>
 {% if edit %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
 </div></section>
+{% set edit_r = can_post("b2b_rec_save") %}
+<section class="card" id="rec"><div class="card-body stack" data-b2b-rec>
+<h3 style="margin:0">Рекомендованная цена клиенту</h3>
+<p class="small muted" style="margin:0">В каталоге клиента рядом с ценой покупки — «Рекомендованная»: наша цена клиенту плюс этот процент. От неё по умолчанию считается «Ваша цена» клиента и цена в его подборках «Поделиться». Наши цены клиенту и фид Авито не меняются.</p>
+{% if edit_r %}<form method="post" action="/b2b/settings/rec" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<div class="stack">{% endif %}
+<label class="field"><span class="label">Наценка к цене клиента, %</span><input class="input input--num" name="rec_pct" inputmode="decimal" value="{{ ('%g' % rec_pct)|replace('.', ',') }}"{% if not edit_r %} disabled{% endif %}></label>
+{% if edit_r %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
+</div></section>
 {% set edit_s = can_post("b2b_stock_save") %}
 <section class="card" id="stock"><div class="card-body stack" data-b2b-stock>
 <h3 style="margin:0">Остатки в каталоге клиента</h3>
