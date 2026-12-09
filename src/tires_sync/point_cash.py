@@ -112,6 +112,8 @@ def add(conn, point_id: int, day, amount, comment, now: str, author: str, today:
     except Exception:
         conn.rollback()
         raise
+    conn.commit()                                       # the money first: a failed history record never takes it back
+    _history(conn, now, author, int(point_id), "cash", "%s за %s%s" % (_money(amount), ru_day(day), " — " + comment if comment else ""))
     return {"id": cash_id, "amount": amount, "total": round(got["total"] - amount, 2)}
 
 
@@ -128,6 +130,9 @@ def confirm(conn, ids: Iterable[int], now: str, author: str) -> int:
                            (now, author, cash_id))
         if cur.rowcount:
             store.write_audit(conn, now, author, "point_cash_confirm", {"id": cash_id})
+            row = _row(conn, cash_id)
+            conn.commit()
+            _history(conn, now, author, row["point_id"], "cash_ok", "%s за %s" % (_money(row["amount"]), ru_day(row["day"])))
             done += 1
     if not done:
         raise PayoutError("Отметьте снятия, которые ждут подтверждения.")
@@ -172,7 +177,15 @@ def _cancel(conn, cash_id: int, reason, now: str, author: str) -> float:
         raise PayoutError("Это снятие уже отменено.")
     store.write_audit(conn, now, author, "point_cash_cancel", {"id": found["id"], "point": found["point_id"], "amount": found["amount"],
                                                                "day": found["day"], "reason": reason})
+    conn.commit()
+    _history(conn, now, author, found["point_id"], "cash_cancel", "%s за %s — %s" % (_money(found["amount"]), ru_day(found["day"]), reason))
     return found["amount"]
+
+
+def _history(conn, now: str, author: str, point_id: int, kind: str, text: str) -> None:
+    """«История точки» (point_log; «Настройки → История → Точки»): when and who. Written after the money's writes (it commits)."""
+    from . import point_log
+    point_log.record(conn, now, author, point_id, kind, None, text)
 
 
 def listing(conn, start: str, end: str, point_id: Optional[int] = None, state: str = "all") -> List[dict]:
