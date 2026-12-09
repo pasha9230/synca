@@ -384,6 +384,8 @@ def move_once(conn, now: str) -> int:
 # An Avito account is added the way «Подключения» add it (connections.create_account): its keys are entered there.
 
 KINDS = {"site": "Сайт", "custom": "Свой канал"}
+BOT = "bot"                        # the channel «Бот» (bot.py): made by «Подключения → Боты», never by «+ Добавить канал»; no file
+KIND_NAMES = dict(KINDS, bot="Бот")
 SITE_NAME_KEY = "channel_name.site"
 NAME_MAX = 60
 
@@ -432,6 +434,25 @@ def add_extra(conn, kind: str, name: str, now: str, author: str) -> int:
                        (kind, name, secrets.token_hex(16), now, author))
     store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(cur.lastrowid), "action": "add", "kind": kind, "name": name})
     return cur.lastrowid
+
+
+def bot_row(conn) -> Optional[dict]:
+    """The channel «Бот» (the first one of kind bot), None while the bot never asked for it."""
+    row = conn.execute("SELECT id, kind, name, enabled, token, created_at, author FROM sales_channel WHERE kind = ? ORDER BY id LIMIT 1",
+                       (BOT,)).fetchone()
+    return _extra(row) if row else None
+
+
+def ensure_bot(conn, now: str, author: str) -> dict:
+    """The channel «Бот» of «Каналы продаж», made once (its «Что выгружать», prices and own brands are read when the bot offers «свои»)."""
+    import secrets
+    found = bot_row(conn)
+    if found is not None:
+        return found
+    cur = conn.execute("INSERT INTO sales_channel (kind, name, enabled, token, created_at, author) VALUES (?,?,1,?,?,?)",
+                       (BOT, "Бот", secrets.token_hex(16), now, author))
+    store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(cur.lastrowid), "action": "add", "kind": BOT, "name": "Бот"})
+    return get_extra(conn, cur.lastrowid)
 
 
 BASE_WORDS = {"general": "как общие", "own": "своя наценка"}

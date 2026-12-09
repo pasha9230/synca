@@ -244,6 +244,7 @@ OPEN = frozenset({
     "buyer_page", "buyer_photo", "buyer_want",             # the buyer's page of a B2B client's set (routes_client_share: its own token)
     "vk_hook",                                             # VK's callbacks (their own secret)
     "avito_hook",                                          # Avito's messenger webhook (a secret in the address)
+    "telegram_hook",                                       # the bot's Telegram webhook (a secret in the address and in Telegram's header)
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
@@ -374,6 +375,10 @@ SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
                   connections_site_hook_secret="setup", connections_site_filters="setup",
                   site_callback_status="orders", order_notice_call="orders")
+# The bot-seller (routes_bot, 2026-12-08): «Подключения → Боты» — «Настройка», the writes the right «connections» (the administrator);
+# «Чаты → Бот» — «Чаты» of the office (routes_bot refuses a point), an answer by hand — the right «send».
+SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
+                  connections_bots_tg_off="setup", chats_bot_page="chats", chats_bot_send="chats")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
@@ -405,6 +410,8 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
+NEEDS.update(connections_bots="connections", connections_bots_tg_token="connections", connections_bots_tg_on="connections",
+             connections_bots_tg_off="connections", chats_bot_send="send")
 NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
 NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",
              orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
