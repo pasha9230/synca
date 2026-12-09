@@ -131,7 +131,10 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
     rows = [cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None, rules=sr)
             for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]]
     at = _at_points(conn, [i.offer.goods_id for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]], sr)
-    rows = [dict(r, at_points=at.get(i.offer.goods_id, [])) for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
+    from .. import client_prices                                  # «Рекомендованная» and «Ваша цена» (the owner 2026-12-08)
+    pricer = client_prices.Pricer(conn, login)
+    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i))
+            for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
     if cart:
         have = shop_cart.cart(conn, login)
         rows = [dict(r, key=cc.photo_token(app.secret_key, i.offer.goods_id), in_cart=have.get(i.offer.goods_id, 0))
@@ -229,6 +232,8 @@ def _page(template: str, conn, login: str, **values):
     if ui_new():
         template = "shop2/" + template
         values.setdefault("orders_count", shop_cart.open_orders(conn, login))      # the digit on «Мои заказы» (the prototype)
+    from .. import client_share                                   # the bell of «Заявки покупателей» (2026-12-08)
+    values.setdefault("requests_new", client_share.new_count(conn, login))
     response = make_response(render_template(template, cart_count=len(shop_cart.cart(conn, login)), **values))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -649,6 +654,21 @@ def register(app) -> None:
             return redirect("/shop/cart")
         flash("Заявка отправлена: менеджер проверит адрес, статус — здесь же.", "ok")
         return redirect("/shop/profile#addresses")
+
+    @app.route("/shop/calc")
+    def shop_calc():
+        """«Шинный калькулятор» (tirecalc.py, the owner 2026-12-08): a GET form the server counts; our own script counts it on the fly."""
+        from .. import tirecalc
+        conn, login = get_conn(), current_user()["login"]
+        a, b = tirecalc.parse(request.args, "a", tirecalc.DEFAULT_A), tirecalc.parse(request.args, "b", tirecalc.DEFAULT_B)
+        g.shop_script = True                        # shop_calc.js: only our own script of /static (the CSP lets only it)
+        values = {"c": tirecalc.view(a, b), "note": tirecalc.NOTE, "widths": tirecalc.WIDTHS, "profiles": tirecalc.PROFILES,
+                  "diameters": tirecalc.DIAMETERS, "cart_count": len(shop_cart.cart(conn, login))}
+        if ui_new():
+            values["orders_count"] = shop_cart.open_orders(conn, login)
+        response = make_response(render_template("shop_calc.html", **values))     # one page for both views (the frame is the same)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.route("/shop/photo/<token>")
     def shop_photo(token):

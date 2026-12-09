@@ -1,0 +1,46 @@
+{# The buyer's page of a client's set (routes_client_share, the owner 2026-12-08): our logo + the client's name (and phone when allowed),
+   the photo, the size, the country, the price (when the set shows it), «остаток мало»; never our prices, the client's purchase or the
+   stock of our points. No script, no cookie; a strict CSP (panel/__init__: /p/). «Хочу эти шины» → the client's request. #}
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ link.title }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+</head>
+<body class="shop shop-buyer">
+<header class="shop-top"><div class="shop-top-in"><span class="shop-logo" aria-label="Шинтека"><span class="shop-logo-sh" aria-hidden="true"><svg viewBox="0 0 62 66" width="18" height="19" focusable="false"><polygon points="0,5 13,0 13,66 0,66"/><polygon points="24.5,0 37.5,5 37.5,66 24.5,66"/><polygon points="49,5 62,0 62,66 49,66"/><rect x="0" y="55" width="62" height="11"/></svg></span><span class="shop-logo-word" aria-hidden="true">интека</span></span>
+{% if client %}<span class="shop-buyer-seller">{{ client }}</span>{% endif %}</div></header>
+<main class="main"><div class="page shop-narrow">
+<h1 class="shop-h1">{{ link.title }}</h1>
+{% if phone %}<p class="shop-buyer-phone">Продавец: <a class="shop-support-tel" href="tel:{{ phone }}">{{ phone|phone }}</a></p>{% endif %}
+{% if sent %}<div class="flash flash--ok" role="status"><div class="flash-text">Заявка отправлена: продавец свяжется с вами.</div></div>{% endif %}
+{% for r in rows %}<article class="card card-body shop-buyer-item{% if r.gone %} is-gone{% endif %}" data-item>
+<div class="shop-buyer-ph">{% if r.photo %}<img src="{{ r.photo }}" alt="{{ r.brand }} {{ r.model or r.name }}" loading="lazy">{% else %}<span class="muted small">Фото нет</span>{% endif %}</div>
+<div class="shop-buyer-txt">
+<h2><b>{{ r.brand }}</b> {{ r.model or r.name }}</h2>
+<p>{{ r.size }}{% if r.load or r.speed %} {{ r.load }}{{ r.speed }}{% endif %}{% if r.season %} · {{ r.season }}{% endif %}{% if r.studs %} · шипы{% endif %}{% if r.runflat %} · RunFlat{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</p>
+{% if r.origin %}<p class="muted">{{ r.origin }}</p>{% endif %}
+<p>{{ r.qty }} шт.{% if r.price is not none %} · <b>{{ r.price|money }}</b> за шт. · {{ (r.price * r.qty)|money }} за {{ r.qty }} шт.{% endif %}</p>
+{% if r.gone %}<p class="badge badge--err">нет в наличии</p>{% elif r.few %}<p class="badge badge--warn" data-few>{{ r.few }}</p>{% endif %}
+</div></article>{% endfor %}
+<section class="card card-body stack" id="want">
+<h2>Хочу эти шины</h2>
+{% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+{% set v = form or {} %}
+<form method="post" action="/p/{{ request.view_args.token }}/want" class="stack">
+<label class="field{% if error_field == 'name' %} is-err{% endif %}"><span class="label">Имя</span><input class="input" name="name" required maxlength="60" autocomplete="name" value="{{ v.get('name', '') }}"></label>
+<label class="field{% if error_field == 'phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" name="phone" required maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" value="{{ v.get('phone', '') }}"></label>
+<label class="field"><span class="label">Комментарий (по желанию)</span><textarea class="input" name="comment" rows="3" maxlength="500">{{ v.get('comment', '') }}</textarea></label>
+<label class="shop-buyer-trap" aria-hidden="true">Не заполняйте <input name="website" tabindex="-1" autocomplete="off"></label>
+<div><button class="btn btn--primary">Отправить заявку</button></div>
+<p class="small muted">Продавец получит ваше имя и телефон и свяжется с вами. Сроки и оплату уточняйте у продавца.</p>
+</form>
+</section>
+<p class="small muted">Ссылка действует до {{ until }} (МСК).</p>
+</div></main>
+</body>
+</html>

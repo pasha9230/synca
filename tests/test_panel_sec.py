@@ -217,6 +217,7 @@ def test_the_open_pages_are_exactly_these():
         "avito_hook", "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo",
         "agent_review_sheet", "agent_work", "agent_run_done",
         "market_intake",                                       # the prices of the competitors from the Mac: its own bearer token (tests/test_market.py)
+        "buyer_page", "buyer_photo", "buyer_want",             # the buyer's page of a B2B client's set: its own token (tests/test_client_share.py)
         "channel_feed_public",                                 # the file of an added channel of «Каналы продаж»: its own token (tests/test_channels_flex.py)
         "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
         "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel", "site_api.order_patch", "site_api.clients_upsert"}   # the site of the shop: its own bearer key (tests/test_site_api.py)

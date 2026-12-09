@@ -177,8 +177,22 @@ def register(app) -> None:
     def b2b_settings_page():
         from .. import shop_stock
         sr = shop_stock.rules(get_conn())
+        from .. import client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
+                               rec_pct=client_prices.rec_pct(get_conn()),
                                **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings/rec", methods=["POST"])
+    def b2b_rec_save():
+        """«Рекомендованная цена клиенту = наша цена клиенту + N %» (the owner 2026-12-08, client_prices): the owner changes, the partner
+        looks; the journal keeps was → now. Our prices to the client and the feed never change by it."""
+        from .. import client_prices
+        try:
+            changed = client_prices.save_rec_pct(get_conn(), request.form.get("rec_pct", ""), now_iso(), author())
+            flash("Сохранено: рекомендованная цена в каталоге клиента пересчитана." if changed else "Изменений нет.", "ok" if changed else "info")
+        except client_prices.PriceError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#rec")
 
     @app.route("/b2b/settings/stock", methods=["POST"])
     def b2b_stock_save():
@@ -405,6 +419,21 @@ def register(app) -> None:
         try:
             program.set_tier(conn, login, request.form.get("tier", ""), request.form.get("reason", ""), local_iso()[:7], now_iso(), author())
             flash("Уровень этого месяца изменён; причина — в журнале.", "ok")
+        except program.ProgramError as err:
+            _field_error(err)
+        return redirect("/b2b/c/%s/program" % login)
+
+    @app.route("/b2b/c/<login>/program/pin", methods=["POST"])
+    def b2b_program_pin_save(login):
+        """«Закрепить уровень» / «Снять закрепление» (b2b_program.set_pin): the administrator only (the rights of «B2B»)."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        code = request.form.get("pin", "") if request.form.get("action") != "unpin" else ""
+        try:
+            changed = program.set_pin(conn, login, code, request.form.get("pin_reason", ""), local_iso()[:7], now_iso(), author())
+            flash(("Уровень закреплён: пересчёт 1-го числа его не меняет." if code else
+                   "Закрепление снято: со следующего месяца уровень снова считается сам.") if changed else "Ничего не изменилось.", "ok")
         except program.ProgramError as err:
             _field_error(err)
         return redirect("/b2b/c/%s/program" % login)
