@@ -120,9 +120,10 @@ def _row(kind: str, place: str, goods_id: str, qty: int, **more) -> dict:
 def _supplier_rows(conn, cards: Dict[str, dict]) -> List[dict]:
     from . import connections
     names = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+    off = connections.suppliers_off(conn)                 # a supplier switched off: its stock is in no place (2026-12-09)
     out = []
     for info in cards.values():
-        if info["gone"] or info["stock"] <= 0:
+        if info["gone"] or info["stock"] <= 0 or info["supplier_id"] in off:
             continue
         out.append(_row("supplier", names.get(info["supplier_id"], "Поставщик %d" % info["supplier_id"]), info["goods_id"], info["stock"],
                         status="остаток выгрузки", href="/catalog/item/%s" % info["goods_id"]))

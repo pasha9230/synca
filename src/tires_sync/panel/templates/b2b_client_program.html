@@ -16,14 +16,20 @@
 {% if models.sells %}{% set p = progress %}
 <section class="card"><div class="card-body stack" data-program-level>
 <h3 style="margin:0">Уровень за {{ p.month[5:7] }}.{{ p.month[:4] }}: {{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }}{% if p.tier.reason %}: {{ p.tier.reason }}{% endif %})</span></h3>
-<p style="margin:0">Скидка от цены Авито — {{ '%g'|format(p.tier.pct) }} %. Куплено шин в этом месяце: <b>{{ p.bought }}</b>. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} по правилу: «{{ p.next.name }}».{% for g in p.goals %} До «{{ g.name }}» — ещё {{ g.left }} шин.{% endfor %}</p>
+<p style="margin:0">Скидка от цены Авито — {{ '%g'|format(p.tier.pct) }} %. Куплено в этом месяце: <b>{{ p.orders }}</b> зак., <b>{{ p.bought }}</b> шин. {% if p.pinned %}Уровень закреплён: пересчёт его не меняет.{% else %}С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} по правилу: «{{ p.next.name }}».{% for g in p.goals %} До «{{ g.name }}» — ещё {{ g.left_orders }} зак. или {{ g.left }} шин.{% endfor %}{% endif %}</p>
 {% if p.upper %}<progress max="100" value="{{ p.bar }}" style="width:100%;max-width:420px">{{ p.bar }} %</progress>{% endif %}
-{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/tier" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-tier-form>
+{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/pin" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-pin-form>
+{% if p.pinned %}<input type="hidden" name="action" value="unpin"><p style="margin:0;flex:1;min-width:220px">Закреплён уровень «{{ p.tier.name }}»{% if p.tier.reason %} — {{ p.tier.reason }}{% endif %}.</p>
+<button class="btn btn--secondary">Снять закрепление</button>
+{% else %}<label class="field"><span class="label">Закрепить уровень (пересчёт его не меняет)</span><select class="input" name="pin">{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == p.tier.code %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1;min-width:220px"><span class="label">Причина (в журнал)</span><input class="input" name="pin_reason" maxlength="300" required></label>
+<button class="btn btn--secondary">Закрепить</button>{% endif %}</form>{% endif %}
+{% if edit and not p.pinned %}<form method="post" action="/b2b/c/{{ login }}/program/tier" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-tier-form>
 <label class="field"><span class="label">Уровень этого месяца вручную</span><select class="input" name="tier">{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == p.tier.code %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
 <label class="field" style="flex:1;min-width:220px"><span class="label">Причина (в журнал)</span><input class="input" name="reason" maxlength="300" required></label>
 <button class="btn btn--secondary">Изменить уровень</button></form>{% endif %}
-{% if history %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th>Уровень</th><th>Как назначен</th><th class="num">Куплено в прошлом месяце</th></tr></thead><tbody>
-{% for h in history %}<tr><td>{{ h.month[5:7] }}.{{ h.month[:4] }}</td><td>{{ h.name }}</td><td class="small">{{ sources.get(h.source, h.source) }}{% if h.reason %}: {{ h.reason }}{% endif %}{% if h.author and h.author != "system" %} · {{ h.author }}{% endif %}</td><td class="num">{{ h.count }}</td></tr>{% endfor %}
+{% if history %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th>Уровень</th><th>Как назначен</th><th class="num">Куплено в прошлом месяце (зак. · шин)</th></tr></thead><tbody>
+{% for h in history %}<tr><td>{{ h.month[5:7] }}.{{ h.month[:4] }}</td><td>{{ h.name }}</td><td class="small">{{ sources.get(h.source, h.source) }}{% if h.reason %}: {{ h.reason }}{% endif %}{% if h.author and h.author != "system" %} · {{ h.author }}{% endif %}</td><td class="num">{{ h.orders or 0 }} · {{ h.count }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 </div></section>
 {% set m = month_view %}
@@ -34,6 +40,32 @@
 {% for o in m.orders %}<tr{% if not o.counted %} class="muted"{% endif %}><td><a href="/orders/{{ o.id }}">№{{ o.id }}</a></td><td>{{ o.status }}{% if not o.counted %} · не в итоге{% endif %}</td><td class="num">{{ o.price|money }}</td><td class="num">{{ o.rec|money }}</td><td class="num">{{ o.gain|money }} · {{ o.gain_pct|string|replace('.', ',') }} %</td></tr>{% endfor %}
 </tbody><tfoot><tr><td colspan="2"><b>Итого</b> ({{ m.count }})</td><td class="num"><b>{{ m.price|money }}</b></td><td class="num"><b>{{ m.rec|money }}</b></td><td class="num"><b data-sum-gain>{{ m.gain|money }}</b> · {{ m.gain_pct|string|replace('.', ',') }} %</td></tr></tfoot></table></div>
 {% else %}<p class="muted" style="margin:0">Заказов по программе за месяц нет.</p>{% endif %}
+</div></section>
+{% endif %}
+{% if models.hands or ref.months or ref_list %}
+<section class="card" id="referral"><div class="card-body stack" data-referral-card>
+<h3 style="margin:0">«Передаёт»: бонусы за переданных клиентов</h3>
+<p style="margin:0">Начислено всего: <b>{{ ref.bonus|money }}</b>, выплачено: <b>{{ ref.paid|money }}</b>, к выплате: <b data-owed>{{ ref.owed|money }}</b>.</p>
+{% if ref.months %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th class="num">Шин</th><th>Уровень</th><th class="num">За шину</th><th class="num">Начислено</th><th class="num">Выплачено</th><th class="num">К выплате</th></tr></thead><tbody>
+{% for m in ref.months %}<tr data-ref-month="{{ m.month }}"><td>{{ m.month[5:7] }}.{{ m.month[:4] }}</td><td class="num">{{ m.tyres }}</td><td>{{ m.name }}{% if m.manual %} <span class="small muted">(вручную: {{ m.manual.reason }})</span>{% endif %}</td><td class="num">{{ m.rub|money }}</td><td class="num">{{ m.bonus|money }}</td><td class="num">{{ m.paid|money }}</td><td class="num">{{ m.owed|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Начислений пока нет: бонус появляется, когда заказ переданного клиента выполнен.</p>{% endif %}
+{% if can_post("b2b_referral_pay") %}<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+<form method="post" action="/b2b/c/{{ login }}/referral/pay" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-ref-pay><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Выплата за месяц</span><select class="select" name="month">{% for m in ref.months if m.owed > 0 %}<option value="{{ m.month }}">{{ m.month[5:7] }}.{{ m.month[:4] }} — {{ m.owed|money }}</option>{% else %}<option value="">нечего выплачивать</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сумма, ₽ (пусто — всё)</span><input class="input" name="amount" inputmode="decimal" size="8"></label>
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}"></label>
+<label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label>
+<button class="btn btn--primary">Записать выплату</button></form>
+<form method="post" action="/b2b/c/{{ login }}/referral/level" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-ref-level><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Месяц</span><input class="input" type="month" name="month" value="{{ today[:7] }}"></label>
+<label class="field"><span class="label">Уровень передачи вручную</span><select class="select" name="tier"><option value="">по шинам (снять ручной)</option>{% for t in ref_s.tiers %}<option value="{{ t.code }}">{{ t.name }} — {{ t.rub }} ₽/шт</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Причина (в журнал)</span><input class="input" name="reason" maxlength="300" required></label>
+<button class="btn btn--secondary">Сохранить уровень</button></form></div>{% endif %}
+{% if ref_paid %}<div class="table-x"><table class="table"><thead><tr><th>Выплата</th><th>За месяц</th><th class="num">Сумма</th><th>Кто</th><th></th></tr></thead><tbody>
+{% for p in ref_paid %}<tr{% if p.undone_at %} class="muted"{% endif %}><td>{{ p.day[8:10] }}.{{ p.day[5:7] }}.{{ p.day[:4] }}{% if p.comment %}<br><span class="small muted">{{ p.comment }}</span>{% endif %}</td><td>{{ p.month[5:7] }}.{{ p.month[:4] }}</td><td class="num">{{ p.amount|money }}</td><td class="small">{{ names.get(p.author, p.author) }}{% if p.undone_at %}<br>отменена{% endif %}</td>
+<td>{% if not p.undone_at and can_post("b2b_referral_undo") %}<details><summary class="small">Отменить</summary><form method="post" action="/b2b/c/{{ login }}/referral/undo/{{ p.id }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="reason" maxlength="300" placeholder="причина" required aria-label="Причина отмены"><button class="btn btn--secondary btn--sm">Отменить выплату</button></form></details>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if ref_list %}<p class="small" style="margin:0">Передачи: {% for r in ref_list[:20] %}№{{ r.id }} {{ r.name or r.phone }} — {{ r.status_word }}{% if r.order_id %} (<a href="/orders/{{ r.order_id }}">заказ №{{ r.order_id }}</a>){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}. <a href="/b2b/referrals?status=all">Все передачи</a></p>{% endif %}
 </div></section>
 {% endif %}
 {% endblock %}

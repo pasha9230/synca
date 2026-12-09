@@ -20,6 +20,7 @@ from ..webmim_wheels import parse_unload as parse_wheels
 from ..wheel_runtime import _snapshot as fresh_wheel_snapshot
 from ..wheel_pricing import price_for as wheel_price
 from ..pricing import position_price
+from ..suppliers import supplier_of_id
 from ..settings_store import StaleDraftError, get_active
 from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, remember_page, return_page, safe_path
 from .routes_design import office_page
@@ -228,8 +229,10 @@ def _locate(conn, settings, parsed, goods_id: str, base):
     offer = catalog_archive.gone_offer(conn, goods_id)
     if offer is not None:
         return ParseResult(offers={goods_id: offer}), (catalog_archive.item_info(conn, goods_id) or {}).get("gone_since") or ""
+    if not connections.supplier_on(conn, supplier_of_id(goods_id)):   # a supplier switched off: no card of its positions
+        return None
     offer = catalog_archive.last_offer(conn, goods_id)               # left the unload, not marked gone yet (a drop not believed): its own price
-    if offer is not None:                                            # can be set (the owner 2026-11-09), so it has a card: stock 0, «нет в наличии»
+    if offer is not None:                                          # can be set (the owner 2026-11-09), so it has a card: stock 0, «нет в наличии»
         return ParseResult(offers={goods_id: offer}), ""
     return None
 

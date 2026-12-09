@@ -30,7 +30,7 @@ TRIGGERS = {"enter": "Заказ вошёл в этап", "stale": "Заказ �
             "client_msg": "Клиент написал", "no_answer": "Клиент не отвечает N часов", "payment": "Оплата по заказу",
             "daily": "Каждый день в ЧЧ:ММ"}
 ACTIONS = {"move": "Перевести на этап", "tag_add": "Поставить тег", "tag_remove": "Снять тег", "task": "Создать задачу",
-           "message": "Отправить шаблон сообщения", "notify": "Уведомить", "set_field": "Заполнить поле"}
+           "message": "Отправить шаблон сообщения", "notify": "Уведомить", "set_field": "Заполнить поле", "supplier_mail": "Письмо поставщику"}
 CONDS = ("pipelines", "stages", "channels", "points", "accounts", "tag_has", "tag_not", "sum_min", "sum_max", "field", "chat", "phone", "mim")
 STATUS_NAMES = {"running": "выполняется", "done": "выполнено", "partial": "выполнено частично", "error": "ошибка", "skipped": "пропущено"}
 STD_FIELDS = {"point_id": "Точка", "delivery_date": "Дата доставки", "reserve_until": "Крайняя дата резерва", "client_phone": "Телефон",
@@ -57,6 +57,7 @@ FIELDS = ("id, name, enabled, trigger, conds, actions, hours_from, hours_to, per
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 Telegram = Callable[[List[str], str], str]
 VkSend = Callable[..., int]
+Mail = Callable[[str, dict], dict]                  # (template key of «Письма поставщику», the order) -> supplier_mail.send_supplier_mail
 
 
 class TikTakError(ValueError):
@@ -264,6 +265,12 @@ def check_action(conn, raw: dict) -> dict:
             raise TikTakError("Уведомить: колокольчик или Telegram.")
         to = str(raw.get("to") or "responsible")
         out.update(channel=channel, to=to if to in NOTIFY_TO else _login(conn, to, "Кому уведомление"), text=_text(raw.get("text"), "Текст уведомления", 500))
+    elif kind == "supplier_mail":
+        from . import supplier_mail
+        key = str(raw.get("mail") or "")
+        if key not in supplier_mail.BY_KEY:
+            raise TikTakError("Письмо поставщику: выберите шаблон письма.")
+        out["mail"] = key
     elif kind == "set_field":
         key = str(raw.get("field") or "")
         out["field"] = key if key.startswith("std:") and key[4:] in SET_FIELDS else _field_key(conn, key, {})
@@ -665,6 +672,9 @@ def describe_action(conn, action: dict) -> str:
             return "сообщение %s «%s»" % ("клиенту в чат Авито" if t["audience"] == "client" else "менеджеру точки в ВК", t["name"])
         if kind == "notify":
             return "уведомление в %s %s" % ("Telegram" if action["channel"] == "telegram" else "колокольчик", NOTIFY_TO.get(action["to"], action["to"]))
+        if kind == "supplier_mail":
+            from . import supplier_mail
+            return "письмо поставщику «%s»" % supplier_mail.BY_KEY[action["mail"]]["name"]
         if kind == "set_field":
             value = action["value"]
             if action["field"] == "std:reserve_until":
@@ -689,8 +699,10 @@ def _message(conn, item: dict, action: dict, card: dict, now: str, who: str, dry
     if missing:
         return "error", "«%s» не отправлено: в заказе не хватает — %s" % (template["name"], ", ".join(missing))
     if template["audience"] == "client":
-        if not _chat_rows(conn, card["id"]):
-            return "error", "«%s» не отправлено: у заказа нет чата Авито" % template["name"]
+        from . import order_manager                                # the chat the messages of the order go to (the field «Чат Авито» too)
+        chat, why = order_manager._client_chat(conn, card["id"])
+        if chat is None:
+            return "error", "«%s» не отправлено: %s" % (template["name"], why or "у заказа нет чата Авито")
         due = window_due(item, now)
         if dry:
             return "done", "сообщение клиенту «%s» %s: %s" % (template["name"], "сразу" if due == now[:16] else "в %s" % _shown(due), text[:300])
@@ -719,7 +731,7 @@ def _message(conn, item: dict, action: dict, card: dict, now: str, who: str, dry
     return "done", "сообщение точке «%s» в ВК отправлено" % point["name"]
 
 
-def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: bool, log_id: int, vk, telegram) -> Tuple[str, str]:
+def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: bool, log_id: int, vk, telegram, mail=None) -> Tuple[str, str]:
     """One action: (status done / skipped / error, the line of the journal). `dry`: nothing is done, the line says what would be."""
     from . import order_templates as templates
     kind = action["kind"]
@@ -771,6 +783,20 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
         ok = critical.note(conn, logins, text, now)
         suffix = "" if action["channel"] == "bell" else " (Telegram недоступен — в колокольчик)"
         return ("done", line + suffix) if ok else ("error", "%s: колокольчик не записан" % line)
+    if kind == "supplier_mail":
+        from . import supplier_mail
+        if dry:
+            if not supplier_mail.enabled(conn, action["mail"]):
+                return "skipped", "%s: шаблон письма выключен" % line
+            got = supplier_mail.draft(conn, action["mail"], card, now)
+            return ("error", "%s: у заказа нет — %s" % (line, ", ".join(got["missing"]))) if got["missing"] else ("done", "%s: %s" % (line, got["subject"]))
+        if mail is None:
+            return "error", "%s: почта не настроена (Подключения → Почта)" % line
+        try:
+            mail(action["mail"], card)
+        except supplier_mail.MailError as err:
+            return "error", "%s: %s" % (line, str(err)[:200])
+        return "done", line + " отправлено"
     if kind == "set_field":
         key, value = action["field"], action["value"]
         if dry:
@@ -789,13 +815,13 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
     return "error", "неизвестное действие"
 
 
-def _act(conn, item: dict, card: dict, now: str, who: str, dry: bool, log_id: int = 0, vk=None, telegram=None) -> List[Tuple[str, str]]:
+def _act(conn, item: dict, card: dict, now: str, who: str, dry: bool, log_id: int = 0, vk=None, telegram=None, mail=None) -> List[Tuple[str, str]]:
     """Every action in order; one that fails is written and the next goes on (the owner: an unsent message stops nothing)."""
     out = []
     for action in item["actions"]:
         try:
             card = orders.get_card(conn, card["id"])                 # as it is now: the action before may have changed it
-            out.append(_do(conn, item, action, card, now, who, dry, log_id, vk, telegram))
+            out.append(_do(conn, item, action, card, now, who, dry, log_id, vk, telegram, mail))
         except Exception as err:                                   # noqa: BLE001 - one action never stops the others
             if not dry:
                 conn.rollback()
@@ -830,7 +856,7 @@ def _limit(conn, item: dict, order_id: int, now: str) -> str:
     return ""
 
 
-def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, telegram) -> str:
+def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, telegram, mail=None) -> str:
     """One occasion of one order: checked, claimed once (UNIQUE), done, written. Returns the status, '' when it was taken already."""
     if conn.execute("SELECT 1 FROM tiktak_log WHERE auto_id = ? AND order_id = ? AND okey = ?", (item["id"], order_id, okey)).fetchone():
         return ""
@@ -855,7 +881,7 @@ def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, t
     log_id = cur.lastrowid
     who = AUTHOR % item["name"]
     try:
-        results = _act(conn, item, card, now, who, False, log_id, vk, telegram)
+        results = _act(conn, item, card, now, who, False, log_id, vk, telegram, mail)
     except Exception as err:                                       # noqa: BLE001 - never a row left «running» (it counts in the limits)
         conn.rollback()
         log.exception("tiktak %s on order %s", item["id"], order_id)
@@ -872,7 +898,7 @@ def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, t
     return status
 
 
-def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram] = None) -> Dict[str, int]:
+def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram] = None, mail: Optional[Mail] = None) -> Dict[str, int]:
     """Every minute: each automation switched on, its occasions since it was on, each once. One automation, one order never stops the others."""
     made = {"done": 0, "partial": 0, "error": 0, "skipped": 0}
     budget = MAX_PER_RUN
@@ -889,7 +915,7 @@ def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram
             if budget <= 0 and item["trigger"].get("kind") not in EVENT_TRIGGERS:
                 break                                              # recounted next minute (each occasion stays once: UNIQUE)
             try:
-                status = _fire(conn, item, order_id, okey, what, now, vk, telegram)
+                status = _fire(conn, item, order_id, okey, what, now, vk, telegram, mail)
             except Exception:                                      # noqa: BLE001
                 conn.rollback()
                 log.exception("tiktak %s on order %s", item["id"], order_id)

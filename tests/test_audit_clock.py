@@ -12,12 +12,15 @@ from tires_sync.panel import MOSCOW_AUDIT
 SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 
 UTC_AUDIT = frozenset({
+    "mail_book",                                         # «Подключения → Почта»: now_iso, as the other connections
     "telegram_news",
     "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
     "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
     "b2b_request_new", "b2b_request_rejected", "b2b_status", "b2b_lead_in_work", "b2b_lead_rejected", "b2b_lead_client",
-    "b2b_program_models", "b2b_program_settings", "b2b_program_tier", "b2b_support_phone", "b2b_stock_rules",
+    "b2b_program_models", "b2b_program_settings", "b2b_program_tier", "b2b_program_pin", "b2b_support_phone", "b2b_stock_rules", "b2b_rec_pct", "b2b_made_rule",
+    "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
+    "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
     "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed",
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",
@@ -28,7 +31,7 @@ UTC_AUDIT = frozenset({
     "match_pair_unforget", "message_template_changed", "message_template_switched", "notice", "old_model_name", "oth_manual",
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "stock_own_module", "stock_place_added", "stock_move", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "settings_cancel",
     "settings_confirm", "settings_init", "settings_rollback", "share_created", "share_labels", "share_price_toggled", "share_revoked",
-    "sheet_keep_from", "shop_responsible", "shop_tochki_stale", "supplier_created", "calc_term_added",
+    "sheet_keep_from", "shop_responsible", "shop_tochki_stale", "supplier_created", "supplier_switched", "calc_term_added",
     "ui_new", "user_added", "user_off", "user_on", "user_password", "user_removed", "user_role", "role_created", "role_saved", "role_removed", "user_perms", "user_sheet_label",
     "vk_answer_failed", "vk_catchup",
     "sale_added", "sale_reversed",            # by both clocks, shown as UTC (panel.audit_dt): a sale typed by hand

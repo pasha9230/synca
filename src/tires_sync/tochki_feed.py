@@ -70,7 +70,8 @@ def config(conn) -> dict:
     allow = raw.get("allow")
     allow = sorted({str(c).strip() for c in allow if str(c).strip()}) if isinstance(allow, list) else []
     return {"login": str(raw.get("login", "")), "supplier_id": sid, "feed": raw.get("feed") is True and not auto, "auto": auto,
-            "accounts": accounts, "mode": raw.get("mode") if raw.get("mode") in TRIAL_MODES else "off", "allow": allow}
+            "accounts": accounts, "mode": raw.get("mode") if raw.get("mode") in TRIAL_MODES else "off", "allow": allow,
+            "on": sid is None or connections.supplier_on(conn, sid)}     # the supplier switched off (2026-12-09): nothing of 4tochki anywhere
 
 
 TRIAL_MODES = ("no_twin", "merge")       # the trial (plan tochki-feed §4а): only new tires nobody else has / and the pairs go on under one Id
@@ -81,7 +82,7 @@ def trial(conn, account_id: int) -> Optional[dict]:
     """The 4tochki trial of one account: the settings when its positions may go into this account's feed («в фид» on, a saved row, the
     account in `accounts`, `mode` no_twin or merge), else None. The owner 2026-10-27: account 1 only; no other account ever sees them."""
     cfg = config(conn)
-    if not cfg["feed"] or not cfg["supplier_id"] or cfg["mode"] not in TRIAL_MODES or account_id not in cfg["accounts"]:
+    if not cfg["feed"] or not cfg["supplier_id"] or not cfg["on"] or cfg["mode"] not in TRIAL_MODES or account_id not in cfg["accounts"]:
         return None
     from . import mirror_feed
     if mirror_feed.alias_scheme(conn, account_id):          # its Ids carry no code: the trial's rules read a code from the Id
@@ -207,6 +208,8 @@ def refresh(conn, box, base, now: datetime, http: Transport = urllib_transport, 
     cfg = config(conn)
     if not cfg["supplier_id"] or not cfg["login"]:
         return {"status": "off", "message": "4 точки не настроены (логин или поставщик не выбран)."}
+    if not cfg["on"]:                                   # switched off: no load; the last one stays on disk for when it is on again
+        return {"status": "off", "message": "4 точки выключены: поставщик выключен, загрузка не идёт."}
     where = paths(base)
     state = read_state(base)
     try:
@@ -323,7 +326,7 @@ def catalog_view(conn, parsed, base):
     are shown only). Nothing that builds a feed calls this. A supplier row that has WebMIM positions of its own is never mixed with them."""
     cfg = config(conn)
     sid = cfg["supplier_id"]
-    if not sid or cfg["feed"]:
+    if not sid or cfg["feed"] or not cfg["on"]:
         return parsed, frozenset()
     loaded = load_snapshot(base, sid)
     if loaded is None or not loaded[0].offers:

@@ -20,7 +20,7 @@
 <div class="chats-layout o2-cl{% if current %} has-cur{% endif %}">
 <section class="chats-list o2-cl-list" aria-label="Список чатов">
 <div class="chats-filter o2-cl-top">
-<div class="o2-cl-title"><h1>Чаты</h1>{% for label, links in filter_menus[1:] %}<details class="menu o2-cl-acc"><summary class="btn btn--secondary btn--sm">{{ label.split(": ", 1)[1] }} {{ icon("chev", "i-sm") }}</summary><div class="menu-list">
+<div class="o2-cl-title"><h1>Чаты</h1>{% if current_user().role not in ("point", "client") %}{% set bu = bot_unread() %}<a class="btn btn--secondary btn--sm" href="/chats/bot" title="Переписка покупателей с ботом Telegram и Max">Бот{% if bu %} <b>{{ bu }}</b>{% endif %}</a>{% endif %}{% for label, links in filter_menus[1:] %}<details class="menu o2-cl-acc"><summary class="btn btn--secondary btn--sm">{{ label.split(": ", 1)[1] }} {{ icon("chev", "i-sm") }}</summary><div class="menu-list">
 {% for item, href, on in links %}<a class="menu-item{% if on %} is-on{% endif %}" href="{{ href }}"{% if on %} aria-current="page"{% endif %}>{{ item }}</a>{% endfor %}
 </div></details>{% endfor %}</div>
 <form method="get" action="/chats{{ '/%d' % current.id if current else '' }}" class="chats-search o2-cl-search" role="search">{% if flt %}<input type="hidden" name="f" value="{{ flt }}">{% endif %}{% if acc or every %}<input type="hidden" name="acc" value="{{ acc or every }}">{% endif %}<span class="o2-cl-search-box">{{ icon("search") }}<input class="input input--sm" type="search" name="q" value="{{ q }}" maxlength="80" placeholder="Поиск по чатам: имя, телефон, текст, № заказа" aria-label="Поиск по чатам"></span>{% if q %}<a class="small nowrap" href="{{ unsearch }}">Сбросить</a>{% endif %}</form>

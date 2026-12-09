@@ -287,3 +287,14 @@ def test_a_waiting_message_does_not_go_once_the_automation_is_off_or_the_order_c
     conn.commit()
     tiktak.set_enabled(conn, aid, False, "2026-12-08T22:00:00", "owner")
     assert "выключено" in order_autosend._why_not(conn, item)
+
+
+def test_a_letter_to_the_supplier_goes_by_the_mail_of_the_run_and_its_refusal_stops_nothing(env):
+    conn, _row, card = env
+    sent = []
+    aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "supplier_mail", "mail": "order"}, {"kind": "tag_add", "tag": "Письмо"}])
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    orders.move_card(conn, card, stage(conn, "talk"), LATER, "worker2")
+    tiktak.run(conn, "2026-12-08T10:06:00", mail=lambda key, c: sent.append((key, c["id"])) or {})
+    assert sent == [("order", card)] and tags(conn, card) == ["Письмо"]
+    assert tiktak.describe_action(conn, {"kind": "supplier_mail", "mail": "order"}) == "письмо поставщику «Заявка на заказ»"

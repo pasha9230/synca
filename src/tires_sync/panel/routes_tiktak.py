@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from flask import abort, flash, jsonify, redirect, render_template, request
 
-from .. import message_texts, order_templates as templates, orders, tasks, tiktak, users as panel_users
+from .. import message_texts, order_templates as templates, orders, supplier_mail, tasks, tiktak, users as panel_users
 from .common import author, current_user, get_conn, login_required
 from .routes_orders import local_iso
 
@@ -53,7 +53,7 @@ def parse(form) -> dict:
                         "hours": form.get(p + "hours", ""), "template": form.get(p + "template", ""), "new_name": form.get(p + "new_name", ""),
                         "new_audience": form.get(p + "new_audience", "client"), "new_body": form.get(p + "new_body", ""),
                         "channel": form.get(p + "channel", ""), "text": form.get(p + "text", ""), "field": form.get(p + "field", ""),
-                        "value": form.get(p + "value", "")})
+                        "value": form.get(p + "value", ""), "mail": form.get(p + "mail", "")})
     return {"name": form.get("name", ""), "trigger": trigger, "conds": conds, "actions": actions, "hours_from": form.get("hours_from", "10"),
             "hours_to": form.get("hours_to", "20"), "per_order": form.get("per_order", "3"), "per_day": form.get("per_day", "100")}
 
@@ -88,7 +88,7 @@ def _choices(conn) -> dict:
             "cf_dates": [f for f in fields if f["kind"] == "date"], "task_kinds": tasks.kind_choices(conn), "task_to": tiktak.TASK_TO,
             "notify_to": tiktak.NOTIFY_TO, "staff": [{"login": u["login"], "name": panel_users.person_name(conn, u["login"])} for u in staff],
             "templates": templates.list_templates(conn), "audiences": templates.AUDIENCES, "variables": templates.VARIABLES,
-            "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
+            "mails": [(t["key"], t["name"]) for t in supplier_mail.TEMPLATES], "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
 
 
 def _form_item(item: dict) -> dict:

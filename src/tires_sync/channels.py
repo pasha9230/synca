@@ -305,7 +305,8 @@ def set_site_price_mode(conn, mode: str, now: str, author: str) -> None:
         raise ValueError("Неизвестный вариант цены сайта.")
     was = site_price_mode(conn)
     store.set_state(conn, SITE_PRICE_KEY, mode)
-    store.write_audit(conn, now, author, "site_price_mode", {"was": was, "mode": mode})
+    store.write_audit(conn, now, author, "site_price_mode", {"was": was, "mode": mode, "was_name": base_label(conn, was),
+                                                             "mode_name": base_label(conn, mode)})
 
 
 def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
@@ -383,6 +384,8 @@ def move_once(conn, now: str) -> int:
 # An Avito account is added the way «Подключения» add it (connections.create_account): its keys are entered there.
 
 KINDS = {"site": "Сайт", "custom": "Свой канал"}
+BOT = "bot"                        # the channel «Бот» (bot.py): made by «Подключения → Боты», never by «+ Добавить канал»; no file
+KIND_NAMES = dict(KINDS, bot="Бот")
 SITE_NAME_KEY = "channel_name.site"
 NAME_MAX = 60
 
@@ -433,6 +436,41 @@ def add_extra(conn, kind: str, name: str, now: str, author: str) -> int:
     return cur.lastrowid
 
 
+def bot_row(conn) -> Optional[dict]:
+    """The channel «Бот» (the first one of kind bot), None while the bot never asked for it."""
+    row = conn.execute("SELECT id, kind, name, enabled, token, created_at, author FROM sales_channel WHERE kind = ? ORDER BY id LIMIT 1",
+                       (BOT,)).fetchone()
+    return _extra(row) if row else None
+
+
+def ensure_bot(conn, now: str, author: str) -> dict:
+    """The channel «Бот» of «Каналы продаж», made once (its «Что выгружать», prices and own brands are read when the bot offers «свои»)."""
+    import secrets
+    found = bot_row(conn)
+    if found is not None:
+        return found
+    cur = conn.execute("INSERT INTO sales_channel (kind, name, enabled, token, created_at, author) VALUES (?,?,1,?,?,?)",
+                       (BOT, "Бот", secrets.token_hex(16), now, author))
+    store.write_audit(conn, now, author, "sales_channel", {"channel": extra_key(cur.lastrowid), "action": "add", "kind": BOT, "name": "Бот"})
+    return get_extra(conn, cur.lastrowid)
+
+
+BASE_WORDS = {"general": "как общие", "own": "своя наценка"}
+
+
+def base_label(conn, mode: str) -> str:
+    """The words of a base of the prices for the journal: «как общие», «своя наценка» or the name of the Avito account (the review of #223:
+    never «general → avito:2»)."""
+    if mode in BASE_WORDS:
+        return BASE_WORDS[mode]
+    if account_of(mode or "") is not None:
+        try:
+            return name_of(conn, mode)
+        except Exception:                                    # noqa: BLE001 — a journal line never fails a save
+            return "аккаунт Авито №%d" % account_of(mode)
+    return str(mode or "—")
+
+
 def name_of(conn, channel: str) -> str:
     if channel == SITE:
         return store.get_state(conn, SITE_NAME_KEY) or "Сайт"
@@ -479,7 +517,8 @@ def set_b2b_base(conn, mode: str, now: str, author: str) -> None:
         raise ValueError("Неизвестная основа цены панели клиента.")
     was = b2b_base(conn)
     store.set_state(conn, B2B_BASE_KEY, mode)
-    store.write_audit(conn, now, author, "b2b_price_base", {"channel": B2B, "was": was, "mode": mode})
+    store.write_audit(conn, now, author, "b2b_price_base", {"channel": B2B, "was": was, "mode": mode, "was_name": base_label(conn, was),
+                                                            "mode_name": base_label(conn, mode)})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -507,11 +546,13 @@ def b2b_terms(conn, day: Optional[str] = None, off=None, marks=None, base: Optio
                     marks=tuple(m for m in parts if m), tires_off="tires" in off.get("sections", ()))
 
 
-def b2b_level_pct(pct: float, level: Optional[str] = None) -> float:
-    """The % of a client's tyre after the client's level (Старт / Партнёр / Ключевой / the 4th; decisions 2026-12-08).
-    TODO: the owner has not said yet whether the level's −1,5 / −3 / −4 % are points to the condition or a % of the price; until then
-    the % is the very same (the price of the panel does not change)."""
-    return pct
+def b2b_level_pct(pct: float, level: Optional[float] = None) -> float:
+    """The % of a client's tyre after the discount of its level (Старт / Партнёр / Ключевой / Флагман of «B2B → Программы»; the owner
+    2026-12-08, «вариант Б»: the price × (1 − level %)): (1 + pct)(1 − level) − 1. `level` None or 0 — no level (the program is off or the
+    client does not «Продаёт»): the very same %, the price does not change. The program prices by it (b2b_program.level_price)."""
+    if not level:
+        return pct
+    return round(((1 + float(pct) / 100) * (1 - float(level) / 100) - 1) * 100, 6)
 
 
 def is_empty(conn, channel: str) -> bool:

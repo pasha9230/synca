@@ -1,3 +1,4 @@
+{% from "_ui.html" import icon %}
 {# the client's catalog (/shop and the owner's preview at `base`): only `rows` of client_catalog.FIELDS and the state of the filters;
    `cart` (the client's own page): «В корзину» by the row's opaque `key`. The new design (the owner 2026-10-30, the prototype
    renderClientDesk): the filters in a card above (_shop_filters.html, the look of the office's catalog, the owner 2026-11-09), the sort,
@@ -14,29 +15,41 @@
 {% include "_shop_columns.html" %}{{ view_seg(view, view_links) }}</div>
 {% macro buy(r) %}<form method="post" action="/shop/cart/add" class="shop-buy"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}">
 <input class="input input--num" type="number" name="qty" value="{{ r.qty }}" min="1" max="{{ r.qty_max }}" inputmode="numeric" aria-label="Количество, шт.">{{ cart_button(r) }}</form>{% if r.in_cart %}<span class="shop-in-cart">в корзине: {{ r.in_cart }} шт.</span>{% endif %}{% endmacro %}
-{% if rows and view == "tiles" %}<div class="shop-tiles">{% for r in rows %}<article class="shop-tile">
+{% macro tick(r, first=False) %}{% if r.key %}<label class="shop-tick" title="Отметить для «Поделиться»"{% if first %} data-tour="share"{% endif %}><input type="checkbox" name="k" value="{{ r.key }}" form="shop-share" data-share-tick><span class="sr-only">Отметить для «Поделиться»</span></label>{% endif %}{% endmacro %}
+{% macro sell(r) %}{% if r.mine and not (r.rec and r.mine == r.rec) %}<span class="shop-sell" data-sell>Рекомендованная цена <b>{{ r.mine|money }}</b></span>{% endif %}{% endmacro %}
+{% macro more(r, n) %}{% if r.about or r.countries %} <a class="shop-more" href="#about-{{ n }}" data-more>Подробнее</a>{% endif %}{% endmacro %}
+{% if rows and view == "tiles" %}<div class="shop-tiles">{% for r in rows %}<article class="shop-tile">{{ tick(r, loop.first) }}
 <div class="shop-tile-ph">{% if r.photo %}<img src="{{ r.photo }}" alt="" loading="lazy">{% else %}<span class="thumb">нет фото</span>{% endif %}</div>
-<div class="shop-tile-name"><b>{{ r.brand }}</b> {{ r.model or r.name }}</div>
+<div class="shop-tile-name" id="row-{{ loop.index }}"><b>{{ r.brand }}</b> {{ r.model or r.name }}{{ more(r, loop.index) }}</div>
 <div class="shop-tile-meta">{{ r.size }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} · RunFlat{% endif %}</div>
 <div class="shop-tile-meta"><span class="shop-tag">{{ season_icons(r) }}</span> <span class="muted">{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }}</span></div>
-<div class="shop-tile-price"><b class="strong">{{ r.price|money }}</b> <span class="muted">за шт.</span>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</div>
+<div class="shop-tile-price"><b class="strong">{{ r.price|money }}</b> <span class="muted">за шт.</span>{% if r.rec and (r.mine is not defined or r.mine == r.rec) %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}{{ sell(r) }}</div>
 {% if cart %}{{ buy(r) }}{% endif %}</article>{% endfor %}</div>
 {% elif rows %}<div class="table-wrap"><table class="table shop-table">
 <thead><tr><th class="w-thumb"></th><th>Бренд</th><th>Шина</th><th>Размер</th>{% if "season" not in hidden %}<th>Сезон</th>{% endif %}{% if "year" not in hidden %}<th>Год</th>{% endif %}{% if "wh" not in hidden %}<th>Склад</th>{% endif %}{% if "stock" not in hidden %}<th class="num">Остаток</th>{% endif %}{% if "price" not in hidden %}<th class="num">Цена за шт.</th>{% endif %}{% if cart %}<th class="c-buy">Количество</th>{% endif %}</tr></thead>
 <tbody>{% for r in rows %}
 <tr{% if cart %} class="has-buy"{% endif %}>
-<td class="c-photo w-thumb">{% if r.photo %}<img class="thumb" src="{{ r.photo }}" alt="" width="36" height="36" loading="lazy">{% else %}<div class="thumb">нет фото</div>{% endif %}</td>
-<td class="c-brand">{{ r.brand }}</td><td class="c-tire">{{ r.model or r.name }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} <span class="badge badge--neutral">RunFlat</span>{% endif %}</td>
+<td class="c-photo w-thumb">{{ tick(r, loop.first) }}{% if r.photo %}<img class="thumb" src="{{ r.photo }}" alt="" width="36" height="36" loading="lazy">{% else %}<div class="thumb">нет фото</div>{% endif %}</td>
+<td class="c-brand" id="row-{{ loop.index }}">{{ r.brand }}{{ more(r, loop.index) }}</td><td class="c-tire">{{ r.model or r.name }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} <span class="badge badge--neutral">RunFlat</span>{% endif %}</td>
 <td class="c-size">{{ r.size }}</td>
 {% if "season" not in hidden %}<td class="c-season">{{ season_icons(r) }}</td>{% endif %}
 {% if "year" not in hidden %}<td class="c-year">{{ r.year or "—" }}</td>{% endif %}
 {% if "wh" not in hidden %}<td class="c-wh">{{ r.warehouse }}</td>{% endif %}
 {% if "stock" not in hidden %}<td class="c-stock num">{{ r.stock }}</td>{% endif %}
-{% if "price" not in hidden %}<td class="c-price num"><b class="strong">{{ r.price|money }}</b>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</td>{% endif %}
+{% if "price" not in hidden %}<td class="c-price num"><b class="strong">{{ r.price|money }}</b>{% if r.rec and (r.mine is not defined or r.mine == r.rec) %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}{{ sell(r) }}</td>{% endif %}
 {% if cart %}<td class="c-buy">{{ buy(r) }}</td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
 {% elif mixed is not none %}{% include "_shop_mixed.html" %}
 {% else %}<div class="empty"><h3>{{ "Товары не найдены" if fview == 2 else "Ничего не найдено" }}</h3><p>Измените или сбросьте фильтры.</p></div>{% endif %}
+{# «Подробнее» (the owner 2026-12-09): the brand as on the Shinteka site and the two countries; opened by its link (:target) #}
+{% for r in rows %}{% if r.about or r.countries %}<div class="shop-sheet shop-about" id="about-{{ loop.index }}" role="dialog" aria-label="{{ r.brand }}: подробнее">
+<a class="shop-sheet-bg" href="#row-{{ loop.index }}" aria-label="Закрыть" tabindex="-1"></a>
+<div class="shop-sheet-in"><a class="shop-sheet-x" href="#row-{{ loop.index }}" aria-label="Закрыть">{{ icon("x") }}</a>
+<h2 class="shop-sheet-name"><b>{{ r.brand }}</b></h2>
+{% if r.countries %}<p class="shop-about-lands" data-countries>{{ r.countries }}</p>{% endif %}
+{% if r.about %}<p><b>{{ r.about.tagline }}</b></p>{% for para in r.about.about %}<p>{{ para }}</p>{% endfor %}{% endif %}
+</div></div>{% endif %}{% endfor %}
+{% if rows and cart %}<form id="shop-share" method="post" action="/shop/share/new" class="shop-share-bar" data-share-bar><input type="hidden" name="csrf" value="{{ csrf_token() }}"><span class="shop-share-n" data-share-count>Отмечено </span><button class="btn btn--primary btn--sm">Поделиться</button></form>{% endif %}
 {% if pager %}<nav class="pager" aria-label="Страницы">{% for n, url in pager.items() %}<a href="{{ url }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endif %}
 </section>
 </div>

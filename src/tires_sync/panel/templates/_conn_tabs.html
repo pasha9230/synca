@@ -4,11 +4,13 @@
 <a href="/connections/webmim"{% if tabs.active == "webmim" %} class="is-active"{% endif %}>WebMIM</a>
 <a href="/connections/tochki"{% if tabs.active == "tochki" %} class="is-active"{% endif %}>4 точки (поставщик)</a>
 <a href="/connections/telegram"{% if tabs.active == "telegram" %} class="is-active"{% endif %}>Telegram (уведомления о сбоях)</a>
+<a href="/connections/mail"{% if tabs.active == "mail" %} class="is-active"{% endif %}>Почта (письма поставщику)</a>
 <a href="/connections/avito"{% if tabs.active == "avito" %} class="is-active"{% endif %}>Аккаунты Авито</a>
 <a href="/connections/vk"{% if tabs.active == "vk" %} class="is-active"{% endif %}>ВК (менеджеры точек)</a>
 <a href="/connections/sheet"{% if tabs.active == "sheet" %} class="is-active"{% endif %}>Google-таблица</a>
 <a href="/connections/points"{% if tabs.active == "points" %} class="is-active"{% endif %}>Точки выдачи</a>
 <a href="/connections/site"{% if tabs.active == "site" %} class="is-active"{% endif %}>Сайт</a>
+<a href="/connections/bots"{% if tabs.active == "bots" %} class="is-active"{% endif %}>Боты</a>
 <a href="/connections/openai"{% if tabs.active == "openai" %} class="is-active"{% endif %}>OpenAI (фото)</a>
 </nav>
 {% if tabs.services %}<p class="sub conn-services">Сервисы: {% for s in tabs.services %}{% if not loop.first %} · {% endif %}<b>{{ s.label }}</b> — {% if s.state == "pause" %}<span class="text-err">пауза до {{ s.until }}</span> ({{ s.fails }} сбоев подряд{% if s.last_error %}: {{ s.last_error }}{% endif %}){% elif s.state == "trial" %}<span class="text-warn">пауза закончилась, следующий запрос пробный</span>{% else %}работает{% if s.fails %}, сбоев подряд: {{ s.fails }}{% endif %}{% if s.last_error_at %}, последний сбой {{ s.last_error_at }}{% if s.last_error %} ({{ s.last_error }}){% endif %}{% endif %}{% endif %}{% endfor %}.<span class="help-q" tabindex="0" data-tip="Время московское; во время паузы чтения ждут (раз в минуту идёт пробное), отправки и создание заказов идут всегда, «Проверить подключение» проверяет всегда.">?</span></p>{% endif %}

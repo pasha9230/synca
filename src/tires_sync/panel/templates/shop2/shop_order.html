@@ -12,6 +12,7 @@
 {% if placed %}<section class="card shop2-done"><span class="shop2-done-ic">{{ icon("check") }}</span><h1>Заказ №{{ order.id }} принят</h1><p class="muted">Менеджер проверит наличие и подтвердит заказ. Статус будет в «Мои заказы».</p></section>
 {% else %}<div class="shop-back"><a href="/shop/orders">{{ icon("arrow-left") }}Мои заказы</a></div>{% endif %}
 <h1 class="shop-h1">Заказ № {{ order.id }} <span class="shop-status shop-st-{{ colour.get(order.status, 'gray') }}">{{ order.status }}</span></h1>
+{% if pay and pay.state != "cancelled" %}<p class="shop-pay-line" data-order-pay>Оплата: <b>{{ pay.pay_word }}</b>{% if pay.paid %} · оплачено {{ pay.paid|money }}{% endif %}{% if pay.due %} · к оплате {{ pay.due|money }}{% endif %}</p>{% endif %}
 <div class="shop-two shop2-two">
 <div class="shop2-stack">
 <section class="card card-body">

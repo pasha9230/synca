@@ -8,7 +8,7 @@ import json
 import re
 from typing import List, Tuple
 
-from . import store
+from . import connections, store
 
 from .models import Offer, Season
 
@@ -86,9 +86,16 @@ def record(conn, parsed, now: str) -> dict:
     return stats
 
 
+def not_off(conn) -> str:
+    """The SQL condition on catalog_item that leaves out the positions of the suppliers switched off (connections.suppliers_off): the
+    catalog, the search and the lists never show them; what an existing order reads by its id (last_offer, item_info) stays."""
+    off = connections.suppliers_off(conn)
+    return " AND supplier_id NOT IN (%s)" % ",".join(str(int(i)) for i in sorted(off)) if off else ""
+
+
 def gone_offer(conn, goods_id: str):
-    """One position the supplier took away, by its id (the offer as it was, stock 0), or None."""
-    row = conn.execute("SELECT data FROM catalog_item WHERE goods_id = ? AND gone_since != ''", (goods_id,)).fetchone()
+    """One position the supplier took away, by its id (the offer as it was, stock 0), or None (a supplier switched off: None too)."""
+    row = conn.execute("SELECT data FROM catalog_item WHERE goods_id = ? AND gone_since != ''" + not_off(conn), (goods_id,)).fetchone()
     if row is None:
         return None
     try:
@@ -124,7 +131,8 @@ def by_name(conn, name: str) -> List[Tuple[Offer, dict]]:
         return []
     out = []
     for goods_id, data, first, last, stock, price, gone in conn.execute(
-            "SELECT goods_id, data, first_seen, last_seen, last_stock, last_price, gone_since FROM catalog_item ORDER BY goods_id"):
+            "SELECT goods_id, data, first_seen, last_seen, last_stock, last_price, gone_since FROM catalog_item WHERE 1" + not_off(conn) +
+            " ORDER BY goods_id"):
         try:
             offer = _load(data)
         except Exception:                                    # a row of an older shape of Offer is skipped
@@ -145,7 +153,8 @@ def gone_offers(conn) -> List[Tuple[Offer, dict]]:
     """The positions the supplier took away: the offer as it was (stock 0) and what is known about it."""
     out = []
     for data, first, last, stock, price, gone in conn.execute(
-            "SELECT data, first_seen, last_seen, last_stock, last_price, gone_since FROM catalog_item WHERE gone_since != '' ORDER BY goods_id"):
+            "SELECT data, first_seen, last_seen, last_stock, last_price, gone_since FROM catalog_item WHERE gone_since != ''" + not_off(conn) +
+            " ORDER BY goods_id"):
         try:
             offer = dataclasses.replace(_load(data), stock=0)
         except Exception:                                    # a row written by an older shape of Offer must not take the catalog page down

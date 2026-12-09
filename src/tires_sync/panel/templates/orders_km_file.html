@@ -1,5 +1,6 @@
 {# «Списание КМ → Файлы → файл» (routes_km, km_files; the owner 2026-12-07, stage 2): the columns chosen by hand, the preview, «Отправил». #}
 {% extends "base.html" %}
+{% from "_km_peek.html" import peek_table %}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block title %}{{ f.title }} · Списание КМ · Tires Sync{% endblock %}
 {% block content %}
@@ -7,7 +8,7 @@
 <div class="actions"><a class="btn btn--secondary" href="/orders/km?tab=files">К файлам</a></div></header>
 
 {% if f.status == "deleted" %}<section class="card"><div class="card-body" data-km-deleted>Файл удалён {{ f.deleted_at|short_dt }} ({{ f.deleted_by }}). Запись осталась в «Истории».</div></section>
-{% elif repeat %}<section class="card"><div class="card-body" data-km-repeat-note>⚠ Этот ответ повторяет <a href="/orders/km/files/{{ repeat }}">файл №{{ repeat }}</a>: все его позиции уже есть там.{% if f.status != "sent" %} Если загрузили повторно — удалите его кнопкой «Удалить».{% endif %}</div></section>{% endif %}
+{% elif repeat %}<section class="card"><div class="card-body" data-km-repeat-note>⚠ Этот ответ повторяет <a href="/orders/km/files/{{ repeat }}">файл №{{ repeat_no or repeat }}</a>: все его позиции уже есть там.{% if f.status != "sent" %} Если загрузили повторно — удалите его кнопкой «Удалить».{% endif %}</div></section>{% endif %}
 {% if f.status == "deleted" %}
 {% elif f.status == "draft" %}
 <section class="card"><div class="card-head"><h3>Выберите колонки файла MIM</h3></div><div class="card-body">
@@ -28,11 +29,16 @@
 <div class="row" style="gap:8px;flex-wrap:wrap;margin:var(--s-2,8px) 0">
 <a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/download.xlsx" data-km-download>{{ "Скачать ответ" if f.kind == "answer" else "Скачать" }}</a>
 {% if f.kind == "answer" %}<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/source.xlsx">Файл MIM</a>{% endif %}
-{% if f.status == "new" and can_post("orders_km_file_sent") %}<form method="post" action="/orders/km/files/{{ f.id }}/sent" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary" data-km-sent>Отправил</button></form>{% endif %}
+{% if f.status == "new" and can_post("orders_km_file_sent") and not f.summary.get("replaced_by") %}<form method="post" action="/orders/km/files/{{ f.id }}/sent" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary" data-km-sent>Отправил</button></form>{% endif %}
 {% if f.status == "sent" and can_post("orders_km_file_unsend") %}<form method="post" action="/orders/km/files/{{ f.id }}/unsend" class="inline" data-once data-confirm-danger data-confirm-title="Отменить отправку?" data-confirm="Снимутся только отметки, которые поставила эта отправка. Отмеченные раньше не тронутся. Всё пишется в журнал заказа." data-confirm-ok="Отменить отправку"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" data-km-unsend>Отменить отправку</button></form>{% endif %}
 {% if f.status in ("new", "draft") and can_post("orders_km_file_delete") %}<form method="post" action="/orders/km/files/{{ f.id }}/delete" class="inline" data-once data-confirm-danger data-confirm-title="Удалить файл?" data-confirm="Файл не отправлен. Он удалится, в «Истории» останется запись: кто и когда удалил." data-confirm-ok="Удалить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" data-km-delete>Удалить</button></form>{% elif f.status == "sent" %}<span class="small muted" data-km-no-delete>Удалить: сначала «Отменить отправку»</span>{% endif %}
-<button class="btn btn--secondary" disabled title="после подключения почты">Отправить письмом</button>
+{% if f.kind == "answer" and f.status != "deleted" and can_post("orders_km_edited_upload") %}<form method="post" action="/orders/km/edited" enctype="multipart/form-data" class="inline" data-once data-km-edited-upload>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="parent" value="{{ f.id }}"><input type="file" name="file" accept=".xlsx" required aria-label="Исправленный ответ .xlsx"> <button class="btn btn--secondary">Загрузить исправленный ответ</button></form>{% endif %}
+{% if f.summary.get("replaced_by") %}<span class="small" data-km-replaced>Заменён <a href="/orders/km/files/{{ f.summary.replaced_by }}">исправленным ответом</a></span>{% endif %}
+{% if f.kind == "edited" and f.summary.get("parent") %}<a class="btn btn--secondary" href="/orders/km/files/{{ f.summary.parent }}">Исходный файл №{{ f.summary.parent_no }}</a>{% endif %}
+{% if can_post("orders_km_file_mail") %}<a class="btn btn--secondary" href="/orders/km/files/{{ f.id }}/mail" data-km-mail-send>Отправить файл письмом</a>{% endif %}
 </div>
+{% if peek %}<section class="card"><details{% if f.kind == "ours" %} open{% endif %} data-km-file-peek><summary class="card-head" style="cursor:pointer"><h3>Предпросмотр файла: первые строки и «Итого»</h3></summary>{{ peek_table(peek.heads, peek.rows, peek.totals, peek.more) }}</details></section>{% endif %}
 {% if f.kind == "answer" %}
 <section class="card"><div class="card-body" data-km-totals><b>Итого: Списать {{ totals.sold or 0 }} · Не списывать {{ totals.keep or 0 }}{% if totals.returned %} · Вернули {{ totals.returned }}{% endif %} · Не заказ ИМ {{ totals.left or 0 }}</b> (всего в файле {{ totals.pieces or 0 }} шт){% if totals.unknown %}<div class="small text-err">Склад не распознан: {{ totals.unknown|join(", ") }} — шины сверены без точки, проверьте склад.</div>{% endif %}{% for n in totals.notes or [] %}<div class="small">Комментарий: {{ n }}</div>{% endfor %}</div></section>
 <section class="card"><div class="table-x"><table class="table" data-km-preview>

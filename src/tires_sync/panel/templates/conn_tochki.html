@@ -3,6 +3,7 @@
 {% block title %}Подключения · 4 точки{% endblock %}
 {% block content %}
 {% include "_conn_tabs.html" %}
+{% set sw = tochki_supplier %}{% include "_supplier_switch.html" %}
 {% if not tochki_cfg.supplier_id %}<div class="flash flash--err" role="alert" data-tochki-no-row>{{ icon("alert") }}<div class="flash-text"><b>Не выбрана строка поставщика — каталог и остатки 4 точек не загружаются.</b> Выберите её ниже в поле «Поставщик в каталоге» и сохраните.</div></div>{% endif %}
 <section class="card">
 {% if can_post("connections_tochki") %}<form method="post" action="/connections/tochki">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}

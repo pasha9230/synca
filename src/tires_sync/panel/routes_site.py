@@ -3,6 +3,8 @@ only the sha256 is kept, a new key revokes the old one, none issued — always r
 errors {error, message}; a body of 1 MB at most; a POST with `Idempotency-Key` answers a repeat with the reply it had (another body: 422).
 Stage 2 (site_catalog, site_orders, site_hooks): GET /catalog, /catalog/changes, /catalog/<id>, /offers, /points, POST /orders/quote,
 POST /orders, GET /orders/changes, GET /orders/<id>, POST /orders/<id>/cancel; the webhooks go from the minutely timer (cli chats-sync).
+Stage 3: PATCH /orders/<id> (the client's change before the supplier, If-Match), POST /clients, the webhook offer.unavailable. /bookings is
+not made: the owner cancelled the booking of the mounting (2026-12-01, a live queue at the points).
 Routes of stage 1: GET /health, POST /callbacks («Перезвоните мне»), POST /leads («Стать партнёром» → «B2B → Заявки»), POST /orders/<id>/notices («Уведомления клиенту»). The panel's side:
 «Подключения → Сайт» (the key, the settings), the status of a request in «Задачи», «Позвонили клиенту» in the card of an order."""
 from __future__ import annotations
@@ -187,6 +189,21 @@ def order_get(order_id):
             raise site_api.ApiError(404, "not_found", "нет заказа")
         return jsonify(found)
     return _get(handle)
+
+
+@api.route("/orders/<int(signed=True):order_id>", methods=["PATCH"])
+def order_patch(order_id):
+    """Stage 3: the client's change before the supplier (site_orders.update); If-Match — the version the site saw."""
+    def handle(conn, data):
+        version = site_orders.if_match(request.headers.get("If-Match"))
+        return site_orders.update(conn, order_id, site_orders.parse_patch(data), version, local_iso())
+    return _post(handle)
+
+
+@api.route("/clients", methods=["POST"])
+def clients_upsert():
+    """Stage 3: the client of a phone (site_orders.upsert_client)."""
+    return _post(lambda conn, data: site_orders.upsert_client(conn, data, local_iso()))
 
 
 @api.route("/orders/<int(signed=True):order_id>/cancel", methods=["POST"])

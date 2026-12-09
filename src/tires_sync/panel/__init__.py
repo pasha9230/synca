@@ -22,16 +22,19 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
-    "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed",   # the site of the shop (site_api, routes_site): local_iso
+    "supplier_mail_template", "supplier_mail_sent",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
+    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route",   # the bot-seller (bot.py, routes_bot): local_iso
+    "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
+    "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "tiktak_add", "tiktak_update", "tiktak_switch", "tiktak_delete", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
-    "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "clients_linked", "critical", "id_scheme",
+    "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "client_share_created", "clients_linked", "critical", "id_scheme",
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
     "order_chain_link", "order_chain_unlink", "order_chat_link", "order_chat_unlink", "order_delete", "order_item_mim", "order_item_purchase", "order_merge", "order_mim_extra", "order_rate", "order_source_point", "point_adjust", "point_adjust_cancel", "point_close", "point_close_cancel", "point_paid", "point_paid_cancel", "point_paid_request", "point_paid_request_closed", "point_rate",
     "order_no_arrival", "order_no_arrival_undone", "order_delete_arrived", "order_done_empty", "return_unagreed", "oth_storage_unreturn", "point_item_fix", "point_item_fix_undone",
-    "order_restore", "order_unmerge", "oth_return", "oth_return_undo", "orders_bulk_delete", "orders_bulk_move", "orders_bulk_undo", "orders_cleanup_new", "orders_empty_delete", "orders_fill_responsible", "orders_km_mark", "orders_km_answer", "orders_km_auto", "orders_km_file", "orders_km_schedule", "orders_km_sent", "orders_km_unsent", "orders_km_unmark", "orders_km_file_delete",
+    "order_restore", "order_unmerge", "oth_return", "oth_return_undo", "orders_bulk_delete", "orders_bulk_move", "orders_bulk_undo", "orders_cleanup_new", "orders_empty_delete", "orders_fill_responsible", "orders_km_mark", "orders_km_answer", "orders_km_auto", "orders_km_file", "orders_km_schedule", "orders_km_columns", "orders_km_brands", "orders_km_sent", "orders_km_unsent", "orders_km_unmark", "orders_km_file_delete",
     "oth_act_file_added", "oth_act_file_deleted", "oth_act_file_replaced", "oth_act_signed", "oth_buyer_found", "oth_not_taken", "oth_back_on_sale", "oth_sold_early", "oth_issued_early", "oth_return_cancelled", "oth_marks_back", "oth_client_swap", "oth_detach", "oth_item_to_return", "oth_manual_no_id", "oth_manual_no_price",
     "reserve_words", "oth_new_client", "oth_numbers", "oth_reattach", "oth_return_agreed", "oth_return_amount", "oth_return_unagreed", "oth_split", "oth_storage_back", "order_partial_issue",
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
@@ -89,6 +92,8 @@ def create_app(config: dict) -> Flask:
     app.config.setdefault("SECRET_BOX", load_box(app.config.get("SECRET_KEY_FILE")))
     from .. import reliability                                      # the breaker of the outside services keeps its state in this base
     reliability.bind(app.config["DB_PATH"], reliability.owner_alert(lambda: app.config.get("SECRET_BOX")))
+    from .. import tg_route                                            # the way to Telegram (a relay / a proxy, «Подключения → Боты»)
+    tg_route.bind(app.config["DB_PATH"], lambda: app.config.get("SECRET_BOX"))
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
     from flask import request as _request
     from flask.sessions import SecureCookieSessionInterface
@@ -97,7 +102,7 @@ def create_app(config: dict) -> Flask:
         """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session."""
 
         def save_session(self, app, session, response):
-            if _request.path.startswith(("/s/", "/hook/")) or is_agent_path(_request.path):
+            if _request.path.startswith(("/s/", "/p/", "/hook/")) or is_agent_path(_request.path):
                 return None
             return super().save_session(app, session, response)
 
@@ -374,6 +379,17 @@ def create_app(config: dict) -> Flask:
     @app.after_request
     def security_headers(response):
         from flask import g, request
+        if request.path.startswith("/p/"):
+            # the buyer's page of a client's set (routes_client_share): no cookies, no indexing, no referrer, its own form only
+            response.headers.pop("Set-Cookie", None)
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+            return response
         if request.path.startswith("/s/"):
             # the public client page: no cookies, no indexing, no referrer, nothing but our own pictures and styles
             response.headers.pop("Set-Cookie", None)
@@ -394,7 +410,8 @@ def create_app(config: dict) -> Flask:
             "frame-ancestors 'none'")
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
-                                "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view") \
+                                "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
+                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (
@@ -403,7 +420,7 @@ def create_app(config: dict) -> Flask:
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 
-    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
+    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
 
     routes.register(app)
     tour.register(app)
@@ -426,6 +443,7 @@ def create_app(config: dict) -> Flask:
     routes_orders.register(app)
     routes_order_cleanup.register(app)
     routes_km.register(app)
+    routes_supplier_mail.register(app)
     routes_order_bulk.register(app)
     routes_chats.register(app)
     from . import routes_handovers
@@ -485,6 +503,8 @@ def create_app(config: dict) -> Flask:
     routes_unsent.register(app)
     from . import routes_site                                          # the API of the site of the shop, «Подключения → Сайт» (2026-12-07)
     routes_site.register(app)
+    from . import routes_bot                                           # the bot-seller: «Подключения → Боты», «Чаты → Бот» (2026-12-08)
+    routes_bot.register(app)
     from . import routes_order_webmim
     routes_order_webmim.register(app)
     from . import routes_autosend
@@ -494,6 +514,8 @@ def create_app(config: dict) -> Flask:
     from . import routes_receipt
     routes_receipt.register(app)
     routes_shop.register(app)
+    from . import routes_client_share
+    routes_client_share.register(app)          # «Поделиться», «Управление ценами», the buyer's page /p/ (2026-12-08)
     routes_client_terms.register(app)
     from . import routes_b2b_clients
     routes_b2b_clients.register(app)

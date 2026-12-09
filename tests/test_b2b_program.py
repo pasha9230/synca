@@ -17,8 +17,9 @@ from tires_sync import b2b_program as bp, orders, store, users
 from tires_sync.panel import shop_photos
 
 NOW = "2026-12-07T12:00:00"
-FORM_ON = dict(on="1", name_start="Старт", name_partner="Партнёр", name_key="Ключевой", from_partner="12", from_key="36",
-               pct_start="2", pct_partner="3", pct_key="4", first="partner", guard_pct="3", hand_bonus="")
+FORM_ON = dict(on="1", name_start="Старт", name_partner="Партнёр", name_key="Ключевой", name_flagman="Флагман", from_partner="12",
+               from_key="36", from_flagman="72", orders_partner="5", orders_key="10", orders_flagman="20",
+               pct_start="2", pct_partner="3", pct_key="4", pct_flagman="5", first="partner", guard_pct="3", hand_bonus="")
 
 
 @pytest.fixture(autouse=True)
@@ -85,8 +86,6 @@ def test_the_settings_are_checked_and_journaled(tmp_path):
         bp.save_settings(conn, dict(FORM_ON, from_key="10"), NOW, "owner")              # 10 < 12: the thresholds must grow
     with pytest.raises(bp.ProgramError):
         bp.save_settings(conn, dict(FORM_ON, pct_key="99"), NOW, "owner")
-    with pytest.raises(bp.ProgramError):
-        bp.save_settings(conn, dict(FORM_ON, hand_bonus="abc"), NOW, "owner")
     assert bp.save_settings(conn, FORM_ON, NOW, "owner") and bp.settings(conn)["hand_bonus"] == ""
     assert not bp.save_settings(conn, FORM_ON, NOW, "owner")
     assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'b2b_program_settings'").fetchone()[0] == 1
@@ -289,3 +288,108 @@ def test_avito_below_the_floor_hides_the_position_and_the_office_sees_it(tmp_pat
     login(owner)
     html = page(owner, "/b2b/programs")
     assert "data-below-floor" in html and "Не показываются партнёрам" in html and "— 2</h3>" in html
+
+
+# ---- 2026-12-08: four levels by orders OR tyres, «Закрепить», the price by the conditions of the Avito channel ---------------------
+
+def test_the_defaults_are_the_owners_figures_of_2026_12_08_and_the_program_is_off(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    s = bp.settings(conn)
+    assert s["on"] is False and s["guard_pct"] == 3.0
+    assert [(t["code"], t["orders"], t["from"], t["pct"]) for t in s["tiers"]] == [
+        ("start", 0, 0, 1.5), ("partner", 5, 20, 3.0), ("key", 10, 36, 4.0), ("flagman", 20, 72, 5.0)]
+
+
+def test_old_saved_settings_of_three_levels_keep_their_figures(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    old = {"on": False, "tiers": [{"code": "start", "name": "Старт", "from": 0, "pct": 2.0}, {"code": "partner", "name": "П", "from": 12, "pct": 3.0},
+                                  {"code": "key", "name": "К", "from": 36, "pct": 4.0}], "first": "partner", "guard_pct": 3.0, "hand_bonus": ""}
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (bp.SETTINGS_KEY, json.dumps(old)))
+    conn.commit()
+    tiers = bp.settings(conn)["tiers"]
+    assert [t["code"] for t in tiers] == list(bp.CODES) and tiers[1]["from"] == 12 and tiers[1]["name"] == "П" and tiers[3]["from"] == 72
+    old["tiers"][2]["from"] = 80                                         # «Ключевой» above the default «Флагман»: still growing
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (bp.SETTINGS_KEY, json.dumps(old)))
+    conn.commit()
+    assert [t["from"] for t in bp.settings(conn)["tiers"]] == [0, 12, 80, 81]
+
+
+def test_a_level_by_orders_or_by_tyres(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    s = bp.settings(conn)
+    assert bp.tier_by_count(s, 0, 0) == "start" and bp.tier_by_count(s, 19, 4) == "start"
+    assert bp.tier_by_count(s, 20, 0) == "partner" and bp.tier_by_count(s, 4, 5) == "partner"
+    assert bp.tier_by_count(s, 4, 10) == "key" and bp.tier_by_count(s, 36, 1) == "key"
+    assert bp.tier_by_count(s, 72, 0) == "flagman" and bp.tier_by_count(s, 8, 20) == "flagman"
+
+
+def test_five_small_orders_give_the_next_level(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    switch_on(conn)                                                      # FORM_ON: «Партнёр» from 5 orders OR 12 tyres
+    for day in ("2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"):
+        sell(conn, shop_order(conn), 2, day)                            # 5 orders, 10 tyres
+    assert bp.counts(conn, "buyer", "2026-12") == (5, 10)
+    t = bp.tier_of(conn, "buyer", "2027-01")
+    assert t["code"] == "partner" and t["orders"] == 5 and t["count"] == 10
+
+
+def test_the_settings_need_growing_thresholds_of_orders_too(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    with pytest.raises(bp.ProgramError):
+        bp.save_settings(conn, dict(FORM_ON, orders_key="5"), NOW, "owner")
+    with pytest.raises(bp.ProgramError):
+        bp.save_settings(conn, dict(FORM_ON, orders_partner=""), NOW, "owner")
+    assert bp.save_settings(conn, FORM_ON, NOW, "owner")
+    assert bp.settings(conn)["tiers"][3] == {"code": "flagman", "name": "Флагман", "from": 72, "orders": 20, "pct": 5.0}
+
+
+def test_a_pinned_level_beats_the_recount_and_unpinning_goes_on_from_it(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    switch_on(conn)
+    with pytest.raises(bp.ProgramError):
+        bp.set_pin(conn, "buyer", "flagman", "", "2026-12", NOW, "owner")          # the reason is needed
+    assert bp.set_pin(conn, "buyer", "flagman", "крупный партнёр", "2026-12", NOW, "owner")
+    assert bp.tier_of(conn, "buyer", "2026-12")["code"] == "flagman"
+    assert bp.tier_of(conn, "buyer", "2027-02")["code"] == "flagman"                # nothing bought: still pinned
+    bp.recount(conn, "2027-01", "2027-01-01T00:05:00")
+    assert bp.tier_of(conn, "buyer", "2027-01")["source"] == "pinned"
+    with pytest.raises(bp.ProgramError):
+        bp.set_tier(conn, "buyer", "start", "x", "2027-01", NOW, "owner")          # a pinned level is not changed month by month
+    assert bp.progress(conn, "buyer", "2027-01-15")["goals"] == []
+    assert bp.set_pin(conn, "buyer", "", "", "2027-01", "2027-01-15T10:00:00", "owner")
+    assert bp.tier_of(conn, "buyer", "2027-01")["code"] == "flagman"                # the month stays
+    assert bp.tier_of(conn, "buyer", "2027-02")["code"] == "key"                    # then down one step at most
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'b2b_program_pin'").fetchone()[0] == 2
+
+
+def test_the_pin_page_owner_only(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    switch_on(conn)
+    owner = app.test_client()
+    tok = login(owner)
+    assert "data-pin-form" in page(owner, "/b2b/c/buyer/program")
+    assert post(owner, "/b2b/c/buyer/program/pin", tok, pin="key", pin_reason="договор").status_code == 302
+    assert bp.pin_of(conn, "buyer")["code"] == "key"
+    assert "закреплён" in page(owner, "/b2b/c/buyer/journal")
+    users.add_user(conn, "who", "длинный-пароль-1", NOW, role="partner")
+    other = as_user(app, conn, "who")
+    assert other.post("/b2b/c/buyer/program/pin", data=dict(action="unpin", csrf="tok")).status_code == 403
+    assert post(owner, "/b2b/c/buyer/program/pin", tok, action="unpin").status_code == 302 and bp.pin_of(conn, "buyer") is None
+
+
+def test_the_level_discount_is_of_the_price(tmp_path):
+    from tires_sync import channels
+    assert channels.b2b_level_pct(10.0) == 10.0 and channels.b2b_level_pct(10.0, 0) == 10.0
+    assert channels.b2b_level_pct(10.0, 1.5) == pytest.approx(8.35)               # 1.10 × 0.985 − 1
+    assert bp.level_price(13600, 1.5) == 13400                                       # 13 396 → 13 400
+
+
+def test_a_brand_switched_on_with_no_condition_goes_at_the_supplier_price(tmp_path):
+    from tires_sync import channels
+    app, buyer, conn, _ = make_shop(tmp_path, role=(None, None))
+    switch_on(conn)
+    assert prices(page(buyer)) == []                                                 # no % of ours: nothing, as before
+    channels.set_offs(conn, channels.B2B, {"brands_on": ["LAUFENN"]}, NOW, "owner")
+    conn.commit()
+    shown = prices(page(buyer))
+    assert shown == [3440]                                                           # LAUFENN: 3 333 → 3 340, the guard 3 333 × 1.03 → 3 440

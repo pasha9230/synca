@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{# «B2B» → a client → «Оплаты» (routes_b2b_clients, b2b_money; the owner 2026-12-08): the balance, the debt, the limit; the orders of the
+   client's catalog with the payment of each (from the balance or paid apart); the advances; the journal of the money with «Отменить».
+   The administrator changes, the partner looks. #}
+{% block title %}Оплаты · {{ card.name or login }} · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_client_head.html" %}
+{% set edit = can_post("b2b_money_pay") %}
+<section class="card"><div class="card-body stack" data-money-summary>
+<div class="row" style="gap:var(--s-5);flex-wrap:wrap">
+<div><div class="small muted">Баланс (аванс)</div><div style="font-size:1.4em"><b data-balance>{{ sm.balance|money }}</b></div></div>
+<div><div class="small muted">Долг</div><div style="font-size:1.4em"><b data-debt>{{ sm.debt|money }}</b></div><div class="small muted">неоплаченные выполненные заказы минус баланс</div></div>
+<div><div class="small muted">Лимит</div><div style="font-size:1.4em"><b data-limit>{{ sm.limit|money }}</b></div><div class="small muted">{% if sm.limit_manual %}задан вручную{% else %}по уровню «{% for t in tiers if t.code == sm.level %}{{ t.name }}{% endfor %}»{% endif %}; осталось {{ sm.left|money }}{% if not s.on %} · лимит выключен в «Настройках»{% endif %}</div></div>
+</div>
+{% if sm.over > 0 %}<div class="alert alert--warn" data-overpaid>Переплата {{ sm.over|money }}: заказ отменён, удалён или стал дешевле после оплаты. Верните её на баланс кнопкой «Вернуть на баланс» у заказа (тогда она оплатит следующие заказы) или верните клиенту через «Списать с баланса».</div>{% endif %}
+<p class="small muted" style="margin:0">Заказы считаются с {{ s.since[8:10] }}.{{ s.since[5:7] }}.{{ s.since[:4] }}. Неоплачено всего (выполненные и в работе, минус баланс): {{ sm.used|money }}.</p>
+{% if edit %}<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+<form method="post" action="/b2b/c/{{ login }}/money/deposit" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-deposit><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Зачислить аванс, ₽</span><input class="input" name="amount" inputmode="decimal" size="10" required></label>
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}"></label>
+<label class="field"><span class="label">Куда пришли деньги (ДДС)</span><select class="select" name="wallet">{% for w in wallets %}<option value="{{ w.key }}"{% if w.key == wallet0 %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</select></label>
+<label class="field" style="min-width:180px"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label>
+<button class="btn btn--primary">Зачислить</button></form>
+<form method="post" action="/b2b/c/{{ login }}/money/settle"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" title="Оплатить выполненные заказы с баланса, сначала старые">Оплатить с баланса</button></form>
+</div>
+<details><summary class="small">Вернуть или списать деньги с баланса</summary>
+<form method="post" action="/b2b/c/{{ login }}/money/withdraw" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" size="10" required></label>
+<label class="field"><span class="label">Откуда отдали деньги (ДДС)</span><select class="select" name="wallet">{% for w in wallets %}<option value="{{ w.key }}"{% if w.key == wallet0 %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</select></label>
+<label class="field" style="flex:1;min-width:200px"><span class="label">Причина (в журнал)</span><input class="input" name="comment" maxlength="300" required></label>
+<button class="btn btn--secondary">Списать</button></form></details>
+<form method="post" action="/b2b/c/{{ login }}/money/limit" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-limit-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Лимит вручную, ₽ (пусто — по уровню)</span><input class="input" name="limit" inputmode="numeric" size="10" value="{{ sm.limit if sm.limit_manual else '' }}"></label>
+<button class="btn btn--secondary">Сохранить лимит</button></form>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-body stack" data-money-orders>
+<h3 style="margin:0">Заказы и оплата</h3>
+{% if rows %}<div class="table-x"><table class="table"><thead><tr><th>Заказ</th><th>Этап</th><th class="num">Сумма</th><th class="num">Оплачено</th><th>Оплата</th>{% if edit %}<th>Записать оплату</th>{% endif %}</tr></thead><tbody>
+{% for o in rows %}<tr{% if o.state == "cancelled" %} class="muted"{% endif %} data-order="{{ o.id }}"><td>{% if o.stage == "Удалён" %}№{{ o.id }}{% else %}<a href="/orders/{{ o.id }}">№{{ o.id }}</a>{% endif %}<br><span class="small muted">{{ o.created_at|day }}</span></td>
+<td class="small">{{ o.stage }}{% if o.state == "sold" %} <span class="badge badge--neutral">к оплате</span>{% endif %}</td>
+<td class="num">{{ o.total|money }}</td><td class="num">{{ o.paid|money }}{% if o.outside %}<br><span class="small muted">из них {{ o.outside|money }} — перевод на карту / предоплата</span>{% endif %}</td>
+<td>{% if o.state == "cancelled" %}<span class="small">отменён</span>{% elif o.pay == "paid" %}<span class="badge badge--ok">{{ o.pay_word }}</span>{% elif o.pay == "partial" %}<span class="badge badge--warn">{{ o.pay_word }}</span>{% else %}<span class="badge badge--neutral">{{ o.pay_word }}</span>{% endif %}{% if o.due > 0 %}<br><span class="small muted">осталось {{ o.due|money }}</span>{% endif %}{% if o.over > 0 %}<br><span class="badge badge--warn">переплата {{ o.over|money }}</span>{% endif %}</td>
+{% if edit %}<td>{% if o.over > 0 %}<form method="post" action="/b2b/c/{{ login }}/money/refund/{{ o.id }}" data-refund><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Вернуть на баланс</button></form>{% endif %}{% if o.state != "cancelled" and o.due > 0 %}<form method="post" action="/b2b/c/{{ login }}/money/pay/{{ o.id }}" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<input class="input" name="amount" inputmode="decimal" size="8" placeholder="{{ o.due|round(2) }}" aria-label="Сумма оплаты заказа №{{ o.id }}">
+<select class="select" name="source" aria-label="Откуда оплата"><option value="manual">оплачен отдельно</option><option value="balance">с баланса</option></select>
+<select class="select" name="wallet" aria-label="Куда пришли деньги (для «оплачен отдельно»)">{% for w in wallets %}<option value="{{ w.key }}"{% if w.key == wallet0 %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</select>
+<button class="btn btn--secondary btn--sm">Записать</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+<p class="small muted" style="margin:0">Деньги аванса и «оплачен отдельно» попадают в «Финансы → ДДС» днём отметки в выбранный кошелёк; оплата с баланса денег не двигает. Переплата отменённого заказа сама возвращается на баланс. Сумма пусто — записывается весь остаток («Оплачен»). Часть суммы — «Оплачен частично». Деньги на балансе раз в час сами оплачивают выполненные заказы (сначала старые): чтобы вернуть аванс, сначала отмените его оплаты и спишите деньги с баланса.</p>
+{% else %}<p class="muted" style="margin:0">Заказов с {{ s.since[8:10] }}.{{ s.since[5:7] }}.{{ s.since[:4] }} нет.</p>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-body stack" data-money-journal>
+<h3 style="margin:0">Оплаты и авансы</h3>
+{% if entries %}<div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Что</th><th class="num">Сумма</th><th>Заказ</th><th>Кто</th>{% if edit %}<th></th>{% endif %}</tr></thead><tbody>
+{% for e in entries %}<tr{% if e.undone_at %} class="muted"{% endif %}><td class="small">{{ e.day[8:10] }}.{{ e.day[5:7] }}.{{ e.day[:4] }}</td>
+<td>{{ e.word }}{% if e.comment %}<br><span class="small muted">{{ e.comment }}</span>{% endif %}{% if e.undone_at %}<br><span class="small">отменено: {{ names.get(e.undone_by, e.undone_by) }}</span>{% endif %}</td>
+<td class="num">{% if e.kind in ("deposit", "refund") %}+{% else %}−{% endif %}{{ e.amount|money }}</td><td>{% if e.order %}<a href="/orders/{{ e.order }}">№{{ e.order }}</a>{% endif %}</td>
+<td class="small">{{ names.get(e.author, e.author) }}</td>
+{% if edit %}<td>{% if not e.undone_at %}<details><summary class="small">{{ "Отменить оплату" if e.kind in ("pay", "balance_pay") else "Отменить" }}</summary><form method="post" action="/b2b/c/{{ login }}/money/undo/{{ e.id }}" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="reason" maxlength="300" placeholder="причина" required aria-label="Причина отмены">{% if e.kind in ("pay", "balance_pay") %}<span class="small muted">Если деньги уже вернулись на баланс, возврат снимется вместе с оплатой.</span>{% endif %}<button class="btn btn--secondary btn--sm">Отменить запись</button></form></details>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Оплат и авансов пока нет.</p>{% endif %}
+</div></section>
+{% endblock %}

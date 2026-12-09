@@ -65,7 +65,9 @@ def written(conn, today: date) -> List[dict]:
     """«Списано»: the marked orders, the newest mark first; each {id, number, point, items, pieces, day, method, how, file_id, who}."""
     marks = {r[0]: r[1] for r in conn.execute("SELECT id, codes_written_off_at FROM order_card WHERE codes_written_off_at != ''")}
     lines = km_queue._lines(conn, sorted(marks), today)
-    events, files = _last_marks(conn), _sent_events(conn)
+    events, files, nos = _last_marks(conn), _sent_events(conn), km_files.numbers(conn)
+    edited = {f["id"]: "Исправленный ответ №%s%s" % (f["no"], " к файлу №%s" % f["summary"]["parent_no"] if f["summary"].get("parent_no") else "")
+              for f in km_files.list_files(conn, limit=1000) if f["kind"] == km_files.EDITED and f["no"]}
     out = []
     for card_id, day in marks.items():
         line = lines.get(card_id)
@@ -74,21 +76,23 @@ def written(conn, today: date) -> List[dict]:
         last = events.get(card_id)
         method = _is_set(last[3]) if last else None
         file_id = files.get(last[0]) if last and method == FILE else None
+        file_no = nos.get(file_id) if file_id else None
         if method is None:
             method, who = BEFORE, ""
         else:
             who = last[2]
         how = METHODS[method]
         if method == FILE:
-            how = "Файл №%d «Отправил»" % file_id if file_id else "Файл «%s» «Отправил»" % last[3][len(SENT_PREFIX):].strip("«» ")
+            how = (edited[file_id] if file_id in edited else "Файл №%d «Отправил»" % file_no) if file_no else "Файл «%s» «Отправил»" % last[3][len(SENT_PREFIX):].strip("«» ")
         out.append({"id": card_id, "number": line["number"], "point": line["point"], "point_id": line["point_id"], "items": line["items"],
-                    "pieces": line["pieces"], "day": day, "method": method, "how": how, "file_id": file_id, "who": who})
+                    "pieces": line["pieces"], "day": day, "method": method, "how": how, "file_id": file_id, "file_no": file_no, "who": who})
     out.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
     return out
 
 
 def filtered(rows: List[dict], query: str = "", since: str = "", until: str = "", method: str = "", file_id: Optional[int] = None) -> List[dict]:
-    """The search by № MIM (its digits), the day of the mark from / to, the way, the file whose «Отправил» put it («Файл №N»)."""
+    """The search by № MIM (its digits), the day of the mark from / to, the way, the file whose «Отправил» put it («Файл №N»: `file_id`
+    is that seen №)."""
     digits = re.sub(r"\D", "", query or "")
     out = []
     for r in rows:
@@ -98,7 +102,7 @@ def filtered(rows: List[dict], query: str = "", since: str = "", until: str = ""
             continue
         if method and r["method"] != method:
             continue
-        if file_id and r["file_id"] != file_id:
+        if file_id and r.get("file_no") != file_id:
             continue
         out.append(r)
     return out

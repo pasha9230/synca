@@ -1,0 +1,15 @@
+{# «Списание КМ → Сформировать сейчас» (routes_km.orders_km_file_now, km_files.preview_ours; the owner 2026-12-09): the file before it is made. #}
+{% extends "base.html" %}
+{% from "_km_peek.html" import peek_table %}
+{% block title %}Сформировать файл на списание · Списание КМ · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Файл на списание: предпросмотр</h1><p class="sub" data-km-make-total>{{ plan.orders }} {{ plural(plan.orders, "заказ", "заказа", "заказов") }}, {{ plan.lines }} {{ plural(plan.lines, "строка", "строки", "строк") }}, {{ plan.pieces }} шт{% if args.since or args.until %} · реализованы {% if args.since %}с {{ args.since|day }} {% endif %}{% if args.until %}по {{ args.until|day }}{% endif %}{% endif %}{% if args.older is not none %} · реализованы больше {{ args.older }} дн. назад{% endif %}. Файл ещё не создан.</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/km?tab=schedule">Назад</a></div></header>
+<section class="card"><div class="card-head"><h3>Первые строки и «Итого»</h3></div>{{ peek_table(plan.heads, plan.rows, [plan.total], plan.lines - plan.rows|length) }}</section>
+<form method="post" action="/orders/km/file/now" data-once>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="yes"><input type="hidden" name="cols" value="{{ plan.columns|join(',') }}">
+<input type="hidden" name="from" value="{{ args.since }}"><input type="hidden" name="to" value="{{ args.until }}"><input type="hidden" name="older" value="{{ '' if args.older is none else args.older }}">
+{% for i in plan.ids %}<input type="hidden" name="order" value="{{ i }}">{% endfor %}
+<button class="btn btn--primary" data-km-make-confirm>Сформировать файл</button></form>
+<p class="small muted">Колонки — из «Расписание и отправка → Колонки файла». Заказы, которые уже лежат в неотправленном файле, не берутся.</p>
+{% endblock %}

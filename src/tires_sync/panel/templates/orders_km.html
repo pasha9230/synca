@@ -1,5 +1,6 @@
 {# «Заказы → Списание КМ» (routes_km, km_queue; the owner 2026-12-07, stage 1): «Обзор», «К списанию», «Не реализовано». #}
 {% extends "base.html" %}
+{% from "_km_peek.html" import peek_table %}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block title %}Списание КМ · Tires Sync{% endblock %}
 {% macro qs(p=f.point_id, st=f.code, old=f.old, q=f.query) %}tab=queue{% if p %}&amp;p={{ p }}{% endif %}{% if st %}&amp;st={{ st }}{% endif %}{% if old %}&amp;old=1{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% endmacro %}
@@ -79,12 +80,19 @@
 <label class="field"><span class="label">Кто разбирается с «Не заказ ИМ»</span><input class="input input--sm" name="who" maxlength="40" value="{{ who }}" placeholder="имя, попадёт в ответ"></label>
 <button class="btn btn--primary">Загрузить файл MIM</button></form>
 <p class="small muted">Колонки «Наименование», «Склад», «Итог / Количество» панель найдёт сама; не нашла — попросит выбрать. Дата файла обязательна: пусто — возьмём дату, написанную в самом файле (если она там есть). Заказы, оформленные позже даты файла, не учитываются.</p></div></section>{% endif %}
-{% if drafts %}<section class="card"><div class="card-body small">Ждут выбора колонок: {% for d in drafts %}<a href="/orders/km/files/{{ d.id }}">{{ d.source_name }} ({{ d.created_at|short_dt }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</div></section>{% endif %}
+{% if can_post("orders_km_edited_upload") %}<section class="card"><div class="card-head"><h3>Исправленный ответ (правили руками в Excel)</h3></div><div class="card-body">
+<form method="post" action="/orders/km/edited" enctype="multipart/form-data" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-once data-km-edited-upload>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Файл .xlsx</span><input type="file" name="file" accept=".xlsx" required></label>
+<label class="field"><span class="label">Дата файла MIM</span><input class="input input--sm" type="date" name="day" required></label>
+<button class="btn btn--secondary">Загрузить исправленный ответ</button></form>
+<p class="small muted">Отметит заказы по вашему файлу: по каждой строке — решение и найденные заказы с галочками, сначала предпросмотр. Есть файл №N, который вы правили, — загружайте из его карточки: панель сама найдёт колонку с вашими правками.</p></div></section>{% endif %}
+{% if drafts %}<section class="card"><div class="card-body small">Ждут выбора колонок или подтверждения: {% for d in drafts %}<a href="/orders/km/files/{{ d.id }}">{{ d.source_name }} ({{ d.created_at|short_dt }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</div></section>{% endif %}
 <section class="card"><div class="card-head"><h3>Сформированные файлы</h3></div><div class="table-x"><table class="table" data-km-files>
 <thead><tr><th>Файл</th><th>Создан</th><th>Шт</th><th>Списать / не списывать / не заказ ИМ</th><th>Статус</th><th></th></tr></thead><tbody>
 {% for f in files %}<tr data-km-file="{{ f.id }}"><td><a href="/orders/km/files/{{ f.id }}">{{ f.title }}</a></td><td class="small">{{ f.created_at|short_dt }} · {{ "авто" if f.created_by == "авто" else "вручную" }}</td><td>{{ f.pieces }}</td>
 <td>{{ f.write_off }} / {{ f.keep }} / {{ f.foreign_pcs }}</td><td>{% if f.status == "sent" %}отправлен {{ f.sent_at|short_dt }}{% else %}<b>{{ f.status_name }}</b>{% endif %}</td>
-<td><a class="btn btn--secondary btn--xs" href="/orders/km/files/{{ f.id }}/download.xlsx">Скачать</a>{% if repeats.get(f.id) %} <span class="small text-err" data-km-repeat="{{ f.id }}">повторяет файл №{{ repeats[f.id] }}</span>{% endif %}
+<td><a class="btn btn--secondary btn--xs" href="/orders/km/files/{{ f.id }}/download.xlsx">Скачать</a>{% if repeats.get(f.id) %} <span class="small text-err" data-km-repeat="{{ f.id }}">повторяет файл №{{ nos.get(repeats[f.id], repeats[f.id]) }}</span>{% endif %}
 {% if f.status != "sent" and can_post("orders_km_file_delete") %}<form method="post" action="/orders/km/files/{{ f.id }}/delete" class="inline" data-once data-confirm-danger data-confirm-title="Удалить файл?" data-confirm="«{{ f.title }}» не отправлен. Файл удалится, в «Истории» останется запись: кто и когда удалил." data-confirm-ok="Удалить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs" data-km-delete="{{ f.id }}">Удалить</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">Файлов пока нет. Наш файл — кнопкой «Сформировать файл на списание» во вкладке «К списанию».</td></tr>{% endfor %}
 </tbody></table></div></section>
@@ -108,11 +116,44 @@
 <button class="btn btn--primary">Добавить расписание</button></form>{% endif %}
 </div></section>
 
+<section class="card"><div class="card-head"><h3>Сформировать сейчас</h3></div><div class="card-body">
+{% if can_post("orders_km_file_now") %}<form method="post" action="/orders/km/file/now" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-km-now>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Реализованы с</span><input class="input input--sm" type="date" name="from"></label>
+<label class="field"><span class="label">по</span><input class="input input--sm" type="date" name="to"></label>
+<label class="field"><span class="label">или старше, дней</span><input class="input input--sm" style="width:6em" type="number" min="0" max="9999" name="older" placeholder="напр. 7"></label>
+<button class="btn btn--primary">Предпросмотр</button></form>{% endif %}
+<p class="small muted">Берутся заказы из «К списанию» (кроме тех, что уже в неотправленном файле). «С / по» — дата реализации (вход в «Выполнено» / «Отправлен в ТК»); «старше N дней» — реализованы больше N дней назад; всё пусто — вся очередь. Сначала предпросмотр, файл — кнопкой «Сформировать файл».</p>
+</div></section>
+
+<section class="card"><div class="card-head"><h3>Колонки файла на списание</h3></div><div class="card-body">
+<form method="post" action="/orders/km/columns" data-km-columns>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="table-x"><table class="table small"><thead><tr><th>В файле</th><th>Порядок</th><th>Колонка</th><th>Заголовок в файле</th></tr></thead><tbody>
+{% for c in columns %}<tr data-km-col="{{ c.key }}"><td><input type="checkbox" name="col_{{ c.key }}" value="1"{% if c.on %} checked{% endif %}{% if not can %} disabled{% endif %} aria-label="{{ c.name }}"></td>
+<td><input class="input input--sm" style="width:4em" type="number" min="1" max="99" name="ord_{{ c.key }}" value="{{ c.order }}"{% if not can %} disabled{% endif %} aria-label="Порядок: {{ c.name }}"></td><td>{{ c.name }}</td><td class="muted">{{ c.head }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if can %}<button class="btn btn--primary">Сохранить колонки</button>{% endif %}
+</form>
+<p class="small muted">Отмеченные колонки идут в файл в порядке чисел «Порядок» (1 — первая). Действует и для кнопок, и для расписания. «Итого» внизу считает «Количество» и «Ожидаемый бонус ₽».</p>
+{% if not asked %}<p><a class="btn btn--secondary btn--xs" href="/orders/km?tab=schedule&amp;preview=1#next" data-km-next-ask>Предпросмотр файла из всей очереди</a></p>
+{% elif next_file %}<details open id="next" data-km-next-file><summary>Предпросмотр файла из всей очереди сейчас: {{ next_file.orders }} {{ plural(next_file.orders, "заказ", "заказа", "заказов") }}, {{ next_file.pieces }} шт</summary>{{ peek_table(next_file.heads, next_file.rows, [next_file.total], next_file.lines - next_file.rows|length) }}</details>{% else %}<p class="small muted">Очередь «К списанию» пуста (или всё уже в неотправленном файле) — предпросмотра нет.</p>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-head"><h3>Написания брендов в файлах MIM</h3></div><div class="card-body">
+<form method="post" action="/orders/km/brands" data-km-brands>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">По строке: как в файле MIM = как в панели</span><textarea class="input" name="brands" rows="4" maxlength="8000" placeholder="Кумхо = Kumho"{% if not can %} disabled{% endif %}>{{ brands }}</textarea></label>
+{% if can %}<button class="btn btn--primary">Сохранить написания</button>{% endif %}
+</form>
+<p class="small muted">Позиция файла MIM ищется сначала по «RN модификации» и «Код производителя» (ИTS77956 → TS77956 = код позиции заказа), потом по наименованию: без регистра и лишних пробелов, «-» и «.» не важны, бренд кириллицей = латиницей. Уже знает: {% for k, v in builtin|dictsort %}{{ k }} = {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}. Модели не склеиваются (Nord Frost 100 ≠ 200).</p>
+</div></section>
+
 <section class="card"><div class="card-head"><h3>Что присылать и когда напоминать</h3></div><div class="card-body">
 <form method="post" action="/orders/km/settings" data-km-settings>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <p><label><input type="checkbox" name="send_file" value="1"{% if s.send_file %} checked{% endif %}{% if not can %} disabled{% endif %}> Прислать файл: задача + Telegram администратору</label></p>
-<p><label><input type="checkbox" disabled data-km-mail-switch> Отправлять письмом менеджеру сам</label> <span class="small muted">после подключения почты</span></p>
+<p><label><input type="checkbox" name="mail_auto" value="1"{% if s.mail_auto %} checked{% endif %}{% if not can %} disabled{% endif %} data-km-mail-switch> Отправлять файл по расписанию письмом сам и ставить «Отправил»</label> <span class="small muted" data-km-mail-defaults>письмо: {{ mail_defaults }} (меняет администратор в <a href="/connections/mail#defaults">«Подключения → Почта»</a>); не ушло — задача и Telegram, как без письма</span></p>
 <p><label><input type="checkbox" name="remind_unsent" value="1"{% if s.remind_unsent %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: файл на списание не отправлен</label> — через <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="unsent_days" value="{{ s.unsent_days }}"{% if not can %} disabled{% endif %}> дн.</p>
 <p><label><input type="checkbox" name="remind_answer" value="1"{% if s.remind_answer %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: нет ответа на файл MIM</label> — через <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="answer_days" value="{{ s.answer_days }}"{% if not can %} disabled{% endif %}> дн.</p>
 <p><label><input type="checkbox" name="remind_old" value="1"{% if s.remind_old %} checked{% endif %}{% if not can %} disabled{% endif %}> Напомнить: заказы ждут списания</label> — дольше <input class="input input--sm" style="width:5em" type="number" min="1" max="{{ days_max }}" name="old_days" value="{{ s.old_days }}"{% if not can %} disabled{% endif %}> дн. (одно напоминание списком)</p>
@@ -121,15 +162,14 @@
 <p class="small muted">Напоминание — задача администратору и сообщение в Telegram (если Telegram настроен; пока в Telegram идёт только критичное — в колокольчик), с 9 до 21 по Москве, не чаще раза в сутки. Пока задача открыта, второе не приходит. Причина ушла (файл отправлен, заказы отмечены) — задача закрывается сама.</p>
 </div></section>
 
-<section class="card"><div class="card-head"><h3>Почта и шаблон письма (позже)</h3></div><div class="card-body">
+<section class="card"><div class="card-head"><h3>Почта и шаблон письма</h3></div><div class="card-body">
 <form method="post" action="/orders/km/mail" data-km-mail>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="row" style="gap:8px;flex-wrap:wrap">
-<label class="field"><span class="label">Кому (почта менеджера MIM)</span><input class="input input--sm" type="email" name="mail_to" maxlength="120" value="{{ s.mail_to }}" placeholder="name@example.com"{% if not can %} disabled{% endif %}></label>
-<label class="field"><span class="label">Копия (не обязательно)</span><input class="input input--sm" type="email" name="mail_cc" maxlength="120" value="{{ s.mail_cc }}"{% if not can %} disabled{% endif %}></label>
+<p class="small" style="margin:0;flex:1 1 100%" data-km-mail-who>От кого и кому по умолчанию: {{ mail_defaults }}. Меняет администратор в <a href="/connections/mail#defaults">«Подключения → Почта»</a>; при отправке файла можно выбрать другое.</p>
 <label class="field" style="flex:1 1 280px"><span class="label">Тема</span><input class="input input--sm" name="mail_subject" maxlength="200" value="{{ s.mail_subject }}"{% if not can %} disabled{% endif %}></label></div>
 <label class="field"><span class="label">Шаблон письма</span><textarea class="input" name="mail_body" rows="5" maxlength="3000"{% if not can %} disabled{% endif %}>{{ s.mail_body }}</textarea></label>
-<p class="small muted">Переменные: {% for v in vars %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. С какой почты — подключит администратор позже (пароль приложения вводит сам). Пока письма не отправляются.</p>
+<p class="small muted">Переменные: {% for v in vars %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. Кому пусто — письмо уйдёт менеджеру MIM из «Подключения → Почта». С какой почты — <a href="/connections/mail">«Подключения → Почта»</a> (администратор). Письмо уходит только кнопкой «Отправить файл письмом» у файла.</p>
 {% if can %}<button class="btn btn--primary">Сохранить</button>{% endif %}
 </form>
 {% if mail %}<div data-km-mail-preview style="margin-top:8px"><div class="small muted">Предпросмотр на последнем файле «{{ mail.file.title }}»:</div>

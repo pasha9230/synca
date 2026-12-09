@@ -41,8 +41,9 @@ STALE_KEY = "shop_tochki_stale_warned"         # the snapshot already written in
 def tochki_stale(app, conn) -> bool:
     """The 4tochki snapshot is older than TOCHKI_MAX_AGE (or its time is unknown): the hourly cycle refreshes it, in a feed or not
     (cli._load_tochki); an old one means the refresh fails. The first request that sees it writes a warning in the journal."""
-    sid = tochki_feed.config(conn)["supplier_id"]
-    if not sid:
+    cfg = tochki_feed.config(conn)
+    sid = cfg["supplier_id"]
+    if not sid or not cfg["on"]:                      # switched off: «Склад 2» shows nothing, its old load is no trouble
         return False
     loaded = tochki_feed.load_snapshot(app.config["UNLOAD_PATH"], sid)
     if loaded is None:
@@ -131,7 +132,13 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
     rows = [cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None, rules=sr)
             for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]]
     at = _at_points(conn, [i.offer.goods_id for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]], sr)
-    rows = [dict(r, at_points=at.get(i.offer.goods_id, [])) for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
+    from .. import client_prices                                  # «Рекомендованная» and «Ваша цена» (the owner 2026-12-08)
+    pricer = client_prices.Pricer(conn, login)
+    from .. import brand_info                                     # «Подробнее»: the site's texts of the brand, the two countries (2026-12-09)
+    lands = brand_info.Countries(conn)
+    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i),
+                 about=brand_info.texts(i.brand_label or i.brand), countries=lands.line(i))
+            for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
     if cart:
         have = shop_cart.cart(conn, login)
         rows = [dict(r, key=cc.photo_token(app.secret_key, i.offer.goods_id), in_cart=have.get(i.offer.goods_id, 0))
@@ -229,6 +236,8 @@ def _page(template: str, conn, login: str, **values):
     if ui_new():
         template = "shop2/" + template
         values.setdefault("orders_count", shop_cart.open_orders(conn, login))      # the digit on «Мои заказы» (the prototype)
+    from .. import client_share                                   # the bell of «Заявки покупателей» (2026-12-08)
+    values.setdefault("requests_new", client_share.new_count(conn, login))
     response = make_response(render_template(template, cart_count=len(shop_cart.cart(conn, login)), **values))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -335,9 +344,22 @@ def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field
 
 def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     """«Пункт выдачи по умолчанию» of «Личный кабинет» (the owner 2026-12-08): our points, the client's approved addresses, the choice."""
-    from .. import b2b_clients
+    from .. import b2b_clients, b2b_money, b2b_referral
+    may = b2b_referral.may_hand(conn, login)                   # «Передать клиента» of «Передаёт» (2026-12-08): the form and the bonuses
+    handed = b2b_referral.listing(conn, login=login, limit=30)
     return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
-            "pickup_error": pickup_error}
+            "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
+            "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None,
+            "level": _level(conn, login)}
+
+
+def _level(conn, login: str):
+    """«Мой уровень» of «Личный кабинет» (the owner 2026-12-09): while the programs are switched on — the level of this month, the orders
+    and tyres bought, what is left to the next level; the discount only for a client of «Продаёт» (its prices are the program's)."""
+    from .. import b2b_program
+    if not b2b_program.enabled(conn):
+        return None
+    return {"progress": b2b_program.progress(conn, login, local_iso()[:10]), "sells": b2b_program.models(conn, login)["sells"]}
 
 
 def _cart_new(conn, login: str) -> dict:
@@ -492,7 +514,7 @@ def register(app) -> None:
                                       expected_total=int(seen) if seen.isdigit() else None,
                                       extra=shop_cart.delivery_note(listed) if listed and not point else "")
         except (shop_cart.CartError, orders.OrderError) as err:
-            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f)), 400
+            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), limit=getattr(err, "info", None)), 400
         _after_order(app, conn, card_id, name, stamp)
         _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         flash("Заказ №%d принят, менеджер свяжется с вами." % card_id, "ok")
@@ -521,7 +543,7 @@ def register(app) -> None:
                                       stamp, expected_total=int(seen) if seen.isdigit() else None, extra=extra)
         except (shop_cart.CartError, orders.OrderError) as err:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), error_field=getattr(err, "field", ""),
-                         **_cart_new(conn, login)), 400
+                         limit=getattr(err, "info", None), **_cart_new(conn, login)), 400
         _after_order(app, conn, card_id, name, stamp)                   # the order is saved: its rules and its manager first
         _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         return redirect("/shop/orders/%d?placed=1" % card_id)              # the page says «Заказ №… принят» itself (no flash twice)
@@ -529,7 +551,9 @@ def register(app) -> None:
     @app.route("/shop/orders")
     def shop_orders_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login))
+        from .. import b2b_money
+        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login),
+                     pay=b2b_money.pay_words(conn, login))                  # «Оплата» of each order (2026-12-08)
 
     @app.route("/shop/orders/<order_id>")
     def shop_order_page(order_id):
@@ -537,8 +561,8 @@ def register(app) -> None:
         order = shop_cart.my_order(conn, login, order_id)
         if order is None:
             abort(404)                                          # another client's, not of the catalog, or no such: the same answer
-        from .. import b2b_program
-        return _page("shop_order.html", conn, login, order=order, confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
+        from .. import b2b_money, b2b_program
+        return _page("shop_order.html", conn, login, order=order, pay=b2b_money.order_pay(conn, order["id"]), confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
                      program_order=b2b_program.order_view(conn, order["id"]) if b2b_program.sells(conn, login) else None)
 
     @app.route("/shop/orders/<order_id>/cancel", methods=["POST"])
@@ -611,6 +635,14 @@ def register(app) -> None:
         f = request.form
         if f.get("part") == "pickup":
             return _profile_pickup(conn, login, f)
+        if f.get("part") == "referral":                        # «Передать клиента» (b2b_referral): the office takes it in «B2B → Передачи»
+            from .. import b2b_referral
+            try:
+                rid = b2b_referral.add(conn, login, f, now().isoformat(timespec="seconds"))
+                flash("Клиент передан (передача №%d): менеджер свяжется с ним." % rid, "ok")
+            except b2b_referral.ReferralError as err:
+                flash(str(err), "error")
+            return redirect("/shop/profile#referral")
         if ui_new():
             return _profile_new(conn, login, f)
         try:
@@ -649,6 +681,21 @@ def register(app) -> None:
             return redirect("/shop/cart")
         flash("Заявка отправлена: менеджер проверит адрес, статус — здесь же.", "ok")
         return redirect("/shop/profile#addresses")
+
+    @app.route("/shop/calc")
+    def shop_calc():
+        """«Шинный калькулятор» (tirecalc.py, the owner 2026-12-08): a GET form the server counts; our own script counts it on the fly."""
+        from .. import tirecalc
+        conn, login = get_conn(), current_user()["login"]
+        a, b = tirecalc.parse(request.args, "a", tirecalc.DEFAULT_A), tirecalc.parse(request.args, "b", tirecalc.DEFAULT_B)
+        g.shop_script = True                        # shop_calc.js: only our own script of /static (the CSP lets only it)
+        values = {"c": tirecalc.view(a, b), "note": tirecalc.NOTE, "widths": tirecalc.WIDTHS, "profiles": tirecalc.PROFILES,
+                  "diameters": tirecalc.DIAMETERS, "cart_count": len(shop_cart.cart(conn, login))}
+        if ui_new():
+            values["orders_count"] = shop_cart.open_orders(conn, login)
+        response = make_response(render_template("shop_calc.html", **values))     # one page for both views (the frame is the same)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.route("/shop/photo/<token>")
     def shop_photo(token):
