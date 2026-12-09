@@ -1289,6 +1289,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "finance_advance", "file_id", "INTEGER")
     from . import finance_split                                       # the owner 2026-12-03: the settings of «Раздел прибыли» → tables, once
     finance_split.move_settings(conn, moscow_iso())
+    try:                                                              # «Офис», «Точки», «B2B» (the owner 2026-12-08), once each
+        finance_split.ensure_auto_channels(conn, moscow_iso())
+    except Exception:                                                 # never the start of the panel over it: the next start tries again
+        conn.rollback()
+        import logging
+        logging.getLogger(__name__).exception("the channels «Офис», «Точки», «B2B» are not made")
     # «Настройки → Роли и права» (the owner 2026-12-01, roles.py): the own role of a person and the person's own ticks over the role;
     # NULL / '' = the built-in role as before (its rights: users.MATRIX). The old code reads `role` only: the основа of an own role.
     _add_column(conn, "panel_user_role", "role_id", "INTEGER")
