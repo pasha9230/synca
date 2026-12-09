@@ -23,6 +23,15 @@ def base(conn):
     conn.commit()
 
 
+def unknown(conn, order_id):
+    """The order in a chat of an Avito account without «Подпись в таблице заказов»: its channel stays unknown (an order without a chat
+    goes by «Откуда» since 2026-12-08: test_channel_by_source)."""
+    from tires_sync import connections
+    acc = connections.create_account(conn, "Без подписи %d" % order_id, NOW, "owner")
+    conn.execute("INSERT INTO avito_chat (account_id, chat_id, order_id) VALUES (?, ?, ?)", (acc, "u%d" % order_id, order_id))
+    conn.commit()
+
+
 # ---- the channel -----------------------------------------------------------------------------------------------------------------------
 
 def test_by_default_the_channel_is_found_as_before(tmp_path):
@@ -94,6 +103,7 @@ def test_the_report_page_gives_the_channel_choice_and_the_card_takes_it_back_to_
     from test_finance import app_of
     app, conn = app_of(tmp_path)
     base(conn)
+    unknown(conn, 1)
     client = app.test_client()
     tok = login(client)
     page = client.get("/finance/report?kind=custom&from=2026-11-16&to=2026-11-30").get_data(as_text=True)
@@ -114,6 +124,7 @@ def test_the_list_shows_and_filters_the_channel_and_the_side_panel_sets_it(w):  
     a = fs.settings(conn)["members"][0]["id"]
     fs.save_accounts(conn, [{"label": "Акк-1", "aliases": "", "shares": {a: "100"}}], NOW, "owner")
     conn.commit()
+    unknown(conn, ids["c"])
     client = w["app"].test_client()
     tok = login(client)
     r = post(client, "/orders/bulk/channel", tok, id=[str(ids["a"]), str(ids["b"])], channel=str(chan(conn, "Акк-1")), back="/orders?v=list")
