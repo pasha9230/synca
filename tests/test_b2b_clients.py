@@ -281,7 +281,7 @@ def test_the_old_checkout_offers_the_approved_addresses_too(tmp_path):
     add(client, keys(page(client))[0])
     cart = page(client, "/shop/cart")
     assert 'name="address_id"' in cart and 'name="address"' not in cart
-    r = checkout(client, address="", address_id=str(aid))
+    r = checkout(client, way="delivery", address="", address_id=str(aid))
     assert r.status_code == 302
     assert orders.get_card(conn, oid(r))["comment"].startswith("Доставка: Тест, пр. Третий, д. 7. Получатель: Кладовщик")
     assert conn.execute("SELECT place FROM shop_order WHERE order_id = ?", (oid(r),)).fetchone()[0] == "Тест, пр. Третий, д. 7"
