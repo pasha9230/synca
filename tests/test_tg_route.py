@@ -43,10 +43,10 @@ def test_the_values_are_checked():
     for bad in ("http://relay-test.example.com", "https://relay-test.example.com/?a=1", "https://" + "u:p" + "@relay-test.example.com", "relay"):
         with pytest.raises(ValueError):
             tg_route.clean_base(bad)
-    assert tg_route.clean_proxy(PROXY) == PROXY and tg_route.clean_proxy("https://proxy.example.com:8443") == "https://proxy.example.com:8443"
+    assert tg_route.clean_proxy(PROXY) == PROXY
     with pytest.raises(ValueError, match="SOCKS"):
         tg_route.clean_proxy("socks5://proxy.example.com:1080")
-    for bad in ("http://proxy.example.com", "ftp://proxy.example.com:21", "http://proxy.example.com:3128/x"):
+    for bad in ("https://proxy.example.com:8443", "http://proxy.example.com", "ftp://proxy.example.com:21", "http://proxy.example.com:3128/x"):
         with pytest.raises(ValueError):
             tg_route.clean_proxy(bad)
 
@@ -100,9 +100,11 @@ def test_the_page_saves_shows_hosts_only_and_checks(tmp_path):
         page = w["owner"].get("/connections/bots").get_data(as_text=True)
         assert "relay-test.example.com" in page and "secret-path" not in page and "pw-test" not in page and "Cloudflare" in page
         w["owner"].post("/connections/bots/telegram/token", data={"csrf": "tok", "token": TOKEN})
-        w["fake"].calls.clear()
+        tg_route._cache = (10 ** 9, {"base": "", "proxy": ""})        # another worker still holds «напрямую»: the check reads anew
+        seen = Fake()
+        w["app"].config["BOT_HTTP"] = seen
         w["owner"].post("/connections/bots/telegram/check", data={"csrf": "tok"})
-        assert w["fake"].named("getMe") and "Telegram отвечает" in w["owner"].get("/connections/bots").get_data(as_text=True)
+        assert seen.urls == [RELAY + "/bot%s/getMe" % TOKEN] and "Telegram отвечает" in w["owner"].get("/connections/bots").get_data(as_text=True)
         w["owner"].post("/connections/bots/telegram/route", data={"csrf": "tok", "clear_base": "1", "clear_proxy": "1"})
         assert tg_route.settings(w["conn"], w["app"].config["SECRET_BOX"]) == {"base": "", "proxy": ""}
     finally:

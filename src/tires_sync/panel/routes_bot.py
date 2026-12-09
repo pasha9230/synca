@@ -142,8 +142,8 @@ def register(app) -> None:
                     return ""
                 return request.form.get(name, "").strip() or None
             found = tg_route.save(conn, box, field("base"), field("proxy"), local_iso(), author())
-            flash("Связь с Telegram сохранена: %s." % ("через ретранслятор" if found["base"] else "напрямую") + (" и прокси" if found["proxy"] else "")
-                  + " Нажмите «Проверить связь».")
+            how = " и ".join(p for p in ("через ретранслятор" if found["base"] else "", "через прокси" if found["proxy"] else "") if p) or "напрямую"
+            flash("Связь с Telegram сохранена: %s. Нажмите «Проверить связь»." % how)
         except SecretKeyError:
             flash("Мастер-ключ недоступен: настройки не сохранены.", "error")
         except ValueError as err:
@@ -166,6 +166,8 @@ def register(app) -> None:
         if not tok:
             flash("Сначала сохраните токен бота: связь проверяется его именем.", "error")
             return redirect("/connections/bots#tg-route")
+        from .. import tg_route
+        tg_route.refresh()                        # «Сохранить» may have gone to another worker: read the settings anew
         try:
             me = bot_telegram.call(http(), tok, "getMe") or {}
             connections.record_check(conn, "tg_route", 0, True, "Telegram отвечает (бот @%s)" % (me.get("username") or "?"), local_iso())

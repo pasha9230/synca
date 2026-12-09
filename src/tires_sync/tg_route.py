@@ -80,7 +80,9 @@ def clean_proxy(value: str) -> str:
         port = parts.port
     except ValueError:
         port = None
-    if parts.scheme not in ("http", "https") or not parts.hostname or not port or parts.path not in ("", "/") or parts.query:
+    if parts.scheme == "https":
+        raise ValueError("Прокси: адрес вида http://… (связь с самим прокси идёт без шифрования; запросы к Telegram внутри — по https).")
+    if parts.scheme != "http" or not parts.hostname or not port or parts.path not in ("", "/") or parts.query:
         raise ValueError("Прокси: http://адрес:порт или http://логин:пароль@адрес:порт.")
     return value.rstrip("/")
 
@@ -102,6 +104,12 @@ def save(conn, box, base: Optional[str], proxy: Optional[str], now: str, author:
     global _cache
     _cache = (0.0, {})
     return new
+
+
+def refresh() -> None:
+    """Forget what this process read: the next call reads the base (another worker of the panel may have saved new settings)."""
+    global _cache
+    _cache = (0.0, {})
 
 
 def current() -> dict:
@@ -147,7 +155,10 @@ def _proxied(proxy: str):
         request = urllib.request.Request(address, data=body, method=method, headers=headers)
         try:
             with opener.open(request, timeout=timeout) as response:
-                return response.status, {k.lower(): v for k, v in response.headers.items()}, response.read(MAX_BODY)
+                data = response.read(MAX_BODY + 1)
+                if len(data) > MAX_BODY:
+                    raise OSError("ответ сервера слишком большой")
+                return response.status, {k.lower(): v for k, v in response.headers.items()}, data
         except urllib.error.HTTPError as err:
             try:
                 return err.code, {k.lower(): v for k, v in err.headers.items()}, err.read(MAX_BODY)
