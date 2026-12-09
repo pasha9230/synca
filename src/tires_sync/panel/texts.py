@@ -659,6 +659,7 @@ _MORE_TEXTS = {
         for t in ((d.get("now") or {}).get("tiers") or []) if isinstance(t, dict)),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
+    "supplier_switched": lambda d: "Поставщик «%s» %s" % (_q(d.get("name")), "включён" if d.get("on") else "выключен: его позиции нигде не используются"),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),
     "account_modes": lambda d: "Режимы, %s: чаты %s, фид %s" % (_acc(d), _on(d.get("chats"), "вкл.", "выкл."), _on(d.get("feed"), "вкл.", "выкл.")),
     "description_template_set": lambda d: "Шаблон описания, %s: %s" % (
