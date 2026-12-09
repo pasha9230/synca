@@ -653,7 +653,7 @@ def chat_link(value):
 
 
 RETURN_KINDS = {"client": "клиент вернул нам", "supplier": "возврат поставщику"}
-SOURCES = {"avito": "Авито", "repeat": "Повторное обращение", "pvz": "Передал ПВЗ", "shop": "Каталог клиента", "site": "Сайт"}     # shop: the client's cart (shop_cart)
+SOURCES = {"avito": "Авито", "repeat": "Повторное обращение", "pvz": "Передал ПВЗ", "shop": "Каталог клиента", "site": "Сайт", "bot": "Бот"}     # shop: the client's cart (shop_cart)
 DEAL_KINDS = {"webmim": "Через WebMIM (перемещение)", "stock": "Из наличия точки"}
 POINT_GOODS = "point"            # the code of a tyre of the point's stock the unload has not (a deal «stock» only); its purchase 0 = not given yet
 MARKS = {"settled_point_at": "Расчёт с точкой", "codes_written_off_at": "Списание кодов маркировки", "settled_supplier_at": "Расчёты с поставщиком"}

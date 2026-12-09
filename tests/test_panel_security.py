@@ -23,7 +23,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
     assert len(agent) == 9                                       # the photo agent: a bearer token instead of a session, 403 without it (work, run-done: test_photo_agent_run)
     site = {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/api/site/")}   # the site of the shop: its own bearer key, 403 without it
     assert site == {"site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
-        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel"}                     # (tests/test_site_api.py)
+        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel", "site_api.order_patch", "site_api.clients_upsert"}                     # (tests/test_site_api.py)
     agent |= site
     for rule in app.url_map.iter_rules():
         if "GET" in rule.methods and rule.rule != "/login" and rule.endpoint != "static" and rule.endpoint not in public | agent | status | invite:
@@ -51,9 +51,9 @@ def test_every_post_route_rejects_a_missing_csrf_token(tmp_path):
             assert "POST" not in rule.methods or client.post(concrete(rule), data={}).status_code == 403, rule.rule
         elif rule.endpoint == "buyer_want":                       # «Хочу эти шины» of a buyer: no session, the link's token (test_client_share)
             assert client.post(concrete(rule), data={}).status_code == 404, rule.rule
-        elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
+        elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook", "telegram_hook", "max_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
             assert client.post(concrete(rule), data={}).status_code == 400, rule.rule
-    assert sorted(r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/hook/")) == ["avito_hook", "vk_hook"]
+    assert sorted(r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/hook/")) == ["avito_hook", "max_hook", "telegram_hook", "vk_hook"]
 
 
 def test_build_app_requires_secrets_from_the_environment(tmp_path):

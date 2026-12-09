@@ -1122,6 +1122,21 @@ CREATE TABLE IF NOT EXISTS km_run (
 CREATE TABLE IF NOT EXISTS km_remind (
     event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
 );
+-- The bot-seller (bot.py, the owner 2026-12-04/08): a dialog of a buyer with the bot of one transport (tg — Telegram, max — Max): its chat,
+-- the name the messenger gives, the phone the buyer sent, the state of the search (JSON), the unread count of the office. bot_message: the
+-- journal of a dialog (dir in/out; author: '' the buyer or the bot, else the login who answered by hand; failed 1 — not delivered).
+-- bot_seen: the updates already taken (a messenger repeats one it thinks lost). New tables only.
+CREATE TABLE IF NOT EXISTS bot_dialog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, transport TEXT NOT NULL, chat_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    username TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0, UNIQUE (transport, chat_id)
+);
+CREATE TABLE IF NOT EXISTS bot_message (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, dir TEXT NOT NULL, text TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '', failed INTEGER NOT NULL DEFAULT 0, order_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
+CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
 """
 
 
