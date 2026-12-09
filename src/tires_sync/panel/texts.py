@@ -332,6 +332,20 @@ def _stopped(d: dict) -> str:
     return ", прервано (база занята)" if d.get("stopped") else ""
 
 
+def _base(d: dict, key: str) -> str:
+    """A base of the prices of a channel in words: the name kept with the record (channels.base_label), else — an older record — the words
+    of «general»/«own» or «аккаунт Авито №N» (never «general → avito:2», the review of #223)."""
+    name = d.get(key + "_name")
+    if name:
+        return str(name)
+    value = str(d.get(key) or "")
+    if value in ("general", "own"):
+        return {"general": "как общие", "own": "своя наценка"}[value]
+    if value.startswith("avito:") and value[6:].isdigit():
+        return "аккаунт Авито №%s" % value[6:]
+    return _q(value or None)
+
+
 def _acc(d: dict) -> str:
     return "аккаунт №%s" % _q(d.get("account_id", d.get("account")))
 
@@ -642,8 +656,8 @@ _MORE_TEXTS = {
         d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("was", 0), d.get("delta", 0),
         (" с %s" % d.get("from")) if d.get("planned") else ""),
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
-    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
-    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
+    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (_base(d, "was"), _base(d, "mode")),
+    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (_base(d, "was"), _base(d, "mode")),
     "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
         d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
         ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),
