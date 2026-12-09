@@ -10,7 +10,7 @@ try:
 except ImportError:          # gunicorn is installed on the server only
     _Logger = object
 
-_TOKEN = re.compile(r"(/(?:s|hook/(?:vk|avito))/)[^/\s?\"]+")
+_TOKEN = re.compile(r"(/(?:s|hook/(?:vk|avito|telegram|max))/)[^/\s?\"]+")
 _ACCOUNT = re.compile(r"(/(?:img|feed)/)[0-9a-fA-F]{32}(?=[/\s?\"]|$)")        # the feed token of an account (never «/feed/update»)
 # «q» after «?» or «&» (an address, the referer) or at the start (the atom of the query string); «%71» is «q» to Werkzeug
 _QUERY = re.compile(r"((?:^|[?&])(?:q|(?i:%71))=)[^&\s\"#]*")
