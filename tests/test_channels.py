@@ -392,3 +392,20 @@ def test_not_counted_switching_off_still_needs_the_tick(tmp_path, monkeypatch):
     assert channels.offs(conn, "avito:1")["brands"] == set()
     assert post(client, "/settings/channels/avito-1/export", tok, do="save", seen=seen, ack="1", **form).status_code == 302
     assert channels.offs(conn, "avito:1")["brands"] == {"PIRELLI"}
+
+
+def test_the_journal_names_the_base_of_the_prices_in_words(tmp_path):
+    """The review of #223: the general journal never shows «general → avito:2», but «как общие → <the account's name>»."""
+    from tires_sync.panel import texts
+    conn = store.connect(tmp_path / "j.db")
+    acc = conn.execute("INSERT INTO account (name, feed_token, created) VALUES ('Шины Тест', 'tj', '2026-10-01')").lastrowid
+    conn.commit()
+    channels.set_b2b_base(conn, "avito:%d" % acc, NOW, "owner")
+    channels.set_site_price_mode(conn, "own", NOW, "owner")
+    rows = {a: json.loads(d) for a, d in conn.execute("SELECT action, detail FROM audit WHERE action IN ('b2b_price_base', 'site_price_mode')")}
+    def text(action, detail):
+        return texts.audit_text({"action": action, "detail": detail})
+    assert text("b2b_price_base", rows["b2b_price_base"]) == "Основа цены панели клиента: как общие → Шины Тест"
+    assert text("site_price_mode", rows["site_price_mode"]) == "Цена на сайте: как общие → своя наценка"
+    old = {"channel": "b2b", "was": "general", "mode": "avito:2"}                  # a record written before: still in words
+    assert text("b2b_price_base", old) == "Основа цены панели клиента: как общие → аккаунт Авито №2"
