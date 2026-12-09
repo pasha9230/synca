@@ -38,7 +38,6 @@ EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 SENT, ERROR = "sent", "error"
 STATUS_NAMES = {SENT: "отправлено", ERROR: "ошибка"}
 EVENT_KIND = "supplier_mail"                    # the kind of the order's journal record (alert_view.TITLES: «Письмо поставщику»)
-ACTION_SETTINGS = "supplier_mail_settings"
 ACTION_TEMPLATE = "supplier_mail_template"
 ACTION_SENT = "supplier_mail_sent"
 AUTO = "авто"

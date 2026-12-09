@@ -343,3 +343,19 @@ def test_a_letter_gone_but_not_recorded_says_so_and_the_km_letter_never_goes_fro
     tok = login(client)
     post(client, "/orders/%d/mim-mail" % cid, tok, key="km", subject="КМ", body="без файла")
     assert len(fake_smtp.sent) == 1
+
+
+def test_a_scheduled_letter_that_went_without_the_mark_never_asks_to_send_again(tmp_path, fake_smtp, monkeypatch):
+    app, conn = app_mail(tmp_path)
+    done(conn)
+    km_auto.add_schedule(conn, "0", "10:00", NOW, "owner")
+    km_auto.save_settings(conn, {**{k: "1" for k in km_auto.SWITCHES}, "unsent_days": "1", "answer_days": "2", "old_days": "14"}, NOW, "owner")
+
+    def refuse(*a, **k):
+        raise km_files.FileError("Этот файл отправить нельзя.")
+    monkeypatch.setattr(km_files, "send", refuse)
+    told = []
+    made = km_auto.run_schedules(conn, dt.datetime(2026, 12, 14, 10, 7), lambda logins, text: told.append(text) or "ok", app.config["SECRET_BOX"])
+    assert len(made) == 1 and len(fake_smtp.sent) == 1
+    assert len(told) == 1 and "ушёл письмом, но «Отправил» не поставлено" in told[0] and "повторно файл не отправляйте" in told[0]
+    assert not conn.execute("SELECT 1 FROM callback_task WHERE title LIKE 'Списание КМ: отправить файл%'").fetchone()

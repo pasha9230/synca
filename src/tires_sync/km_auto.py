@@ -368,11 +368,15 @@ def run_schedules(conn, now: datetime, tell=None, box=None) -> List[int]:
             continue
         made.append(file_id)
         if settings(conn)["mail_auto"]:
-            mailed = _mail_file(conn, box, file_id, now)
-            if mailed is True:
+            state, why = _mail_file(conn, box, file_id, now)
+            if state == "done":
                 continue
-            if mailed:
-                _tell(conn, tell, "файл на списание по расписанию НЕ ушёл письмом: %s" % mailed, "%s/files/%d" % (SECTION, file_id))
+            path = "%s/files/%d" % (SECTION, file_id)
+            if state == "unmarked":                                      # the letter went: never ask to send the file again
+                _tell(conn, tell, "файл на списание ушёл письмом, но «Отправил» не поставлено (%s). Откройте файл и нажмите «Отправил»; "
+                                  "повторно файл не отправляйте." % why, path)
+                continue
+            _tell(conn, tell, "файл на списание по расписанию НЕ ушёл письмом: %s" % why, path)
         if settings(conn)["send_file"]:
             f = km_files.get_file(conn, file_id)
             text = "сформирован файл на списание (%d зак., %d шт). Скачайте, отправьте менеджеру MIM и нажмите «Отправил»." % (
@@ -438,20 +442,22 @@ def _plural(n: int) -> str:
 
 
 def _mail_file(conn, box, file_id: int, now: datetime):
-    """The letter of a file of a schedule: True — sent (and «Отправил»), else the why (a text), never an exception."""
+    """The letter of a file of a schedule, never an exception: ("done", "") — sent and «Отправил»; ("unmarked", why) — the letter WENT
+    but the mark did not (the person presses «Отправил», never sends again); ("failed", why) — no letter went."""
     from . import supplier_mail
     try:
         got = supplier_mail.send_km_file(conn, box, file_id, now.isoformat(timespec="seconds"), AUTHOR, auto=True)
     except supplier_mail.MailError as err:
-        return str(err)
+        text = str(err)
+        return ("unmarked" if text.startswith("Письмо УШЛО") else "failed"), text
     except Exception as err:                                         # noqa: BLE001 — the file stays; the task tells the person
         conn.rollback()
         log.exception("the letter of the file %s of «Списание КМ» failed", file_id)
-        return type(err).__name__
+        went = conn.execute("SELECT 1 FROM supplier_mail WHERE km_file_id = ? AND status = 'sent'", (file_id,)).fetchone()
+        return ("unmarked" if went else "failed"), type(err).__name__
     if not got["ok"]:
-        return got["error"]
-    return True if got["marked"] is not None or not got["mark_error"] else "письмо ушло на %s, но «Отправил» не поставлено: %s" % (
-        got["to"], got["mark_error"])
+        return "failed", got["error"]
+    return ("unmarked", got["mark_error"]) if got["mark_error"] else ("done", "")
 
 
 def tick(conn, now: datetime, tell: Optional[Callable] = None, box=None) -> str:

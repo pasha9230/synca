@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from typing import Dict, List, Optional
 
 from . import connections, store
@@ -61,6 +62,16 @@ def _audit(conn, now, author, detail) -> None:
 # ---- the old single box of #226 ---------------------------------------------------------------------------------------------------------
 
 def migrate_legacy(conn) -> None:
+    """Two processes at once: the second one's write fails on the first one's rows — it rolls back and reads what the first wrote."""
+    if store.get_state(conn, MIGRATED) == "1":
+        return
+    try:
+        _migrate_legacy(conn)
+    except sqlite3.Error:
+        conn.rollback()
+
+
+def _migrate_legacy(conn) -> None:
     """Once: the one box of the first version (config address + secret «mail/app_password») becomes a sender, its manager MIM and the KM
     fields «Кому / Копия» become recipients and the defaults. Nothing is lost; runs on the first reading."""
     if store.get_state(conn, MIGRATED) == "1":
