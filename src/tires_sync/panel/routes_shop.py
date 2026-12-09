@@ -131,7 +131,10 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
     rows = [cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None, rules=sr)
             for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]]
     at = _at_points(conn, [i.offer.goods_id for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]], sr)
-    rows = [dict(r, at_points=at.get(i.offer.goods_id, [])) for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
+    from .. import client_prices                                  # «Рекомендованная» and «Ваша цена» (the owner 2026-12-08)
+    pricer = client_prices.Pricer(conn, login)
+    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i))
+            for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
     if cart:
         have = shop_cart.cart(conn, login)
         rows = [dict(r, key=cc.photo_token(app.secret_key, i.offer.goods_id), in_cart=have.get(i.offer.goods_id, 0))
@@ -229,6 +232,8 @@ def _page(template: str, conn, login: str, **values):
     if ui_new():
         template = "shop2/" + template
         values.setdefault("orders_count", shop_cart.open_orders(conn, login))      # the digit on «Мои заказы» (the prototype)
+    from .. import client_share                                   # the bell of «Заявки покупателей» (2026-12-08)
+    values.setdefault("requests_new", client_share.new_count(conn, login))
     response = make_response(render_template(template, cart_count=len(shop_cart.cart(conn, login)), **values))
     response.headers["Cache-Control"] = "private, no-store"
     return response

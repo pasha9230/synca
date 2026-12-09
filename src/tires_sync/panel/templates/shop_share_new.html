@@ -1,0 +1,31 @@
+{# «Поделиться»: a new set (routes_client_share, the owner 2026-12-08) — the name, the final price of each tyre (by default «Ваша цена»),
+   the difference with the purchase per tyre and the sums for the quantity, «Показывать цену»; «Пересчитать» works without a script #}
+{% extends "shop_base.html" %}
+{% block title %}Поделиться{% endblock %}
+{% block content %}
+<h1 class="shop-h1">Поделиться подборкой</h1>
+<div class="shop-narrow">
+{% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+<form method="post" action="/shop/share" class="stack" data-share-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<section class="card card-body stack">
+<label class="field{% if error_field == 'title' %} is-err{% endif %}"><span class="label">Название подборки</span><input class="input" name="title" required maxlength="80" placeholder="Например: для Юры" value="{{ title }}"></label>
+<label class="shop-check"><input type="checkbox" name="show_price" value="1"{% if show_price %} checked{% endif %}> Показывать цену покупателю</label>
+<p class="small muted" style="margin:0">Ссылка действует 3 дня. Покупатель увидит фото, размер, страну{% if show_price %} и вашу цену{% endif %}. Ваши цены покупки и остатки он не видит.</p>
+</section>
+{% for l in lines %}<section class="card card-body shop-share-line" data-share-line>
+<input type="hidden" name="k" value="{{ l.key }}">
+<div><b>{{ l.row.brand }}</b> {{ l.row.model or l.row.name }} <span class="muted">{{ l.row.size }}</span></div>
+<div class="shop-share-grid">
+<label class="field"><span class="label">Кол-во, шт.</span><input class="input input--num" type="number" name="qty_{{ l.key }}" min="1" max="100" value="{{ l.qty }}" inputmode="numeric" data-qty></label>
+<label class="field{% if errors.get(l.key) %} is-err{% endif %}"><span class="label">Цена покупателю за 1 шт., ₽</span><input class="input input--num" name="price_{{ l.key }}" inputmode="numeric" value="{{ l.price }}" data-price data-buy="{{ l.buy }}"></label>
+</div>
+{% if errors.get(l.key) %}<p class="small" role="alert">{{ errors[l.key] }}</p>{% endif %}
+<p class="small muted shop-share-sum" style="margin:0">Покупка {{ l.buy|money }} · рекомендованная {{ l.retail|money }} · разница за 1 шт.: <b data-diff>{{ l.diff|money }}</b> · сумма за {{ l.qty }} шт.: <b data-sum>{{ l.sum|money }}</b> (разница <span data-gain>{{ l.gain|money }}</span>)</p>
+</section>{% endfor %}
+<section class="card card-body"><p style="margin:0">Итого покупателю: <b data-total>{{ total|money }}</b> · ваша разница: <b data-total-gain>{{ gain|money }}</b></p></section>
+<div class="shop-share-actions"><button class="btn btn--secondary" formaction="/shop/share/new" formnovalidate>Пересчитать</button><button class="btn btn--primary">Создать ссылку</button></div>
+<p class="small muted">Не больше {{ limit }} шин в одной подборке.</p>
+</form>
+</div>
+<script src="{{ url_for('static', filename='shop-share.js') }}" defer></script>
+{% endblock %}
