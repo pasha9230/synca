@@ -144,7 +144,7 @@ def test_the_mixed_sets_are_pairs_of_one_model_then_each_axis_alone(tmp_path):
     assert 'data-name="w"' not in box and "data-ms-chips" not in box.split("Производитель")[0]   # one value per field, no chips
     got = groups(results(html))
     # IKON Test Model winter: 205/55 R16 of «Склад 1» in front, 245/45 R18 behind, 2 of each; the 4tochki one is studded: another model
-    assert got == {"Комплект 1": [("205/55 R16", "2"), ("245/45 R18", "2")], "Только передняя ось": [("205/55 R16", "1")],
+    assert got == {"Комплект 1": [("205/55 R16", "2"), ("245/45 R18", "2")], "Только передняя ось": [("205/55 R16", "2")],   # 2 by default: never cut to the stock (a word, 2026-12-08)
                    "Только задняя ось": []}
     assert found(html) == 1 and html.count("data-kit") == 1
     assert "Сумма" not in results(html) and "за комплект" not in results(html)

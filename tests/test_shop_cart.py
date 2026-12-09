@@ -50,8 +50,16 @@ def add(client, key, qty="2", next_="/shop"):
 
 
 def checkout(client, **form):
-    data = dict(phone="+7 900 111-22-33", address="г. Тест, ул. Первая, 1", way="delivery", comment="к пятнице")
+    """At our first point by default: a delivery goes only to an agreed address since 2026-12-08 (the owner) — test_b2b_clients."""
+    data = dict(phone="+7 900 111-22-33", way="point", comment="к пятнице")
     data.update(form)
+    if data["way"] == "point" and "point_id" not in data:
+        conn = store.connect(client.application.config["DB_PATH"])
+        try:
+            first = order_points.list_points(conn)[:1]
+        finally:
+            conn.close()
+        data["point_id"] = str(first[0]["id"]) if first else ""
     return post(client, "/shop/checkout", "tok", **data)
 
 
@@ -72,7 +80,9 @@ def test_the_catalog_puts_a_tyre_in_the_cart_by_its_opaque_key_and_never_above_t
     assert "77001" not in html and "SECRETCODE" not in html                          # the key is no goods id, no code
     r = add(client, first, qty="5")
     assert r.status_code == 302 and r.headers["Location"] == "/shop"
-    add(client, first, qty="100")                                                      # 5 + 100 > 12 in stock: the stock
+    add(client, first, qty="100")                                     # 5 + 100 > 12 in stock: refused, «Доступно 12 шт.» (2026-12-08)
+    assert shop_cart.cart(conn, "buyer") == {"77001": 5} and "Доступно 12 шт. В корзине уже 5 шт." in page(client)
+    add(client, first, qty="7")
     assert shop_cart.cart(conn, "buyer") == {"77001": 12}
     cart = page(client, "/shop/cart")
     assert "13 580" in cart.replace("\xa0", " ").replace(" ", " ") and "12345" not in cart and "77001" not in cart
@@ -116,7 +126,8 @@ def test_the_order_lands_on_b2b_with_the_manager_the_clients_price_and_the_sourc
     assert card["point_id"] == pid and card["client_phone"] == "+79001112233" and "Самовывоз: Бета" in card["comment"]
     assert sorted((i["goods_id"], i["qty"], i["sale_unit"]) for i in card["items"]) == [("77001", 4, 13580), ("77002", 2, 65190)]
     assert all(i["fee_pct"] == 0 and i["supplier_price"] > 0 for i in card["items"])  # the unit economy has the purchase; no fee of Avito
-    assert shop_cart.cart(conn, "buyer") == {} and shop_cart.profile(conn, "buyer")["address"] == "г. Тест, ул. Первая, 1"
+    assert shop_cart.cart(conn, "buyer") == {} and shop_cart.profile(conn, "buyer")["address"] == "ул. Шинная, 1"
+    assert shop_cart.pickup(conn, "buyer") == {"kind": "point", "id": str(pid)}      # the first order's point: the default from now (2026-12-08)
     mine = page(client, r.headers["Location"])
     assert "Заказ №%d принят, менеджер свяжется" % card_id in mine and "Принят" in mine
     for secret in ("12345", "54321", "77001", "SECRETCODE", "zaman1", "Передано с точки", order_channel.B2B_NEW, "supplier"):
@@ -126,16 +137,17 @@ def test_the_order_lands_on_b2b_with_the_manager_the_clients_price_and_the_sourc
 def test_the_contacts_are_needed_at_the_first_order_and_kept_for_the_next(tmp_path):
     app, client, conn, tg, pid = shop(tmp_path)
     add(client, keys(page(client))[0])
-    r = checkout(client, phone="", address="")
+    r = checkout(client, phone="")
     assert r.status_code == 400 and "Телефон" in r.get_data(as_text=True) and shop_cart.cart(conn, "buyer")
-    assert checkout(client, address="ул").status_code == 400                           # too short an address
+    r = checkout(client, way="delivery", address="г. Тест, ул. Первая, 1")             # no agreed address: a point only (2026-12-08)
+    assert r.status_code == 400 and shop_cart.NEED_ADDRESS in r.get_data(as_text=True)
     assert checkout(client, way="").status_code == 400                                 # neither the point nor the delivery
     assert checkout(client, way="point", point_id="999").status_code == 400            # no such point
     assert not conn.execute("SELECT COUNT(*) FROM shop_order").fetchone()[0]
     assert checkout(client).status_code == 302
     add(client, keys(page(client))[0])
     cart = page(client, "/shop/cart")
-    assert 'value="+79001112233"' in cart and 'value="г. Тест, ул. Первая, 1"' in cart
+    assert 'value="+79001112233"' in cart and 'name="point_id" value="%d" checked' % pid in cart       # the phone and the point kept
     assert checkout(client).status_code == 302                                         # a second open order of the same phone: allowed
     assert conn.execute("SELECT COUNT(*) FROM shop_order").fetchone()[0] == 2
     add(client, keys(page(client))[0])
@@ -344,10 +356,12 @@ def test_a_line_holds_at_most_what_an_order_line_does(tmp_path):
     k = keys(page(client))[1]                                                         # 41 in stock
     add(client, k, qty="150")
     assert shop_cart.cart(conn, "buyer") == {}
+    add(client, k, qty="42")                                                          # above the stock: refused (2026-12-08)
+    assert shop_cart.cart(conn, "buyer") == {}
     add(client, k, qty="0")
     assert shop_cart.cart(conn, "buyer") == {}
     maxes = [int(m) for m in re.findall(r'name="qty" value="\d+" min="1" max="(\d+)"', page(client))]
-    assert shop_cart.MAX_QTY == 100 and maxes and all(m <= 100 for m in maxes) and 41 in maxes      # «max» is the stock (2026-11-09)
+    assert shop_cart.MAX_QTY == 100 and maxes and all(m == 100 for m in maxes)      # «max»: the line's limit, never the stock (a word, 2026-12-08)
 
 
 def test_without_any_choice_the_order_is_the_owners_never_the_clients(tmp_path):

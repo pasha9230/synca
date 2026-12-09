@@ -1,0 +1,15 @@
+{# «Пункт выдачи по умолчанию» (the owner 2026-12-08): one of our points, or an approved address of the client; the checkout offers it
+   first, another may be picked there. routes_shop._cabinet. #}
+{% set cur = pickup.kind ~ ":" ~ pickup.id %}
+<section class="card card-body" id="pickup" data-pickup>
+<h2>Пункт выдачи по умолчанию</h2>
+<p class="small muted" style="margin:0">Подставится в каждый новый заказ. При оформлении можно выбрать другую нашу точку.</p>
+{% if pickup_error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ pickup_error }}</div></div>{% endif %}
+{% if points or pickup_addresses %}
+<form method="post" action="/shop/profile" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="pickup">
+{% if points %}<fieldset class="shop-pick"><legend class="label">Наши точки</legend>{% for p in points %}<label class="shop-radio-card"><input type="radio" name="pickup" value="point:{{ p.id }}"{% if cur == "point:" ~ p.id %} checked{% endif %}><span><b>{{ p.name }}</b>{% if p.address %}<span class="muted">{{ p.address }}</span>{% endif %}{% if p.hours %}<span class="muted">{{ p.hours }}</span>{% endif %}</span></label>{% endfor %}</fieldset>{% endif %}
+{% if pickup_addresses %}<fieldset class="shop-pick"><legend class="label">Ваши согласованные адреса (доставка)</legend>{% for a in pickup_addresses %}<label class="shop-radio-card"><input type="radio" name="pickup" value="address:{{ a.id }}"{% if cur == "address:" ~ a.id %} checked{% endif %}><span><b>{{ a.label or a.address }}</b>{% if a.label %}<span class="muted">{{ a.address }}</span>{% endif %}</span></label>{% endfor %}</fieldset>{% endif %}
+<div><button class="btn btn--primary">Сохранить</button></div>
+</form>
+{% else %}<p class="muted" style="margin:0">Точек выдачи пока нет.</p>{% endif %}
+</section>
