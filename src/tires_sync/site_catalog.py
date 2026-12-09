@@ -147,6 +147,14 @@ def refresh(conn, items: Dict[str, Tuple[dict, dict]], now: str, unavailable: It
         raise
     from . import site_hooks
     site_hooks.enqueue(conn, "catalog.changed", {"rev": new, "changed": len(changed), "removed": len(gone)}, now)
+    if gone:                                                     # stage 3: the site's open orders holding a position gone
+        import logging
+        from . import site_orders
+        try:
+            site_orders.unavailable(conn, gone, now)
+        except Exception:                                        # noqa: BLE001 — never breaks the cycle; the site reconciles by /changes
+            conn.rollback()
+            logging.getLogger(__name__).exception("offer.unavailable failed")
     return {"rev": new, "changed": len(changed), "removed": len(gone)}
 
 

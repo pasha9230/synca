@@ -9,7 +9,7 @@
 {% block body_class %}{% if current_user().role == "point" %}pt-ui pt-chats-page{% if current %} is-chat-open{% endif %}{% endif %}{% endblock %}
 {% block head %}{% if current_user().role == "point" %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Чаты</h1><p class="sub">Переписка с клиентами на Авито. Заказ по чату создаёт менеджер кнопкой «Создать заказ» справа.</p></div></header>
+<header class="page-head"><div><h1>Чаты</h1><p class="sub">Переписка с клиентами на Авито. Заказ по чату создаёт менеджер кнопкой «Создать заказ» справа.</p></div>{% if current_user().role not in ("point", "client") %}{% set bu = bot_unread() %}<a class="btn btn--secondary btn--sm" href="/chats/bot" title="Переписка покупателей с ботом Telegram и Max">Бот{% if bu %} <b>{{ bu }}</b>{% endif %}</a>{% endif %}</header>
 <div id="chats-live" data-sig="{{ live_sig }}" data-place="{{ query }}" data-chat="{{ current.id if current else '' }}" data-csrf="{{ csrf_token() }}" hidden></div>
 <div class="flash flash--warn" id="chats-offline" role="status" hidden><div class="flash-text">Нет связи с панелью: новые сообщения сейчас не приходят. Проверьте интернет и <a href="">обновите страницу</a> (если вход истёк, панель попросит войти).</div></div>
 <div class="flash flash--info" id="chats-order" hidden><div class="flash-text">Список чатов изменился (новые чаты или сообщения). Он не двигается, пока вы работаете. <a href="" data-chats-relist>Обновить список</a></div></div>

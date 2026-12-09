@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from typing import Dict, Iterable, List, Optional
 
@@ -445,3 +446,247 @@ def _cancel_test(conn, order_id: int, now: str) -> dict:
                      (json.dumps(data, ensure_ascii=False), _next_rev(conn), -order_id))
         conn.commit()
     return {"order": _test_view(conn, order_id)}
+
+
+# ---- stage 3: the client changes the order (PATCH /orders/{id}) ------------------------------------------------------------------------
+
+PATCH_FIELDS = ("pointId", "wishDate", "wishTime", "client", "comment")
+
+
+def parse_patch(data) -> dict:
+    """What the site may change before the supplier (the owner 2026-12-09): the name and the phone, the comment, the wish of the date and the
+    time, the point of pickup. Never the lines. Only the fields sent are changed; nothing sent — 400."""
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid", "нужен JSON-объект")
+    unknown = sorted(k for k in data if k not in PATCH_FIELDS)
+    if unknown:
+        raise ApiError(400, "invalid", "менять можно только %s (не %s)" % (", ".join(PATCH_FIELDS), ", ".join(unknown)[:200]))
+    out: dict = {}
+    if "pointId" in data:
+        if not isinstance(data["pointId"], int) or isinstance(data["pointId"], bool):
+            raise ApiError(400, "invalid", "pointId: id точки самовывоза")
+        out["point_id"] = data["pointId"]
+    for name, key, limit in (("wishDate", "wish_date", 10), ("wishTime", "wish_time", 40), ("comment", "comment", 1000)):
+        if name in data:
+            out[key] = _str(data, name, limit)
+    if out.get("wish_date") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", out["wish_date"]):
+        raise ApiError(400, "invalid", "wishDate: ГГГГ-ММ-ДД")
+    if "client" in data:
+        client = data["client"]
+        if not isinstance(client, dict):
+            raise ApiError(400, "invalid", "client: объект")
+        if "phone" in client:
+            phone = connections.normalize_phone(client["phone"]) if isinstance(client["phone"], str) else ""
+            if not phone:
+                raise ApiError(400, "invalid", "client.phone: российский номер")
+            out["phone"] = phone
+        if "name" in client:
+            out["name"] = _str(client, "name", 120)
+        for name, limit in (("email", 200), ("car", 200)):
+            if name in client:
+                out[name] = _str(client, name, limit)
+    if not out:
+        raise ApiError(400, "invalid", "нечего менять")
+    return out
+
+
+def if_match(raw) -> Optional[int]:
+    """The version of If-Match («3», «"3"», «W/"3"»); None when not sent; 400 when it is not a number."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    text = text[2:] if text.startswith("W/") else text
+    text = text.strip('"')
+    if not text.isascii() or not text.isdigit():
+        raise ApiError(400, "invalid", "If-Match: номер версии заказа")
+    return int(text)
+
+
+def _wanted(parsed: dict) -> str:
+    """The words of the client's change for the card's comment and the bell."""
+    parts = []
+    if "comment" in parsed:
+        parts.append("комментарий клиента: %s" % (parsed["comment"] or "(пусто)"))
+    wish = " ".join(parsed.get(k, "") for k in ("wish_date", "wish_time") if parsed.get(k))
+    if "wish_date" in parsed or "wish_time" in parsed:
+        parts.append("пожелание по дате и времени: %s" % (wish or "(пусто)"))
+    return "; ".join(parts)
+
+
+def update(conn, order_id: int, parsed: dict, version: Optional[int], now: str) -> tuple:
+    """PATCH /orders/{id}: (200, {order, pendingManager False}). Once the order is placed with the supplier or cancelled: (202, {order,
+    pendingManager True}) — the change is NOT applied (the owner 2026-12-09), one row of the bell tells the manager to call the client.
+    Refused: 404 not_found; 409 version_conflict (If-Match is not the version now, checked under the lock; `current` — the order now)."""
+    if order_id < 0:
+        return _update_test(conn, order_id, parsed, version, now)
+    if conn.execute("SELECT 1 FROM site_order WHERE order_id = ?", (order_id,)).fetchone() is None:
+        raise ApiError(404, "not_found", "нет заказа")
+    try:
+        conn.execute("UPDATE order_card SET updated_at = updated_at WHERE id = ?", (order_id,))      # a write first: the lock is ours
+        try:
+            card = orders.get_card(conn, order_id)
+        except orders.OrderError:
+            raise ApiError(404, "not_found", "нет заказа") from None
+        kept = conn.execute("SELECT version, hash FROM site_order_sync WHERE order_id = ?", (order_id,)).fetchone()
+        if kept is None:
+            raise ApiError(404, "not_found", "нет заказа")
+        if version is not None and (version != kept[0] or _hash(_state(conn, card)) != kept[1]):    # checked under the lock
+            conn.rollback()
+            current = view(conn, order_id, now)
+            raise ApiError(409, "version_conflict", "заказ уже изменился (версия %d)" % current["version"], {"current": current})
+        if (card["stage"].get("code") or "") == "cancel" or not shop_cart.cancellable(conn, card):
+            conn.rollback()
+            if (card["stage"].get("code") or "") != "cancel":
+                from . import critical
+                critical.note_once(conn, "site_patch_late:%d" % order_id, "1", site_api.recipients(conn),
+                                   "Клиент с сайта хочет изменить заказ №%d, но он уже оформлен у поставщика — свяжитесь с клиентом." % order_id,
+                                   now)
+            # the contract §3.2: 202 needs_manager; the change is NOT applied (the owner 2026-12-09), the site shows «через менеджера»
+            return 202, {"order": view(conn, order_id, now), "pendingManager": True}
+        row = conn.execute("SELECT site FROM site_order_sync WHERE order_id = ?", (order_id,)).fetchone()
+        site = json.loads(row[0] or "{}") if row and row[0] else {}
+        changes = {}
+        if "point_id" in parsed:
+            if (site.get("way") or "point") != "point":
+                raise ApiError(400, "invalid", "заказ с доставкой: точку меняет менеджер")
+            changes["point_id"] = str(_point(conn, parsed["point_id"])["id"])
+        if parsed.get("name"):
+            changes["client_name"] = parsed["name"]
+        if "phone" in parsed:
+            changes["client_phone"] = parsed["phone"]
+        words = _wanted(parsed)
+        if words:
+            note = "Изменено клиентом на сайте %s.%s: %s" % (now[8:10], now[5:7], words)
+            base = (card["comment"] or "").rstrip()
+            room = orders.MAX_COMMENT - len(base) - (1 if base else 0)
+            if room > 40:                                        # the manager's text is never cut; the client's line is, when long
+                changes["comment"] = (base + "\n" if base else "") + (note if len(note) <= room else note[:room - 1] + "…")
+        for key, name in (("comment", "comment"), ("wish_date", "wishDate"), ("wish_time", "wishTime"), ("email", "email"), ("car", "car")):
+            if key in parsed:
+                site[name] = parsed[key]
+        changed = orders.update_card(conn, order_id, changes, now, "site", commit=False) if changes else []
+        conn.execute("UPDATE site_order_sync SET site = ? WHERE order_id = ?", (json.dumps(site, ensure_ascii=False), order_id))
+    except orders.OrderError as err:
+        conn.rollback()
+        raise ApiError(400, "invalid", str(err)) from None
+    except ApiError:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    store.write_audit(conn, now, "site", "site_order_patch", {"order": order_id, "fields": sorted(parsed), "changed": changed})
+    told = [w for w in (("имя" if "client_name" in changed else ""), ("телефон" if "client_phone" in changed else ""),
+                        ("точку" if "point_id" in changed else ""), words) if w]
+    if told:
+        from . import critical
+        critical.note(conn, site_api.recipients(conn), "Клиент изменил заказ с сайта №%d: %s." % (order_id, "; ".join(told)), now)
+    sync(conn, now, [order_id], emit=False)                         # the site has its answer: no webhook of its own change
+    return 200, {"order": view(conn, order_id, now, fresh=False), "pendingManager": False}
+
+
+def _update_test(conn, order_id: int, parsed: dict, version: Optional[int], now: str) -> tuple:
+    found = _test_view(conn, order_id)
+    if found is None:
+        raise ApiError(404, "not_found", "нет заказа")
+    if version is not None and version != found["version"]:
+        raise ApiError(409, "version_conflict", "заказ уже изменился (версия %d)" % found["version"], {"current": found})
+    if found["status"] != "accepted":
+        return 202, {"order": found, "pendingManager": True}
+    data = {k: v for k, v in found.items() if k not in ("id", "version")}
+    if "point_id" in parsed:
+        data["pointId"] = _point(conn, parsed["point_id"])["id"]
+    client = dict(data.get("client") or {})
+    client.update({k: parsed[k] for k in ("name", "phone", "email", "car") if k in parsed})
+    data.update(client=client, updatedAt=_iso(now))
+    if "comment" in parsed:
+        data["comment"] = parsed["comment"]
+    conn.execute("UPDATE site_test_order SET data = ?, version = version + 1, rev = ? WHERE id = ?",
+                 (json.dumps(data, ensure_ascii=False), _next_rev(conn), -order_id))
+    conn.commit()
+    return 200, {"order": _test_view(conn, order_id), "pendingManager": False}
+
+
+# ---- stage 3: offer.unavailable --------------------------------------------------------------------------------------------------------
+
+def unavailable(conn, gone: Iterable[str], now: str) -> dict:
+    """Positions gone from the site's catalog (out of the supplier's load, or the stock below «Минимальный остаток»): the site's orders not
+    yet placed with the supplier that hold them get a webhook offer.unavailable {ids, orderIds} (the contract §3.3) and a row of the bell of
+    the people of the site's requests — offer the client an analogue. {"ids", "orderIds"} (empty: none such)."""
+    gone = sorted(set(gone or ()))
+    if not gone:
+        return {"ids": [], "orderIds": []}
+    hits: Dict[int, List[str]] = {}
+    for start in range(0, len(gone), 500):
+        part = gone[start:start + 500]
+        rows = conn.execute(
+            "SELECT DISTINCT i.order_id, i.goods_id FROM order_item i JOIN site_order_sync y ON y.order_id = i.order_id "
+            "JOIN order_card c ON c.id = i.order_id WHERE y.status IN ('accepted', 'in_work') AND i.goods_id IN (%s) "
+            "AND TRIM(COALESCE(c.webmim_id, '')) = '' AND TRIM(COALESCE(c.webmim_number, '')) = '' "
+            "AND TRIM(COALESCE(c.transfer_number, '')) = '' AND TRIM(COALESCE(c.supplier_number, '')) = ''" % ",".join("?" * len(part)),
+            part).fetchall()
+        for order_id, goods_id in rows:
+            hits.setdefault(order_id, []).append(goods_id)
+    for order_id in list(hits):                                  # «Оформить в WebMIM» pressed, cancelled since the last sync: not open
+        try:
+            if not shop_cart.cancellable(conn, orders.get_card(conn, order_id)):
+                del hits[order_id]
+        except orders.OrderError:
+            del hits[order_id]
+    if not hits:
+        return {"ids": [], "orderIds": []}
+    ids = sorted({g for found in hits.values() for g in found})
+    from . import critical, site_hooks
+    site_hooks.enqueue(conn, "offer.unavailable", {"ids": ids, "orderIds": sorted(hits)}, now)
+    for order_id, found in sorted(hits.items()):
+        critical.note(conn, site_api.recipients(conn), "Заказ с сайта №%d: позиции больше нет в наличии на сайте (%s) — предложите клиенту "
+                      "замену или отмените." % (order_id, ", ".join(sorted(found))[:300]), now)
+    store.write_audit(conn, now, "site", "site_offer_unavailable", {"ids": ids, "orders": sorted(hits)})
+    return {"ids": ids, "orderIds": sorted(hits)}
+
+
+# ---- stage 3: POST /clients ------------------------------------------------------------------------------------------------------------
+
+def upsert_client(conn, data, now: str) -> tuple:
+    """POST /clients (the contract §3.2): the client of the phone in the panel's CRM, made when there is none (the site's name). An existing
+    client keeps the manager's name (the site's is set only on an empty one). Only the name and the phone are kept — the e-mail and the car
+    are not stored. The answer gives back the id and what the site sent, never the panel's data of the client. (201 new / 200 found)."""
+    from . import clients
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid", "нужен JSON-объект")
+    phone = connections.normalize_phone(data.get("phone")) if isinstance(data.get("phone"), str) else ""
+    if not phone or not clients.usable(phone, clients.own_phones(conn)):
+        raise ApiError(400, "invalid", "phone: российский номер клиента")
+    name = _str(data, "name", 120)
+    echo = {"name": name, "phone": phone}
+    for key, limit in (("email", 200), ("car", 200)):
+        if key in data:
+            echo[key] = _str(data, key, limit)
+    found = clients._by_phone(conn, phone)
+    seen = set()
+    while found is not None and found not in seen:                 # a merged client: its keeper
+        seen.add(found)
+        row = conn.execute("SELECT merged_into FROM client WHERE id = ?", (found,)).fetchone()
+        if row is None or not row[0]:
+            break
+        found = row[0]
+    try:
+        if found is None:
+            made = clients._new_client(conn, name, now, "site")
+            clients._add_phone(conn, made, phone)
+            found = clients._by_phone(conn, phone)
+            created = found == made
+            if not created:                                      # the same phone a moment before: that client, no empty one
+                conn.rollback()
+        else:
+            conn.execute("UPDATE client SET name = ? WHERE id = ? AND TRIM(name) = '' AND ? <> ''", (name, found, name))
+            created = False
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        found, created = clients._by_phone(conn, phone), False
+        if found is None:
+            raise
+    store.write_audit(conn, now, "site", "site_client", {"client": found, "created": created})
+    return (201 if created else 200), {"client": dict(echo, id=found), "created": created}
