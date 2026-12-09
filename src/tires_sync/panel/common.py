@@ -365,7 +365,8 @@ SECTION_OF.update(orders_km_file_make="orders", orders_km_answer_upload="orders"
                   orders_km_file_unsend="orders")   # «Списание КМ → Файлы» (routes_km, km_files, stage 2)
 SECTION_OF.update(orders_km_done_export="orders", orders_km_unmark="orders", orders_km_file_delete="orders")   # «Списание КМ → Списано», «Удалить» (2026-12-08)
 SECTION_OF.update(orders_km_schedule_add="orders", orders_km_schedule_toggle="orders", orders_km_schedule_delete="orders",
-                  orders_km_settings="orders", orders_km_mail="orders", orders_km_columns="orders", orders_km_file_now="orders")   # «Списание КМ → Расписание и отправка» (km_auto, stage 3)
+                  orders_km_settings="orders", orders_km_mail="orders", orders_km_columns="orders", orders_km_file_now="orders",
+                  orders_km_edited_upload="orders", orders_km_brands="orders", orders_km_edited_page="orders", orders_km_edited_confirm="orders")   # «Списание КМ → Расписание и отправка» (km_auto, stage 3)
 SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
 # «Сообщения» (routes_team, ТЗ №82, 2026-12-04): «смотреть» reads one's own chats, «менять» writes; groups: the right «team» (team_chat)
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
@@ -424,7 +425,8 @@ NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier",
              orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
 NEEDS.update(orders_km_unmark="supplier", orders_km_file_delete="supplier")   # «Снять отметку», «Удалить» файл: the owner and the partner (2026-12-08)
 NEEDS.update(orders_km_schedule_add="supplier", orders_km_schedule_toggle="supplier", orders_km_schedule_delete="supplier",
-             orders_km_settings="supplier", orders_km_mail="supplier", orders_km_columns="supplier", orders_km_file_now="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
+             orders_km_settings="supplier", orders_km_mail="supplier", orders_km_columns="supplier", orders_km_file_now="supplier",
+             orders_km_edited_upload="supplier", orders_km_brands="supplier", orders_km_edited_confirm="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
 NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections",
              connections_site_hook_secret="connections", connections_site_filters="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito

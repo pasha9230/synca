@@ -66,6 +66,8 @@ def written(conn, today: date) -> List[dict]:
     marks = {r[0]: r[1] for r in conn.execute("SELECT id, codes_written_off_at FROM order_card WHERE codes_written_off_at != ''")}
     lines = km_queue._lines(conn, sorted(marks), today)
     events, files, nos = _last_marks(conn), _sent_events(conn), km_files.numbers(conn)
+    edited = {f["id"]: "Исправленный ответ №%s%s" % (f["no"], " к файлу №%s" % f["summary"]["parent_no"] if f["summary"].get("parent_no") else "")
+              for f in km_files.list_files(conn, limit=1000) if f["kind"] == km_files.EDITED and f["no"]}
     out = []
     for card_id, day in marks.items():
         line = lines.get(card_id)
@@ -81,7 +83,7 @@ def written(conn, today: date) -> List[dict]:
             who = last[2]
         how = METHODS[method]
         if method == FILE:
-            how = "Файл №%d «Отправил»" % file_no if file_no else "Файл «%s» «Отправил»" % last[3][len(SENT_PREFIX):].strip("«» ")
+            how = (edited[file_id] if file_id in edited else "Файл №%d «Отправил»" % file_no) if file_no else "Файл «%s» «Отправил»" % last[3][len(SENT_PREFIX):].strip("«» ")
         out.append({"id": card_id, "number": line["number"], "point": line["point"], "point_id": line["point_id"], "items": line["items"],
                     "pieces": line["pieces"], "day": day, "method": method, "how": how, "file_id": file_id, "file_no": file_no, "who": who})
     out.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
