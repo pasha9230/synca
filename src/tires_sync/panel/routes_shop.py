@@ -345,7 +345,17 @@ def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     handed = b2b_referral.listing(conn, login=login, limit=30)
     return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
             "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
-            "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None}
+            "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None,
+            "level": _level(conn, login)}
+
+
+def _level(conn, login: str):
+    """«Мой уровень» of «Личный кабинет» (the owner 2026-12-09): while the programs are switched on — the level of this month, the orders
+    and tyres bought, what is left to the next level; the discount only for a client of «Продаёт» (its prices are the program's)."""
+    from .. import b2b_program
+    if not b2b_program.enabled(conn):
+        return None
+    return {"progress": b2b_program.progress(conn, login, local_iso()[:10]), "sells": b2b_program.models(conn, login)["sells"]}
 
 
 def _cart_new(conn, login: str) -> dict:
