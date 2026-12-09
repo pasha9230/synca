@@ -629,3 +629,4 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop .shop-share-n::after{content:counter(shop-share)}
 .shop .shop-results:has([data-share-tick]:checked) .shop-share-bar{display:flex}
 @supports not selector(:has(*)){.shop .shop-share-bar{display:flex}}
+@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]>span{font-size:10px;letter-spacing:-.3px}}   /* 6 items of ~62px on a 375px phone: «Калькулятор» in one line */
