@@ -206,7 +206,8 @@ def plan_decisions(conn, parsed, ref, settings: Settings, acct: int, today: date
     for gid in published:
         if gid not in parsed.offers and supplier_of_id(gid) in parsed.unavailable:
             ev.problems.setdefault(gid, ["supplier_unavailable"])
-        elif gid not in parsed.offers and supplier_of_id(gid) in switched_off:   # the owner switched the supplier off: his decision,
+        elif gid not in parsed.offers and supplier_of_id(gid) in switched_off and gid not in on_oth and gid not in orders_oth:   # the
+            # owner switched the supplier off: his decision (our own tires on ОТХ keep their rule);
             ev.excluded.setdefault(gid, "supplier_off")                          # taken off like a brand switched off, not a mass drop
     from . import mirror_feed, same_tire
     id_map = mirror_feed.adopted_maps(conn, acct)[0]
