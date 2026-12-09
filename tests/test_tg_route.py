@@ -20,10 +20,13 @@ TOKEN = "123456789:" + "A" * 35
 class Fake:
     def __init__(self):
         self.urls = []
+        self.headers = []
 
     def __call__(self, method, url, headers, body):
         self.urls.append(url)
-        return 200, {}, json.dumps({"ok": True, "result": {"username": "route_test_bot"}}).encode("utf-8")
+        self.headers.append(dict(headers))
+        result = [] if "/getUpdates" in url else {"username": "route_test_bot"}
+        return 200, {}, json.dumps({"ok": True, "result": result}).encode("utf-8")
 
 
 @pytest.fixture
@@ -109,3 +112,17 @@ def test_the_page_saves_shows_hosts_only_and_checks(tmp_path):
         assert tg_route.settings(w["conn"], w["app"].config["SECRET_BOX"]) == {"base": "", "proxy": ""}
     finally:
         tg_route.bind(None, lambda: None)
+
+
+def test_every_call_has_its_own_user_agent_and_the_relay_no_double_slash(base):
+    """Cloudflare refuses «Python-urllib/3.x» (403); a relay saved with «/» at the end gave «//bot…» (404)."""
+    conn, box = base
+    tg_route.save(conn, box, "https://relay-test.example.com/", None, "2026-12-09T10:00:00", "owner")
+    assert tg_route.settings(conn, box)["base"] == "https://relay-test.example.com"
+    fake = Fake()
+    notify.send_message(TOKEN, "42", "проверка", http=fake)
+    bot_telegram.call(fake, TOKEN, "getMe")
+    notify.read_inbox(TOKEN, "42", http=fake)
+    assert all(u.startswith("https://relay-test.example.com/bot") and "//bot" not in u for u in fake.urls)
+    assert fake.headers and all(h.get("User-Agent") == tg_route.USER_AGENT for h in fake.headers)
+    assert tg_route.url("bot1/getMe", {"base": "https://relay-test.example.com//", "proxy": ""}) == "https://relay-test.example.com/bot1/getMe"

@@ -23,6 +23,7 @@ from .secretbox import SecretKeyError
 
 KIND = "tg_route"
 DEFAULT = "https://api.telegram.org"
+USER_AGENT = "TiresSync/1.0"           # Cloudflare refuses urllib's own «Python-urllib/3.x» (403 on a Worker relay, 2026-12-09)
 TTL = 60.0
 MAX_BODY = 25 * 1024 * 1024
 _HOST = re.compile(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -175,6 +176,9 @@ def call(http_, method: str, path: str, headers: dict, body: Optional[bytes]):
     from .transport import urllib_transport
     route = current()
     target = url(path, route)
+    headers = dict(headers or {})
+    if not any(k.lower() == "user-agent" for k in headers):
+        headers["User-Agent"] = USER_AGENT
     if route.get("proxy") and http_ is urllib_transport:
         return _proxied(route["proxy"])(method, target, headers, body)
     return http_(method, target, headers, body)
