@@ -668,6 +668,21 @@ def register(app) -> None:
         flash("Заявка отправлена: менеджер проверит адрес, статус — здесь же.", "ok")
         return redirect("/shop/profile#addresses")
 
+    @app.route("/shop/calc")
+    def shop_calc():
+        """«Шинный калькулятор» (tirecalc.py, the owner 2026-12-08): a GET form the server counts; our own script counts it on the fly."""
+        from .. import tirecalc
+        conn, login = get_conn(), current_user()["login"]
+        a, b = tirecalc.parse(request.args, "a", tirecalc.DEFAULT_A), tirecalc.parse(request.args, "b", tirecalc.DEFAULT_B)
+        g.shop_script = True                        # shop_calc.js: only our own script of /static (the CSP lets only it)
+        values = {"c": tirecalc.view(a, b), "note": tirecalc.NOTE, "widths": tirecalc.WIDTHS, "profiles": tirecalc.PROFILES,
+                  "diameters": tirecalc.DIAMETERS, "cart_count": len(shop_cart.cart(conn, login))}
+        if ui_new():
+            values["orders_count"] = shop_cart.open_orders(conn, login)
+        response = make_response(render_template("shop_calc.html", **values))     # one page for both views (the frame is the same)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
     @app.route("/shop/photo/<token>")
     def shop_photo(token):
         if not TOKEN.match(token):
