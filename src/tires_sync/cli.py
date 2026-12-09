@@ -1331,7 +1331,7 @@ def _km_auto(conn, key_file) -> None:
         now = moscow_now().replace(tzinfo=None, microsecond=0)
         stamp = now.isoformat(timespec="seconds")
         print(km_auto.tick(conn, now, lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=stamp,
-                                                                                     kind="km" if telegram_news.is_on(conn, "km") else "")))
+                                                                                     kind="km" if telegram_news.is_on(conn, "km") else ""), box))
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: списание КМ по расписанию не проверено (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)

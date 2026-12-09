@@ -850,6 +850,13 @@ _MORE_TEXTS = {
                                              _q(d.get("address") or "—"), _q(d.get("to") or "—"), "да" if d.get("cc_self") else "нет")),
     "supplier_mail_template": lambda d: "Шаблон письма поставщику «%s»: %s" % (_q(d.get("name")), {
         "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен"}.get(d.get("do"), _q(d.get("do")))),
+    "mail_book": lambda d: "Почта для писем поставщику: %s" % ({
+        "sender_add": "добавлен ящик %s", "sender_save": "ящик %s изменён", "sender_on": "ящик %s включён", "sender_off": "ящик %s выключен",
+        "sender_password_removed": "у ящика %s удалён пароль приложения"}.get(d.get("do"), "") % _q(d.get("address"))
+        if str(d.get("do", "")).startswith("sender") else {
+        "recipient_save": "адресат %s сохранён", "recipient_on": "адресат %s включён", "recipient_off": "адресат %s выключен"}.get(
+            d.get("do"), "") % _q("%s <%s>" % (d.get("name"), d.get("email"))) if str(d.get("do", "")).startswith("recipient")
+        else "по умолчанию для «%s» изменено" % _q(d.get("purpose"))),
     "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
         _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
         " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),

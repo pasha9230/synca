@@ -7,6 +7,7 @@ import sqlite3
 
 from flask import abort, flash, redirect, render_template, request
 
+from .. import mail_book
 from .. import km_auto, km_done, km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
 from .common import author, get_conn, has_right, login_required
@@ -84,7 +85,7 @@ def register(app) -> None:
         elif tab == "schedule":
             data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
                         vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
-                        days_max=km_auto.DAYS_MAX)
+                        days_max=km_auto.DAYS_MAX, mail_defaults=mail_book.defaults_text(conn, "km"))
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,

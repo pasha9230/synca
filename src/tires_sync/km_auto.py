@@ -40,10 +40,10 @@ REMIND_FROM, REMIND_TO = 9, 21              # the reminders only in the day (Mos
 TASK_HOURS = 2
 VARS = ("{дата}", "{вид_файла}", "{шт_списать}", "{шт_не_списывать}", "{комментарий}")
 MAIL_MAX, SUBJECT_MAX, BODY_MAX = 120, 200, 3000
-DEFAULTS = {"send_file": True, "remind_unsent": True, "unsent_days": 1, "remind_answer": True, "answer_days": 2, "remind_old": True,
+DEFAULTS = {"mail_auto": False, "send_file": True, "remind_unsent": True, "unsent_days": 1, "remind_answer": True, "answer_days": 2, "remind_old": True,
             "old_days": km_queue.OLD_DAYS, "mail_to": "", "mail_cc": "", "mail_subject": "Списание КМ — {дата}",
             "mail_body": "Добрый день!\nВо вложении {вид_файла} от {дата}: списать {шт_списать} шт, не списывать {шт_не_списывать} шт.\n{комментарий}"}
-SWITCHES = ("send_file", "remind_unsent", "remind_answer", "remind_old")
+SWITCHES = ("send_file", "remind_unsent", "remind_answer", "remind_old", "mail_auto")   # mail_auto: the file of a schedule goes by letter (2026-12-09)
 LIMITS = ("unsent_days", "answer_days", "old_days")
 ACTION_SCHEDULE = "orders_km_schedule"
 ACTION_AUTO = "orders_km_auto"
@@ -100,8 +100,10 @@ def _mail(value: str, need: bool) -> str:
 def save_mail(conn, form: dict, now: str, author: str) -> dict:
     """«Почта и шаблон письма»: kept; the letter goes only by «Отправить файл письмом» of a file (supplier_mail, 2026-12-08)."""
     out = settings(conn)
-    out["mail_to"] = _mail(form.get("mail_to"), True)
-    out["mail_cc"] = _mail(form.get("mail_cc"), False)
+    if "mail_to" in form:                     # the old fields; since 2026-12-09 the recipients are chosen in «Подключения → Почта»
+        out["mail_to"] = _mail(form.get("mail_to"), True)
+    if "mail_cc" in form:
+        out["mail_cc"] = _mail(form.get("mail_cc"), False)
     out["mail_subject"] = " ".join(str(form.get("mail_subject") or "").split())[:SUBJECT_MAX]
     out["mail_body"] = str(form.get("mail_body") or "").replace("\r\n", "\n").strip()[:BODY_MAX]
     connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0),
@@ -340,8 +342,10 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
 FAIL = "fail"                               # km_remind: the schedule could not make its file (one task, a day at most)
 
 
-def run_schedules(conn, now: datetime, tell=None) -> List[int]:
-    """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made."""
+def run_schedules(conn, now: datetime, tell=None, box=None) -> List[int]:
+    """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made. With
+    «Отправлять файл письмом сам» (mail_auto, off by default) the file goes by letter from the box and to the recipients of the defaults
+    of «Списание КМ» (supplier_mail.send_km_file → «Отправил»); a letter that did not go leaves the usual task."""
     made: List[int] = []
     today = now.date()
     for s in schedules(conn):
@@ -363,6 +367,12 @@ def run_schedules(conn, now: datetime, tell=None) -> List[int]:
         if file_id is None:
             continue
         made.append(file_id)
+        if settings(conn)["mail_auto"]:
+            mailed = _mail_file(conn, box, file_id, now)
+            if mailed is True:
+                continue
+            if mailed:
+                _tell(conn, tell, "файл на списание по расписанию НЕ ушёл письмом: %s" % mailed, "%s/files/%d" % (SECTION, file_id))
         if settings(conn)["send_file"]:
             f = km_files.get_file(conn, file_id)
             text = "сформирован файл на списание (%d зак., %d шт). Скачайте, отправьте менеджеру MIM и нажмите «Отправил»." % (
@@ -427,9 +437,27 @@ def _plural(n: int) -> str:
     return "заказ ждёт" if n % 10 == 1 and n % 100 != 11 else ("заказа ждут" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "заказов ждут")
 
 
-def tick(conn, now: datetime, tell: Optional[Callable] = None) -> str:
-    """The step of `orders-tick`: the schedules, then the reminders. `tell(logins, text)`: the Telegram (order_notify.tell_people)."""
-    made = run_schedules(conn, now, tell)
+def _mail_file(conn, box, file_id: int, now: datetime):
+    """The letter of a file of a schedule: True — sent (and «Отправил»), else the why (a text), never an exception."""
+    from . import supplier_mail
+    try:
+        got = supplier_mail.send_km_file(conn, box, file_id, now.isoformat(timespec="seconds"), AUTHOR, auto=True)
+    except supplier_mail.MailError as err:
+        return str(err)
+    except Exception as err:                                         # noqa: BLE001 — the file stays; the task tells the person
+        conn.rollback()
+        log.exception("the letter of the file %s of «Списание КМ» failed", file_id)
+        return type(err).__name__
+    if not got["ok"]:
+        return got["error"]
+    return True if got["marked"] is not None or not got["mark_error"] else "письмо ушло на %s, но «Отправил» не поставлено: %s" % (
+        got["to"], got["mark_error"])
+
+
+def tick(conn, now: datetime, tell: Optional[Callable] = None, box=None) -> str:
+    """The step of `orders-tick`: the schedules, then the reminders. `tell(logins, text)`: the Telegram (order_notify.tell_people);
+    `box`: the secrets (the letter of a file, when «Отправлять файл письмом сам» is on)."""
+    made = run_schedules(conn, now, tell, box)
     told = remind(conn, now, tell)
     return "Списание КМ: файлов по расписанию %d, напоминаний %d" % (len(made), len(told))
 
