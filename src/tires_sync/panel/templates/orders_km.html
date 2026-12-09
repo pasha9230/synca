@@ -129,7 +129,8 @@
 {% if can %}<button class="btn btn--primary">Сохранить колонки</button>{% endif %}
 </form>
 <p class="small muted">Отмеченные колонки идут в файл в порядке чисел «Порядок» (1 — первая). Действует и для кнопок, и для расписания. «Итого» внизу считает «Количество» и «Ожидаемый бонус ₽».</p>
-{% if next_file %}<details data-km-next-file><summary>Предпросмотр файла из всей очереди сейчас: {{ next_file.orders }} {{ plural(next_file.orders, "заказ", "заказа", "заказов") }}, {{ next_file.pieces }} шт</summary>{{ peek_table(next_file.heads, next_file.rows, [next_file.total], next_file.lines - next_file.rows|length) }}</details>{% else %}<p class="small muted">Очередь «К списанию» пуста (или всё уже в неотправленном файле) — предпросмотра нет.</p>{% endif %}
+{% if not asked %}<p><a class="btn btn--secondary btn--xs" href="/orders/km?tab=schedule&amp;preview=1#next" data-km-next-ask>Предпросмотр файла из всей очереди</a></p>
+{% elif next_file %}<details open id="next" data-km-next-file><summary>Предпросмотр файла из всей очереди сейчас: {{ next_file.orders }} {{ plural(next_file.orders, "заказ", "заказа", "заказов") }}, {{ next_file.pieces }} шт</summary>{{ peek_table(next_file.heads, next_file.rows, [next_file.total], next_file.lines - next_file.rows|length) }}</details>{% else %}<p class="small muted">Очередь «К списанию» пуста (или всё уже в неотправленном файле) — предпросмотра нет.</p>{% endif %}
 </div></section>
 
 <section class="card"><div class="card-head"><h3>Что присылать и когда напоминать</h3></div><div class="card-body">

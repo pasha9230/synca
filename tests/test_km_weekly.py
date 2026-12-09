@@ -69,6 +69,10 @@ def test_the_files_there_before_are_numbered_once_in_the_order_of_their_id(tmp_p
     assert [km_files.get_file(conn, i)["no"] for i in (a, draft, b)] == [1, None, 2]
     store._migrate(conn)                                                        # every start: nothing renumbered
     assert km_files.get_file(conn, b)["no"] == 2
+    conn.execute("UPDATE km_file SET no = NULL WHERE id = ?", (a,))             # a start killed half-way: one without its №
+    conn.commit()
+    store._migrate(conn)
+    assert km_files.get_file(conn, a)["no"] == 3
 
 
 def test_written_off_and_its_filter_show_the_number_not_the_id(tmp_path):
@@ -79,6 +83,11 @@ def test_written_off_and_its_filter_show_the_number_not_the_id(tmp_path):
     ours = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
     assert ours == 2 and km_files.get_file(conn, ours)["no"] == 1
     km_files.send(conn, ours, DAY, NOW, "owner")
+    import json
+    from tires_sync.panel import texts
+    for action in ("orders_km_file", "orders_km_sent"):                         # the journal names the №, not the id
+        detail = json.loads(conn.execute("SELECT detail FROM audit WHERE action = ? ORDER BY id DESC", (action,)).fetchone()[0])
+        assert "№1 " in texts.audit_text({"action": action, "detail": detail}) and "№2" not in texts.audit_text({"action": action, "detail": detail})
     rows = {r["id"]: r for r in km_done.written(conn, TODAY)}
     assert rows[one]["how"] == "Файл №1 «Отправил»" and rows[one]["file_no"] == 1
     assert [r["id"] for r in km_done.filtered(list(rows.values()), file_id=1)] == [one]
@@ -107,10 +116,16 @@ def test_the_columns_are_chosen_with_ticks_and_their_order_and_both_ways_use_the
             "ord_order": "", "ord_name": "1"}                          # «Наименование» has an order but no tick: not in the file
     assert km_auto.save_columns(conn, form, NOW, "owner") == ["qty", "number", "sold", "order"]
     assert km_auto.settings(conn)["columns"] == ["qty", "number", "sold", "order"]
-    rows = sheet(conn, km_files.make_ours(conn, [one], TODAY, NOW, "owner"))
-    assert rows[0] == ["Шт", "№ MIM", "Дата реализации", "№ заказа панели"]
-    assert rows[1][2] == "05.11.2026" and rows[1][3] == one
-    assert rows[-1] == [rows[1][0], "Итого", None, None]                # «Итого» in the first column not summed
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, qty, supplier_price, sale_unit) SELECT order_id, goods_id, name || ' B',"
+                 " 3, supplier_price, sale_unit FROM order_item WHERE order_id = ?", (one,))
+    conn.commit()
+    made = km_files.make_ours(conn, [one], TODAY, NOW, "owner")
+    rows = sheet(conn, made)
+    assert rows[0] == ["Шт", "№ MIM", "Дата реализации", "№ заказа панели"] and len(rows) == 4
+    assert rows[1][2] == "05.11.2026" and rows[1][3] == one and rows[2][0] == 3
+    assert rows[-1] == [rows[1][0] + 3, "Итого", None, None]            # the sum of «Шт»; «Итого» in the first column not summed
+    got = km_files.peek(km_files.file_data(conn, made)[1])             # «Итого» not in the first column: still the totals, not a line
+    assert len(got["rows"]) == 2 and got["totals"] == [[str(rows[1][0] + 3), "Итого", "", ""]]
     done(conn)                                                          # a new order: the first is in the file not sent
     km_auto.add_schedule(conn, str(TODAY.weekday()), "10:00", NOW, "owner")
     import datetime as dt
@@ -145,14 +160,22 @@ def test_generate_now_shows_the_preview_then_makes_the_file_only_for_the_same_or
     assert conn.execute("SELECT COUNT(*) FROM km_file").fetchone()[0] == 0                       # nothing made by the preview
     three = done(conn)                                                                             # the queue changed meanwhile
     page = post(client, "/orders/km/file/now", tok, confirm="yes", order=[str(one), str(two)]).get_data(as_text=True)
-    assert "Очередь изменилась" in page and conn.execute("SELECT COUNT(*) FROM km_file").fetchone()[0] == 0
-    got = post(client, "/orders/km/file/now", tok, confirm="yes", order=[str(one), str(two), str(three)])
+    assert "изменились после предпросмотра" in page and conn.execute("SELECT COUNT(*) FROM km_file").fetchone()[0] == 0
+    got = post(client, "/orders/km/file/now", tok, confirm="yes", order=[str(one), str(two), str(three)],
+               cols=",".join(km_auto.settings(conn)["columns"]))
     assert got.status_code == 302
     f = km_files.list_files(conn)[0]
     assert sorted(o["id"] for o in f["orders"]) == [one, two, three] and f["no"] == 1
     assert "data-km-file-peek" in client.get("/orders/km/files/%d" % f["id"]).get_data(as_text=True)
-    empty = post(client, "/orders/km/file/now", tok, older="").get_data(as_text=True)          # all of them in the file not sent
-    assert "не попал ни один" in client.get("/orders/km?tab=schedule").get_data(as_text=True) or "не попал ни один" in empty
+    empty = post(client, "/orders/km/file/now", tok, older="")                                     # all of them in the file not sent
+    assert empty.status_code == 302 and "не попал ни один" in client.get(empty.headers["Location"]).get_data(as_text=True)
+    four = done(conn)
+    page = post(client, "/orders/km/file/now", tok, older="").get_data(as_text=True)
+    cols = ",".join(km_auto.settings(conn)["columns"])
+    assert 'name="cols" value="%s"' % cols in page
+    km_auto.save_columns(conn, {"col_number": "1"}, NOW, "owner")                                  # the columns changed after the preview
+    page = post(client, "/orders/km/file/now", tok, confirm="yes", order=[str(four)], cols=cols).get_data(as_text=True)
+    assert "колонки изменились" in page and len(km_files.list_files(conn)) == 1
 
 
 def test_the_schedule_tab_shows_the_columns_and_the_preview_and_a_viewer_changes_nothing(tmp_path):
@@ -161,7 +184,8 @@ def test_the_schedule_tab_shows_the_columns_and_the_preview_and_a_viewer_changes
     client = app.test_client()
     tok = login(client)
     page = client.get("/orders/km?tab=schedule").get_data(as_text=True)
-    assert page.count("data-km-col=") == len(km_files.COLUMNS) and "data-km-next-file" in page and "data-km-now" in page
+    assert page.count("data-km-col=") == len(km_files.COLUMNS) and "data-km-next-ask" in page and "data-km-next-file" not in page
+    assert "data-km-now" in page and "data-km-next-file" in client.get("/orders/km?tab=schedule&preview=1").get_data(as_text=True)
     assert post(client, "/orders/km/columns", tok, col_number="1", ord_number="1").status_code == 302
     assert km_auto.settings(conn)["columns"] == ["number"]
     from test_roles import person
@@ -176,8 +200,10 @@ def test_the_file_page_previews_an_answer_with_its_totals(tmp_path):
     app, conn = app_with_orders(tmp_path)
     done(conn)
     file_id = km_files.upload(conn, mim([("Nokian 205/55/16", "Склад Бета", 4)]), "m.xlsx", DAY, "", TODAY, NOW, "owner")
-    got = km_files.peek(km_files.file_data(conn, file_id)[1])
-    assert got["heads"] and got["rows"]
+    got = km_files.peek(km_files.file_data(conn, file_id)[1], layout=km_files.get_file(conn, file_id)["summary"]["layout"])
+    assert got["heads"][:3] == ["Наименование номенклатуры", "Склад", "Общий итог"] and got["rows"][0][:3] == ["Nokian 205/55/16", "Склад Бета", "4"]
+    assert got["heads"] and got["rows"] and got["totals"] and any("итог" in v.lower() for v in got["totals"][0])
+    assert not any(any("итог" in v.lower() for v in r) for r in got["rows"])
     client = app.test_client()
     login(client)
     assert "data-km-file-peek" in client.get("/orders/km/files/%d" % file_id).get_data(as_text=True)

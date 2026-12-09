@@ -594,8 +594,9 @@ def preview_ours(conn, ids, today: date, columns=None) -> dict:
     """The file before it is made: the heads, the first lines, «Итого», how many orders and lines (nothing kept)."""
     rows = _queue_rows(conn, ids, today)
     lines = _lines(conn, rows)
-    heads, body, total = table(lines, columns if columns is not None else chosen_columns(conn))
-    return {"heads": heads, "rows": body[:PEEK_ROWS], "total": total, "lines": len(body), "orders": len(rows),
+    columns = columns_of(columns if columns is not None else chosen_columns(conn))
+    heads, body, total = table(lines, columns)
+    return {"heads": heads, "rows": body[:PEEK_ROWS], "total": total, "lines": len(body), "orders": len(rows), "columns": columns,
             "pieces": sum(line["qty"] for line in lines), "ids": [r["id"] for r in rows]}
 
 
@@ -619,14 +620,18 @@ def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True
     return cur.lastrowid
 
 
-def peek(data: bytes, rows: int = PEEK_ROWS) -> dict:
-    """«Предпросмотр» of a file made (before «Скачать» / sending): the heads, the first lines, the lines «Итого» (first sheet)."""
-    ws = _book(data).worksheets[0]
-    got = _rows(ws, ROWS_MAX)
+def peek(data: bytes, rows: int = PEEK_ROWS, layout: Optional[dict] = None) -> dict:
+    """«Предпросмотр» of a file made (before «Скачать» / sending): the heads, the first lines, the lines «Итого». Our file: the first
+    sheet, the heads in row 1; an answer: the sheet and the row of the heads of its file of MIM (`layout`), the rows above them left out."""
+    book = _book(data)
+    ws = book[layout["sheet"]] if layout and layout.get("sheet") in book.sheetnames else book.worksheets[0]
+    at = max(1, int((layout or {}).get("head") or 1))
+    got = _rows(ws, ROWS_MAX)[at - 1:]
     head = [_text(v) for v in got[0]] if got else []
     body = [list(r) for r in got[1:]]
-    totals = [r for r in body if r and _text(r[0]).lower() in TOTAL_WORDS]
-    lines = [r for r in body if r not in totals and any(_text(v) for v in r)]
+    filled = [r for r in body if any(_text(v) for v in r)]
+    first = next((i for i, r in enumerate(filled) if any(_text(v).lower().startswith(TOTAL_WORDS) for v in r)), len(filled))
+    lines, totals = filled[:first], filled[first:]          # from the first «Итого» on: the totals and the summary under them
     return {"heads": head, "rows": [[_text(v) for v in r] for r in lines[:rows]], "more": max(0, len(lines) - rows),
             "totals": [[_text(v) for v in r] for r in totals]}
 
@@ -704,7 +709,7 @@ def answer(conn, file_id: int, layout: dict, today: date, now: str, author: str)
                  (name, NEW, data, totals.get("pieces", 0), totals.get("sold", 0), totals.get("keep", 0), totals.get("returned", 0),
                   totals.get("left", 0), json.dumps(to_mark), json.dumps(summary, ensure_ascii=False), file_id))
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_ANSWER, json.dumps({"file": file_id, "pieces": totals.get("pieces", 0), "sold": totals.get("sold", 0),
+                     (now, author, ACTION_ANSWER, json.dumps({"file": file_id, "no": _no(conn, file_id), "pieces": totals.get("pieces", 0), "sold": totals.get("sold", 0),
                                               "keep": totals.get("keep", 0), "left": totals.get("left", 0), "orders": len(to_mark)})))
     conn.commit()
 
@@ -729,6 +734,11 @@ def title(f: dict) -> str:
     """«№3 · На списание 08.12.2026»; a draft (no № yet) — without it."""
     what = "На списание %s" % _ru(f["created_at"]) if f["kind"] == OURS else "Ответ на MIM %s" % _ru(f["file_day"] or f["created_at"])
     return "№%d · %s" % (f["no"], what) if f.get("no") else what
+
+
+def _no(conn, file_id) -> Optional[int]:
+    row = conn.execute("SELECT no FROM km_file WHERE id = ?", (int(file_id),)).fetchone()
+    return row[0] if row else None
 
 
 def by_number(files: List[dict]) -> List[dict]:
@@ -826,7 +836,7 @@ def send(conn, file_id: int, day: str, now: str, author: str, seen: Optional[str
         conn.execute("UPDATE km_file SET marked = ? WHERE id = ?",
                      (json.dumps([[i, day, _last_mark_event(conn, i)] for i in marked]), int(file_id)))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_SENT, json.dumps({"file": int(file_id), "marked": len(marked), "orders": len(f["orders"])})))
+                     (now, author, ACTION_SENT, json.dumps({"file": int(file_id), "no": _no(conn, file_id), "marked": len(marked), "orders": len(f["orders"])})))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -874,7 +884,7 @@ def unsend(conn, file_id: int, now: str, author: str) -> dict:
             else:
                 kept += 1
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_UNSENT, json.dumps({"file": f["id"], "removed": len(removed), "kept": kept + passed, "orders": removed[:200]})))
+                     (now, author, ACTION_UNSENT, json.dumps({"file": f["id"], "no": _no(conn, f["id"]), "removed": len(removed), "kept": kept + passed, "orders": removed[:200]})))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -931,7 +941,7 @@ def delete(conn, file_id: int, now: str, author: str) -> dict:
                 raise FileError("Файл отправлен: сначала «Отменить отправку» (отметки снимутся), потом удалите.")
             raise FileError("Файл уже удалён." if f and f["status"] == DELETED else "Файл не найден.")
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_DELETE, json.dumps({"file": int(file_id), "kind": f["kind"], "status": f["status"]})))
+                     (now, author, ACTION_DELETE, json.dumps({"file": int(file_id), "no": f.get("no"), "kind": f["kind"], "status": f["status"]})))
         conn.commit()
     except Exception:
         conn.rollback()

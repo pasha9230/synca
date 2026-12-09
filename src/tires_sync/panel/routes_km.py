@@ -112,7 +112,8 @@ def register(app) -> None:
         elif tab == "schedule":
             data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
                         vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
-                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), next_file=_next_file(conn, today))
+                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), next_file=_next_file(conn, today) if request.args.get("preview") == "1" else None,
+                        asked=request.args.get("preview") == "1")
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
@@ -263,11 +264,13 @@ def register(app) -> None:
             return redirect("/orders/km?tab=schedule")
         seen = sorted(i for i in (_int(v) for v in request.form.getlist("order")) if i)
         try:
-            if request.form.get("confirm") != "yes" or seen != sorted(ids):
+            columns = km_files.chosen_columns(conn)
+            same = seen == sorted(ids) and request.form.get("cols", "") == ",".join(columns)
+            if request.form.get("confirm") != "yes" or not same:
                 if request.form.get("confirm") == "yes":
-                    flash("Очередь изменилась после предпросмотра — проверьте ещё раз.")
+                    flash("Очередь или колонки изменились после предпросмотра — проверьте ещё раз.")
                 return render_template("orders_km_make.html", plan=km_files.preview_ours(conn, ids, today), args=args)
-            file_id = km_files.make_ours(conn, ids, today, local_iso(), author())
+            file_id = km_files.make_ours(conn, ids, today, local_iso(), author(), columns=columns)
         except km_files.FileError as err:
             flash(str(err))
             return redirect("/orders/km?tab=schedule")
@@ -323,7 +326,7 @@ def register(app) -> None:
         if f["status"] not in (km_files.DRAFT, km_files.DELETED):
             got = km_files.file_data(conn, file_id)
             try:
-                peek = km_files.peek(got[1]) if got else None
+                peek = km_files.peek(got[1], layout=f["summary"].get("layout") if f["kind"] == km_files.ANSWER else None) if got else None
             except km_files.FileError:
                 peek = None
         return render_template("orders_km_file.html", f=f, sheets=sheets, lines=lines, totals=f["summary"].get("totals") or {},
