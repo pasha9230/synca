@@ -21,7 +21,7 @@ _cache: Dict[Tuple[str, str], Tuple[datetime, bytes, int]] = {}
 
 def least(conn, row: dict, settings) -> int:
     from . import site_api
-    return site_api.min_stock(conn) if row["kind"] == "site" else max(int(settings.min_stock or 0), 1)
+    return site_api.min_stock(conn) if row["kind"] in ("site", "bot") else max(int(settings.min_stock or 0), 1)
 
 
 def build(conn, row: dict, settings, offers: Iterable, ref=None, brand_map=None, day=None, off=None, marks=None, own=None):
