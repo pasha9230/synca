@@ -335,7 +335,7 @@ for _section, _endpoints in {
              "whatsnew_page",                           # «Что нового» (routes_whatsnew): every role, its own items
              "tasks_feed",                              # the sound of one's own tasks «Позвонить…» (order_call.sounds): read-only
              "settings_notify_mine"),                   # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
-    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
+    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_income_cash", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
                 "mypoint_handover_cancel",              # «Отменить передачу» of a request (chat_handover, 2026-12-05)
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
@@ -430,6 +430,8 @@ SECTION_OF.update(points_payouts_close_page="analytics", points_payouts_close="o
 NEEDS.update(points_payouts_close="money", points_payouts_close_cancel="money")
 SECTION_OF.update(points_payouts_adjust_preview="analytics", points_payouts_adjust_cancel="orders", points_payouts_adjust_restore="orders")   # «Корректировка»
 NEEDS.update(points_payouts_adjust_cancel="money", points_payouts_adjust_restore="money")
+SECTION_OF.update(points_payouts_cash_confirm="orders", points_payouts_cash_cancel="orders")    # «Снятия с кассы» (point_cash): the money right
+NEEDS.update(points_payouts_cash_confirm="money", points_payouts_cash_cancel="money")
 # «Уведомления точек» and «Сводки» (routes_point_notify, the owner 2026-11-25): the point its own (POINT_PAGES); the office looks and
 # switches on «Настройки → Уведомления» (forms to /points/notify; «Заказы»: «смотреть» to look, «менять» to switch — the observer looks only)
 SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypoint_notify_ask="mypoint", mypoint_notify_answer="mypoint", mypoint_notices="mypoint",
@@ -542,6 +544,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_partial",                            # «Частично»: the partial issue of its own order (№78)
                          "mypoint_income",                             # «Доход»: its own sums, while the owner's switch is on (ТЗ 80)
                          "mypoint_income_request",                     # «Вычли с кассы и получили бонусы»: a request to the office (ТЗ 95)
+                         "mypoint_income_cash",                        # «Сняли с кассы»: its own withdrawal (point_cash, ТЗ стр. 107)
                          "order_label_file",                           # «Скачать этикетки» of its own orders to another city (2026-11-02)
                          "mypoint_notify", "mypoint_notify_ask", "mypoint_notify_answer",   # its own notifications (2026-11-25)
                          "mypoint_notify_tasks",                       # its own switch of the sound of the office's tasks (2026-11-28)
