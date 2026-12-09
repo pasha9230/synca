@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{# «B2B → Передачи» (routes_b2b_clients, b2b_referral; the owner 2026-12-08): the clients the partners of «Передаёт» handed over — «Создать
+   заказ», «Привязать заказ», «Нечего предложить»; the bonus per tyre by the level of the month (settings); every partner's bonuses, paid,
+   owed. The administrator changes, the partner looks. #}
+{% block title %}Передачи · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% set edit = can_post("b2b_referral_order") %}
+<section class="card"><div class="card-body stack" data-referrals>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% for k, v in statuses.items() %}<a class="btn btn--sm {{ 'btn--primary' if status == k else 'btn--secondary' }}" href="/b2b/referrals?status={{ k }}">{{ v }}</a>{% endfor %}<a class="btn btn--sm {{ 'btn--primary' if status == 'all' else 'btn--secondary' }}" href="/b2b/referrals?status=all">Все</a></div>
+{% if rows %}<div class="table-x"><table class="table"><thead><tr><th>№</th><th>Партнёр</th><th>Клиент</th><th>Что нужно</th><th>Когда</th><th>Итог</th></tr></thead><tbody>
+{% for r in rows %}<tr data-referral="{{ r.id }}"><td>{{ r.id }}</td><td><a href="/b2b/c/{{ r.login }}/program#referral">{{ names.get(r.login, r.login) }}</a></td>
+<td>{{ r.name or "—" }}<br><span class="small">{{ r.phone|phone }}</span></td><td class="small">{{ r.need or "—" }}</td>
+<td class="small">{{ r.at[8:10] }}.{{ r.at[5:7] }}.{{ r.at[:4] }}</td>
+<td>{% if r.status == "new" %}{% if edit %}<div class="stack" style="gap:var(--s-2)">
+<form method="post" action="/b2b/referrals/{{ r.id }}/order"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary btn--sm">Создать заказ</button></form>
+<form method="post" action="/b2b/referrals/{{ r.id }}/bind" class="row" style="gap:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="order" size="7" inputmode="numeric" placeholder="№ заказа" aria-label="Номер заказа панели"><button class="btn btn--secondary btn--sm">Привязать заказ</button></form>
+<form method="post" action="/b2b/referrals/{{ r.id }}/nothing"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Нечего предложить</button></form>
+</div>{% else %}<span class="badge badge--warn">{{ r.status_word }}</span>{% endif %}
+{% else %}{{ r.status_word }}{% if r.order_id %}: <a href="/orders/{{ r.order_id }}">№{{ r.order_id }}</a>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Передач нет.</p>{% endif %}
+</div></section>
+
+<section class="card"><div class="card-body stack" data-referral-partners>
+<h3 style="margin:0">Бонусы партнёров</h3>
+{% if partners %}<div class="table-x"><table class="table"><thead><tr><th>Партнёр</th><th class="num">Новых передач</th><th class="num">Начислено</th><th class="num">Выплачено</th><th class="num">К выплате</th></tr></thead><tbody>
+{% for p in partners %}<tr data-partner="{{ p.login }}"><td><a href="/b2b/c/{{ p.login }}/program#referral">{{ p.name }}</a></td><td class="num">{{ p.new }}</td><td class="num">{{ p.bonus|money }}</td><td class="num">{{ p.paid|money }}</td><td class="num" data-owed>{{ p.owed|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Пока ни у одного клиента нет галочки «Передаёт».</p>{% endif %}
+</div></section>
+
+{% set edit_rates = can_post("b2b_referral_settings_save") %}
+<section class="card" id="rates"><div class="card-body stack" data-referral-rates>
+<h3 style="margin:0">Бонус за шину переданного клиента</h3>
+<p class="small muted" style="margin:0">Начисляется за каждую шину заказа переданного клиента, когда заказ «Выполнено» или «Отправлен в ТК» (по дню продажи). Ставка — по уровню партнёра за этот месяц: по числу таких шин за месяц. Уровень месяца можно поставить вручную в карточке партнёра → «Программа». Выплаты — вручную там же.</p>
+{% if edit_rates %}<form method="post" action="/b2b/referrals/settings" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<div class="stack">{% endif %}
+<div class="table-x"><table class="table"><thead><tr><th>Уровень</th><th class="num">Шин за месяц, от</th><th class="num">Бонус за шину, ₽</th></tr></thead><tbody>
+{% for t in rs.tiers %}<tr data-rate="{{ t.code }}"><td>{{ t.name }}</td><td class="num">{% if loop.first %}0{% else %}<input class="input" name="from_{{ t.code }}" value="{{ t.from }}" inputmode="numeric" size="5"{% if not edit_rates %} disabled{% endif %}>{% endif %}</td>
+<td class="num"><input class="input" name="rub_{{ t.code }}" value="{{ t.rub }}" inputmode="numeric" size="6"{% if not edit_rates %} disabled{% endif %}></td></tr>{% endfor %}
+</tbody></table></div>
+{% if edit_rates %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
+</div></section>
+{% endblock %}

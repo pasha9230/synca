@@ -568,6 +568,18 @@ CREATE INDEX IF NOT EXISTS b2b_money_login ON b2b_money (login);
 CREATE INDEX IF NOT EXISTS b2b_money_order ON b2b_money (order_id);
 CREATE TABLE IF NOT EXISTS b2b_credit (login TEXT PRIMARY KEY, limit_manual INTEGER, updated_at TEXT NOT NULL DEFAULT '',
     updated_by TEXT NOT NULL DEFAULT '');
+-- «Передаёт» (b2b_referral.py, the owner 2026-12-08): a B2B partner's handoff of a client (status new / order / nothing; the order bound),
+-- the level of a month set by hand, the payouts of the bonuses (undone_at: undone, the row stays)
+CREATE TABLE IF NOT EXISTS b2b_referral (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '', need TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', order_id INTEGER,
+    closed_at TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_referral_login ON b2b_referral (login, status);
+CREATE UNIQUE INDEX IF NOT EXISTS b2b_referral_order ON b2b_referral (order_id) WHERE order_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS b2b_referral_level (login TEXT NOT NULL, month TEXT NOT NULL, tier TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (login, month));
+CREATE TABLE IF NOT EXISTS b2b_referral_paid (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, month TEXT NOT NULL, amount REAL NOT NULL,
+    day TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL, undone_at TEXT NOT NULL DEFAULT '',
+    undone_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL

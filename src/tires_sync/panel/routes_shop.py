@@ -340,9 +340,12 @@ def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field
 
 def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     """«Пункт выдачи по умолчанию» of «Личный кабинет» (the owner 2026-12-08): our points, the client's approved addresses, the choice."""
-    from .. import b2b_clients, b2b_money
+    from .. import b2b_clients, b2b_money, b2b_referral
+    may = b2b_referral.may_hand(conn, login)                   # «Передать клиента» of «Передаёт» (2026-12-08): the form and the bonuses
+    handed = b2b_referral.listing(conn, login=login, limit=30)
     return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
-            "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7])}     # «Баланс, лимит, долг» (2026-12-08)
+            "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
+            "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None}
 
 
 def _cart_new(conn, login: str) -> dict:
@@ -618,6 +621,14 @@ def register(app) -> None:
         f = request.form
         if f.get("part") == "pickup":
             return _profile_pickup(conn, login, f)
+        if f.get("part") == "referral":                        # «Передать клиента» (b2b_referral): the office takes it in «B2B → Передачи»
+            from .. import b2b_referral
+            try:
+                rid = b2b_referral.add(conn, login, f, now().isoformat(timespec="seconds"))
+                flash("Клиент передан (передача №%d): менеджер свяжется с ним." % rid, "ok")
+            except b2b_referral.ReferralError as err:
+                flash(str(err), "error")
+            return redirect("/shop/profile#referral")
         if ui_new():
             return _profile_new(conn, login, f)
         try:

@@ -621,6 +621,18 @@ _MORE_TEXTS = {
         "включён" if (d.get("now") or {}).get("on") else "выключен",
         ", ".join("%s %s ₽" % (PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
         _q((d.get("now") or {}).get("since"))),
+    "b2b_referral_new": lambda d: "Партнёр %s передал клиента %s (передача №%s)" % (_q(d.get("login")), _q(d.get("name")) or "без имени", _q(d.get("referral"))),
+    "b2b_referral_closed": lambda d: "Передача №%s партнёра %s: %s" % (
+        _q(d.get("referral")), _q(d.get("login")), ("заказ №%s" % _q(d.get("order"))) if d.get("status") == "order" else "нечего предложить"),
+    "b2b_referral_level": lambda d: "Партнёр %s: уровень передачи за %s %s → %s, причина: %s" % (
+        _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), "по шинам"), PROGRAM_TIERS.get(d.get("now"), "по шинам"),
+        _q(d.get("reason"))),
+    "b2b_referral_paid": lambda d: "Партнёр %s: выплачен бонус передачи %s ₽ за %s" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("month"))),
+    "b2b_referral_paid_undo": lambda d: "Партнёр %s: отменена выплата бонуса %s ₽ за %s, причина: %s" % (
+        _q(d.get("login")), _q(d.get("amount")), _q(d.get("month")), _q(d.get("reason"))),
+    "b2b_referral_settings": lambda d: "B2B → Передачи: бонус за шину %s" % " · ".join(
+        "%s от %s шин — %s ₽" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("rub")))
+        for t in ((d.get("now") or {}).get("tiers") or []) if isinstance(t, dict)),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),

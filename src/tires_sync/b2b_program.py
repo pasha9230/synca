@@ -48,7 +48,7 @@ NAME_MAX = 30
 REASON_MAX = 300
 MODELS = (("sells", "Продаёт", "покупает у нас по цене ниже Авито и продаёт своим клиентам"),
           ("issues", "Выдаёт", "пункт выдачи наших заказов — расчёт за выдачу появится следующим этапом"),
-          ("hands", "Передаёт", "передаёт нам своих клиентов — бонус появится следующим этапом"))
+          ("hands", "Передаёт", "передаёт нам своих клиентов (кнопка «Передать клиента» в его кабинете) — бонус за шину, «B2B → Передачи»"))
 SOURCES = {"first": "первый месяц", "recount": "пересчёт 1-го числа", "manual": "вручную", "pinned": "закреплён"}
 CANCELLED = "Отменён"
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -128,8 +128,7 @@ def clean_settings(form, current: dict) -> dict:
     first = str(form.get("first") or "")
     out["first"] = first if first in CODES else current["first"]
     out["guard_pct"] = _number(form.get("guard_pct"), "guard_pct", 0, GUARD_MAX, "Предохранитель: число от 0 до %g %%." % GUARD_MAX)
-    bonus = str(form.get("hand_bonus") or "").strip()
-    out["hand_bonus"] = "" if not bonus else int(_number(bonus, "hand_bonus", 0, 100000, "Бонус передачи: сумма в рублях от 0 до 100 000 или пусто."))
+    out["hand_bonus"] = current.get("hand_bonus", "")       # not used: «Передаёт» is paid by the rates of b2b_referral (2026-12-08)
     return out
 
 
