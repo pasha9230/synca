@@ -1360,7 +1360,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
     # the money of the B2B clients (b2b_money): the orders are counted from the day this came to the panel (the orders of before are no debts)
-    conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
+    if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
+        conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1
