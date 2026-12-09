@@ -6,16 +6,17 @@
 {% block content %}
 <header class="page-head"><div><h1>{% if km %}Отправить файл письмом{% else %}Написать поставщику{% endif %}</h1><p class="sub">{% if km %}{{ km.file.title }}{% else %}Заказ №{{ c.id }}{% if c.webmim_number %} · MIM {{ c.webmim_number }}{% endif %}{% if c.client_name %} · {{ c.client_name }}{% endif %}{% endif %}</p></div>
 <div class="actions"><a class="btn btn--secondary" href="{{ back }}">Назад</a></div></header>
-{% if lacking %}<div class="flash flash--err" data-mail-lacking><div class="flash-text">Почта не настроена: не хватает — {{ lacking|join(", ") }}. Настраивает администратор в «Подключения → Почта».</div></div>{% endif %}
+{% if lacking %}<p class="small muted" data-mail-lacking>По умолчанию не настроено: {{ lacking|join(", ") }} — выберите ниже или попросите администратора задать в «Подключения → Почта».</p>{% endif %}
 {% if items %}<nav class="tabs" aria-label="Шаблон письма">{% for t in items %}<a href="?t={{ t.key }}"{% if t.key == key %} class="is-active" aria-current="page"{% endif %}>{{ t.name }}{% if not t.enabled %} (выкл.){% endif %}</a>{% endfor %}</nav>{% endif %}
 <section class="card"><div class="card-body stack">
 {% if not d.template.enabled %}<p class="text-err" style="margin:0" data-mail-off>Шаблон «{{ d.template.name }}» выключен в «Настройки заказов → Письма поставщику»: письмо не отправится.</p>{% endif %}
 {% if d.missing %}<p class="small text-err" style="margin:0" data-mail-missing>У заказа нет: {{ d.missing|join(", ") }}. Впишите значения в тексте вместо «[…]», иначе письмо не отправится.</p>{% endif %}
-<p class="small" style="margin:0" data-mail-to><b>Кому:</b> {{ to or "— (не задано)" }}{% if cc %} · <b>Копия:</b> {{ cc|join(", ") }}{% endif %}{% if km %} · <b>Вложение:</b> {{ km.attachment }}{% endif %}</p>
-<form method="post" action="{{ action }}" class="stack" data-once data-confirm-title="Отправить письмо поставщику?" data-confirm="Письмо уйдёт на {{ to }} с вашей почты Gmail. Отменить отправку будет нельзя." data-confirm-ok="Отправить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ key }}">
+{% if km %}<p class="small" style="margin:0" data-mail-attach><b>Вложение:</b> {{ km.attachment }}{% if km.file.status == "new" %} · после отправки файл сам получит «Отправил»: заказы со «Списать» ({{ km.file.orders|length }}) получат отметку сегодняшним днём.{% endif %}</p>{% endif %}
+<form method="post" action="{{ action }}" class="stack" data-once data-confirm-title="Отправить письмо поставщику?" data-confirm="Письмо уйдёт выбранным адресатам с выбранного ящика Gmail. Отменить отправку будет нельзя." data-confirm-ok="Отправить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ key }}">
+{% include "_mail_pick.html" %}
 <label class="field"><span class="label">Тема</span><input class="input" name="subject" maxlength="200" value="{{ d.subject }}" required></label>
 <label class="field"><span class="label">Текст (можно поправить перед отправкой)</span><textarea class="textarea" name="body" rows="{{ [[d.body.count('\n') + 3, 6]|max, 20]|min }}" maxlength="5000" required>{{ d.body }}</textarea></label>
-<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary" data-mail-send{% if lacking or not d.template.enabled %} disabled{% endif %}>Отправить</button><a class="btn btn--secondary" href="{{ back }}">Отмена</a></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary" data-mail-send{% if not d.template.enabled %} disabled{% endif %}>Отправить</button><a class="btn btn--secondary" href="{{ back }}">Отмена</a></div>
 </form></div></section>
 {% if sent %}<section class="card"><div class="card-head"><h3>Уже отправляли</h3></div><div class="table-x"><table class="table small" data-mail-sent>
 <thead><tr><th>Когда</th><th>Письмо</th><th>Кто</th><th>Статус</th></tr></thead><tbody>
