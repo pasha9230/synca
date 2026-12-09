@@ -188,7 +188,18 @@ def register(app) -> None:
             orders_check=connections.get_check(conn, "webmim_orders", owner),
             orders_cfg=dict({"server": webmim_orders.DEFAULT_SERVER, "login": "", "auth": "login"}, **connections.get_config(conn, "webmim_orders", owner)),
             orders_secrets=connections.secret_status(conn, box, "webmim_orders", owner),
-            orders_servers=[(key, webmim_orders.SERVER_NAMES[key]) for key in webmim_orders.SERVERS])
+            orders_servers=[(key, webmim_orders.SERVER_NAMES[key]) for key in webmim_orders.SERVERS],
+            **_oth_view(conn, supplier_id))
+
+    def _oth_view(conn, supplier_id) -> dict:
+        """«Склады ОТХ точек» on the page of the first supplier (the partners' warehouses are MIM's)."""
+        if supplier_id != 1:
+            return {"oth_points": None}
+        from flask import session
+        from .. import oth_buyer
+        kept = oth_buyer.storages(conn)
+        return {"oth_points": [{"id": r[0], "name": r[1], "storage": kept.get(r[0])} for r in conn.execute("SELECT id, name FROM point ORDER BY name")],
+                "oth_list": oth_buyer.storage_list(conn), "oth_found": session.pop("oth_storage_find", None)}
 
     @app.route("/connections/tochki")
     @login_required
@@ -518,6 +529,84 @@ def register(app) -> None:
             if client is not None:
                 client.close()
         return redirect(back)
+
+    # ---- «Склады ОТХ точек» (oth_buyer, the owner 2026-12-08): which MIM warehouse holds the OTH of each point -------------------------
+    def _oth_client(conn):
+        from .. import oth_buyer
+        try:
+            return oth_buyer.open_client(conn, app.config.get("SECRET_BOX"), app.config.get("WEBMIM_HTTP") or urllib_transport)
+        except (SecretKeyError, ValueError):
+            return None
+
+    @app.route("/connections/webmim/oth-storages/refresh", methods=["POST"])
+    @login_required
+    def connections_oth_storages_refresh():
+        """«Обновить список»: the warehouses MIM gives (GET /api/v2/territories, a read)."""
+        from .. import oth_buyer
+        conn = get_conn()
+        client = _oth_client(conn)
+        if client is None:
+            flash("Нет доступа к API MIM: сохраните логин и пароль служебной учётной записи в «Заказы в WebMIM» (боевой сервер). "
+                  "Номер склада можно ввести вручную.", "error")
+            return redirect("/connections/webmim/1#oth-storages")
+        try:
+            done, text = oth_buyer.refresh_list(conn, client, _moscow(), author())
+        finally:
+            client.close()
+        flash(text, "ok" if done else "error")
+        return redirect("/connections/webmim/1#oth-storages")
+
+    @app.route("/connections/webmim/oth-storages", methods=["POST"])
+    @login_required
+    def connections_oth_storages_save():
+        """The warehouse of each point: picked from the list or typed (the typed number wins); empty clears it."""
+        from .. import oth_buyer
+        conn = get_conn()
+        changed, errors = 0, []
+        for (point_id, name) in conn.execute("SELECT id, name FROM point ORDER BY id").fetchall():
+            typed = request.form.get("manual_%d" % point_id, "").strip()
+            picked = request.form.get("storage_%d" % point_id)
+            if picked is None and not typed:
+                continue                                                    # not on the form: left as it is
+            try:
+                if oth_buyer.set_storage(conn, point_id, typed or picked, _moscow(), author()):
+                    changed += 1
+            except oth_buyer.BuyerError as err:
+                errors.append("«%s»: %s" % (name, err))
+        if errors:
+            flash("Не сохранено: " + "; ".join(errors), "error")
+        if changed or not errors:
+            flash("Склады ОТХ точек сохранены (изменено: %d)." % changed if changed else "Ничего не изменилось.", "ok")
+        return redirect("/connections/webmim/1#oth-storages")
+
+    @app.route("/connections/webmim/oth-storages/find", methods=["POST"])
+    @login_required
+    def connections_oth_storages_find():
+        """«Найти склад по шине»: which MIM warehouses hold this article now («Проценка», a read). The answer is shown once on the page."""
+        from flask import session
+        from .. import oth_buyer
+        conn = get_conn()
+        code, brand = request.form.get("code", ""), request.form.get("brand", "")
+        client = _oth_client(conn)
+        if client is None:
+            flash("Нет доступа к API MIM: сохраните логин и пароль служебной учётной записи в «Заказы в WebMIM».", "error")
+            return redirect("/connections/webmim/1#oth-storages")
+        try:
+            rows = oth_buyer.find_by_tyre(conn, client, code, brand)
+            session["oth_storage_find"] = {"code": code.strip()[:60], "brand": brand.strip()[:60], "rows": [dict(r, name=r["name"][:60], goods=r["goods"][:60]) for r in rows[:10]]}
+            if not rows:
+                flash("MIM не показал ни одного склада с этой шиной.", "error")
+        except oth_buyer.BuyerError as err:
+            flash(str(err), "error")
+        except Exception as err:                                            # noqa: BLE001 - MIM not read: said so
+            flash("MIM не ответил: %s." % oth_buyer._why(err), "error")
+        finally:
+            client.close()
+        return redirect("/connections/webmim/1#oth-storages")
+
+    def _moscow() -> str:
+        from .routes_orders import local_iso
+        return local_iso()
 
     @app.route("/connections/telegram/user-chat", methods=["POST"])
     @login_required

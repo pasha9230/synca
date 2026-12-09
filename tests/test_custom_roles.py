@@ -456,7 +456,8 @@ def test_the_operator_got_exactly_the_two_routes_of_the_return(monkeypatch):
                 if any(r in rights for r in (need if isinstance(need, tuple) else (need,)))}
     chats = set(users.MATRIX["chats"]["rights"])
     assert "oth_return" in chats
-    four = {"order_oth_agreed", "oth_sent_back", "oth_return_act_orders", "oth_return_act_upload"}
+    four = {"order_oth_agreed", "oth_sent_back", "oth_return_act_orders", "oth_return_act_upload",
+            "order_oth_buyer"}                               # 2026-12-08: «Есть покупатель — проверить в MIM» (oth_buyer), as «Согласовано»
     assert allowed(chats) - allowed(chats - {"oth_return"}) == four
     for role in ("owner", "partner"):
         assert four <= allowed(set(users.MATRIX[role]["rights"]))

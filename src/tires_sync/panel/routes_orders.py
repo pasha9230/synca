@@ -1614,6 +1614,27 @@ def register(app) -> None:
             flash("Отменять нечего: возврат не согласован или акт МХ-3 уже подписан.", "error")
         return redirect("/orders/%d" % card_id)
 
+    @app.route("/orders/<int:card_id>/oth-buyer-check", methods=["POST"])
+    @login_required
+    def order_oth_buyer(card_id):
+        """«Есть покупатель — проверить в MIM» of «Согласование возврата» (the owner 2026-12-08): MIM is read, the order goes back on sale
+        only when the warehouse of OTH of its point has the tyres (oth_buyer.check)."""
+        from .. import oth_buyer
+        conn = get_conn()
+        card_or_404(conn, card_id)
+        client = None
+        try:
+            client = oth_buyer.open_client(conn, app.config.get("SECRET_BOX"), app.config.get("WEBMIM_HTTP") or urllib_transport)
+        except (SecretKeyError, ValueError):
+            client = None
+        try:
+            done, text = oth_buyer.check(conn, card_id, client, local_iso(), author())
+        finally:
+            if client is not None and hasattr(client, "close"):
+                client.close()
+        flash(text, "ok" if done else "error")
+        return redirect("/orders/%d" % card_id)
+
     @app.route("/orders/<int:card_id>")
     @login_required
     def order_card_page(card_id):

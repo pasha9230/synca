@@ -146,6 +146,13 @@ def audit_text(entry: dict) -> str:
             what, d.get("point_name") or d.get("point", "?"), d.get("date", "?"), d.get("name", "?"))
     if action == "oth_buyer_found":
         return "ОТХ: заказ №%s, точка нашла покупателя — офису поставлена задача" % d.get("order", "?")
+    if action == "oth_mim_check":
+        return "ОТХ: заказ №%s, «Есть покупатель» — проверка в MIM: %s" % (
+            d.get("order", "?"), "шины на складе точки, заказ снова на ОТХ" if d.get("ok") else "продажа не открыта")
+    if action == "oth_mim_storage":
+        return "Склад ОТХ точки «%s» в MIM: %s → %s" % (d.get("point_name") or d.get("point", "?"), d.get("was") or "не выбран", d.get("now") or "не выбран")
+    if action == "oth_mim_storage_list":
+        return "Склады MIM: список обновлён (%s)" % d.get("count", 0)
     if action == "oth_not_taken":
         return "ОТХ: водитель не забрал возврат %s — точка №%s, заказы %s" % (d.get("date", "?"), d.get("point", "?"),
                                                                             ", ".join("№%s" % i for i in d.get("orders") or []) or "?")

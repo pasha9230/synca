@@ -257,7 +257,7 @@ OPEN = frozenset({
 SECTION_OF = {}
 for _section, _endpoints in {
     "home": ("index", "analytics_page"),
-    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_add", "order_move",
+    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
                "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_inbox_answer",
@@ -299,7 +299,8 @@ for _section, _endpoints in {
               "connections_excluded_size", "connections_telegram_page", "connections_telegram", "connections_telegram_test",
               "connections_telegram_user_chat", "connections_tochki_page", "connections_tochki", "connections_tochki_check",
               "connections_tochki_sample", "connections_webmim_page", "connections_webmim", "connections_webmim_check",
-              "connections_webmim_orders", "connections_webmim_orders_check", "description_page", "description_save", "addresses_page",
+              "connections_webmim_orders", "connections_webmim_orders_check", "connections_oth_storages_refresh", "connections_oth_storages_save",
+              "connections_oth_storages_find", "description_page", "description_save", "addresses_page",
               "addresses_save", "addresses_split", "point_rules", "connections_points_page", "connections_points_code", "connections_points_delete",
               "connections_points_save", "connections_vk_page", "connections_vk", "connections_openai_page", "connections_openai",
               "connections_openai_clear", "connections_sheet_page", "connections_sheet", "connections_sheet_check", "connections_sheet_resync",
@@ -413,6 +414,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "order_arrived_message": "send",                 # it prepares a message to the client: who may send them (review 2026-10-30)
          "order_oth_agreed": ("supplier", "oth_return"),  # «Согласовано с поставщиком»: the owner, the partner and the operator (2026-12-04)
          "order_oth_unagree": "supplier",                 # «Отменить согласование»: the same people (the lead 2026-10-30)
+         "order_oth_buyer": ("supplier", "oth_return"),   # «Есть покупатель — проверить в MIM»: as «Согласовано» (oth_buyer, 2026-12-08)
          "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "orders_inbox_answer": "send", "orders_inbox_dismiss": "send", "share_new": "send",
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
