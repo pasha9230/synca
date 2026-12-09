@@ -29,6 +29,6 @@
 <section class="card" data-plan-journal><div class="card-head"><h3>Журнал</h3><span class="sub">кто и когда менял план</span></div>
 <div class="card-body table-x">{% if journal %}<table class="table small"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead><tbody>
 {% for e in journal %}<tr><td>{{ e.at|dt }}</td><td>{{ e.author }}</td><td>{{ e.text }}</td></tr>{% endfor %}</tbody></table>
-{% else %}<p class="muted">Изменений пока нет. План, заданный заранее (декабрь 2026 — решение владельца), появится здесь после первой правки.</p>{% endif %}</div></section>
+{% else %}<p class="muted">Изменений пока нет.</p>{% endif %}</div></section>
 </div>
 {% endblock %}
