@@ -20,22 +20,18 @@ def test_the_headline_is_of_the_cards(tmp_path, monkeypatch):
     assert h["text"].startswith("Период: оборот 90 тыс ₽ (+350 %), чистая 14 тыс ₽") and "шин 12." in h["text"]
 
 
-def test_the_actions_have_links_and_the_orders_stuck_at_a_point(tmp_path, monkeypatch):
+def test_the_actions_have_links_and_no_stuck_line(tmp_path, monkeypatch):
     conn = db(tmp_path)
     base(conn, monkeypatch)
     conn.execute("INSERT INTO point (name) VALUES ('Точка-А')")
     pid = conn.execute("SELECT id FROM point").fetchone()[0]
-    card(conn, 501, "at_point", "2026-11-20", [(4, 5000, "Альфатайр 205/55 R16")], point_id=pid)     # 10 days: stuck
-    card(conn, 502, "at_point", "2026-11-28", [(4, 5000, "Альфатайр 205/55 R16")], point_id=pid)     # 2 days: not yet
+    card(conn, 501, "at_point", "2026-11-01", [(4, 5000, "Альфатайр 205/55 R16")], point_id=pid)     # long «На точке»: no line (2026-11-26)
     d = _d(conn)
-    acts = {a["key"]: a for a in fm.actions(conn, d, "2026-11-30")}
-    assert acts["stuck"]["title"] == "На точке дольше 5 дн.: 1 заказ" and "Точка-А — 1" in acts["stuck"]["text"]
-    assert acts["stuck"]["href"].startswith("/orders?v=list&s=")
-    assert all(a["href"] for a in acts.values())                                  # every action leads somewhere
+    acts = fm.actions(conn, d, "2026-11-30")
+    assert acts and "stuck" not in {a["key"] for a in acts} and "stuck_days" not in d["settings"]
+    assert all(a["href"] for a in acts)                                          # every action leads somewhere
     assert fm.LINKS["low_margin"][0] == fm.LINKS["brand"][0] == "/settings/channels/general"    # «Бренды и наценки» since 2026-12-08
-    d["settings"]["stuck_days"] = 1
-    assert "2 заказа" in {a["key"]: a for a in fm.actions(conn, d, "2026-11-30")}["stuck"]["title"]
-    levels = [a["level"] for a in fm.actions(conn, d, "2026-11-30")]
+    levels = [a["level"] for a in acts]
     assert levels == sorted(levels, key=lambda x: 0 if x == "warn" else 1)
 
 
@@ -68,7 +64,7 @@ def test_the_page_shows_the_new_blocks_and_the_cards_stay(tmp_path, monkeypatch)
     owner = app.test_client()
     login(owner)
     html = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30").get_data(as_text=True)
-    for mark in ("data-dash-headline", "data-dash-todo", 'data-chart-card="flow"', 'data-chart-card="matrix"', 'name="stuck_days"',
+    for mark in ("data-dash-headline", "data-dash-todo", 'data-chart-card="flow"', 'data-chart-card="matrix"',
                  'data-card="revenue"', "data-dash-people"):
         assert mark in html, mark
     sliced = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&brand=Бетатайр").get_data(as_text=True)
