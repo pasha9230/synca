@@ -95,6 +95,10 @@ def readiness(conn, unload_path, parsed, ref, settings, now=None) -> list:
     for supplier in connections.list_suppliers(conn):
         if supplier["id"] == 1:
             continue
+        if not supplier["on"]:                                                  # switched off by the owner: not a trouble, only said
+            steps.append(_step("ok", "Поставщик «%s»" % supplier["name"], "выключен: его позиции нигде не используются",
+                               "/connections/tochki" if supplier["id"] == tochki["supplier_id"] else "/connections/webmim/%d" % supplier["id"]))
+            continue
         if supplier["id"] == tochki["supplier_id"]:
             if tochki["feed"]:                                                  # off: shown in the catalog only, its state is on «Подключения»
                 steps.append(_tochki_step(unload_path, supplier, settings, now))

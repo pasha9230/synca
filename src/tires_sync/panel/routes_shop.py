@@ -41,8 +41,9 @@ STALE_KEY = "shop_tochki_stale_warned"         # the snapshot already written in
 def tochki_stale(app, conn) -> bool:
     """The 4tochki snapshot is older than TOCHKI_MAX_AGE (or its time is unknown): the hourly cycle refreshes it, in a feed or not
     (cli._load_tochki); an old one means the refresh fails. The first request that sees it writes a warning in the journal."""
-    sid = tochki_feed.config(conn)["supplier_id"]
-    if not sid:
+    cfg = tochki_feed.config(conn)
+    sid = cfg["supplier_id"]
+    if not sid or not cfg["on"]:                      # switched off: «Склад 2» shows nothing, its old load is no trouble
         return False
     loaded = tochki_feed.load_snapshot(app.config["UNLOAD_PATH"], sid)
     if loaded is None:

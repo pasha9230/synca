@@ -5,6 +5,7 @@ import json
 import math
 import re
 import secrets
+import sqlite3
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -28,13 +29,43 @@ def _ensure_first_supplier(conn) -> None:
 
 def list_suppliers(conn) -> List[dict]:
     _ensure_first_supplier(conn)
-    return [{"id": r[0], "name": r[1], "created": r[2]} for r in conn.execute("SELECT id, name, created FROM supplier ORDER BY id")]
+    off = suppliers_off(conn)
+    return [{"id": r[0], "name": r[1], "created": r[2], "on": r[0] not in off}
+            for r in conn.execute("SELECT id, name, created FROM supplier ORDER BY id")]
 
 
 def get_supplier(conn, supplier_id: int) -> Optional[dict]:
     _ensure_first_supplier(conn)
     row = conn.execute("SELECT id, name, created FROM supplier WHERE id = ?", (supplier_id,)).fetchone()
-    return {"id": row[0], "name": row[1], "created": row[2]} if row else None
+    return {"id": row[0], "name": row[1], "created": row[2], "on": row[0] not in suppliers_off(conn)} if row else None
+
+
+def suppliers_off(conn) -> frozenset:
+    """The ids of the suppliers switched off (the owner 2026-12-09): their positions are used nowhere — no feed, catalog, search, site,
+    bot, client's catalog, «Остатки по местам» — and nothing of theirs is downloaded; their settings stay. The first one is never off."""
+    try:
+        return frozenset(r[0] for r in conn.execute("SELECT id FROM supplier WHERE off = 1 AND id != 1"))
+    except sqlite3.OperationalError:                 # a base before the column: every supplier is on
+        return frozenset()
+
+
+def supplier_on(conn, supplier_id) -> bool:
+    return supplier_id not in suppliers_off(conn)
+
+
+def set_supplier_on(conn, supplier_id: int, on: bool, now: str, author: str) -> bool:
+    """Switch a supplier on or off; nothing else of it changes (connection, 4tochki settings, exclusions, prices stay). The first supplier
+    (WebMIM) cannot be switched off: every feed is built of it. Returns whether anything changed (a change goes into the journal)."""
+    supplier = get_supplier(conn, supplier_id)
+    if supplier is None:
+        raise ValueError("Поставщик не найден.")
+    if supplier_id == 1:
+        raise ValueError("Основной поставщик (WebMIM) выключить нельзя: из него строятся все фиды.")
+    if supplier_on(conn, supplier_id) == bool(on):
+        return False
+    conn.execute("UPDATE supplier SET off = ? WHERE id = ?", (0 if on else 1, supplier_id))
+    store.write_audit(conn, now, author, "supplier_switched", {"supplier_id": supplier_id, "name": supplier["name"], "on": bool(on)})
+    return True
 
 
 def create_supplier(conn, name: str, now: str, author: str) -> int:

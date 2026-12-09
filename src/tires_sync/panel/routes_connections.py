@@ -21,7 +21,7 @@ from ..webmim_client import WebmimClient, WebmimError
 from .. import reliability, share_photos, tochki_feed, webmim_orders
 from ..tochki_client import TochkiClient, TochkiError
 from .routes_addresses import build_form
-from .common import author, get_conn, login_required, now_iso, review_or_back, safe_path
+from .common import author, current_user, get_conn, login_required, now_iso, review_or_back, safe_path
 
 WEBMIM_DEFAULTS = {"base_url": "https://mimtest.svrauto.ru", "mode": "login", "login": ""}
 
@@ -181,7 +181,7 @@ def register(app) -> None:
         box = app.config.get("SECRET_BOX")
         return render_template(
             "conn_webmim.html", tabs=tabs(conn, "webmim", supplier_id=supplier_id), box_ok=box is not None,
-            supplier=supplier,
+            supplier=supplier, sw_owner=current_user()["role"] == "owner",
             webmim=dict(WEBMIM_DEFAULTS, **connections.get_config(conn, "webmim", owner)),
             webmim_secrets=connections.secret_status(conn, box, "webmim", owner),
             webmim_check=connections.get_check(conn, "webmim", owner),
@@ -196,7 +196,8 @@ def register(app) -> None:
         conn = get_conn()
         box = app.config.get("SECRET_BOX")
         return render_template(
-            "conn_tochki.html", tabs=tabs(conn, "tochki"), box_ok=box is not None,
+            "conn_tochki.html", tabs=tabs(conn, "tochki"), box_ok=box is not None, sw_owner=current_user()["role"] == "owner",
+            tochki_supplier=connections.get_supplier(conn, tochki_feed.config(conn)["supplier_id"] or 0),
             tochki=dict({"login": ""}, **connections.get_config(conn, "tochki", 0)),
             tochki_cfg=tochki_feed.config(conn), tochki_choices=connections.tochki_supplier_choices(conn),
             tochki_load=tochki_feed.read_state(app.config["UNLOAD_PATH"]),
@@ -266,6 +267,28 @@ def register(app) -> None:
         if not path.exists():
             abort(404)
         return app.response_class(path.read_bytes(), mimetype="text/plain; charset=utf-8")
+
+    @app.route("/connections/suppliers/<int:supplier_id>/switch", methods=["POST"])
+    @login_required
+    def connections_supplier_switch(supplier_id):
+        """«Поставщик включён / выключен» (the owner 2026-12-09): only the administrator; the journal keeps who and when."""
+        conn = get_conn()
+        _supplier_or_404(supplier_id)
+        back = "/connections/tochki" if supplier_id == tochki_feed.config(conn)["supplier_id"] else "/connections/webmim/%d" % supplier_id
+        if current_user()["role"] != "owner":
+            flash("Включать и выключать поставщика может только администратор.")
+            return redirect(back)
+        on = request.form.get("on") == "1"
+        try:
+            changed = connections.set_supplier_on(conn, supplier_id, on, now_iso(), author())
+            conn.commit()
+        except ValueError as err:
+            flash(str(err))
+            return redirect(back)
+        if changed:
+            flash("Поставщик включён: его позиции вернутся после ближайшей загрузки." if on else
+                  "Поставщик выключен: его позиции больше нигде не видны и не используются, загрузка остановлена. Настройки сохранены.")
+        return redirect(back + "#supplier-switch")
 
     @app.route("/connections/suppliers", methods=["POST"])
     @login_required

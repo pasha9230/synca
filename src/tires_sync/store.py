@@ -1435,6 +1435,8 @@ def _migrate(conn) -> None:
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS km_file_no ON km_file (no)")
     # the money of the B2B clients (b2b_money): the orders are counted from the day this came to the panel (the orders of before are no debts)
     _add_column(conn, "b2b_money", "wallet", "TEXT NOT NULL DEFAULT ''")       # the wallet of ДДС the money came into (2026-12-09)
+    # «Поставщик включён / выключен» (connections.set_supplier_on, the owner 2026-12-09): 0 = on, as every supplier was before
+    _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
