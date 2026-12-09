@@ -12,6 +12,7 @@ from test_tochki_feed_unchanged import GOLDEN, SNAPSHOT, TRIAL_1, fixed_clock, p
 from test_tochki_panel import app_with, catalog_items, row
 from tires_sync import catalog_archive, connections, order_search, stock_places, store, tochki_feed, users
 from tires_sync.cli import main
+from tires_sync.decide import SETTINGS_DRIVEN
 from tires_sync.panel.data import load_merged
 from tires_sync.settings_store import active_settings
 from tires_sync.suppliers import load_all_parsed
@@ -27,6 +28,15 @@ def feeds(tmp_path) -> dict:
         out[account["name"]] = (tmp_path / "feed" / token / "next" / "avito_feed.xml").read_text(encoding="utf-8").replace(token, "TOKEN")
     conn.close()
     return out
+
+
+def publish_all(tmp_path):
+    """As a publication does after a cycle: what the next feed holds is recorded as published (store.commit_pending)."""
+    conn = store.connect(tmp_path / "t.db")
+    for account in connections.list_accounts(conn):
+        store.commit_pending(conn, account["id"], (tmp_path / "feed" / account["feed_token"] / "next" / "avito_feed.xml").read_bytes())
+    conn.commit()
+    conn.close()
 
 
 def switch(tmp_path, sid, on):
@@ -76,19 +86,24 @@ def test_off_then_on_brings_everything_back(tmp_path, fresh_snapshot):
     assert main(["run-cycle"] + args) == 0
     before = feeds(tmp_path)
     assert "<Id>s2-TCH900</Id>" in before["Основной"]
+    publish_all(tmp_path)                                                          # the 4tochki ad is live on Avito
     conn = store.connect(tmp_path / "t.db")
     settings_before = (connections.get_config(conn, "tochki", 0), conn.execute("SELECT * FROM catalog_item ORDER BY goods_id").fetchall())
     conn.close()
     switch(tmp_path, 2, False)
     assert main(["run-cycle"] + args) == 0
     assert "s2-" not in feeds(tmp_path)["Основной"]
+    publish_all(tmp_path)
     conn = store.connect(tmp_path / "t.db")
+    removed = conn.execute("SELECT goods_id, reason FROM ad_event WHERE event = 'removed' AND goods_id LIKE 's2-%'").fetchall()
+    assert removed and {r[1] for r in removed} == {"supplier_off"}             # the owner's switch: not counted by the mass-removal guard
+    assert "supplier_off" in SETTINGS_DRIVEN
     assert connections.get_config(conn, "tochki", 0) == settings_before[0]          # the settings stay
     assert tochki_feed.refresh(conn, None, tmp_path / "unload.xml", datetime.utcnow())["status"] == "off"     # no load while off
     conn.close()
     switch(tmp_path, 2, True)
     assert main(["run-cycle"] + args) == 0
-    assert feeds(tmp_path) == before
+    assert feeds(tmp_path) == before                                              # the same ad (its Id, price) comes back
     conn = store.connect(tmp_path / "t.db")
     rows = conn.execute("SELECT goods_id, supplier_id, gone_since FROM catalog_item ORDER BY goods_id").fetchall()
     conn.close()

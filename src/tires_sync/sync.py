@@ -202,9 +202,12 @@ def plan_decisions(conn, parsed, ref, settings: Settings, acct: int, today: date
     ev.oth_no_price = {code: on_oth_all - orders_oth.get(code, 0) for code, on_oth_all in manual_total.items() if code in no_price}
     for gid, stock in getattr(parsed, "stocks", {}).items():                # a broken row or a stale supplier: a known fall below the threshold takes it off
         ev.stocks.setdefault(gid, stock)
+    switched_off = connections.suppliers_off(conn)
     for gid in published:
         if gid not in parsed.offers and supplier_of_id(gid) in parsed.unavailable:
             ev.problems.setdefault(gid, ["supplier_unavailable"])
+        elif gid not in parsed.offers and supplier_of_id(gid) in switched_off:   # the owner switched the supplier off: his decision,
+            ev.excluded.setdefault(gid, "supplier_off")                          # taken off like a brand switched off, not a mass drop
     from . import mirror_feed, same_tire
     id_map = mirror_feed.adopted_maps(conn, acct)[0]
     aliases: Dict[str, str] = {}
