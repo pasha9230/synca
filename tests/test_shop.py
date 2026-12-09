@@ -11,7 +11,7 @@ import pytest
 
 from helpers import catalog_xml, commodity_xml, make_offer
 from panel_helpers import login, make_app
-from tires_sync import client_terms, connections, settings_store, share_photos, store, users
+from tires_sync import client_terms, connections, settings_store, share_photos, shop_cart, shop_stock, store, users
 from tires_sync.models import Season
 from tires_sync.panel import client_catalog as cc, service, shop_photos
 from tires_sync.panel.data import load_merged, load_reference
@@ -102,7 +102,7 @@ def set_ours(conn, pricing: dict) -> None:
     conn.commit()
 
 
-def make_shop(tmp_path, rows=ROWS, tochki=(), role=(10, 20), rows_of=(), warehouses=None):
+def make_shop(tmp_path, rows=ROWS, tochki=(), role=(10, 20), rows_of=(), warehouses=None, min_show=1):
     """An app with the rows of WebMIM, 4tochki (switch off: shown in the catalog only) and a client «buyer». `role`: OUR % (up to R17,
     from R18) of the brands of the rows (IKON winter, LAUFENN summer, IKON of 4 Точки winter; None: no % of ours); `rows_of`: the buyer's
     own rows ((bare key, small, small_abs, large, large_abs), …) — the owner 2026-10-31: the client's % = ours + the shift. `warehouses`:
@@ -118,6 +118,8 @@ def make_shop(tmp_path, rows=ROWS, tochki=(), role=(10, 20), rows_of=(), warehou
         (tmp_path / "tochki-snapshot.json").write_text(json.dumps({"version": 1, "fetched_at": "2026-10-07T11:00:00",   # an hour before the app's clock
                                                                    "warehouse_id": 7, "items": list(tochki)}), encoding="utf-8")
     users.add_user(conn, "buyer", "длинный-пароль-1", NOW, role="client")
+    if min_show != shop_stock.DEFAULTS["min_show"]:          # «Показывать от» (2026-12-08): the old tests read every row from 1 pc.;
+        store.set_state(conn, shop_stock.KEY, json.dumps(dict(shop_stock.DEFAULTS, min_show=min_show)))   # test_shop_stock: from 4
     keys = ["IKON TYRES|winter", "LAUFENN|summer"] + (["S%d:IKON TYRES|winter" % sid] if sid else [])
     set_ours(conn, {k: role for k in keys} if role != (None, None) else {})
     conn.executemany("INSERT INTO client_brand_pct (login, brand_key, small, small_abs, large, large_abs) VALUES ('buyer', ?, ?, ?, ?, ?)", rows_of)
@@ -179,10 +181,12 @@ def test_the_row_has_exactly_the_white_list_of_fields(tmp_path):
     assert cc.FIELDS == ("brand", "model", "name", "size", "season", "studs", "load", "speed", "runflat", "country", "origin", "year", "stock",
                          "warehouse", "price", "photo", "qty", "qty_max", "rec", "gain")    # rec/gain: «Продаёт» (b2b_program) only
     assert all(r["rec"] is None and r["gain"] is None for r in rows.values())                       # off: none
-    assert rows["Склад 1205/55 R16"]["qty"] == 4 and rows["Склад 1205/55 R16"]["qty_max"] == 12           # «Количество»: 4, never over the stock
-    assert rows["Склад 2205/55 R16"]["stock"] == "40+" and rows["Склад 2205/55 R16"]["studs"] is True     # 4tochki 41 = «more than 40»
-    assert rows["Склад 1245/45 R18"]["stock"] == "41"                          # WebMIM's 41 is a number
-    assert rows["Склад 1205/55 R16"]["stock"] == "12" and rows["Склад 1205/55 R16"]["price"] == 13580
+    # «Количество»: 4; the input's max is the cart's line limit, never the stock (the owner 2026-12-08: the stock is a word only, the
+    # cart answers «Доступно N шт.» — test_shop_stock)
+    assert rows["Склад 1205/55 R16"]["qty"] == 4 and rows["Склад 1205/55 R16"]["qty_max"] == shop_cart.MAX_QTY
+    assert rows["Склад 2205/55 R16"]["stock"] == "много" and rows["Склад 2205/55 R16"]["studs"] is True    # 4tochki 41 = «more than 40»
+    assert rows["Склад 1245/45 R18"]["stock"] == "более 24"                    # WebMIM's 41: a word (25–48)
+    assert rows["Склад 1205/55 R16"]["stock"] == "более 8" and rows["Склад 1205/55 R16"]["price"] == 13580
 
 
 def test_every_brand_of_the_suppliers_is_shown_and_a_brand_without_its_own_pct_has_the_roles_general(tmp_path):
@@ -549,7 +553,8 @@ def test_the_frame_of_the_client_is_for_a_phone_too_and_the_staff_css_is_untouch
     assert "body.shop{min-width:0}" in css and "@media (max-width:720px)" in css
     bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     selectors = [sel.strip() for block in re.findall(r"([^{}]+)\{[^{}]*\}", re.sub(r"@media[^{]*\{", "", bare)) for sel in block.split(",")]
-    assert selectors and all(re.match(r"(body)?\.shop", sel) for sel in selectors), [s for s in selectors if not re.match(r"(body)?\.shop", s)]
+    ok = r"(body)?\.shop|@font-face$"                       # the font of the site (2026-12-08): shop.css is on the client's pages only
+    assert selectors and all(re.match(ok, sel) for sel in selectors), [s for s in selectors if not re.match(ok, s)]
     assert "min-width:1280px" in (static / "panel.css").read_text(encoding="utf-8")       # the staff pages stay as they are
     assert client.get("/static/shop.css").status_code == 200
     assert "Зима · шип" in html                                               # 4tochki T1: winter, studded

@@ -175,7 +175,22 @@ def register(app) -> None:
 
     @app.route("/b2b/settings")
     def b2b_settings_page():
-        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), **section_values(get_conn(), "settings"))
+        from .. import shop_stock
+        sr = shop_stock.rules(get_conn())
+        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
+                               **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings/stock", methods=["POST"])
+    def b2b_stock_save():
+        """«Остатки в каталоге клиента» (the owner 2026-12-08): from how many a position is shown, the bounds of the words, «мало» of a
+        buyer's link. The owner changes, the partner looks (the section's EDIT)."""
+        from .. import shop_stock
+        try:
+            changed = shop_stock.save(get_conn(), request.form, now_iso(), author())
+            flash("Сохранено: каталог клиента показывает остатки по новым правилам." if changed else "Изменений нет.", "ok" if changed else "info")
+        except shop_stock.RulesError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#stock")
 
     @app.route("/b2b/settings", methods=["POST"])
     def b2b_settings_save():

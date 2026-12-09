@@ -561,6 +561,8 @@ _MORE_TEXTS = {
     "b2b_pipeline": lambda d: "Создана воронка «B2B» для заказов каталога клиента",
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
+    "b2b_stock_rules": lambda d: "Остатки в каталоге клиента: показывать от %s шт., границы слов %s" % ((d.get("now") or {}).get("min_show", "?"), ", ".join(str(x) for x in (d.get("now") or {}).get("bounds", []))),
+    "client_pickup": lambda d: "Клиент %s выбрал пункт выдачи по умолчанию: %s" % (_q(d.get("login")), _q(d.get("name") or "—")),
     "client_own_name": lambda d: "Клиент %s сменил своё имя: %s → %s" % (_q(d.get("login")), _q(d.get("from") or "—"), _q(d.get("to") or "—")),
     "user_sheet_label": lambda d: "Подпись в таблице заказов у «%s» изменена" % _q(d.get("login")),
     "main_display_name": lambda d: ("Имя основного входа: %s" % d["name"]) if d.get("name") else "Имя основного входа убрано: показывается логин",
