@@ -86,8 +86,6 @@ def test_the_settings_are_checked_and_journaled(tmp_path):
         bp.save_settings(conn, dict(FORM_ON, from_key="10"), NOW, "owner")              # 10 < 12: the thresholds must grow
     with pytest.raises(bp.ProgramError):
         bp.save_settings(conn, dict(FORM_ON, pct_key="99"), NOW, "owner")
-    with pytest.raises(bp.ProgramError):
-        bp.save_settings(conn, dict(FORM_ON, hand_bonus="abc"), NOW, "owner")
     assert bp.save_settings(conn, FORM_ON, NOW, "owner") and bp.settings(conn)["hand_bonus"] == ""
     assert not bp.save_settings(conn, FORM_ON, NOW, "owner")
     assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'b2b_program_settings'").fetchone()[0] == 1

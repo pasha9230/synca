@@ -9,12 +9,13 @@ from datetime import date
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import b2b_clients as b2b, b2b_money as money, b2b_program as program, users
+from .. import b2b_clients as b2b, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
-                ("programs", "Программы (KPI)", "/b2b/programs"), ("analytics", "Аналитика", "/b2b/analytics"),
+                ("programs", "Программы (KPI)", "/b2b/programs"), ("referrals", "Передачи", "/b2b/referrals"),
+                ("analytics", "Аналитика", "/b2b/analytics"),
                 ("settings", "Настройки", "/b2b/settings"))
 CARD_TABS = (("main", "Основное", ""), ("addresses", "Адреса", "/addresses"), ("terms", "Условия", "/terms"), ("orders", "Заказы", "/orders"),
              ("program", "Программа", "/program"), ("money", "Оплаты", "/money"), ("journal", "Журнал", "/journal"))
@@ -405,6 +406,8 @@ def register(app) -> None:
         month = month if program.month_valid(month) and month <= today[:7] else today[:7]
         s = program.settings(conn)
         return render_template("b2b_client_program.html", s=s, models=program.models(conn, login), model_list=program.MODELS,
+                               ref=referral.totals(conn, login), ref_s=referral.settings(conn), ref_paid=referral.payouts(conn, login),
+                               ref_list=referral.listing(conn, login=login, limit=50), today=today, names=_names(conn),
                                progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
                                history=program.history(conn, login), sources=program.SOURCES, codes=program.CODES,
                                prev=program.prev_month(month), next=program.next_month(month) if month < today[:7] else "",
@@ -536,6 +539,65 @@ def register(app) -> None:
         except money.MoneyError as err:
             _field_error(err)
         return redirect("/b2b/settings#credit")
+    # ---- «Передаёт»: the handoffs of the partners and their bonuses (b2b_referral, the owner 2026-12-08) -----------------------------
+
+    @app.route("/b2b/referrals")
+    def b2b_referrals_page():
+        conn = get_conn()
+        status = request.args.get("status", "new")
+        status = status if status in referral.STATUSES or status == "all" else "new"
+        return render_template("b2b_referrals.html", rows=referral.listing(conn, "" if status == "all" else status), status=status,
+                               statuses=referral.STATUSES, partners=referral.partners(conn), rs=referral.settings(conn), names=_names(conn),
+                               **section_values(conn, "referrals"))
+
+    def _ref_action(work, back: str, done: str):
+        try:
+            said = work(get_conn())
+            flash(said if isinstance(said, str) else done, "ok")
+        except referral.ReferralError as err:
+            _field_error(err)
+        return redirect(back)
+
+    @app.route("/b2b/referrals/settings", methods=["POST"])
+    def b2b_referral_settings_save():
+        return _ref_action(lambda conn: "Бонусы передачи сохранены." if referral.save_settings(conn, request.form, now_iso(), author())
+                           else "Ничего не изменилось.", "/b2b/referrals#rates", "")
+
+    @app.route("/b2b/referrals/<int:rid>/order", methods=["POST"])
+    def b2b_referral_order(rid):
+        def work(conn):
+            card_id = referral.make_order(conn, rid, author(), now_iso())
+            return "Создан заказ №%d." % card_id
+        return _ref_action(work, "/b2b/referrals", "")
+
+    @app.route("/b2b/referrals/<int:rid>/bind", methods=["POST"])
+    def b2b_referral_bind(rid):
+        return _ref_action(lambda conn: referral.bind_order(conn, rid, request.form.get("order", ""), author(), now_iso()),
+                           "/b2b/referrals", "Заказ привязан к передаче.")
+
+    @app.route("/b2b/referrals/<int:rid>/nothing", methods=["POST"])
+    def b2b_referral_nothing(rid):
+        return _ref_action(lambda conn: referral.nothing(conn, rid, author(), now_iso()), "/b2b/referrals", "Передача закрыта: нечего предложить.")
+
+    @app.route("/b2b/c/<login>/referral/level", methods=["POST"])
+    def b2b_referral_level_save(login):
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: referral.set_level(conn, login, request.form.get("month", ""), request.form.get("tier", ""),
+                                                           request.form.get("reason", ""), now_iso(), author()),
+                           "/b2b/c/%s/program#referral" % login, "Уровень передачи за месяц сохранён.")
+
+    @app.route("/b2b/c/<login>/referral/pay", methods=["POST"])
+    def b2b_referral_pay(login):
+        from .routes_orders import local_iso
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: "Выплата %s ₽ записана." % referral.pay(conn, login, request.form, now_iso(), author(), local_iso()[:10]),
+                           "/b2b/c/%s/program#referral" % login, "")
+
+    @app.route("/b2b/c/<login>/referral/undo/<int:paid_id>", methods=["POST"])
+    def b2b_referral_undo(login, paid_id):
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: referral.undo_pay(conn, login, paid_id, request.form.get("reason", ""), now_iso(), author()),
+                           "/b2b/c/%s/program#referral" % login, "Выплата отменена.")
 
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):
