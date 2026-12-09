@@ -251,7 +251,8 @@ OPEN = frozenset({
     "channel_feed_public",                                 # the file of an added channel of «Каналы продаж» (its own token in the address)
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
     "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote",
-    "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",   # the site of the shop (routes_site): its own bearer key
+    "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",
+    "site_api.order_patch", "site_api.clients_upsert",                                                    # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
