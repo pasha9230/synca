@@ -4,8 +4,7 @@ of the month). Only the administrator (owner) sets a plan; the partner sees it. 
 «dash_plan»). Nothing here changes a figure of the page: the fact is finance_dash.summary of the days of the month, the same numbers as
 the cards «Оборот», «Чистая прибыль» and «Шин продано» for those days.
 
-The plan of December 2026 — 3 500 000 ₽ of the turnover — is the owner's (2026-12-08): it is a default, shown until the administrator
-saves a plan of that month (saving the month, even an empty one, replaces the default)."""
+No plan is in the code (a public repository: the figures of the business are not put here) — the administrator enters it on «План»."""
 from __future__ import annotations
 
 import calendar
@@ -21,7 +20,6 @@ EVENT_KIND = "dash_plan"
 # what the plan holds: (key, name, kind)
 TARGETS = (("revenue", "Оборот", "money"), ("net", "Чистая прибыль", "money"), ("pieces", "Шин продано", "count"))
 LIMITS = {"revenue": (0, 1e9), "net": (0, 1e9), "pieces": (0, 1e6)}
-DEFAULT_PLANS = {"2026-12": {"revenue": 3500000.0}}          # the owner 2026-12-08: «план декабря 3,5 млн ₽ выручки»
 MONTH = re.compile(r"^(20[2-9]\d)-(0[1-9]|1[0-2])$")
 MONTH_NAMES = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
 
@@ -52,8 +50,8 @@ def _clean(plan) -> dict:
 
 
 def plans(conn) -> Dict[str, dict]:
-    """Every month with a plan: {month: {key: value}} — the saved ones over the defaults; a month saved empty has no plan."""
-    out = {m: _clean(p) for m, p in DEFAULT_PLANS.items()}
+    """Every month with a plan: {month: {key: value}}; a month saved empty has no plan."""
+    out = {}
     for month, plan in _saved(conn).items():
         if MONTH.match(str(month)):
             out[month] = _clean(plan)
