@@ -60,6 +60,14 @@ def register(app) -> None:
 
     # ---- «Подключения → Боты» -----------------------------------------------------------------------------------------------------
 
+    def route_view(conn, box) -> dict:
+        """What the page shows of the way to Telegram: only the host of the relay and of the proxy (their paths and passwords are secrets)."""
+        from urllib.parse import urlsplit
+        from .. import connections, tg_route
+        found = tg_route.settings(conn, box) if box is not None else {"base": "", "proxy": ""}
+        return {"base": urlsplit(found["base"]).hostname if found["base"] else "", "proxy": urlsplit(found["proxy"]).hostname if found["proxy"] else "",
+                "check": connections.get_check(conn, "tg_route", 0)}
+
     def page():
         conn = get_conn()
         box = app.config.get("SECRET_BOX")
@@ -71,7 +79,7 @@ def register(app) -> None:
             max_status = connections.secret_status(conn, box, bot_max.KIND, 0).get("bot_token") or {}
         resp = make_response(render_template(
             "conn_bots.html", tabs={"active": "bots", "services": reliability.status(conn)}, box_ok=box is not None,
-            tg=tg, tg_token=status, mx=bot_max.config(conn), mx_token=max_status, mx_api=bot_max.api_base(conn), mx_default=bot_max.API, mode=bot.mode(conn), modes=bot.MODES, to=bot.manager(conn), managers=site_api.managers(conn),
+            tg=tg, tg_token=status, route=route_view(conn, box), mx=bot_max.config(conn), mx_token=max_status, mx_api=bot_max.api_base(conn), mx_default=bot_max.API, mode=bot.mode(conn), modes=bot.MODES, to=bot.manager(conn), managers=site_api.managers(conn),
             bot_channel=channels.bot_row(conn), dialogs=conn.execute("SELECT COUNT(*) FROM bot_dialog").fetchone()[0]))
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -120,6 +128,53 @@ def register(app) -> None:
         except (ValueError, bot_telegram.TelegramError) as err:
             flash(str(err), "error")
         return redirect("/connections/bots")
+
+    @app.route("/connections/bots/telegram/route", methods=["POST"])
+    @login_required
+    def connections_bots_tg_route():
+        """«Связь с Telegram»: the relay and the proxy (empty — removed). The bot and the notifications both use them."""
+        from .. import tg_route
+        conn = get_conn()
+        box = app.config.get("SECRET_BOX")
+        try:
+            def field(name):                      # empty: kept as it is; «Убрать»: removed
+                if request.form.get("clear_" + name) == "1":
+                    return ""
+                return request.form.get(name, "").strip() or None
+            found = tg_route.save(conn, box, field("base"), field("proxy"), local_iso(), author())
+            how = " и ".join(p for p in ("через ретранслятор" if found["base"] else "", "через прокси" if found["proxy"] else "") if p) or "напрямую"
+            flash("Связь с Telegram сохранена: %s. Нажмите «Проверить связь»." % how)
+        except SecretKeyError:
+            flash("Мастер-ключ недоступен: настройки не сохранены.", "error")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots#tg-route")
+
+    @app.route("/connections/bots/telegram/check", methods=["POST"])
+    @login_required
+    def connections_bots_tg_check():
+        """«Проверить связь»: getMe of the bot along the route (the token of the bot, else the one of the notifications)."""
+        from .. import connections
+        conn = get_conn()
+        box = app.config.get("SECRET_BOX")
+        tok = bot_telegram.token(conn, box)
+        if not tok and box is not None:
+            try:
+                tok = connections.get_secret(conn, box, "telegram", 0, "bot_token") or ""
+            except SecretKeyError:
+                tok = ""
+        if not tok:
+            flash("Сначала сохраните токен бота: связь проверяется его именем.", "error")
+            return redirect("/connections/bots#tg-route")
+        from .. import tg_route
+        tg_route.refresh()                        # «Сохранить» may have gone to another worker: read the settings anew
+        try:
+            me = bot_telegram.call(http(), tok, "getMe") or {}
+            connections.record_check(conn, "tg_route", 0, True, "Telegram отвечает (бот @%s)" % (me.get("username") or "?"), local_iso())
+        except bot_telegram.TelegramError as err:
+            connections.record_check(conn, "tg_route", 0, False, str(err), local_iso())
+        conn.commit()
+        return redirect("/connections/bots#tg-route")
 
     @app.route("/connections/bots/telegram/off", methods=["POST"])
     @login_required
