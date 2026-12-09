@@ -150,3 +150,47 @@ def test_the_pages_upload_preview_confirm_and_the_rights(tmp_path):
     bad = client.post("/orders/km/edited", data={"csrf": tok, "file": (io.BytesIO(b"not a table"), "x.xlsx"), "day": DAY},
                       content_type="multipart/form-data")
     assert bad.status_code == 302 and conn.execute("SELECT COUNT(*) FROM km_file WHERE kind = 'edited'").fetchone()[0] == 1
+
+
+# ---- the positions found by the code and by the brand written another way (the owner 2026-12-09) ----------------------------------------
+
+def test_the_name_of_mim_with_spaces_and_a_russian_brand_is_the_same_tyre():
+    k = km_files.key
+    assert k("ДаблСтар  215/50/17  T 95 DW01  Ш.") == k("DoubleStar 215/50/17 95T DW01")
+    assert k("Ikon Tyres  195/65/15  T 95 Ikon Character Ice 7  XL Ш.") == k("Ikon 195/65/15 T 95 Character Ice 7")
+    assert k("Кумхо  255/60/18  T 112 WI-32  XL Ш. CN") == k("Kumho 255/60/18 112T WI32")
+    assert k("Nokian 205/55/16 Nordman 7") != k("Nokian 205/55/16 Nordman 8")                     # the models never glued
+    assert k("Шинко 205/55/16 X1", {"шинко": "shinko"}) == k("Shinko 205/55/16 X1")
+
+
+def test_the_spellings_of_the_brands_are_kept_in_the_settings_and_used(tmp_path):
+    from tires_sync import km_auto
+    conn = db_of(tmp_path)
+    with pytest.raises(km_auto.AutoError, match="Строка 1"):
+        km_auto.save_brands(conn, "Шинко", NOW, "owner")
+    assert km_auto.save_brands(conn, "  Шинко  =  Shinko \n\nТойо = toyo", NOW, "owner") == {"шинко": "shinko", "тойо": "toyo"}
+    assert km_files.brand_map(conn)["шинко"] == "shinko" and km_files.brand_map(conn)["кумхо"] == "kumho"
+    assert "шинко = shinko" in km_auto.brands_text(conn)
+
+
+def test_the_code_of_the_maker_finds_the_position_whatever_its_name(tmp_path):
+    conn = db_of(tmp_path)
+    one = done(conn)
+    conn.execute("UPDATE order_item SET code = 'TS70001', goods_id = '900000001' WHERE order_id = ?", (one,))
+    conn.commit()
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.append(("RN модификации", "Код производителя", "Наименование номенклатуры", "Склад", "Кол-во"))
+    ws.append((None, "И\TS70001", "Совсем другое имя 205/55/16", "Склад Бета", 4))
+    ws.append((900000001, None, "Другая запись 205/55/16", "Склад Бета", 4))
+    ws.append((None, None, "Nokian 205/55/16", "Склад Бета", 4))
+    out = io.BytesIO()
+    book.save(out)
+    data = out.getvalue()
+    layout = km_files.find_layout(data)
+    assert (layout["code"], layout["rn"]) == (2, 1)
+    groups, _ = km_files.groups_of(data, layout, ["Бета"])
+    assert [g["code"] for g in groups] == ["TS70001", "", ""] and groups[1]["rn"] == "900000001"
+    pool = km_files._units(conn, TODAY, DAY)
+    assert [km_files.units_of(pool, g)[1] for g in groups] == ["code", "rn", "name"]
+    assert [u["order"] for u in km_files.units_of(pool, groups[0])[0]] == [one]
