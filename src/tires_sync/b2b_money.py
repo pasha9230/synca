@@ -337,6 +337,10 @@ def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
         raise MoneyError("Напишите причину: она попадёт в журнал.", "reason")
     if row[1] in ("deposit", "refund") and float(row[2]) > balance(conn, login) + CENT:
         raise MoneyError("Эти деньги баланса уже оплатили заказы: сначала отмените те оплаты.")
+    if row[1] in ("pay", "balance_pay") and row[3] is not None:
+        paid = _paid_by_order(conn, login).get(int(row[3]), 0.0)
+        if paid - float(row[2]) < -CENT:                         # its money already went back to the balance («refund»)
+            raise MoneyError("Сначала отмените возврат переплаты на баланс по заказу №%d." % int(row[3]))
     conn.execute("UPDATE b2b_money SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, row[0]))
     _audit(conn, now, author, "b2b_money_undo", {"login": login, "kind": row[1], "amount": row[2], "order": row[3], "reason": reason})
     return {"kind": row[1], "amount": row[2], "order": row[3]}
@@ -439,9 +443,10 @@ def analytics(conn, since: str, until: str) -> dict:
                 b["orders"] += 1
                 b["pieces"] += o["pieces"]
                 b["sum"] += o["total"]
-    pays = conn.execute("SELECT login, day, amount FROM b2b_money WHERE kind IN ('pay', 'balance_pay') AND undone_at = '' AND day BETWEEN ? AND ?",
+    pays = conn.execute("SELECT login, day, CASE kind WHEN 'refund' THEN -amount ELSE amount END FROM b2b_money "
+                        "WHERE kind IN ('pay', 'balance_pay', 'refund') AND undone_at = '' AND day BETWEEN ? AND ?",
                         (since, until)).fetchall()
-    for login, day, amount in pays:
+    for login, day, amount in pays:                             # a payment given back to the balance («refund») is not paid
         bucket(months, day[:7])["paid"] += float(amount)
         bucket(clients, login)["paid"] += float(amount)
     month = until[:7]
