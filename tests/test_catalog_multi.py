@@ -175,26 +175,28 @@ def test_the_columns_are_the_clients_only(tmp_path):
 
 
 @pytest.mark.parametrize("state", ["off", "all"])
-def test_the_quantity_is_at_most_the_stock(tmp_path, state):
+def test_the_quantity_never_tells_the_stock(tmp_path, state):
+    """The owner 2026-12-08: the stock is a word, so the input's «max» is the line's limit, never the stock; 3 in stock: «Количество» 4
+    is offered and the cart answers «Доступно 3 шт.» (test_the_cart_refuses_more_than_the_stock)."""
     few = wm(NNOMMODIF="77009", SMODIFNAME="IKON 215/60/16 T 95 Test Model", SWIDTH="215", SHEIGHT="60", NPRICE_DELAYED="9000", NREST="3")
     app, client, conn, _ = make_shop(tmp_path, rows=ROWS + (few,))
     view(conn, "client", state)
     html = page(client, "/shop?o=price")                   # 195/65 R15 (9 in stock), 215/60 R16 (3), 205/55 R16 (12), 245/45 R18 (41)
     found = re.findall(r'name="qty" value="(\d+)" min="1" max="(\d+)"', html.split('class="shop2-sheet"')[0])
-    assert found == [("4", "9"), ("3", "3"), ("4", "12"), ("4", "41")]
-    assert 'max="100"' not in html
+    assert found == [("4", "100")] * 4
 
 
-def test_more_than_the_stock_puts_the_stock_and_says_so(tmp_path):
+def test_the_cart_refuses_more_than_the_stock(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     key = keys(page(client, "/shop?w=205"))[0]                                             # 205/55 R16, 12 in stock
     add(client, key, qty="50")
     html = page(client, "/shop")
-    assert "В наличии 12 шт.: столько и положили." in html
+    assert "Доступно 12 шт." in html
     from tires_sync import shop_cart
-    assert list(shop_cart.cart(conn, "buyer").values()) == [12]
+    assert shop_cart.cart(conn, "buyer") == {}
+    add(client, key, qty="12")
     add(client, key, qty="1")                                                              # the cart holds all of them already
-    assert "В наличии 12 шт.: столько и положили." in page(client)
+    assert "Доступно 12 шт. В корзине уже 12 шт." in page(client)
     assert list(shop_cart.cart(conn, "buyer").values()) == [12]
 
 

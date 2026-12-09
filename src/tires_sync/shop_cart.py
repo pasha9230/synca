@@ -94,7 +94,7 @@ def cart(conn, login: str) -> Dict[str, int]:
 
 def put(conn, login: str, item, qty, now: str, add: bool = False) -> int:
     """Set (or with `add`, add to) the quantity of a position the client may buy (`item`: client_catalog.Visible, the panel checked it);
-    0 takes it out. Not more than the stock. Returns the quantity in the cart. Commits."""
+    0 takes it out. More than the stock: CartError «Доступно N шт.» (nothing changes). Returns the quantity in the cart. Commits."""
     if not login:
         raise CartError("Войдите снова.")
     qty = _qty(qty)
@@ -104,7 +104,9 @@ def put(conn, login: str, item, qty, now: str, add: bool = False) -> int:
         if qty < 1:
             raise CartError("Количество от 1 до %d шт." % MAX_QTY)
         qty += have.get(gid, 0)
-    qty = min(qty, int(item.offer.stock), MAX_QTY)
+    if qty > int(item.offer.stock):                           # more than there is: refused, the cart stays (the owner 2026-12-08)
+        raise CartError("Доступно %d шт." % int(item.offer.stock) + (" В корзине уже %d шт." % have[gid] if add and have.get(gid) else ""), "qty")
+    qty = min(qty, MAX_QTY)
     if qty <= 0:
         conn.execute("DELETE FROM shop_cart WHERE login = ? AND goods_id = ?", (login, gid))
     else:
@@ -235,6 +237,38 @@ def save_phone(conn, login: str, phone, now: str) -> str:
                  "phone = excluded.phone, updated_at = excluded.updated_at", (login, tel, now))
     conn.commit()
     return tel
+
+
+# ---- «Пункт выдачи по умолчанию» (the owner 2026-12-08): one of our points, or an approved address of the client -------------------
+
+NEED_ADDRESS = "Нужно сначала согласовать адрес доставки, сейчас вы можете заказать на одну из наших точек."
+
+
+def pickup(conn, login: str) -> dict:
+    """The client's default way: {"kind": "point" | "address" | "", "id": "N"}; what the checkout offers first (the client may pick another)."""
+    row = conn.execute("SELECT pickup FROM client_profile WHERE login = ?", (login,)).fetchone()
+    kind, _sep, ident = str(row[0] if row else "").partition(":")
+    return {"kind": kind, "id": ident} if kind in ("point", "address") and ident.isdigit() else {"kind": "", "id": ""}
+
+
+def pickup_value(value, points: List[dict], addresses: List[dict]) -> str:
+    """`point:N` of one of our points or `address:N` of the client's approved addresses (the lists the client is offered); CartError else."""
+    kind, _sep, ident = str(value or "").partition(":")
+    pool = points if kind == "point" else addresses if kind == "address" else None
+    if pool is None or not any(str(x["id"]) == ident for x in pool):
+        raise CartError("Выберите пункт выдачи из списка.", "pickup")
+    return "%s:%s" % (kind, ident)
+
+
+def save_pickup(conn, login: str, value: str, label: str, now: str) -> bool:
+    """Kept for the next orders (a checked value: pickup_value); True when it changed. The journal of the client keeps who and when."""
+    if pickup(conn, login) == dict(zip(("kind", "id"), value.split(":"))):
+        return False
+    conn.execute("INSERT INTO client_profile (login, phone, address, updated_at, pickup) VALUES (?, '', '', ?, ?) ON CONFLICT (login) DO UPDATE "
+                 "SET pickup = excluded.pickup, updated_at = excluded.updated_at", (login, now, value))
+    store.write_audit(conn, now, login, "client_pickup", {"login": login, "pickup": value, "name": label})
+    conn.commit()
+    return True
 
 
 # ---- the order ---------------------------------------------------------------------------------------------------------------------
