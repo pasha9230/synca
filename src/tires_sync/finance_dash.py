@@ -40,15 +40,13 @@ NO_MANAGER = "не указан"
 SIGNALS_KEY = "finance_dash_signals"
 # the thresholds agreed with the administrator 2026-11-30 (ТЗ §6 п.5): what the page shows without settings
 DEFAULTS = {"drop_pct": 20.0, "refuse_pp": 5.0, "avito_growth_pct": 25.0, "low_margin_pct": 30.0, "brand_share_pct": 40.0,
-            "hot_sizes": 10, "min_point_tyres": 8,
-            "stuck_days": 5}           # «Что сделать» (Дашборд 2.0, 2026-12-08): «На точке» дольше N дней
+            "hot_sizes": 10, "min_point_tyres": 8}
 LIMITS = {"drop_pct": (1, 100), "refuse_pp": (1, 100), "avito_growth_pct": (1, 1000), "low_margin_pct": (1, 100), "brand_share_pct": (1, 100),
-          "hot_sizes": (1, 50), "min_point_tyres": (1, 1000), "stuck_days": (1, 60)}
+          "hot_sizes": (1, 50), "min_point_tyres": (1, 1000)}
 SETTING_NAMES = {"drop_pct": "Падение продаж недели к прошлой, %", "refuse_pp": "Невыкуп точки выше среднего, п.п.",
                  "avito_growth_pct": "Рост Авито на 1 шину у аккаунта, %", "low_margin_pct": "«Низкая» наценка: ниже средней на, %",
                  "brand_share_pct": "Доля одного бренда в продажах, %", "hot_sizes": "Ходовые размеры: сколько первых по продажам",
-                 "min_point_tyres": "Невыкуп точки: не меньше шин за период",
-                 "stuck_days": "Заказ «На точке» дольше, дней"}
+                 "min_point_tyres": "Невыкуп точки: не меньше шин за период"}
 WEEKS_MIN = 8               # the chart shows at least these weeks, the last one holding the end of the period
 TOP = 10
 MAX_DAYS = 366              # a custom period: at most a year (the weeks of the chart, the period before)
