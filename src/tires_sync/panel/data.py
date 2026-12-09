@@ -106,7 +106,7 @@ def stale_unload(conn, settings, base, sid: int, now=None):
     only (settings lists, the catalog's view, the photo of a held ad): its positions never go into the set the panel publishes from.
     The parse is the cached object: callers read it, never change it."""
     tochki = tochki_feed.config(conn)
-    if sid == 1 or (tochki["feed"] and sid == tochki["supplier_id"]):
+    if sid == 1 or (tochki["feed"] and sid == tochki["supplier_id"]) or not connections.supplier_on(conn, sid):
         return None
     path = unload_path_for(base, sid)
     try:
@@ -130,6 +130,9 @@ def load_merged(conn, settings, base) -> ParseResult:
     now = datetime.utcnow()
     for supplier in connections.list_suppliers(conn):
         sid = supplier["id"]
+        if not supplier["on"]:                              # switched off: nothing of it, as in the cycle (suppliers.load_all_parsed)
+            stamps.append((sid, "off"))
+            continue
         if tochki["feed"] and sid == tochki["supplier_id"]:
             stamp = _tochki_stamp(base, sid, settings, now)
             parts.append(lambda sid=sid, name=supplier["name"]: _tochki_part(base, sid, name, settings, now))   # built only on a miss

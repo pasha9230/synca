@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{# «B2B → Аналитика» (routes_b2b_clients, b2b_money.analytics; the owner 2026-12-08): ordered (orders, pieces, ₽), paid, the debt now, the
+   average order — by month and by client, for the days chosen. #}
+{% block title %}Аналитика · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+<section class="card"><div class="card-body stack" data-b2b-analytics>
+<form method="get" action="/b2b/analytics" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ a.since }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ a.until }}"></label>
+<button class="btn btn--secondary">Показать</button></form>
+<p class="small muted" style="margin:0">Заказано — заказы каталога клиентов, созданные в эти дни (без отменённых). Оплачено — оплаты заказов, записанные в эти дни. Долг — сейчас. Заказы считаются с {{ a.counted_from[8:10] }}.{{ a.counted_from[5:7] }}.{{ a.counted_from[:4] }}.</p>
+<div class="row" style="gap:var(--s-5);flex-wrap:wrap" data-totals>
+<div><div class="small muted">Заказов</div><b>{{ a.total.orders }}</b></div>
+<div><div class="small muted">Заказано шин</div><b>{{ a.total.pieces }}</b></div>
+<div><div class="small muted">Заказано на</div><b data-total-sum>{{ a.total.sum|money }}</b></div>
+<div><div class="small muted">Оплачено</div><b data-total-paid>{{ a.total.paid|money }}</b></div>
+<div><div class="small muted">Долг сейчас</div><b data-total-debt>{{ a.total.debt|money }}</b></div>
+<div><div class="small muted">Средний чек</div><b>{{ a.total.avg|money }}</b></div>
+</div></div></section>
+<section class="card"><div class="card-body stack">
+<h3 style="margin:0">По месяцам</h3>
+{% if a.months %}<div class="table-x"><table class="table"><thead><tr><th>Месяц</th><th class="num">Заказов</th><th class="num">Шин</th><th class="num">Заказано, ₽</th><th class="num">Оплачено, ₽</th><th class="num">Средний чек</th></tr></thead><tbody>
+{% for m in a.months %}<tr><td>{{ m.month[5:7] }}.{{ m.month[:4] }}</td><td class="num">{{ m.orders }}</td><td class="num">{{ m.pieces }}</td><td class="num">{{ m.sum|money }}</td><td class="num">{{ m.paid|money }}</td><td class="num">{{ m.avg|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">За эти дни заказов и оплат нет.</p>{% endif %}
+</div></section>
+<section class="card"><div class="card-body stack">
+<h3 style="margin:0">По клиентам</h3>
+{% if a.clients %}<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th class="num">Заказов</th><th class="num">Шин</th><th class="num">Заказано, ₽</th><th class="num">Оплачено, ₽</th><th class="num">Долг</th><th class="num">Средний чек</th></tr></thead><tbody>
+{% for c in a.clients %}<tr data-client="{{ c.login }}"><td><a href="/b2b/c/{{ c.login }}/money">{{ c.name }}</a></td><td class="num">{{ c.orders }}</td><td class="num">{{ c.pieces }}</td><td class="num">{{ c.sum|money }}</td><td class="num">{{ c.paid|money }}</td><td class="num">{{ c.debt|money }}</td><td class="num">{{ c.avg|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Нет данных.</p>{% endif %}
+</div></section>
+{% endblock %}

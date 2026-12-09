@@ -7,13 +7,14 @@ import sqlite3
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import km_auto, km_files, km_mark, km_queue, order_points as points_store
+from .. import mail_book
+from .. import km_auto, km_done, km_edited, km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
 from .common import author, get_conn, has_right, login_required
 from .routes_orders import local_iso, local_now
 
 LOOK = ("supplier", "oth_return")                     # the owner, the partner, the operator (NEEDS checks only a POST)
-TABS = {"overview": "Обзор", "queue": "К списанию", "unreal": "Не реализовано", "files": "Файлы", "schedule": "Расписание и отправка",
+TABS = {"overview": "Обзор", "queue": "К списанию", "done": "Списано", "unreal": "Не реализовано", "files": "Файлы", "schedule": "Расписание и отправка",
         "history": "История"}
 
 
@@ -26,6 +27,49 @@ def _filters():
     code = request.args.get("st", "")
     return {"point_id": _int(request.args.get("p")), "code": code if code in km_queue.WON else "", "old": request.args.get("old") == "1",
             "query": request.args.get("q", "").strip()[:60]}
+
+
+def _day_arg(name):
+    value = request.args.get(name, "").strip()
+    return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
+
+
+def _done_filters():
+    how = request.args.get("how", "")
+    return {"query": request.args.get("q", "").strip()[:60], "since": _day_arg("from"), "until": _day_arg("to"),
+            "method": how if how in km_done.METHODS else "", "file_id": _int(request.args.get("file"))}
+
+
+def _columns(chosen):
+    """The rows of «Колонки файла на списание»: the chosen ones first in their order (with it), then the others."""
+    order = {k: i for i, k in enumerate(chosen, start=1)}
+    rows = [{"key": k, "head": head, "name": name, "on": k in order, "order": order.get(k, "")} for k, head, name, _w in km_files.COLUMNS]
+    return sorted(rows, key=lambda r: (not r["on"], r["order"] or 0))
+
+
+def _next_file(conn, today):
+    """The preview of the file the schedule (or «Сформировать сейчас» for the whole queue) would make now; None — the queue is empty."""
+    ids = km_files.pick(conn, today)
+    if not ids:
+        return None
+    try:
+        return km_files.preview_ours(conn, ids, today)
+    except km_files.FileError:
+        return None
+
+
+def _pick_args(form):
+    """The choice of «Сформировать сейчас»: the days of the sale from / to, or sold more than N days ago (all empty — the whole queue)."""
+    def day(name):
+        value = str(form.get(name, "")).strip()
+        return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
+    older = str(form.get("older", "")).strip()
+    return {"since": day("from"), "until": day("to"), "older": int(older) if older.isascii() and older.isdigit() and len(older) <= 4 else None}
+
+
+def _day_form(value):
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
 
 
 def register(app) -> None:
@@ -46,7 +90,12 @@ def register(app) -> None:
         if tab == "overview":                                                # only the totals
             rows, unreal = km_queue.queue(conn, today, with_bonus=True), km_queue.unrealized(conn, today)
             data.update(rows=rows, unreal=unreal, view=km_queue.overview(rows, unreal, len(km_queue.queue(conn, today, no_number=True))),
-                        auto=km_auto.overview(conn, local_now().replace(microsecond=0)))
+                        auto=km_auto.overview(conn, local_now().replace(microsecond=0)),
+                        done_count=conn.execute("SELECT COUNT(*) FROM order_card WHERE codes_written_off_at != ''").fetchone()[0])
+        elif tab == "done":
+            rows, df = km_done.written(conn, today), _done_filters()
+            data.update(done=rows, shown=km_done.filtered(rows, **df), df=df, methods=km_done.METHODS,
+                        done_files=sorted({r["file_no"] for r in rows if r["file_no"]}))
         elif tab == "queue":
             rows = km_queue.queue(conn, today, no_number=nonum, with_bonus=not nonum)
             shown = km_queue.filtered(rows, **f)
@@ -58,15 +107,19 @@ def register(app) -> None:
                 km_files.purge(conn, today)
             except sqlite3.Error:                                   # busy: the next opening clears them
                 conn.rollback()
-            data.update(files=[f for f in km_files.list_files(conn) if f["status"] != km_files.DRAFT],
+            files = km_files.list_files(conn)
+            data.update(files=km_files.by_number([f for f in files if f["status"] not in (km_files.DRAFT, km_files.DELETED)]),
+                        repeats=km_files.repeats(files), nos=km_files.numbers(conn),
                         drafts=[f for f in km_files.list_files(conn) if f["status"] == km_files.DRAFT], who=km_files.last_who(conn),
                         today=today.isoformat(), file_max=km_files.FILE_MAX // (1024 * 1024))
         elif tab == "history":
-            data.update(rounds=km_files.history(conn))
+            rounds = km_files.history(conn) + [dict(p, id=None) for p in km_done.presses(conn)]
+            data.update(rounds=sorted(rounds, key=lambda r: r["when"] or "", reverse=True))
         elif tab == "schedule":
             data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
                         vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
-                        days_max=km_auto.DAYS_MAX)
+                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), brands=km_auto.brands_text(conn), builtin=km_files.BRANDS, next_file=_next_file(conn, today) if request.args.get("preview") == "1" else None,
+                        asked=request.args.get("preview") == "1", mail_defaults=mail_book.defaults_text(conn, "km"))
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
@@ -87,6 +140,48 @@ def register(app) -> None:
         resp.headers["Content-Disposition"] = 'attachment; filename="km-%s.xlsx"' % local_now().date().isoformat()
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+    @app.route("/orders/km/done.xlsx")
+    @login_required
+    def orders_km_done_export():
+        """«Списано» → «Excel» of the rows as filtered."""
+        if not has_right(LOOK):
+            abort(403)
+        try:
+            data = km_done.export(km_done.filtered(km_done.written(get_conn(), local_now().date()), **_done_filters()))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
+            return redirect("/orders/km?tab=done")
+        resp = app.response_class(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp.headers["Content-Disposition"] = 'attachment; filename="km-spisano-%s.xlsx"' % local_now().date().isoformat()
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/orders/km/unmark", methods=["POST"])
+    @login_required
+    def orders_km_unmark():
+        """«Снять отметку» of the ticked orders of «Списано»: first «было → станет» with the reason; «confirm=yes» of that page takes it off."""
+        ids = [i for i in (_int(v) for v in request.form.getlist("order")) if i]
+        reason = " ".join(request.form.get("reason", "").split())[:km_done.REASON_MAX]
+        if not ids:
+            flash("Отметьте галочками заказы.")
+            return redirect("/orders/km?tab=done")
+        if not reason:
+            flash("Укажите причину: без неё отметку не снять.")
+            return redirect("/orders/km?tab=done")
+        conn = get_conn()
+        try:
+            if request.form.get("confirm") != "yes":
+                return render_template("orders_km_unmark.html", plan=km_done.preview_unmark(conn, ids, local_now().date()), reason=reason)
+            done = km_done.unmark(conn, ids, reason, local_iso(), author())
+        except OrderError as err:
+            flash(str(err))
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+        else:
+            flash("Отметка «Списание» снята: %d. Причина записана в журнал заказа, Google-таблица обновится сама." % done, "ok")
+        return redirect("/orders/km?tab=done")
 
     @app.route("/orders/km/mark", methods=["POST"])
     @login_required
@@ -159,6 +254,103 @@ def register(app) -> None:
         flash("Файл на списание сформирован: «Скачать», отправьте его MIM и нажмите «Отправил».", "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
+    @app.route("/orders/km/file/now", methods=["POST"])
+    @login_required
+    def orders_km_file_now():
+        """«Сформировать сейчас» (the owner 2026-12-09): the orders of «К списанию» by the period of the sale or its age; first the preview
+        (the first lines and «Итого» with the chosen columns), «Сформировать» of that page makes the file — only if the orders are the same."""
+        conn, today = get_conn(), local_now().date()
+        args = _pick_args(request.form)
+        if args["since"] and args["until"] and args["since"] > args["until"]:
+            flash("Период: дата «с» позже даты «по».")
+            return redirect("/orders/km?tab=schedule")
+        ids = km_files.pick(conn, today, **args)
+        if not ids:
+            flash("Под условия не попал ни один заказ «К списанию» (заказы в неотправленном файле не берутся).")
+            return redirect("/orders/km?tab=schedule")
+        seen = sorted(i for i in (_int(v) for v in request.form.getlist("order")) if i)
+        try:
+            columns = km_files.chosen_columns(conn)
+            same = seen == sorted(ids) and request.form.get("cols", "") == ",".join(columns)
+            if request.form.get("confirm") != "yes" or not same:
+                if request.form.get("confirm") == "yes":
+                    flash("Очередь или колонки изменились после предпросмотра — проверьте ещё раз.")
+                return render_template("orders_km_make.html", plan=km_files.preview_ours(conn, ids, today), args=args)
+            file_id = km_files.make_ours(conn, ids, today, local_iso(), author(), columns=columns)
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=schedule")
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не сформирован. Нажмите ещё раз.")
+            return redirect("/orders/km?tab=schedule")
+        flash("Файл на списание сформирован: проверьте предпросмотр, «Скачать», отправьте MIM и нажмите «Отправил».", "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
+    @app.route("/orders/km/edited", methods=["POST"])
+    @login_required
+    def orders_km_edited_upload():
+        """«Загрузить исправленный ответ» (km_edited, the owner 2026-12-09): kept, then its preview."""
+        upload = request.files.get("file")
+        data = upload.read(km_files.FILE_MAX + 1) if upload else b""
+        name = (upload.filename or "") if upload else ""
+        parent = _int(request.form.get("parent"))
+        back = "/orders/km/files/%d" % parent if parent else "/orders/km?tab=files"
+        if not name.lower().endswith(".xlsx") or len(data) > km_files.FILE_MAX:
+            flash("Нужен файл .xlsx до %d МБ." % (km_files.FILE_MAX // (1024 * 1024)) if data else "Выберите файл .xlsx.")
+            return redirect(back)
+        conn = get_conn()
+        try:
+            file_id = km_edited.store(conn, data, name, parent, _day_form(request.form.get("day")), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect(back)
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не загружен. Нажмите ещё раз.")
+            return redirect(back)
+        return redirect("/orders/km/files/%d/edited" % file_id)
+
+    @app.route("/orders/km/files/<int:file_id>/edited")
+    @login_required
+    def orders_km_edited_page(file_id):
+        if not has_right(LOOK):
+            abort(403)
+        conn = get_conn()
+        f = _file_or_404(conn, file_id)
+        if f["kind"] != km_files.EDITED or f["status"] != km_files.DRAFT:
+            return redirect("/orders/km/files/%d" % file_id)
+        got = km_files.file_data(conn, file_id, source=True)
+        if not got:
+            flash("Файл исправленного ответа больше не хранится — загрузите его заново.")
+            return redirect("/orders/km?tab=files")
+        parent = km_files.get_file(conn, f["summary"]["parent"]) if f["summary"].get("parent") else None
+        try:
+            plan = km_edited.plan(conn, got[1], local_now().date(), parent, _int(request.args.get("col")), f["file_day"])
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=files")
+        return render_template("orders_km_edited.html", f=f, plan=plan, parent=parent)
+
+    @app.route("/orders/km/files/<int:file_id>/edited", methods=["POST"])
+    @login_required
+    def orders_km_edited_confirm(file_id):
+        """«Подтвердить и отметить»: the ticked orders marked as «Отправил» does (km_files.send)."""
+        conn = get_conn()
+        ids = [i for i in (_int(v) for v in request.form.getlist("order")) if i]
+        try:
+            done = km_edited.confirm(conn, file_id, ids, request.form.get("extra", ""), _int(request.form.get("col")) or 0,
+                                     local_now().date(), local_now().date().isoformat(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km/files/%d/edited" % file_id)
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не отмечено. Нажмите ещё раз.")
+            return redirect("/orders/km/files/%d/edited" % file_id)
+        flash("Исправленный ответ подтверждён: отмечено %d, уже было отмечено %d." % (done["marked"], done["kept"]), "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
     @app.route("/orders/km/answer", methods=["POST"])
     @login_required
     def orders_km_answer_upload():
@@ -190,6 +382,8 @@ def register(app) -> None:
             abort(403)
         conn = get_conn()
         f = _file_or_404(conn, file_id)
+        if f["kind"] == km_files.EDITED and f["status"] == km_files.DRAFT:
+            return redirect("/orders/km/files/%d/edited" % file_id)
         sheets = []
         if f["status"] == km_files.DRAFT:
             got = km_files.file_data(conn, file_id, source=True)
@@ -197,8 +391,20 @@ def register(app) -> None:
                 sheets = km_files.glance(got[1]) if got else []
             except km_files.FileError as err:
                 flash(str(err))
-        return render_template("orders_km_file.html", f=f, sheets=sheets, lines=f["summary"].get("lines") or [],
-                               totals=f["summary"].get("totals") or {})
+        lines = f["summary"].get("lines") or []
+        ids = [o["id"] for o in f["orders"]] + [i for line in lines for i in line.get("ids") or []]
+        repeat = km_files.repeats(km_files.list_files(conn, limit=500)).get(f["id"])
+        peek = None
+        if f["status"] not in (km_files.DRAFT, km_files.DELETED):
+            got = km_files.file_data(conn, file_id)
+            try:
+                peek = km_files.peek(got[1], layout=f["summary"].get("layout") if f["kind"] == km_files.ANSWER else None) if got else None
+            except km_files.FileError:
+                peek = None
+        return render_template("orders_km_file.html", f=f, sheets=sheets, lines=lines, totals=f["summary"].get("totals") or {},
+                               marks=km_files.marks_of(conn, ids) if f["status"] != km_files.SENT else {}, repeat=repeat, peek=peek,
+                               repeat_no=km_files.numbers(conn).get(repeat) if repeat else None,
+                               numbers={o["id"]: o.get("number") for o in f["orders"]})
 
     @app.route("/orders/km/files/<int:file_id>/layout", methods=["POST"])
     @login_required
@@ -244,18 +450,31 @@ def register(app) -> None:
     @app.route("/orders/km/files/<int:file_id>/sent", methods=["POST"])
     @login_required
     def orders_km_file_sent(file_id):
-        """«Отправил»: the orders the file gives as «Списать» get the mark of today."""
+        """«Отправил»: first «было → станет» (what gets the mark, what was marked, the lines «Списать» in doubt); «confirm=yes» of that page marks the
+        orders the file gives as «Списать» with today."""
         conn = get_conn()
-        _file_or_404(conn, file_id)
+        f = _file_or_404(conn, file_id)
+        if request.form.get("confirm") != "yes":
+            if f["status"] != km_files.NEW:
+                flash("Файл уже отмечен отправленным." if f["status"] == km_files.SENT else "Этот файл отправить нельзя.")
+                return redirect("/orders/km/files/%d" % file_id)
+            try:
+                plan = km_files.send_preview(conn, file_id, local_now().date(), local_iso(), author())
+            except km_files.FileError as err:
+                flash(str(err))
+                return redirect("/orders/km/files/%d" % file_id)
+            return render_template("orders_km_send.html", plan=plan)
         try:
-            got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author())
+            got = km_files.send(conn, file_id, local_now().date().isoformat(), local_iso(), author(), seen=request.form.get("v", ""))
         except km_files.FileError as err:
             flash(str(err))
         except sqlite3.Error:
             flash("База была занята, ничего не изменено. Нажмите ещё раз.")
         else:
-            flash("Файл отмечен отправленным. Отмечено списание: %d из %d заказов (остальные были отмечены раньше или шины не проданы)."
-                  % (got["marked"], got["orders"]), "ok")
+            doubt = len((f["summary"].get("totals") or {}).get("mismatch") or [])
+            flash("Файл отмечен отправленным. Отмечено: %d, уже было отмечено (дата не менялась): %d%s%s."
+                  % (got["marked"], got["kept"], ", не проданы: %d" % got["unsold"] if got["unsold"] else "",
+                     ", строк с расхождением (не отмечены, решите вручную): %d" % doubt if doubt else ""), "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
     @app.route("/orders/km/files/<int:file_id>/unsend", methods=["POST"])
@@ -274,6 +493,24 @@ def register(app) -> None:
             flash("Отправка отменена. Снята отметка: %d; не тронуты (дата менялась или заказ в другом отправленном файле): %d."
                   % (got["removed"], got["kept"] + got["passed"]), "ok")
         return redirect("/orders/km/files/%d" % file_id)
+
+    @app.route("/orders/km/files/<int:file_id>/delete", methods=["POST"])
+    @login_required
+    def orders_km_file_delete(file_id):
+        """«Удалить» a file not sent; a file sent — first «Отменить отправку»."""
+        conn = get_conn()
+        _file_or_404(conn, file_id)
+        try:
+            km_files.delete(conn, file_id, local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km/files/%d" % file_id)
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.")
+            return redirect("/orders/km/files/%d" % file_id)
+        flash("Файл удалён. Запись осталась в «Истории».", "ok")
+        return redirect("/orders/km?tab=files")
 
     # ---- «Расписание и отправка» (km_auto, stage 3) ------------------------------------------------------------------------------------
 
@@ -311,7 +548,18 @@ def register(app) -> None:
     def orders_km_settings():
         return _schedule_do(lambda conn: km_auto.save_settings(conn, request.form, local_iso(), author()) and "Настройки сохранены.")
 
+    @app.route("/orders/km/brands", methods=["POST"])
+    @login_required
+    def orders_km_brands():
+        return _schedule_do(lambda conn: km_auto.save_brands(conn, request.form.get("brands", ""), local_iso(), author()) is not None
+                            and "Написания брендов сохранены.")
+
+    @app.route("/orders/km/columns", methods=["POST"])
+    @login_required
+    def orders_km_columns():
+        return _schedule_do(lambda conn: km_auto.save_columns(conn, request.form, local_iso(), author()) and "Колонки файла сохранены.")
+
     @app.route("/orders/km/mail", methods=["POST"])
     @login_required
     def orders_km_mail():
-        return _schedule_do(lambda conn: km_auto.save_mail(conn, request.form, local_iso(), author()) and "Почта и шаблон письма сохранены (письма пока не отправляются).")
+        return _schedule_do(lambda conn: km_auto.save_mail(conn, request.form, local_iso(), author()) and "Почта и шаблон письма сохранены.")

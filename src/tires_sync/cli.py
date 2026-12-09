@@ -773,7 +773,7 @@ def _fetch_suppliers(conn, box, args, quiet: bool = False) -> list:
     for supplier in connections.list_suppliers(conn):
         sid = supplier["id"]
         config = connections.get_config(conn, "webmim", connections.supplier_owner(sid))
-        if sid != 1 and not config.get("base_url"):
+        if sid != 1 and (not config.get("base_url") or not supplier["on"]):      # switched off: nothing is downloaded (2026-12-09)
             continue
         dest = unload_path_for(Path(args.unload), sid)
         try:
@@ -1311,6 +1311,7 @@ def _cmd_orders_tick(args) -> int:
     _call_tasks(conn)
     _auto_sales(conn)
     _b2b_levels(conn)
+    _b2b_settle(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
@@ -1330,7 +1331,7 @@ def _km_auto(conn, key_file) -> None:
         now = moscow_now().replace(tzinfo=None, microsecond=0)
         stamp = now.isoformat(timespec="seconds")
         print(km_auto.tick(conn, now, lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=stamp,
-                                                                                     kind="km" if telegram_news.is_on(conn, "km") else "")))
+                                                                                     kind="km" if telegram_news.is_on(conn, "km") else ""), box))
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: списание КМ по расписанию не проверено (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
@@ -1360,6 +1361,18 @@ def _auto_sales(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: автозапись продаж не проверена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _b2b_settle(conn) -> None:
+    """«Продажи → B2B»: the balance of each B2B client pays its sold orders, the oldest first (b2b_money.settle_all). A failure is only a
+    warning."""
+    try:
+        from . import b2b_money
+        from datetime import datetime
+        b2b_money.settle_all(conn, datetime.utcnow().isoformat(timespec="seconds"), today=moscow_now().date().isoformat())   # the journal: UTC
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: оплаты B2B с баланса не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _b2b_levels(conn) -> None:
@@ -3698,6 +3711,8 @@ def main(argv=None) -> int:
     args = _build_parser().parse_args(argv)
     from . import reliability                                       # the breaker of the outside services keeps its state in this base
     reliability.bind(getattr(args, "db", None), reliability.owner_alert(lambda: load_box(args.key_file) if getattr(args, "key_file", None) else None))
+    from . import tg_route                                          # the way to Telegram of «Подключения → Боты» (a relay / a proxy)
+    tg_route.bind(getattr(args, "db", None), lambda: load_box(args.key_file) if getattr(args, "key_file", None) else None)
     try:
         if args.command == "dry-run":
             return _cmd_dry_run(args)

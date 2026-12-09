@@ -21,8 +21,9 @@ from . import km_mark, km_queue, orders
 from .orders import OrderError, add_event
 
 OURS, ANSWER = "ours", "answer"
-DRAFT, NEW, SENT = "draft", "new", "sent"
-STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отправлен", SENT: "отправлен"}
+EDITED = "edited"                   # «Загрузить исправленный ответ» (km_edited, the owner 2026-12-09)
+DRAFT, NEW, SENT, DELETED = "draft", "new", "sent", "deleted"
+STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отправлен", SENT: "отправлен", DELETED: "удалён"}
 FILE_MAX = 2 * 1024 * 1024          # the panel takes no body over 2 MB (MAX_CONTENT_LENGTH): a file of MIM is a few hundred rows
 ROWS_MAX = 5000                     # rows of the file of MIM read at most
 HEAD_ROWS = 20                      # the header is looked for in the first rows
@@ -36,6 +37,7 @@ ACTION_FILE = "orders_km_file"
 ACTION_ANSWER = "orders_km_answer"
 ACTION_SENT = "orders_km_sent"
 ACTION_UNSENT = "orders_km_unsent"
+ACTION_DELETE = "orders_km_file_delete"
 SENT_EVENT = "Списание кодов маркировки отмечено: отправлен файл «%s»"
 UNSENT_EVENT = "Отметка списания кодов маркировки снята: отменена отправка файла «%s»"
 AUTO = "авто"                         # the author of a file the schedule made (km_auto.AUTHOR)
@@ -45,7 +47,24 @@ MARK_WORDS = "%кодов маркировки%"      # every record of the mark
 def _last_mark_event(conn, card_id: int) -> int:
     row = conn.execute("SELECT MAX(id) FROM order_event WHERE order_id = ? AND text LIKE ?", (card_id, MARK_WORDS)).fetchone()
     return int(row[0] or 0)
-HEADS = ("Позиция", "Точка", "Шт", "№ MIM", km_queue.BONUS_HEAD)
+# The columns of our file «На списание» (the owner 2026-12-09: chosen with ticks and their order in «Расписание и отправка», kept in
+# km_auto settings, used by the button and by the schedule): key → (the head in the file, the name in the panel, the width).
+COLUMNS = (("name", "Позиция", "Наименование (позиция)", 60), ("point", "Точка", "Точка (куда заказывали)", 16), ("qty", "Шт", "Количество, шт", 6),
+           ("number", "№ MIM", "№ MIM", 12), ("bonus", km_queue.BONUS_HEAD, "Ожидаемый бонус ₽", 16),
+           ("sold", "Дата реализации", "Дата реализации (вход в «Выполнено» / «Отправлен в ТК»)", 14),
+           ("order", "№ заказа панели", "№ заказа панели", 10), ("code", "Код позиции", "Код позиции", 14), ("stage", "Этап", "Этап заказа", 16),
+           ("buy", "Закупка MIM ₽ за шт", "Закупка MIM ₽ за шт", 14))
+COL = {c[0]: c for c in COLUMNS}
+DEFAULT_COLUMNS = ("name", "point", "qty", "number", "bonus")
+SUMMED = ("qty", "bonus")                  # «Итого» sums these; the others stay empty in it
+HEADS = tuple(COL[k][1] for k in DEFAULT_COLUMNS)
+PEEK_ROWS = 10
+
+
+def columns_of(keys) -> List[str]:
+    """The known keys in their order, each once; none — the default columns."""
+    out = [k for k in dict.fromkeys(str(k) for k in (keys or [])) if k in COL]
+    return out or list(DEFAULT_COLUMNS)
 ANSWER_HEAD = "Списание"
 OPEN = ("placed", "moving", "at_point")       # the orders not closed: their tyres are on the way or wait at the point
 TOTAL_WORDS = ("общий итог", "итого", "итог")
@@ -56,7 +75,23 @@ QTY_HEADS = ("общий итог", "итого", "итог", "количест�
 WAREHOUSES = {"Руст": "Руставели", "Янин": "Янино", "Казак": "Юнона"}
 BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиант": "cordiant", "пирелли": "pirelli", "тунга": "tunga", "ikon": "ikon",
           "viatti": "viatti", "landsail": "landsail", "sailun": "sailun", "magnetto": "magnetto", "attar": "attar", "nexen": "nexen",
-          "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon"}      # the script's and two Russian spellings more
+          "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon",      # the script's and two Russian spellings more
+          "даблстар": "doublestar", "виатти": "viatti", "ikon tyres": "ikon"}  # the owner 2026-12-09; more in «Написания брендов» (km_auto)
+
+
+def brand_map(conn=None) -> Dict[str, str]:
+    """The spellings of the brands → one Latin name: BRANDS and those the owner added in «Расписание и отправка → Написания брендов»."""
+    out = dict(BRANDS)
+    if conn is not None:
+        from . import km_auto
+        out.update(km_auto.settings(conn).get("brands") or {})
+    return out
+
+
+def code_of(value) -> str:
+    """«Код производителя» of a file of MIM: «И\\TS77956» → «TS77956» (the letter of the brand before «\\» dropped), the case kept."""
+    s = _text(value)
+    return s.rsplit("\\", 1)[-1].strip().upper() if s else ""
 DROP = {"ш", "xl", "cn", "korea", "tyres", "ikon", "wintercraft", "id"}        # as the script
 _SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})(?:c(?![a-zа-я\d]))?")     # «16C» stuck to it: the size
 _LOAD = re.compile(r"\d{2,3}(/\d{2,3})?c?")
@@ -69,17 +104,22 @@ class FileError(OrderError):
 
 # ---- the key of a tyre and the warehouse ----------------------------------------------------------------------------------------------
 
-def key(name) -> str:
+def key(name, brands: Optional[Dict[str, str]] = None) -> str:
     """The tyre as the script of the sverka reads it (km_sverka.key, the owner 2026-12-07): the brand (its Russian spelling too), the size
     «205/55/16» and the words after it in their order, «-» and «.» dropped (WI-51 = WI51), without the words of DROP, the index of speed
     right after the size and the index of load. Changes (the reviews of 2026-12-07): the size written «205/55 R16» is the same size; the
     indexes are dropped only right after the size, written apart or together («T 94» = «94T», «107/105R», «94C») — any number of the
     model further stays (Nord*Frost 100 ≠ 200, Hakkapeliitta 9 ≠ 10)."""
-    s = str(name or "").replace("\\", " ").strip().lower()
+    s = " ".join(str(name or "").replace("\\", " ").lower().split())
+    brands = BRANDS if brands is None else brands
+    for spelling in sorted((b for b in brands if " " in b), key=len, reverse=True):     # «ikon tyres»: a spelling of more words first
+        if s == spelling or s.startswith(spelling + " "):
+            s = brands[spelling] + s[len(spelling):]
+            break
     words = s.split()
     if not words:
         return ""
-    brand = BRANDS.get(words[0], words[0])
+    brand = brands.get(words[0], words[0])
     if brand == "magnetto":
         found = re.search(r"\[([^\]]+)\]", s)
         return "magnetto " + (found.group(1).replace(" ", "") if found else s)
@@ -181,7 +221,11 @@ def find_layout(data: bytes) -> Optional[dict]:
                 stock = next((j for j, v in enumerate(vals) if v == "склад"), None)
                 qty = [j for j, v in enumerate(vals) if v in QTY_HEADS]
                 if name is not None and stock is not None and qty:
-                    return {"sheet": ws.title, "head": number, "name": name + 1, "stock": stock + 1, "qty": qty[-1] + 1}
+                    code = next((j for j, v in enumerate(vals) if v == "код производителя"), None)
+                    rn = next((j for j, v in enumerate(vals) if v == "rn модификации"), None)
+                    out = {"sheet": ws.title, "head": number, "name": name + 1, "stock": stock + 1, "qty": qty[-1] + 1}
+                    out.update({k: j + 1 for k, j in (("code", code), ("rn", rn)) if j is not None})
+                    return out
     finally:
         book.close()
     return None
@@ -232,6 +276,7 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
             raise FileError("В файле нет листа «%s»." % layout["sheet"])
         ws = book[layout["sheet"]]
         head, c_name, c_stock, c_qty = int(layout["head"]), int(layout["name"]), int(layout.get("stock") or 0), int(layout["qty"])
+        c_code, c_rn = int(layout.get("code") or 0), int(layout.get("rn") or 0)
         groups, cur, total_row = [], None, None
         for number, values in enumerate(ws.iter_rows(min_row=head + 1, values_only=True), start=head + 1):
             if number - head > ROWS_MAX:
@@ -243,10 +288,14 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
             if name.lower() in TOTAL_WORDS:
                 total_row = number
                 break
+            if not name and c_stock and not stock and groups and _qty(total) == sum(g["n"] for g in groups):
+                total_row = number                      # «Общий итог» without its word (2026-12-09: the sum alone under the table)
+                break
             if name and cur and name == cur["name"]:
                 name = ""
             if name:
-                cur = {"name": name, "row": number, "end": number, "by": [], "n": 0}
+                cur = {"name": name, "row": number, "end": number, "by": [], "n": 0, "code": code_of(cell(c_code)) if c_code else "",
+                       "rn": _text(cell(c_rn)) if c_rn else ""}
                 groups.append(cur)
             if cur is None:
                 continue
@@ -263,7 +312,7 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
 
 # ---- the orders of the panel ------------------------------------------------------------------------------------------------------------
 
-def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
+def _units(conn, today: date, file_day: str, brands: Optional[Dict[str, str]] = None) -> Dict[str, List[dict]]:
     """key → the tyres of the orders: {order, number, point, kind (sold / returned / keep), marked, open, qty, left}; only the orders made
     on `file_day` or before (a later one cannot be in the file of MIM)."""
     lines: List[Tuple[dict, str, bool, bool]] = []
@@ -285,11 +334,32 @@ def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
         for item in r["_card"]["items"]:
             qty = int(item["qty"])
             if qty >= 1:
-                pool[key(item.get("name"))].append({"order": r["id"], "number": r["number"], "point": r["point"] or "", "kind": kind,
-                                                    "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty})
+                unit = {"order": r["id"], "number": r["number"], "point": r["point"] or "", "kind": kind,
+                        "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty}
+                pool[key(item.get("name"), brands)].append(unit)       # the same unit under its codes: one count of the tyres it has left
+                if str(item.get("goods_id") or "").strip():
+                    pool["rn:" + str(item["goods_id"]).strip()].append(unit)
+                if str(item.get("code") or "").strip():
+                    pool["code:" + str(item["code"]).strip().upper()].append(unit)
     for units in pool.values():
         units.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u["order"]))
     return pool
+
+
+def units_of(pool: Dict[str, List[dict]], g: dict, brands: Optional[Dict[str, str]] = None) -> Tuple[List[dict], str]:
+    """The tyres of a position of the file (the owner 2026-12-09): by «RN модификации» (the id of the position of the order), else by
+    «Код производителя» (its code of MIM), else by the name (key). Returns (units, "rn" / "code" / "name" / "")."""
+    by_rn = pool.get("rn:" + g["rn"], []) if g.get("rn") else []
+    by_code = pool.get("code:" + g["code"], []) if g.get("code") else []
+    by_name = pool.get(key(g["name"], brands), [])
+    match = "rn" if by_rn else "code" if by_code else "name" if by_name else ""
+    out, seen = [], set()                     # the review of 2026-12-09: an order with no code (out of the feed) is still found by its name
+    for u in by_rn + by_code + by_name:       # the same unit under several keys: once (its `left` is one count)
+        if id(u) not in seen:
+            seen.add(id(u))
+            out.append(u)
+    out.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u["order"]))
+    return out, match
 
 
 def _take(units: List[dict], kind: str, need: int, point: Optional[str], used: list) -> int:
@@ -314,17 +384,21 @@ def foreign_text(who: str) -> str:
     return "Не заказ интернет-магазина. Разобраться с точками." + (" %s" % who if who else "")
 
 
-def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") -> Tuple[List[dict], dict, List[dict]]:
+def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "", brands: Optional[Dict[str, str]] = None) -> Tuple[List[dict], dict, List[dict]]:
     """The answer of each position (the rules the owner approved, km-sverka): the tyres of the file at a warehouse are the sold ones at
     its point first, then «вернули», then «не списывать» there; what is left — the same at any point; what is left then is no order of
-    ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders}, the totals and the orders that go
-    as «Списать»: every sold order without the mark of a key with something to write off (as the script: the sold ones beyond the file
-    were written off before)."""
+    ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders, ids, found, mismatch}, the totals
+    (with `mismatch`) and the orders that go as «Списать».
+    «Отправил» marks exactly the orders found for a line «Списать» (the owner 2026-12-08, the final rule): the sold orders the answer
+    shows for it, fixed here — the answer, its preview and the marks are the same orders, never counted again at «Отправил». When their
+    tyres (the whole orders, `found`) are not the «Списать N» of the line (an order the file names only a part of), the line is marked
+    not at all: «нужно N шт, найдено K шт: заказы …» for a person, nothing is guessed; such an order is marked by no other line either."""
     lines, totals, notes, unknown = [], collections.Counter(), [], []
-    write_keys = set()
+    mismatch: List[dict] = []
+    numbers: Dict[int, str] = {}
+    found_of: List[List[int]] = []
     for g in groups:
-        k = key(g["name"])
-        units = pool.get(k, [])
+        units, match = units_of(pool, g, brands)
         used: list = []
         sold = returned = 0
         keep: Dict[str, int] = collections.OrderedDict()
@@ -364,10 +438,22 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
         if left:
             text = foreign_text(who)
             parts.append(text if left == g["n"] else text.replace("магазина.", "магазина %d шт." % left, 1))
-        if sold:
-            write_keys.add(k)
-        lines.append({"name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
-                      "answer": ", ".join(parts), "yellow": bool(keep or left), "sold": sold, "returned": returned,
+        found: Dict[int, int] = collections.OrderedDict()              # the orders found for «Списать» → their tyres of this position
+        seen_units = set()
+        for u, q in used:
+            if u["kind"] == "sold":
+                if id(u) not in seen_units:                             # a unit taken at its point and then at any point: once
+                    seen_units.add(id(u))
+                    found[u["order"]] = found.get(u["order"], 0) + u["qty"]
+                numbers[u["order"]] = u["number"]
+        whole = sum(found.values())
+        bad = bool(found) and whole != sold
+        if bad:
+            mismatch.append({"name": g["name"], "need": sold, "found": whole,
+                             "orders": [numbers[i] or "№%d" % i for i in found]})
+        found_of.append(list(found))
+        lines.append({"ids": [] if bad else list(found), "found": whole, "mismatch": bad, "name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
+                      "answer": ", ".join(parts), "match": match, "yellow": bool(keep or left), "sold": sold, "returned": returned,
                       "keep": sum(keep.values()), "left": left, "notes": flags,
                       "orders": ["%s · %s · %d шт · %s" % (u["number"] or "№%d" % u["order"], u["point"] or "—", q, u["stage"]) for u, q in used][:20]})
         for stock, point, _n in g["by"]:
@@ -379,12 +465,12 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
         totals["keep"] += sum(keep.values())
         totals["left"] += left
         notes += flags
-    to_mark: Dict[int, dict] = {}
-    for k in write_keys:
-        for u in pool.get(k, []):
-            if u["kind"] == "sold" and not u["marked"]:
-                to_mark.setdefault(u["order"], {"id": u["order"], "number": u["number"]})
-    return lines, dict(totals, notes=notes, unknown=unknown), [to_mark[i] for i in sorted(to_mark)]
+    doubt = {i for line, ids in zip(lines, found_of) if line["mismatch"] for i in ids}
+    for line in lines:                                                  # an order of a line in doubt: marked by no line
+        line["ids"] = [i for i in line["ids"] if i not in doubt]
+    taken = sorted({i for line in lines for i in line["ids"]})
+    return (lines, dict(totals, notes=notes, unknown=unknown, mismatch=mismatch),
+            [{"id": i, "number": numbers.get(i, "")} for i in taken])
 
 
 def total_lines(totals: dict, who: str = "") -> List[str]:
@@ -445,27 +531,48 @@ def _clean_name(name: str) -> str:
     return name or "file.xlsx"
 
 
-def ours_book(rows: List[dict]) -> bytes:
-    """«На списание»: Позиция, Точка, Шт, № MIM, Ожидаемый бонус ₽ (empty: no bonus), «Итого» of the numbers under it."""
+def table(rows: List[dict], columns=DEFAULT_COLUMNS) -> Tuple[List[str], List[list], list]:
+    """The heads, the lines and «Итого» of our file with these columns (the default: Позиция, Точка, Шт, № MIM, Ожидаемый бонус ₽).
+    «Итого» sums the quantity and the bonus (the bonus empty when no line has one); its word stands in the first column not summed."""
+    columns = columns_of(columns)
+    body = [[r.get(k) for k in columns] for r in rows]
+    total: list = []
+    for k in columns:
+        if k == "qty":
+            total.append(sum(int(r.get("qty") or 0) for r in rows))
+        elif k == "bonus":
+            known = [r["bonus"] for r in rows if r.get("bonus") is not None]
+            total.append(round(sum(known), 2) if known else None)
+        else:
+            total.append("")
+    word = next((i for i, k in enumerate(columns) if k not in SUMMED), None)
+    if word is not None:
+        total[word] = "Итого"
+    return [COL[k][1] for k in columns], body, total
+
+
+def ours_book(rows: List[dict], columns=DEFAULT_COLUMNS) -> bytes:
+    """«На списание»: the chosen columns (table), «Итого» of the numbers under it."""
     import openpyxl
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
+    columns = columns_of(columns)
+    heads, body, total = table(rows, columns)
     book = openpyxl.Workbook()
     ws = book.active
     ws.title = "На списание"
-    ws.append(HEADS)
+    ws.append(heads)
     for cell in ws[1]:
         cell.font = Font(bold=True)
-    for r in rows:
-        ws.append((r["name"], r["point"], r["qty"], r["number"], r["bonus"]))
+    for line in body:
+        ws.append(line)
         for cell in ws[ws.max_row]:
             _safe(cell)
-    known = [r["bonus"] for r in rows if r["bonus"] is not None]
-    ws.append(("Итого", "", sum(r["qty"] for r in rows), "", round(sum(known), 2) if known else None))
+    ws.append(total)
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
-    for index, width in enumerate((60, 16, 6, 12, 16), start=1):
-        ws.column_dimensions[get_column_letter(index)].width = width
+    for index, k in enumerate(columns, start=1):
+        ws.column_dimensions[get_column_letter(index)].width = COL[k][3]
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
@@ -482,9 +589,11 @@ def pending_ids(conn) -> set:
     return out
 
 
-def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True) -> int:
-    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there and in no file not sent yet): a line
-    a position. `commit` False: the caller saves it with its own record (km_auto: the slot of the schedule)."""
+NEXT_NO = "(SELECT COALESCE(MAX(no), 0) + 1 FROM km_file)"     # the next seen № in the same statement: two files at once never share it
+
+
+def _queue_rows(conn, ids, today: date) -> list:
+    """The lines of «К списанию» of these orders, without those in a file not sent yet (FileError when none is left)."""
     want = {int(i) for i in ids}
     rows = [r for r in km_queue.queue(conn, today) if r["id"] in want]
     if not rows:
@@ -493,23 +602,89 @@ def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True
     rows = [r for r in rows if r["id"] not in pending]
     if not rows:
         raise FileError("Отмеченные заказы уже в файле на списание, который не отправлен: отправьте его («Отправил») — новый файл не нужен.")
+    return rows
+
+
+def _lines(conn, rows) -> List[dict]:
+    """A line a position with every column the file can have."""
     from . import calc_terms
     terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)
     lines = []
     for r in rows:
         for item in r["_card"]["items"]:
             got = km_queue.bonus(conn, dict(r["_card"], items=[item]), terms, pricing)["sum"]
-            lines.append({"name": item["name"], "point": r["point"], "qty": int(item["qty"]), "number": r["number"], "bonus": got})
-    data = ours_book(lines)
+            lines.append({"name": item["name"], "point": r["point"], "qty": int(item["qty"]), "number": r["number"], "bonus": got,
+                          "sold": _ru(r["since"]), "order": r["id"], "code": item.get("code") or item.get("goods_id") or "",
+                          "stage": r["stage"], "buy": item.get("supplier_price")})
+    return lines
+
+
+def chosen_columns(conn) -> List[str]:
+    from . import km_auto
+    return columns_of(km_auto.settings(conn).get("columns"))
+
+
+def pick(conn, today: date, since: str = "", until: str = "", older: Optional[int] = None) -> List[int]:
+    """«Сформировать сейчас» (the owner 2026-12-09): the orders of «К списанию» not in a file not sent — the day of the sale from `since`
+    to `until` (yyyy-mm-dd, either may be empty) and/or sold more than `older` days ago; nothing given — the whole queue."""
+    pending = pending_ids(conn)
+    out = []
+    for r in km_queue.queue(conn, today):
+        if r["id"] in pending:
+            continue
+        day = str(r["since"] or "")[:10]
+        if since and day < since or until and day > until:
+            continue
+        if older is not None and not (r["days"] is not None and r["days"] > older):
+            continue
+        out.append(r["id"])
+    return out
+
+
+def preview_ours(conn, ids, today: date, columns=None) -> dict:
+    """The file before it is made: the heads, the first lines, «Итого», how many orders and lines (nothing kept)."""
+    rows = _queue_rows(conn, ids, today)
+    lines = _lines(conn, rows)
+    columns = columns_of(columns if columns is not None else chosen_columns(conn))
+    heads, body, total = table(lines, columns)
+    return {"heads": heads, "rows": body[:PEEK_ROWS], "total": total, "lines": len(body), "orders": len(rows), "columns": columns,
+            "pieces": sum(line["qty"] for line in lines), "ids": [r["id"] for r in rows]}
+
+
+def make_ours(conn, ids, today: date, now: str, author: str, commit: bool = True, columns=None) -> int:
+    """«Сформировать файл на списание» of the orders ticked in «К списанию» (only those still there and in no file not sent yet): a line
+    a position, the columns of the settings (`columns` — these instead). `commit` False: the caller saves it with its own record (km_auto:
+    the slot of the schedule). The file gets the next seen №."""
+    rows = _queue_rows(conn, ids, today)
+    lines = _lines(conn, rows)
+    data = ours_book(lines, columns if columns is not None else chosen_columns(conn))
     pieces = sum(line["qty"] for line in lines)
-    cur = conn.execute("INSERT INTO km_file (kind, name, created_at, created_by, status, data, pieces, write_off, orders) VALUES (?,?,?,?,?,?,?,?,?)",
+    cur = conn.execute("INSERT INTO km_file (kind, name, created_at, created_by, status, data, pieces, write_off, orders, no)"
+                       " VALUES (?,?,?,?,?,?,?,?,?,%s)" % NEXT_NO,
                        (OURS, "na-spisanie-%s.xlsx" % today.isoformat(), now, author, NEW, data, pieces, pieces,
                         json.dumps([{"id": r["id"], "number": r["number"]} for r in rows])))
+    no = conn.execute("SELECT no FROM km_file WHERE id = ?", (cur.lastrowid,)).fetchone()[0]
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_FILE, json.dumps({"file": cur.lastrowid, "orders": len(rows), "pieces": pieces})))
+                     (now, author, ACTION_FILE, json.dumps({"file": cur.lastrowid, "no": no, "orders": len(rows), "pieces": pieces})))
     if commit:
         conn.commit()
     return cur.lastrowid
+
+
+def peek(data: bytes, rows: int = PEEK_ROWS, layout: Optional[dict] = None) -> dict:
+    """«Предпросмотр» of a file made (before «Скачать» / sending): the heads, the first lines, the lines «Итого». Our file: the first
+    sheet, the heads in row 1; an answer: the sheet and the row of the heads of its file of MIM (`layout`), the rows above them left out."""
+    book = _book(data)
+    ws = book[layout["sheet"]] if layout and layout.get("sheet") in book.sheetnames else book.worksheets[0]
+    at = max(1, int((layout or {}).get("head") or 1))
+    got = _rows(ws, ROWS_MAX)[at - 1:]
+    head = [_text(v) for v in got[0]] if got else []
+    body = [list(r) for r in got[1:]]
+    filled = [r for r in body if any(_text(v) for v in r)]
+    first = next((i for i, r in enumerate(filled) if any(_text(v).lower().startswith(TOTAL_WORDS) for v in r)), len(filled))
+    lines, totals = filled[:first], filled[first:]          # from the first «Итого» on: the totals and the summary under them
+    return {"heads": head, "rows": [[_text(v) for v in r] for r in lines[:rows]], "more": max(0, len(lines) - rows),
+            "totals": [[_text(v) for v in r] for r in totals]}
 
 
 def upload(conn, data: bytes, name: str, file_day: str, who: str, today: date, now: str, author: str) -> int:
@@ -574,23 +749,25 @@ def answer(conn, file_id: int, layout: dict, today: date, now: str, author: str)
     groups, total_row = groups_of(row[1], layout, names)
     if not groups:
         raise FileError("В выбранных колонках нет позиций с количеством: проверьте лист, строку заголовков и колонки.")
-    lines, totals, to_mark = answer_rows(groups, _units(conn, today, row[3]), who)
+    brands = brand_map(conn)
+    lines, totals, to_mark = answer_rows(groups, _units(conn, today, row[3], brands), who, brands)
     data = answer_book(row[1], layout, lines, totals, total_row, who)
     day = (row[3] or today.isoformat())
     name = "otvet-mim-%s.xlsx" % day
     summary = {"who": who, "layout": layout, "lines": lines[:3000], "totals": totals}
+    conn.execute("UPDATE km_file SET no = COALESCE(no, %s) WHERE id = ?" % NEXT_NO, (file_id,))
     conn.execute("UPDATE km_file SET name = ?, status = ?, data = ?, pieces = ?, write_off = ?, keep = ?, returned = ?, foreign_pcs = ?,"
                  " orders = ?, summary = ? WHERE id = ?",
                  (name, NEW, data, totals.get("pieces", 0), totals.get("sold", 0), totals.get("keep", 0), totals.get("returned", 0),
                   totals.get("left", 0), json.dumps(to_mark), json.dumps(summary, ensure_ascii=False), file_id))
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_ANSWER, json.dumps({"file": file_id, "pieces": totals.get("pieces", 0), "sold": totals.get("sold", 0),
+                     (now, author, ACTION_ANSWER, json.dumps({"file": file_id, "no": _no(conn, file_id), "pieces": totals.get("pieces", 0), "sold": totals.get("sold", 0),
                                               "keep": totals.get("keep", 0), "left": totals.get("left", 0), "orders": len(to_mark)})))
     conn.commit()
 
 
 _META = ("id", "kind", "name", "created_at", "created_by", "status", "source_name", "file_day", "pieces", "write_off", "keep", "returned",
-         "foreign_pcs", "orders", "summary", "sent_at", "sent_by", "mark_day", "marked", "undone_at", "undone_by")
+         "foreign_pcs", "orders", "summary", "sent_at", "sent_by", "mark_day", "marked", "undone_at", "undone_by", "deleted_at", "deleted_by", "no")
 
 
 def _meta(row) -> dict:
@@ -606,9 +783,28 @@ def _meta(row) -> dict:
 
 
 def title(f: dict) -> str:
-    if f["kind"] == OURS:
-        return "На списание %s" % _ru(f["created_at"])
-    return "Ответ на MIM %s" % _ru(f["file_day"] or f["created_at"])
+    """«№3 · На списание 08.12.2026»; a draft (no № yet) — without it."""
+    if f["kind"] == EDITED:
+        parent = (f.get("summary") or {}).get("parent_no")
+        what = "Исправленный ответ%s %s" % (" к файлу №%s" % parent if parent else "", _ru(f["file_day"] or f["created_at"]))
+    else:
+        what = "На списание %s" % _ru(f["created_at"]) if f["kind"] == OURS else "Ответ на MIM %s" % _ru(f["file_day"] or f["created_at"])
+    return "№%d · %s" % (f["no"], what) if f.get("no") else what
+
+
+def _no(conn, file_id) -> Optional[int]:
+    row = conn.execute("SELECT no FROM km_file WHERE id = ?", (int(file_id),)).fetchone()
+    return row[0] if row else None
+
+
+def by_number(files: List[dict]) -> List[dict]:
+    """The files in the order of their № (№1 first); drafts (no № yet) after them."""
+    return sorted(files, key=lambda f: (f.get("no") is None, f.get("no") or 0, f["id"]))
+
+
+def numbers(conn) -> Dict[int, int]:
+    """file id → its seen №."""
+    return {r[0]: r[1] for r in conn.execute("SELECT id, no FROM km_file WHERE no IS NOT NULL")}
 
 
 def _ru(stamp) -> str:
@@ -633,7 +829,43 @@ def file_data(conn, file_id: int, source: bool = False) -> Optional[Tuple[str, b
     return (name or "file.xlsx", bytes(data)) if data else None
 
 
-def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
+OLD_RULE = "Ответ собран по старому правилу — загрузите файл MIM заново («Файлы» → «Загрузить файл MIM»), этот удалите."
+REPLACED = "Этот ответ заменён исправленным ответом: отмечайте по нему (или удалите исправленный ответ)."
+CHANGED = "Ответ изменился после предпросмотра — проверьте ещё раз и нажмите «Отправил»."
+
+
+def old_rule(f: dict) -> bool:
+    """An answer made before the final rule of «Отправил» (2026-12-08): its lines have no `mismatch`, its orders are «every sale of the
+    position» — never marked as they are."""
+    lines = (f.get("summary") or {}).get("lines") or []
+    return f["kind"] == ANSWER and any("mismatch" not in line for line in lines)
+
+
+def version(f: dict) -> str:
+    """The version of the orders a file gives as «Списать»: the preview passes it, «Подтвердить» must bring the same."""
+    import hashlib
+    return hashlib.sha256(json.dumps(sorted(int(o["id"]) for o in f["orders"])).encode()).hexdigest()[:16]
+
+
+def send_preview(conn, file_id: int, today: date, now: str = "", author: str = "") -> dict:
+    """«было → станет» of «Отправил»: `mark` — the lines of the orders that get the mark (№ MIM, positions, pieces), `kept` — marked
+    before (their date stays), `skip` — not sold any more, `mismatch` — the lines «Списать» not marked (нужно N, найдено K), `version`.
+    An answer of the old rule is made again by its columns from the file of MIM kept (the same as a new upload); without that file —
+    refused (OLD_RULE)."""
+    f = get_file(conn, file_id)
+    if f and old_rule(f):
+        layout = (f["summary"] or {}).get("layout")
+        if not layout or file_data(conn, file_id, source=True) is None:
+            raise FileError(OLD_RULE)
+        answer(conn, file_id, layout, today, now or today.isoformat(), author or "система")
+        f = get_file(conn, file_id)
+    plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f and f["orders"] else {"mark": [], "kept": [], "skip": []}
+    lines = km_queue._lines(conn, [o["id"] for o in plan["mark"]], today)
+    return {"file": f, "mark": [lines[o["id"]] for o in plan["mark"] if o["id"] in lines], "kept": plan["kept"], "skip": plan["skip"],
+            "mismatch": ((f or {}).get("summary") or {}).get("totals", {}).get("mismatch") or [], "version": version(f) if f else ""}
+
+
+def send(conn, file_id: int, day: str, now: str, author: str, seen: Optional[str] = None) -> dict:
     """«Отправил»: the file is marked sent and the orders it gives as «Списать» get the mark of the day (km_mark.apply: only the sold ones
     with the mark empty, a sale by the point from «На ОТХ» with the client's row); the ids it marked are kept with the file — one
     transaction. A second press (or a file sent meanwhile): nothing. Each mark is kept with the record it wrote in the order's journal."""
@@ -647,20 +879,30 @@ def send(conn, file_id: int, day: str, now: str, author: str) -> dict:
             f = get_file(conn, file_id)
             raise FileError("Файл уже отмечен отправленным." if f and f["status"] == SENT else "Этот файл отправить нельзя.")
         f = get_file(conn, file_id)
+        if f["summary"].get("replaced_by"):
+            conn.rollback()
+            raise FileError(REPLACED)
+        if old_rule(f):
+            conn.rollback()
+            raise FileError(OLD_RULE)
+        if seen is not None and seen != version(f):
+            conn.rollback()
+            raise FileError(CHANGED)
         marked: List[int] = []
-        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": []}
+        plan = km_mark.preview_ids(conn, [o["id"] for o in f["orders"]]) if f["orders"] else {"mark": [], "kept": [], "skip": []}
         want = [o["id"] for o in plan["mark"]]
         if want:
             km_mark.apply(conn, want, day, now, author, event=SENT_EVENT % f["title"], commit=False, out=marked)
         conn.execute("UPDATE km_file SET marked = ? WHERE id = ?",
                      (json.dumps([[i, day, _last_mark_event(conn, i)] for i in marked]), int(file_id)))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_SENT, json.dumps({"file": int(file_id), "marked": len(marked), "orders": len(f["orders"])})))
+                     (now, author, ACTION_SENT, json.dumps({"file": int(file_id), "no": _no(conn, file_id), "marked": len(marked), "orders": len(f["orders"])})))
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return {"marked": len(marked), "orders": len(f["orders"])}
+    # the counts of the plan, not of f["orders"]: a sale by the point from «На ОТХ» marks the client's order (its row of the sheet) too
+    return {"marked": len(marked), "orders": len(f["orders"]), "kept": len(plan["kept"]), "unsold": len(plan.get("skip") or [])}
 
 
 def unsend(conn, file_id: int, now: str, author: str) -> dict:
@@ -702,7 +944,7 @@ def unsend(conn, file_id: int, now: str, author: str) -> dict:
             else:
                 kept += 1
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                     (now, author, ACTION_UNSENT, json.dumps({"file": f["id"], "removed": len(removed), "kept": kept + passed, "orders": removed[:200]})))
+                     (now, author, ACTION_UNSENT, json.dumps({"file": f["id"], "no": _no(conn, f["id"]), "removed": len(removed), "kept": kept + passed, "orders": removed[:200]})))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -727,15 +969,85 @@ def purge(conn, today: date) -> int:
 
 
 def history(conn) -> List[dict]:
-    """«История»: a round a file (the drafts not), the newest first."""
+    """«История»: a round a file (the drafts not; a deleted file stays with who and when deleted), the newest first."""
     out = []
     for f in list_files(conn, limit=500):
         if f["status"] == DRAFT:
             continue
-        if f["status"] == SENT:
+        if f["status"] == DELETED:
+            marks = "удалён %s (%s)" % (_ru(f["deleted_at"]), f["deleted_by"] or "—")
+        elif f["status"] == SENT:
             marks = "отмечено %d" % len(f["marked"]) if f["marked"] else "отметок нет"
         else:
             marks = "отправка отменена %s" % _ru(f["undone_at"]) if f["undone_at"] else "ждут отметки"
-        out.append(dict(f, what=("Файл на списание" if f["kind"] == OURS else "Ответ на файл MIM %s" % _ru(f["file_day"])), how="авто" if f["created_by"] == AUTO else "вручную",
-                        when=f["sent_at"] or f["created_at"], who=f["sent_by"] or f["created_by"], marks=marks))
+        what = {OURS: "Файл на списание", EDITED: "Исправленный ответ"}.get(f["kind"]) or "Ответ на файл MIM %s" % _ru(f["file_day"])
+        out.append(dict(f, what=what, how="авто" if f["created_by"] == AUTO else "вручную",
+                        when=f["deleted_at"] or f["sent_at"] or f["created_at"], who=f["deleted_by"] or f["sent_by"] or f["created_by"], marks=marks,
+                        deleted=f["status"] == DELETED))
+    return out
+
+
+def delete(conn, file_id: int, now: str, author: str) -> dict:
+    """«Удалить» (the owner 2026-12-08): a file not sent (a draft, «не отправлен», a sending undone) — its files are emptied, the record
+    stays in «История» with who and when. A file sent is refused: first «Отменить отправку» (it takes off the marks), then delete."""
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        f = get_file(conn, file_id)
+        cur = conn.execute("UPDATE km_file SET status = ?, deleted_at = ?, deleted_by = ?, data = x'', source = x'' WHERE id = ? AND status IN (?, ?)",
+                           (DELETED, now, author, int(file_id), DRAFT, NEW))
+        if not f or cur.rowcount != 1:
+            conn.rollback()
+            if f and f["status"] == SENT:
+                raise FileError("Файл отправлен: сначала «Отменить отправку» (отметки снимутся), потом удалите.")
+            raise FileError("Файл уже удалён." if f and f["status"] == DELETED else "Файл не найден.")
+        parent = (f.get("summary") or {}).get("parent") if f["kind"] == EDITED else None
+        p = get_file(conn, parent) if parent else None
+        if p and p["summary"].get("replaced_by") == int(file_id):          # the corrected answer gone: the file №N is waiting again
+            conn.execute("UPDATE km_file SET summary = ? WHERE id = ?",
+                         (json.dumps({k: v for k, v in p["summary"].items() if k != "replaced_by"}, ensure_ascii=False), parent))
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                     (now, author, ACTION_DELETE, json.dumps({"file": int(file_id), "no": f.get("no"), "kind": f["kind"], "status": f["status"]})))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return f
+
+
+def _signature(f: dict) -> set:
+    """The positions of an answer as (name, warehouse, qty): two files of MIM with the same rows give the same set."""
+    out = set()
+    for line in (f["summary"] or {}).get("lines") or []:
+        for by in line.get("by") or []:
+            if len(by) >= 3:
+                out.add((line.get("name", ""), by[0], by[2]))
+    return out
+
+
+def repeats(files: List[dict]) -> Dict[int, int]:
+    """file → the earlier answer it repeats (the owner 2026-12-08): the same day of the file of MIM and its positions the same as that
+    file's or a part of them (a list of a week later with the same stock is no repeat). Only
+    a hint: the panel offers «Удалить», never deletes by itself. Drafts and deleted files compare with nothing."""
+    answers = sorted((f for f in files if f["kind"] == ANSWER and f["status"] in (NEW, SENT)), key=lambda f: f["id"])
+    sigs = {f["id"]: _signature(f) for f in answers}
+    out: Dict[int, int] = {}
+    for i, f in enumerate(answers):
+        mine = sigs[f["id"]]
+        if not mine:
+            continue
+        earlier = [e for e in answers[:i] if e["file_day"] == f["file_day"] and sigs[e["id"]] and mine <= sigs[e["id"]]]
+        if earlier:
+            out[f["id"]] = earlier[-1]["id"]
+    return out
+
+
+def marks_of(conn, ids) -> Dict[int, str]:
+    """order → the day of its mark «Списание» (only the marked ones), one query a chunk."""
+    want = sorted({int(i) for i in ids})
+    out: Dict[int, str] = {}
+    for part in range(0, len(want), 500):
+        chunk = want[part:part + 500]
+        out.update((r[0], r[1]) for r in conn.execute("SELECT id, codes_written_off_at FROM order_card WHERE codes_written_off_at != ''"
+                                                       " AND id IN (%s)" % ",".join("?" * len(chunk)), chunk))
     return out

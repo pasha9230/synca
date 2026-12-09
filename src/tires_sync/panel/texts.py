@@ -209,6 +209,15 @@ def audit_text(entry: dict) -> str:
         return text.replace("→ — ", "→ общая ") if d.get("to") is None else text
     if action == "point_paid":
         return "Расчёт с точками: отмечено «Рассчитан» %s поз. на %s ₽" % (d.get("count", "?"), d.get("amount", "?"))
+    if action == "point_cash":
+        return "Точка «%s» сняла с кассы %s ₽ (дата %s)%s" % (d.get("point_name", d.get("point", "?")), d.get("amount", "?"), d.get("day", "?"),
+                                                           " — " + d["comment"] if d.get("comment") else "")
+    if action == "point_cash_confirm":
+        return "Снятие с кассы №%s подтверждено офисом" % d.get("id", "?")
+    if action == "point_cash_cancel":
+        return "Снятие с кассы №%s (точка №%s, %s ₽) отменено — %s" % (d.get("id", "?"), d.get("point", "?"), d.get("amount", "?"), d.get("reason") or "без причины")
+    if action == "point_cash_over":
+        return "Порог «Сняли с кассы» сверх «К выплате»: %s → %s ₽" % (d.get("from", "?"), d.get("to", "?"))
     if action == "point_close":
         return "Закрыт расчёт с точками по %s: «Рассчитан» %s поз. на %s ₽" % (d.get("upto", "?"), d.get("count", "?"), d.get("amount", "?"))
     if action == "point_close_cancel":
@@ -330,6 +339,20 @@ def _stopped(d: dict) -> str:
     return ", прервано (база занята)" if d.get("stopped") else ""
 
 
+def _base(d: dict, key: str) -> str:
+    """A base of the prices of a channel in words: the name kept with the record (channels.base_label), else — an older record — the words
+    of «general»/«own» or «аккаунт Авито №N» (never «general → avito:2», the review of #223)."""
+    name = d.get(key + "_name")
+    if name:
+        return str(name)
+    value = str(d.get(key) or "")
+    if value in ("general", "own"):
+        return {"general": "как общие", "own": "своя наценка"}[value]
+    if value.startswith("avito:") and value[6:].isdigit():
+        return "аккаунт Авито №%s" % value[6:]
+    return _q(value or None)
+
+
 def _acc(d: dict) -> str:
     return "аккаунт №%s" % _q(d.get("account_id", d.get("account")))
 
@@ -430,7 +453,7 @@ def _b2b_changes(changes) -> str:
                      for k, v in changes.items() if isinstance(v, list) and len(v) == 2) or "?"
 
 PROGRAM_MODELS = (("sells", "Продаёт"), ("issues", "Выдаёт"), ("hands", "Передаёт"))
-PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой"}
+PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой", "flagman": "Флагман"}
 
 
 def _program_models(value) -> str:
@@ -443,7 +466,8 @@ def _program_models(value) -> str:
 def _program_settings_text(d: dict) -> str:
     """«включено; Старт 0+ 2 % · Партнёр 12+ 3 % · …; предохранитель 3 %» of b2b_program.save_settings (the new settings)."""
     now = d.get("now") if isinstance(d.get("now"), dict) else {}
-    tiers = " · ".join("%s %s+ %s %%" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("pct")))
+    tiers = " · ".join("%s %s%s+ шин %s %%" % (_q(t.get("name")), ("%s+ зак. или " % _q(t.get("orders"))) if t.get("orders") else "",
+                                               _q(t.get("from")), _q(t.get("pct")))
                        for t in now.get("tiers") or [] if isinstance(t, dict))
     return "%s; %s; первый месяц — %s; предохранитель %s %% от закупки; бонус передачи %s" % (
         "включены" if now.get("on") else "выключены", tiers or "?", PROGRAM_TIERS.get(now.get("first"), _q(now.get("first"))),
@@ -554,6 +578,11 @@ _MORE_TEXTS = {
     "b2b_pipeline": lambda d: "Создана воронка «B2B» для заказов каталога клиента",
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
+    "b2b_stock_rules": lambda d: "Остатки в каталоге клиента: показывать от %s шт., границы слов %s" % ((d.get("now") or {}).get("min_show", "?"), ", ".join(str(x) for x in (d.get("now") or {}).get("bounds", []))),
+    "b2b_made_rule": lambda d: "Страна производства для панели клиента: %s%s — %s%s" % (d.get("brand", "?"), (" " + d["model"]) if d.get("model") else "", d.get("country", "?"), " (убрано)" if d.get("removed") else ""),
+    "b2b_rec_pct": lambda d: "Рекомендованная цена клиенту: наша цена + %s %% (было %s %%)" % (d.get("now", "?"), d.get("was", "?")),
+    "client_share_created": lambda d: "Клиент %s создал подборку «Поделиться»: %s шин, цена %s" % (_q(d.get("login")), d.get("items", "?"), "показана" if d.get("price") else "скрыта"),
+    "client_pickup": lambda d: "Клиент %s выбрал пункт выдачи по умолчанию: %s" % (_q(d.get("login")), _q(d.get("name") or "—")),
     "client_own_name": lambda d: "Клиент %s сменил своё имя: %s → %s" % (_q(d.get("login")), _q(d.get("from") or "—"), _q(d.get("to") or "—")),
     "user_sheet_label": lambda d: "Подпись в таблице заказов у «%s» изменена" % _q(d.get("login")),
     "main_display_name": lambda d: ("Имя основного входа: %s" % d["name"]) if d.get("name") else "Имя основного входа убрано: показывается логин",
@@ -605,8 +634,39 @@ _MORE_TEXTS = {
     "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
         _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))),
         _q(d.get("reason"))),
+    "b2b_program_pin": lambda d: ("Клиент %s: уровень «%s» закреплён с %s, причина: %s" % (
+        _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
+        "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
+    "b2b_money": lambda d: "Клиент %s: %s %s ₽%s%s" % (
+        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса",
+                             "pay": "оплата заказа", "refund": "переплата возвращена на баланс"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
+        (" за заказ №%s" % _q(d.get("order"))) if d.get("order") else "", (" (%s)" % _q(d.get("comment"))) if d.get("comment") else ""),
+    "b2b_money_undo": lambda d: "Клиент %s: отменена запись «%s» на %s ₽%s, причина: %s" % (
+        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса",
+                             "pay": "оплата заказа", "refund": "возврат переплаты"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
+        (" (заказ №%s)" % _q(d.get("order"))) if d.get("order") else "", _q(d.get("reason"))),
+    "b2b_credit_limit": lambda d: "Клиент %s: лимит долга %s → %s" % (
+        _q(d.get("login")), "по уровню" if d.get("was") is None else "%s ₽" % _q(d.get("was")),
+        "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),
+    "b2b_credit_settings": lambda d: "B2B → Лимит долга: %s; %s; считать с %s" % (
+        "включён" if (d.get("now") or {}).get("on") else "выключен",
+        ", ".join("%s %s ₽" % (PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
+        _q((d.get("now") or {}).get("since"))),
+    "b2b_referral_new": lambda d: "Партнёр %s передал клиента %s (передача №%s)" % (_q(d.get("login")), _q(d.get("name")) or "без имени", _q(d.get("referral"))),
+    "b2b_referral_closed": lambda d: "Передача №%s партнёра %s: %s" % (
+        _q(d.get("referral")), _q(d.get("login")), ("заказ №%s" % _q(d.get("order"))) if d.get("status") == "order" else "нечего предложить"),
+    "b2b_referral_level": lambda d: "Партнёр %s: уровень передачи за %s %s → %s, причина: %s" % (
+        _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), "по шинам"), PROGRAM_TIERS.get(d.get("now"), "по шинам"),
+        _q(d.get("reason"))),
+    "b2b_referral_paid": lambda d: "Партнёр %s: выплачен бонус передачи %s ₽ за %s" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("month"))),
+    "b2b_referral_paid_undo": lambda d: "Партнёр %s: отменена выплата бонуса %s ₽ за %s, причина: %s" % (
+        _q(d.get("login")), _q(d.get("amount")), _q(d.get("month")), _q(d.get("reason"))),
+    "b2b_referral_settings": lambda d: "B2B → Передачи: бонус за шину %s" % " · ".join(
+        "%s от %s шин — %s ₽" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("rub")))
+        for t in ((d.get("now") or {}).get("tiers") or []) if isinstance(t, dict)),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
+    "supplier_switched": lambda d: "Поставщик «%s» %s" % (_q(d.get("name")), "включён" if d.get("on") else "выключен: его позиции нигде не используются"),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),
     "account_modes": lambda d: "Режимы, %s: чаты %s, фид %s" % (_acc(d), _on(d.get("chats"), "вкл.", "выкл."), _on(d.get("feed"), "вкл.", "выкл.")),
     "description_template_set": lambda d: "Шаблон описания, %s: %s" % (
@@ -632,8 +692,8 @@ _MORE_TEXTS = {
         d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("was", 0), d.get("delta", 0),
         (" с %s" % d.get("from")) if d.get("planned") else ""),
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
-    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
-    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
+    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (_base(d, "was"), _base(d, "mode")),
+    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (_base(d, "was"), _base(d, "mode")),
     "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
         d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
         ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),
@@ -644,7 +704,18 @@ _MORE_TEXTS = {
     "site_order": lambda d: "Заказ с сайта №%s (на сайте %s): %s ₽" % (d.get("order", "—"), d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_test": lambda d: "Тестовый заказ с сайта %s: %s ₽ (в панель не попадает)" % (d.get("site_order_id", "—"), d.get("total", "—")),
     "site_order_cancel": lambda d: "Клиент отменил заказ №%s на сайте%s" % (d.get("order", "—"), (": " + str(d.get("reason"))) if d.get("reason") else ""),
+    "site_order_patch": lambda d: "Клиент изменил заказ №%s на сайте: %s" % (d.get("order", "—"), ", ".join(
+        {"client_name": "имя", "client_phone": "телефон", "point_id": "точка", "comment": "комментарий"}.get(x, str(x))
+        for x in (d.get("changed") if isinstance(d.get("changed"), list) else [])) or "пожелания"),
+    "site_client": lambda d: "Сайт передал клиента №%s в CRM%s" % (d.get("client", "—"), " (новый)" if d.get("created") else ""),
+    "site_offer_unavailable": lambda d: "Позиции пропали с сайта (%s): сайт и менеджер оповещены по заказам %s" % (
+        ", ".join(str(x) for x in (d.get("ids") or []))[:200] or "—", ", ".join("№%s" % x for x in (d.get("orders") or [])) or "—"),
     "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
+    "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
+    "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
+    "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
+    "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
+    "bot_settings": lambda d: "Настройки бота: %s" % ("свои настройки канала «Бот»" if d.get("mode") == "own" else "как сайт"),
     "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",
                                                                                         "closed": "закрыта"}.get(d.get("status"), d.get("status") or "—")),
@@ -767,18 +838,42 @@ _MORE_TEXTS = {
     "orders_km_mark": lambda d: "Отмечено списание кодов маркировки («Отметить списание КМ»): заказов %s, уже были отмечены %s" % (
         _count(d.get("marked") or 0), _count(d.get("skipped") or 0)),
     "orders_km_file": lambda d: "Списание КМ: сформирован файл на списание №%s — заказов %s, шин %s" % (
-        _q(d.get("file")), _count(d.get("orders") or 0), _count(d.get("pieces") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("orders") or 0), _count(d.get("pieces") or 0)),
     "orders_km_answer": lambda d: "Списание КМ: ответ на файл MIM №%s — списать %s шт, не списывать %s шт, не заказ ИМ %s шт" % (
-        _q(d.get("file")), _count(d.get("sold") or 0), _count(d.get("keep") or 0), _count(d.get("left") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("sold") or 0), _count(d.get("keep") or 0), _count(d.get("left") or 0)),
     "orders_km_sent": lambda d: "Списание КМ: файл №%s отмечен отправленным — отмечено списание у %s из %s заказов" % (
-        _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
     "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
-        _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+    "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
+        _count(d.get("removed") or 0), _q(d.get("reason"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM",
+        " (черновик, без номера)" if "no" in d and d["no"] is None else " №%s" % _q(d["no"] if "no" in d else d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
-    "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))
+    "orders_km_brands": lambda d: "Списание КМ: написания брендов — было %s, стало %s%s" % (
+        _count(d.get("from") or 0), _count(d.get("to") or 0), "; добавлены: " + ", ".join(map(str, d.get("added") or [])) if d.get("added") else ""),
+    "orders_km_columns": lambda d: "Списание КМ: колонки файла на списание — было: %s; стало: %s" % (
+        _q(", ".join(map(str, d.get("from") or []))), _q(", ".join(map(str, d.get("to") or [])))),
+    "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d["no"] if "no" in d else d.get("file")), _count(d.get("orders") or 0))
                                  if d.get("file") else "Списание КМ по расписанию: новых заказов в очереди нет, файл не сформирован"),
     "share_created": lambda d: "Создана подборка №%s: позиций %s, %s" % (_q(d.get("link")), _count(d.get("items")), _on(d.get("price"), "с ценами", "без цен")),
     "share_price_toggled": lambda d: "Подборка №%s: цены %s" % (_q(d.get("link")), _on(d.get("show"), "показаны", "скрыты")),
+    "supplier_mail_settings": lambda d: ("Почта для писем поставщику: пароль приложения удалён" if d.get("password") == "removed" else
+                                         "Почта для писем поставщику: адрес %s, менеджер MIM %s, копия себе — %s" % (
+                                             _q(d.get("address") or "—"), _q(d.get("to") or "—"), "да" if d.get("cc_self") else "нет")),
+    "supplier_mail_template": lambda d: "Шаблон письма поставщику «%s»: %s" % (_q(d.get("name")), {
+        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен"}.get(d.get("do"), _q(d.get("do")))),
+    "mail_book": lambda d: "Почта для писем поставщику: %s" % ({
+        "sender_add": "добавлен ящик %s", "sender_save": "ящик %s изменён", "sender_on": "ящик %s включён", "sender_off": "ящик %s выключен",
+        "sender_password_removed": "у ящика %s удалён пароль приложения"}.get(d.get("do"), "") % _q(d.get("address"))
+        if str(d.get("do", "")).startswith("sender") else {
+        "recipient_save": "адресат %s сохранён", "recipient_on": "адресат %s включён", "recipient_off": "адресат %s выключен"}.get(
+            d.get("do"), "") % _q("%s <%s>" % (d.get("name"), d.get("email"))) if str(d.get("do", "")).startswith("recipient")
+        else "по умолчанию для «%s» изменено" % _q(d.get("purpose"))),
+    "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
+        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
+        " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),
 }

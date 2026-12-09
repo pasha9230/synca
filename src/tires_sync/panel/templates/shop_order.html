@@ -10,6 +10,7 @@
 {% set at = names.index(order.status) if order.status in names else -1 %}
 <div class="shop-back"><a href="/shop/orders">{{ icon("arrow-left") }}Все мои заказы</a></div>
 <h1 class="shop-h1">Заказ № {{ order.id }} <span class="shop-status shop-st-{{ {'Принят': 'blue', 'Оформлен': 'cyan', 'В пути': 'orange', 'Готов к выдаче': 'green', 'Отменён': 'red'}.get(order.status, 'gray') }}">{{ order.status }}</span></h1>
+{% if pay and pay.state != "cancelled" %}<p class="shop-pay-line" data-order-pay>Оплата: <b>{{ pay.pay_word }}</b>{% if pay.paid %} · оплачено {{ pay.paid|money }}{% endif %}{% if pay.due %} · к оплате {{ pay.due|money }}{% endif %}</p>{% endif %}
 <div class="shop-two">
 <section class="card card-body">
 <h2>Шины</h2>

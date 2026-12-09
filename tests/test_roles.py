@@ -437,6 +437,10 @@ def test_the_forms_of_the_client_are_only_the_own_password():
                        "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                        "shop_profile_page", "shop_profile_save",                              # its own «Профиль» (the owner 2026-10-30)
                        "shop_address_request",                                                # «Заявка на адрес» («B2B», 2026-12-07)
+                       "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone",   # «Поделиться»,
+                       "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order",  # its prices,
+                       # its buyers' requests (2026-12-08: routes_client_share)
+                       "shop_calc",                                                           # «Шинный калькулятор» (GET only, 2026-12-08)
                        "shop_order_cancel",                                                   # its own early order cancelled (the owner 2026-10-31)
                        "shop_columns",                                                        # «Колонки» of its own table (the owner 2026-11-09)
                        "shop_filters_view",                                                   # «Вид 1 / Вид 2» of its own filters (the owner 2026-11-10)

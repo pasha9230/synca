@@ -10,6 +10,7 @@
 <div class="shop2 shop2-cart">
 <h1 class="shop-h1">Корзина{% if rows %} <span class="muted shop2-h1-sub">{{ rows|selectattr("ok")|sum(attribute="qty") }} шт.</span>{% endif %}</h1>
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+{% include "_shop_limit.html" %}
 {% if rows %}
 <div class="shop-two shop2-two">
 <section class="shop2-lines">
@@ -17,7 +18,7 @@
 <ol><li>Проверьте количество: «−» и «+», больше остатка не даст; убрать шину — «Удалить».</li><li>Выберите, как получить: забрать на точке или доставка.</li><li>Укажите телефон — спросим один раз, дальше подставится сам.</li><li>«Оформить заказ» — менеджер проверит наличие и свяжется с вами. Статус — в «Мои заказы».</li></ol></div>{% endif %}
 {% for r in rows %}<article class="card shop2-line{% if not r.ok %} is-gone{% endif %}">
 <div class="shop2-line-top"><div class="shop2-line-name"><b>{{ r.name }}</b>
-{% if r.ok %}<div class="shop2-line-meta">{% if r.row.season %}<span class="shop2-tag">{{ r.row.season }}{% if r.row.studs %} · шипы{% endif %}</span>{% endif %}{% if wh_both %}<span class="shop2-tag">{{ r.row.warehouse }}</span>{% endif %}<span class="muted">есть {{ r.row.stock }} шт.</span></div>
+{% if r.ok %}<div class="shop2-line-meta">{% if r.row.season %}<span class="shop2-tag">{{ r.row.season }}{% if r.row.studs %} · шипы{% endif %}</span>{% endif %}{% if wh_both %}<span class="shop2-tag">{{ r.row.warehouse }}</span>{% endif %}<span class="muted">в наличии: {{ r.row.stock }}</span></div>
 {% else %}<div class="shop2-line-meta"><span class="badge badge--err">нет в наличии</span></div>{% endif %}</div>
 <form method="post" action="/shop/cart/set" class="shop2-drop"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}"><button class="btn btn--link-gray btn--sm" name="drop" value="1" aria-label="Удалить из корзины">{{ icon("x") }}Удалить</button></form></div>
 {% if r.ok %}<div class="shop2-line-bottom"><form method="post" action="/shop/cart/set" class="shop2-stepper"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}">
@@ -29,27 +30,28 @@
 <h2>Оформление</h2>
 <dl class="shop-sum"><dt>Позиций</dt><dd>{{ rows|selectattr("ok")|list|length }}</dd><dt>Шин</dt><dd>{{ rows|selectattr("ok")|sum(attribute="qty") }} шт.</dd><dt class="shop-total">Итого</dt><dd class="shop-total"><b>{{ total|money }}</b></dd></dl>
 <form method="post" action="/shop/checkout" class="stack shop2-form" data-tour="checkout"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="total" value="{{ total }}">
-{% set way = v.get("way") or ("point" if points else "delivery") %}
+{% set pk_addr = pickup.kind == "address" and addresses|selectattr("id", "equalto", pickup.id|int)|list %}{# «Пункт выдачи по умолчанию» (2026-12-08) #}
+{% set way = v.get("way") or ("delivery" if pk_addr or not points else "point") %}
 <fieldset class="shop2-way{% if ef == 'way' %} is-err{% endif %}"><legend class="label">Как получить</legend>
 <input type="radio" name="way" value="point" id="way-point" class="shop2-way-r"{% if way == "point" %} checked{% endif %}{% if not points %} disabled{% endif %}>
 <input type="radio" name="way" value="delivery" id="way-delivery" class="shop2-way-r"{% if way == "delivery" %} checked{% endif %}>
 <div class="shop2-seg shop2-way-seg"><label for="way-point">Забрать на точке</label><label for="way-delivery">Доставка</label></div>
-<div class="shop2-way-point{% if ef == 'point_id' %} is-err{% endif %}">{% for p in points %}<label class="shop-radio-card"><input type="radio" name="point_id" value="{{ p.id }}"{% if v.get('point_id') == p.id|string or points|length == 1 %} checked{% endif %}><span><b>{{ p.name }}</b>{% if p.address %}<span class="muted">{{ p.address }}</span>{% endif %}{% if p.hours %}<span class="muted">{{ p.hours }}</span>{% endif %}</span></label>{% else %}<p class="muted small">Точек самовывоза пока нет.</p>{% endfor %}</div>
+<div class="shop2-way-point{% if ef == 'point_id' %} is-err{% endif %}">{% for p in points %}<label class="shop-radio-card"><input type="radio" name="point_id" value="{{ p.id }}"{% if v.get('point_id', pickup.id if pickup.kind == "point" else "") == p.id|string or points|length == 1 %} checked{% endif %}><span><b>{{ p.name }}</b>{% if p.address %}<span class="muted">{{ p.address }}</span>{% endif %}{% if p.hours %}<span class="muted">{{ p.hours }}</span>{% endif %}</span></label>{% else %}<p class="muted small">Точек самовывоза пока нет.</p>{% endfor %}</div>
 <div class="shop2-way-delivery">
 {% set dlv_err = ef in ("city", "street", "house", "recipient", "recipient_phone", "driver_note") %}
-{% if addresses %}{% set picked = v.get("address_id") or (addresses[0].id|string) %}{# the approved addresses of the client («B2B», 2026-12-07), «по умолчанию» first: the delivery goes to one of them #}
+{% if addresses %}{% set picked = v.get("address_id") or (pickup.id if pk_addr else addresses[0].id|string) %}{# the approved addresses of the client («B2B», 2026-12-07), «по умолчанию» first: the delivery goes to one of them #}
 <div class="shop2-addresses{% if ef == 'address_id' %} is-err{% endif %}" data-addresses>{% for a in addresses %}<label class="shop-radio-card"><input type="radio" name="address_id" value="{{ a.id }}"{% if picked == a.id|string %} checked{% endif %}><span><b>{{ a.label or a.address }}</b>{% if a.label %}<span class="muted">{{ a.address }}</span>{% endif %}{% if a.is_default %}<span class="muted">по умолчанию</span>{% endif %}</span></label>{% endfor %}</div>
 <p class="small muted">Нужен другой адрес — <a href="/shop/profile#addresses">заявка в «Личном кабинете»</a>.</p>
-{% else %}
-{% if delivery.saved and not dlv_err %}<div class="shop2-kept"><div><b>{{ delivery.address }}</b><span class="muted">Получатель: {{ delivery.recipient }}, {{ delivery.recipient_phone|phone }}</span>{% if delivery.driver_note %}<span class="muted">Водителю: {{ delivery.driver_note }}</span>{% endif %}</div></div>
-<details class="shop2-change"><summary>Изменить адрес</summary>{% endif %}
+{% else %}{# no agreed address (the owner 2026-12-08): no delivery yet — a point now; the address goes to «B2B → Заявки» by one button #}
+<div class="flash flash--info shop2-need-addr" data-need-address><div class="flash-text">{{ need_address }}</div></div>
+<details class="shop2-change"{% if dlv_err %} open{% endif %}><summary>Согласовать адрес доставки</summary>
 <div class="shop2-dlv">
-{% for key, label, ph, need in (("city", "Город", "Город", true), ("street", "Улица", "Улица", true), ("house", "Дом", "12, корп. 1", true), ("recipient", "Получатель", "Имя получателя", true), ("recipient_phone", "Телефон получателя", "+7 900 000-00-00", true), ("driver_note", "Комментарий для водителя", "например: въезд со двора, позвонить за час", false)) %}
+{% for key, label, ph, need in (("city", "Город", "Город", true), ("street", "Улица", "Улица", true), ("house", "Дом", "12, корп. 1", true), ("recipient", "Получатель", "Имя получателя", false), ("recipient_phone", "Телефон получателя", "+7 900 000-00-00", false), ("driver_note", "Комментарий для водителя", "например: въезд со двора, позвонить за час", false)) %}
 <label class="field shop2-dlv-{{ key }}{% if ef == key %} is-err{% endif %}"><span class="label">{{ label }}{% if not need %} (по желанию){% endif %}</span><input class="input" name="{{ key }}" maxlength="{{ delivery.limits[key] }}"{% if key == "recipient_phone" %} type="tel" inputmode="tel" autocomplete="tel"{% endif %} placeholder="{{ ph }}" value="{{ v.get(key, delivery[key]) }}"{% if ef == key %} aria-invalid="true" autofocus{% endif %}></label>
 {% endfor %}
-<p class="small muted shop2-full">Вводится один раз — в следующих заказах подставится сам. Поменять можно здесь или в «Личном кабинете».</p>
-</div>
-{% if delivery.saved and not dlv_err %}</details>{% endif %}
+<div class="shop2-full"><button class="btn btn--secondary" formaction="/shop/address-request" formnovalidate name="back" value="cart" data-address-request>Отправить адрес на согласование</button></div>
+<p class="small muted shop2-full">Менеджер проверит адрес; статус — в «Личном кабинете». После согласования адрес появится здесь.</p>
+</div></details>
 {% endif %}
 </div>
 </fieldset>

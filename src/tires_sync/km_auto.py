@@ -40,13 +40,15 @@ REMIND_FROM, REMIND_TO = 9, 21              # the reminders only in the day (Mos
 TASK_HOURS = 2
 VARS = ("{дата}", "{вид_файла}", "{шт_списать}", "{шт_не_списывать}", "{комментарий}")
 MAIL_MAX, SUBJECT_MAX, BODY_MAX = 120, 200, 3000
-DEFAULTS = {"send_file": True, "remind_unsent": True, "unsent_days": 1, "remind_answer": True, "answer_days": 2, "remind_old": True,
+DEFAULTS = {"mail_auto": False, "send_file": True, "remind_unsent": True, "unsent_days": 1, "remind_answer": True, "answer_days": 2, "remind_old": True,
             "old_days": km_queue.OLD_DAYS, "mail_to": "", "mail_cc": "", "mail_subject": "Списание КМ — {дата}",
             "mail_body": "Добрый день!\nВо вложении {вид_файла} от {дата}: списать {шт_списать} шт, не списывать {шт_не_списывать} шт.\n{комментарий}"}
-SWITCHES = ("send_file", "remind_unsent", "remind_answer", "remind_old")
+SWITCHES = ("send_file", "remind_unsent", "remind_answer", "remind_old", "mail_auto")   # mail_auto: the file of a schedule goes by letter (2026-12-09)
 LIMITS = ("unsent_days", "answer_days", "old_days")
 ACTION_SCHEDULE = "orders_km_schedule"
 ACTION_AUTO = "orders_km_auto"
+ACTION_COLUMNS = "orders_km_columns"
+ACTION_BRANDS = "orders_km_brands"
 SECTION = "/orders/km"
 GONE, REPLACED = "причина ушла: закрыто само", "заменено напоминанием"
 log = logging.getLogger("tires_sync.km_auto")
@@ -70,7 +72,59 @@ def settings(conn) -> dict:
     for k in ("mail_to", "mail_cc", "mail_subject", "mail_body"):
         if isinstance(got.get(k), str):
             out[k] = got[k]
+    out["columns"] = km_files.columns_of(got.get("columns") if isinstance(got.get("columns"), list) else None)
+    brands = got.get("brands") if isinstance(got.get("brands"), dict) else {}
+    out["brands"] = {str(k): str(v) for k, v in brands.items() if isinstance(k, str) and isinstance(v, str)}
     return out
+
+
+BRANDS_MAX = 200
+
+
+def brands_text(conn) -> str:
+    return "\n".join("%s = %s" % (k, v) for k, v in sorted(settings(conn)["brands"].items()))
+
+
+def save_brands(conn, text: str, now: str, author: str) -> Dict[str, str]:
+    """«Написания брендов» (the owner 2026-12-09): a line «как в файле MIM = как в панели» each (Кумхо = Kumho); the case and the spaces
+    do not count. Added to the built-in ones (km_files.BRANDS); an empty text — only those."""
+    out: Dict[str, str] = {}
+    for number, line in enumerate(str(text or "").replace("\r\n", "\n").split("\n"), start=1):
+        if not line.strip():
+            continue
+        left, sep, right = line.partition("=")
+        left, right = " ".join(left.lower().split()), " ".join(right.lower().split())
+        if not sep or not left or not right or " " in right or len(left) > 40 or len(right) > 40:
+            raise AutoError("Строка %d: нужно «как в файле = бренд одним словом», например «Кумхо = Kumho»." % number)
+        out[left] = right
+    if len(out) > BRANDS_MAX:
+        raise AutoError("Не больше %d написаний." % BRANDS_MAX)
+    before = settings(conn)["brands"]
+    if out != before:
+        connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), "brands": out}, now, author)
+        _audit(conn, now, author, ACTION_BRANDS, {"from": len(before), "to": len(out), "added": sorted(set(out) - set(before))[:20]})
+        conn.commit()
+    return out
+
+
+def save_columns(conn, form, now: str, author: str) -> List[str]:
+    """«Колонки файла на списание» (the owner 2026-12-09): the ticked columns in the order typed next to them (a tie or an empty order —
+    as listed); none ticked is refused. Used by «Сформировать файл» and by the schedule alike."""
+    picked = []
+    for index, (k, *_rest) in enumerate(km_files.COLUMNS):
+        if str(form.get("col_" + k) or "") not in ("1", "on", "yes"):
+            continue
+        order = str(form.get("ord_" + k) or "").strip()
+        picked.append((int(order) if order.isascii() and order.isdigit() and len(order) <= 3 else 999, index, k))
+    if not picked:
+        raise AutoError("Отметьте хотя бы одну колонку.")
+    columns = [k for _o, _i, k in sorted(picked)]
+    before = settings(conn)["columns"]
+    if columns != before:
+        connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), "columns": columns}, now, author)
+        _audit(conn, now, author, ACTION_COLUMNS, {"from": [km_files.COL[k][1] for k in before], "to": [km_files.COL[k][1] for k in columns]})
+        conn.commit()
+    return columns
 
 
 def save_settings(conn, form: dict, now: str, author: str) -> dict:
@@ -98,10 +152,12 @@ def _mail(value: str, need: bool) -> str:
 
 
 def save_mail(conn, form: dict, now: str, author: str) -> dict:
-    """«Почта и шаблон письма»: only kept (no letter is sent until the mail is connected, and that is another stage)."""
+    """«Почта и шаблон письма»: kept; the letter goes only by «Отправить файл письмом» of a file (supplier_mail, 2026-12-08)."""
     out = settings(conn)
-    out["mail_to"] = _mail(form.get("mail_to"), True)
-    out["mail_cc"] = _mail(form.get("mail_cc"), False)
+    if "mail_to" in form:                     # the old fields; since 2026-12-09 the recipients are chosen in «Подключения → Почта»
+        out["mail_to"] = _mail(form.get("mail_to"), True)
+    if "mail_cc" in form:
+        out["mail_cc"] = _mail(form.get("mail_cc"), False)
     out["mail_subject"] = " ".join(str(form.get("mail_subject") or "").split())[:SUBJECT_MAX]
     out["mail_body"] = str(form.get("mail_body") or "").replace("\r\n", "\n").strip()[:BODY_MAX]
     connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0),
@@ -129,7 +185,7 @@ def fill(text: str, values: Dict[str, str]) -> str:
 
 
 def last_file(conn) -> Optional[dict]:
-    return next((f for f in km_files.list_files(conn, limit=50) if f["status"] != km_files.DRAFT), None)
+    return next((f for f in km_files.list_files(conn, limit=50) if f["status"] not in (km_files.DRAFT, km_files.DELETED)), None)
 
 
 def preview(conn) -> Optional[dict]:
@@ -329,7 +385,8 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
             return None
         file_id = km_files.make_ours(conn, ids, today, stamp, AUTHOR, commit=False)
         conn.execute("UPDATE km_run SET file_id = ? WHERE schedule_id = ? AND day = ?", (file_id, sid, today.isoformat()))
-        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": file_id, "orders": len(ids)})
+        no = conn.execute("SELECT no FROM km_file WHERE id = ?", (file_id,)).fetchone()[0]
+        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": file_id, "no": no, "orders": len(ids)})
         conn.commit()
         return file_id
     except BaseException:
@@ -340,8 +397,10 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
 FAIL = "fail"                               # km_remind: the schedule could not make its file (one task, a day at most)
 
 
-def run_schedules(conn, now: datetime, tell=None) -> List[int]:
-    """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made."""
+def run_schedules(conn, now: datetime, tell=None, box=None) -> List[int]:
+    """The slots due now (their day, their time passed, not run): a file of the whole queue each; the ids of the files made. With
+    «Отправлять файл письмом сам» (mail_auto, off by default) the file goes by letter from the box and to the recipients of the defaults
+    of «Списание КМ» (supplier_mail.send_km_file → «Отправил»); a letter that did not go leaves the usual task."""
     made: List[int] = []
     today = now.date()
     for s in schedules(conn):
@@ -363,6 +422,16 @@ def run_schedules(conn, now: datetime, tell=None) -> List[int]:
         if file_id is None:
             continue
         made.append(file_id)
+        if settings(conn)["mail_auto"]:
+            state, why = _mail_file(conn, box, file_id, now)
+            if state == "done":
+                continue
+            path = "%s/files/%d" % (SECTION, file_id)
+            if state == "unmarked":                                      # the letter went: never ask to send the file again
+                _tell(conn, tell, "файл на списание ушёл письмом, но «Отправил» не поставлено (%s). Откройте файл и нажмите «Отправил»; "
+                                  "повторно файл не отправляйте." % why, path)
+                continue
+            _tell(conn, tell, "файл на списание по расписанию НЕ ушёл письмом: %s" % why, path)
         if settings(conn)["send_file"]:
             f = km_files.get_file(conn, file_id)
             text = "сформирован файл на списание (%d зак., %d шт). Скачайте, отправьте менеджеру MIM и нажмите «Отправил»." % (
@@ -386,7 +455,8 @@ def remind(conn, now: datetime, tell=None) -> List[str]:
     s, out = settings(conn), []
     files = km_files.list_files(conn, limit=500)
     unsent = {f["id"]: f for f in files if f["kind"] == km_files.OURS and f["status"] == km_files.NEW}
-    waiting = {f["id"]: f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)}
+    waiting = {f["id"]: f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)
+               and not f["summary"].get("replaced_by")}                 # corrected by hand and sent: nothing to remind
     events = {r[0] for r in conn.execute("SELECT event FROM km_remind")}
     for event in sorted(events):                                         # the task after a file of the schedule: until it is sent
         if event.startswith("made:"):
@@ -427,9 +497,29 @@ def _plural(n: int) -> str:
     return "заказ ждёт" if n % 10 == 1 and n % 100 != 11 else ("заказа ждут" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "заказов ждут")
 
 
-def tick(conn, now: datetime, tell: Optional[Callable] = None) -> str:
-    """The step of `orders-tick`: the schedules, then the reminders. `tell(logins, text)`: the Telegram (order_notify.tell_people)."""
-    made = run_schedules(conn, now, tell)
+def _mail_file(conn, box, file_id: int, now: datetime):
+    """The letter of a file of a schedule, never an exception: ("done", "") — sent and «Отправил»; ("unmarked", why) — the letter WENT
+    but the mark did not (the person presses «Отправил», never sends again); ("failed", why) — no letter went."""
+    from . import supplier_mail
+    try:
+        got = supplier_mail.send_km_file(conn, box, file_id, now.isoformat(timespec="seconds"), AUTHOR, auto=True)
+    except supplier_mail.MailError as err:
+        text = str(err)
+        return ("unmarked" if text.startswith("Письмо УШЛО") else "failed"), text
+    except Exception as err:                                         # noqa: BLE001 — the file stays; the task tells the person
+        conn.rollback()
+        log.exception("the letter of the file %s of «Списание КМ» failed", file_id)
+        went = conn.execute("SELECT 1 FROM supplier_mail WHERE km_file_id = ? AND status = 'sent'", (file_id,)).fetchone()
+        return ("unmarked" if went else "failed"), type(err).__name__
+    if not got["ok"]:
+        return "failed", got["error"]
+    return ("unmarked", got["mark_error"]) if got["mark_error"] else ("done", "")
+
+
+def tick(conn, now: datetime, tell: Optional[Callable] = None, box=None) -> str:
+    """The step of `orders-tick`: the schedules, then the reminders. `tell(logins, text)`: the Telegram (order_notify.tell_people);
+    `box`: the secrets (the letter of a file, when «Отправлять файл письмом сам» is on)."""
+    made = run_schedules(conn, now, tell, box)
     told = remind(conn, now, tell)
     return "Списание КМ: файлов по расписанию %d, напоминаний %d" % (len(made), len(told))
 
@@ -442,4 +532,5 @@ def overview(conn, now: datetime) -> dict:
     sent = sorted((f for f in files if f["status"] == km_files.SENT), key=lambda f: f["sent_at"], reverse=True)
     return {"next": when_text(next_run(conn, now)), "last": sent[0] if sent else None,
             "unsent": [f for f in files if f["kind"] == km_files.OURS and f["status"] == km_files.NEW],
-            "waiting": [f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)]}
+            "waiting": [f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)
+                        and not f["summary"].get("replaced_by")]}

@@ -58,7 +58,9 @@ def is_agent_path(path: str) -> bool:
 def check_csrf() -> None:
     if is_agent_path(request.path):
         return
-    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith("/hook/"):   # VK's and Avito's callbacks: their own secrets
+    # VK's and Avito's callbacks: their own secrets; «Хочу эти шины» of a buyer (/p/, routes_client_share): no session at all — the
+    # token of the link, a limit per address and a trap field instead
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith("/hook/") and request.endpoint != "buyer_want":
         sent = request.form.get("csrf", "")
         expected = session.get("csrf", "")
         if not sent or not expected or not secrets.compare_digest(sent.encode("utf-8"), expected.encode("utf-8")):
@@ -239,15 +241,18 @@ OPEN = frozenset({
     "login_reset_page",                                    # «Сбросить вход»: the one-time link (its own token, like an invitation)
     "account_photo", "stored_photo",                       # the photos Avito reads (a token in the address)
     "share_public", "share_photo",                         # the client's page of a link (its own token)
+    "buyer_page", "buyer_photo", "buyer_want",             # the buyer's page of a B2B client's set (routes_client_share: its own token)
     "vk_hook",                                             # VK's callbacks (their own secret)
     "avito_hook",                                          # Avito's messenger webhook (a secret in the address)
+    "telegram_hook", "max_hook",                           # the bot's webhooks of Telegram and Max (a secret in the address and in their header)
     "agent_jobs", "agent_fail", "agent_ref", "agent_result", "agent_copy_upload", "agent_copies_todo", "agent_review_sheet",   # bearer token
     "agent_work", "agent_run_done",
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
     "channel_feed_public",                                 # the file of an added channel of «Каналы продаж» (its own token in the address)
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
     "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote",
-    "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",   # the site of the shop (routes_site): its own bearer key
+    "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",
+    "site_api.order_patch", "site_api.clients_upsert",                                                    # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
@@ -290,7 +295,7 @@ for _section, _endpoints in {
               "connections_account_check", "account_contact_name", "account_sheet_label", "account_problems_to", "account_responsible", "account_exclude_types", "connections_account_keys",
               "connections_account_live", "account_modes", "account_phone", "account_phone_source", "connections_account_photo_base",
               "connections_account_own_photos", "connections_account_photo_style", "connections_account_pricing", "connections_account_stock", "connections_account_title", "connections_avito_page",
-              "connections_account_page", "connections_add_supplier", "connections_excluded_brand", "connections_excluded_brands_bulk",
+              "connections_account_page", "connections_add_supplier", "connections_supplier_switch", "connections_excluded_brand", "connections_excluded_brands_bulk",
               "connections_excluded_size", "connections_telegram_page", "connections_telegram", "connections_telegram_test",
               "connections_telegram_user_chat", "connections_tochki_page", "connections_tochki", "connections_tochki_check",
               "connections_tochki_sample", "connections_webmim_page", "connections_webmim", "connections_webmim_check",
@@ -320,7 +325,12 @@ for _section, _endpoints in {
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
-              "b2b_settings_page", "b2b_settings_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
+              "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
+              "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
+              "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
+              "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»
+              "b2b_referral_nothing", "b2b_referral_level_save", "b2b_referral_pay", "b2b_referral_undo",   # (b2b_referral, 2026-12-08)
+              "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save", "b2b_made_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
@@ -333,7 +343,7 @@ for _section, _endpoints in {
              "whatsnew_page",                           # «Что нового» (routes_whatsnew): every role, its own items
              "tasks_feed",                              # the sound of one's own tasks «Позвонить…» (order_call.sounds): read-only
              "settings_notify_mine"),                   # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
-    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
+    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_income_cash", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
                 "mypoint_handover_cancel",              # «Отменить передачу» of a request (chat_handover, 2026-12-05)
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
@@ -343,7 +353,8 @@ for _section, _endpoints in {
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
              "shop_order_cancel",                                                                                    # its early order cancelled
-             "shop_address_request"),                                                                                # «Заявка на адрес» (B2B)
+             "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
+             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"),   # «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -353,8 +364,10 @@ SECTION_OF.update(orders_km_page="orders", orders_km_export="orders", orders_km_
 SECTION_OF.update(orders_km_file_make="orders", orders_km_answer_upload="orders", orders_km_file_page="orders", orders_km_file_layout="orders",
                   orders_km_file_download="orders", orders_km_file_source="orders", orders_km_file_sent="orders",
                   orders_km_file_unsend="orders")   # «Списание КМ → Файлы» (routes_km, km_files, stage 2)
+SECTION_OF.update(orders_km_done_export="orders", orders_km_unmark="orders", orders_km_file_delete="orders")   # «Списание КМ → Списано», «Удалить» (2026-12-08)
 SECTION_OF.update(orders_km_schedule_add="orders", orders_km_schedule_toggle="orders", orders_km_schedule_delete="orders",
-                  orders_km_settings="orders", orders_km_mail="orders")   # «Списание КМ → Расписание и отправка» (km_auto, stage 3)
+                  orders_km_settings="orders", orders_km_mail="orders", orders_km_columns="orders", orders_km_file_now="orders",
+                  orders_km_edited_upload="orders", orders_km_brands="orders", orders_km_edited_page="orders", orders_km_edited_confirm="orders")   # «Списание КМ → Расписание и отправка» (km_auto, stage 3)
 SECTION_OF.update(calendar_page="orders")                        # «Календарь» (routes_calendar, 2026-12-01): only reads, «смотреть»
 # «Сообщения» (routes_team, ТЗ №82, 2026-12-04): «смотреть» reads one's own chats, «менять» writes; groups: the right «team» (team_chat)
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
@@ -369,6 +382,11 @@ SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
                   connections_site_hook_secret="setup", connections_site_filters="setup",
                   site_callback_status="orders", order_notice_call="orders")
+# The bot-seller (routes_bot, 2026-12-08): «Подключения → Боты» — «Настройка», the writes the right «connections» (the administrator);
+# «Чаты → Бот» — «Чаты» of the office (routes_bot refuses a point), an answer by hand — the right «send».
+SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
+                  connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
+                  connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
@@ -401,11 +419,16 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
+NEEDS.update(connections_bots="connections", connections_bots_tg_token="connections", connections_bots_tg_on="connections",
+             connections_bots_tg_off="connections", connections_bots_tg_route="connections", connections_bots_tg_check="connections", connections_bots_max_token="connections", connections_bots_max_on="connections",
+             connections_bots_max_off="connections", chats_bot_send="send")
 NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
 NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",
              orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
+NEEDS.update(orders_km_unmark="supplier", orders_km_file_delete="supplier")   # «Снять отметку», «Удалить» файл: the owner and the partner (2026-12-08)
 NEEDS.update(orders_km_schedule_add="supplier", orders_km_schedule_toggle="supplier", orders_km_schedule_delete="supplier",
-             orders_km_settings="supplier", orders_km_mail="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
+             orders_km_settings="supplier", orders_km_mail="supplier", orders_km_columns="supplier", orders_km_file_now="supplier",
+             orders_km_edited_upload="supplier", orders_km_brands="supplier", orders_km_edited_confirm="supplier")   # «Списание КМ → Расписание и отправка»: the owner and the partner
 NEEDS.update(connections_site="connections", connections_site_key="connections", connections_site_key_revoke="connections",
              connections_site_hook_secret="connections", connections_site_filters="connections")
 # «Остатки на Авито» (avito_stock, the owner 2026-12-01): who switches it; the check only reads, a send is a write to Avito
@@ -426,6 +449,8 @@ SECTION_OF.update(points_payouts_close_page="analytics", points_payouts_close="o
 NEEDS.update(points_payouts_close="money", points_payouts_close_cancel="money")
 SECTION_OF.update(points_payouts_adjust_preview="analytics", points_payouts_adjust_cancel="orders", points_payouts_adjust_restore="orders")   # «Корректировка»
 NEEDS.update(points_payouts_adjust_cancel="money", points_payouts_adjust_restore="money")
+SECTION_OF.update(points_payouts_cash_confirm="orders", points_payouts_cash_cancel="orders")    # «Снятия с кассы» (point_cash): the money right
+NEEDS.update(points_payouts_cash_confirm="money", points_payouts_cash_cancel="money")
 # «Уведомления точек» and «Сводки» (routes_point_notify, the owner 2026-11-25): the point its own (POINT_PAGES); the office looks and
 # switches on «Настройки → Уведомления» (forms to /points/notify; «Заказы»: «смотреть» to look, «менять» to switch — the observer looks only)
 SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypoint_notify_ask="mypoint", mypoint_notify_answer="mypoint", mypoint_notices="mypoint",
@@ -507,6 +532,17 @@ SECTION_OF.update(finance_report_page="analytics", finance_report_view="analytic
                   finance_report_settle_undo="orders", finance_report_settings="orders", finance_report_send="orders")
 NEEDS.update(finance_report_issue="money", finance_report_close="money", finance_report_settle="money", finance_report_settle_undo="money",
              finance_report_settings="money", finance_report_send="money")
+# «Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): «Подключения → Почта» — the administrator (the right «connections» by the
+# prefix below); the templates, «Написать поставщику», «Отправить файл письмом», «Повторить» — the owner and the partner («supplier»)
+SECTION_OF.update(connections_mail_page="setup", connections_mail_check="setup", connections_mail_forget="setup",
+                  connections_mail_sender_add="setup", connections_mail_sender_save="setup", connections_mail_sender_switch="setup",
+                  connections_mail_recipient_add="setup", connections_mail_recipient_save="setup", connections_mail_recipient_switch="setup",
+                  connections_mail_defaults="setup",   # several boxes, the book of recipients, the defaults (mail_book, 2026-12-09)
+                  supplier_mail_templates_page="orders", supplier_mail_template_save="orders", supplier_mail_template_reset="orders",
+                  supplier_mail_template_switch="orders", order_supplier_mail_page="orders", order_supplier_mail_send="orders",
+                  orders_km_file_mail_page="orders", orders_km_file_mail="orders", supplier_mails_page="orders", supplier_mail_retry="orders")
+NEEDS.update(supplier_mail_template_save="supplier", supplier_mail_template_reset="supplier", supplier_mail_template_switch="supplier",
+             order_supplier_mail_send="supplier", orders_km_file_mail="supplier", supplier_mail_retry="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})
@@ -530,6 +566,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_partial",                            # «Частично»: the partial issue of its own order (№78)
                          "mypoint_income",                             # «Доход»: its own sums, while the owner's switch is on (ТЗ 80)
                          "mypoint_income_request",                     # «Вычли с кассы и получили бонусы»: a request to the office (ТЗ 95)
+                         "mypoint_income_cash",                        # «Сняли с кассы»: its own withdrawal (point_cash, ТЗ стр. 107)
                          "order_label_file",                           # «Скачать этикетки» of its own orders to another city (2026-11-02)
                          "mypoint_notify", "mypoint_notify_ask", "mypoint_notify_answer",   # its own notifications (2026-11-25)
                          "mypoint_notify_tasks",                       # its own switch of the sound of the office's tasks (2026-11-28)
@@ -541,7 +578,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
-                          "shop_address_request"})
+                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})

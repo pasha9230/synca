@@ -69,6 +69,8 @@ def load_all_parsed(conn, settings, base, now=None) -> Tuple[ParseResult, str, L
     for supplier in connections.list_suppliers(conn):
         sid = supplier["id"]
         name = supplier["name"]
+        if not supplier["on"]:          # switched off (the owner 2026-12-09): none of its positions, as if it had none; not «unavailable»,
+            continue                    # which would hold its published ads; its settings and files stay as they are
         if tochki["feed"] and sid == tochki["supplier_id"]:          # 4tochki goes into the feeds only with its switch on (stage 2)
             _add_tochki(parts, notes, digest, sid, name, base, settings, now)
             continue

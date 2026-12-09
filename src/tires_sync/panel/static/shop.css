@@ -577,3 +577,92 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-foot{margin-top:8px;padding:12px 0 4px;border-top:1px solid var(--cl-border-2);text-align:center}
 .shop-support-tel{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:600;white-space:nowrap}
 .shop .shop-nav a[href="/shop/profile"]>span{text-align:center}
+
+/* Шинтека (the owner 2026-12-08): the logo and the font of the site (Golos Text, OFL, our own files: static/fonts/Golos-OFL.txt) */
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-cyrillic.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
+body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--font-head:var(--font);font-family:var(--font)}
+.shop .shop-logo{gap:2px;font:600 22px/1 var(--font);letter-spacing:-.02em;color:#1F2933}
+.shop-logo-sh{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:6px;background:#1F2933}
+.shop-logo-sh svg{fill:#F2B705;display:block}
+/* «Личный кабинет»: its sections (anchors), the default pickup */
+.shop-cab-nav{display:flex;gap:8px;overflow-x:auto;padding:2px 0;scrollbar-width:none}
+.shop-cab-nav a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--cl-border);border-radius:22px;
+  background:#fff;color:var(--cl-text-2);text-decoration:none;white-space:nowrap}
+.shop-cab-nav a:hover{border-color:var(--cl-primary);color:var(--cl-primary)}
+.shop [id=contacts],.shop [id=pickup],.shop [id=addresses],.shop [id=notices],.shop [id=password]{scroll-margin-top:72px}
+.shop-pick{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.shop2-need-addr{margin:0 0 8px}
+@media (max-width:720px){.shop .shop-logo{font-size:20px}.shop .shop-radio-card{min-height:44px}}
+
+/* «Поделиться», «Ваша цена», «Заявки покупателей», the buyer's page (the owner 2026-12-08) */
+.shop .shop-sell{display:block;font-size:13px;color:var(--cl-text-2)}
+.shop .shop-tick{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer}
+.shop .shop-tick input{width:20px;height:20px}
+.shop .shop-tile{position:relative}
+.shop .shop-tile>.shop-tick{position:absolute;top:2px;left:2px;z-index:1;background:#fff;border-radius:8px}
+.shop .shop-share-bar{position:sticky;bottom:8px;z-index:5;display:none;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;padding:8px 12px;border:1px solid var(--cl-border);border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.shop .shop-share-bar .btn{min-height:44px}
+.shop .shop-share-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.shop .shop-share-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.shop .shop-share-actions .btn,.shop .shop-sheet-share .btn{min-height:44px}
+.shop .shop-sheet-share{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.shop .shop-hand{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.shop .shop-rule{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.shop .shop-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.shop .shop-inbox{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:inherit}
+.shop .shop-inbox .shop-count{position:absolute;top:2px;right:0}
+.shop-buyer .shop-buyer-seller{font-weight:600;margin-left:auto}
+.shop-buyer .shop-buyer-item{display:flex;gap:12px;align-items:flex-start;margin-bottom:8px}
+.shop-buyer .shop-buyer-item.is-gone{opacity:.6}
+.shop-buyer .shop-buyer-ph{flex:none;width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:#f6f7f9;border-radius:8px;overflow:hidden}
+.shop-buyer .shop-buyer-ph img{max-width:100%;max-height:100%;object-fit:contain}
+.shop-buyer .shop-buyer-txt h2{font-size:16px;margin:0 0 4px}
+.shop-buyer .shop-buyer-txt p{margin:0 0 4px}
+.shop-buyer .shop-buyer-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.shop-buyer .btn{min-height:44px}
+@media (max-width:720px){.shop-buyer .shop-buyer-ph{width:72px;height:72px}}
+/* the count of the ticks without a script: a CSS counter of the ticks above the bar; the bar shows once something is ticked */
+.shop .shop-results{counter-reset:shop-share}
+.shop .shop-results [data-share-tick]:checked{counter-increment:shop-share}
+.shop .shop-share-n::after{content:counter(shop-share)}
+.shop .shop-results:has([data-share-tick]:checked) .shop-share-bar{display:flex}
+@supports not selector(:has(*)){.shop .shop-share-bar{display:flex}}
+/* «Оплата и лимит» of «Личный кабинет», the payment of an order, the window of «Лимит долга» (b2b_money, 2026-12-08) */
+.shop-money{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0 0 8px}
+.shop-money div{min-width:140px}.shop-money dt{color:var(--muted,#667085);font-size:.875rem}.shop-money dd{margin:0;font-size:1.25rem;font-weight:600}
+.shop-pay{display:block;font-size:.8125rem;color:var(--muted,#667085);margin-top:2px}
+.shop-pay-line{margin:4px 0 12px}
+.shop-limit-back{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.shop-limit{max-width:480px;width:100%}.shop-limit .btn{min-height:44px}
+@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]>span{font-size:10px;letter-spacing:-.3px}}   /* 6 items of ~62px on a 375px phone: «Калькулятор» in one line */
+/* a 375px phone (checked in a browser 2026-12-09): 6 items of the bar at the bottom do not fit — «Калькулятор» goes to the sections of
+   «Личный кабинет» (_shop_cabinet_nav.html) there; «Ваша цена» of a row wraps instead of widening the page */
+@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]{display:none}}
+.shop .shop-sell{white-space:normal}
+
+/* «Подробнее» of a brand, the card by the brand and the whole name, the buyer's big view and «Хочу эту» (the owner 2026-12-09) */
+.shop .shop-more{font-size:12px;font-weight:400;color:var(--cl-text-3,#8a94a3);text-decoration:underline;text-underline-offset:2px;white-space:nowrap;margin-left:4px}
+.shop .shop-more:hover{color:var(--cl-primary)}
+.shop .shop2-name-link{display:block;color:inherit;text-decoration:none}
+.shop .shop2-name-link:hover .shop2-name{text-decoration:underline}
+.shop .c-brand a.shop2-open{color:inherit;text-decoration:none}
+.shop .shop-about-lands{font-weight:600}
+.shop-buyer .shop-buyer-open{color:inherit;text-decoration:none}
+.shop-buyer .shop-buyer-open:hover{text-decoration:underline}
+.shop-buyer a.shop-buyer-ph{cursor:zoom-in}
+.shop-buyer .shop-buyer-want{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:4px}
+.shop-buyer .shop-buyer-qty{max-width:120px}
+.shop-buyer .shop-buyer-nav{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.shop-buyer .shop-buyer-view .shop2-sheet-ph img{max-height:60vh;width:auto;max-width:100%;object-fit:contain}
+.shop .shop-req-lines{margin:0;padding-left:18px}
+/* the old view's «Подробнее»: the same window as the card of «Новый вид», its own names (the old pages carry nothing of shop2) */
+.shop-sheet{display:none;position:fixed;inset:0;z-index:60;align-items:center;justify-content:center;padding:16px}
+.shop-sheet:target{display:flex}
+.shop-sheet-bg{position:absolute;inset:0;background:rgba(15,23,42,.45)}
+.shop-sheet-in{position:relative;width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;border-radius:10px;
+  padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.shop-sheet-x{position:absolute;top:10px;right:10px;display:flex;width:44px;height:44px;align-items:center;justify-content:center;border-radius:6px;color:var(--cl-text-3);background:#fff;z-index:1}
+.shop-sheet-name{margin:0;font-size:18px;font-weight:400}
+.shop-buyer .shop-buyer-hint{margin:0}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}План · Дашборд · Tires Sync{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static', filename='finance_dash.css') }}">{% endblock %}
+{% macro show(kind, v) %}{% if v is none %}—{% elif kind == "money" %}{{ v|money }}{% else %}{{ v }} шт{% endif %}{% endmacro %}
+{% block content %}
+<div class="dash" data-dash-plan-page>
+<header class="page-head dash-head"><div><h1>План месяца<span class="help-q" tabindex="0" data-tip="Цели месяца: оборот (сумма продаж — та же, что карточка «Оборот» на Дашборде), чистая прибыль и шины. На Дашборде — факт к плану, % и прогноз по темпу: факт ÷ прошедшие дни × дни месяца. План задаёт администратор, изменения пишутся в журнал.">?</span></h1>
+<p class="muted small">Пустое поле — без плана по этой цифре.</p></div>
+<nav class="dash-tabs" aria-label="Дашборд"><a href="/dashboard">Дашборд</a><a href="/dashboard/plan" aria-current="page">План</a></nav></header>
+
+{% if progress %}{% include "_dash_plan_progress.html" %}{% endif %}
+
+<section class="card" style="margin-bottom:var(--s-4)" data-plan-form><div class="card-head"><h3>{{ month_name(month) }}</h3>{% if not can_plan %}<span class="sub">план задаёт администратор</span>{% endif %}</div>
+<div class="card-body">
+<form method="get" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--s-3)">
+<label class="field"><span class="label">Месяц</span><input class="input" type="month" name="m" value="{{ month }}"></label><button class="btn btn--secondary">Открыть</button></form>
+{% if can_plan %}<form method="post" action="/dashboard/plan" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-plan-save>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="month" value="{{ month }}">
+{% for key, name, kind in targets %}<label class="field"><span class="label">{{ name }}{% if kind == "money" %}, ₽{% else %}, шт{% endif %}</span><input class="input" name="{{ key }}" value="{% set v = plan.get(key) %}{% if v is not none %}{{ v|int if v == v|int else v }}{% endif %}" inputmode="{{ 'numeric' if kind == 'count' else 'decimal' }}" style="width:10rem"></label>{% endfor %}
+<button class="btn btn--primary">Сохранить план</button></form>
+{% else %}<div class="tiles tiles--row" style="flex-wrap:wrap">{% for key, name, kind in targets %}<div class="tile"><span class="tile-label">{{ name }}</span><span class="tile-value">{{ show(kind, plan.get(key)) }}</span></div>{% endfor %}</div>{% endif %}
+</div></section>
+
+<section class="card" style="margin-bottom:var(--s-4)" data-plan-list><div class="card-head"><h3>Планы по месяцам</h3></div>
+<div class="card-body table-x">{% if plans %}<table class="table"><thead><tr><th>Месяц</th>{% for key, name, kind in targets %}<th>{{ name }}</th>{% endfor %}</tr></thead><tbody>
+{% for m, p in plans.items() %}<tr><td><a href="/dashboard/plan?m={{ m }}">{{ month_name(m) }}</a></td>{% for key, name, kind in targets %}<td>{{ show(kind, p.get(key)) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">Планов пока нет.</p>{% endif %}</div></section>
+
+<section class="card" data-plan-journal><div class="card-head"><h3>Журнал</h3><span class="sub">кто и когда менял план</span></div>
+<div class="card-body table-x">{% if journal %}<table class="table small"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead><tbody>
+{% for e in journal %}<tr><td>{{ e.at|dt }}</td><td>{{ e.author }}</td><td>{{ e.text }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">Изменений пока нет.</p>{% endif %}</div></section>
+</div>
+{% endblock %}

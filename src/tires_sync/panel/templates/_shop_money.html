@@ -1,0 +1,11 @@
+{# «Баланс, лимит, долг» of «Личный кабинет» (b2b_money.summary, the owner 2026-12-08): only the client's own figures #}
+{% if money %}<section class="card card-body" id="money" data-shop-money>
+<h2>Оплата и лимит</h2>
+<dl class="shop-money">
+<div><dt>Баланс (аванс)</dt><dd data-money-balance>{{ money.balance|money }}</dd></div>
+<div><dt>Долг</dt><dd data-money-debt>{{ money.debt|money }}</dd></div>
+{% if money.on %}<div><dt>Лимит</dt><dd data-money-limit>{{ money.limit|money }}</dd></div>
+<div><dt>Можно заказать ещё на</dt><dd data-money-left>{{ money.left|money }}</dd></div>{% endif %}
+</dl>
+<p class="small muted">Долг — неоплаченные выполненные заказы минус баланс. Оплату каждого заказа видно в «Мои заказы». {% if money.on %}Когда неоплаченные заказы доходят до лимита, новый заказ оформить нельзя, пока вы не оплатите прежние.{% endif %}</p>
+</section>{% endif %}

@@ -134,6 +134,45 @@
 .dash-all{margin:16px 0}
 .dash-all>summary{cursor:pointer;font-weight:600;margin-bottom:12px}
 .dash-foot{margin-top:4px}
+/* План месяца (2026-12-08): факт к плану, % и прогноз по темпу; вкладки «Дашборд | План» */
+.dash-head-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dash-tabs{display:flex;border:1px solid var(--d-line);border-radius:6px;overflow:hidden;background:var(--d-card)}
+.dash-tabs a{padding:6px 14px;font-size:13px;color:var(--d-text-2);text-decoration:none;min-height:32px;display:flex;align-items:center}
+.dash-tabs a[aria-current="page"]{background:var(--d-soft);color:var(--d-text);font-weight:600}
+.dash-plan{background:var(--d-card);border:1px solid var(--d-line);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.dash-plan-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.dash-plan-head h2{font-size:15px;margin:0;color:var(--d-text)}
+.dash-plan-rows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dash-plan-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.dash-plan-pct{font-size:15px;font-variant-numeric:tabular-nums}
+.dash-plan-pct.ok{color:var(--d-good)} .dash-plan-pct.low{color:var(--d-warn)}
+.dash-plan-val{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;margin:2px 0 6px}
+.dash-plan-val .muted{font-size:13px;font-weight:400}
+.dash-plan-bar{position:relative;height:8px;border-radius:4px;background:var(--d-grid);overflow:hidden}
+.dash-plan-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.dash-plan-bar .fc{background:var(--d-s1-soft)} .dash-plan-bar .ft{background:var(--d-s1)}
+.dash-plan-sub{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--d-text-2);margin-top:4px}
+/* Дашборд 2.0 (2026-12-08): фраза-итог, «Что сделать», «Куда ушли деньги», «Объём × наценка» */
+.dash-headline{font-size:15px;line-height:1.5;margin:0 0 12px;color:var(--d-text)}
+.dash-todo{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:12px}
+.dash-todo-head{display:flex;align-items:baseline;gap:8px}
+.dash-todo-head h2{font-size:15px;margin:0;color:var(--d-text)}
+.dash-todo .dash-sig{align-items:flex-start}
+.dash-sig-body{flex:1}
+.dash-sig-act{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex:none}
+.dash-hide{border:0;background:none;color:var(--d-text-2);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;padding:4px 0;min-height:32px}
+.dash-sub{font-size:13px;margin:12px 0 6px;color:var(--d-text-2)}
+.dash-flow{list-style:none;margin:0;padding:0;font-size:13px}
+.dash-flow li{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--d-grid)}
+.dash-flow li.dash-strong{font-weight:600}
+.dash-flow .num,.dash-quad .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-quads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dash-quad{border:1px solid var(--d-line);border-radius:6px;padding:8px 10px;border-top-width:3px}
+.dash-quad b{display:block;font-size:13px}
+.dash-quad ul{list-style:none;margin:6px 0 0;padding:0;font-size:12px}
+.dash-quad li{display:flex;justify-content:space-between;gap:6px;padding:2px 0}
+.dash-quad.q-raise{border-top-color:var(--d-warn)} .dash-quad.q-keep{border-top-color:var(--d-good)}
+.dash-quad.q-push{border-top-color:var(--d-s1)} .dash-quad.q-drop{border-top-color:var(--d-bad)}
 @media (max-width:1100px){
   .dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dash-grid .c8,.dash-grid .c4,.dash-grid .c6,.dash-grid .c5,.dash-grid .c7{grid-column:span 12}
@@ -147,7 +186,14 @@
   .dash-filters .select,.dash-filters .input{width:100%;min-height:44px;font-size:16px}
   .dash-filter-btns{flex:1 1 100%}
   .dash-filter-btns .btn{flex:1;min-height:44px}
-  .dash-theme,.dash-tbl,.dash-seg button{min-height:44px}
+  .dash-theme,.dash-tbl,.dash-seg button,.dash-tabs a{min-height:44px}
+  .dash-plan-rows{grid-template-columns:minmax(0,1fr);gap:12px}
+  .dash-todo .dash-sig{flex-wrap:wrap}
+  .dash-sig-act{flex-direction:row;width:100%;justify-content:space-between;align-items:center}
+  .dash-sig-act .btn{min-height:44px}
+  .dash-hide{min-height:44px}
+  .dash-quads{grid-template-columns:minmax(0,1fr)}
+  .dash-plan-val{font-size:18px}
   .dash-card{padding:12px}
   .dash-card-head{flex-wrap:wrap}
   .dash-box{height:240px}

@@ -63,6 +63,14 @@ CREATE TABLE IF NOT EXISTS point_paid_request (
 CREATE TABLE IF NOT EXISTS point_close (
     id INTEGER PRIMARY KEY AUTOINCREMENT, upto TEXT NOT NULL, point_id INTEGER, at TEXT NOT NULL, author TEXT NOT NULL,
     amount REAL NOT NULL, count INTEGER NOT NULL, detail TEXT NOT NULL, cancelled_at TEXT, cancelled_by TEXT);
+-- «Сняли с кассы» of a point (ТЗ стр. 107, the owner 2026-12-08): the point took its money from the till on `day`; a payment of the ledger
+-- (point_paid row `paid_id`, item «cash:<id>»): «К выплате» falls at once, below 0 — the point's debt, covered by the next accruals.
+-- The office confirms («Подтверждено офисом») or cancels it with a reason (kept, marked).
+CREATE TABLE IF NOT EXISTS point_cash (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, point_id INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, author TEXT NOT NULL, paid_id INTEGER, confirmed_at TEXT, confirmed_by TEXT, cancelled_at TEXT, cancelled_by TEXT,
+    cancel_reason TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS point_cash_point ON point_cash (point_id, day);
 -- «Откуда клиент» = a point (ТЗ 92): the client the point gave by phone, set in the order by the office; a handed client of that point
 CREATE TABLE IF NOT EXISTS order_source_point (
     order_id INTEGER PRIMARY KEY, point_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL);
@@ -529,6 +537,24 @@ CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, ki
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
 CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
+-- The client's own prices and links (client_prices.py, client_share.py; the owner 2026-12-08): its markup rules (brand / season / radius,
+-- the most exact one wins) and hand prices of tyres; a link «Поделиться» (3 days, a token made of a salt and the panel's secret, only its
+-- hash looked up), the tyres of it with the client's final prices, the requests of its buyers («Хочу эти шины») that only the client sees.
+CREATE TABLE IF NOT EXISTS client_markup (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, brand TEXT NOT NULL DEFAULT '',
+    season TEXT NOT NULL DEFAULT '', radius INTEGER NOT NULL DEFAULT 0, pct REAL NOT NULL, created_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS client_markup_key ON client_markup (login, brand, season, radius);
+CREATE TABLE IF NOT EXISTS client_hand_price (login TEXT NOT NULL, goods_id TEXT NOT NULL, price INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL, PRIMARY KEY (login, goods_id));
+CREATE TABLE IF NOT EXISTS client_share (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, salt TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL, show_price INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '',
+    views INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS client_share_login ON client_share (login, created_at);
+CREATE TABLE IF NOT EXISTS client_share_item (share_id INTEGER NOT NULL, pos INTEGER NOT NULL, goods_id TEXT NOT NULL, qty INTEGER NOT NULL,
+    price INTEGER NOT NULL, data TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (share_id, pos));
+CREATE TABLE IF NOT EXISTS client_share_request (id INTEGER PRIMARY KEY AUTOINCREMENT, share_id INTEGER NOT NULL, login TEXT NOT NULL,
+    name TEXT NOT NULL, phone TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS client_share_request_login ON client_share_request (login, status);
 -- «B2B → Программы» (b2b_program.py, the owner 2026-12-07): the formats of a client («Продаёт» / «Выдаёт» / «Передаёт», any together;
 -- only «Продаёт» acts now), its level of each month (kind «bought»: by the tyres bought the month before; «issued» — «Выдаёт», the next
 -- PR; source first / recount / manual with a reason) and the program's prices of each position of a placed order (the recommended
@@ -541,6 +567,27 @@ CREATE TABLE IF NOT EXISTS b2b_program_month (login TEXT NOT NULL, month TEXT NO
 CREATE TABLE IF NOT EXISTS b2b_program_line (order_id INTEGER NOT NULL, goods_id TEXT NOT NULL, login TEXT NOT NULL, tier TEXT NOT NULL,
     rec_unit INTEGER NOT NULL, price_unit INTEGER NOT NULL, guarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     PRIMARY KEY (order_id, goods_id));
+-- «Продажи → B2B»: the money of a client (b2b_money.py, the owner 2026-12-08): every payment and advance (kind deposit / withdraw /
+-- balance_pay / pay; undone_at: undone, the row stays) and the limit set by hand (NULL: by the level)
+CREATE TABLE IF NOT EXISTS b2b_money (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,
+    order_id INTEGER, day TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_money_login ON b2b_money (login);
+CREATE INDEX IF NOT EXISTS b2b_money_order ON b2b_money (order_id);
+CREATE TABLE IF NOT EXISTS b2b_credit (login TEXT PRIMARY KEY, limit_manual INTEGER, updated_at TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '');
+-- «Передаёт» (b2b_referral.py, the owner 2026-12-08): a B2B partner's handoff of a client (status new / order / nothing; the order bound),
+-- the level of a month set by hand, the payouts of the bonuses (undone_at: undone, the row stays)
+CREATE TABLE IF NOT EXISTS b2b_referral (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '', need TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', order_id INTEGER,
+    closed_at TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_referral_login ON b2b_referral (login, status);
+CREATE UNIQUE INDEX IF NOT EXISTS b2b_referral_order ON b2b_referral (order_id) WHERE order_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS b2b_referral_level (login TEXT NOT NULL, month TEXT NOT NULL, tier TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (login, month));
+CREATE TABLE IF NOT EXISTS b2b_referral_paid (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, month TEXT NOT NULL, amount REAL NOT NULL,
+    day TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL, undone_at TEXT NOT NULL DEFAULT '',
+    undone_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL
@@ -1075,6 +1122,44 @@ CREATE TABLE IF NOT EXISTS km_run (
 CREATE TABLE IF NOT EXISTS km_remind (
     event TEXT PRIMARY KEY, task_id INTEGER, told_day TEXT NOT NULL
 );
+-- «Письма поставщику» (supplier_mail, the owner 2026-12-08): the owner's subject/text of a template (empty: the default) and its switch;
+-- every letter sent by a person (or later an automatic action) with its status (sent / error), kept for «Повторить».
+CREATE TABLE IF NOT EXISTS supplier_mail_template (
+    key TEXT PRIMARY KEY, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supplier_mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, author TEXT NOT NULL, template TEXT NOT NULL, order_id INTEGER,
+    km_file_id INTEGER, to_addr TEXT NOT NULL, cc_addr TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, body TEXT NOT NULL,
+    attachment TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL DEFAULT '',
+    tries INTEGER NOT NULL DEFAULT 1, auto INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS supplier_mail_order ON supplier_mail (order_id);
+-- Several senders (Gmail boxes, the app password of each — a secret kind «mail_sender», owner = id) and the book of recipients (name, e-mail,
+-- role) of «Подключения → Почта» (the owner 2026-12-09); a row is switched off, never deleted (the letters keep their addresses).
+CREATE TABLE IF NOT EXISTS mail_sender (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_recipient (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, created_by TEXT NOT NULL
+);
+-- The bot-seller (bot.py, the owner 2026-12-04/08): a dialog of a buyer with the bot of one transport (tg — Telegram, max — Max): its chat,
+-- the name the messenger gives, the phone the buyer sent, the state of the search (JSON), the unread count of the office. bot_message: the
+-- journal of a dialog (dir in/out; author: '' the buyer or the bot, else the login who answered by hand; failed 1 — not delivered).
+-- bot_seen: the updates already taken (a messenger repeats one it thinks lost). New tables only.
+CREATE TABLE IF NOT EXISTS bot_dialog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, transport TEXT NOT NULL, chat_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    username TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0, UNIQUE (transport, chat_id)
+);
+CREATE TABLE IF NOT EXISTS bot_message (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, dir TEXT NOT NULL, text TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '', failed INTEGER NOT NULL DEFAULT 0, order_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
+CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
 """
 
 
@@ -1252,6 +1337,9 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_invite", "client_terms", "TEXT NOT NULL DEFAULT ''")     # the conditions a client's invitation puts in the profile (JSON)
     for column in ("city", "street", "house", "recipient", "recipient_phone", "driver_note"):   # the delivery of «Новый вид» (2026-11-02)
         _add_column(conn, "client_profile", column, "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "client_profile", "pickup", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "client_profile", "share_phone", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "client_share_request", "items", "TEXT NOT NULL DEFAULT ''")   # the tyres «Хочу эту» and their quantities (2026-12-09)   # «Показывать мой телефон покупателям» (2026-12-08)   # «Пункт выдачи по умолчанию» of the client (2026-12-08): point:N / address:N
     if not conn.execute("SELECT 1 FROM client_terms WHERE subject = '*'").fetchone():          # the role's conditions: empty (no price, no brand)
         conn.execute("INSERT OR IGNORE INTO client_terms (subject, brands_mode) VALUES ('*', 'own')")
         conn.commit()
@@ -1281,6 +1369,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "finance_advance", "file_id", "INTEGER")
     from . import finance_split                                       # the owner 2026-12-03: the settings of «Раздел прибыли» → tables, once
     finance_split.move_settings(conn, moscow_iso())
+    try:                                                              # «Офис», «Точки», «B2B» (the owner 2026-12-08), once each
+        finance_split.ensure_auto_channels(conn, moscow_iso())
+    except Exception:                                                 # never the start of the panel over it: the next start tries again
+        conn.rollback()
+        import logging
+        logging.getLogger(__name__).exception("the channels «Офис», «Точки», «B2B» are not made")
     # «Настройки → Роли и права» (the owner 2026-12-01, roles.py): the own role of a person and the person's own ticks over the role;
     # NULL / '' = the built-in role as before (its rights: users.MATRIX). The old code reads `role` only: the основа of an own role.
     _add_column(conn, "panel_user_role", "role_id", "INTEGER")
@@ -1307,6 +1401,44 @@ def _migrate(conn) -> None:
                         ("outcome", "TEXT NOT NULL DEFAULT ''"), ("outcome_at", "TEXT"), ("outcome_by", "TEXT NOT NULL DEFAULT ''")):
         _add_column(conn, "chat_handover", column, ddl)
     conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
+    # «B2B → Программы» (2026-12-08): the orders of the month a level was counted by (the level: N orders OR M tyres) and the level the
+    # administrator pinned to a client («закрепить»: it acts from pin_since on, the recount does not change it; '' — not pinned)
+    _add_column(conn, "b2b_program_month", "orders", "INTEGER NOT NULL DEFAULT 0")
+    for column in ("pin_tier", "pin_since", "pin_reason"):
+        _add_column(conn, "b2b_program_client", column, "TEXT NOT NULL DEFAULT ''")
+    # «Списание КМ → Файлы» (km_files, the owner 2026-12-08): a file not sent deleted by a person (status «deleted», its files emptied);
+    # the record stays for «История» with who and when
+    _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
+    # «Письма поставщику»: the sender of each letter (several Gmail boxes, the owner 2026-12-09)
+    _add_column(conn, "supplier_mail", "from_addr", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "supplier_mail", "sender_id", "INTEGER")
+    # «Списание КМ»: the seen № of a file (№1, №2… in the order the files were made, never given again after a delete; a draft gets it
+    # when its answer is made — the owner 2026-12-09). The files with none (those there before; a start killed half-way) get the next ones
+    # after the highest, in the order of their id, in one transaction: a file made meanwhile by another process never shares a №.
+    first = "no" not in {row[1] for row in conn.execute("PRAGMA table_info(km_file)")}
+    _add_column(conn, "km_file", "no", "INTEGER")
+    unnumbered = "no IS NULL AND status != 'draft'" + ("" if first else " AND status != 'deleted'")   # later: a draft deleted keeps none
+    if conn.execute("SELECT 1 FROM km_file WHERE %s LIMIT 1" % unnumbered).fetchone():
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            top = conn.execute("SELECT COALESCE(MAX(no), 0) FROM km_file").fetchone()[0]
+            for n, (file_id,) in enumerate(conn.execute("SELECT id FROM km_file WHERE %s ORDER BY id" % unnumbered).fetchall(),
+                                           start=top + 1):
+                conn.execute("UPDATE km_file SET no = ? WHERE id = ?", (n, file_id))
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS km_file_no ON km_file (no)")
+    # the money of the B2B clients (b2b_money): the orders are counted from the day this came to the panel (the orders of before are no debts)
+    _add_column(conn, "b2b_money", "wallet", "TEXT NOT NULL DEFAULT ''")       # the wallet of ДДС the money came into (2026-12-09)
+    # «Поставщик включён / выключен» (connections.set_supplier_on, the owner 2026-12-09): 0 = on, as every supplier was before
+    _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
+    if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
+        conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1

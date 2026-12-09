@@ -146,7 +146,7 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
     app = make_app(tmp_path)
     who = _people(app)
     conn = conn_of(app)
-    rules = list(app.url_map.iter_rules())
+    rules = [r for r in app.url_map.iter_rules() if r.methods & {"GET", "POST"}]    # a PATCH-only route (the site's API): its own bearer key
     checked, seen = 0, set()
     for login, as_point in who:
         for rule in rules:

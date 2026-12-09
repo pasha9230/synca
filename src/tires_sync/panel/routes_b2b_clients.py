@@ -9,14 +9,16 @@ from datetime import date
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import b2b_clients as b2b, b2b_program as program, users
+from .. import b2b_clients as b2b, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
-                ("programs", "Программы (KPI)", "/b2b/programs"), ("settings", "Настройки", "/b2b/settings"))
+                ("programs", "Программы (KPI)", "/b2b/programs"), ("referrals", "Передачи", "/b2b/referrals"),
+                ("analytics", "Аналитика", "/b2b/analytics"),
+                ("settings", "Настройки", "/b2b/settings"))
 CARD_TABS = (("main", "Основное", ""), ("addresses", "Адреса", "/addresses"), ("terms", "Условия", "/terms"), ("orders", "Заказы", "/orders"),
-             ("program", "Программа", "/program"), ("journal", "Журнал", "/journal"))
+             ("program", "Программа", "/program"), ("money", "Оплаты", "/money"), ("journal", "Журнал", "/journal"))
 
 
 def client_or_404(conn, login: str) -> str:
@@ -67,9 +69,15 @@ def register(app) -> None:
     @app.route("/b2b")
     def b2b_page():
         conn = get_conn()
+        from .routes_orders import local_iso
         f = {k: request.args.get(k, "").strip() for k in ("q", "status", "kind", "level", "manager")}
         clients = b2b.list_clients(conn, **f)
-        return render_template("b2b_clients.html", clients=clients, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
+        cash = money.figures(conn, [c["login"] for c in clients], local_iso()[:7])     # «Долг», «Лимит», «Баланс» (b2b_money)
+        debtors = request.args.get("debt") == "1"
+        if debtors:
+            clients = [c for c in clients if cash[c["login"]]["debt"] > 0]
+        f["debt"] = "1" if debtors else ""
+        return render_template("b2b_clients.html", clients=clients, cash=cash, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
                                staff=b2b.staff(conn), names=_names(conn), kinds=b2b.KINDS, statuses=b2b.STATUSES,
                                **section_values(conn, "clients"))
 
@@ -175,7 +183,52 @@ def register(app) -> None:
 
     @app.route("/b2b/settings")
     def b2b_settings_page():
-        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), **section_values(get_conn(), "settings"))
+        from .. import shop_stock
+        sr = shop_stock.rules(get_conn())
+        from .. import brand_info, client_prices
+        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
+                               rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
+                               tiers=program.settings(get_conn())["tiers"], **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings/made", methods=["POST"])
+    def b2b_made_save():
+        """«Страна производства» (the owner 2026-12-09, brand_info): the owner's word for a brand or a model, shown in «Подробнее» of the
+        client's panel; never the Avito feed. The owner changes, the partner looks; the journal keeps each word."""
+        from .. import brand_info
+        try:
+            if request.form.get("drop", "") != "":
+                brand_info.drop_rule(get_conn(), request.form.get("drop"), now_iso(), author())
+                flash("Правило убрано.", "ok")
+            else:
+                brand_info.add_rule(get_conn(), request.form, now_iso(), author())
+                flash("Сохранено: «Подробнее» в панели клиента покажет страну производства.", "ok")
+        except brand_info.MadeError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#made")
+
+    @app.route("/b2b/settings/rec", methods=["POST"])
+    def b2b_rec_save():
+        """«Рекомендованная цена клиенту = наша цена клиенту + N %» (the owner 2026-12-08, client_prices): the owner changes, the partner
+        looks; the journal keeps was → now. Our prices to the client and the feed never change by it."""
+        from .. import client_prices
+        try:
+            changed = client_prices.save_rec_pct(get_conn(), request.form.get("rec_pct", ""), now_iso(), author())
+            flash("Сохранено: рекомендованная цена в каталоге клиента пересчитана." if changed else "Изменений нет.", "ok" if changed else "info")
+        except client_prices.PriceError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#rec")
+
+    @app.route("/b2b/settings/stock", methods=["POST"])
+    def b2b_stock_save():
+        """«Остатки в каталоге клиента» (the owner 2026-12-08): from how many a position is shown, the bounds of the words, «мало» of a
+        buyer's link. The owner changes, the partner looks (the section's EDIT)."""
+        from .. import shop_stock
+        try:
+            changed = shop_stock.save(get_conn(), request.form, now_iso(), author())
+            flash("Сохранено: каталог клиента показывает остатки по новым правилам." if changed else "Изменений нет.", "ok" if changed else "info")
+        except shop_stock.RulesError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#stock")
 
     @app.route("/b2b/settings", methods=["POST"])
     def b2b_settings_save():
@@ -369,6 +422,8 @@ def register(app) -> None:
         month = month if program.month_valid(month) and month <= today[:7] else today[:7]
         s = program.settings(conn)
         return render_template("b2b_client_program.html", s=s, models=program.models(conn, login), model_list=program.MODELS,
+                               ref=referral.totals(conn, login), ref_s=referral.settings(conn), ref_paid=referral.payouts(conn, login),
+                               ref_list=referral.listing(conn, login=login, limit=50), today=today, names=_names(conn),
                                progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
                                history=program.history(conn, login), sources=program.SOURCES, codes=program.CODES,
                                prev=program.prev_month(month), next=program.next_month(month) if month < today[:7] else "",
@@ -393,6 +448,173 @@ def register(app) -> None:
         except program.ProgramError as err:
             _field_error(err)
         return redirect("/b2b/c/%s/program" % login)
+
+    @app.route("/b2b/c/<login>/program/pin", methods=["POST"])
+    def b2b_program_pin_save(login):
+        """«Закрепить уровень» / «Снять закрепление» (b2b_program.set_pin): the administrator only (the rights of «B2B»)."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        code = request.form.get("pin", "") if request.form.get("action") != "unpin" else ""
+        try:
+            changed = program.set_pin(conn, login, code, request.form.get("pin_reason", ""), local_iso()[:7], now_iso(), author())
+            flash(("Уровень закреплён: пересчёт 1-го числа его не меняет." if code else
+                   "Закрепление снято: со следующего месяца уровень снова считается сам.") if changed else "Ничего не изменилось.", "ok")
+        except program.ProgramError as err:
+            _field_error(err)
+        return redirect("/b2b/c/%s/program" % login)
+
+    # ---- «Оплаты» of a client and «Аналитика» (b2b_money, the owner 2026-12-08) --------------------------------------------------
+
+    @app.route("/b2b/c/<login>/money")
+    def b2b_client_money(login):
+        """The client's balance, debt, limit; its orders with the payment of each; the payments and the advances (the journal)."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        rows = money.orders(conn, login)
+        return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
+                               entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
+                               wallets=money.wallets(conn), wallet0=money.default_wallet(conn),
+                               today=local_iso()[:10], names=_names(conn), **card_values(conn, login, "money"))
+
+    def _today() -> str:
+        from .routes_orders import local_iso
+        return local_iso()[:10]
+
+    def _money_action(login, work, done: str):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            said = work(conn, login)
+            flash(said if isinstance(said, str) else done, "ok")
+        except money.MoneyError as err:
+            _field_error(err)
+        return redirect("/b2b/c/%s/money" % login)
+
+    @app.route("/b2b/c/<login>/money/deposit", methods=["POST"])
+    def b2b_money_deposit(login):
+        def work(conn, who):
+            got = money.deposit(conn, who, request.form, now_iso(), author(), _today())
+            return "Аванс зачислен." + (" С баланса оплачены заказы: %s." % ", ".join("№%d" % i for i in got["paid"]) if got["paid"] else "")
+        return _money_action(login, work, "")
+
+    @app.route("/b2b/c/<login>/money/withdraw", methods=["POST"])
+    def b2b_money_withdraw(login):
+        return _money_action(login, lambda conn, who: money.withdraw(conn, who, request.form, now_iso(), author(), _today()), "Списано с баланса.")
+
+    @app.route("/b2b/c/<login>/money/pay/<int:order_id>", methods=["POST"])
+    def b2b_money_pay(login, order_id):
+        return _money_action(login, lambda conn, who: money.pay(conn, who, order_id, request.form, now_iso(), author(), _today()),
+                             "Оплата заказа №%d записана." % order_id)
+
+    @app.route("/b2b/c/<login>/money/refund/<int:order_id>", methods=["POST"])
+    def b2b_money_refund(login, order_id):
+        return _money_action(login, lambda conn, who: "Переплата %s ₽ по заказу №%d возвращена на баланс." % (
+            money.refund(conn, who, order_id, now_iso(), author(), _today()), order_id), "")
+
+    @app.route("/b2b/c/<login>/money/settle", methods=["POST"])
+    def b2b_money_settle(login):
+        def work(conn, who):
+            got = money.settle(conn, who, now_iso(), author(), today=_today())
+            return ("С баланса оплачены заказы: %s." % ", ".join("№%d" % i for i in got)) if got else \
+                "Оплачивать с баланса нечего: нет денег на балансе или неоплаченных выполненных заказов."
+        return _money_action(login, work, "")
+
+    @app.route("/b2b/c/<login>/money/undo/<int:entry_id>", methods=["POST"])
+    def b2b_money_undo(login, entry_id):
+        return _money_action(login, lambda conn, who: money.undo(conn, who, entry_id, request.form.get("reason", ""), now_iso(), author()),
+                             "Запись отменена.")
+
+    @app.route("/b2b/c/<login>/money/limit", methods=["POST"])
+    def b2b_money_limit(login):
+        def work(conn, who):
+            changed = money.set_limit(conn, who, request.form.get("limit", ""), now_iso(), author())
+            return "Лимит сохранён." if changed else "Ничего не изменилось."
+        return _money_action(login, work, "")
+
+    @app.route("/b2b/analytics")
+    def b2b_analytics_page():
+        """«B2B → Аналитика»: ordered (orders, pieces, ₽), paid, the debt, the average order — by month and by client."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        today = local_iso()[:10]
+        since, until = request.args.get("from", ""), request.args.get("to", "")
+        ok = lambda d: len(d) == 10 and d[4] == "-" and d[7] == "-" and d.replace("-", "").isdigit()     # noqa: E731
+        until = until if ok(until) else today
+        since = since if ok(since) else until[:4] + "-01-01"
+        if since > until:
+            since, until = until, since
+        return render_template("b2b_analytics.html", a=money.analytics(conn, since, until), **section_values(conn, "analytics"))
+
+    @app.route("/b2b/credit", methods=["POST"])
+    def b2b_credit_save():
+        """«B2B → Настройки → Лимит долга» (b2b_money.save_settings): the administrator."""
+        try:
+            changed = money.save_settings(get_conn(), request.form, now_iso(), author())
+            flash("Лимит долга сохранён." if changed else "Ничего не изменилось.", "ok")
+        except money.MoneyError as err:
+            _field_error(err)
+        return redirect("/b2b/settings#credit")
+    # ---- «Передаёт»: the handoffs of the partners and their bonuses (b2b_referral, the owner 2026-12-08) -----------------------------
+
+    @app.route("/b2b/referrals")
+    def b2b_referrals_page():
+        conn = get_conn()
+        status = request.args.get("status", "new")
+        status = status if status in referral.STATUSES or status == "all" else "new"
+        return render_template("b2b_referrals.html", rows=referral.listing(conn, "" if status == "all" else status), status=status,
+                               statuses=referral.STATUSES, partners=referral.partners(conn), rs=referral.settings(conn), names=_names(conn),
+                               **section_values(conn, "referrals"))
+
+    def _ref_action(work, back: str, done: str):
+        try:
+            said = work(get_conn())
+            flash(said if isinstance(said, str) else done, "ok")
+        except referral.ReferralError as err:
+            _field_error(err)
+        return redirect(back)
+
+    @app.route("/b2b/referrals/settings", methods=["POST"])
+    def b2b_referral_settings_save():
+        return _ref_action(lambda conn: "Бонусы передачи сохранены." if referral.save_settings(conn, request.form, now_iso(), author())
+                           else "Ничего не изменилось.", "/b2b/referrals#rates", "")
+
+    @app.route("/b2b/referrals/<int:rid>/order", methods=["POST"])
+    def b2b_referral_order(rid):
+        def work(conn):
+            card_id = referral.make_order(conn, rid, author(), now_iso())
+            return "Создан заказ №%d." % card_id
+        return _ref_action(work, "/b2b/referrals", "")
+
+    @app.route("/b2b/referrals/<int:rid>/bind", methods=["POST"])
+    def b2b_referral_bind(rid):
+        return _ref_action(lambda conn: referral.bind_order(conn, rid, request.form.get("order", ""), author(), now_iso()),
+                           "/b2b/referrals", "Заказ привязан к передаче.")
+
+    @app.route("/b2b/referrals/<int:rid>/nothing", methods=["POST"])
+    def b2b_referral_nothing(rid):
+        return _ref_action(lambda conn: referral.nothing(conn, rid, author(), now_iso()), "/b2b/referrals", "Передача закрыта: нечего предложить.")
+
+    @app.route("/b2b/c/<login>/referral/level", methods=["POST"])
+    def b2b_referral_level_save(login):
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: referral.set_level(conn, login, request.form.get("month", ""), request.form.get("tier", ""),
+                                                           request.form.get("reason", ""), now_iso(), author()),
+                           "/b2b/c/%s/program#referral" % login, "Уровень передачи за месяц сохранён.")
+
+    @app.route("/b2b/c/<login>/referral/pay", methods=["POST"])
+    def b2b_referral_pay(login):
+        from .routes_orders import local_iso
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: "Выплата %s ₽ записана." % referral.pay(conn, login, request.form, now_iso(), author(), local_iso()[:10]),
+                           "/b2b/c/%s/program#referral" % login, "")
+
+    @app.route("/b2b/c/<login>/referral/undo/<int:paid_id>", methods=["POST"])
+    def b2b_referral_undo(login, paid_id):
+        login = client_or_404(get_conn(), login)
+        return _ref_action(lambda conn: referral.undo_pay(conn, login, paid_id, request.form.get("reason", ""), now_iso(), author()),
+                           "/b2b/c/%s/program#referral" % login, "Выплата отменена.")
 
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):

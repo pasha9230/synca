@@ -1,0 +1,6 @@
+{# «Уведомления» of «Личный кабинет» (the owner 2026-12-08): the new requests of the client's buyers (the links «Поделиться») #}
+<section class="card card-body" id="notices" data-notices>
+<h2>Уведомления</h2>
+{% if requests_new %}<p style="margin:0">Новых заявок покупателей: <b>{{ requests_new }}</b>. <a href="/shop/requests">Открыть «Заявки покупателей»</a></p>
+{% else %}<p class="muted" style="margin:0">Новых заявок покупателей нет. Когда покупатель нажмёт «Хочу эти шины» на странице вашей подборки, заявка появится здесь и в «Заявках покупателей».</p>{% endif %}
+</section>

@@ -12,7 +12,10 @@ from panel_helpers import login, post
 from test_shop import make_shop, page, prices
 from test_shop_cart import add, checkout, keys, second_client, shop
 from test_tour import select
-from tires_sync import orders, shop_cart, store, users
+from tires_sync import b2b_clients as b2b, orders, shop_cart, store, users
+
+NOW = "2026-10-07T12:00:00"
+PASSWORD = "длинный-пароль-1"
 from tires_sync.panel import tour
 
 DELIVERY = dict(city="Тест", street="ул. Первая", house="1", recipient="Иннокентий", recipient_phone="+7 900 222-33-44", driver_note="калитка синяя")
@@ -37,9 +40,9 @@ def test_off_every_page_of_the_client_is_the_old_one(tmp_path):
         assert 'class="o2 shop-o2f"' in cat and "shop2" not in cat and "ui-new" not in cat
         add(client, keys(cat)[0])
         cart = page(client, "/shop/cart")
-        assert 'name="address"' in cart and "shop2" not in cart and 'name="city"' not in cart
+        assert 'name="address"' not in cart and "data-need-address" in cart and "shop2" not in cart and 'name="city"' not in cart
         prof = page(client, "/shop/profile")
-        assert 'name="address"' in prof and 'name="part"' not in prof and "shop2" not in prof
+        assert 'name="address"' in prof and 'name="part" value="contacts"' not in prof and "shop2" not in prof
         assert "shop2" not in page(client, "/shop/orders")
     r = checkout(client, way="point", point_id=str(pid))
     assert r.headers["Location"].endswith("/shop/orders/%d" % order_id(r))    # no «placed» of the new view
@@ -132,10 +135,8 @@ def test_on_the_cart_steps_the_quantity_never_above_the_stock(tmp_path):
     cart = page(client, "/shop/cart")
     assert 'name="qty" value="10"' in cart and 'name="qty" value="12"' in cart and "Первый заказ" in cart
     post(client, "/shop/cart/set", "tok", key=k, qty="12")
-    cart = page(client, "/shop/cart")
-    assert re.search(r'name="qty" value="13"[^>]*disabled', cart)
-    post(client, "/shop/cart/set", "tok", key=k, qty="13")
-    assert shop_cart.cart(conn, "buyer") == {"77001": 12}
+    post(client, "/shop/cart/set", "tok", key=k, qty="13")                     # above the stock: refused, the cart keeps 12 (2026-12-08)
+    assert shop_cart.cart(conn, "buyer") == {"77001": 12} and "Доступно 12 шт." in page(client, "/shop/cart")
 
 
 # ---- on: the checkout makes the same order ---------------------------------------------------------------------------------------------
@@ -158,32 +159,37 @@ def test_on_a_pickup_needs_the_phone_only_and_makes_the_order_of_the_old_checkou
     assert _card(conn, r) == old
     html = page(client, r.headers["Location"])
     assert "Заказ №%d принят" % order_id(r) in html and "shop2-done" in html
-    assert shop_cart.profile(conn, "buyer")["address"] == "г. Тест, ул. Первая, 1"   # a pickup keeps the address it had
+    assert shop_cart.profile(conn, "buyer")["address"] == "ул. Шинная, 1"   # a pickup keeps the address it had (the point's, first)
 
 
-def test_on_a_delivery_needs_the_address_the_recipient_and_keeps_them(tmp_path):
+def test_on_a_delivery_goes_only_to_an_agreed_address(tmp_path):
+    """The owner 2026-12-08: no agreed address — «Нужно сначала согласовать адрес доставки…» and a request by one button; an agreed one
+    is ordered to."""
     app, client, conn, tg, pid = shop(tmp_path)
     new_view(conn)
     add(client, keys(page(client))[0], qty="2")
-    r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", **dict(DELIVERY, recipient=""))
-    body = r.get_data(as_text=True)
-    assert r.status_code == 400 and "Получатель: впишите" in body and 'shop2-dlv-recipient is-err' in body and shop_cart.cart(conn, "buyer")
-    assert post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", **dict(DELIVERY, recipient_phone="12")).status_code == 400
+    cart = page(client, "/shop/cart")
+    assert shop_cart.NEED_ADDRESS in cart and 'formaction="/shop/address-request"' in cart
+    r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", **DELIVERY)
+    assert r.status_code == 400 and shop_cart.NEED_ADDRESS in r.get_data(as_text=True) and shop_cart.cart(conn, "buyer")
     assert post(client, "/shop/checkout", "tok", way="", phone="+7 900 111-22-33").status_code == 400
     assert post(client, "/shop/checkout", "tok", way="point", point_id="999", phone="+7 900 111-22-33").status_code == 400
     assert post(client, "/shop/checkout", "tok", way="point", point_id=str(pid), phone="").status_code == 400
     assert conn.execute("SELECT COUNT(*) FROM shop_order").fetchone()[0] == 0
-    r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", comment="к пятнице", **DELIVERY)
+    r = post(client, "/shop/address-request", "tok", back="cart", **DELIVERY)            # «Отправить адрес на согласование»
+    assert r.status_code == 302 and r.headers["Location"].endswith("/shop/cart") and b2b.pending_count(conn) == 1
+    rid = conn.execute("SELECT id FROM b2b_request").fetchone()[0]
+    owner = app.test_client()
+    login(owner)
+    post(owner, "/b2b/requests/%d/accept" % rid, "tok")
+    [aid] = [a["id"] for a in b2b.addresses(conn, "buyer")]
+    r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", comment="к пятнице", address_id=str(aid))
     assert r.status_code == 302
     fields, stage, items = _card(conn, r)
-    assert stage == "new" and fields["source"] == "shop"                     # «Новый B2B-заказ» of «B2B» (2026-12-04) and fields["point_id"] in ("", None, 0) and fields["client_phone"] == "+79001112233"
+    assert stage == "new" and fields["source"] == "shop" and fields["client_phone"] == "+79001112233"
     assert fields["comment"] == "Доставка: Тест, ул. Первая, д. 1. Получатель: Иннокентий, +79002223344. Водителю: калитка синяя. к пятнице"
-    kept = shop_cart.delivery(conn, "buyer")
-    assert kept["saved"] and kept["recipient"] == "Иннокентий" and kept["driver_note"] == "калитка синяя"
+    assert shop_cart.pickup(conn, "buyer") == {"kind": "address", "id": str(aid)}           # the first order's way: the default now
     assert "Доставка: Тест, ул. Первая, д. 1" in page(client, "/shop/orders")
-    add(client, keys(page(client))[0])
-    cart = page(client, "/shop/cart")
-    assert "Получатель: Иннокентий" in cart and "Изменить адрес" in cart and "Изменить телефон" in cart and "Первый заказ" not in cart
 
 
 # ---- on: the profile ------------------------------------------------------------------------------------------------------------------
@@ -192,7 +198,8 @@ def test_on_the_profile_keeps_the_contacts_and_the_delivery_apart(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     new_view(conn)
     html = page(client, "/shop/profile")
-    assert 'name="part" value="contacts"' in html and 'name="part" value="delivery"' in html and 'name="driver_note"' in html
+    assert 'name="part" value="contacts"' in html and 'id="pickup"' in html and 'name="part" value="delivery"' not in html   # a typed
+    # delivery is no more in the cabinet (2026-12-08): the addresses are agreed; the old form's post still works
     assert 'action="/account/password"' in html
     r = post(client, "/shop/profile", "tok", part="contacts", name="ООО Шины", phone="+7 900 111-22-33")
     assert r.status_code == 302
@@ -209,11 +216,22 @@ def test_on_the_profile_keeps_the_contacts_and_the_delivery_apart(tmp_path):
     assert post(client, "/shop/profile", "tok", part="other").status_code == 400
 
 
-def test_on_an_address_of_before_is_offered_in_the_street(tmp_path):
-    app, client, conn, _ = make_shop(tmp_path)
-    shop_cart.save_profile(conn, "buyer", "+7 900 111-22-33", "г. Тест, ул. Старая, 5", "2026-10-30T10:00:00")
+def test_on_the_cabinet_has_its_sections_and_the_default_pickup(tmp_path):
+    app, client, conn, tg, pid = shop(tmp_path)
     new_view(conn)
-    assert 'name="street" maxlength="120" placeholder="Улица" value="г. Тест, ул. Старая, 5"' in page(client, "/shop/profile")
+    html = page(client, "/shop/profile")
+    for anchor in ("#contacts", "#pickup", "#addresses", "#notices", "#password"):
+        assert 'href="/shop/profile%s"' % anchor in html, anchor
+    assert post(client, "/shop/profile", "tok", part="pickup", pickup="point:999").status_code == 400
+    r = post(client, "/shop/profile", "tok", part="pickup", pickup="point:%d" % pid)
+    assert r.status_code == 302 and shop_cart.pickup(conn, "buyer") == {"kind": "point", "id": str(pid)}
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'client_pickup'").fetchone()[0] == 1
+    add(client, keys(page(client))[0])
+    assert 'name="point_id" value="%d" checked' % pid in page(client, "/shop/cart")          # the checkout offers it first
+    users.add_user(conn, "buyer2", PASSWORD, NOW, role="client")
+    other = b2b.save_address(conn, "buyer2", "", dict(DELIVERY, label=""), NOW, "owner")
+    assert post(client, "/shop/profile", "tok", part="pickup", pickup="address:%d" % other).status_code == 400   # another's: never
+    assert shop_cart.pickup(conn, "buyer") == {"kind": "point", "id": str(pid)}
 
 
 def test_on_one_client_never_sees_another_delivery(tmp_path):
@@ -241,15 +259,15 @@ def test_on_the_staff_still_has_no_page_of_the_client(tmp_path):
 # ---- the review of 2026-11-02 ---------------------------------------------------------------------------------------------------------
 
 @pytest.mark.usefixtures("telegram_for_everything")       # the mechanics of Telegram: the setting of critical.py off (test_critical.py: the rule)
-def test_on_a_failed_save_of_the_delivery_never_silences_the_order(tmp_path, monkeypatch):
+def test_on_a_failed_save_of_the_pickup_never_silences_the_order(tmp_path, monkeypatch):
     app, client, conn, tg, pid = shop(tmp_path)
     new_view(conn)
     add(client, keys(page(client))[0])
 
     def broken(*a, **kw):
         raise RuntimeError("database is locked")
-    monkeypatch.setattr(shop_cart, "save_delivery", broken)
-    r = post(client, "/shop/checkout", "tok", way="delivery", phone="+7 900 111-22-33", **DELIVERY)
+    monkeypatch.setattr(shop_cart, "save_pickup", broken)
+    r = post(client, "/shop/checkout", "tok", way="point", point_id=str(pid), phone="+7 900 111-22-33")
     assert r.status_code == 302 and conn.execute("SELECT COUNT(*) FROM shop_order").fetchone()[0] == 1
     assert any("sendMessage" in c[1] for c in tg.calls)                                # the manager is told all the same
 

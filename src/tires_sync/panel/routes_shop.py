@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 from flask import Response, abort, current_app, flash, g, make_response, redirect, render_template, request
 
-from .. import order_manager, order_points, orders, oth_stock, photo_cache, shop_cart, store, tochki_feed
+from .. import order_manager, order_points, orders, oth_stock, photo_cache, shop_cart, shop_stock, store, tochki_feed
 from ..settings_store import active_settings
 from . import client_catalog as cc, shop_photos
 from ..suppliers import supplier_of_id
@@ -41,8 +41,9 @@ STALE_KEY = "shop_tochki_stale_warned"         # the snapshot already written in
 def tochki_stale(app, conn) -> bool:
     """The 4tochki snapshot is older than TOCHKI_MAX_AGE (or its time is unknown): the hourly cycle refreshes it, in a feed or not
     (cli._load_tochki); an old one means the refresh fails. The first request that sees it writes a warning in the journal."""
-    sid = tochki_feed.config(conn)["supplier_id"]
-    if not sid:
+    cfg = tochki_feed.config(conn)
+    sid = cfg["supplier_id"]
+    if not sid or not cfg["on"]:                      # switched off: «Склад 2» shows nothing, its old load is no trouble
         return False
     loaded = tochki_feed.load_snapshot(app.config["UNLOAD_PATH"], sid)
     if loaded is None:
@@ -69,6 +70,29 @@ def _visible(app, conn, offers, login: str):
         offers = [o for o in offers if supplier_of_id(o.goods_id) != sid]
     return cc.visible(conn, login, offers, tochki_feed.config(conn)["supplier_id"],
                       load_reference(app.config["REFERENCE_PATH"]), store.load_brand_map(conn))
+
+
+def _at_points(conn, goods_ids, sr) -> dict:
+    """«Есть на точке» of the card (the owner 2026-12-08): goods id → [(our point, a word of the stock)] of the tyres kept on ОТХ at our
+    points («Остатки по местам», stock_places); never a number. A failure only leaves the line out."""
+    from .. import stock_places
+    if not goods_ids:
+        return {}
+    try:
+        names = {p["id"]: p["name"] for p in _points(conn)}
+        sums: dict = {}
+        for r in stock_places.rows(conn, goods_ids, kinds=["oth"]):
+            qty = int(r["sale"] if r.get("sale") is not None else r["qty"])
+            if qty > 0 and r.get("point_id") in names:
+                key = (r["goods_id"], names[r["point_id"]])
+                sums[key] = sums.get(key, 0) + qty
+    except Exception:
+        current_app.logger.exception("«Есть на точке» of the client's catalog failed")
+        return {}
+    out: dict = {}
+    for (gid, name), qty in sorted(sums.items()):
+        out.setdefault(gid, []).append((name, shop_stock.word(qty, sr)))
+    return out
 
 
 def _photos(app, conn):
@@ -104,8 +128,17 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
     pages = max(1, -(-total // cc.PAGE))
     page = min(f.page, pages)
     shots = _photos(app, conn) if photos else None
-    rows = [cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None)
+    sr = shop_stock.rules(conn)
+    rows = [cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None, rules=sr)
             for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]]
+    at = _at_points(conn, [i.offer.goods_id for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]], sr)
+    from .. import client_prices                                  # «Рекомендованная» and «Ваша цена» (the owner 2026-12-08)
+    pricer = client_prices.Pricer(conn, login)
+    from .. import brand_info                                     # «Подробнее»: the site's texts of the brand, the two countries (2026-12-09)
+    lands = brand_info.Countries(conn)
+    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i),
+                 about=brand_info.texts(i.brand_label or i.brand), countries=lands.line(i))
+            for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
     if cart:
         have = shop_cart.cart(conn, login)
         rows = [dict(r, key=cc.photo_token(app.secret_key, i.offer.goods_id), in_cart=have.get(i.offer.goods_id, 0))
@@ -148,11 +181,12 @@ def _view2(app, conn, login: str, base: str, f, here: list, items, shots, cart: 
 
     def line(i):
         r = cc.row(i, "/shop/photo/%s" % cc.photo_token(app.secret_key, i.offer.goods_id) if shots and shots.ready(i.offer) else None,
-                   qty=cc.QTY_AXIS)
+                   qty=cc.QTY_AXIS, rules=sr)
         if cart:
             r.update(key=cc.photo_token(app.secret_key, i.offer.goods_id), in_cart=have.get(i.offer.goods_id, 0))
         return r
     have = shop_cart.cart(conn, login) if cart else {}
+    sr = shop_stock.rules(conn)
     if not any(v is not None for a in axes.values() for v in a):
         out.update(mixed={"asked": False, "kits": [], "front": [], "rear": [], "more": False, "only_more": False},
                    total=0)
@@ -202,6 +236,8 @@ def _page(template: str, conn, login: str, **values):
     if ui_new():
         template = "shop2/" + template
         values.setdefault("orders_count", shop_cart.open_orders(conn, login))      # the digit on «Мои заказы» (the prototype)
+    from .. import client_share                                   # the bell of «Заявки покупателей» (2026-12-08)
+    values.setdefault("requests_new", client_share.new_count(conn, login))
     response = make_response(render_template(template, cart_count=len(shop_cart.cart(conn, login)), **values))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -246,26 +282,50 @@ def _cart_view(app, conn, login: str) -> dict:
         offers = [view.offers[g] for g in gids if g in view.offers]
         return {i.offer.goods_id: i for i in _visible(app, conn, offers, login)}
     lines = shop_cart.lines(conn, login, visible_of)
+    sr = shop_stock.rules(conn)
     rows = [{"key": cc.photo_token(app.secret_key, l.goods_id), "qty": l.qty, "ok": l.item is not None,
-             "max": min(int(l.item.offer.stock), shop_cart.MAX_QTY) if l.item is not None else 0,
-             "row": cc.row(l.item, None) if l.item is not None else None,
+             "max": shop_cart.MAX_QTY if l.item is not None else 0,      # never the stock (a word only): put says «Доступно N шт.»
+             "row": cc.row(l.item, None, rules=sr) if l.item is not None else None,
              "name": shop_cart._client_name(l.item) if l.item is not None else "Шина больше не продаётся",
              "sum": l.qty * l.item.price if l.item is not None else 0} for l in lines]
-    tests = oth_stock._test_points(conn)                       # a point of the tests is never offered to a client
-    points = [{"id": p["id"], "name": p["name"], "address": p.get("address") or "", "hours": p.get("hours") or ""}
-              for p in order_points.list_points(conn) if p["id"] not in tests]
     from .. import b2b_clients                                 # the addresses the office keeps for the client (B2B-клиенты, 2026-12-07)
-    return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": points,
-            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login), "addresses": b2b_clients.addresses(conn, login)}
+    return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": _points(conn),
+            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login), "addresses": b2b_clients.addresses(conn, login),
+            "pickup": shop_cart.pickup(conn, login), "need_address": shop_cart.NEED_ADDRESS}
+
+
+def _points(conn) -> list:
+    """Our points a client picks up at (a point of the tests never)."""
+    tests = oth_stock._test_points(conn)
+    return [{"id": p["id"], "name": p["name"], "address": p.get("address") or "", "hours": p.get("hours") or ""}
+            for p in order_points.list_points(conn) if p["id"] not in tests]
+
+
+def _pickup_label(value: str, points: list, addresses: list) -> str:
+    kind, _sep, ident = value.partition(":")
+    for x in (points if kind == "point" else addresses):
+        if str(x["id"]) == ident:
+            return x["name"] if kind == "point" else (x.get("label") or x["address"])
+    return value
+
+
+def _keep_first_pickup(conn, login: str, value: str, view: dict, stamp: str) -> None:
+    """The first order keeps its way as «Пункт выдачи по умолчанию» while none is chosen (the owner 2026-12-08); never takes the order back."""
+    try:
+        if not shop_cart.pickup(conn, login)["kind"]:
+            shop_cart.save_pickup(conn, login, value, _pickup_label(value, view["points"], view["addresses"]), stamp)
+    except Exception:
+        current_app.logger.exception("the pickup of %s was not kept", login)
 
 
 def _listed_delivery(conn, login: str, f, phone: str, name: str):
-    """The address picked at the checkout from the client's approved ones (`address_id`): the fields of the delivery; None when the client
-    has none (typed by hand as before). Another's, removed or no such, or none picked while there are some: refused."""
+    """The address picked at the checkout from the client's approved ones (`address_id`): the fields of the delivery. No approved address:
+    refused — a delivery goes only to an agreed address, a point meanwhile (the owner 2026-12-08). Another's, removed or no such, or none
+    picked: refused."""
     from .. import b2b_clients
     aid = str(f.get("address_id", "") or "").strip()
-    if not b2b_clients.addresses(conn, login):                # no approved address: typed by hand as before
-        return None
+    if not b2b_clients.addresses(conn, login):
+        raise shop_cart.CartError(shop_cart.NEED_ADDRESS, "way")
     if not aid:                                               # approved addresses: the delivery goes to one of them (the owner 2026-12-07)
         raise shop_cart.CartError("Выберите адрес доставки из списка. Нужен другой — заявка в «Личном кабинете».", "address_id")
     fields = b2b_clients.delivery_of(conn, login, aid, phone, name)
@@ -280,6 +340,26 @@ def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field
     from .. import b2b_clients
     return {"b2b_addresses": b2b_clients.addresses(conn, login), "b2b_requests": b2b_clients.requests(conn, login=login, limit=20),
             "req_form": req_form or {}, "req_error": req_error, "req_field": req_field, "addr_limits": b2b_clients.ADDRESS_LIMITS}
+
+
+def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
+    """«Пункт выдачи по умолчанию» of «Личный кабинет» (the owner 2026-12-08): our points, the client's approved addresses, the choice."""
+    from .. import b2b_clients, b2b_money, b2b_referral
+    may = b2b_referral.may_hand(conn, login)                   # «Передать клиента» of «Передаёт» (2026-12-08): the form and the bonuses
+    handed = b2b_referral.listing(conn, login=login, limit=30)
+    return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
+            "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
+            "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None,
+            "level": _level(conn, login)}
+
+
+def _level(conn, login: str):
+    """«Мой уровень» of «Личный кабинет» (the owner 2026-12-09): while the programs are switched on — the level of this month, the orders
+    and tyres bought, what is left to the next level; the discount only for a client of «Продаёт» (its prices are the program's)."""
+    from .. import b2b_program
+    if not b2b_program.enabled(conn):
+        return None
+    return {"progress": b2b_program.progress(conn, login, local_iso()[:10]), "sells": b2b_program.models(conn, login)["sells"]}
 
 
 def _cart_new(conn, login: str) -> dict:
@@ -372,13 +452,8 @@ def register(app) -> None:
             flash("Этой шины уже нет в наличии.", "error")
             return redirect(back or "/shop")
         try:
-            before = shop_cart.cart(conn, login).get(found[0].offer.goods_id, 0)
             qty = shop_cart.put(conn, login, found[0], request.form.get("qty", "1"), now().isoformat(timespec="seconds"), add=True)
-            asked = before + shop_cart._qty(request.form.get("qty", "1"))
-            if qty < asked and qty >= int(found[0].offer.stock):                  # more asked than the stock: the cart holds the stock
-                flash("В наличии %d шт.: столько и положили." % qty, "info")
-            else:
-                flash("В корзине: %d шт. %s." % (qty, shop_cart._client_name(found[0])), "ok")
+            flash("В корзине: %d шт. %s." % (qty, shop_cart._client_name(found[0])), "ok")
         except shop_cart.CartError as err:
             flash(str(err), "error")
         return redirect(back or "/shop")
@@ -403,9 +478,7 @@ def register(app) -> None:
             flash("Этой шины уже нет в наличии: уберите её из корзины.", "error")
             return redirect("/shop/cart")
         try:
-            qty = shop_cart.put(conn, login, found[0], request.form.get("qty", ""), now().isoformat(timespec="seconds"))
-            if str(qty) != request.form.get("qty", "").strip():
-                flash("В наличии %d шт.: столько и оставили." % qty, "info")
+            shop_cart.put(conn, login, found[0], request.form.get("qty", ""), now().isoformat(timespec="seconds"))
         except shop_cart.CartError as err:
             flash(str(err), "error")
         return redirect("/shop/cart")
@@ -422,9 +495,6 @@ def register(app) -> None:
             return _checkout_new(conn, login, f, view)
         try:
             name = users.get_role(conn, login)["display_name"] or login
-            listed = _listed_delivery(conn, login, f, connections.normalize_phone(f.get("phone", "")), name) if f.get("way") == "delivery" else None
-            typed = f.get("address", "") if not view["addresses"] else (view["addresses"][0]["address"] if f.get("way") == "point" else "")
-            contacts = shop_cart.clean_contacts(f.get("phone", ""), shop_cart.delivery_address(listed) if listed else typed)
             point = None
             if f.get("way") == "point":
                 point = next((p for p in view["points"] if str(p["id"]) == f.get("point_id", "")), None)
@@ -432,14 +502,21 @@ def register(app) -> None:
                     raise shop_cart.CartError("Выберите точку самовывоза.")
             elif f.get("way") != "delivery":
                 raise shop_cart.CartError("Выберите: самовывоз с точки или доставка.")
+            # a delivery: an agreed address only (the owner 2026-12-08); at a point the kept address stays (or the point's own)
+            listed = _listed_delivery(conn, login, f, connections.normalize_phone(f.get("phone", "")), name) if not point else None
+            kept = view["profile"]["address"] or (view["addresses"][0]["address"] if view["addresses"] else "")
+            if not kept and point:
+                kept = point.get("address") or "Самовывоз: %s" % point["name"]
+            contacts = shop_cart.clean_contacts(f.get("phone", ""), shop_cart.delivery_address(listed) if listed else kept)
             stamp = local_iso()
             seen = f.get("total", "")
             card_id = shop_cart.place(conn, login, name, view["lines"], contacts, point, f.get("comment", ""), stamp,
                                       expected_total=int(seen) if seen.isdigit() else None,
                                       extra=shop_cart.delivery_note(listed) if listed and not point else "")
         except (shop_cart.CartError, orders.OrderError) as err:
-            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f)), 400
+            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), limit=getattr(err, "info", None)), 400
         _after_order(app, conn, card_id, name, stamp)
+        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         flash("Заказ №%d принят, менеджер свяжется с вами." % card_id, "ok")
         return redirect("/shop/orders/%d" % card_id)
 
@@ -450,15 +527,14 @@ def register(app) -> None:
         try:
             phone = shop_cart.clean_phone(f.get("phone", ""))
             name = users.get_role(conn, login)["display_name"] or login
-            point, kept, extra, address, listed = None, None, "", view["profile"]["address"], None
+            point, extra, address, listed = None, "", view["profile"]["address"], None
             if f.get("way") == "point":
                 point = next((p for p in view["points"] if str(p["id"]) == f.get("point_id", "")), None)
                 if point is None:
                     raise shop_cart.CartError("Выберите точку самовывоза.", "point_id")
             elif f.get("way") == "delivery":
-                listed = _listed_delivery(conn, login, f, phone, name)       # an address of the client's list, or typed as before
-                kept = listed or shop_cart.clean_delivery(f)
-                address, extra = shop_cart.delivery_address(kept), shop_cart.delivery_note(kept)
+                listed = _listed_delivery(conn, login, f, phone, name)       # an approved address of the client's list only
+                address, extra = shop_cart.delivery_address(listed), shop_cart.delivery_note(listed)
             else:
                 raise shop_cart.CartError("Выберите: забрать на точке или доставка.", "way")
             stamp = local_iso()
@@ -467,19 +543,17 @@ def register(app) -> None:
                                       stamp, expected_total=int(seen) if seen.isdigit() else None, extra=extra)
         except (shop_cart.CartError, orders.OrderError) as err:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), error_field=getattr(err, "field", ""),
-                         **_cart_new(conn, login)), 400
+                         limit=getattr(err, "info", None), **_cart_new(conn, login)), 400
         _after_order(app, conn, card_id, name, stamp)                   # the order is saved: its rules and its manager first
-        if kept is not None and listed is None:                          # a typed address is offered next time; a listed one is the list's
-            try:
-                shop_cart.save_delivery(conn, login, kept, stamp)
-            except Exception:                                          # only the next order's offer is lost, never the order
-                current_app.logger.exception("the delivery of %s was not kept", login)
+        _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         return redirect("/shop/orders/%d?placed=1" % card_id)              # the page says «Заказ №… принят» itself (no flash twice)
 
     @app.route("/shop/orders")
     def shop_orders_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login))
+        from .. import b2b_money
+        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login),
+                     pay=b2b_money.pay_words(conn, login))                  # «Оплата» of each order (2026-12-08)
 
     @app.route("/shop/orders/<order_id>")
     def shop_order_page(order_id):
@@ -487,8 +561,8 @@ def register(app) -> None:
         order = shop_cart.my_order(conn, login, order_id)
         if order is None:
             abort(404)                                          # another client's, not of the catalog, or no such: the same answer
-        from .. import b2b_program
-        return _page("shop_order.html", conn, login, order=order, confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
+        from .. import b2b_money, b2b_program
+        return _page("shop_order.html", conn, login, order=order, pay=b2b_money.order_pay(conn, order["id"]), confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
                      program_order=b2b_program.order_view(conn, order["id"]) if b2b_program.sells(conn, login) else None)
 
     @app.route("/shop/orders/<order_id>/cancel", methods=["POST"])
@@ -513,8 +587,8 @@ def register(app) -> None:
     @app.route("/shop/profile")
     def shop_profile_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
-                     form={}, error=None, **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {}))
+        return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), **_cabinet(conn, login), profile=shop_cart.profile(conn, login),
+                     name=users.get_role(conn, login)["display_name"], form={}, error=None, **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {}))
 
     def _profile_new(conn, login: str, f):
         """«Профиль» of «Новый вид»: «Контакты» (the name, the phone) and «Адрес доставки» (the fields of the delivery) are two forms
@@ -534,16 +608,41 @@ def register(app) -> None:
             else:
                 abort(400)
         except (shop_cart.CartError, users.UserError) as err:
-            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
-                         form=f, error=str(err), error_field=getattr(err, "field", ""), part=part, delivery=shop_cart.delivery(conn, login)), 400
+            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), **_cabinet(conn, login), profile=shop_cart.profile(conn, login),
+                         name=users.get_role(conn, login)["display_name"], form=f, error=str(err), error_field=getattr(err, "field", ""), part=part,
+                         delivery=shop_cart.delivery(conn, login)), 400
         flash("Адрес доставки сохранён." if part == "delivery" else "Контакты сохранены.", "ok")
         return redirect("/shop/profile" + ("#delivery" if part == "delivery" else ""))
+
+    def _profile_pickup(conn, login: str, f):
+        """«Пункт выдачи по умолчанию» (the owner 2026-12-08): one of our points or an approved address; the checkout offers it first."""
+        from .. import b2b_clients
+        points, addresses = _points(conn), b2b_clients.addresses(conn, login)
+        try:
+            value = shop_cart.pickup_value(f.get("pickup", ""), points, addresses)
+        except shop_cart.CartError as err:
+            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), **_cabinet(conn, login, str(err)), profile=shop_cart.profile(conn, login),
+                         name=users.get_role(conn, login)["display_name"], form={}, error=None,
+                         **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {})), 400
+        changed = shop_cart.save_pickup(conn, login, value, _pickup_label(value, points, addresses), local_iso())
+        flash("Пункт выдачи по умолчанию сохранён: он подставится в новый заказ." if changed else "Изменений нет.", "ok" if changed else "info")
+        return redirect("/shop/profile#pickup")
 
     @app.route("/shop/profile", methods=["POST"])
     def shop_profile_save():
         """«Профиль» (the owner 2026-10-30): the name, the phone and the address of delivery; the password is /account/password's."""
         conn, login = get_conn(), current_user()["login"]
         f = request.form
+        if f.get("part") == "pickup":
+            return _profile_pickup(conn, login, f)
+        if f.get("part") == "referral":                        # «Передать клиента» (b2b_referral): the office takes it in «B2B → Передачи»
+            from .. import b2b_referral
+            try:
+                rid = b2b_referral.add(conn, login, f, now().isoformat(timespec="seconds"))
+                flash("Клиент передан (передача №%d): менеджер свяжется с ним." % rid, "ok")
+            except b2b_referral.ReferralError as err:
+                flash(str(err), "error")
+            return redirect("/shop/profile#referral")
         if ui_new():
             return _profile_new(conn, login, f)
         try:
@@ -555,8 +654,8 @@ def register(app) -> None:
                 users.set_own_name(conn, login, f.get("name", ""), stamp)
             shop_cart.save_profile(conn, login, f.get("phone", ""), f.get("address", ""), stamp)
         except (shop_cart.CartError, users.UserError) as err:
-            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
-                         form=f, error=str(err)), 400
+            return _page("shop_profile.html", conn, login, **_b2b_profile(conn, login), **_cabinet(conn, login), profile=shop_cart.profile(conn, login),
+                         name=users.get_role(conn, login)["display_name"], form=f, error=str(err)), 400
         flash("Данные сохранены.", "ok")
         return redirect("/shop/profile")
 
@@ -566,14 +665,37 @@ def register(app) -> None:
         the checkout) or rejects it with a reason the client reads here."""
         from .. import b2b_clients
         conn, login = get_conn(), current_user()["login"]
+        from_cart = request.form.get("back") == "cart"
         try:
             b2b_clients.request_address(conn, login, request.form, local_iso())
         except b2b_clients.ClientError as err:
+            if from_cart:                                       # «Согласовать адрес» of the checkout: the cart again, with what was typed
+                view = _cart_view(app, conn, login)
+                return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=request.form), error_field=err.field,
+                             **(_cart_new(conn, login) if ui_new() else {})), 400
             values = _b2b_profile(conn, login, request.form, str(err), err.field)
-            return _page("shop_profile.html", conn, login, profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
+            return _page("shop_profile.html", conn, login, **_cabinet(conn, login), profile=shop_cart.profile(conn, login), name=users.get_role(conn, login)["display_name"],
                          form={}, error=None, **values, **({"delivery": shop_cart.delivery(conn, login)} if ui_new() else {})), 400
+        if from_cart:
+            flash("Адрес отправлен на согласование: статус — в «Личном кабинете». Пока можно заказать на одну из наших точек.", "ok")
+            return redirect("/shop/cart")
         flash("Заявка отправлена: менеджер проверит адрес, статус — здесь же.", "ok")
         return redirect("/shop/profile#addresses")
+
+    @app.route("/shop/calc")
+    def shop_calc():
+        """«Шинный калькулятор» (tirecalc.py, the owner 2026-12-08): a GET form the server counts; our own script counts it on the fly."""
+        from .. import tirecalc
+        conn, login = get_conn(), current_user()["login"]
+        a, b = tirecalc.parse(request.args, "a", tirecalc.DEFAULT_A), tirecalc.parse(request.args, "b", tirecalc.DEFAULT_B)
+        g.shop_script = True                        # shop_calc.js: only our own script of /static (the CSP lets only it)
+        values = {"c": tirecalc.view(a, b), "note": tirecalc.NOTE, "widths": tirecalc.WIDTHS, "profiles": tirecalc.PROFILES,
+                  "diameters": tirecalc.DIAMETERS, "cart_count": len(shop_cart.cart(conn, login))}
+        if ui_new():
+            values["orders_count"] = shop_cart.open_orders(conn, login)
+        response = make_response(render_template("shop_calc.html", **values))     # one page for both views (the frame is the same)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.route("/shop/photo/<token>")
     def shop_photo(token):
