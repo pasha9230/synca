@@ -21,6 +21,7 @@ from . import km_mark, km_queue, orders
 from .orders import OrderError, add_event
 
 OURS, ANSWER = "ours", "answer"
+EDITED = "edited"                   # «Загрузить исправленный ответ» (km_edited, the owner 2026-12-09)
 DRAFT, NEW, SENT, DELETED = "draft", "new", "sent", "deleted"
 STATUS_NAMES = {DRAFT: "ждёт выбора колонок", NEW: "не отправлен", SENT: "отправлен", DELETED: "удалён"}
 FILE_MAX = 2 * 1024 * 1024          # the panel takes no body over 2 MB (MAX_CONTENT_LENGTH): a file of MIM is a few hundred rows
@@ -74,7 +75,23 @@ QTY_HEADS = ("общий итог", "итого", "итог", "количест�
 WAREHOUSES = {"Руст": "Руставели", "Янин": "Янино", "Казак": "Юнона"}
 BRANDS = {"кумхо": "kumho", "гиславед": "gislaved", "кордиант": "cordiant", "пирелли": "pirelli", "тунга": "tunga", "ikon": "ikon",
           "viatti": "viatti", "landsail": "landsail", "sailun": "sailun", "magnetto": "magnetto", "attar": "attar", "nexen": "nexen",
-          "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon"}      # the script's and two Russian spellings more
+          "doublestar": "doublestar", "нокиан": "nokian", "икон": "ikon",      # the script's and two Russian spellings more
+          "даблстар": "doublestar", "виатти": "viatti", "ikon tyres": "ikon"}  # the owner 2026-12-09; more in «Написания брендов» (km_auto)
+
+
+def brand_map(conn=None) -> Dict[str, str]:
+    """The spellings of the brands → one Latin name: BRANDS and those the owner added in «Расписание и отправка → Написания брендов»."""
+    out = dict(BRANDS)
+    if conn is not None:
+        from . import km_auto
+        out.update(km_auto.settings(conn).get("brands") or {})
+    return out
+
+
+def code_of(value) -> str:
+    """«Код производителя» of a file of MIM: «И\\TS77956» → «TS77956» (the letter of the brand before «\\» dropped), the case kept."""
+    s = _text(value)
+    return s.rsplit("\\", 1)[-1].strip().upper() if s else ""
 DROP = {"ш", "xl", "cn", "korea", "tyres", "ikon", "wintercraft", "id"}        # as the script
 _SIZE = re.compile(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|\s*z?r)\s*(\d{2})(?:c(?![a-zа-я\d]))?")     # «16C» stuck to it: the size
 _LOAD = re.compile(r"\d{2,3}(/\d{2,3})?c?")
@@ -87,17 +104,22 @@ class FileError(OrderError):
 
 # ---- the key of a tyre and the warehouse ----------------------------------------------------------------------------------------------
 
-def key(name) -> str:
+def key(name, brands: Optional[Dict[str, str]] = None) -> str:
     """The tyre as the script of the sverka reads it (km_sverka.key, the owner 2026-12-07): the brand (its Russian spelling too), the size
     «205/55/16» and the words after it in their order, «-» and «.» dropped (WI-51 = WI51), without the words of DROP, the index of speed
     right after the size and the index of load. Changes (the reviews of 2026-12-07): the size written «205/55 R16» is the same size; the
     indexes are dropped only right after the size, written apart or together («T 94» = «94T», «107/105R», «94C») — any number of the
     model further stays (Nord*Frost 100 ≠ 200, Hakkapeliitta 9 ≠ 10)."""
-    s = str(name or "").replace("\\", " ").strip().lower()
+    s = " ".join(str(name or "").replace("\\", " ").lower().split())
+    brands = BRANDS if brands is None else brands
+    for spelling in sorted((b for b in brands if " " in b), key=len, reverse=True):     # «ikon tyres»: a spelling of more words first
+        if s == spelling or s.startswith(spelling + " "):
+            s = brands[spelling] + s[len(spelling):]
+            break
     words = s.split()
     if not words:
         return ""
-    brand = BRANDS.get(words[0], words[0])
+    brand = brands.get(words[0], words[0])
     if brand == "magnetto":
         found = re.search(r"\[([^\]]+)\]", s)
         return "magnetto " + (found.group(1).replace(" ", "") if found else s)
@@ -199,7 +221,11 @@ def find_layout(data: bytes) -> Optional[dict]:
                 stock = next((j for j, v in enumerate(vals) if v == "склад"), None)
                 qty = [j for j, v in enumerate(vals) if v in QTY_HEADS]
                 if name is not None and stock is not None and qty:
-                    return {"sheet": ws.title, "head": number, "name": name + 1, "stock": stock + 1, "qty": qty[-1] + 1}
+                    code = next((j for j, v in enumerate(vals) if v == "код производителя"), None)
+                    rn = next((j for j, v in enumerate(vals) if v == "rn модификации"), None)
+                    out = {"sheet": ws.title, "head": number, "name": name + 1, "stock": stock + 1, "qty": qty[-1] + 1}
+                    out.update({k: j + 1 for k, j in (("code", code), ("rn", rn)) if j is not None})
+                    return out
     finally:
         book.close()
     return None
@@ -250,6 +276,7 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
             raise FileError("В файле нет листа «%s»." % layout["sheet"])
         ws = book[layout["sheet"]]
         head, c_name, c_stock, c_qty = int(layout["head"]), int(layout["name"]), int(layout.get("stock") or 0), int(layout["qty"])
+        c_code, c_rn = int(layout.get("code") or 0), int(layout.get("rn") or 0)
         groups, cur, total_row = [], None, None
         for number, values in enumerate(ws.iter_rows(min_row=head + 1, values_only=True), start=head + 1):
             if number - head > ROWS_MAX:
@@ -261,10 +288,14 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
             if name.lower() in TOTAL_WORDS:
                 total_row = number
                 break
+            if not name and c_stock and not stock and groups and _qty(total) == sum(g["n"] for g in groups):
+                total_row = number                      # «Общий итог» without its word (2026-12-09: the sum alone under the table)
+                break
             if name and cur and name == cur["name"]:
                 name = ""
             if name:
-                cur = {"name": name, "row": number, "end": number, "by": [], "n": 0}
+                cur = {"name": name, "row": number, "end": number, "by": [], "n": 0, "code": code_of(cell(c_code)) if c_code else "",
+                       "rn": _text(cell(c_rn)) if c_rn else ""}
                 groups.append(cur)
             if cur is None:
                 continue
@@ -281,7 +312,7 @@ def groups_of(data: bytes, layout: dict, names: List[str]) -> Tuple[List[dict], 
 
 # ---- the orders of the panel ------------------------------------------------------------------------------------------------------------
 
-def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
+def _units(conn, today: date, file_day: str, brands: Optional[Dict[str, str]] = None) -> Dict[str, List[dict]]:
     """key → the tyres of the orders: {order, number, point, kind (sold / returned / keep), marked, open, qty, left}; only the orders made
     on `file_day` or before (a later one cannot be in the file of MIM)."""
     lines: List[Tuple[dict, str, bool, bool]] = []
@@ -303,11 +334,27 @@ def _units(conn, today: date, file_day: str) -> Dict[str, List[dict]]:
         for item in r["_card"]["items"]:
             qty = int(item["qty"])
             if qty >= 1:
-                pool[key(item.get("name"))].append({"order": r["id"], "number": r["number"], "point": r["point"] or "", "kind": kind,
-                                                    "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty})
+                unit = {"order": r["id"], "number": r["number"], "point": r["point"] or "", "kind": kind,
+                        "marked": marked, "open": still, "stage": r["stage"], "qty": qty, "left": qty}
+                pool[key(item.get("name"), brands)].append(unit)       # the same unit under its codes: one count of the tyres it has left
+                if str(item.get("goods_id") or "").strip():
+                    pool["rn:" + str(item["goods_id"]).strip()].append(unit)
+                if str(item.get("code") or "").strip():
+                    pool["code:" + str(item["code"]).strip().upper()].append(unit)
     for units in pool.values():
         units.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u["order"]))
     return pool
+
+
+def units_of(pool: Dict[str, List[dict]], g: dict, brands: Optional[Dict[str, str]] = None) -> Tuple[List[dict], str]:
+    """The tyres of a position of the file (the owner 2026-12-09): by «RN модификации» (the id of the position of the order), else by
+    «Код производителя» (its code of MIM), else by the name (key). Returns (units, "rn" / "code" / "name" / "")."""
+    if g.get("rn") and pool.get("rn:" + g["rn"]):
+        return pool["rn:" + g["rn"]], "rn"
+    if g.get("code") and pool.get("code:" + g["code"]):
+        return pool["code:" + g["code"]], "code"
+    units = pool.get(key(g["name"], brands), [])
+    return units, "name" if units else ""
 
 
 def _take(units: List[dict], kind: str, need: int, point: Optional[str], used: list) -> int:
@@ -332,7 +379,7 @@ def foreign_text(who: str) -> str:
     return "Не заказ интернет-магазина. Разобраться с точками." + (" %s" % who if who else "")
 
 
-def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") -> Tuple[List[dict], dict, List[dict]]:
+def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "", brands: Optional[Dict[str, str]] = None) -> Tuple[List[dict], dict, List[dict]]:
     """The answer of each position (the rules the owner approved, km-sverka): the tyres of the file at a warehouse are the sold ones at
     its point first, then «вернули», then «не списывать» there; what is left — the same at any point; what is left then is no order of
     ours. Returns the lines {name, by, n, answer, yellow, sold, returned, keep, left, notes, orders, ids, found, mismatch}, the totals
@@ -346,8 +393,7 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
     numbers: Dict[int, str] = {}
     found_of: List[List[int]] = []
     for g in groups:
-        k = key(g["name"])
-        units = pool.get(k, [])
+        units, match = units_of(pool, g, brands)
         used: list = []
         sold = returned = 0
         keep: Dict[str, int] = collections.OrderedDict()
@@ -402,7 +448,7 @@ def answer_rows(groups: List[dict], pool: Dict[str, List[dict]], who: str = "") 
                              "orders": [numbers[i] or "№%d" % i for i in found]})
         found_of.append(list(found))
         lines.append({"ids": [] if bad else list(found), "found": whole, "mismatch": bad, "name": g["name"], "row": g["row"], "end": g["end"], "by": [[s, p, q] for s, p, q in g["by"]], "n": g["n"],
-                      "answer": ", ".join(parts), "yellow": bool(keep or left), "sold": sold, "returned": returned,
+                      "answer": ", ".join(parts), "match": match, "yellow": bool(keep or left), "sold": sold, "returned": returned,
                       "keep": sum(keep.values()), "left": left, "notes": flags,
                       "orders": ["%s · %s · %d шт · %s" % (u["number"] or "№%d" % u["order"], u["point"] or "—", q, u["stage"]) for u, q in used][:20]})
         for stock, point, _n in g["by"]:
@@ -698,7 +744,8 @@ def answer(conn, file_id: int, layout: dict, today: date, now: str, author: str)
     groups, total_row = groups_of(row[1], layout, names)
     if not groups:
         raise FileError("В выбранных колонках нет позиций с количеством: проверьте лист, строку заголовков и колонки.")
-    lines, totals, to_mark = answer_rows(groups, _units(conn, today, row[3]), who)
+    brands = brand_map(conn)
+    lines, totals, to_mark = answer_rows(groups, _units(conn, today, row[3], brands), who, brands)
     data = answer_book(row[1], layout, lines, totals, total_row, who)
     day = (row[3] or today.isoformat())
     name = "otvet-mim-%s.xlsx" % day
@@ -732,7 +779,11 @@ def _meta(row) -> dict:
 
 def title(f: dict) -> str:
     """«№3 · На списание 08.12.2026»; a draft (no № yet) — without it."""
-    what = "На списание %s" % _ru(f["created_at"]) if f["kind"] == OURS else "Ответ на MIM %s" % _ru(f["file_day"] or f["created_at"])
+    if f["kind"] == EDITED:
+        parent = (f.get("summary") or {}).get("parent_no")
+        what = "Исправленный ответ%s %s" % (" к файлу №%s" % parent if parent else "", _ru(f["file_day"] or f["created_at"]))
+    else:
+        what = "На списание %s" % _ru(f["created_at"]) if f["kind"] == OURS else "Ответ на MIM %s" % _ru(f["file_day"] or f["created_at"])
     return "№%d · %s" % (f["no"], what) if f.get("no") else what
 
 
@@ -920,7 +971,8 @@ def history(conn) -> List[dict]:
             marks = "отмечено %d" % len(f["marked"]) if f["marked"] else "отметок нет"
         else:
             marks = "отправка отменена %s" % _ru(f["undone_at"]) if f["undone_at"] else "ждут отметки"
-        out.append(dict(f, what=("Файл на списание" if f["kind"] == OURS else "Ответ на файл MIM %s" % _ru(f["file_day"])), how="авто" if f["created_by"] == AUTO else "вручную",
+        what = {OURS: "Файл на списание", EDITED: "Исправленный ответ"}.get(f["kind"]) or "Ответ на файл MIM %s" % _ru(f["file_day"])
+        out.append(dict(f, what=what, how="авто" if f["created_by"] == AUTO else "вручную",
                         when=f["deleted_at"] or f["sent_at"] or f["created_at"], who=f["deleted_by"] or f["sent_by"] or f["created_by"], marks=marks,
                         deleted=f["status"] == DELETED))
     return out

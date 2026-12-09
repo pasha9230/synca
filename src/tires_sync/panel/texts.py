@@ -844,6 +844,8 @@ _MORE_TEXTS = {
         " (черновик, без номера)" if "no" in d and d["no"] is None else " №%s" % _q(d["no"] if "no" in d else d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
+    "orders_km_brands": lambda d: "Списание КМ: написания брендов — было %s, стало %s%s" % (
+        _count(d.get("from") or 0), _count(d.get("to") or 0), "; добавлены: " + ", ".join(map(str, d.get("added") or [])) if d.get("added") else ""),
     "orders_km_columns": lambda d: "Списание КМ: колонки файла на списание — было: %s; стало: %s" % (
         _q(", ".join(map(str, d.get("from") or []))), _q(", ".join(map(str, d.get("to") or [])))),
     "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d["no"] if "no" in d else d.get("file")), _count(d.get("orders") or 0))
