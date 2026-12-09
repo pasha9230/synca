@@ -320,7 +320,7 @@ for _section, _endpoints in {
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
-              "b2b_settings_page", "b2b_settings_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
+              "b2b_settings_page", "b2b_settings_save", "b2b_stock_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)

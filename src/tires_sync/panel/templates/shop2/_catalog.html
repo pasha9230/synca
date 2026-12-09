@@ -26,7 +26,7 @@
 <a class="shop-tile-ph shop2-open" href="#tire-{{ loop.index }}" id="row-{{ loop.index }}" title="Карточка шины">{{ photo(r, "shop2-tile-img") }}</a>
 <div class="shop-tile-name"><a class="shop2-open" href="#tire-{{ loop.index }}"><b>{{ r.brand }}</b> {{ r.model or r.name }}</a></div>
 <div class="shop-tile-meta">{{ r.size }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} · RunFlat{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</div>
-<div class="shop-tile-meta">{{ season(r) }} <span class="muted">{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }} шт.</span></div>
+<div class="shop-tile-meta">{{ season(r) }} <span class="muted">{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }}</span></div>
 <div class="shop-tile-price"><b class="strong">{{ r.price|money }}</b> <span class="muted">за шт.</span>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</div>
 {% if cart %}{{ buy(r) }}{% endif %}</article>{% endfor %}</div>
 {% elif rows %}<div class="table-wrap card shop2-table-wrap"><table class="table shop-table shop2-table">
@@ -38,7 +38,7 @@
 {% if "season" not in hidden %}<td class="c-season">{{ season(r) }}</td>{% endif %}
 {% if "year" not in hidden %}<td class="c-year">{{ r.year or "—" }}</td>{% endif %}
 {% if "wh" not in hidden %}<td class="c-wh">{{ r.warehouse }}</td>{% endif %}
-{% if "stock" not in hidden %}<td class="c-stock num">{{ r.stock }} шт.</td>{% endif %}
+{% if "stock" not in hidden %}<td class="c-stock num">{{ r.stock }}</td>{% endif %}
 {% if "price" not in hidden %}<td class="c-price num"><b class="strong">{{ r.price|money }}</b>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</td>{% endif %}
 {% if cart %}<td class="c-buy">{{ buy(r) }}</td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
@@ -54,7 +54,8 @@
 <dl class="shop2-sheet-dl"><dt>Размер</dt><dd>{{ r.size }}</dd>{% if r.load or r.speed %}<dt>Нагрузка и скорость</dt><dd>{{ r.load }}{{ r.speed }}</dd>{% endif %}
 <dt>Сезон</dt><dd>{{ season(r) }}{% if r.runflat %}<span class="shop2-tag">RunFlat</span>{% endif %}</dd>
 {% if r.year %}<dt>Год</dt><dd>{{ r.year }}</dd>{% endif %}
-<dt>Наличие</dt><dd>{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }} шт.</dd></dl>
+<dt>Наличие</dt><dd>{% if wh_both %}{{ r.warehouse }} · {% endif %}{{ r.stock }}</dd>
+{% if r.at_points %}<dt>Есть на точке (ОТХ)</dt><dd data-at-points>{% for name, word in r.at_points %}{{ name }} — {{ word }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}</dl>
 <div class="shop2-sheet-price"><b>{{ r.price|money }}</b> <span class="muted">за шт.</span>{% if r.rec %}<span class="shop-rec" data-rec>Рекомендованная {{ r.rec|money }} · ваша выгода {{ r.gain|money }}</span>{% endif %}</div>
 {% if cart %}{{ buy(r) }}{% endif %}</div></div>{% endfor %}
 {% if pager %}<nav class="pager" aria-label="Страницы">{% for n, url in pager.items() %}<a href="{{ url }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endif %}
