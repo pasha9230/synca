@@ -1035,7 +1035,7 @@ def payments(conn, start: str, end: str, point_id: Optional[int] = None) -> List
             got["active"] += 1
             got["amount"] = round(got["amount"] + amount, 2)
         got["close"] = got["close"] or of_close.get(row_id)
-    out = list(groups.values())
+    out = [g for g in groups.values() if not (g["active"] and abs(g["amount"]) < 0.005)]   # a press netted to 0 ₽ by «Сняли с кассы»: not a payment
     for g in out:
         g["cancelled"] = not g["active"]
     return sorted(out, key=lambda g: (g["at"], g["point"]), reverse=True)
