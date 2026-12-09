@@ -1,0 +1,31 @@
+{# «Списание КМ → Загрузить исправленный ответ» (routes_km, km_edited; the owner 2026-12-09): each row of the corrected file — the decision,
+   the orders found with ticks; «Подтвердить и отметить» marks the ticked ones as «Отправил» does. #}
+{% extends "base.html" %}
+{% block title %}Исправленный ответ · Списание КМ · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Исправленный ответ{% if parent %} к файлу <a href="/orders/km/files/{{ parent.id }}">№{{ parent.no }}</a>{% endif %}: предпросмотр</h1>
+<p class="sub" data-km-edited-total>Файл «{{ f.source_name }}», дата файла MIM {{ f.file_day|day }}. Сейчас отмечено галочками: <b>{{ plan.ticked|length }}</b> {{ plural(plan.ticked|length, "заказ", "заказа", "заказов") }}. Ничего не отмечено, пока вы не нажмёте «Подтвердить и отметить».</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/km?tab=files">К файлам</a></div></header>
+
+{% if plan.cols|length > 1 %}<section class="card"><div class="card-body"><form method="get" action="/orders/km/files/{{ f.id }}/edited" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap" data-km-edited-col>
+<label class="field"><span class="label">Колонка с решением</span><select class="input input--sm" name="col">{% for c in plan.cols %}<option value="{{ c.col }}"{% if c.col == plan.col %} selected{% endif %}>{{ c.head }} (колонка {{ c.letter }})</option>{% endfor %}</select></label>
+<button class="btn btn--secondary btn--sm">Показать</button></form>
+<p class="small muted">В файле несколько колонок «Списание». Панель взяла ту, что больше всего отличается от её ответа{% if not parent %} (без файла №N — первую){% endif %}: это ваши правки. Если не та — выберите другую.</p></div></section>{% endif %}
+
+<form method="post" action="/orders/km/files/{{ f.id }}/edited" data-once>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="col" value="{{ plan.col }}">
+<section class="card"><div class="table-x"><table class="table" data-km-edited>
+<thead><tr><th>Позиция</th><th>Склад, шт</th><th>Решение в файле</th><th>Заказы (галочка — отметить «Списание»)</th></tr></thead><tbody>
+{% for r in plan.rows %}<tr data-km-edited-row="{{ r.row }}" data-km-kind="{{ r.kind }}"><td>{{ r.name }}</td>
+<td class="small">{% for s in r.by %}{{ s[1] or s[0] or "—" }}: {{ s[2] }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td><b>{{ r.kind_name }}</b>{% if r.kind == "write" %} — {{ r.need }} шт{% endif %}<div class="small muted">{{ r.text or "—" }}</div></td>
+<td>{% for o in r.offer %}<div><label>{% if o.marked %}<input type="checkbox" disabled> {{ o.number or "№%d"|format(o.id) }} <span class="small muted">уже отмечен {{ o.marked|day }}</span>{% elif not o.sold %}<input type="checkbox" disabled> {{ o.number or "№%d"|format(o.id) }} <span class="small muted">не в «К списанию» ({{ o.stage or "не продан" }})</span>{% else %}<input type="checkbox" name="order" value="{{ o.id }}"{% if o.ticked %} checked{% endif %} data-km-edited-order="{{ o.id }}"> <a href="/orders/{{ o.id }}">{{ o.number or "№%d"|format(o.id) }}</a> · {{ o.point or "—" }} · {{ o.qty }} шт{% endif %}</label></div>{% endfor %}
+{% if r.note %}<div class="small{% if r.kind == 'write' %} text-err{% else %} muted{% endif %}" data-km-edited-note>{{ r.note }}</div>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div></section>
+<section class="card"><div class="card-body">
+<label class="field"><span class="label">Добавить заказы по № MIM или № счёта (через запятую)</span><input class="input input--sm" name="extra" maxlength="3000" placeholder="напр. 5400001, 26R-1000001" data-km-edited-extra></label>
+<p class="small muted">Отметятся только проданные заказы без отметки «Списание» («К списанию»). Уже отмеченные не меняются. Отметка — сегодняшним днём, как «Отправил»; ошиблись — «Отменить отправку» в карточке файла.</p>
+{% if can_post("orders_km_edited_confirm") %}<button class="btn btn--primary" data-km-edited-confirm>Подтвердить и отметить</button>{% endif %}
+</div></section>
+</form>
+{% endblock %}

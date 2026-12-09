@@ -48,6 +48,7 @@ LIMITS = ("unsent_days", "answer_days", "old_days")
 ACTION_SCHEDULE = "orders_km_schedule"
 ACTION_AUTO = "orders_km_auto"
 ACTION_COLUMNS = "orders_km_columns"
+ACTION_BRANDS = "orders_km_brands"
 SECTION = "/orders/km"
 GONE, REPLACED = "причина ушла: закрыто само", "заменено напоминанием"
 log = logging.getLogger("tires_sync.km_auto")
@@ -72,6 +73,37 @@ def settings(conn) -> dict:
         if isinstance(got.get(k), str):
             out[k] = got[k]
     out["columns"] = km_files.columns_of(got.get("columns") if isinstance(got.get("columns"), list) else None)
+    brands = got.get("brands") if isinstance(got.get("brands"), dict) else {}
+    out["brands"] = {str(k): str(v) for k, v in brands.items() if isinstance(k, str) and isinstance(v, str)}
+    return out
+
+
+BRANDS_MAX = 200
+
+
+def brands_text(conn) -> str:
+    return "\n".join("%s = %s" % (k, v) for k, v in sorted(settings(conn)["brands"].items()))
+
+
+def save_brands(conn, text: str, now: str, author: str) -> Dict[str, str]:
+    """«Написания брендов» (the owner 2026-12-09): a line «как в файле MIM = как в панели» each (Кумхо = Kumho); the case and the spaces
+    do not count. Added to the built-in ones (km_files.BRANDS); an empty text — only those."""
+    out: Dict[str, str] = {}
+    for number, line in enumerate(str(text or "").replace("\r\n", "\n").split("\n"), start=1):
+        if not line.strip():
+            continue
+        left, sep, right = line.partition("=")
+        left, right = " ".join(left.lower().split()), " ".join(right.lower().split())
+        if not sep or not left or not right or " " in right or len(left) > 40 or len(right) > 40:
+            raise AutoError("Строка %d: нужно «как в файле = бренд одним словом», например «Кумхо = Kumho»." % number)
+        out[left] = right
+    if len(out) > BRANDS_MAX:
+        raise AutoError("Не больше %d написаний." % BRANDS_MAX)
+    before = settings(conn)["brands"]
+    if out != before:
+        connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), "brands": out}, now, author)
+        _audit(conn, now, author, ACTION_BRANDS, {"from": len(before), "to": len(out), "added": sorted(set(out) - set(before))[:20]})
+        conn.commit()
     return out
 
 
@@ -423,7 +455,8 @@ def remind(conn, now: datetime, tell=None) -> List[str]:
     s, out = settings(conn), []
     files = km_files.list_files(conn, limit=500)
     unsent = {f["id"]: f for f in files if f["kind"] == km_files.OURS and f["status"] == km_files.NEW}
-    waiting = {f["id"]: f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)}
+    waiting = {f["id"]: f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)
+               and not f["summary"].get("replaced_by")}                 # corrected by hand and sent: nothing to remind
     events = {r[0] for r in conn.execute("SELECT event FROM km_remind")}
     for event in sorted(events):                                         # the task after a file of the schedule: until it is sent
         if event.startswith("made:"):
@@ -499,4 +532,5 @@ def overview(conn, now: datetime) -> dict:
     sent = sorted((f for f in files if f["status"] == km_files.SENT), key=lambda f: f["sent_at"], reverse=True)
     return {"next": when_text(next_run(conn, now)), "last": sent[0] if sent else None,
             "unsent": [f for f in files if f["kind"] == km_files.OURS and f["status"] == km_files.NEW],
-            "waiting": [f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)]}
+            "waiting": [f for f in files if f["kind"] == km_files.ANSWER and f["status"] in (km_files.NEW, km_files.DRAFT)
+                        and not f["summary"].get("replaced_by")]}
