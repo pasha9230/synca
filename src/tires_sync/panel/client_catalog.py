@@ -169,11 +169,13 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
         return []
     from .. import b2b_program
     program = b2b_program.pricer(conn, login, _msk_day())     # «Продаёт» on: the program prices it (off: the conditions, as before)
+    from .. import shop_stock
+    least = max(1, shop_stock.rules(conn)["min_show"])        # «Показывать от 4 шт.» (the owner 2026-12-08, «B2B → Настройки»)
     labels: Dict[str, str] = {}
     out = []
     for offer in offers:
         brand = bare_brand(offer.brand_key)
-        if offer.stock <= 0 or not brand:                               # a tyre with no brand: never a tick without a name
+        if offer.stock < least or not brand:                               # a tyre with no brand: never a tick without a name
             continue
         warehouse = 2 if tochki_sid and supplier_of_id(offer.goods_id) == tochki_sid else 1
         if warehouse not in shown:
@@ -394,17 +396,19 @@ def _name(offer) -> str:
     return name
 
 
-def row(item: Visible, photo: Optional[str], qty: int = QTY_DEFAULT) -> dict:
-    """The only thing the template gets of a position: exactly FIELDS."""
+def row(item: Visible, photo: Optional[str], qty: int = QTY_DEFAULT, rules: Optional[dict] = None) -> dict:
+    """The only thing the template gets of a position: exactly FIELDS. The stock is a word, never the number (the owner 2026-12-08):
+    neither the text nor `qty_max` (the input's max) tells it; the cart refuses more than there is («Доступно N шт.»)."""
+    from .. import shop_stock
     o = item.offer
-    stock = STOCK_MANY if item.warehouse == 2 and o.stock >= service.STOCK_CAP else str(o.stock)
+    stock = shop_stock.MANY if item.warehouse == 2 and o.stock >= service.STOCK_CAP else shop_stock.word(o.stock, rules or shop_stock.DEFAULTS)
     brand_c, made = of_offer(o, item.brand_label or item.brand)            # one rule with the Avito feed (origin.py)
     out = {"brand": item.brand_label, "model": " ".join((o.model_raw or "").split()), "name": _name(o),
            "size": "%d/%d R%d" % (o.width, o.height, o.diameter), "season": SEASONS.get(o.season.value, ""), "studs": bool(o.studded),
            "load": o.load or "", "speed": o.speed or "", "runflat": bool(o.runflat), "country": SHOWN.get(brand_c, brand_c),
            "origin": card_line(item.brand_label, brand_c, made), "year": o.mnf_year or "",
            "stock": stock, "warehouse": WAREHOUSE_TOCHKI if item.warehouse == 2 else WAREHOUSE_MAIN, "price": item.price, "photo": photo}
-    most = max(1, min(int(o.stock), shop_cart.MAX_QTY))                 # the cart takes no more (shop_cart.put cuts it there too)
+    most = shop_cart.MAX_QTY                                            # the stock is checked by shop_cart.put («Доступно N шт.»)
     out.update(qty=min(qty, most), qty_max=most, rec=item.rec, gain=(item.rec - item.price) if item.rec else None)
     return out
 
