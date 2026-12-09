@@ -194,3 +194,45 @@ def test_the_code_of_the_maker_finds_the_position_whatever_its_name(tmp_path):
     pool = km_files._units(conn, TODAY, DAY)
     assert [km_files.units_of(pool, g)[1] for g in groups] == ["code", "rn", "name"]
     assert [u["order"] for u in km_files.units_of(pool, groups[0])[0]] == [one]
+
+
+# ---- the review of 2026-12-09 --------------------------------------------------------------------------------------------------------------
+
+def test_an_order_without_a_code_is_found_by_its_name_next_to_one_found_by_the_code(tmp_path):
+    conn = db_of(tmp_path)
+    coded, plain = done(conn), done(conn)
+    conn.execute("UPDATE order_item SET code = 'TS70001' WHERE order_id = ?", (coded,))
+    conn.commit()
+    g = {"name": TYRE, "code": "TS70001", "rn": "", "by": [], "n": 8, "row": 2, "end": 2}
+    units, match = km_files.units_of(km_files._units(conn, TODAY, DAY), g)
+    assert match == "code" and [u["order"] for u in units] == [coded, plain]
+    lines, totals, go = km_files.answer_rows([dict(g, by=[("Склад Бета", "Бета", 8)])], km_files._units(conn, TODAY, DAY))
+    assert lines[0]["sold"] == 8 and lines[0]["left"] == 0 and sorted(o["id"] for o in go) == [coded, plain]     # once each, none «не наш»
+
+
+def test_a_forged_order_a_named_order_without_the_tyre_and_a_cyrillic_invoice(tmp_path):
+    conn = db_of(tmp_path)
+    one, two = done(conn), done(conn)
+    conn.execute("UPDATE order_item SET name = 'Other 175/70/13' WHERE order_id = ?", (two,))
+    conn.execute("UPDATE order_card SET transfer_number = '26R-1000002' WHERE id = ?", (one,))
+    conn.commit()
+    assert km_edited.parse("Списать 26Р-1000002", 4)["transfer"] == ["26R-1000002"]                   # «Р» typed in Cyrillic
+    row = km_edited.plan(conn, edited([(TYRE, "Склад Бета", 4, "Списать: заказ %s" % number_of(conn, two), "")]), TODAY, file_day=DAY)["rows"][0]
+    assert [(o["id"], o["ticked"]) for o in row["offer"]] == [(two, False)] and "нет этой шины" in row["note"]
+    fid = km_edited.store(conn, edited([(TYRE, "Склад Бета", 4, "Списать", "")]), "o.xlsx", None, DAY, NOW, "owner")
+    km_edited.confirm(conn, fid, [one, 999999], "", 4, TODAY, DAY, NOW, "owner")                         # an id no order has: dropped
+    assert [o["id"] for o in km_files.get_file(conn, fid)["orders"]] == [one]
+
+
+def test_the_file_replaced_is_never_sent_itself_and_gets_its_reminders_back_when_the_correction_is_deleted(tmp_path):
+    conn = db_of(tmp_path)
+    one = done(conn)
+    parent = km_files.upload(conn, mim([(TYRE, "Склад Бета", 4)]), "m.xlsx", DAY, "", TODAY, NOW, "owner")
+    fid = km_edited.store(conn, edited([(TYRE, "Склад Бета", 4, "Списать", "")]), "o.xlsx", parent, "", NOW, "owner")
+    km_edited.confirm(conn, fid, [one], "", 4, TODAY, DAY, NOW, "owner")
+    with pytest.raises(km_files.FileError, match="заменён"):
+        km_files.send(conn, parent, DAY, NOW, "owner")
+    km_files.unsend(conn, fid, NOW, "owner")
+    km_files.delete(conn, fid, NOW, "owner")
+    assert "replaced_by" not in km_files.get_file(conn, parent)["summary"]
+    assert km_files.send(conn, parent, DAY, NOW, "owner")["marked"] == 1

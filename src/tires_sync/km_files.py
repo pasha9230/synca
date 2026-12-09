@@ -349,12 +349,17 @@ def _units(conn, today: date, file_day: str, brands: Optional[Dict[str, str]] = 
 def units_of(pool: Dict[str, List[dict]], g: dict, brands: Optional[Dict[str, str]] = None) -> Tuple[List[dict], str]:
     """The tyres of a position of the file (the owner 2026-12-09): by «RN модификации» (the id of the position of the order), else by
     «Код производителя» (its code of MIM), else by the name (key). Returns (units, "rn" / "code" / "name" / "")."""
-    if g.get("rn") and pool.get("rn:" + g["rn"]):
-        return pool["rn:" + g["rn"]], "rn"
-    if g.get("code") and pool.get("code:" + g["code"]):
-        return pool["code:" + g["code"]], "code"
-    units = pool.get(key(g["name"], brands), [])
-    return units, "name" if units else ""
+    by_rn = pool.get("rn:" + g["rn"], []) if g.get("rn") else []
+    by_code = pool.get("code:" + g["code"], []) if g.get("code") else []
+    by_name = pool.get(key(g["name"], brands), [])
+    match = "rn" if by_rn else "code" if by_code else "name" if by_name else ""
+    out, seen = [], set()                     # the review of 2026-12-09: an order with no code (out of the feed) is still found by its name
+    for u in by_rn + by_code + by_name:       # the same unit under several keys: once (its `left` is one count)
+        if id(u) not in seen:
+            seen.add(id(u))
+            out.append(u)
+    out.sort(key=lambda u: (u["kind"] != "sold", u["marked"], u["open"], u["order"]))
+    return out, match
 
 
 def _take(units: List[dict], kind: str, need: int, point: Optional[str], used: list) -> int:
@@ -825,6 +830,7 @@ def file_data(conn, file_id: int, source: bool = False) -> Optional[Tuple[str, b
 
 
 OLD_RULE = "Ответ собран по старому правилу — загрузите файл MIM заново («Файлы» → «Загрузить файл MIM»), этот удалите."
+REPLACED = "Этот ответ заменён исправленным ответом: отмечайте по нему (или удалите исправленный ответ)."
 CHANGED = "Ответ изменился после предпросмотра — проверьте ещё раз и нажмите «Отправил»."
 
 
@@ -873,6 +879,9 @@ def send(conn, file_id: int, day: str, now: str, author: str, seen: Optional[str
             f = get_file(conn, file_id)
             raise FileError("Файл уже отмечен отправленным." if f and f["status"] == SENT else "Этот файл отправить нельзя.")
         f = get_file(conn, file_id)
+        if f["summary"].get("replaced_by"):
+            conn.rollback()
+            raise FileError(REPLACED)
         if old_rule(f):
             conn.rollback()
             raise FileError(OLD_RULE)
@@ -992,6 +1001,11 @@ def delete(conn, file_id: int, now: str, author: str) -> dict:
             if f and f["status"] == SENT:
                 raise FileError("Файл отправлен: сначала «Отменить отправку» (отметки снимутся), потом удалите.")
             raise FileError("Файл уже удалён." if f and f["status"] == DELETED else "Файл не найден.")
+        parent = (f.get("summary") or {}).get("parent") if f["kind"] == EDITED else None
+        p = get_file(conn, parent) if parent else None
+        if p and p["summary"].get("replaced_by") == int(file_id):          # the corrected answer gone: the file №N is waiting again
+            conn.execute("UPDATE km_file SET summary = ? WHERE id = ?",
+                         (json.dumps({k: v for k, v in p["summary"].items() if k != "replaced_by"}, ensure_ascii=False), parent))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
                      (now, author, ACTION_DELETE, json.dumps({"file": int(file_id), "no": f.get("no"), "kind": f["kind"], "status": f["status"]})))
         conn.commit()

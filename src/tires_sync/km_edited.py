@@ -40,7 +40,7 @@ def parse(text: str, n: int) -> dict:
     """The decision of a cell: {kind, need, mim: [...], transfer: [...]}."""
     raw = " ".join(str(text or "").split())
     t = raw.lower()
-    transfer = [m.upper() for m in TRANSFER.findall(raw)]
+    transfer = [m.upper().replace("Р", "R") for m in TRANSFER.findall(raw)]       # «26Р-…» typed in Cyrillic is the Latin «26R-…»
     rest = TRANSFER.sub(" ", raw)
     mim = MIM.findall(rest)
     if not t:
@@ -158,10 +158,12 @@ def plan(conn, data: bytes, today: date, parent: Optional[dict] = None, col: Opt
                           or km_files.key(it.get("name"), brands) == km_files.key(g["name"], brands))
                 number = r["number"] if r else (conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (i,)).fetchone() or [""])[0]
                 offer[i] = {"id": i, "number": number, "point": r["point"] if r else "", "qty": qty, "stage": r["stage"] if r else "",
-                            "ticked": bool(r) and i not in marks, "marked": marks.get(i, ""), "sold": bool(r)}
+                            "ticked": bool(r) and i not in marks and qty > 0, "marked": marks.get(i, ""), "sold": bool(r)}
+            if any(o["sold"] and not o["marked"] and not o["qty"] for o in offer.values()):
+                note = "В заказе из текста нет этой шины — проверьте номер; отметьте галочкой сами, если он верный."
             if not named:
                 note = "Заказ из текста (%s) не найден в панели — выберите галочкой или впишите № MIM ниже." % ", ".join(d["mim"] + d["transfer"])
-            elif not any(o["ticked"] for o in offer.values()):
+            elif not note and not any(o["ticked"] for o in offer.values()):
                 note = "Заказ из текста уже отмечен или не продан — отмечать нечего."
         elif d["kind"] == WRITE:
             pick = [i for i in line["ids"] if i in offer]
@@ -217,7 +219,7 @@ def _extra(conn, text: str, today: date) -> List[int]:
     queue = {r["id"] for r in km_queue.queue(conn, today)}
     out, bad = [], []
     for n in numbers:
-        found = [i for i in _orders_by(conn, [n] if n.isdigit() else [], [n.upper()] if TRANSFER.fullmatch(n) else []) if i in queue]
+        found = [i for i in _orders_by(conn, [n] if n.isdigit() else [], [n.upper().replace("Р", "R")] if TRANSFER.fullmatch(n) else []) if i in queue]
         if found:
             out += found
         else:
@@ -235,10 +237,10 @@ def confirm(conn, file_id: int, ids, extra: str, col: int, today: date, day: str
         raise FileError("Файл не найден.")
     if f["status"] != km_files.DRAFT:
         raise FileError("Этот исправленный ответ уже подтверждён.")
-    want = list(dict.fromkeys([int(i) for i in ids] + _extra(conn, extra, today)))
-    if not want:
-        raise FileError("Не отмечено ни одного заказа: отметьте галочками или впишите № MIM.")
     queue = {r["id"]: r for r in km_queue.queue(conn, today)}
+    want = [i for i in dict.fromkeys([int(i) for i in ids] + _extra(conn, extra, today)) if i in queue]   # only the sold ones not marked
+    if not want:
+        raise FileError("Не отмечено ни одного заказа из «К списанию»: отметьте галочками или впишите № MIM.")
     orders = [{"id": i, "number": queue[i]["number"] if i in queue else ""} for i in want]
     summary = dict(f["summary"], col=col)
     conn.commit()
