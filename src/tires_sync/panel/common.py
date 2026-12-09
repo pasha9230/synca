@@ -383,7 +383,7 @@ SECTION_OF.update(connections_site_page="setup", connections_site="setup", conne
 # The bot-seller (routes_bot, 2026-12-08): «Подключения → Боты» — «Настройка», the writes the right «connections» (the administrator);
 # «Чаты → Бот» — «Чаты» of the office (routes_bot refuses a point), an answer by hand — the right «send».
 SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
-                  connections_bots_tg_off="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
+                  connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
                   connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats")
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
@@ -417,7 +417,7 @@ NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catal
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
 NEEDS.update(connections_bots="connections", connections_bots_tg_token="connections", connections_bots_tg_on="connections",
-             connections_bots_tg_off="connections", connections_bots_max_token="connections", connections_bots_max_on="connections",
+             connections_bots_tg_off="connections", connections_bots_tg_route="connections", connections_bots_tg_check="connections", connections_bots_max_token="connections", connections_bots_max_on="connections",
              connections_bots_max_off="connections", chats_bot_send="send")
 NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
 NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",

@@ -3,6 +3,7 @@
 {% block title %}Подключения · Telegram{% endblock %}
 {% block content %}
 {% include "_conn_tabs.html" %}
+<div class="flash flash--info"><div class="flash-text">Если проверка пишет «Telegram недоступен: нет связи с сервером» — настройте обход в <a href="/connections/bots#tg-route">«Подключения → Боты → Связь с Telegram»</a>: он действует и для этих уведомлений.</div></div>
 <section class="card">
 {% if can_post("connections_telegram") %}<form method="post" action="/connections/telegram">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">

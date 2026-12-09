@@ -23,7 +23,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
     "supplier_mail_template", "supplier_mail_sent",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
-    "bot_callback", "bot_order", "bot_reply", "bot_settings",   # the bot-seller (bot.py, routes_bot): local_iso
+    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route",   # the bot-seller (bot.py, routes_bot): local_iso
     "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
@@ -92,6 +92,8 @@ def create_app(config: dict) -> Flask:
     app.config.setdefault("SECRET_BOX", load_box(app.config.get("SECRET_KEY_FILE")))
     from .. import reliability                                      # the breaker of the outside services keeps its state in this base
     reliability.bind(app.config["DB_PATH"], reliability.owner_alert(lambda: app.config.get("SECRET_BOX")))
+    from .. import tg_route                                            # the way to Telegram (a relay / a proxy, «Подключения → Боты»)
+    tg_route.bind(app.config["DB_PATH"], lambda: app.config.get("SECRET_BOX"))
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
     from flask import request as _request
     from flask.sessions import SecureCookieSessionInterface
