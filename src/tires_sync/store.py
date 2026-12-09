@@ -63,6 +63,14 @@ CREATE TABLE IF NOT EXISTS point_paid_request (
 CREATE TABLE IF NOT EXISTS point_close (
     id INTEGER PRIMARY KEY AUTOINCREMENT, upto TEXT NOT NULL, point_id INTEGER, at TEXT NOT NULL, author TEXT NOT NULL,
     amount REAL NOT NULL, count INTEGER NOT NULL, detail TEXT NOT NULL, cancelled_at TEXT, cancelled_by TEXT);
+-- «Сняли с кассы» of a point (ТЗ стр. 107, the owner 2026-12-08): the point took its money from the till on `day`; a payment of the ledger
+-- (point_paid row `paid_id`, item «cash:<id>»): «К выплате» falls at once, below 0 — the point's debt, covered by the next accruals.
+-- The office confirms («Подтверждено офисом») or cancels it with a reason (kept, marked).
+CREATE TABLE IF NOT EXISTS point_cash (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, point_id INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, author TEXT NOT NULL, paid_id INTEGER, confirmed_at TEXT, confirmed_by TEXT, cancelled_at TEXT, cancelled_by TEXT,
+    cancel_reason TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS point_cash_point ON point_cash (point_id, day);
 -- «Откуда клиент» = a point (ТЗ 92): the client the point gave by phone, set in the order by the office; a handed client of that point
 CREATE TABLE IF NOT EXISTS order_source_point (
     order_id INTEGER PRIMARY KEY, point_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL);
@@ -1348,6 +1356,11 @@ def _migrate(conn) -> None:
                         ("outcome", "TEXT NOT NULL DEFAULT ''"), ("outcome_at", "TEXT"), ("outcome_by", "TEXT NOT NULL DEFAULT ''")):
         _add_column(conn, "chat_handover", column, ddl)
     conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
+    # «B2B → Программы» (2026-12-08): the orders of the month a level was counted by (the level: N orders OR M tyres) and the level the
+    # administrator pinned to a client («закрепить»: it acts from pin_since on, the recount does not change it; '' — not pinned)
+    _add_column(conn, "b2b_program_month", "orders", "INTEGER NOT NULL DEFAULT 0")
+    for column in ("pin_tier", "pin_since", "pin_reason"):
+        _add_column(conn, "b2b_program_client", column, "TEXT NOT NULL DEFAULT ''")
     # «Списание КМ → Файлы» (km_files, the owner 2026-12-08): a file not sent deleted by a person (status «deleted», its files emptied);
     # the record stays for «История» with who and when
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")

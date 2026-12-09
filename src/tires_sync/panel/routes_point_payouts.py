@@ -12,12 +12,12 @@ from datetime import date, timedelta
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import order_report, point_payouts
+from .. import order_report, point_cash, point_payouts
 from .common import author, get_conn, login_required
 from .routes_orders import local_iso
 
 PAGE = "/points/payouts"
-TABS = {"due": "К выплате", "waiting": "К начислению", "history": "История расчётов", "adjust": "Корректировки"}
+TABS = {"due": "К выплате", "waiting": "К начислению", "history": "История расчётов", "adjust": "Корректировки", "cash": "Снятия с кассы"}
 # «Статус» of the tab «К выплате» (`pay`, the old links keep working): what is owed — all of it or by its status —, the paid, all
 PAYS = {"active": "Все к выплате", "unpaid": "Не рассчитан", "extra": "Доплата", "over": "Переплата / к удержанию", "paid": "Рассчитано",
         "all": "Все"}
@@ -33,11 +33,13 @@ def _period(args, today: str, default_from: str = point_payouts.LEDGER_FROM) -> 
     return (end, start) if start > end else (start, end)
 
 
-def _back(start: str, end: str, point: str, pay: str, tab: str = "") -> str:
+def _back(start: str, end: str, point: str, pay: str, tab: str = "", cs: str = "") -> str:
     from urllib.parse import urlencode
     query = {"from": start, "to": end, "p": point, "pay": pay}
     if tab in TABS and tab != "due":
         query["tab"] = tab
+    if tab == "cash" and cs in point_cash.STATES and cs != "all":
+        query["cs"] = cs
     return PAGE + "?" + urlencode(query)
 
 
@@ -158,6 +160,9 @@ def register(app) -> None:
                 got[key] = round(got[key] + value, 2)
             if e["due"]:
                 got["due_items"].append("%d|%s" % (e["point_id"], e["item"]))
+        for pid, got in summary.items():               # «Рассчитан (всё)»: «Сняли с кассы» only against what is owed (net_cash)
+            mine = [e for e in found if e["point_id"] == pid and e["due"]]
+            got["pay"] = round(sum(e["due"] for e in point_payouts.net_cash(mine)), 2)
         for w in waiting:
             summary[w["point_id"]]["waiting"] = round(summary[w["point_id"]]["waiting"] + w["expected"], 2)
             summary[w["point_id"]]["waiting_pieces"] += int(w["pieces"] or 0)
@@ -169,6 +174,9 @@ def register(app) -> None:
         _cards(conn, {e["order"] for e in shown if e["order"]} | ({w["order"] for w in waiting} if tab == "waiting" else set()), cards)
         history = point_payouts.payments(conn, start, end, point_id) if tab == "history" else []
         closings = point_payouts.closings(conn, point_id) if tab == "history" else []
+        cs = request.args.get("cs", "") if request.args.get("cs", "") in point_cash.STATES else "all"
+        cash = point_cash.listing(conn, start, end, point_id, cs) if tab == "cash" else []
+        cash_waiting = sum(point_cash.waiting_count(conn).values())
         close_last = [c for c in point_payouts.closings(conn, point_id) if not c["cancelled_at"]][:1]
         return render_template("points_payouts.html", start=start, end=end, today=today, names=names, point_id=point_id, pay=pay, pays=PAYS,
                                tab=tab, tabs=TABS, waiting=waiting, waiting_sum=totals["waiting"],
@@ -179,11 +187,13 @@ def register(app) -> None:
                                back=_back(start, end, str(point_id or ""), pay, tab), fix_parts=order_report.FIX_PARTS,
                                adj=_adjust_fields(request.args), rates=point_payouts.rates_on(conn, today) if tab == "adjust" else {},
                                reasons=point_payouts.REASONS, cancelled_word=point_payouts.CANCELLED,
-                               filtered=start != default_from or end != today or point_id is not None or pay != "active")
+                               cash=cash, cs=cs, cash_states=point_cash.STATES, cash_waiting=cash_waiting,
+                               cash_sum=round(sum(c["amount"] for c in cash if c["state"] != "off"), 2),
+                               filtered=start != default_from or end != today or point_id is not None or pay != "active" or cs != "all")
 
     def _done():
         return redirect(_back(*_period(request.form, local_iso()[:10]), request.form.get("p", ""), request.form.get("pay", "active"),
-                              request.form.get("tab", "")))
+                              request.form.get("tab", ""), request.form.get("cs", "")))
 
     @app.route(PAGE + "/close")
     @login_required
@@ -269,7 +279,8 @@ def register(app) -> None:
         point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
         found = point_metrics.report(conn, start, end, point_id)
         return render_template("points_analytics.html", start=start, end=end, names=names, point_id=point_id, rows=found["rows"],
-                               total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES)
+                               total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES,
+                               cash_waiting=sum(point_cash.waiting_count(conn).values()))
 
     @app.route(PAGE + "/settle", methods=["POST"])
     @login_required
@@ -444,6 +455,35 @@ def register(app) -> None:
     def points_payouts_adjust_restore():
         """«Вернуть корректировку»: a cancelled correction counts again with its own sum."""
         return _adjust_change("restore")
+
+    @app.route(PAGE + "/cash/confirm", methods=["POST"])
+    @login_required
+    def points_payouts_cash_confirm():
+        """«Подтверждено офисом» of the checked withdrawals of the points («Сняли с кассы»): a mark only."""
+        conn = get_conn()
+        ids = [int(i) for i in request.form.getlist("cash") if i.isascii() and i.isdigit()]
+        try:
+            done = point_cash.confirm(conn, ids, local_iso(), author())
+            conn.commit()
+            flash("Подтверждено офисом: %d шт." % done)
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+        return _done()
+
+    @app.route(PAGE + "/cash/<int:cash_id>/cancel", methods=["POST"])
+    @login_required
+    def points_payouts_cash_cancel(cash_id):
+        """«Отменить снятие» with a reason: the sum is owed to the point again."""
+        conn = get_conn()
+        try:
+            amount = point_cash.cancel(conn, cash_id, request.form.get("reason", ""), local_iso(), author())
+            conn.commit()
+            flash("Снятие отменено: %s снова к выплате точке." % point_payouts._money(amount))
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+        return _done()
 
     @app.route(PAGE + "/request/<int:request_id>/close", methods=["POST"])
     @login_required

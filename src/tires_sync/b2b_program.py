@@ -4,11 +4,13 @@ A B2B client may work in three formats at once (ticks of the client, b2b_program
 «Выдаёт» (a point of issue of our orders) and «Передаёт» (hands its clients over to us). Only «Продаёт» acts here (model 1); «Выдаёт» and
 «Передаёт» are ticks only, their money comes with the next PR (b2b_program_month.kind «issued», the setting «hand_bonus» are kept for them).
 
-«Продаёт»: the client's price of a tyre = our price on Avito (the ad of the main account: its published price, else the same calculation
-as the feed, order_offers / pricing.position_price) minus the discount of the client's level, up to tens. The level of a month comes from
-the tyres the client BOUGHT in the month before (the sales of its catalog orders, «Выполнено» / «Отправлен в ТК», not reversed): the
-thresholds and the discounts are settings. The first month of a client is the setting «first» («Партнёр»); a level never falls more than
-one step a month; the office may set a month's level by hand with a reason (the journal). A hidden guard per position: our earning of a tyre
+«Продаёт»: the client's price of a tyre = our price of the brand by the conditions of an Avito channel (the base of «Каналы продаж →
+Панель клиента (B2B)», by default the main account 1; pricing.position_price with that account's settings, the feed's rule) × (1 − the
+discount of the client's level) (channels.b2b_level_pct, the owner 2026-12-08 «вариант Б»), up to tens. A brand switched on in the panel
+with no condition goes at the supplier's price. The level of a month comes from the month before: N orders OR M tyres the client BOUGHT
+(the sales of its catalog orders, «Выполнено» / «Отправлен в ТК», not reversed); four levels Старт / Партнёр / Ключевой / Флагман, the
+thresholds and the discounts are settings. The first month of a client is the setting «first»; a level never falls more than one step a
+month; the administrator may set a month's level by hand with a reason or pin a level («закрепить»: the recount does not change it). A hidden guard per position: our earning of a tyre
 — (the client's price − MIM) + MIM × «Итого %» of «Условия расчёта» (calc_terms.pick as it counts: the order card's rule) — is never below
 `guard_pct` % of MIM: the discount shrinks to it, the client sees only its price.
 
@@ -29,13 +31,16 @@ from . import store, users
 
 SETTINGS_KEY = "b2b_program"
 # the owner's figures of 2026-12-07 as the first values of the settings (changed in «B2B → Программы»; the program itself is off)
+# 2026-12-08 (the owner): «от N заказов ИЛИ M шин в месяц», the discount of the price; «Флагман» approved with these figures
 DEFAULTS = {"on": False,
-            "tiers": [{"code": "start", "name": "Старт", "from": 0, "pct": 2.0},
-                      {"code": "partner", "name": "Партнёр", "from": 12, "pct": 3.0},
-                      {"code": "key", "name": "Ключевой", "from": 36, "pct": 4.0}],
+            "tiers": [{"code": "start", "name": "Старт", "from": 0, "orders": 0, "pct": 1.5},
+                      {"code": "partner", "name": "Партнёр", "from": 20, "orders": 5, "pct": 3.0},
+                      {"code": "key", "name": "Ключевой", "from": 36, "orders": 10, "pct": 4.0},
+                      {"code": "flagman", "name": "Флагман", "from": 72, "orders": 20, "pct": 5.0}],
             "first": "partner", "guard_pct": 3.0,
             "hand_bonus": ""}                    # «Передаёт» (the next PR): the sum is not approved yet — empty
-CODES = ("start", "partner", "key")
+CODES = ("start", "partner", "key", "flagman")
+ORDERS_MAX = 1000
 PCT_MAX = 30.0
 GUARD_MAX = 50.0
 FROM_MAX = 10000
@@ -44,7 +49,7 @@ REASON_MAX = 300
 MODELS = (("sells", "Продаёт", "покупает у нас по цене ниже Авито и продаёт своим клиентам"),
           ("issues", "Выдаёт", "пункт выдачи наших заказов — расчёт за выдачу появится следующим этапом"),
           ("hands", "Передаёт", "передаёт нам своих клиентов — бонус появится следующим этапом"))
-SOURCES = {"first": "первый месяц", "recount": "пересчёт 1-го числа", "manual": "вручную"}
+SOURCES = {"first": "первый месяц", "recount": "пересчёт 1-го числа", "manual": "вручную", "pinned": "закреплён"}
 CANCELLED = "Отменён"
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _NUMBER = re.compile(r"^\d{1,5}(?:[.,]\d{1,2})?$")
@@ -70,8 +75,13 @@ def settings(conn) -> dict:
         for key in ("on", "first", "guard_pct", "hand_bonus"):
             if key in saved:
                 out[key] = saved[key]
-        if isinstance(saved.get("tiers"), list) and len(saved["tiers"]) == len(CODES):
-            out["tiers"] = saved["tiers"]
+        if isinstance(saved.get("tiers"), list):              # by the code: a level saved before (3 levels, no orders) keeps its figures
+            by_code = {t.get("code"): t for t in saved["tiers"] if isinstance(t, dict)}
+            out["tiers"] = [dict(d, **{k: v for k, v in by_code.get(d["code"], {}).items() if k in d}) for d in out["tiers"]]
+            for i in range(1, len(out["tiers"])):              # an old «Ключевой» from ≥ 72: the thresholds still grow
+                for key in ("from", "orders"):
+                    if int(out["tiers"][i][key]) <= int(out["tiers"][i - 1][key]):
+                        out["tiers"][i][key] = int(out["tiers"][i - 1][key]) + 1
     return out
 
 
@@ -106,9 +116,14 @@ def clean_settings(form, current: dict) -> dict:
         pct = _number(form.get("pct_" + code), "pct_" + code, 0, PCT_MAX, "Скидка уровня: число от 0 до %g %%." % PCT_MAX)
         low = 0 if i == 0 else int(_number(form.get("from_" + code), "from_" + code, 1, FROM_MAX,
                                            "Порог уровня: целое число шин от 1 до %d." % FROM_MAX))
-        tiers.append({"code": code, "name": name, "from": low, "pct": pct})
-    if not tiers[0]["from"] < tiers[1]["from"] < tiers[2]["from"]:
-        raise ProgramError("Пороги уровней должны расти: «%s» больше «%s»." % (tiers[2]["name"], tiers[1]["name"]), "from_key")
+        few = 0 if i == 0 else int(_number(form.get("orders_" + code), "orders_" + code, 1, ORDERS_MAX,
+                                           "Порог уровня: целое число заказов от 1 до %d." % ORDERS_MAX))
+        tiers.append({"code": code, "name": name, "from": low, "orders": few, "pct": pct})
+    for i in range(1, len(tiers)):
+        for key, field in (("from", "from_"), ("orders", "orders_")):
+            if not tiers[i - 1][key] < tiers[i][key]:
+                raise ProgramError("Пороги уровней должны расти: «%s» больше «%s»." % (tiers[i]["name"], tiers[i - 1]["name"]),
+                                   field + tiers[i]["code"])
     out["tiers"] = tiers
     first = str(form.get("first") or "")
     out["first"] = first if first in CODES else current["first"]
@@ -194,50 +209,66 @@ def next_month(month: str) -> str:
     return "%04d-%02d" % ((y + 1, 1) if m == 12 else (y, m + 1))
 
 
-def _sale_ids(conn, login: str) -> List[int]:
-    ids: List[int] = []
-    for (raw,) in conn.execute("SELECT c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ? "
-                               "AND EXISTS (SELECT 1 FROM b2b_program_line l WHERE l.order_id = so.order_id)", (users.normalize(login),)):
+def _order_sales(conn, login: str) -> Dict[int, List[int]]:
+    """Each catalog order of the client priced by «Продаёт» → the ids of its sales."""
+    out: Dict[int, List[int]] = {}
+    for order_id, raw in conn.execute("SELECT c.id, c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ? "
+                                      "AND EXISTS (SELECT 1 FROM b2b_program_line l WHERE l.order_id = so.order_id)", (users.normalize(login),)):
         try:
-            ids += [int(i) for i in json.loads(raw or "[]") if int(i) > 0]
+            ids = [int(i) for i in json.loads(raw or "[]") if int(i) > 0]
         except (TypeError, ValueError):
             continue
-    return ids
+        if ids:
+            out[int(order_id)] = ids
+    return out
+
+
+def counts(conn, login: str, month: str) -> Tuple[int, int]:
+    """(orders, tyres) the client bought in the month by the program: the pieces of the live sales (not reversed) of its catalog orders
+    priced by «Продаёт» (b2b_program_line; written on «Выполнено» / «Отправлен в ТК», the day of the sale); an order counts in the month
+    of a sale of it with pieces."""
+    orders_n = tyres = 0
+    for ids in _order_sales(conn, login).values():
+        got = 0
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            got += conn.execute("SELECT COALESCE(SUM(pieces), 0) FROM sale WHERE reversed_at IS NULL AND substr(day, 1, 7) = ? AND id IN (%s)"
+                                % ",".join("?" * len(chunk)), [month] + chunk).fetchone()[0]
+        if got > 0:
+            orders_n += 1
+            tyres += int(got)
+    return orders_n, tyres
 
 
 def bought(conn, login: str, month: str) -> int:
-    """Tyres the client bought in the month by the program: the pieces of the sales of its catalog orders priced by «Продаёт»
-    (b2b_program_line; written on «Выполнено» / «Отправлен в ТК», the day of the sale), a reversed sale not counted."""
-    ids = _sale_ids(conn, login)
-    total = 0
-    for i in range(0, len(ids), 500):
-        chunk = ids[i:i + 500]
-        total += conn.execute("SELECT COALESCE(SUM(pieces), 0) FROM sale WHERE reversed_at IS NULL AND substr(day, 1, 7) = ? AND id IN (%s)"
-                              % ",".join("?" * len(chunk)), [month] + chunk).fetchone()[0]
-    return int(total)
+    """Tyres the client bought in the month by the program (counts)."""
+    return counts(conn, login, month)[1]
 
 
-def tier_by_count(s: dict, count: int) -> str:
+def tier_by_count(s: dict, count: int, orders_n: int = 0) -> str:
+    """The highest level reached by the tyres OR by the orders of a month (the owner 2026-12-08)."""
     code = CODES[0]
     for t in s["tiers"]:
-        if count >= int(t["from"]):
+        need_orders = int(t.get("orders") or 0)
+        if count >= int(t["from"]) or (need_orders and orders_n >= need_orders):
             code = t["code"]
     return code
 
 
-def step(s: dict, was: str, count: int) -> str:
-    """The level of the next month: by the tyres bought; up any number of steps, down one step at most."""
-    got = CODES.index(tier_by_count(s, count))
+def step(s: dict, was: str, count: int, orders_n: int = 0) -> str:
+    """The level of the next month: by the tyres or the orders bought; up any number of steps, down one step at most."""
+    got = CODES.index(tier_by_count(s, count, orders_n))
     before = CODES.index(was) if was in CODES else 0
     return CODES[got] if got >= before else CODES[max(got, before - 1)]
 
 
 def _stored(conn, login: str, month: str) -> Optional[dict]:
-    row = conn.execute("SELECT tier, count, source, reason, at, author FROM b2b_program_month WHERE login = ? AND month = ? AND kind = 'bought'",
-                       (login, month)).fetchone()
+    row = conn.execute("SELECT tier, count, source, reason, at, author, orders FROM b2b_program_month WHERE login = ? AND month = ? "
+                       "AND kind = 'bought'", (login, month)).fetchone()
     if row is None:
         return None
-    return {"month": month, "code": row[0], "count": row[1], "source": row[2], "reason": row[3], "at": row[4], "author": row[5], "stored": True}
+    return {"month": month, "code": row[0], "count": row[1], "source": row[2], "reason": row[3], "at": row[4], "author": row[5],
+            "orders": row[6], "stored": True}
 
 
 def _first_month(conn, login: str) -> Optional[str]:
@@ -249,11 +280,28 @@ def _computed(conn, login: str, month: str, s: dict) -> dict:
     """The level of the month by the rule (its own stored row not looked at): the first month or the step from the month before."""
     first = _first_month(conn, login)
     if first is None or month <= first:
-        return {"month": month, "code": s["first"], "count": 0, "source": "first", "reason": "", "stored": False}
+        return {"month": month, "code": s["first"], "count": 0, "orders": 0, "source": "first", "reason": "", "stored": False}
     was = tier_of(conn, login, prev_month(month), s)
-    count = bought(conn, login, prev_month(month))
-    return {"month": month, "code": step(s, was["code"], count), "count": count, "source": "recount", "reason": "", "stored": False,
-            "was": was["code"]}
+    orders_n, count = counts(conn, login, prev_month(month))
+    return {"month": month, "code": step(s, was["code"], count, orders_n), "count": count, "orders": orders_n, "source": "recount",
+            "reason": "", "stored": False, "was": was["code"]}
+
+
+def pin_of(conn, login: str) -> Optional[dict]:
+    """The level the administrator pinned to the client («закрепить», a priority over the recount) or None."""
+    row = conn.execute("SELECT pin_tier, pin_since, pin_reason FROM b2b_program_client WHERE login = ?", (users.normalize(login),)).fetchone()
+    if not row or row[0] not in CODES:
+        return None
+    return {"code": row[0], "since": row[1], "reason": row[2]}
+
+
+def _pinned(conn, login: str, month: str) -> Optional[dict]:
+    pin = pin_of(conn, login)
+    if pin is None or month < (pin["since"] or ""):
+        return None
+    stored = _stored(conn, login, month) or {}
+    return {"month": month, "code": pin["code"], "count": stored.get("count", 0), "orders": stored.get("orders", 0), "source": "pinned",
+            "reason": pin["reason"], "stored": True, "pinned": True}
 
 
 def tier_of(conn, login: str, month: str, s: Optional[dict] = None) -> dict:
@@ -261,7 +309,7 @@ def tier_of(conn, login: str, month: str, s: Optional[dict] = None) -> dict:
     (the recount has not run yet: the same figures it will write)."""
     s = s or settings(conn)
     login = users.normalize(login)
-    found = _stored(conn, login, month) or _computed(conn, login, month, s)
+    found = _pinned(conn, login, month) or _stored(conn, login, month) or _computed(conn, login, month, s)
     return dict(found, name=tier_info(s, found["code"])["name"], pct=float(tier_info(s, found["code"])["pct"]))
 
 
@@ -273,10 +321,12 @@ def recount(conn, month: str, now: str, apply: bool = True) -> List[dict]:
     out = []
     for login in sellers(conn):
         stored = _stored(conn, login, month)
-        computed = _computed(conn, login, month, s)
+        computed = _pinned(conn, login, month) or _computed(conn, login, month, s)     # a pinned level is written as it is
         if apply and stored is None:
-            conn.execute("INSERT OR IGNORE INTO b2b_program_month (login, month, kind, tier, count, source, reason, at, author) "
-                         "VALUES (?, ?, 'bought', ?, ?, ?, '', ?, 'system')", (login, month, computed["code"], computed["count"], computed["source"], now))
+            conn.execute("INSERT OR IGNORE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
+                         "VALUES (?, ?, 'bought', ?, ?, ?, ?, ?, ?, 'system')",
+                         (login, month, computed["code"], computed["count"], computed.get("orders", 0), computed["source"],
+                          computed["reason"] if computed["source"] == "pinned" else "", now))
         out.append({"login": login, "stored": stored, "computed": computed,
                     "now": (stored or computed)["code"] if apply else computed["code"],
                     "changed": stored is not None and stored["code"] != computed["code"]})
@@ -293,11 +343,46 @@ def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: 
     reason = " ".join(str(reason or "").split())[:REASON_MAX]
     if not reason:
         raise ProgramError("Напишите причину: она попадёт в журнал.", "reason")
+    if pin_of(conn, login) is not None:
+        raise ProgramError("Уровень закреплён: сначала снимите закрепление.", "tier")
     s = settings(conn)
     was = tier_of(conn, login, month, s)
-    conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, source, reason, at, author) "
-                 "VALUES (?, ?, 'bought', ?, ?, 'manual', ?, ?, ?)", (login, month, code, was.get("count", 0), reason, now, author))
+    conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
+                 "VALUES (?, ?, 'bought', ?, ?, ?, 'manual', ?, ?, ?)",
+                 (login, month, code, was.get("count", 0), was.get("orders", 0), reason, now, author))
     store.write_audit(conn, now, author, "b2b_program_tier", {"login": login, "month": month, "was": was["code"], "now": code, "reason": reason})
+
+
+def set_pin(conn, login: str, code: str, reason, month: str, now: str, author: str) -> bool:
+    """«Закрепить уровень» (the owner 2026-12-08: the administrator sets the level and its priority): from `month` on the client has the
+    level `code` whatever it bought, the recount of the 1st does not change it; a reason is needed. `code` '' — «Снять закрепление»: the
+    month stays at the pinned level (written), the recount goes on from it next month. The journal: b2b_program_pin. False: nothing changed."""
+    login = users.normalize(login)
+    reason = " ".join(str(reason or "").split())[:REASON_MAX]
+    was = pin_of(conn, login)
+    if code:
+        if code not in CODES:
+            raise ProgramError("Выберите уровень.", "pin")
+        if not reason:
+            raise ProgramError("Напишите причину: она попадёт в журнал.", "pin_reason")
+        if was and was["code"] == code:
+            return False
+        conn.execute("INSERT INTO b2b_program_client (login, pin_tier, pin_since, pin_reason, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT (login) DO UPDATE SET pin_tier = excluded.pin_tier, pin_since = excluded.pin_since, "
+                     "pin_reason = excluded.pin_reason, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                     (login, code, month, reason, now, author))
+    else:
+        if was is None:
+            return False
+        month_row = _stored(conn, login, month) or {}
+        conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
+                     "VALUES (?, ?, 'bought', ?, ?, ?, 'pinned', ?, ?, ?)",
+                     (login, month, was["code"], month_row.get("count", 0), month_row.get("orders", 0), was["reason"], now, author))
+        conn.execute("UPDATE b2b_program_client SET pin_tier = '', pin_since = '', pin_reason = '', updated_at = ?, updated_by = ? WHERE login = ?",
+                     (now, author, login))
+    store.write_audit(conn, now, author, "b2b_program_pin", {"login": login, "month": month, "was": was["code"] if was else "",
+                                                             "now": code, "reason": reason})
+    return True
 
 
 def history(conn, login: str, limit: int = 24) -> List[dict]:
@@ -313,14 +398,18 @@ def progress(conn, login: str, today: str, s: Optional[dict] = None) -> dict:
     s = s or settings(conn)
     month = month_of(today)
     now = tier_of(conn, login, month, s)
-    count = bought(conn, login, month)
-    nxt = step(s, now["code"], count)
-    goals = [{"name": t["name"], "code": t["code"], "left": int(t["from"]) - count} for t in s["tiers"][CODES.index(nxt) + 1:]]
+    orders_n, count = counts(conn, login, month)
+    nxt = now["code"] if now.get("pinned") else step(s, now["code"], count, orders_n)
+    goals = [{"name": t["name"], "code": t["code"], "left": int(t["from"]) - count,
+              "left_orders": max(0, int(t.get("orders") or 0) - orders_n)} for t in s["tiers"][CODES.index(nxt) + 1:]
+             if not now.get("pinned")]                                  # a pinned level: the recount does not change it, no goals
     upper = goals[0] if goals else None
     top = int(tier_info(s, upper["code"])["from"]) if upper else 0
-    return {"month": month, "tier": now, "bought": count, "next": tier_info(s, nxt), "next_month": next_month(month),
-            "goals": goals, "upper": upper, "left": upper["left"] if upper else 0,
-            "bar": min(100, round(100 * count / top)) if top else 100,
+    top_orders = int(tier_info(s, upper["code"]).get("orders") or 0) if upper else 0
+    bar = max(round(100 * count / top) if top else 0, round(100 * orders_n / top_orders) if top_orders else 0) if upper else 100
+    return {"month": month, "tier": now, "bought": count, "orders": orders_n, "next": tier_info(s, nxt), "next_month": next_month(month),
+            "goals": goals, "upper": upper, "left": upper["left"] if upper else 0, "pinned": bool(now.get("pinned")),
+            "bar": min(100, bar),
             "issued": None}                                            # «Выдаёт»: the next PR
 
 
@@ -337,6 +426,12 @@ def floor_of(mim: float, earn_pct: float, guard_pct: float) -> int:
     return _up_to_tens(max(Decimal(str(mim)), by_rule))
 
 
+def level_price(rec: int, pct: float) -> int:
+    """Our Avito price × (1 − the level's %), up to tens (channels.b2b_level_pct: the one rule of the level's discount)."""
+    from .channels import b2b_level_pct
+    return _up_to_tens(Decimal(str(rec)) * (Decimal(1) + Decimal(str(b2b_level_pct(0.0, pct))) / Decimal(100)))
+
+
 def program_price(rec: Optional[int], mim: float, pct: float, earn_pct: float, guard_pct: float) -> Optional[Tuple[int, bool]]:
     """(the client's price, the guard acted) of one tyre: `rec` (our Avito price) − the level's `pct`, up to tens, never below floor_of.
     None: no Avito price, no purchase, or the Avito price itself below the floor (an old or an own price: not sold by the program)."""
@@ -345,7 +440,7 @@ def program_price(rec: Optional[int], mim: float, pct: float, earn_pct: float, g
     floor = floor_of(mim, earn_pct, guard_pct)
     if int(rec) < floor:
         return None
-    price = _up_to_tens(Decimal(str(rec)) * (Decimal(1) - Decimal(str(pct)) / Decimal(100)))
+    price = level_price(rec, pct)
     guarded = price < floor
     return (min(max(price, floor), int(rec)), guarded)
 
@@ -358,23 +453,29 @@ class Pricer:
     day: str
     tier: str
     _conn: object = None
-    _ads: Optional[Dict[str, int]] = None
     _eff: object = None
+    _plus: Optional[frozenset] = None
     _terms: Optional[list] = None
     _pricing: object = None
 
-    def rec(self, offer) -> Optional[int]:
-        """Our price of one tyre on Avito: the main account's published ad, else the same calculation as its feed."""
+    def _priced(self, offer) -> Tuple[Optional[int], bool]:
+        """(our price of one tyre by the conditions of the Avito channel, it is the supplier's price): the feed's rule of the base account
+        of «Панель клиента (B2B)» (by default the main one); a brand switched on in the panel with no condition — the supplier's price,
+        up to tens (True)."""
         from .pricing import position_price
-        if self._ads is None:
+        if self._plus is None:
             self._load()
-        price = self._ads.get(str(offer.goods_id))
-        if price:
-            return int(price)
         try:
-            return position_price(offer, self._eff) if self._eff is not None else None
+            price = position_price(offer, self._eff) if self._eff is not None else None
         except Exception:
-            return None
+            price = None
+        if price is None and offer.brand_key in self._plus and offer.base_price and offer.base_price > 0:
+            return _up_to_tens(Decimal(str(offer.base_price))), True
+        return price, False
+
+    def rec(self, offer) -> Optional[int]:
+        """Our price of one tyre by the conditions of the Avito channel (the recommended price the client sees)."""
+        return self._priced(offer)[0]
 
     def earn_pct(self, offer) -> float:
         """«Итого %» of «Условия расчёта» for the position as it counts (bonus or discount brand): the order card's rule; none → 0."""
@@ -387,35 +488,34 @@ class Pricer:
         return float(term["supplier_counted"] + term["our_pct"]) if term else 0.0
 
     def _load(self) -> None:
-        from . import connections, order_offers
+        from . import channels, connections, order_offers
         from .settings_store import active_settings
-        self._ads, self._eff = {}, None
+        self._eff, self._plus = None, frozenset()
         try:
-            account = order_offers.account_for(self._conn)
+            self._plus = channels.b2b_terms(self._conn).plus
+            account = channels.account_of(channels.b2b_base(self._conn))
+            if account is None:
+                account = order_offers.account_for(self._conn)             # by default the main account (1)
             general = active_settings(self._conn)
         except Exception:
             return
-        if account is None:
-            self._eff = general
-            return
-        self._eff = connections.effective_settings(self._conn, account, general)
-        acc = connections.get_account(self._conn, account)
-        if acc is not None and acc["feed_mode"] != "mirror":
-            self._ads = {str(g): int(p) for g, p in self._conn.execute(
-                "SELECT goods_id, price FROM published_state WHERE account_id = ? AND price > 0", (account,))}
+        self._eff = general if account is None else connections.effective_settings(self._conn, account, general)
 
     def below_floor(self, offer) -> Optional[dict]:
         """{"rec", "floor"} when our Avito price of the position is below the partner's floor (the office's list «не показываются»)."""
-        rec = self.rec(offer)
+        rec, supplier = self._priced(offer)
         mim = float(offer.base_price or 0)
-        if not rec or mim <= 0:
+        if not rec or mim <= 0 or supplier:
             return None
         floor = floor_of(mim, self.earn_pct(offer), self.guard_pct)
         return {"rec": int(rec), "floor": floor} if int(rec) < floor else None
 
     def price(self, offer) -> Optional[Tuple[int, int, bool]]:
         """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program)."""
-        rec = self.rec(offer)
+        rec, supplier = self._priced(offer)
+        if supplier:                       # a brand with no condition: the supplier's price, no level's discount; the guard still acts
+            floor = floor_of(float(offer.base_price), self.earn_pct(offer), self.guard_pct)
+            return (max(int(rec), floor), max(int(rec), floor), floor > int(rec))
         got = program_price(rec, float(offer.base_price or 0), self.pct, self.earn_pct(offer), self.guard_pct)
         return None if got is None else (got[0], int(rec), got[1])
 

@@ -42,6 +42,10 @@
 {% if income_switch %}<form method="post" action="/orders/report/rates" class="row" style="gap:var(--s-3);align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="point_income">
 <label><input type="checkbox" name="on" value="1"{% if income_shown %} checked{% endif %}> Показывать точкам страницу дохода</label>
 <button class="btn btn--primary">Сохранить</button></form>{% endif %}
+<p class="sub" style="margin-top:var(--s-3)" data-cash-over>«Сняли с кассы»: точка может снять не больше «К выплате» + <b>{{ cash_over|money }}</b>. Если сняла больше, чем к выплате, — у точки долг, он гасится следующими начислениями.</p>
+{% if income_switch %}<form method="post" action="/orders/report/rates" class="row" style="gap:var(--s-3);align-items:flex-end" data-once data-cash-over-form><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="cash_over">
+<label class="field"><span class="label">Сверх «К выплате», ₽</span><input class="input" name="cash_over" inputmode="decimal" style="max-width:9rem" value="{{ '%g'|format(cash_over) }}" required></label>
+<button class="btn btn--primary">Сохранить порог</button></form>{% endif %}
 </div></section>
 <section class="card" style="margin-top:var(--s-4)"><div class="card-body"><h2>Подписи долей</h2>
 <p class="sub">Как подписать две доли чистой прибыли в «Отчёте по заказам», в аналитике и в файле «Скачать CSV» (сейчас «{{ labels.owner }}» и «{{ labels.partner }}»).{% if can_post("orders_report_rates") %} Пустое поле: имя пользователя с ролью «Администратор» или «Партнёр», а если его нет, «{{ label_defaults.owner }}» или «{{ label_defaults.partner }}». На деньги не влияет.{% endif %}</p>

@@ -323,6 +323,7 @@ for _section, _endpoints in {
               "b2b_client_status", "b2b_contact_save", "b2b_contact_remove", "b2b_client_addresses", "b2b_address_save",   # the owner
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
+              "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
               "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
@@ -336,7 +337,7 @@ for _section, _endpoints in {
              "whatsnew_page",                           # «Что нового» (routes_whatsnew): every role, its own items
              "tasks_feed",                              # the sound of one's own tasks «Позвонить…» (order_call.sounds): read-only
              "settings_notify_mine"),                   # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
-    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
+    "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_income_cash", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
                 "mypoint_handover_cancel",              # «Отменить передачу» of a request (chat_handover, 2026-12-05)
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
@@ -347,7 +348,7 @@ for _section, _endpoints in {
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
              "shop_order_cancel",                                                                                    # its early order cancelled
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
-             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order"),   # «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
+             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"),   # «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -437,6 +438,8 @@ SECTION_OF.update(points_payouts_close_page="analytics", points_payouts_close="o
 NEEDS.update(points_payouts_close="money", points_payouts_close_cancel="money")
 SECTION_OF.update(points_payouts_adjust_preview="analytics", points_payouts_adjust_cancel="orders", points_payouts_adjust_restore="orders")   # «Корректировка»
 NEEDS.update(points_payouts_adjust_cancel="money", points_payouts_adjust_restore="money")
+SECTION_OF.update(points_payouts_cash_confirm="orders", points_payouts_cash_cancel="orders")    # «Снятия с кассы» (point_cash): the money right
+NEEDS.update(points_payouts_cash_confirm="money", points_payouts_cash_cancel="money")
 # «Уведомления точек» and «Сводки» (routes_point_notify, the owner 2026-11-25): the point its own (POINT_PAGES); the office looks and
 # switches on «Настройки → Уведомления» (forms to /points/notify; «Заказы»: «смотреть» to look, «менять» to switch — the observer looks only)
 SECTION_OF.update(mypoint_notify="mypoint", mypoint_notify_tasks="mypoint", mypoint_notify_ask="mypoint", mypoint_notify_answer="mypoint", mypoint_notices="mypoint",
@@ -541,6 +544,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_partial",                            # «Частично»: the partial issue of its own order (№78)
                          "mypoint_income",                             # «Доход»: its own sums, while the owner's switch is on (ТЗ 80)
                          "mypoint_income_request",                     # «Вычли с кассы и получили бонусы»: a request to the office (ТЗ 95)
+                         "mypoint_income_cash",                        # «Сняли с кассы»: its own withdrawal (point_cash, ТЗ стр. 107)
                          "order_label_file",                           # «Скачать этикетки» of its own orders to another city (2026-11-02)
                          "mypoint_notify", "mypoint_notify_ask", "mypoint_notify_answer",   # its own notifications (2026-11-25)
                          "mypoint_notify_tasks",                       # its own switch of the sound of the office's tasks (2026-11-28)
@@ -552,7 +556,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
-                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order"})
+                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
