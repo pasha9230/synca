@@ -114,7 +114,7 @@ def client_price(terms: Terms, offer) -> Optional[int]:
     pct = _pct(client_pct(terms.rows.get(bare_brand(offer.brand_key), EMPTY), diameter, None if our is None else float(our)))
     if pct is None:
         return None
-    pct = b2b_level_pct(pct)                            # the client's level: TODO, the very same % for now
+    pct = b2b_level_pct(pct)                            # no level here: the conditions' price; «Продаёт» prices by b2b_program
     return final_price(offer.base_price, PricingRule(pct, pct), offer.diameter, step=TENS)
 
 

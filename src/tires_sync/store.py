@@ -1354,6 +1354,11 @@ def _migrate(conn) -> None:
                         ("outcome", "TEXT NOT NULL DEFAULT ''"), ("outcome_at", "TEXT"), ("outcome_by", "TEXT NOT NULL DEFAULT ''")):
         _add_column(conn, "chat_handover", column, ddl)
     conn.execute("CREATE INDEX IF NOT EXISTS chat_handover_open ON chat_handover (outcome, taken_at)")
+    # «B2B → Программы» (2026-12-08): the orders of the month a level was counted by (the level: N orders OR M tyres) and the level the
+    # administrator pinned to a client («закрепить»: it acts from pin_since on, the recount does not change it; '' — not pinned)
+    _add_column(conn, "b2b_program_month", "orders", "INTEGER NOT NULL DEFAULT 0")
+    for column in ("pin_tier", "pin_since", "pin_reason"):
+        _add_column(conn, "b2b_program_client", column, "TEXT NOT NULL DEFAULT ''")
     # «Списание КМ → Файлы» (km_files, the owner 2026-12-08): a file not sent deleted by a person (status «deleted», its files emptied);
     # the record stays for «История» with who and when
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")

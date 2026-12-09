@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from flask import current_app, g, make_response, render_template
+from flask import current_app, g, make_response, render_template, request
 
 from .. import users, whatsnew
 from .common import current_user, get_conn, now_iso
@@ -41,6 +41,7 @@ def register(app) -> None:
         if role == "client":
             from .. import shop_cart
             values["cart_count"] = len(shop_cart.cart(conn, user["login"]))
+            values["tab"] = "tour" if request.args.get("tab") == "tour" else "updates"     # «Обновления» / «Экспресс-тур» (2026-12-08)
         try:                                                                 # before the menu is drawn: no dot on the page that reads it
             whatsnew.mark_seen(conn, user["login"], role, shown, now_iso(), on)
             g.whatsnew_dot = False

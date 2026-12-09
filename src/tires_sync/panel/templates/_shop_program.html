@@ -4,9 +4,9 @@
 {% if program %}{% set p = program.progress %}{% set m = program.month %}
 <section class="card card-body shop-program" data-program>
 <h2>Ваш уровень: <b data-tier>{{ p.tier.name }}</b></h2>
-<p>Скидка от рекомендованной цены — до {{ "%g"|format(p.tier.pct)|replace('.', ',') }} %. Уровень пересчитывается 1-го числа по шинам, купленным за месяц.</p>
-<p data-bought>Куплено шин в этом месяце: <b>{{ p.bought }}</b>. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} ваш уровень будет «{{ p.next.name }}».
-{% for g in p.goals %}{% if loop.first %}Чтобы{% else %},{% endif %} {{ "сохранить" if g.code == p.tier.code else "получить" }} «{{ g.name }}» — ещё <b{% if loop.first %} data-left{% endif %}>{{ g.left }}</b> шин{% if loop.last %}.{% endif %}{% endfor %}{% if not p.goals %}Это высший уровень.{% endif %}</p>
+<p>Скидка от рекомендованной цены — до {{ "%g"|format(p.tier.pct)|replace('.', ',') }} %. Уровень пересчитывается 1-го числа по заказам или шинам, купленным за месяц.</p>
+<p data-bought>Куплено в этом месяце: <b>{{ p.orders }}</b> {{ "заказ" if p.orders % 10 == 1 and p.orders % 100 != 11 else "заказа" if p.orders % 10 in (2, 3, 4) and p.orders % 100 not in (12, 13, 14) else "заказов" }}, <b>{{ p.bought }}</b> шин. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} ваш уровень будет «{{ p.next.name }}».
+{% for g in p.goals %}{% if loop.first %}Чтобы{% else %},{% endif %} {{ "сохранить" if g.code == p.tier.code else "получить" }} «{{ g.name }}» — ещё <b>{{ g.left_orders }}</b> зак. или <b{% if loop.first %} data-left{% endif %}>{{ g.left }}</b> шин{% if loop.last %}.{% endif %}{% endfor %}{% if not p.goals %}{% if p.pinned %}Уровень закреплён за вами.{% else %}Это высший уровень.{% endif %}{% endif %}</p>
 {% if p.upper %}<progress class="shop-program-bar" max="100" value="{{ p.bar }}" aria-label="Прогресс до уровня {{ p.upper.name }}">{{ p.bar }} %</progress>{% endif %}
 </section>
 <section class="card card-body shop-program" data-program-month>
