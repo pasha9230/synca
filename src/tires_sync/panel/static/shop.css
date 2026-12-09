@@ -595,3 +595,37 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop-pick{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
 .shop2-need-addr{margin:0 0 8px}
 @media (max-width:720px){.shop .shop-logo{font-size:20px}.shop .shop-radio-card{min-height:44px}}
+
+/* «Поделиться», «Ваша цена», «Заявки покупателей», the buyer's page (the owner 2026-12-08) */
+.shop .shop-sell{display:block;font-size:13px;color:var(--cl-text-2)}
+.shop .shop-tick{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer}
+.shop .shop-tick input{width:20px;height:20px}
+.shop .shop-tile{position:relative}
+.shop .shop-tile>.shop-tick{position:absolute;top:2px;left:2px;z-index:1;background:#fff;border-radius:8px}
+.shop .shop-share-bar{position:sticky;bottom:8px;z-index:5;display:none;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;padding:8px 12px;border:1px solid var(--cl-border);border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.shop .shop-share-bar .btn{min-height:44px}
+.shop .shop-share-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.shop .shop-share-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.shop .shop-share-actions .btn,.shop .shop-sheet-share .btn{min-height:44px}
+.shop .shop-sheet-share{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.shop .shop-hand{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.shop .shop-rule{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.shop .shop-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.shop .shop-inbox{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:inherit}
+.shop .shop-inbox .shop-count{position:absolute;top:2px;right:0}
+.shop-buyer .shop-buyer-seller{font-weight:600;margin-left:auto}
+.shop-buyer .shop-buyer-item{display:flex;gap:12px;align-items:flex-start;margin-bottom:8px}
+.shop-buyer .shop-buyer-item.is-gone{opacity:.6}
+.shop-buyer .shop-buyer-ph{flex:none;width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:#f6f7f9;border-radius:8px;overflow:hidden}
+.shop-buyer .shop-buyer-ph img{max-width:100%;max-height:100%;object-fit:contain}
+.shop-buyer .shop-buyer-txt h2{font-size:16px;margin:0 0 4px}
+.shop-buyer .shop-buyer-txt p{margin:0 0 4px}
+.shop-buyer .shop-buyer-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.shop-buyer .btn{min-height:44px}
+@media (max-width:720px){.shop-buyer .shop-buyer-ph{width:72px;height:72px}}
+/* the count of the ticks without a script: a CSS counter of the ticks above the bar; the bar shows once something is ticked */
+.shop .shop-results{counter-reset:shop-share}
+.shop .shop-results [data-share-tick]:checked{counter-increment:shop-share}
+.shop .shop-share-n::after{content:counter(shop-share)}
+.shop .shop-results:has([data-share-tick]:checked) .shop-share-bar{display:flex}
+@supports not selector(:has(*)){.shop .shop-share-bar{display:flex}}
