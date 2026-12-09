@@ -8,7 +8,7 @@ import sqlite3
 from flask import abort, flash, redirect, render_template, request
 
 from .. import mail_book
-from .. import km_auto, km_done, km_files, km_mark, km_queue, order_points as points_store
+from .. import km_auto, km_done, km_edited, km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
 from .common import author, get_conn, has_right, login_required
 from .routes_orders import local_iso, local_now
@@ -67,6 +67,11 @@ def _pick_args(form):
     return {"since": day("from"), "until": day("to"), "older": int(older) if older.isascii() and older.isdigit() and len(older) <= 4 else None}
 
 
+def _day_form(value):
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
+
+
 def register(app) -> None:
     @app.route("/orders/km")
     @login_required
@@ -113,7 +118,7 @@ def register(app) -> None:
         elif tab == "schedule":
             data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
                         vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
-                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), next_file=_next_file(conn, today) if request.args.get("preview") == "1" else None,
+                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), brands=km_auto.brands_text(conn), builtin=km_files.BRANDS, next_file=_next_file(conn, today) if request.args.get("preview") == "1" else None,
                         asked=request.args.get("preview") == "1", mail_defaults=mail_book.defaults_text(conn, "km"))
         else:
             unreal = km_queue.unrealized(conn, today)
@@ -282,6 +287,70 @@ def register(app) -> None:
         flash("Файл на списание сформирован: проверьте предпросмотр, «Скачать», отправьте MIM и нажмите «Отправил».", "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
+    @app.route("/orders/km/edited", methods=["POST"])
+    @login_required
+    def orders_km_edited_upload():
+        """«Загрузить исправленный ответ» (km_edited, the owner 2026-12-09): kept, then its preview."""
+        upload = request.files.get("file")
+        data = upload.read(km_files.FILE_MAX + 1) if upload else b""
+        name = (upload.filename or "") if upload else ""
+        parent = _int(request.form.get("parent"))
+        back = "/orders/km/files/%d" % parent if parent else "/orders/km?tab=files"
+        if not name.lower().endswith(".xlsx") or len(data) > km_files.FILE_MAX:
+            flash("Нужен файл .xlsx до %d МБ." % (km_files.FILE_MAX // (1024 * 1024)) if data else "Выберите файл .xlsx.")
+            return redirect(back)
+        conn = get_conn()
+        try:
+            file_id = km_edited.store(conn, data, name, parent, _day_form(request.form.get("day")), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect(back)
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не загружен. Нажмите ещё раз.")
+            return redirect(back)
+        return redirect("/orders/km/files/%d/edited" % file_id)
+
+    @app.route("/orders/km/files/<int:file_id>/edited")
+    @login_required
+    def orders_km_edited_page(file_id):
+        if not has_right(LOOK):
+            abort(403)
+        conn = get_conn()
+        f = _file_or_404(conn, file_id)
+        if f["kind"] != km_files.EDITED or f["status"] != km_files.DRAFT:
+            return redirect("/orders/km/files/%d" % file_id)
+        got = km_files.file_data(conn, file_id, source=True)
+        if not got:
+            flash("Файл исправленного ответа больше не хранится — загрузите его заново.")
+            return redirect("/orders/km?tab=files")
+        parent = km_files.get_file(conn, f["summary"]["parent"]) if f["summary"].get("parent") else None
+        try:
+            plan = km_edited.plan(conn, got[1], local_now().date(), parent, _int(request.args.get("col")), f["file_day"])
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=files")
+        return render_template("orders_km_edited.html", f=f, plan=plan, parent=parent)
+
+    @app.route("/orders/km/files/<int:file_id>/edited", methods=["POST"])
+    @login_required
+    def orders_km_edited_confirm(file_id):
+        """«Подтвердить и отметить»: the ticked orders marked as «Отправил» does (km_files.send)."""
+        conn = get_conn()
+        ids = [i for i in (_int(v) for v in request.form.getlist("order")) if i]
+        try:
+            done = km_edited.confirm(conn, file_id, ids, request.form.get("extra", ""), _int(request.form.get("col")) or 0,
+                                     local_now().date(), local_now().date().isoformat(), local_iso(), author())
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km/files/%d/edited" % file_id)
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, ничего не отмечено. Нажмите ещё раз.")
+            return redirect("/orders/km/files/%d/edited" % file_id)
+        flash("Исправленный ответ подтверждён: отмечено %d, уже было отмечено %d." % (done["marked"], done["kept"]), "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
     @app.route("/orders/km/answer", methods=["POST"])
     @login_required
     def orders_km_answer_upload():
@@ -313,6 +382,8 @@ def register(app) -> None:
             abort(403)
         conn = get_conn()
         f = _file_or_404(conn, file_id)
+        if f["kind"] == km_files.EDITED and f["status"] == km_files.DRAFT:
+            return redirect("/orders/km/files/%d/edited" % file_id)
         sheets = []
         if f["status"] == km_files.DRAFT:
             got = km_files.file_data(conn, file_id, source=True)
@@ -476,6 +547,12 @@ def register(app) -> None:
     @login_required
     def orders_km_settings():
         return _schedule_do(lambda conn: km_auto.save_settings(conn, request.form, local_iso(), author()) and "Настройки сохранены.")
+
+    @app.route("/orders/km/brands", methods=["POST"])
+    @login_required
+    def orders_km_brands():
+        return _schedule_do(lambda conn: km_auto.save_brands(conn, request.form.get("brands", ""), local_iso(), author()) is not None
+                            and "Написания брендов сохранены.")
 
     @app.route("/orders/km/columns", methods=["POST"])
     @login_required
