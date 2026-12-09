@@ -10,6 +10,7 @@
 <div class="shop2 shop2-cart">
 <h1 class="shop-h1">Корзина{% if rows %} <span class="muted shop2-h1-sub">{{ rows|selectattr("ok")|sum(attribute="qty") }} шт.</span>{% endif %}</h1>
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+{% include "_shop_limit.html" %}
 {% if rows %}
 <div class="shop-two shop2-two">
 <section class="shop2-lines">

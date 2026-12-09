@@ -340,9 +340,9 @@ def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field
 
 def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     """«Пункт выдачи по умолчанию» of «Личный кабинет» (the owner 2026-12-08): our points, the client's approved addresses, the choice."""
-    from .. import b2b_clients
+    from .. import b2b_clients, b2b_money
     return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
-            "pickup_error": pickup_error}
+            "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7])}     # «Баланс, лимит, долг» (2026-12-08)
 
 
 def _cart_new(conn, login: str) -> dict:
@@ -497,7 +497,7 @@ def register(app) -> None:
                                       expected_total=int(seen) if seen.isdigit() else None,
                                       extra=shop_cart.delivery_note(listed) if listed and not point else "")
         except (shop_cart.CartError, orders.OrderError) as err:
-            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f)), 400
+            return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), limit=getattr(err, "info", None)), 400
         _after_order(app, conn, card_id, name, stamp)
         _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         flash("Заказ №%d принят, менеджер свяжется с вами." % card_id, "ok")
@@ -526,7 +526,7 @@ def register(app) -> None:
                                       stamp, expected_total=int(seen) if seen.isdigit() else None, extra=extra)
         except (shop_cart.CartError, orders.OrderError) as err:
             return _page("shop_cart.html", conn, login, **dict(view, error=str(err), form=f), error_field=getattr(err, "field", ""),
-                         **_cart_new(conn, login)), 400
+                         limit=getattr(err, "info", None), **_cart_new(conn, login)), 400
         _after_order(app, conn, card_id, name, stamp)                   # the order is saved: its rules and its manager first
         _keep_first_pickup(conn, login, "point:%s" % point["id"] if point else "address:%s" % str(f.get("address_id", "")).strip(), view, stamp)
         return redirect("/shop/orders/%d?placed=1" % card_id)              # the page says «Заказ №… принят» itself (no flash twice)
@@ -534,7 +534,9 @@ def register(app) -> None:
     @app.route("/shop/orders")
     def shop_orders_page():
         conn, login = get_conn(), current_user()["login"]
-        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login))
+        from .. import b2b_money
+        return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login),
+                     pay=b2b_money.pay_words(conn, login))                  # «Оплата» of each order (2026-12-08)
 
     @app.route("/shop/orders/<order_id>")
     def shop_order_page(order_id):
@@ -542,8 +544,8 @@ def register(app) -> None:
         order = shop_cart.my_order(conn, login, order_id)
         if order is None:
             abort(404)                                          # another client's, not of the catalog, or no such: the same answer
-        from .. import b2b_program
-        return _page("shop_order.html", conn, login, order=order, confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
+        from .. import b2b_money, b2b_program
+        return _page("shop_order.html", conn, login, order=order, pay=b2b_money.order_pay(conn, order["id"]), confirm=request.args.get("cancel") == "1", placed=request.args.get("placed") == "1",
                      program_order=b2b_program.order_view(conn, order["id"]) if b2b_program.sells(conn, login) else None)
 
     @app.route("/shop/orders/<order_id>/cancel", methods=["POST"])

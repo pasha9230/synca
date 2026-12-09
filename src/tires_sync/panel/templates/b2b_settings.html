@@ -32,4 +32,16 @@
 <label class="field"><span class="label">Покупатель по ссылке видит «остаток мало», если меньше, шт.</span><input class="input input--num" type="number" name="share_few" min="1" max="10000" value="{{ stock.share_few }}"{% if not edit_s %} disabled{% endif %}><span class="hint">В остальных случаях остаток покупателю не показывается.</span></label>
 {% if edit_s %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
 </div></section>
+{% set edit_credit = can_post("b2b_credit_save") %}
+<section class="card" id="credit"><div class="card-body stack" data-b2b-credit>
+<h3 style="margin:0">Лимит долга клиентов {% if credit.on %}<span class="badge badge--ok">включён</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}</h3>
+<p class="small muted" style="margin:0">Когда лимит включён, клиент не может оформить заказ, если его неоплаченные заказы (выполненные и в работе) минус баланс достигли лимита или новый заказ его превысит: он видит окно «Оплатите заказы, чтобы сбросить лимит и продолжить работу» с суммой долга. Лимит берётся по уровню клиента в «Программах» (клиент без «Продаёт» — первый уровень) или задаётся вручную в карточке клиента → «Оплаты». Заказы считаются с даты «Считать с»: более ранние долгами не считаются.</p>
+{% if edit_credit %}<form method="post" action="/b2b/credit" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<div class="stack">{% endif %}
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="checkbox" name="on" value="1"{% if credit.on %} checked{% endif %}{% if not edit_credit %} disabled{% endif %}> <b>Лимит включён</b></label>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+{% for t in tiers %}<label class="field"><span class="label">{{ t.name }}, ₽</span><input class="input" name="limit_{{ t.code }}" value="{{ credit.limits[t.code] }}" inputmode="numeric" size="9"{% if not edit_credit %} disabled{% endif %}></label>{% endfor %}
+<label class="field"><span class="label">Считать с</span><input class="input" type="date" name="since" value="{{ credit.since }}"{% if not edit_credit %} disabled{% endif %}></label>
+</div>
+{% if edit_credit %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
+</div></section>
 {% endblock %}

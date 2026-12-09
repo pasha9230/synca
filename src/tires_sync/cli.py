@@ -1311,6 +1311,7 @@ def _cmd_orders_tick(args) -> int:
     _call_tasks(conn)
     _auto_sales(conn)
     _b2b_levels(conn)
+    _b2b_settle(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
     _daily_summary(conn, args.key_file)
@@ -1360,6 +1361,18 @@ def _auto_sales(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: автозапись продаж не проверена (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _b2b_settle(conn) -> None:
+    """«Продажи → B2B»: the balance of each B2B client pays its sold orders, the oldest first (b2b_money.settle_all). A failure is only a
+    warning."""
+    try:
+        from . import b2b_money
+        from datetime import datetime
+        b2b_money.settle_all(conn, datetime.utcnow().isoformat(timespec="seconds"), today=moscow_now().date().isoformat())   # the journal: UTC
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: оплаты B2B с баланса не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _b2b_levels(conn) -> None:

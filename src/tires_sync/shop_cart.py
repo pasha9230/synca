@@ -34,6 +34,15 @@ class CartError(ValueError):
         self.field = field
 
 
+class LimitError(CartError):
+    """The order is refused by «Лимит долга» (b2b_money.refusal): `info` — the debt, the unpaid, the limit, what is left; the client's page
+    shows the window «Оплатите заказы, чтобы сбросить лимит и продолжить работу» with the sum of the debt."""
+
+    def __init__(self, info: dict):
+        super().__init__("%s. Долг: %s ₽." % (info["text"], _rub(info["debt"] or info["unpaid"])))
+        self.info = info
+
+
 @dataclass(frozen=True)
 class Line:
     """A position of the cart as the client may buy it now: `item` is client_catalog.Visible (None: not sold to the client any more)."""
@@ -311,6 +320,10 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
             raise CartError("%s: не больше %d шт. в одной строке заказа." % (_client_name(l.item), MAX_QTY))
     if expected_total is not None and expected_total != total(cart_lines):
         raise CartError("Цены изменились: было %s ₽, стало %s ₽. Проверьте корзину и оформите снова." % (_rub(expected_total), _rub(total(cart_lines))))
+    from . import b2b_money                                   # «Лимит долга» (2026-12-08): unpaid orders at the limit — no new order
+    over = b2b_money.refusal(conn, login, total(cart_lines), now[:7])
+    if over:
+        raise LimitError(over)
     from . import order_channel                               # the funnel «B2B» (2026-12-04); none — «Передано с точки» as before;
     stage = order_channel.shop_stage(conn, now)               # it saves what it makes: before the order's own transaction
     extra = " ".join(str(extra or "").split())[:400]

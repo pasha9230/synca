@@ -5,6 +5,7 @@
 {% block content %}
 <h1 class="shop-h1">Корзина</h1>
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+{% include "_shop_limit.html" %}
 {% if rows %}{% set v = form or {} %}
 <div class="shop-two">
 <section class="card shop-cart-box">

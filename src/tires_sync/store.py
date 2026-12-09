@@ -567,6 +567,15 @@ CREATE TABLE IF NOT EXISTS b2b_program_month (login TEXT NOT NULL, month TEXT NO
 CREATE TABLE IF NOT EXISTS b2b_program_line (order_id INTEGER NOT NULL, goods_id TEXT NOT NULL, login TEXT NOT NULL, tier TEXT NOT NULL,
     rec_unit INTEGER NOT NULL, price_unit INTEGER NOT NULL, guarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     PRIMARY KEY (order_id, goods_id));
+-- «Продажи → B2B»: the money of a client (b2b_money.py, the owner 2026-12-08): every payment and advance (kind deposit / withdraw /
+-- balance_pay / pay; undone_at: undone, the row stays) and the limit set by hand (NULL: by the level)
+CREATE TABLE IF NOT EXISTS b2b_money (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,
+    order_id INTEGER, day TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_money_login ON b2b_money (login);
+CREATE INDEX IF NOT EXISTS b2b_money_order ON b2b_money (order_id);
+CREATE TABLE IF NOT EXISTS b2b_credit (login TEXT PRIMARY KEY, limit_manual INTEGER, updated_at TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, ext TEXT NOT NULL, width INTEGER, height INTEGER, bytes INTEGER,
     source TEXT NOT NULL, created TEXT NOT NULL
@@ -1378,6 +1387,9 @@ def _migrate(conn) -> None:
     # the record stays for «История» with who and when
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
+    # the money of the B2B clients (b2b_money): the orders are counted from the day this came to the panel (the orders of before are no debts)
+    if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
+        conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1

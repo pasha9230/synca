@@ -11,7 +11,7 @@
 <thead><tr><th>Заказ</th><th>Дата</th><th>Шины</th><th>Получение</th><th>Статус</th><th class="num">Сумма</th></tr></thead>
 <tbody>{% for o in orders_list %}<tr><td class="c-no"><a href="/shop/orders/{{ o.id }}">№ {{ o.id }}</a></td><td class="c-date">от {{ o.created_at|short_dt }}</td>
 <td class="c-items">{% for i in o["items"] %}{{ i.name }} × {{ i.qty }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
-<td class="c-recv">{{ o.receive or "—" }}</td><td class="c-status"><span class="shop-status shop-st-{{ colour.get(o.status, 'gray') }}">{{ o.status }}</span>{% if o.hold_until %}<span class="shop-hold shop2-ready">Можно забирать · храним до {{ o.hold_until|day }}</span>{% endif %}</td><td class="num c-sum">{{ o.total|money }}</td></tr>{% endfor %}</tbody></table></div></section>
+<td class="c-recv">{{ o.receive or "—" }}</td><td class="c-status"><span class="shop-status shop-st-{{ colour.get(o.status, 'gray') }}">{{ o.status }}</span>{% if o.hold_until %}<span class="shop-hold shop2-ready">Можно забирать · храним до {{ o.hold_until|day }}</span>{% endif %}{% if pay and pay.get(o.id) %}<span class="shop-pay" data-pay="{{ o.id }}">{{ pay[o.id] }}</span>{% endif %}</td><td class="num c-sum">{{ o.total|money }}</td></tr>{% endfor %}</tbody></table></div></section>
 {% else %}<section class="card"><div class="empty"><h3>Заказов пока нет</h3><p>Соберите корзину в каталоге и оформите заказ.</p><p><a class="btn btn--primary" href="/shop">В каталог</a></p></div></section>{% endif %}
 </div>
 {% endblock %}
