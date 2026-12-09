@@ -27,7 +27,7 @@ MOSCOW_AUDIT = frozenset({
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
-    "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "clients_linked", "critical", "id_scheme",
+    "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "client_share_created", "clients_linked", "critical", "id_scheme",
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
     "order_chain_link", "order_chain_unlink", "order_chat_link", "order_chat_unlink", "order_delete", "order_item_mim", "order_item_purchase", "order_merge", "order_mim_extra", "order_rate", "order_source_point", "point_adjust", "point_adjust_cancel", "point_close", "point_close_cancel", "point_paid", "point_paid_cancel", "point_paid_request", "point_paid_request_closed", "point_rate",
     "order_no_arrival", "order_no_arrival_undone", "order_delete_arrived", "order_done_empty", "return_unagreed", "oth_storage_unreturn", "point_item_fix", "point_item_fix_undone",
@@ -97,7 +97,7 @@ def create_app(config: dict) -> Flask:
         """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session."""
 
         def save_session(self, app, session, response):
-            if _request.path.startswith(("/s/", "/hook/")) or is_agent_path(_request.path):
+            if _request.path.startswith(("/s/", "/p/", "/hook/")) or is_agent_path(_request.path):
                 return None
             return super().save_session(app, session, response)
 
@@ -374,6 +374,17 @@ def create_app(config: dict) -> Flask:
     @app.after_request
     def security_headers(response):
         from flask import g, request
+        if request.path.startswith("/p/"):
+            # the buyer's page of a client's set (routes_client_share): no cookies, no indexing, no referrer, its own form only
+            response.headers.pop("Set-Cookie", None)
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+            return response
         if request.path.startswith("/s/"):
             # the public client page: no cookies, no indexing, no referrer, nothing but our own pictures and styles
             response.headers.pop("Set-Cookie", None)
@@ -394,7 +405,8 @@ def create_app(config: dict) -> Flask:
             "frame-ancestors 'none'")
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
-                                "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view") \
+                                "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
+                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (
@@ -492,6 +504,8 @@ def create_app(config: dict) -> Flask:
     from . import routes_receipt
     routes_receipt.register(app)
     routes_shop.register(app)
+    from . import routes_client_share
+    routes_client_share.register(app)          # «Поделиться», «Управление ценами», the buyer's page /p/ (2026-12-08)
     routes_client_terms.register(app)
     from . import routes_b2b_clients
     routes_b2b_clients.register(app)

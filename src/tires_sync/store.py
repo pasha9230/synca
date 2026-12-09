@@ -529,6 +529,24 @@ CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, ki
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
 CREATE INDEX IF NOT EXISTS b2b_request_status ON b2b_request (status, login);
+-- The client's own prices and links (client_prices.py, client_share.py; the owner 2026-12-08): its markup rules (brand / season / radius,
+-- the most exact one wins) and hand prices of tyres; a link «Поделиться» (3 days, a token made of a salt and the panel's secret, only its
+-- hash looked up), the tyres of it with the client's final prices, the requests of its buyers («Хочу эти шины») that only the client sees.
+CREATE TABLE IF NOT EXISTS client_markup (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, brand TEXT NOT NULL DEFAULT '',
+    season TEXT NOT NULL DEFAULT '', radius INTEGER NOT NULL DEFAULT 0, pct REAL NOT NULL, created_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS client_markup_key ON client_markup (login, brand, season, radius);
+CREATE TABLE IF NOT EXISTS client_hand_price (login TEXT NOT NULL, goods_id TEXT NOT NULL, price INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL, PRIMARY KEY (login, goods_id));
+CREATE TABLE IF NOT EXISTS client_share (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, salt TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL, show_price INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '',
+    views INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS client_share_login ON client_share (login, created_at);
+CREATE TABLE IF NOT EXISTS client_share_item (share_id INTEGER NOT NULL, pos INTEGER NOT NULL, goods_id TEXT NOT NULL, qty INTEGER NOT NULL,
+    price INTEGER NOT NULL, data TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (share_id, pos));
+CREATE TABLE IF NOT EXISTS client_share_request (id INTEGER PRIMARY KEY AUTOINCREMENT, share_id INTEGER NOT NULL, login TEXT NOT NULL,
+    name TEXT NOT NULL, phone TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS client_share_request_login ON client_share_request (login, status);
 -- «B2B → Программы» (b2b_program.py, the owner 2026-12-07): the formats of a client («Продаёт» / «Выдаёт» / «Передаёт», any together;
 -- only «Продаёт» acts now), its level of each month (kind «bought»: by the tyres bought the month before; «issued» — «Выдаёт», the next
 -- PR; source first / recount / manual with a reason) and the program's prices of each position of a placed order (the recommended
@@ -1252,6 +1270,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_invite", "client_terms", "TEXT NOT NULL DEFAULT ''")     # the conditions a client's invitation puts in the profile (JSON)
     for column in ("city", "street", "house", "recipient", "recipient_phone", "driver_note"):   # the delivery of «Новый вид» (2026-11-02)
         _add_column(conn, "client_profile", column, "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "client_profile", "pickup", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "client_profile", "share_phone", "INTEGER NOT NULL DEFAULT 0")   # «Показывать мой телефон покупателям» (2026-12-08)   # «Пункт выдачи по умолчанию» of the client (2026-12-08): point:N / address:N
     if not conn.execute("SELECT 1 FROM client_terms WHERE subject = '*'").fetchone():          # the role's conditions: empty (no price, no brand)
         conn.execute("INSERT OR IGNORE INTO client_terms (subject, brands_mode) VALUES ('*', 'own')")
         conn.commit()

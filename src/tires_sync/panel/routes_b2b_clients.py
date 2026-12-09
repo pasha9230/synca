@@ -175,7 +175,36 @@ def register(app) -> None:
 
     @app.route("/b2b/settings")
     def b2b_settings_page():
-        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), **section_values(get_conn(), "settings"))
+        from .. import shop_stock
+        sr = shop_stock.rules(get_conn())
+        from .. import client_prices
+        return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
+                               rec_pct=client_prices.rec_pct(get_conn()),
+                               **section_values(get_conn(), "settings"))
+
+    @app.route("/b2b/settings/rec", methods=["POST"])
+    def b2b_rec_save():
+        """«Рекомендованная цена клиенту = наша цена клиенту + N %» (the owner 2026-12-08, client_prices): the owner changes, the partner
+        looks; the journal keeps was → now. Our prices to the client and the feed never change by it."""
+        from .. import client_prices
+        try:
+            changed = client_prices.save_rec_pct(get_conn(), request.form.get("rec_pct", ""), now_iso(), author())
+            flash("Сохранено: рекомендованная цена в каталоге клиента пересчитана." if changed else "Изменений нет.", "ok" if changed else "info")
+        except client_prices.PriceError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#rec")
+
+    @app.route("/b2b/settings/stock", methods=["POST"])
+    def b2b_stock_save():
+        """«Остатки в каталоге клиента» (the owner 2026-12-08): from how many a position is shown, the bounds of the words, «мало» of a
+        buyer's link. The owner changes, the partner looks (the section's EDIT)."""
+        from .. import shop_stock
+        try:
+            changed = shop_stock.save(get_conn(), request.form, now_iso(), author())
+            flash("Сохранено: каталог клиента показывает остатки по новым правилам." if changed else "Изменений нет.", "ok" if changed else "info")
+        except shop_stock.RulesError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#stock")
 
     @app.route("/b2b/settings", methods=["POST"])
     def b2b_settings_save():
