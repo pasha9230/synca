@@ -45,11 +45,11 @@ def test_the_recommended_and_your_price(tmp_path):
     app, client, conn, tg, pid = shop(tmp_path)
     before = sorted(prices(page(client)))
     html = page(client)
-    assert "Рекомендованная 14 940" in html.replace("\xa0", " ") and "Ваша цена 14 940" in html.replace("\xa0", " ")    # 13 580 × 1.10
+    assert "Рекомендованная цена <b>14 940" in html.replace("\xa0", " ") and "Ваша цена" not in html    # 13 580 × 1.10
     client_prices.save_rule(conn, "buyer", {"pct": "20"}, NOW)                          # on all: 13 580 × 1.20 = 16 296 → 16 300
     client_prices.save_rule(conn, "buyer", {"pct": "5", "radius": "R18"}, NOW)          # R18: more exact
     html = page(client).replace("\xa0", " ")
-    assert "Ваша цена 16 300" in html and "Ваша цена 68 450" in html                    # 65 190 × 1.05 = 68 449.5
+    assert "Рекомендованная цена <b>16 300" in html and "Рекомендованная цена <b>68 450" in html                    # 65 190 × 1.05 = 68 449.5
     assert sorted(prices(page(client))) == before                                       # our prices to the client: as they were
 
 
@@ -79,7 +79,7 @@ def test_the_owner_sets_the_recommended_pct_with_a_journal(tmp_path):
     login(owner)
     assert "Рекомендованная цена клиенту" in page(owner, "/b2b/settings")
     assert post(owner, "/b2b/settings/rec", "tok", rec_pct="15").status_code == 302
-    assert client_prices.rec_pct(conn) == 15.0 and "Рекомендованная 15 620" in page(client).replace("\xa0", " ")   # 13 580 × 1.15
+    assert client_prices.rec_pct(conn) == 15.0 and "Рекомендованная цена <b>15 620" in page(client).replace("\xa0", " ")   # 13 580 × 1.15
     post(owner, "/b2b/settings/rec", "tok", rec_pct="много")
     assert client_prices.rec_pct(conn) == 15.0
     assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'b2b_rec_pct'").fetchone()[0] == 1
@@ -186,7 +186,7 @@ def test_the_buyer_wants_the_tyres_and_only_the_client_sees_it(tmp_path):
     buyer = app.test_client()
     r = buyer.post("/p/%s/want" % token, data={"name": "Ю", "phone": "12"})
     assert r.status_code == 400 and "Имя" in r.get_data(as_text=True)
-    r = buyer.post("/p/%s/want" % token, data={"name": "Юра", "phone": "+7 900 555-66-77", "comment": "к субботе"})
+    r = buyer.post("/p/%s/want" % token, data={"name": "Юра", "phone": "+7 900 555-66-77", "comment": "к субботе", "want": ["0", "1"]})
     assert r.status_code == 302 and r.headers["Location"].endswith("?sent=1") and "Set-Cookie" not in r.headers
     assert "Заявка отправлена" in buyer.get(r.headers["Location"]).get_data(as_text=True)
     buyer.post("/p/%s/want" % token, data={"name": "Робот", "phone": "+7 900 555-66-78", "website": "spam"})   # the trap: nothing kept

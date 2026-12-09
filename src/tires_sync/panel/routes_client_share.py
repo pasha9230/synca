@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from flask import Response, abort, current_app, flash, g, make_response, redirect, render_template, request
 
-from .. import client_prices, client_share, shop_cart, shop_stock, store, users
+from .. import brand_info, client_prices, client_share, shop_cart, shop_stock, store, users
 from . import client_catalog as cc
 from .common import current_user, get_conn, now
 from .routes_orders import local_iso
@@ -170,7 +170,7 @@ def register(app) -> None:
             what = f.get("what", "")
             if what == "rule":
                 changed = client_prices.save_rule(conn, login, f, local_iso())
-                flash("Правило сохранено: «Ваша цена» в каталоге пересчитана." if changed else "Изменений нет.", "ok" if changed else "info")
+                flash("Правило сохранено: рекомендованная цена в каталоге пересчитана." if changed else "Изменений нет.", "ok" if changed else "info")
             elif what == "drop":
                 client_prices.drop_rule(conn, login, f.get("id"))
                 flash("Правило убрано.", "ok")
@@ -179,7 +179,7 @@ def register(app) -> None:
                 if found:
                     item = found[0][1]
                     got = client_prices.save_hand(conn, login, item.offer.goods_id, f.get("price", ""), shop_cart._client_name(item), local_iso())
-                    flash("Ваша цена шины: %s ₽." % format(got, ",").replace(",", " ") if got else "Ручная цена убрана.", "ok")
+                    flash("Рекомендованная цена шины: %s ₽." % format(got, ",").replace(",", " ") if got else "Ручная цена убрана.", "ok")
                 elif _hand_gid(conn, login, f.get("key", "")):           # «Убрать» of the list: a tyre no longer sold, the client's own row
                     client_prices.save_hand(conn, login, _hand_gid(conn, login, f.get("key", "")), "", "", local_iso())
                     flash("Ручная цена убрана.", "ok")
@@ -222,7 +222,7 @@ def register(app) -> None:
             abort(404)
         view = rs._offers(app, conn)
         put, missed = 0, []
-        for line in client_share.items(conn, req["share_id"]):
+        for line in client_share.chosen_lines(conn, req["share_id"], req["items"]):   # the tyres the buyer chose, its quantities
             offer = view.offers.get(line["goods_id"])
             found = rs._visible(app, conn, [offer], login) if offer is not None else []
             if not found:
@@ -258,6 +258,8 @@ def register(app) -> None:
             if not link["show_price"]:
                 line["price"] = None
             line.pop("goods_id", None)
+            line.pop("origin", None)                              # the buyer never reads the country (the owner 2026-12-09)
+            line["about"] = brand_info.texts(line.get("brand") or "")
             rows.append(line)
         return {"link": link, "client": name, "phone": phone, "rows": rows, "until": _msk(link["expires_at"])}
 

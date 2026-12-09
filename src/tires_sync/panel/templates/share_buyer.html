@@ -1,6 +1,7 @@
-{# The buyer's page of a client's set (routes_client_share, the owner 2026-12-08): our logo + the client's name (and phone when allowed),
-   the photo, the size, the country, the price (when the set shows it), «остаток мало»; never our prices, the client's purchase or the
-   stock of our points. No script, no cookie; a strict CSP (panel/__init__: /p/). «Хочу эти шины» → the client's request. #}
+{# The buyer's page of a client's set (routes_client_share, the owner 2026-12-08/09): our logo + the client's name (and phone when allowed);
+   each tyre: the photo (a big view with ← → by its link, :target, no script), the size, the price (when the set shows it), «остаток мало»;
+   the card of a tyre by its brand or any part of its name; «Подробнее» — the brand as on the Shinteka site. Never our prices, the client's
+   purchase, the stock of our points or the country. «Хочу эту» on each tyre with its quantity → the client's request. No script, no cookie. #}
 <!doctype html>
 <html lang="ru">
 <head>
@@ -18,26 +19,47 @@
 <h1 class="shop-h1">{{ link.title }}</h1>
 {% if phone %}<p class="shop-buyer-phone">Продавец: <a class="shop-support-tel" href="tel:{{ phone }}">{{ phone|phone }}</a></p>{% endif %}
 {% if sent %}<div class="flash flash--ok" role="status"><div class="flash-text">Заявка отправлена: продавец свяжется с вами.</div></div>{% endif %}
-{% for r in rows %}<article class="card card-body shop-buyer-item{% if r.gone %} is-gone{% endif %}" data-item>
-<div class="shop-buyer-ph">{% if r.photo %}<img src="{{ r.photo }}" alt="{{ r.brand }} {{ r.model or r.name }}" loading="lazy">{% else %}<span class="muted small">Фото нет</span>{% endif %}</div>
+{% set v = form or {} %}{% set picked = v.getlist("want") if v.getlist is defined else [] %}{% set one = rows|length == 1 %}
+{% macro title(r) %}<b>{{ r.brand }}</b> {{ r.model or r.name }}{% endmacro %}
+{% macro facts(r) %}{{ r.size }}{% if r.load or r.speed %} {{ r.load }}{{ r.speed }}{% endif %}{% if r.season %} · {{ r.season }}{% endif %}{% if r.studs %} · шипы{% endif %}{% if r.runflat %} · RunFlat{% endif %}{% if r.year %} · {{ r.year }}{% endif %}{% endmacro %}
+{% for r in rows %}<article class="card card-body shop-buyer-item{% if r.gone %} is-gone{% endif %}" id="it-{{ loop.index }}" data-item>
+<a class="shop-buyer-ph" href="#ph-{{ loop.index }}" title="Открыть">{% if r.photo %}<img src="{{ r.photo }}" alt="{{ r.brand }} {{ r.model or r.name }}" loading="lazy">{% else %}<span class="muted small">Фото нет</span>{% endif %}</a>
 <div class="shop-buyer-txt">
-<h2><b>{{ r.brand }}</b> {{ r.model or r.name }}</h2>
-<p>{{ r.size }}{% if r.load or r.speed %} {{ r.load }}{{ r.speed }}{% endif %}{% if r.season %} · {{ r.season }}{% endif %}{% if r.studs %} · шипы{% endif %}{% if r.runflat %} · RunFlat{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</p>
-{% if r.origin %}<p class="muted">{{ r.origin }}</p>{% endif %}
+<h2><a class="shop-buyer-open" href="#ph-{{ loop.index }}" data-open>{{ title(r) }}</a>{% if r.about %} <a class="shop-more" href="#ab-{{ loop.index }}" data-more>Подробнее</a>{% endif %}</h2>
+<p><a class="shop-buyer-open" href="#ph-{{ loop.index }}">{{ facts(r) }}</a></p>
 <p>{{ r.qty }} шт.{% if r.price is not none %} · <b>{{ r.price|money }}</b> за шт. · {{ (r.price * r.qty)|money }} за {{ r.qty }} шт.{% endif %}</p>
 {% if r.gone %}<p class="badge badge--err">нет в наличии</p>{% elif r.few %}<p class="badge badge--warn" data-few>{{ r.few }}</p>{% endif %}
+{% if not r.gone %}<div class="shop-buyer-want"><label class="shop-check"><input type="checkbox" name="want" value="{{ r.pos }}" form="want-form"{% if one or (r.pos|string) in picked %} checked{% endif %} data-want> Хочу эту</label>
+<label class="field shop-buyer-qty"><span class="label">Кол-во, шт.</span><input class="input input--num" type="number" name="qty_{{ r.pos }}" form="want-form" min="1" max="100" inputmode="numeric" value="{{ v.get('qty_%s' % r.pos, r.qty) }}"></label></div>{% endif %}
 </div></article>{% endfor %}
+{# the big view of each tyre: the photo, its card, ← → to the next one (:target, no script) #}
+{% for r in rows %}<div class="shop2-sheet shop-buyer-view" id="ph-{{ loop.index }}" role="dialog" aria-label="{{ r.brand }} {{ r.model or r.name }}">
+<a class="shop2-sheet-bg" href="#it-{{ loop.index }}" aria-label="Закрыть" tabindex="-1"></a>
+<div class="shop2-sheet-in"><a class="shop2-sheet-x" href="#it-{{ loop.index }}" aria-label="Закрыть">×</a>
+<div class="shop2-sheet-ph">{% if r.photo %}<img src="{{ r.photo }}" alt="{{ r.brand }} {{ r.model or r.name }}">{% else %}<span class="muted">Фото нет</span>{% endif %}</div>
+<h2 class="shop2-sheet-name">{{ title(r) }}</h2>
+<p>{{ facts(r) }}</p>
+{% if r.price is not none %}<p><b>{{ r.price|money }}</b> за шт.</p>{% endif %}
+{% if r.few %}<p class="badge badge--warn">{{ r.few }}</p>{% endif %}
+<nav class="shop-buyer-nav" aria-label="Листать">{% if not loop.first %}<a class="btn btn--secondary" href="#ph-{{ loop.index - 1 }}" data-prev>← Назад</a>{% endif %}<span class="muted">{{ loop.index }} из {{ loop.length }}</span>{% if not loop.last %}<a class="btn btn--secondary" href="#ph-{{ loop.index + 1 }}" data-next>Далее →</a>{% endif %}</nav>
+</div></div>{% endfor %}
+{% for r in rows %}{% if r.about %}<div class="shop2-sheet shop-about" id="ab-{{ loop.index }}" role="dialog" aria-label="{{ r.brand }}: подробнее">
+<a class="shop2-sheet-bg" href="#it-{{ loop.index }}" aria-label="Закрыть" tabindex="-1"></a>
+<div class="shop2-sheet-in"><a class="shop2-sheet-x" href="#it-{{ loop.index }}" aria-label="Закрыть">×</a>
+<h2 class="shop2-sheet-name"><b>{{ r.brand }}</b></h2>
+<p><b>{{ r.about.tagline }}</b></p>{% for para in r.about.about %}<p>{{ para }}</p>{% endfor %}
+</div></div>{% endif %}{% endfor %}
 <section class="card card-body stack" id="want">
 <h2>Хочу эти шины</h2>
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
-{% set v = form or {} %}
-<form method="post" action="/p/{{ request.view_args.token }}/want" class="stack">
+{% if not one %}<p class="small muted" style="margin:0">Отметьте «Хочу эту» у нужных шин и укажите количество.</p>{% endif %}
+<form method="post" action="/p/{{ request.view_args.token }}/want" class="stack" id="want-form">
 <label class="field{% if error_field == 'name' %} is-err{% endif %}"><span class="label">Имя</span><input class="input" name="name" required maxlength="60" autocomplete="name" value="{{ v.get('name', '') }}"></label>
 <label class="field{% if error_field == 'phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" name="phone" required maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" value="{{ v.get('phone', '') }}"></label>
 <label class="field"><span class="label">Комментарий (по желанию)</span><textarea class="input" name="comment" rows="3" maxlength="500">{{ v.get('comment', '') }}</textarea></label>
 <label class="shop-buyer-trap" aria-hidden="true">Не заполняйте <input name="website" tabindex="-1" autocomplete="off"></label>
 <div><button class="btn btn--primary">Отправить заявку</button></div>
-<p class="small muted">Продавец получит ваше имя и телефон и свяжется с вами. Сроки и оплату уточняйте у продавца.</p>
+<p class="small muted">Продавец получит ваше имя, телефон и выбранные шины и свяжется с вами. Сроки и оплату уточняйте у продавца.</p>
 </form>
 </section>
 <p class="small muted">Ссылка действует до {{ until }} (МСК).</p>

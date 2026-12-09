@@ -171,20 +171,55 @@ def want(conn, link: dict, form, now: datetime) -> int:
     if not phone:
         raise ShareError("Телефон: российский номер, например +7 900 000-00-00.", "phone")
     comment = " ".join(str(form.get("comment", "") or "").split())[:MAX_COMMENT]
+    chosen = picked(conn, link["id"], form)
     if conn.execute("SELECT COUNT(*) FROM client_share_request WHERE share_id = ?", (link["id"],)).fetchone()[0] >= MAX_REQUESTS:
         raise ShareError("По этой ссылке уже много заявок: позвоните продавцу.")
-    rid = conn.execute("INSERT INTO client_share_request (share_id, login, name, phone, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (link["id"], link["login"], name, phone, comment, _iso(now), _iso(now))).lastrowid
+    rid = conn.execute("INSERT INTO client_share_request (share_id, login, name, phone, comment, created_at, updated_at, items) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (link["id"], link["login"], name, phone, comment, _iso(now), _iso(now),
+                                                          json.dumps(chosen))).lastrowid
     conn.commit()
     return rid
 
 
+def picked(conn, share_id: int, form) -> List[list]:
+    """The tyres «Хочу эту» of the buyer and their quantities: [[pos, qty], …] of this link only; one tyre in the set — it by itself.
+    ShareError when none is ticked among several or a quantity is wrong."""
+    lines = {l["pos"]: l for l in items(conn, share_id)}
+    wanted = [str(p) for p in (form.getlist("want") if hasattr(form, "getlist") else form.get("want", []))]
+    if not wanted and len(lines) == 1:
+        wanted = [str(next(iter(lines)))]
+    out = []
+    for text in dict.fromkeys(wanted):
+        if not text.isdigit() or int(text) not in lines:
+            continue
+        pos = int(text)
+        qty_text = str(form.get("qty_%d" % pos, "") or lines[pos]["qty"]).strip()
+        if not qty_text.isdigit() or not 1 <= int(qty_text) <= 100:
+            raise ShareError("Количество: от 1 до 100 шт.", "qty_%d" % pos)
+        out.append([pos, int(qty_text)])
+    if not out:
+        raise ShareError("Отметьте «Хочу эту» у нужных шин.", "want")
+    return out
+
+
+def chosen_lines(conn, share_id: int, items_json: str) -> List[dict]:
+    """The lines of the set the buyer chose, with the quantities asked (an old request without a choice: the whole set)."""
+    lines = {l["pos"]: l for l in items(conn, share_id)}
+    try:
+        chosen = json.loads(items_json or "[]")
+    except ValueError:
+        chosen = []
+    if not chosen:
+        return list(lines.values())
+    return [dict(lines[p], qty=q) for p, q in chosen if p in lines]
+
+
 def requests(conn, login: str) -> List[dict]:
-    rows = conn.execute("SELECT r.id, r.share_id, r.name, r.phone, r.comment, r.status, r.created_at, s.title FROM client_share_request r "
+    rows = conn.execute("SELECT r.id, r.share_id, r.name, r.phone, r.comment, r.status, r.created_at, s.title, r.items FROM client_share_request r "
                         "JOIN client_share s ON s.id = r.share_id WHERE r.login = ? ORDER BY r.status != 'new', r.id DESC LIMIT 300",
                         (login,)).fetchall()
     return [{"id": r[0], "share_id": r[1], "name": r[2], "phone": r[3], "comment": r[4], "status": r[5], "status_label": STATUSES.get(r[5], r[5]),
-             "created_at": r[6], "title": r[7]} for r in rows]
+             "created_at": r[6], "title": r[7], "lines": chosen_lines(conn, r[1], r[8])} for r in rows]
 
 
 def new_count(conn, login: str) -> int:
@@ -199,8 +234,8 @@ def request_of(conn, login: str, request_id) -> Optional[dict]:
         rid = int(request_id)
     except (TypeError, ValueError):
         return None
-    row = conn.execute("SELECT id, share_id, status FROM client_share_request WHERE id = ? AND login = ?", (rid, login)).fetchone()
-    return {"id": row[0], "share_id": row[1], "status": row[2]} if row else None
+    row = conn.execute("SELECT id, share_id, status, items FROM client_share_request WHERE id = ? AND login = ?", (rid, login)).fetchone()
+    return {"id": row[0], "share_id": row[1], "status": row[2], "items": row[3]} if row else None
 
 
 def set_status(conn, login: str, request_id, status: str, now: datetime) -> bool:
