@@ -14,7 +14,7 @@
 </section>
 {% for s in shares %}<section class="card card-body stack" id="share-{{ s.id }}" data-share>
 <div><b>{{ s.title }}</b> <span class="muted small">· {{ s.count }} шин · {{ s.state }}{% if s.requests %} · заявок: {{ s.requests }}{% endif %} · просмотров: {{ s.views }}</span></div>
-{% if s.live %}<label class="field"><span class="label">Ссылка (действует до {{ s.expires_at[:16]|replace("T", " ") }} UTC)</span><input class="input" readonly value="{{ s.url }}" data-share-url></label>
+{% if s.live %}<label class="field"><span class="label">Ссылка (действует до {{ s.expires_at|short_dt_utc }} МСК)</span><input class="input" readonly value="{{ s.url }}" data-share-url></label>
 <div class="shop-share-actions"><button type="button" class="btn btn--secondary" data-copy hidden>Копировать</button>
 <a class="btn btn--secondary" href="{{ s.wa }}" rel="noopener noreferrer" target="_blank">WhatsApp</a>
 <a class="btn btn--secondary" href="{{ s.tg }}" rel="noopener noreferrer" target="_blank">Telegram</a>
