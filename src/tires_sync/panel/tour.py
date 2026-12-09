@@ -70,8 +70,17 @@ STEPS = {
         {"sel": "[data-tour=cart]", "need": "shop", "when": "catalog", "title": "Корзина и заказ",
          "text": "«В корзину» в строке шины добавляет её с количеством. В корзине поправьте количество, выберите точку или доставку и "
                  "оформите заказ — менеджер свяжется. Статус заказов — в «Мои заказы»."},
-        {"sel": "[data-tour=calc]", "need": "shop", "when": "catalog", "title": "Шинный калькулятор",
-         "text": "Сравните штатный размер с новым: разница диаметра, спидометр, клиренс и ширина диска. "
+        {"sel": "[data-tour=share]", "need": "shop", "when": "rows", "title": "Поделиться с клиентом",
+         "text": "Отметьте шины галочками и нажмите «Поделиться» внизу: получится подборка со ссылкой для вашего покупателя. Ссылка "
+                 "действует 3 дня; покупатель видит фото, размер, страну и вашу цену, ваши цены покупки и остатки — нет."},
+        {"sel": '.shop-nav a[href="/shop/profile"]', "need": "shop", "when": "catalog", "title": "Ваша цена и подборки",
+         "text": "«Ваша цена» — цена для ваших покупателей, видна в каталоге рядом с рекомендованной. В «Личном кабинете»: "
+                 "«Управление ценами» (правила наценки и ручные цены) и «Мои подборки» (скопировать ссылку, отключить)."},
+        {"sel": ".shop-inbox", "need": "shop", "when": "catalog", "title": "Заявки покупателей",
+         "text": "Покупатель нажал «Хочу эти шины» на странице подборки — заявка приходит сюда. Меняйте статус, а «Оформить заказ» "
+                 "кладёт шины заявки в вашу корзину."},
+        {"sel": "[data-tour=calc]", "phone": '.shop-nav a[href="/shop/profile"]', "need": "shop", "when": "catalog", "title": "Шинный калькулятор",
+         "text": "«Калькулятор» в меню (на телефоне — в «Личном кабинете»): сравните штатный размер с новым — разница диаметра, спидометр, клиренс и ширина диска. "
                  "«Найти шины этого размера в каталоге» откроет каталог с новым размером."},
         AGAIN,
     ],
@@ -80,8 +89,8 @@ assert all(SELECTOR.match(s[k]) for steps in STEPS.values() for s in steps for k
 # `phone`: the element a step lights on a phone (PHONE wide at most) where its own `sel` is hidden (the client's filters: in a closed sheet;
 # the staff's menu: closed, the same section in the bar at the bottom)
 PHONE = 720
-# `when`: what of the page (_tour.html reads it from the page's own values) a step needs
-WHEN = ("point", "cards", "returns", "catalog", "warehouses")     # «warehouses»: the catalog with both warehouses on for the client
+# `when`: what of the page (_tour.html reads it from the page's own values) a step needs; «rows»: the catalog shows tyres now (their ticks)
+WHEN = ("point", "cards", "returns", "catalog", "warehouses", "rows")     # «warehouses»: the catalog with both warehouses on for the client
 # where the tour of a kind is shown (the endpoint of its start page)
 START = {"staff": "index", "point": "mypoint_page", "client": "shop_page"}
 

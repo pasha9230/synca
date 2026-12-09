@@ -14,9 +14,9 @@
 {% include "_shop_columns.html" %}{{ view_seg(view, view_links) }}</div>
 {% macro buy(r) %}<form method="post" action="/shop/cart/add" class="shop-buy"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}">
 <input class="input input--num" type="number" name="qty" value="{{ r.qty }}" min="1" max="{{ r.qty_max }}" inputmode="numeric" aria-label="Количество, шт.">{{ cart_button(r) }}</form>{% if r.in_cart %}<span class="shop-in-cart">в корзине: {{ r.in_cart }} шт.</span>{% endif %}{% endmacro %}
-{% macro tick(r) %}{% if r.key %}<label class="shop-tick" title="Отметить для «Поделиться»"><input type="checkbox" name="k" value="{{ r.key }}" form="shop-share" data-share-tick><span class="sr-only">Отметить для «Поделиться»</span></label>{% endif %}{% endmacro %}
+{% macro tick(r, first=False) %}{% if r.key %}<label class="shop-tick" title="Отметить для «Поделиться»"{% if first %} data-tour="share"{% endif %}><input type="checkbox" name="k" value="{{ r.key }}" form="shop-share" data-share-tick><span class="sr-only">Отметить для «Поделиться»</span></label>{% endif %}{% endmacro %}
 {% macro sell(r) %}{% if r.retail %}<span class="shop-sell" data-sell>Рекомендованная {{ r.retail|money }} · <b>Ваша цена {{ r.mine|money }}</b></span>{% endif %}{% endmacro %}
-{% if rows and view == "tiles" %}<div class="shop-tiles">{% for r in rows %}<article class="shop-tile">{{ tick(r) }}
+{% if rows and view == "tiles" %}<div class="shop-tiles">{% for r in rows %}<article class="shop-tile">{{ tick(r, loop.first) }}
 <div class="shop-tile-ph">{% if r.photo %}<img src="{{ r.photo }}" alt="" loading="lazy">{% else %}<span class="thumb">нет фото</span>{% endif %}</div>
 <div class="shop-tile-name"><b>{{ r.brand }}</b> {{ r.model or r.name }}</div>
 <div class="shop-tile-meta">{{ r.size }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} · RunFlat{% endif %}</div>
@@ -27,7 +27,7 @@
 <thead><tr><th class="w-thumb"></th><th>Бренд</th><th>Шина</th><th>Размер</th>{% if "season" not in hidden %}<th>Сезон</th>{% endif %}{% if "year" not in hidden %}<th>Год</th>{% endif %}{% if "wh" not in hidden %}<th>Склад</th>{% endif %}{% if "stock" not in hidden %}<th class="num">Остаток</th>{% endif %}{% if "price" not in hidden %}<th class="num">Цена за шт.</th>{% endif %}{% if cart %}<th class="c-buy">Количество</th>{% endif %}</tr></thead>
 <tbody>{% for r in rows %}
 <tr{% if cart %} class="has-buy"{% endif %}>
-<td class="c-photo w-thumb">{{ tick(r) }}{% if r.photo %}<img class="thumb" src="{{ r.photo }}" alt="" width="36" height="36" loading="lazy">{% else %}<div class="thumb">нет фото</div>{% endif %}</td>
+<td class="c-photo w-thumb">{{ tick(r, loop.first) }}{% if r.photo %}<img class="thumb" src="{{ r.photo }}" alt="" width="36" height="36" loading="lazy">{% else %}<div class="thumb">нет фото</div>{% endif %}</td>
 <td class="c-brand">{{ r.brand }}</td><td class="c-tire">{{ r.model or r.name }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} <span class="badge badge--neutral">RunFlat</span>{% endif %}</td>
 <td class="c-size">{{ r.size }}</td>
 {% if "season" not in hidden %}<td class="c-season">{{ season_icons(r) }}</td>{% endif %}
