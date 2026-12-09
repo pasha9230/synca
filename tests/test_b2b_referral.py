@@ -163,3 +163,14 @@ def test_a_bonus_lowered_after_its_payout_is_set_off_against_the_next_month(tmp_
                              require_contact=False)
     with pytest.raises(br.ReferralError):
         br.bind_order(conn, handed(conn, phone="+7 900 765-43-21"), pvz, "owner", NOW)
+
+
+def test_an_order_a_point_hands_over_later_gives_no_partner_bonus(tmp_path):
+    app, buyer, conn = ready(tmp_path)
+    o = br.make_order(conn, handed(conn), "owner", NOW)
+    sell(conn, o, 4, "2026-12-10")
+    done(conn, o)
+    assert br.totals(conn, "buyer")["bonus"] == 400
+    conn.execute("UPDATE order_card SET source = 'pvz' WHERE id = ?", (o,))
+    conn.commit()
+    assert br.totals(conn, "buyer")["bonus"] == 0

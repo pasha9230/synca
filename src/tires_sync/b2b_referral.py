@@ -250,9 +250,9 @@ def _sales_of(conn, order_id: int) -> List[int]:
 
 def _sold(conn, order_id: int) -> Dict[str, int]:
     """Month → the pieces of the order's live sales of that month, only while the order is «Выполнено» / «Отправлен в ТК»."""
-    stage = conn.execute("SELECT COALESCE(s.role, '') FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?",
-                         (int(order_id),)).fetchone()
-    if stage is None or stage[0] not in SOLD:
+    stage = conn.execute("SELECT COALESCE(s.role, ''), COALESCE(c.source, '') FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
+                         "WHERE c.id = ?", (int(order_id),)).fetchone()
+    if stage is None or stage[0] not in SOLD or stage[1] == "pvz":      # handed over by a point later: one bonus of a handoff only
         return {}
     ids = _sales_of(conn, order_id)
     if not ids:
