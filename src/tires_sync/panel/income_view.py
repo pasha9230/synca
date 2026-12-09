@@ -171,6 +171,10 @@ def build(conn, point_id: int, args, today: str) -> dict:
     closed = point_payouts.last_close(conn, point_id)
     view["closed"] = {"upto": closed["upto"], "since": closed["since"]} if closed else None     # «Рассчитано по …, текущий период с …» (the office's closing)
     view["request"] = point_payouts.last_request(conn, point_id, view["debt"]["items"])
+    from .. import point_cash                               # «Сняли с кассы» (ТЗ стр. 107): the limit now and the point's withdrawals of the list's period
+    view["cash_limit"] = point_cash.over_limit(conn)
+    view["cash_room"] = max(0.0, round(view["debt"]["total"] + view["cash_limit"], 2)) if upto == today else None
+    view["cash"] = point_cash.listing(conn, f["from"], f["to"], point_id)
     rates = order_report.point_rates_now(conn, point_id, upto)
     if upto < order_report.BONUS_FROM:                      # the bonuses start on BONUS_FROM (the owner 2026-11-25): their rates of that day
         later = order_report.point_rates_now(conn, point_id, order_report.BONUS_FROM)

@@ -637,6 +637,28 @@ def register(app) -> None:
             flash(str(err))
         return redirect("/my-point/income")
 
+    @app.route("/my-point/income/cash", methods=["POST"])
+    @login_required
+    def mypoint_income_cash():
+        """«Сняли с кассы» (ТЗ стр. 107): the point's own withdrawal — a day, any sum, a comment; «К выплате» falls at once (point_cash)."""
+        from .. import point_cash
+        from ..amounts import parse_amount
+        conn = get_conn()
+        if own_point() is None or not order_report.income_shown(conn):
+            abort(404)
+        try:
+            try:
+                amount = parse_amount(request.form.get("amount", ""))
+            except ValueError:
+                raise point_payouts.PayoutError("Сумма: нужно число.")
+            done = point_cash.add(conn, own_point(), request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
+            conn.commit()
+            flash("Записано: сняли с кассы %s. К выплате теперь %s." % (income_view.rub(done["amount"]), income_view.rub(done["total"])))
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err))
+        return redirect("/my-point/income")
+
     @app.route("/my-point", methods=["GET", "POST"])
     @login_required
     def mypoint_page():
