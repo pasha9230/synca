@@ -546,11 +546,11 @@ def register(app) -> None:
                                          ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "",
                                          ((" · " if d.get("off") else "") + "вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else "")
                 elif action == "b2b_price_base" and channel == channels.B2B:
-                    what = "Основа цены панели клиента: %s → %s" % (
-                        "как общие" if d.get("was") == "general" else _name(conn, d.get("was")),
-                        "как общие" if d.get("mode") == "general" else _name(conn, d.get("mode")))
+                    what = "Основа цены панели клиента: %s → %s" % (d.get("was_name") or channels.base_label(conn, d.get("was") or ""),
+                                                                   d.get("mode_name") or channels.base_label(conn, d.get("mode") or ""))
                 elif action == "site_price_mode" and channel == channels.SITE:
-                    what = "Цена на сайте: %s → %s" % (d.get("was"), d.get("mode"))
+                    what = "Цена на сайте: %s → %s" % (d.get("was_name") or channels.base_label(conn, d.get("was") or ""),
+                                                       d.get("mode_name") or channels.base_label(conn, d.get("mode") or ""))
                 elif action == "channel_brand" and d.get("channel") == channel:
                     def pct(v):
                         return ("%g / %g %%%s" % (v[0], v[1], "" if v[2] else ", выкл")) if v else "нет"
