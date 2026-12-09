@@ -1135,6 +1135,16 @@ CREATE TABLE IF NOT EXISTS supplier_mail (
     tries INTEGER NOT NULL DEFAULT 1, auto INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS supplier_mail_order ON supplier_mail (order_id);
+-- Several senders (Gmail boxes, the app password of each — a secret kind «mail_sender», owner = id) and the book of recipients (name, e-mail,
+-- role) of «Подключения → Почта» (the owner 2026-12-09); a row is switched off, never deleted (the letters keep their addresses).
+CREATE TABLE IF NOT EXISTS mail_sender (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_recipient (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, created_by TEXT NOT NULL
+);
 -- The bot-seller (bot.py, the owner 2026-12-04/08): a dialog of a buyer with the bot of one transport (tg — Telegram, max — Max): its chat,
 -- the name the messenger gives, the phone the buyer sent, the state of the search (JSON), the unread count of the office. bot_message: the
 -- journal of a dialog (dir in/out; author: '' the buyer or the bot, else the login who answered by hand; failed 1 — not delivered).
@@ -1400,6 +1410,9 @@ def _migrate(conn) -> None:
     # the record stays for «История» with who and when
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
+    # «Письма поставщику»: the sender of each letter (several Gmail boxes, the owner 2026-12-09)
+    _add_column(conn, "supplier_mail", "from_addr", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "supplier_mail", "sender_id", "INTEGER")
     # «Списание КМ»: the seen № of a file (№1, №2… in the order the files were made, never given again after a delete; a draft gets it
     # when its answer is made — the owner 2026-12-09). The files with none (those there before; a start killed half-way) get the next ones
     # after the highest, in the order of their id, in one transaction: a file made meanwhile by another process never shares a №.

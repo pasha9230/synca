@@ -1,15 +1,16 @@
 """Письма поставщику MIM с почты администратора (Gmail) — владелец 2026-12-08, п. 10.
 
-«Подключения → Почта»: адрес Gmail и пароль приложения Gmail (вводит администратор сам; пароль — секрет панели, зашифрован, как ключи
-Авито), адрес менеджера MIM, «копия себе». «Проверить» — только вход на smtp.gmail.com:587 (STARTTLS), без письма. Без настройки
-письма не уходят никуда.
+«Подключения → Почта» (mail_book, владелец 2026-12-09): несколько ящиков Gmail (у каждого свой пароль приложения — секрет панели,
+зашифрован), справочник адресатов, значения по умолчанию для каждого раздела. «Проверить» — только вход на smtp.gmail.com:587
+(STARTTLS), без письма. Отправитель и получатели выбираются везде одной функцией mail_book.choice. Без настройки письма не уходят.
 
 «Настройки заказов → Письма поставщику»: шаблоны (тема + текст с переменными заказа, «Отправлять / Выключено»): заявка на заказ,
 корректировка заказа, возврат / согласование возврата, вопрос по позиции; письмо «Списание КМ» — тот же шаблон, что в «Списание КМ →
 Расписание и отправка» (km_auto: одно место правки), с файлом вложением.
 
 Отправка — только человеком: из карточки заказа «Написать поставщику» (шаблон → предпросмотр, текст можно поправить → «Отправить») и из
-«Списание КМ → файл» «Отправить файл письмом» (окно подтверждения). Каждое письмо — строка `supplier_mail` (раздел «Письма поставщику»:
+«Списание КМ → файл» «Отправить файл письмом» (окно подтверждения); после письма с файлом КМ файл сам получает «Отправил»
+(send_km_file; так же — автоотправка по расписанию, если её включили в «Списание КМ»). Каждое письмо — строка `supplier_mail` (раздел «Письма поставщику»:
 отправлено / ошибка, «Повторить») и запись в журнале заказа. `send_supplier_mail` — для автодействий («Тик-Так»): здесь ни к чему не
 подключена, сама писем не шлёт.
 
@@ -26,8 +27,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Dict, List, Optional, Tuple
 
-from . import connections, store
-from .secretbox import SecretKeyError
+from . import mail_book, store
 
 KIND = "mail"                                   # connection / secret kind, owner 0
 SECRET = "app_password"
@@ -38,7 +38,6 @@ EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 SENT, ERROR = "sent", "error"
 STATUS_NAMES = {SENT: "отправлено", ERROR: "ошибка"}
 EVENT_KIND = "supplier_mail"                    # the kind of the order's journal record (alert_view.TITLES: «Письмо поставщику»)
-ACTION_SETTINGS = "supplier_mail_settings"
 ACTION_TEMPLATE = "supplier_mail_template"
 ACTION_SENT = "supplier_mail_sent"
 AUTO = "авто"
@@ -74,69 +73,15 @@ class MailError(ValueError):
     """A refused setting or letter; the text is for the person."""
 
 
-# ---- «Подключения → Почта» --------------------------------------------------------------------------------------------------------------
+# ---- «Подключения → Почта» (the boxes and the book: mail_book) -----------------------------------------------------------------------
 
-def _email(value, what: str, need: bool) -> str:
-    value = " ".join(str(value or "").split())
-    if not value:
-        if need:
-            raise MailError("%s: впишите адрес почты." % what)
-        return ""
-    if len(value) > MAIL_MAX or not value.isascii() or not EMAIL.fullmatch(value):
-        raise MailError("%s: «%s» не похоже на адрес почты." % (what, value[:40]))
-    return value
+def lacking(conn, purpose: str = "order") -> List[str]:
+    """Why a letter of this section cannot go with its defaults (empty: ready)."""
+    return mail_book.choice(conn, purpose)["problems"]
 
 
-def config(conn) -> dict:
-    got = connections.get_config(conn, KIND, 0)
-    return {"address": str(got.get("address") or ""), "to": str(got.get("to") or ""), "cc_self": got.get("cc_self") is True}
-
-
-def save_config(conn, box, form, now: str, author: str) -> dict:
-    """The addresses, «копия себе» and (when typed) the app password. Gmail shows the password in groups «abcd efgh …»: spaces are dropped."""
-    out = {"address": _email(form.get("address"), "Ваш адрес Gmail", False), "to": _email(form.get("to"), "Почта менеджера MIM", False),
-           "cc_self": str(form.get("cc_self") or "") in ("1", "on", "yes")}
-    password = "".join(str(form.get("password") or "").split())
-    if password:
-        if len(password) > 64 or not (password.isascii() and password.isalnum()):
-            raise MailError("Пароль приложения: латинские буквы и цифры (16 знаков из Google), не длиннее 64.")
-        connections.set_secret(conn, box, KIND, 0, SECRET, password, now, author)       # SecretKeyError: no master key — nothing kept
-    if out != config(conn):
-        connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), **out}, now, author)
-        store.write_audit(conn, now, author, ACTION_SETTINGS, {"address": out["address"], "to": out["to"], "cc_self": out["cc_self"]})
-    conn.commit()
-    return out
-
-
-def forget_password(conn, now: str, author: str) -> None:
-    conn.execute("DELETE FROM secret WHERE kind = ? AND owner_id = 0 AND name = ?", (KIND, SECRET))
-    store.write_audit(conn, now, author, ACTION_SETTINGS, {"password": "removed"})
-    conn.commit()
-
-
-def has_password(conn) -> bool:
-    return conn.execute("SELECT 1 FROM secret WHERE kind = ? AND owner_id = 0 AND name = ?", (KIND, SECRET)).fetchone() is not None
-
-
-def lacking(conn) -> List[str]:
-    """What the mail still needs before a letter can go (empty: ready)."""
-    c = config(conn)
-    return ([] if c["address"] else ["ваш адрес Gmail"]) + ([] if has_password(conn) else ["пароль приложения Gmail"]) + \
-        ([] if c["to"] else ["почта менеджера MIM"])
-
-
-def ready(conn) -> bool:
-    return not lacking(conn)
-
-
-def _password(conn, box) -> str:
-    try:
-        value = connections.get_secret(conn, box, KIND, 0, SECRET) if box is not None else None
-    except SecretKeyError:
-        value = None
-    if not value:
-        raise MailError("Пароль приложения Gmail не читается: впишите его заново в «Подключения → Почта».")
-    return value
+def ready(conn, purpose: str = "order") -> bool:
+    return not lacking(conn, purpose)
 
 
 def _open(address: str, password: str):
@@ -152,8 +97,8 @@ def _open(address: str, password: str):
         smtp.login(address, password)
     except smtplib.SMTPAuthenticationError:
         _close(smtp)
-        raise MailError("Gmail не принял адрес или пароль приложения. Проверьте адрес и создайте новый пароль приложения "
-                        "(аккаунт Google → Безопасность → Пароли приложений).") from None
+        raise MailError("Gmail не принял ящик %s или пароль приложения. Создайте новый пароль приложения (подсказка под полем пароля) "
+                        "и впишите его." % address) from None
     except (OSError, smtplib.SMTPException, socket.timeout, UnicodeError) as err:
         _close(smtp)
         raise MailError("Gmail не ответил на вход (%s). Попробуйте позже." % type(err).__name__) from None
@@ -170,13 +115,22 @@ def _close(smtp) -> None:
             pass
 
 
-def check(conn, box) -> str:
-    """«Проверить»: only the sign-in (no letter). Returns the words of success; MailError otherwise."""
-    c = config(conn)
-    if not c["address"] or not has_password(conn):
-        raise MailError("Сначала впишите адрес Gmail и пароль приложения и нажмите «Сохранить».")
-    _close(_open(c["address"], _password(conn, box)))
-    return "вход в Gmail выполнен (письмо не отправлялось)"
+def _password(conn, box, sender_id) -> str:
+    try:
+        return mail_book.password(conn, box, sender_id)
+    except mail_book.BookError as err:
+        raise MailError(str(err)) from None
+
+
+def check(conn, box, sender_id) -> str:
+    """«Проверить» of a box: only the sign-in (no letter). Returns the words of success; MailError otherwise."""
+    s = mail_book.sender(conn, sender_id)
+    if s is None:
+        raise MailError("Такого ящика нет.")
+    if not s["has_password"]:
+        raise MailError("Сначала впишите пароль приложения ящика %s и нажмите «Сохранить»." % s["address"])
+    _close(_open(s["address"], _password(conn, box, s["id"])))
+    return "%s: вход в Gmail выполнен (письмо не отправлялось)" % s["address"]
 
 
 # ---- the templates ----------------------------------------------------------------------------------------------------------------------
@@ -316,32 +270,24 @@ def draft(conn, key: str, card: dict, now: Optional[str] = None) -> dict:
 
 
 def km_draft(conn, file_id: int) -> dict:
-    """The letter «Списание КМ» of a file: the subject and text of km_auto with the file's values, the recipients, the attachment."""
+    """The letter «Списание КМ» of a file: the subject and text of km_auto with the file's values and the attachment."""
     from . import km_auto, km_files
     f = km_files.get_file(conn, file_id)
-    if f is None or f["status"] == km_files.DRAFT:
+    if f is None or f["status"] not in (km_files.NEW, km_files.SENT):
         raise MailError("Файла нет или он ещё не готов.")
     got = km_files.file_data(conn, file_id)
     if not got:
         raise MailError("У файла нет данных: сформируйте его заново.")
     s, vals = km_auto.settings(conn), km_auto.values_of(f)
-    c = config(conn)
-    return {"file": f, "subject": km_auto.fill(s["mail_subject"], vals), "body": km_auto.fill(s["mail_body"], vals),
-            "to": s["mail_to"] or c["to"], "cc": s["mail_cc"], "attachment": got[0]}
-
-
-def recipients(conn, to: str = "", cc: str = "") -> Tuple[str, List[str]]:
-    c = config(conn)
-    copies = [a for a in (cc, c["address"] if c["cc_self"] else "") if a]
-    return to or c["to"], list(dict.fromkeys(copies))
+    return {"file": f, "subject": km_auto.fill(s["mail_subject"], vals), "body": km_auto.fill(s["mail_body"], vals), "attachment": got[0]}
 
 
 # ---- sending ----------------------------------------------------------------------------------------------------------------------------
 
-def _message(sender: str, to: str, cc: List[str], subject: str, body: str, attachment: Optional[Tuple[str, bytes]]) -> EmailMessage:
+def _message(sender: str, to: List[str], cc: List[str], subject: str, body: str, attachment: Optional[Tuple[str, bytes]]) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = sender
-    msg["To"] = to
+    msg["To"] = ", ".join(to)
     if cc:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
@@ -353,16 +299,12 @@ def _message(sender: str, to: str, cc: List[str], subject: str, body: str, attac
     return msg
 
 
-def _deliver(conn, box, to: str, cc: List[str], subject: str, body: str, attachment=None) -> None:
-    gaps = lacking(conn)
-    if gaps:
-        raise MailError("Почта не настроена: не хватает — %s («Подключения → Почта»)." % ", ".join(gaps))
-    sender = config(conn)["address"]
-    smtp = _open(sender, _password(conn, box))
+def _deliver(conn, box, sender: dict, to: List[str], cc: List[str], subject: str, body: str, attachment=None) -> None:
+    smtp = _open(sender["address"], _password(conn, box, sender["id"]))
     try:
-        refused = smtp.send_message(_message(sender, to, cc, subject, body, attachment))
+        refused = smtp.send_message(_message(sender["address"], to, cc, subject, body, attachment))
     except smtplib.SMTPRecipientsRefused:
-        raise MailError("Gmail не принял адрес получателя «%s»." % to) from None
+        raise MailError("Gmail не принял адреса получателей: %s." % ", ".join(to)) from None
     except (OSError, smtplib.SMTPException, UnicodeError) as err:
         raise MailError("Письмо не ушло: Gmail ответил ошибкой (%s)." % type(err).__name__) from None
     finally:
@@ -389,10 +331,11 @@ def _journal(conn, order_id, now: str, author: str, name: str, ok: bool, to: str
     orders.add_event(conn, int(order_id), now, author, EVENT_KIND, text, "green" if ok else "grey")
 
 
-def send(conn, box, *, key: str, subject, body, now: str, author: str, order_id: Optional[int] = None, km_file_id: Optional[int] = None,
-         to: str = "", cc: str = "", auto: bool = False) -> dict:
-    """One letter: delivered by Gmail, kept in `supplier_mail` (sent / error) and in the order's journal. A refusal before sending (the mail
-    not set up, the template off, an empty or unfilled text) raises MailError and keeps nothing. Returns {"id", "ok", "error"}. Commits."""
+def send(conn, box, *, key: str, subject, body, now: str, author: str, purpose: str = "order", form=None, order_id: Optional[int] = None,
+         km_file_id: Optional[int] = None, auto: bool = False) -> dict:
+    """One letter: the sender and the recipients by mail_book.choice (the form's choice, else the defaults of `purpose`), delivered by
+    Gmail, kept in `supplier_mail` (sent / error) and in the order's journal. A refusal before sending (no box / recipient, the template
+    off, an empty or unfilled text) raises MailError and keeps nothing. Returns {"id", "ok", "error", "to"}. Commits."""
     item = template(conn, key)
     if not item["enabled"]:
         raise MailError("Шаблон «%s» выключен в «Письма поставщику»: письмо не отправляется." % item["name"])
@@ -400,55 +343,63 @@ def send(conn, box, *, key: str, subject, body, now: str, author: str, order_id:
     left = unfilled(subject + "\n" + body)
     if left:
         raise MailError("В письме остались пустые места: %s. Впишите значения." % ", ".join("[%s]" % x for x in left))
-    gaps = lacking(conn)
-    if gaps:
-        raise MailError("Почта не настроена: не хватает — %s («Подключения → Почта»)." % ", ".join(gaps))
+    c = mail_book.choice(conn, purpose, form)
+    if c["problems"]:
+        raise MailError("Письмо не отправлено: %s." % ", ".join(c["problems"]))
     attachment = _attachment(conn, km_file_id)
-    to, copies = recipients(conn, to, cc)
     error = ""
     try:
-        _deliver(conn, box, to, copies, subject, body, attachment)
+        _deliver(conn, box, c["sender"], c["to_addr"], c["cc_addr"], subject, body, attachment)
     except MailError as err:
         error = str(err)
     ok = not error
+    to = ", ".join(c["to_addr"])
     try:
-        mail_id = _record(conn, now, author, key, order_id, km_file_id, to, copies, subject, body, attachment, ok, error, auto, item["name"])
+        mail_id = _record(conn, now, author, key, order_id, km_file_id, c, subject, body, attachment, ok, error, auto, item["name"])
     except sqlite3.Error:
         conn.rollback()
         if ok:
             raise MailError(GONE_UNSAVED % to) from None
         raise
-    return {"id": mail_id, "ok": ok, "error": error}
+    return {"id": mail_id, "ok": ok, "error": error, "to": to}
 
 
 GONE_UNSAVED = ("Письмо УШЛО на %s, но не записалось в панель (база была занята). Не отправляйте его ещё раз — проверьте "
                 "папку «Отправленные» в Gmail.")
 
 
-def _record(conn, now, author, key, order_id, km_file_id, to, copies, subject, body, attachment, ok, error, auto, name) -> int:
+def _record(conn, now, author, key, order_id, km_file_id, c, subject, body, attachment, ok, error, auto, name) -> int:
+    to = ", ".join(c["to_addr"])
     mail_id = conn.execute(
         "INSERT INTO supplier_mail (created_at, author, template, order_id, km_file_id, to_addr, cc_addr, subject, body, attachment, status, "
-        "error, sent_at, tries, auto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
-        (now, author, key, order_id, km_file_id, to, ", ".join(copies), subject, body, attachment[0] if attachment else "", SENT if ok else ERROR,
-         error, now if ok else "", 1 if auto else 0)).lastrowid
+        "error, sent_at, tries, auto, from_addr, sender_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
+        (now, author, key, order_id, km_file_id, to, ", ".join(c["cc_addr"]), subject, body, attachment[0] if attachment else "",
+         SENT if ok else ERROR, error, now if ok else "", 1 if auto else 0, c["sender"]["address"], c["sender"]["id"])).lastrowid
     _journal(conn, order_id, now, author, name, ok, to, error)
     store.write_audit(conn, now, author, ACTION_SENT, {"id": mail_id, "name": name, "order": order_id, "file": km_file_id, "ok": ok})
     conn.commit()
     return mail_id
 
 
+def _split(text: str) -> List[str]:
+    return [a.strip() for a in str(text or "").split(",") if a.strip()]
+
+
 def retry(conn, box, mail_id: int, now: str, author: str) -> dict:
-    """«Повторить» a letter that failed: the same recipients, subject, text and file."""
+    """«Повторить» a letter that failed: the same box, recipients, subject, text and file. A KM file still «не отправлен» gets «Отправил»
+    when it goes."""
     row = get(conn, mail_id)
     if row is None:
         raise MailError("Такого письма нет.")
     if row["status"] == SENT:
         raise MailError("Это письмо уже отправлено.")
+    s = mail_book.sender(conn, row["sender_id"]) if row["sender_id"] else None
+    if s is None or not s["active"]:
+        raise MailError("Ящик, с которого шло письмо, удалён или выключен: отправьте письмо заново.")
     attachment = _attachment(conn, row["km_file_id"])
-    copies = [a.strip() for a in row["cc_addr"].split(",") if a.strip()]
     error = ""
     try:
-        _deliver(conn, box, row["to_addr"], copies, row["subject"], row["body"], attachment)
+        _deliver(conn, box, s, _split(row["to_addr"]), _split(row["cc_addr"]), row["subject"], row["body"], attachment)
     except MailError as err:
         error = str(err)
     ok = not error
@@ -464,23 +415,56 @@ def retry(conn, box, mail_id: int, now: str, author: str) -> dict:
         if ok:
             raise MailError(GONE_UNSAVED % row["to_addr"]) from None
         raise
-    return {"id": mail_id, "ok": ok, "error": error}
+    out = {"id": mail_id, "ok": ok, "error": error, "to": row["to_addr"], "marked": None, "mark_error": ""}
+    if ok and row["km_file_id"]:
+        out.update(_mark_sent(conn, row["km_file_id"], now, author))
+    return out
 
 
-def send_supplier_mail(conn, box, template_key: str, order: dict, now: str, author: str = AUTO) -> dict:
-    """For the automatic actions («Тик-Так»): the letter of the template for the order, as it is (no edit), marked «авто». Refused
-    (MailError, nothing sent) while the mail is not set up, the template is off or the order lacks a value of the text. Not called by
-    anything yet: the panel sends no letter by itself."""
+def _mark_sent(conn, file_id: int, now: str, author: str) -> dict:
+    """«Отправил» of a KM file after its letter went (the owner 2026-12-09). Only a file still «не отправлен»; a refusal is told, the letter
+    stays sent."""
+    from . import km_files
+    f = km_files.get_file(conn, file_id)
+    if f is None or f["status"] != km_files.NEW:
+        return {"marked": None, "mark_error": ""}
+    try:
+        return {"marked": km_files.send(conn, file_id, now[:10], now, author), "mark_error": ""}
+    except km_files.FileError as err:
+        return {"marked": None, "mark_error": str(err)}
+    except sqlite3.Error:
+        conn.rollback()
+        return {"marked": None, "mark_error": "база была занята — нажмите «Отправил» у файла сами"}
+
+
+def send_km_file(conn, box, file_id: int, now: str, author: str, form=None, subject=None, body=None, auto: bool = False) -> dict:
+    """The KM file by letter (its subject and text: the form's, else the template of «Списание КМ»); the sender and the recipients by
+    mail_book.choice of «km». Sent — the file gets «Отправил» (km_files.send: the orders of «Списать» get today's mark). Returns send's
+    dict + {"marked": what km_files.send returned or None, "mark_error"}."""
+    km = km_draft(conn, file_id)
+    got = send(conn, box, key=KM, subject=km["subject"] if subject is None else subject, body=km["body"] if body is None else body,
+               now=now, author=author, purpose="km", form=form, km_file_id=file_id, auto=auto)
+    got.update(marked=None, mark_error="")
+    if got["ok"]:
+        got.update(_mark_sent(conn, file_id, now, author))
+    return got
+
+
+def send_supplier_mail(conn, box, template_key: str, order: dict, now: str, author: str = AUTO, purpose: str = "order") -> dict:
+    """For the automatic actions («Тик-Так»): the letter of the template for the order, as it is (no edit), marked «авто», from the box
+    and to the recipients of the defaults of `purpose` (mail_book.choice). Refused (MailError, nothing sent) while nothing is chosen, the
+    template is off or the order lacks a value of the text. Not called by anything yet: the panel sends no order letter by itself."""
     got = draft(conn, template_key, order, now)
     if got["missing"]:
         raise MailError("У заказа нет: %s — письмо не отправлено." % ", ".join(got["missing"]))
-    return send(conn, box, key=template_key, subject=got["subject"], body=got["body"], now=now, author=author, order_id=order["id"], auto=True)
+    return send(conn, box, key=template_key, subject=got["subject"], body=got["body"], now=now, author=author, purpose=purpose,
+                order_id=order["id"], auto=True)
 
 
 # ---- the list ---------------------------------------------------------------------------------------------------------------------------
 
 _FIELDS = ("id", "created_at", "author", "template", "order_id", "km_file_id", "to_addr", "cc_addr", "subject", "body", "attachment", "status",
-           "error", "sent_at", "tries", "auto")
+           "error", "sent_at", "tries", "auto", "from_addr", "sender_id")
 
 
 def _name(key: str) -> str:

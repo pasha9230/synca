@@ -12,7 +12,7 @@ from tires_sync.panel import MOSCOW_AUDIT
 SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 
 UTC_AUDIT = frozenset({
-    "supplier_mail_settings",                                         # «Подключения → Почта»: now_iso, as the other connections
+    "mail_book",                                         # «Подключения → Почта»: now_iso, as the other connections
     "telegram_news",
     "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
     "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
