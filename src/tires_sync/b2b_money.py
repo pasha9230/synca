@@ -11,8 +11,11 @@ advance the administrator credits), its debt and its limit.
   balance reaches the limit, or the order would go over what is left of it.
 - Only the orders created from the day «Считать с» (by default the day this came to the panel): the orders of before are not debts.
 
-Nothing here touches «Финансы»: the money of a sold order is counted by ДДС (finance_dds) the way it was; a payment here is the B2B
-client's account only (never a second income). Every change goes to the journal of the client; the administrator changes, the partner
+«Финансы → ДДС» (the owner 2026-12-09): the money of a B2B order counted here comes into ДДС on the day the office marked it, into the
+wallet chosen then (an advance, a payment apart; a return to the client goes out of its wallet) — dds_rows; ДДС does not count such an
+order's sale as cash any more (counted_orders), so nothing is counted twice. A payment from the balance moves no money. An overpaid order
+(cancelled, deleted, cheaper) gives its money back to the balance by itself (_settle). Merged orders: the debt and the payments go to the
+order they were merged into. Every change goes to the journal of the client; the administrator changes, the partner
 looks."""
 from __future__ import annotations
 
@@ -155,6 +158,46 @@ def _locked(work):
     return run
 
 
+def _targets(conn) -> Dict[int, int]:
+    """An order merged into another → the order it lives in now (finance_dds._sources: the one rule of the merges)."""
+    from .finance_dds import _sources
+    return _sources(conn)
+
+
+def _groups(conn, login: str, since: str, targets: Dict[int, int]) -> Dict[int, dict]:
+    """The order a client's catalog orders live in now → {"created": the earliest, "ids": the client's orders in it}."""
+    out: Dict[int, dict] = {}
+    for order_id, created in conn.execute("SELECT order_id, created_at FROM shop_order WHERE login = ? AND substr(created_at, 1, 10) >= ?",
+                                          (login, since)):
+        target = targets.get(int(order_id), int(order_id))
+        got = out.setdefault(target, {"created": created, "ids": []})
+        got["created"] = min(got["created"], created)
+        got["ids"].append(int(order_id))
+    # an order the client's money was written to (a merged order, then «Разъединить»): it stays a row, its money never vanishes
+    for order_id, at in conn.execute("SELECT order_id, MIN(at) FROM b2b_money WHERE login = ? AND order_id IS NOT NULL AND undone_at = '' "
+                                     "GROUP BY order_id", (login,)):
+        target = targets.get(int(order_id), int(order_id))
+        if target not in out:
+            out[target] = {"created": at, "ids": [int(order_id)], "money_only": True}
+    return out
+
+
+def _outside(conn, ids: List[int], total: float, cancelled: bool) -> float:
+    """What the orders were paid outside this page, the way ДДС counts it by itself (finance_dds.wanted): the transfers of «Получено на
+    карту» tied to them in full, and the «Предоплата» of their cards not covered by them, up to the sum — only for an order not cancelled
+    (ДДС takes a prepayment with the sale only)."""
+    if not ids:
+        return 0.0
+    marks = ",".join("?" * len(ids))
+    receipts = float(conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s)"
+                                  % marks, ids).fetchone()[0] or 0)
+    if cancelled:
+        return _round(receipts)
+    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks,
+                                ids).fetchone()[0] or 0)
+    return _round(receipts + max(0.0, min(prepay, float(total)) - receipts))
+
+
 def orders(conn, login: str, all_days: bool = False) -> List[dict]:
     """The client's orders of the catalog counted here (created from «Считать с»; `all_days`: every one), the newest first: id, date,
     status for the office, state (sold / open / cancelled), sum, pieces, paid, due (what is left to pay; 0 for a cancelled one), the
@@ -163,39 +206,55 @@ def orders(conn, login: str, all_days: bool = False) -> List[dict]:
     login = users.normalize(login)
     since = "" if all_days else settings(conn)["since"]
     paid = _paid_by_order(conn, login)
-    rows = conn.execute(
-        "SELECT so.order_id, so.created_at, COALESCE(s.name, ''), COALESCE(s.role, ''), COALESCE(s.kind, ''), "
-        "(SELECT COALESCE(SUM(i.qty * i.sale_unit), 0) FROM order_item i WHERE i.order_id = so.order_id), "
-        "(SELECT COALESCE(SUM(i.qty), 0) FROM order_item i WHERE i.order_id = so.order_id) "
-        ", c.id FROM shop_order so LEFT JOIN order_card c ON c.id = so.order_id LEFT JOIN order_stage s ON s.id = c.stage_id "
-        "WHERE so.login = ? AND substr(so.created_at, 1, 10) >= ? ORDER BY so.order_id DESC", (login, since)).fetchall()
+    groups = _groups(conn, login, since, _targets(conn))
     out = []
-    for order_id, created, stage, role, kind, total, pieces, card in rows:
-        got = _round(paid.get(int(order_id), 0.0))
+    for order_id in sorted(groups, reverse=True):              # merged orders: one row, the order they live in now
+        stage, role, kind, total, pieces, card = conn.execute(
+            "SELECT COALESCE(s.name, ''), COALESCE(s.role, ''), COALESCE(s.kind, ''), "
+            "(SELECT COALESCE(SUM(i.qty * i.sale_unit), 0) FROM order_item i WHERE i.order_id = x.oid), "
+            "(SELECT COALESCE(SUM(i.qty), 0) FROM order_item i WHERE i.order_id = x.oid), c.id "
+            "FROM (SELECT ? AS oid) x LEFT JOIN order_card c ON c.id = x.oid LEFT JOIN order_stage s ON s.id = c.stage_id",
+            (order_id,)).fetchone()
+        ids = sorted(set(groups[order_id]["ids"]) | {order_id})
+        created = groups[order_id]["created"]
+        money_only = bool(groups[order_id].get("money_only"))  # not the client's order now: only the client's own money here
+        early_state = "cancelled" if card is None or money_only else _state(role, kind)
+        outside = 0.0 if money_only else _outside(conn, ids, total, early_state == "cancelled")
+        got = _round(sum(paid.get(i, 0.0) for i in ids) + outside)
         if card is None and abs(got) <= CENT:                 # a deleted order with no money: not here
             continue
-        state = "cancelled" if card is None else _state(role, kind)
+        state = "cancelled" if card is None or groups[order_id].get("money_only") else _state(role, kind)   # not the client's now: all back
         total = _round(total)
         due = 0.0 if state == "cancelled" else max(0.0, _round(total - got))
         over = max(0.0, _round(got - (0.0 if state == "cancelled" else total)))
         status = pay_status(total, got)
         out.append({"id": int(order_id), "created_at": created, "stage": stage if card is not None else "Удалён", "state": state,
-                    "total": total, "pieces": int(pieces), "paid": got, "due": due, "over": over, "pay": status, "pay_word": PAY_WORDS[status]})
+                    "total": total, "pieces": int(pieces), "paid": got, "due": due, "over": over, "pay": status, "pay_word": PAY_WORDS[status],
+                    "ids": ids, "merged": [i for i in ids if i != order_id], "outside": outside})
     return out
+
+
+def _order_of(conn, login: str, order_id, all_days: bool = False) -> Optional[dict]:
+    """The row of orders() an order id belongs to (the order itself or one merged into it)."""
+    target = _targets(conn).get(int(order_id), int(order_id))
+    return next((o for o in orders(conn, login, all_days) if o["id"] == target), None)
 
 
 def order_pay(conn, order_id) -> Optional[dict]:
     """The payment of one order of a catalog (the order's card, the client's «Мои заказы»): None — not an order of a client's catalog
     or created before «Считать с»."""
-    row = conn.execute("SELECT login FROM shop_order WHERE order_id = ?", (int(order_id),)).fetchone()
+    order_id = int(order_id)
+    targets = _targets(conn)
+    ids = [order_id] + [s for s, t in targets.items() if t == order_id]
+    row = conn.execute("SELECT login FROM shop_order WHERE order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)), ids).fetchone()
     if row is None:
         return None
-    return next((o for o in orders(conn, row[0]) if o["id"] == int(order_id)), None)
+    return _order_of(conn, row[0], order_id)
 
 
 def pay_words(conn, login: str) -> Dict[int, str]:
     """Order → its payment in words, for the client's list of orders (orders before «Считать с»: none)."""
-    return {o["id"]: o["pay_word"] for o in orders(conn, login) if o["state"] != "cancelled"}
+    return {i: o["pay_word"] for o in orders(conn, login) if o["state"] != "cancelled" for i in o["ids"]}
 
 
 # ---- the balance, the debt, the limit -------------------------------------------------------------------------------------------
@@ -256,10 +315,29 @@ def refusal(conn, login: str, amount: float, month: str) -> Optional[dict]:
 
 # ---- the office's changes -------------------------------------------------------------------------------------------------------
 
-def _add(conn, login: str, kind: str, amount: float, order_id, day: str, comment: str, now: str, author: str) -> int:
-    cur = conn.execute("INSERT INTO b2b_money (login, kind, amount, order_id, day, comment, at, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (login, kind, amount, order_id, day, comment, now, author))
+def _add(conn, login: str, kind: str, amount: float, order_id, day: str, comment: str, now: str, author: str, wallet: str = "") -> int:
+    cur = conn.execute("INSERT INTO b2b_money (login, kind, amount, order_id, day, comment, at, author, wallet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (login, kind, amount, order_id, day, comment, now, author, wallet))
     return int(cur.lastrowid)
+
+
+def wallets(conn) -> List[dict]:
+    """The wallets a B2B client's money may come into (ДДС): a participant's own money, the points' cash, «Не указан»."""
+    from . import finance_ledger as fl
+    return [w for w in fl.wallets(conn) if not w["key"].startswith(fl.GIVEN) and w["key"] != fl.SUPPLIER] + [
+        {"key": fl.NONE, "name": "Не указан (уточнить)"}]
+
+
+def default_wallet(conn) -> str:
+    from . import finance_dds
+    return finance_dds.settings(conn)["prepay_wallet"]
+
+
+def _wallet(conn, value) -> str:
+    key = str(value or "").strip() or default_wallet(conn)
+    if key not in {w["key"] for w in wallets(conn)}:
+        raise MoneyError("Кошелёк: выберите из списка — куда пришли деньги.", "wallet")
+    return key
 
 
 def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
@@ -275,8 +353,10 @@ def deposit(conn, login: str, form, now: str, author: str, today: str = "") -> d
     amount = _amount(form.get("amount"))
     day = _day(form.get("day"), today or now)
     comment = _comment(form.get("comment"))
-    entry = _add(conn, login, "deposit", amount, None, day, comment, now, author)
-    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "deposit", "amount": amount, "day": day, "comment": comment})
+    wallet = _wallet(conn, form.get("wallet"))
+    entry = _add(conn, login, "deposit", amount, None, day, comment, now, author, wallet)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "deposit", "amount": amount, "day": day, "comment": comment,
+                                            "wallet": wallet})
     paid = _settle(conn, login, now, author, today or now)
     return {"id": entry, "amount": amount, "paid": paid}
 
@@ -292,8 +372,10 @@ def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> 
     if amount > balance(conn, login) + CENT:
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
     day = _day(form.get("day"), today or now)
-    _add(conn, login, "withdraw", amount, None, day, comment, now, author)
-    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "withdraw", "amount": amount, "day": day, "comment": comment})
+    wallet = _wallet(conn, form.get("wallet"))
+    _add(conn, login, "withdraw", amount, None, day, comment, now, author, wallet)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "withdraw", "amount": amount, "day": day, "comment": comment,
+                                            "wallet": wallet})
     return amount
 
 
@@ -302,9 +384,10 @@ def pay(conn, login: str, order_id, form, now: str, author: str, today: str = ""
     """A payment of one order (the office): «from» balance or «manual» (paid apart: cash, a transfer); the sum by default — what is left
     to pay; never more than that, from the balance never more than the balance. Returns the sum."""
     login = users.normalize(login)
-    order = next((o for o in orders(conn, login) if o["id"] == int(order_id)), None)
+    order = _order_of(conn, login, order_id)
     if order is None:
         raise MoneyError("Такого заказа клиента нет (или он раньше даты «Считать с»).")
+    order_id = order["id"]                                      # a merged order: paid in the order it lives in
     if order["state"] == "cancelled":
         raise MoneyError("Заказ отменён: оплата не нужна.")
     if order["due"] <= CENT:
@@ -317,9 +400,10 @@ def pay(conn, login: str, order_id, form, now: str, author: str, today: str = ""
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
     day = _day(form.get("day"), today or now)
     comment = _comment(form.get("comment"))
-    _add(conn, login, source, amount, int(order_id), day, comment, now, author)
+    wallet = _wallet(conn, form.get("wallet")) if source == "pay" else ""
+    _add(conn, login, source, amount, int(order_id), day, comment, now, author, wallet)
     _audit(conn, now, author, "b2b_money", {"login": login, "kind": source, "amount": amount, "order": int(order_id), "day": day,
-                                            "comment": comment})
+                                            "comment": comment, "wallet": wallet})
     return amount
 
 
@@ -338,7 +422,8 @@ def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
     if row[1] in ("deposit", "refund") and float(row[2]) > balance(conn, login) + CENT:
         raise MoneyError("Эти деньги баланса уже оплатили заказы: сначала отмените те оплаты.")
     if row[1] in ("pay", "balance_pay") and row[3] is not None:
-        paid = _paid_by_order(conn, login).get(int(row[3]), 0.0)
+        group = _order_of(conn, login, row[3], all_days=True)
+        paid = group["paid"] if group else _paid_by_order(conn, login).get(int(row[3]), 0.0)
         if paid - float(row[2]) < -CENT:                         # its money already went back to the balance («refund»)
             raise MoneyError("Сначала отмените возврат переплаты на баланс по заказу №%d." % int(row[3]))
     conn.execute("UPDATE b2b_money SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, row[0]))
@@ -353,6 +438,11 @@ def settle(conn, login: str, now: str, author: str = "system", today: str = "") 
 
 def _settle(conn, login: str, now: str, author: str, today: str) -> List[int]:
     login = users.normalize(login)
+    for o in orders(conn, login):                               # the owner 2026-12-09: an overpayment goes back to the balance by itself
+        if o["over"] > CENT:
+            _add(conn, login, "refund", o["over"], o["id"], (today or now)[:10], "переплата заказа — на баланс автоматически", now, author)
+            _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": o["over"], "order": o["id"],
+                                                    "day": (today or now)[:10], "comment": "автоматически"})
     bal = balance(conn, login)
     done = []
     for o in sorted((o for o in orders(conn, login) if o["state"] == "sold" and o["due"] > CENT), key=lambda o: o["id"]):
@@ -373,20 +463,55 @@ def refund(conn, login: str, order_id, now: str, author: str, today: str = "") -
     """«Вернуть на баланс» (the administrator): what an order paid above its sum — all it paid when it is cancelled or deleted — goes back
     to the client's balance (the next sold orders are paid from it). Returns the sum."""
     login = users.normalize(login)
-    order = next((o for o in orders(conn, login) if o["id"] == int(order_id)), None)
+    order = _order_of(conn, login, order_id)
     if order is None or order["over"] <= CENT:
         raise MoneyError("Переплаты по этому заказу нет.")
     day = (today or now)[:10]
-    _add(conn, login, "refund", order["over"], int(order_id), day, "переплата заказа", now, author)
-    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": order["over"], "order": int(order_id), "day": day,
+    _add(conn, login, "refund", order["over"], order["id"], day, "переплата заказа", now, author)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": order["over"], "order": order["id"], "day": day,
                                             "comment": "переплата возвращена на баланс"})
     return order["over"]
 
 
 def settle_all(conn, now: str, today: str = "") -> int:
-    """The hourly tick: every client with money on the balance pays its sold orders. Returns how many orders were paid."""
+    """The hourly tick: every client with money here — an overpayment back to the balance, then the balance pays its sold orders.
+    Returns how many orders were paid."""
     logins = [r[0] for r in conn.execute("SELECT DISTINCT login FROM b2b_money WHERE undone_at = ''")]
-    return sum(len(settle(conn, login, now, today=today)) for login in logins if balance(conn, login) > CENT)
+    return sum(len(settle(conn, login, now, today=today)) for login in logins)
+
+
+# ---- «Финансы → ДДС» (the owner 2026-12-09) ---------------------------------------------------------------------------------------
+
+DDS_ARTICLES = {"deposit": "Аванс B2B-клиента", "pay": "Оплата B2B-заказа", "withdraw": "Возврат B2B-клиенту"}
+
+
+def counted_orders(conn) -> set:
+    """The orders whose money ДДС takes from here (not from their sale): the catalog orders from «Считать с» and the orders they were
+    merged into."""
+    since = settings(conn)["since"]
+    targets = _targets(conn)
+    return {targets.get(int(r[0]), int(r[0])) for r in conn.execute("SELECT order_id FROM shop_order WHERE substr(created_at, 1, 10) >= ?",
+                                                                       (since,))}
+
+
+def dds_rows(conn, auto_from: str) -> Dict[str, dict]:
+    """The rows of finance_auto: each live advance and payment apart — income on its day into its wallet; each return to the client — an
+    expense out of its wallet. A payment from the balance moves no money (the advance came in already)."""
+    from . import finance_ledger as fl
+    out: Dict[str, dict] = {}
+    for eid, login, kind, amount, order_id, day, wallet in conn.execute(
+            "SELECT id, login, kind, amount, order_id, day, wallet FROM b2b_money WHERE undone_at = '' AND kind IN ('deposit', 'pay', 'withdraw') "
+            "AND day >= ?", (auto_from,)):
+        key = "b:%d:%s" % (eid, kind)
+        wallet = wallet or fl.NONE
+        row = {"key": key, "day": day, "amount": round(float(amount), 2), "article": DDS_ARTICLES[kind], "order_id": order_id,
+               "comment": "B2B-клиент %s" % login, "wallet_from": fl.OUTSIDE, "wallet_to": fl.OUTSIDE, "kind": "income"}
+        if kind == "withdraw":
+            row.update(kind="expense", wallet_from=wallet)
+        else:
+            row.update(wallet_to=wallet)
+        out[key] = row
+    return out
 
 
 def set_limit(conn, login: str, value, now: str, author: str) -> bool:

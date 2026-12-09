@@ -37,7 +37,7 @@ DEFAULTS = {"on": False,
                       {"code": "partner", "name": "Партнёр", "from": 20, "orders": 5, "pct": 3.0},
                       {"code": "key", "name": "Ключевой", "from": 36, "orders": 10, "pct": 4.0},
                       {"code": "flagman", "name": "Флагман", "from": 72, "orders": 20, "pct": 5.0}],
-            "first": "partner", "guard_pct": 3.0,
+            "first": "start", "guard_pct": 3.0,          # the first month «Старт» (the owner 2026-12-09)
             "hand_bonus": ""}                    # «Передаёт» (the next PR): the sum is not approved yet — empty
 CODES = ("start", "partner", "key", "flagman")
 ORDERS_MAX = 1000
@@ -209,10 +209,12 @@ def next_month(month: str) -> str:
 
 
 def _order_sales(conn, login: str) -> Dict[int, List[int]]:
-    """Each catalog order of the client priced by «Продаёт» → the ids of its sales."""
+    """Each catalog order of the client that counts for its level → the ids of its sales: priced by «Продаёт» for a client that sells;
+    every catalog order for any other client (its level in «Личный кабинет», 2026-12-09)."""
     out: Dict[int, List[int]] = {}
-    for order_id, raw in conn.execute("SELECT c.id, c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ? "
-                                      "AND EXISTS (SELECT 1 FROM b2b_program_line l WHERE l.order_id = so.order_id)", (users.normalize(login),)):
+    only = " AND EXISTS (SELECT 1 FROM b2b_program_line l WHERE l.order_id = so.order_id)" if models(conn, login)["sells"] else ""
+    for order_id, raw in conn.execute("SELECT c.id, c.sale_ids FROM shop_order so JOIN order_card c ON c.id = so.order_id WHERE so.login = ?"
+                                      + only, (users.normalize(login),)):
         try:
             ids = [int(i) for i in json.loads(raw or "[]") if int(i) > 0]
         except (TypeError, ValueError):
@@ -278,6 +280,10 @@ def _first_month(conn, login: str) -> Optional[str]:
 def _computed(conn, login: str, month: str, s: dict) -> dict:
     """The level of the month by the rule (its own stored row not looked at): the first month or the step from the month before."""
     first = _first_month(conn, login)
+    if first is None and not models(conn, login)["sells"]:     # a client without «Продаёт»: its level by the month before, no history
+        orders_n, count = counts(conn, login, prev_month(month))
+        return {"month": month, "code": tier_by_count(s, count, orders_n), "count": count, "orders": orders_n, "source": "recount",
+                "reason": "", "stored": False}
     if first is None or month <= first:
         return {"month": month, "code": s["first"], "count": 0, "orders": 0, "source": "first", "reason": "", "stored": False}
     was = tier_of(conn, login, prev_month(month), s)

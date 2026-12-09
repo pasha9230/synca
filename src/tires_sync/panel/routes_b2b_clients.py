@@ -475,6 +475,7 @@ def register(app) -> None:
         rows = money.orders(conn, login)
         return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
                                entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
+                               wallets=money.wallets(conn), wallet0=money.default_wallet(conn),
                                today=local_iso()[:10], names=_names(conn), **card_values(conn, login, "money"))
 
     def _today() -> str:

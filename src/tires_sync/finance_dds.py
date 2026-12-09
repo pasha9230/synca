@@ -171,12 +171,26 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
     cards = _cards(conn, ids, sources)
     rows: Dict[str, dict] = {}
     overpaid, early = [], []
+    from . import b2b_money                                     # a B2B order: its money comes by its payments (b2b_money), never its sale
+    b2b = b2b_money.counted_orders(conn)
 
     def put(order_id: int, part: str, **row):
         key = "o:%d:%s" % (order_id, part)
         rows[key] = dict({"key": key, "order_id": order_id, "wallet_from": fl.OUTSIDE, "wallet_to": fl.OUTSIDE, "kind": "income"}, **row)
     for order_id, o in sorted(orders.items()):
         card = cards[order_id]
+        if order_id in b2b:                                     # its transfers are in the journal; its card's prepayment — as before
+            revenue, receipts = round(o["revenue"], 2), round(got.get(order_id, 0.0), 2)
+            prepay = round(max(0.0, min(card["prepay"], revenue) - receipts), 2)
+            if prepay >= CENT and card["early"]:
+                early.append({"order_id": order_id, "prepay": prepay})
+            elif prepay >= CENT:
+                put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
+                    comment="предоплата по карточке B2B-заказа без записи «Получено на карту»")
+            if cfg["supplier_auto"] and o["cost"] >= CENT:
+                put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
+                    comment="закупка проданных шин (долг поставщику)")
+            continue
         revenue, receipts = round(o["revenue"], 2), round(got.get(order_id, 0.0), 2)
         prepay = round(max(0.0, min(card["prepay"], revenue) - receipts), 2)
         rest = round(revenue - receipts - prepay, 2)
@@ -199,6 +213,7 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
         if cfg["supplier_auto"] and o["cost"] >= CENT:
             put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
                 comment="закупка проданных шин (долг поставщику)")
+    rows.update(b2b_money.dds_rows(conn, cfg["auto_from"]))
     return {"rows": rows, "overpaid": overpaid, "early": early}
 
 

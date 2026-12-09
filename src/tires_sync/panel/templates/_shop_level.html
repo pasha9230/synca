@@ -1,0 +1,10 @@
+{# «Мой уровень» of «Личный кабинет» (routes_shop._level, b2b_program; the owner 2026-12-09): shown while «B2B → Программы» is switched on —
+   the level of this month, bought this month, what is left to the next level; the discount only for a client of «Продаёт». #}
+{% if level %}{% set p = level.progress %}<section class="card card-body" id="level" data-shop-level>
+<h2>Мой уровень: <b data-level-name>{{ p.tier.name }}</b></h2>
+{% if level.sells %}<p>Скидка от рекомендованной цены — до {{ "%g"|format(p.tier.pct)|replace('.', ',') }} %.</p>{% endif %}
+<p data-level-bought>Куплено в этом месяце: <b>{{ p.orders }}</b> {{ "заказ" if p.orders % 10 == 1 and p.orders % 100 != 11 else "заказа" if p.orders % 10 in (2, 3, 4) and p.orders % 100 not in (12, 13, 14) else "заказов" }}, <b>{{ p.bought }}</b> шин. С {{ p.next_month[5:7] }}.{{ p.next_month[:4] }} уровень будет «{{ p.next.name }}».
+{% if p.upper %}До «{{ p.upper.name }}» — ещё <b data-level-left>{{ p.upper.left_orders }}</b> зак. или <b>{{ p.left }}</b> шин.{% elif p.pinned %}Уровень закреплён за вами.{% else %}Это высший уровень.{% endif %}</p>
+{% if p.upper %}<progress class="shop-program-bar" max="100" value="{{ p.bar }}" aria-label="Прогресс до уровня {{ p.upper.name }}">{{ p.bar }} %</progress>{% endif %}
+<p class="small muted">Уровень пересчитывается 1-го числа по заказам или шинам прошлого месяца.</p>
+</section>{% endif %}
