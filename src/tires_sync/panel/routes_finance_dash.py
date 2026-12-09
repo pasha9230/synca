@@ -5,15 +5,18 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from flask import current_app, flash, g, redirect, render_template, request
+from flask import abort, current_app, flash, g, redirect, render_template, request
 
-from .. import finance, finance_dash
+from .. import finance, finance_dash, finance_dash_more, finance_dash_plan
 from ..users import person_name
-from .common import author, current_user, get_conn, login_required
+from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _who
 from .routes_orders import local_iso
 
 PAGE = "/dashboard"
+# «Дашборд → План» (the owner 2026-12-08): seen as the page; saved with the money right, and the route lets only the administrator (owner)
+SECTION_OF.update(finance_dash_plan_page="analytics", finance_dash_plan_save="orders")
+NEEDS.update(finance_dash_plan_save="money")
 
 
 def _owner() -> bool:
@@ -52,10 +55,13 @@ def register(app) -> None:
         chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
         data = finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
                                       visual=True)
+        today = local_iso()[:10]
+        data["more"] = {"headline": finance_dash_more.headline(data), "actions": finance_dash_more.actions(conn, data, today),
+                        "flow": finance_dash_more.money_flow(conn, data), "matrix": finance_dash_more.matrix(data)}
         main = current_app.config["AUTHOR"]
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}
-        return render_template("finance_dash.html", d=data, slices=finance_dash.SLICES, periods=finance_dash.PERIODS, names=names,
+        return render_template("finance_dash.html", d=data, can_plan=_admin(), slices=finance_dash.SLICES, periods=finance_dash.PERIODS, names=names,
                                setting_names=finance_dash.SETTING_NAMES, keep=urlencode({k: v for k, v in args.items() if v}))
 
     @app.route(PAGE + "/settings", methods=["POST"])
@@ -70,3 +76,51 @@ def register(app) -> None:
             flash(str(err))
         back = request.form.get("back", "")
         return redirect(PAGE + ("?" + back if back and not back.startswith(("/", "\\")) and "//" not in back else ""))
+
+
+    @app.route(PAGE + "/plan")
+    @login_required
+    def finance_dash_plan_page():
+        """«Дашборд → План»: the plans by month and the journal; the administrator changes, the partner only sees (the owner 2026-12-08)."""
+        _who()
+        conn = get_conn()
+        today = local_iso()[:10]
+        month = request.args.get("m", "").strip()
+        if not finance_dash_plan.MONTH.match(month):
+            month = today[:7]
+        all_plans = finance_dash_plan.plans(conn)
+        return render_template("finance_dash_plan.html", month=month, plan=all_plans.get(month, {}), plans=all_plans,
+                               targets=finance_dash_plan.TARGETS, month_name=finance_dash_plan.month_name,
+                               journal=finance_dash_plan.journal(conn), can_plan=_admin(),
+                               progress=_progress(conn, month, today))
+
+    @app.route(PAGE + "/plan", methods=["POST"])
+    @login_required
+    def finance_dash_plan_save():
+        _who()
+        if not _admin():
+            abort(403)
+        month = request.form.get("month", "").strip()
+        try:
+            finance_dash_plan.save_plan(get_conn(), month, request.form, local_iso(), author())
+            flash("План на %s сохранён." % finance_dash_plan.month_name(month).lower())
+        except finance.FinanceError as err:
+            flash(str(err))
+        return redirect(PAGE + "/plan" + ("?m=" + month if finance_dash_plan.MONTH.match(month) else ""))
+
+
+def _progress(conn, month: str, today: str):
+    """The progress of the month opened on «План» (the dashboard's own: finance_dash.plan_progress over the days of that month)."""
+    first, last, _days = finance_dash_plan.month_days(month)
+    if first > today:
+        return None
+    to = min(last, today)
+    return finance_dash.plan_progress(conn, finance_dash.facts(conn, first, to), first, to, today)
+
+
+def _admin() -> bool:
+    """The plan is the administrator's (owner) only; the partner sees it."""
+    try:
+        return current_user()["role"] == "owner"
+    except Exception:
+        return False

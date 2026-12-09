@@ -40,13 +40,15 @@ NO_MANAGER = "не указан"
 SIGNALS_KEY = "finance_dash_signals"
 # the thresholds agreed with the administrator 2026-11-30 (ТЗ §6 п.5): what the page shows without settings
 DEFAULTS = {"drop_pct": 20.0, "refuse_pp": 5.0, "avito_growth_pct": 25.0, "low_margin_pct": 30.0, "brand_share_pct": 40.0,
-            "hot_sizes": 10, "min_point_tyres": 8}
+            "hot_sizes": 10, "min_point_tyres": 8,
+            "stuck_days": 5}           # «Что сделать» (Дашборд 2.0, 2026-12-08): «На точке» дольше N дней
 LIMITS = {"drop_pct": (1, 100), "refuse_pp": (1, 100), "avito_growth_pct": (1, 1000), "low_margin_pct": (1, 100), "brand_share_pct": (1, 100),
-          "hot_sizes": (1, 50), "min_point_tyres": (1, 1000)}
+          "hot_sizes": (1, 50), "min_point_tyres": (1, 1000), "stuck_days": (1, 60)}
 SETTING_NAMES = {"drop_pct": "Падение продаж недели к прошлой, %", "refuse_pp": "Невыкуп точки выше среднего, п.п.",
                  "avito_growth_pct": "Рост Авито на 1 шину у аккаунта, %", "low_margin_pct": "«Низкая» наценка: ниже средней на, %",
                  "brand_share_pct": "Доля одного бренда в продажах, %", "hot_sizes": "Ходовые размеры: сколько первых по продажам",
-                 "min_point_tyres": "Невыкуп точки: не меньше шин за период"}
+                 "min_point_tyres": "Невыкуп точки: не меньше шин за период",
+                 "stuck_days": "Заказ «На точке» дольше, дней"}
 WEEKS_MIN = 8               # the chart shows at least these weeks, the last one holding the end of the period
 TOP = 10
 MAX_DAYS = 366              # a custom period: at most a year (the weeks of the chart, the period before)
@@ -697,10 +699,21 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
            "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)) + terms_signal(conn, today),
            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
+    out["plan"] = plan_progress(conn, f, min(p_start, w_first, week_before), end, today) if not chosen else None
     if visual:
         from . import finance_dash_charts
         out["charts"] = finance_dash_charts.build(conn, f, out, today)
     return out
+
+
+def plan_progress(conn, f: dict, loaded: str, end: str, today: str) -> Optional[dict]:
+    """The plan of the month of the period's end against its fact (finance_dash_plan.progress; the owner 2026-12-08): the fact is
+    `summary` of the days of the month up to today — the figures of the cards for those days; the days `f` does not hold are read anew."""
+    from . import finance_dash_plan
+
+    def fact_of(a: str, b: str) -> dict:
+        return summary(f if loaded <= a and b <= end else facts(conn, a, b), a, b)
+    return finance_dash_plan.progress(conn, end[:7], today, fact_of)
 
 
 def brief(conn, start: str, end: str) -> dict:
