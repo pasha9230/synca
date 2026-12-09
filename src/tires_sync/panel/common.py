@@ -526,6 +526,14 @@ SECTION_OF.update(finance_report_page="analytics", finance_report_view="analytic
                   finance_report_settle_undo="orders", finance_report_settings="orders", finance_report_send="orders")
 NEEDS.update(finance_report_issue="money", finance_report_close="money", finance_report_settle="money", finance_report_settle_undo="money",
              finance_report_settings="money", finance_report_send="money")
+# «Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): «Подключения → Почта» — the administrator (the right «connections» by the
+# prefix below); the templates, «Написать поставщику», «Отправить файл письмом», «Повторить» — the owner and the partner («supplier»)
+SECTION_OF.update(connections_mail_page="setup", connections_mail="setup", connections_mail_check="setup", connections_mail_forget="setup",
+                  supplier_mail_templates_page="orders", supplier_mail_template_save="orders", supplier_mail_template_reset="orders",
+                  supplier_mail_template_switch="orders", order_supplier_mail_page="orders", order_supplier_mail_send="orders",
+                  orders_km_file_mail_page="orders", orders_km_file_mail="orders", supplier_mails_page="orders", supplier_mail_retry="orders")
+NEEDS.update(supplier_mail_template_save="supplier", supplier_mail_template_reset="supplier", supplier_mail_template_switch="supplier",
+             order_supplier_mail_send="supplier", orders_km_file_mail="supplier", supplier_mail_retry="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

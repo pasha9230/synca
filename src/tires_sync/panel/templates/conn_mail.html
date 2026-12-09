@@ -1,0 +1,24 @@
+{# «Подключения → Почта» (routes_supplier_mail, the owner 2026-12-08): Gmail of the administrator for the letters to the supplier MIM. #}
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Подключения · Почта{% endblock %}
+{% block content %}
+{% include "_conn_tabs.html" %}
+<section class="card" data-mail-settings>
+{% if can_post("connections_mail") %}<form method="post" action="/connections/mail" data-once>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="card-head"><h3>Почта для писем поставщику</h3><span class="sub">Письма менеджеру MIM уходят с вашей почты Gmail. Сами письма не уходят: только кнопкой «Отправить» в заказе или в «Списании КМ».</span></div>
+<div class="card-body grid-2">
+<label class="field"><span class="label">Ваш адрес Gmail</span><input class="input" type="email" name="address" maxlength="120" value="{{ m.address }}" autocomplete="off" placeholder="name@gmail.com"></label>
+<label class="field"><span class="label">Пароль приложения Gmail {% if secrets.app_password %}<span class="badge badge--ok" data-mail-password>задан ({{ secrets.app_password.updated|dt_utc }})</span>{% else %}<span class="badge badge--neutral" data-mail-password>не задан</span>{% endif %}</span><input class="input" type="password" name="password" maxlength="80" autocomplete="new-password" placeholder="оставьте пустым, чтобы не менять"><span class="hint">Не обычный пароль, а «пароль приложения»: аккаунт Google → Безопасность → Двухэтапная проверка → Пароли приложений. 16 букв, пробелы можно оставить. Значение не показывается и хранится зашифрованным.</span></label>
+<label class="field"><span class="label">Почта менеджера MIM (кому)</span><input class="input" type="email" name="to" maxlength="120" value="{{ m.to }}" autocomplete="off" placeholder="manager@example.com"></label>
+<label class="field"><span class="label">&nbsp;</span><label><input type="checkbox" name="cc_self" value="1"{% if m.cc_self %} checked{% endif %}> Копию каждого письма — себе</label></label>
+</div>
+<div class="card-foot"><button class="btn btn--primary">Сохранить</button>
+{% if can_post("connections_mail_check") %}<button class="btn btn--secondary" formaction="/connections/mail/check" data-mail-check>Проверить</button>{% endif %}
+{% if check %}<span class="ml-auto"><span class="row small {{ 'text-ok' if check.status.startswith('ok') else 'text-err' }}" style="gap:6px" data-mail-check-status>{{ icon("check-circle" if check.status.startswith('ok') else "x-circle", "i-sm") }}{{ check.status }} · {{ check.at|dt_utc }}</span></span>{% endif %}</div>
+{% if can_post("connections_mail") %}</form>{% else %}</fieldset>{% endif %}
+</section>
+{% if secrets.app_password and can_post("connections_mail_forget") %}<form method="post" action="/connections/mail/forget" data-once data-confirm-danger data-confirm-title="Удалить пароль приложения?" data-confirm="Письма поставщику перестанут отправляться, пока не впишете новый пароль." data-confirm-ok="Удалить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Удалить пароль приложения</button></form>{% endif %}
+<p class="small muted">{% if lacking %}<span data-mail-lacking>Письма не отправляются: не хватает — {{ lacking|join(", ") }}.</span>{% else %}<span data-mail-ready>Почта настроена.</span>{% endif %} «Проверить» только входит в Gmail ({{ host }}), письмо не отправляет. Шаблоны писем — «Настройки заказов → <a href="/orders/templates/supplier">Письма поставщику</a>», все отправленные — <a href="/supplier-mail">«Письма поставщику»</a>. Ответы MIM в панель пока не приходят — читайте их в почте.</p>
+{% endblock %}

@@ -1,0 +1,22 @@
+{# «Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): every letter to the supplier, sent or failed, «Повторить». #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Письма поставщику · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Письма поставщику</h1><p class="sub">Письма менеджеру MIM с вашей почты: из карточки заказа («Написать поставщику») и из «Списания КМ». Сами письма не уходят.</p></div>
+<div class="actions"><a class="btn btn--secondary" href="/orders/templates/supplier">Шаблоны</a></div></header>
+{% if lacking %}<div class="flash flash--err" data-mail-lacking><div class="flash-text">Почта не настроена: не хватает — {{ lacking|join(", ") }} («Подключения → Почта», настраивает администратор).</div></div>{% endif %}
+<nav class="tabs"><a href="/supplier-mail"{% if not st %} class="is-active"{% endif %}>Все</a>{% for k, name in statuses.items() %}<a href="/supplier-mail?st={{ k }}"{% if st == k %} class="is-active"{% endif %}>{{ name|capitalize }}{% if k == "error" and errors %} ({{ errors }}){% endif %}</a>{% endfor %}</nav>
+<section class="card"><div class="table-x"><table class="table" data-mails>
+<thead><tr><th>Когда</th><th>Шаблон</th><th>Заказ / файл</th><th>Кому</th><th>Тема</th><th>Кто</th><th>Статус</th><th></th></tr></thead><tbody>
+{% for m in mails %}<tr data-mail="{{ m.id }}"><td class="nowrap">{{ m.created_at|short_dt }}</td><td>{{ m.template_name }}</td>
+<td>{% if m.order_id %}<a href="/orders/{{ m.order_id }}">№{{ m.order_id }}</a>{% elif m.km_file_id %}<a href="/orders/km/files/{{ m.km_file_id }}">файл КМ №{{ m.km_file_id }}</a>{% endif %}{% if m.attachment %}<div class="small muted">{{ m.attachment }}</div>{% endif %}</td>
+<td class="small">{{ m.to_addr }}{% if m.cc_addr %}<div class="muted">копия: {{ m.cc_addr }}</div>{% endif %}</td>
+<td><details><summary>{{ m.subject }}</summary><pre style="white-space:pre-wrap;margin:4px 0" class="small">{{ m.body }}</pre></details></td>
+<td>{{ m.author }}{% if m.auto %} <span class="badge badge--neutral">авто</span>{% endif %}</td>
+<td>{% if m.status == "sent" %}<span class="badge badge--ok">отправлено</span><div class="small muted">{{ m.sent_at|short_dt }}</div>{% else %}<span class="badge badge--err">ошибка</span><div class="small text-err">{{ m.error }}</div>{% endif %}{% if m.tries > 1 %}<div class="small muted">попыток: {{ m.tries }}</div>{% endif %}</td>
+<td>{% if m.status != "sent" and can_post("supplier_mail_retry") %}<form method="post" action="/supplier-mail/{{ m.id }}/retry" data-once data-confirm-title="Повторить отправку?" data-confirm="Письмо уйдёт ещё раз на {{ m.to_addr }}." data-confirm-ok="Отправить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm" data-retry>Повторить</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Писем пока нет.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<p class="small muted">Ответы MIM в панель пока не приходят — читайте их в почте Gmail.</p>
+{% endblock %}
