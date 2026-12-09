@@ -837,8 +837,9 @@ _MORE_TEXTS = {
         _q(d["no"] if "no" in d else d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
     "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
         _count(d.get("removed") or 0), _q(d.get("reason"))),
-    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s №%s" % (
-        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM", _q(d["no"] if "no" in d else d.get("file"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM",
+        " (черновик, без номера)" if "no" in d and d["no"] is None else " №%s" % _q(d["no"] if "no" in d else d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
     "orders_km_columns": lambda d: "Списание КМ: колонки файла на списание — было: %s; стало: %s" % (

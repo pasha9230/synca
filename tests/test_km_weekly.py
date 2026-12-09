@@ -73,6 +73,14 @@ def test_the_files_there_before_are_numbered_once_in_the_order_of_their_id(tmp_p
     conn.commit()
     store._migrate(conn)
     assert km_files.get_file(conn, a)["no"] == 3
+    bare2 = km_files.upload(conn, bare, "file2.xlsx", DAY, "", TODAY, NOW, "owner")
+    km_files.delete(conn, bare2, NOW, "owner")                                  # a draft deleted: never a №, not after a restart
+    store._migrate(conn)
+    assert km_files.get_file(conn, bare2)["no"] is None
+    import json
+    from tires_sync.panel import texts
+    detail = json.loads(conn.execute("SELECT detail FROM audit WHERE action = 'orders_km_file_delete' ORDER BY id DESC").fetchone()[0])
+    assert "черновик, без номера" in texts.audit_text({"action": "orders_km_file_delete", "detail": detail})
 
 
 def test_written_off_and_its_filter_show_the_number_not_the_id(tmp_path):
