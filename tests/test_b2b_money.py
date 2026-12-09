@@ -247,3 +247,20 @@ def test_a_failed_payment_writes_nothing(tmp_path):
     with pytest.raises(bm.MoneyError):
         bm.pay(conn, "buyer", o, {"amount": "5000"}, NOW, "owner")
     assert conn.execute("SELECT COUNT(*) FROM b2b_money").fetchone()[0] == before and not conn.in_transaction
+
+
+def test_a_payment_given_back_to_the_balance_cannot_be_undone_twice(tmp_path):
+    app, buyer, conn = make(tmp_path)
+    o = order(conn, 1000, role="done")
+    bm.deposit(conn, "buyer", {"amount": "1000"}, NOW, "owner")                    # pays the order from the balance
+    cancel = conn.execute("SELECT id FROM order_stage WHERE role = 'cancel'").fetchone()[0]
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (cancel, o))
+    conn.commit()
+    bm.refund(conn, "buyer", o, NOW, "owner")
+    assert bm.balance(conn, "buyer") == 1000
+    pay_id = conn.execute("SELECT id FROM b2b_money WHERE kind = 'balance_pay'").fetchone()[0]
+    with pytest.raises(bm.MoneyError):
+        bm.undo(conn, "buyer", pay_id, "ошибка", NOW, "owner")
+    assert bm.balance(conn, "buyer") == 1000
+    a = bm.analytics(conn, "2026-12-01", "2026-12-31")
+    assert a["total"]["paid"] == 0
