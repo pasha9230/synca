@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import List, Optional
 
-from . import catalog_archive, order_offers, orders, store, terms as terms_store
+from . import catalog_archive, connections, order_offers, orders, store, terms as terms_store
+from .suppliers import supplier_of_id
 from .catalog import resolve_brand
 from .description import BRAND_RU
 from .panel import economics_view, service
@@ -129,7 +130,7 @@ def _gone_key(conn) -> tuple:
     """What changes whenever the set of the positions taken away changes (one went, one came back, the cycle wrote the base again): their
     count, the latest «gone since» and the latest «last seen» of the base. One cheap query, no JSON read."""
     return tuple(conn.execute("SELECT COUNT(*), MAX(gone_since), (SELECT MAX(last_seen) FROM catalog_item) FROM catalog_item "
-                              "WHERE gone_since != ''").fetchone())
+                              "WHERE gone_since != ''").fetchone()) + (catalog_archive.not_off(conn),)     # a supplier switched on/off
 
 
 def gone_cached(conn) -> list:
@@ -265,7 +266,7 @@ def locate(conn, parsed, goods_id: str = "", names=()) -> Located:
             raise NotLocated("по названию нашлось позиций: %d, ни одна не взята — впишите код нужной в карточке заказа.\nИскали: %s.\n"
                              "В выгрузке сегодня: %d с таким названием.\n%s" % (len(named), searched, len(named),
                                                                                   _variants([(o, o.stock) for o in named])))
-    if goods_id:
+    if goods_id and connections.supplier_on(conn, supplier_of_id(goods_id)):      # a supplier switched off: none of its positions
         offer, info = catalog_archive.last_offer(conn, goods_id), catalog_archive.item_info(conn, goods_id)
         if offer is not None:
             return Located(offer, "base", info, searched)

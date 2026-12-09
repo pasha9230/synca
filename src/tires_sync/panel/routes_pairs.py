@@ -49,7 +49,7 @@ def positions(conn, settings, base: Path):
             territory = None
         setup = json.dumps(connections.get_config(conn, "webmim", connections.supplier_owner(sid)), sort_keys=True, default=str)
         path = unload_path_for(base, sid)
-        suppliers.append((sid, supplier["name"], territory, hashlib.sha256(setup.encode()).hexdigest(), _stat(path),
+        suppliers.append((sid, supplier["name"], supplier["on"], territory, hashlib.sha256(setup.encode()).hexdigest(), _stat(path),
                           _stat(str(path) + ".meta.json")))
     key = (str(base), repr(settings), json.dumps(tochki_feed.config(conn), sort_keys=True, default=str), tuple(suppliers),
            _stat(tochki_feed.paths(base)["snapshot"]), datetime.utcnow().strftime("%Y-%m-%dT%H"))

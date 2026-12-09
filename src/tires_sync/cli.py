@@ -773,7 +773,7 @@ def _fetch_suppliers(conn, box, args, quiet: bool = False) -> list:
     for supplier in connections.list_suppliers(conn):
         sid = supplier["id"]
         config = connections.get_config(conn, "webmim", connections.supplier_owner(sid))
-        if sid != 1 and not config.get("base_url"):
+        if sid != 1 and (not config.get("base_url") or not supplier["on"]):      # switched off: nothing is downloaded (2026-12-09)
             continue
         dest = unload_path_for(Path(args.unload), sid)
         try:

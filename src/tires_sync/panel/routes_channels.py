@@ -109,7 +109,8 @@ def register(app) -> None:
             "seasons": list(channels.SEASONS.items()), "studs": list(channels.STUDS.items()),
             "radii": [(r, "R%s" % r) for r in sorted(radii | off["radii"], key=int)],
             "cars": list(channels.CARS.items()),
-            "suppliers": [(str(i), n) for i, n in suppliers.items()]}
+            "suppliers": [(str(s["id"]), s["name"] + ("" if s["on"] else " (поставщик выключен)"))      # off: nothing of it anywhere
+                          for s in connections.list_suppliers(conn)]}
         return {b: [{"value": v, "label": l, "count": count[b].get(v, 0)} for v, l in values[b]] for b in channels.BLOCKS}
 
     def _form_offs(universe, old):

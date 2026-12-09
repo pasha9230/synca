@@ -1,0 +1,15 @@
+{# «Поставщик включён / выключен» (the owner 2026-12-09): `sw` = the supplier ({id, name, on}), `sw_owner` = may switch (the administrator) #}
+{% if sw and sw.id != 1 %}
+<section class="card" data-supplier-switch="{{ sw.id }}" id="supplier-switch">
+<div class="card-head"><h3>Поставщик {{ "включён" if sw.on else "выключен" }}</h3><span class="ml-auto"><span class="badge badge--{{ 'ok' if sw.on else 'err' }} badge--dot">{{ "включён" if sw.on else "выключен" }}</span></span></div>
+<div class="card-body stack">
+{% if sw.on %}<p class="muted small">Позиции поставщика «{{ sw.name }}» работают как обычно. Если выключить: его позиции пропадут из каталога, поиска, подбора в заказ, фидов всех каналов, сайта, бота, панели клиента и «Остатков по местам»; загрузка его каталога и цен остановится. Уже созданные заказы не меняются. Все настройки сохраняются — при включении всё вернётся как было.</p>
+{% else %}<p class="small"><b>Позиции поставщика «{{ sw.name }}» сейчас нигде не видны и не используются</b>, его каталог и цены не загружаются. Уже созданные заказы с его позициями видны как раньше. Настройки сохранены: включите — и всё вернётся как было (позиции появятся после ближайшей загрузки).</p>{% endif %}
+</div>
+{% if sw_owner %}<form method="post" action="/connections/suppliers/{{ sw.id }}/switch" class="card-foot">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '0' if sw.on else '1' }}">
+<button class="btn {{ 'btn--secondary' if sw.on else 'btn--primary' }}" style="min-height:44px">{{ "Выключить поставщика" if sw.on else "Включить поставщика" }}</button>
+</form>
+{% else %}<div class="card-foot"><span class="muted small">Включать и выключать поставщика может только администратор.</span></div>{% endif %}
+</section>
+{% endif %}

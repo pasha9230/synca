@@ -53,7 +53,7 @@ def register(app) -> None:
                 for supplier in connections.list_suppliers(conn):
                     sid = supplier["id"]
                     config = connections.get_config(conn, "webmim", connections.supplier_owner(sid))
-                    if sid != 1 and not config.get("base_url"):
+                    if sid != 1 and (not config.get("base_url") or not supplier["on"]):     # switched off: not downloaded
                         continue
                     try:
                         meta = fetch_for_connection(conn, box, unload_path_for(Path(app.config["UNLOAD_PATH"]), sid), now_iso(),
