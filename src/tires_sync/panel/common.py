@@ -530,7 +530,10 @@ NEEDS.update(finance_report_issue="money", finance_report_close="money", finance
              finance_report_settings="money", finance_report_send="money")
 # «Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): «Подключения → Почта» — the administrator (the right «connections» by the
 # prefix below); the templates, «Написать поставщику», «Отправить файл письмом», «Повторить» — the owner and the partner («supplier»)
-SECTION_OF.update(connections_mail_page="setup", connections_mail="setup", connections_mail_check="setup", connections_mail_forget="setup",
+SECTION_OF.update(connections_mail_page="setup", connections_mail_check="setup", connections_mail_forget="setup",
+                  connections_mail_sender_add="setup", connections_mail_sender_save="setup", connections_mail_sender_switch="setup",
+                  connections_mail_recipient_add="setup", connections_mail_recipient_save="setup", connections_mail_recipient_switch="setup",
+                  connections_mail_defaults="setup",   # several boxes, the book of recipients, the defaults (mail_book, 2026-12-09)
                   supplier_mail_templates_page="orders", supplier_mail_template_save="orders", supplier_mail_template_reset="orders",
                   supplier_mail_template_switch="orders", order_supplier_mail_page="orders", order_supplier_mail_send="orders",
                   orders_km_file_mail_page="orders", orders_km_file_mail="orders", supplier_mails_page="orders", supplier_mail_retry="orders")

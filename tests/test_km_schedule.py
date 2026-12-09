@@ -213,8 +213,8 @@ def test_the_fields_of_the_letter_are_kept_the_variables_put_in_and_no_letter_is
     client = app.test_client()
     login(client)
     page = client.get("/orders/km?tab=schedule").get_data(as_text=True)
-    assert '<input type="checkbox" disabled data-km-mail-switch>' in page and "«Отправить файл письмом»" in page             # 2026-12-08: by hand from a file (supplier_mail), never by itself
-    assert "data-km-mail-preview" in page and "КМ 21.11.2026" in page and 'value="mim@example.com"' in page
+    assert 'name="mail_auto" value="1" data-km-mail-switch>' in page                     # 2026-12-09: the switch, off by default (supplier_mail)
+    assert "data-km-mail-preview" in page and "КМ 21.11.2026" in page and "data-km-mail-who" in page   # the recipients: «Подключения → Почта»
     assert not [r for r in app.url_map.iter_rules() if "km" in r.rule and ("send-mail" in r.rule or "letter" in r.rule)]
 
 
