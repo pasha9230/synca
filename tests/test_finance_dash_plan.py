@@ -10,11 +10,11 @@ from test_finance import app_of, as_user
 from test_finance_dash import NOW, base, db
 
 
-def test_december_2026_has_the_owners_plan_by_default(tmp_path):
+def test_no_plan_in_the_code_a_month_saved_empty_has_none(tmp_path):
     conn = db(tmp_path)
-    assert fp.plan_of(conn, "2026-12") == {"revenue": 3500000.0}
-    assert fp.plan_of(conn, "2026-11") == {}
-    fp.save_plan(conn, "2026-12", {"revenue": "", "net": "", "pieces": ""}, NOW, "owner")       # saved empty: no plan, no default
+    assert fp.plans(conn) == {} and fp.plan_of(conn, "2026-12") == {}      # a public repository: the administrator enters the plan
+    fp.save_plan(conn, "2026-12", {"revenue": "1000"}, NOW, "owner")
+    fp.save_plan(conn, "2026-12", {"revenue": "", "net": "", "pieces": ""}, NOW, "owner")
     assert fp.plan_of(conn, "2026-12") == {}
 
 
@@ -69,8 +69,9 @@ def test_the_administrator_sets_the_partner_sees(tmp_path, monkeypatch):
     app, conn = app_of(tmp_path)
     owner = app.test_client()
     login(owner)
+    fp.save_plan(conn, "2026-12", {"revenue": "1234567"}, NOW, "owner")
     html = owner.get("/dashboard/plan?m=2026-12").get_data(as_text=True)
-    assert "data-plan-save" in html and "3500000" in html and "Декабрь 2026" in html
+    assert "data-plan-save" in html and 'value="1234567"' in html and "Декабрь 2026" in html
     assert post(owner, "/dashboard/plan", "tok", month="2027-02", revenue="1000000", net="", pieces="").status_code == 302
     assert fp.plan_of(conn, "2027-02") == {"revenue": 1000000.0}
     assert "февраль 2027" in owner.get("/dashboard/plan").get_data(as_text=True)

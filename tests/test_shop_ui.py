@@ -8,7 +8,7 @@ import re
 from panel_helpers import login, post
 from test_shop import make_shop, page, prices
 from test_shop_cart import add, checkout, keys, second_client
-from tires_sync import shop_cart, users
+from tires_sync import order_points, shop_cart, users
 
 STRICT = "default-src 'none'"
 
@@ -18,7 +18,7 @@ def test_the_four_sections_on_every_page_of_the_client(tmp_path):
     for url, here in (("/shop", "/shop"), ("/shop/cart", "/shop/cart"), ("/shop/orders", "/shop/orders"), ("/shop/profile", "/shop/profile")):
         html = page(client, url)
         nav = html[html.index('class="shop-nav"'):].split("</nav>")[0]
-        assert re.findall(r'<a href="(/shop[a-z/]*)"', nav) == ["/shop", "/shop/cart", "/shop/orders", "/shop/profile"], url
+        assert re.findall(r'<a href="(/shop[a-z/]*)"', nav) == ["/shop", "/shop/cart", "/shop/orders", "/shop/calc", "/shop/profile"], url
         assert '<a href="%s" class="is-active" aria-current="page"' % here in nav, url
 
 
@@ -51,7 +51,8 @@ def test_the_profile_keeps_the_name_the_phone_and_the_address_and_the_checkout_o
     assert shop_cart.profile(conn, "buyer")["address"] == "г. Тест, ул. Первая, 1" and users.get_role(conn, "buyer")["display_name"] == "ООО Шины"
     add(client, keys(page(client))[0])
     cart = page(client, "/shop/cart")
-    assert 'value="г. Тест, ул. Первая, 1"' in cart and "9001112233" in re.sub(r"\D", "", cart)
+    assert "9001112233" in re.sub(r"\D", "", cart) and 'value="г. Тест, ул. Первая, 1"' not in cart     # a delivery: an agreed address only
+    assert shop_cart.NEED_ADDRESS in cart and 'href="/shop/profile#addresses"' in cart                      # (2026-12-08)
     r = post(client, "/shop/profile", "tok", name="ООО Шины", phone="12", address="г. Тест, ул. Первая, 1")
     assert r.status_code == 400 and "Телефон" in r.get_data(as_text=True)
     assert "9001112233" in shop_cart.profile(conn, "buyer")["phone"].replace(" ", "").replace("-", "")    # a refusal changes nothing
@@ -60,6 +61,8 @@ def test_the_profile_keeps_the_name_the_phone_and_the_address_and_the_checkout_o
 def test_one_client_never_reaches_another_profile_nor_orders(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     post(client, "/shop/profile", "tok", name="Первый", phone="+7 900 111-22-33", address="г. Тест, ул. Первая, 1")
+    order_points.save_point(conn, {"name": "Бета", "address": "ул. Шинная, 1"})
+    conn.commit()
     add(client, keys(page(client))[0])
     order = int(checkout(client).headers["Location"].rsplit("/", 1)[1])
     other = second_client(app, conn)

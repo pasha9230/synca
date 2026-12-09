@@ -202,6 +202,15 @@ def audit_text(entry: dict) -> str:
         return text.replace("→ — ", "→ общая ") if d.get("to") is None else text
     if action == "point_paid":
         return "Расчёт с точками: отмечено «Рассчитан» %s поз. на %s ₽" % (d.get("count", "?"), d.get("amount", "?"))
+    if action == "point_cash":
+        return "Точка «%s» сняла с кассы %s ₽ (дата %s)%s" % (d.get("point_name", d.get("point", "?")), d.get("amount", "?"), d.get("day", "?"),
+                                                           " — " + d["comment"] if d.get("comment") else "")
+    if action == "point_cash_confirm":
+        return "Снятие с кассы №%s подтверждено офисом" % d.get("id", "?")
+    if action == "point_cash_cancel":
+        return "Снятие с кассы №%s (точка №%s, %s ₽) отменено — %s" % (d.get("id", "?"), d.get("point", "?"), d.get("amount", "?"), d.get("reason") or "без причины")
+    if action == "point_cash_over":
+        return "Порог «Сняли с кассы» сверх «К выплате»: %s → %s ₽" % (d.get("from", "?"), d.get("to", "?"))
     if action == "point_close":
         return "Закрыт расчёт с точками по %s: «Рассчитан» %s поз. на %s ₽" % (d.get("upto", "?"), d.get("count", "?"), d.get("amount", "?"))
     if action == "point_close_cancel":
@@ -323,6 +332,20 @@ def _stopped(d: dict) -> str:
     return ", прервано (база занята)" if d.get("stopped") else ""
 
 
+def _base(d: dict, key: str) -> str:
+    """A base of the prices of a channel in words: the name kept with the record (channels.base_label), else — an older record — the words
+    of «general»/«own» or «аккаунт Авито №N» (never «general → avito:2», the review of #223)."""
+    name = d.get(key + "_name")
+    if name:
+        return str(name)
+    value = str(d.get(key) or "")
+    if value in ("general", "own"):
+        return {"general": "как общие", "own": "своя наценка"}[value]
+    if value.startswith("avito:") and value[6:].isdigit():
+        return "аккаунт Авито №%s" % value[6:]
+    return _q(value or None)
+
+
 def _acc(d: dict) -> str:
     return "аккаунт №%s" % _q(d.get("account_id", d.get("account")))
 
@@ -423,7 +446,7 @@ def _b2b_changes(changes) -> str:
                      for k, v in changes.items() if isinstance(v, list) and len(v) == 2) or "?"
 
 PROGRAM_MODELS = (("sells", "Продаёт"), ("issues", "Выдаёт"), ("hands", "Передаёт"))
-PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой"}
+PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой", "flagman": "Флагман"}
 
 
 def _program_models(value) -> str:
@@ -436,7 +459,8 @@ def _program_models(value) -> str:
 def _program_settings_text(d: dict) -> str:
     """«включено; Старт 0+ 2 % · Партнёр 12+ 3 % · …; предохранитель 3 %» of b2b_program.save_settings (the new settings)."""
     now = d.get("now") if isinstance(d.get("now"), dict) else {}
-    tiers = " · ".join("%s %s+ %s %%" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("pct")))
+    tiers = " · ".join("%s %s%s+ шин %s %%" % (_q(t.get("name")), ("%s+ зак. или " % _q(t.get("orders"))) if t.get("orders") else "",
+                                               _q(t.get("from")), _q(t.get("pct")))
                        for t in now.get("tiers") or [] if isinstance(t, dict))
     return "%s; %s; первый месяц — %s; предохранитель %s %% от закупки; бонус передачи %s" % (
         "включены" if now.get("on") else "выключены", tiers or "?", PROGRAM_TIERS.get(now.get("first"), _q(now.get("first"))),
@@ -547,6 +571,10 @@ _MORE_TEXTS = {
     "b2b_pipeline": lambda d: "Создана воронка «B2B» для заказов каталога клиента",
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
+    "b2b_stock_rules": lambda d: "Остатки в каталоге клиента: показывать от %s шт., границы слов %s" % ((d.get("now") or {}).get("min_show", "?"), ", ".join(str(x) for x in (d.get("now") or {}).get("bounds", []))),
+    "b2b_rec_pct": lambda d: "Рекомендованная цена клиенту: наша цена + %s %% (было %s %%)" % (d.get("now", "?"), d.get("was", "?")),
+    "client_share_created": lambda d: "Клиент %s создал подборку «Поделиться»: %s шин, цена %s" % (_q(d.get("login")), d.get("items", "?"), "показана" if d.get("price") else "скрыта"),
+    "client_pickup": lambda d: "Клиент %s выбрал пункт выдачи по умолчанию: %s" % (_q(d.get("login")), _q(d.get("name") or "—")),
     "client_own_name": lambda d: "Клиент %s сменил своё имя: %s → %s" % (_q(d.get("login")), _q(d.get("from") or "—"), _q(d.get("to") or "—")),
     "user_sheet_label": lambda d: "Подпись в таблице заказов у «%s» изменена" % _q(d.get("login")),
     "main_display_name": lambda d: ("Имя основного входа: %s" % d["name"]) if d.get("name") else "Имя основного входа убрано: показывается логин",
@@ -598,6 +626,9 @@ _MORE_TEXTS = {
     "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
         _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))),
         _q(d.get("reason"))),
+    "b2b_program_pin": lambda d: ("Клиент %s: уровень «%s» закреплён с %s, причина: %s" % (
+        _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
+        "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),
@@ -625,8 +656,8 @@ _MORE_TEXTS = {
         d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("was", 0), d.get("delta", 0),
         (" с %s" % d.get("from")) if d.get("planned") else ""),
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
-    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
-    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (d.get("was", "?"), d.get("mode", "?")),
+    "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (_base(d, "was"), _base(d, "mode")),
+    "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (_base(d, "was"), _base(d, "mode")),
     "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
         d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
         ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),

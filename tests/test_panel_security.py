@@ -15,6 +15,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
     app = make_app(tmp_path)
     client = app.test_client()
     public = {"share_public", "share_photo", "account_photo", "stored_photo"}   # the client link and the photos: open by design, guarded by an unguessable token / content hash
+    public |= {"buyer_page", "buyer_photo"}                      # the buyer's page of a client's set (routes_client_share): its own token, 404 without it
     public |= {"channel_feed_public"}                            # the file of an added channel of «Каналы продаж»: its own token, 404 without it (test_channels_flex)
     status = {"health"}                                          # the outside watchdog: only ok / fail and codes, no data (tests/test_health.py)
     invite = {"invite_page", "login_reset_page"}                 # the one-time invitation and «Сбросить вход»: open by design, an unknown token is a 404 (tests/test_roles.py, tests/test_login_reset.py)
@@ -28,7 +29,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
         if "GET" in rule.methods and rule.rule != "/login" and rule.endpoint != "static" and rule.endpoint not in public | agent | status | invite:
             r = client.get(concrete(rule))
             assert r.status_code == 302 and "/login" in r.headers["Location"], rule.rule
-    assert {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/s/", "/img/"))} == public - {"stored_photo", "channel_feed_public"}
+    assert {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/s/", "/img/"))} == public - {"stored_photo", "channel_feed_public", "buyer_page", "buyer_photo"}
     assert [r.rule for r in app.url_map.iter_rules() if r.endpoint in status] == ["/health"]
     assert [r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/photos/<")] == ["stored_photo"]
     for rule in app.url_map.iter_rules():
@@ -48,6 +49,8 @@ def test_every_post_route_rejects_a_missing_csrf_token(tmp_path):
                                  "/api/market-snapshots",                                         # the prices of the competitors: the same (tests/test_market.py)
                                  "/api/site/")):                                                  # the site of the shop: its own bearer key (tests/test_site_api.py)
             assert "POST" not in rule.methods or client.post(concrete(rule), data={}).status_code == 403, rule.rule
+        elif rule.endpoint == "buyer_want":                       # «Хочу эти шины» of a buyer: no session, the link's token (test_client_share)
+            assert client.post(concrete(rule), data={}).status_code == 404, rule.rule
         elif "POST" in rule.methods and rule.endpoint not in ("vk_hook", "avito_hook", "telegram_hook", "max_hook"):   # VK's callback and Avito's webhook: their own secrets (tests/test_vk_callback.py, test_avito_webhook.py)
             assert client.post(concrete(rule), data={}).status_code == 400, rule.rule
     assert sorted(r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith("/hook/")) == ["avito_hook", "max_hook", "telegram_hook", "vk_hook"]

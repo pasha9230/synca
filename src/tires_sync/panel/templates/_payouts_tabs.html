@@ -6,5 +6,6 @@
 <a href="/points/payouts?tab=waiting{{ keep }}" data-ptab="waiting"{% if ptab == "waiting" %} class="is-active" aria-current="page"{% endif %}>К начислению</a>
 <a href="/points/payouts?tab=history{{ keep }}" data-ptab="history"{% if ptab == "history" %} class="is-active" aria-current="page"{% endif %}>История расчётов</a>
 <a href="/points/payouts?tab=adjust{{ keep }}" data-ptab="adjust"{% if ptab == "adjust" %} class="is-active" aria-current="page"{% endif %}>Корректировки</a>
+<a href="/points/payouts?tab=cash{{ keep }}" data-ptab="cash"{% if ptab == "cash" %} class="is-active" aria-current="page"{% endif %}>Снятия с кассы{% if cash_waiting %} · {{ cash_waiting }}{% endif %}</a>
 <a href="/points/payouts/analytics" data-ptab="analytics"{% if ptab == "analytics" %} class="is-active" aria-current="page"{% endif %}>Аналитика точек</a>
 </nav>
