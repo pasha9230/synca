@@ -8,12 +8,13 @@
 {% include "_b2b_head.html" %}
 {% set edit = can_post("b2b_programs_save") %}
 <section class="card"><div class="card-body stack" data-program-settings>
-<h3 style="margin:0">Модель «Продаёт»: скидка от нашей цены на Авито {% if s.on %}<span class="badge badge--ok">включено</span>{% else %}<span class="badge badge--neutral">выключено</span>{% endif %}</h3>
-<p class="small muted" style="margin:0">Клиент с галочкой «Продаёт» (карточка → «Программа») покупает по нашей цене на Авито минус скидку своего уровня. Уровень месяца — по шинам, купленным клиентом в прошлом месяце (выполненные заказы его каталога); пересчёт 1-го числа, первый месяц — уровень из настроек ниже, вниз не больше одной ступени за месяц. Выключено — цены клиентов по их «Условиям», как раньше.</p>
+<h3 style="margin:0">Модель «Продаёт»: скидка от нашей цены по условиям Авито {% if s.on %}<span class="badge badge--ok">включено</span>{% else %}<span class="badge badge--neutral">выключено</span>{% endif %}</h3>
+<p class="small muted" style="margin:0">Клиент с галочкой «Продаёт» (карточка → «Программа») покупает по нашей цене бренда по условиям Авито (аккаунт — основа цены в «Каналы продаж → Панель клиента (B2B)», по умолчанию основной) минус скидку своего уровня. Бренд, включённый в панели клиента без условия, — по цене поставщика. Уровень месяца — по прошлому месяцу: заказы ИЛИ шины, купленные клиентом (выполненные заказы его каталога); пересчёт 1-го числа, первый месяц — уровень из настроек ниже, вниз не больше одной ступени за месяц. Администратор может закрепить уровень клиента в его карточке. Выключено — цены клиентов по их «Условиям», как раньше.</p>
 {% if edit %}<form method="post" action="/b2b/programs" class="stack">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <label class="row" style="gap:var(--s-2)"><input type="checkbox" name="on" value="1"{% if s.on %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>Программы включены</b> <span class="small muted">(общий переключатель; у клиента ещё нужна галочка «Продаёт»)</span></label>
-<div class="table-x"><table class="table"><thead><tr><th>Уровень</th><th>Название</th><th class="num">Куплено шин за месяц, от</th><th class="num">Скидка от цены Авито, %</th></tr></thead><tbody>
+<div class="table-x"><table class="table"><thead><tr><th>Уровень</th><th>Название</th><th class="num">Заказов за месяц, от</th><th class="num">ИЛИ шин за месяц, от</th><th class="num">Скидка от цены Авито, %</th></tr></thead><tbody>
 {% for t in s.tiers %}<tr data-tier-row="{{ t.code }}"><td>{{ loop.index }}</td><td><input class="input" name="name_{{ t.code }}" value="{{ t.name }}" maxlength="30"{% if not edit %} disabled{% endif %}></td>
+<td class="num">{% if loop.first %}0{% else %}<input class="input" name="orders_{{ t.code }}" value="{{ t.orders }}" inputmode="numeric" size="5"{% if not edit %} disabled{% endif %}>{% endif %}</td>
 <td class="num">{% if loop.first %}0{% else %}<input class="input" name="from_{{ t.code }}" value="{{ t.from }}" inputmode="numeric" size="5"{% if not edit %} disabled{% endif %}>{% endif %}</td>
 <td class="num"><input class="input" name="pct_{{ t.code }}" value="{{ t.pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></td></tr>{% endfor %}
 </tbody></table></div>
@@ -41,8 +42,8 @@
 {% for r in rows %}<tr data-client="{{ r.login }}"><td><a href="/b2b/c/{{ r.login }}/program">{{ r.name }}</a></td>
 <td class="small">{{ r.formats }}</td>
 {% if r.progress %}{% set p = r.progress %}<td>{{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }})</span></td>
-<td class="num">{{ p.bought }}</td>
-<td class="small">с {{ p.next_month[5:7] }}: «{{ p.next.name }}»{% if p.upper %}; до «{{ p.upper.name }}» — ещё {{ p.left }} шин{% endif %}<br><progress max="100" value="{{ p.bar }}">{{ p.bar }} %</progress></td>
+<td class="num">{{ p.orders }} зак. · {{ p.bought }} шин</td>
+<td class="small">с {{ p.next_month[5:7] }}: «{{ p.next.name }}»{% if p.pinned %} (закреплён){% elif p.upper %}; до «{{ p.upper.name }}» — ещё {{ p.upper.left_orders }} зак. или {{ p.left }} шин{% endif %}<br><progress max="100" value="{{ p.bar }}">{{ p.bar }} %</progress></td>
 <td class="num" data-gain>{{ r.month.gain|money }} <span class="small muted">· {{ r.month.count }} зак.</span></td>
 {% if check %}<td class="small" data-check-row>{{ r.check.name }} <span class="muted">(было «{{ r.check.was_name }}», куплено {{ r.check.count }})</span>{% if r.check.code != p.tier.code %} <span class="badge badge--warn">отличается</span>{% endif %}</td>{% endif %}
 {% else %}<td colspan="{{ 5 if check else 4 }}" class="small muted">«Продаёт» не отмечен</td>{% endif %}</tr>{% endfor %}

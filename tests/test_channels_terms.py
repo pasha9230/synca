@@ -85,10 +85,11 @@ def test_b2b_conditions_over_a_base(tmp_path):
         channels.set_b2b_base(conn, "nonsense", NOW, "owner")
 
 
-def test_the_level_of_a_client_does_not_change_the_price_yet():
-    """TODO of channels.b2b_level_pct: the owner has not said whether a level's % are points or a % of the price."""
-    for level in (None, "start", "partner", "key", "fourth"):
+def test_no_level_does_not_change_the_price_and_a_level_is_a_pct_of_the_price():
+    """channels.b2b_level_pct (the owner 2026-12-08, «вариант Б»): the price × (1 − level %); no level — the very same %."""
+    for level in (None, 0, 0.0):
         assert channels.b2b_level_pct(12.5, level) == 12.5
+    assert channels.b2b_level_pct(12.5, 4) == pytest.approx(8.0)                  # 1.125 × 0.96 − 1
 
 
 # --- the sections of the supplier ------------------------------------------------------------------------------------------------------
