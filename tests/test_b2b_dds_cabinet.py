@@ -171,3 +171,42 @@ def test_an_unmerged_order_brings_no_money_of_another_buyer(tmp_path, monkeypatc
     receipt(conn, 3, 5000)                                                          # another buyer paid the order 3 on a card
     rows = {o["id"]: o for o in bm.orders(conn, "buyer")}
     assert rows[3]["paid"] == 1000 and rows[3]["over"] == 1000
+
+
+def test_a_wrong_payment_of_a_cancelled_order_is_undone_with_its_return_and_stays_undone(tmp_path, monkeypatch):
+    """Оплата 10 000 по ошибке, заказ отменён, тик вернул 10 000 на баланс. «Отменить оплату» снимает и оплату, и возврат; тик потом
+    ничего не возвращает; в ДДС прихода нет (сторно той же записи)."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, cost=7000)
+    shop(conn, 1)
+    bm.pay(conn, "buyer", 1, {"wallet": "points", "day": "2026-12-04"}, NOW, "owner")
+    assert fl.dds(conn, *DEC)["total"]["in"] == 10000
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = 1", (stage(conn, "cancel"),))
+    conn.commit()
+    bm.settle_all(conn, NOW, "2026-12-05")
+    assert bm.balance(conn, "buyer") == 10000
+    pid = conn.execute("SELECT id FROM b2b_money WHERE kind = 'pay'").fetchone()[0]
+    with pytest.raises(bm.MoneyError):
+        bm.undo(conn, "buyer", pid, "", NOW, "owner")                                # the reason is needed
+    got = bm.undo(conn, "buyer", pid, "оплата по ошибке", NOW, "owner")
+    assert got["refunds"] == 1 and bm.balance(conn, "buyer") == 0
+    bm.settle_all(conn, NOW, "2026-12-06")
+    assert bm.balance(conn, "buyer") == 0 and bm.order_pay(conn, 1)["paid"] == 0
+    assert fl.dds(conn, *DEC)["total"]["in"] == 0
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'b2b_money_undo'").fetchone()[0] == 1
+
+
+def test_the_undo_is_refused_when_the_returned_money_paid_another_order(tmp_path, monkeypatch):
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, cost=7000)
+    shop(conn, 1)
+    bm.pay(conn, "buyer", 1, {"wallet": "points", "day": "2026-12-04"}, NOW, "owner")
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = 1", (stage(conn, "cancel"),))
+    order(conn, 2, sale=10000, cost=7000)
+    shop(conn, 2)
+    bm.settle_all(conn, NOW, "2026-12-05")                                           # back to the balance, then it pays the order 2
+    assert bm.order_pay(conn, 2)["pay"] == "paid" and bm.balance(conn, "buyer") == 0
+    pid = conn.execute("SELECT id FROM b2b_money WHERE kind = 'pay'").fetchone()[0]
+    with pytest.raises(bm.MoneyError):
+        bm.undo(conn, "buyer", pid, "ошибка", NOW, "owner")
+    assert conn.execute("SELECT COUNT(*) FROM b2b_money WHERE undone_at != ''").fetchone()[0] == 0     # nothing changed

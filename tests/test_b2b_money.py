@@ -249,7 +249,7 @@ def test_a_failed_payment_writes_nothing(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM b2b_money").fetchone()[0] == before and not conn.in_transaction
 
 
-def test_a_payment_given_back_to_the_balance_cannot_be_undone_twice(tmp_path):
+def test_a_payment_given_back_to_the_balance_is_never_counted_twice(tmp_path):
     app, buyer, conn = make(tmp_path)
     o = order(conn, 1000, role="done")
     bm.deposit(conn, "buyer", {"amount": "1000"}, NOW, "owner")                    # pays the order from the balance
@@ -259,8 +259,7 @@ def test_a_payment_given_back_to_the_balance_cannot_be_undone_twice(tmp_path):
     bm.refund(conn, "buyer", o, NOW, "owner")
     assert bm.balance(conn, "buyer") == 1000
     pay_id = conn.execute("SELECT id FROM b2b_money WHERE kind = 'balance_pay'").fetchone()[0]
-    with pytest.raises(bm.MoneyError):
-        bm.undo(conn, "buyer", pay_id, "ошибка", NOW, "owner")
-    assert bm.balance(conn, "buyer") == 1000
+    assert bm.undo(conn, "buyer", pay_id, "ошибка", NOW, "owner")["refunds"] == 1    # the payment and its return: one operation
+    assert bm.balance(conn, "buyer") == 1000                                          # the advance once, never 2 000
     a = bm.analytics(conn, "2026-12-01", "2026-12-31")
     assert a["total"]["paid"] == 0

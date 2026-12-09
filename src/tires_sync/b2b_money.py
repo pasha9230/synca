@@ -421,14 +421,28 @@ def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
         raise MoneyError("Напишите причину: она попадёт в журнал.", "reason")
     if row[1] in ("deposit", "refund") and float(row[2]) > balance(conn, login) + CENT:
         raise MoneyError("Эти деньги баланса уже оплатили заказы: сначала отмените те оплаты.")
+    refunds: List[int] = []
     if row[1] in ("pay", "balance_pay") and row[3] is not None:
         group = _order_of(conn, login, row[3], all_days=True)
+        ids = group["ids"] if group else [int(row[3])]
         paid = group["paid"] if group else _paid_by_order(conn, login).get(int(row[3]), 0.0)
-        if paid - float(row[2]) < -CENT:                         # its money already went back to the balance («refund»)
-            raise MoneyError("Сначала отмените возврат переплаты на баланс по заказу №%d." % int(row[3]))
-    conn.execute("UPDATE b2b_money SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, row[0]))
-    _audit(conn, now, author, "b2b_money_undo", {"login": login, "kind": row[1], "amount": row[2], "order": row[3], "reason": reason})
-    return {"kind": row[1], "amount": row[2], "order": row[3]}
+        # «Отменить оплату» (2026-12-09): its money already went back to the balance («refund» — by hand or by the hourly step):
+        # that return is undone with it, one operation; the hourly step then has nothing to give back again
+        for rid, amount in conn.execute("SELECT id, amount FROM b2b_money WHERE login = ? AND kind = 'refund' AND undone_at = '' AND order_id IN (%s) "
+                                        "ORDER BY id DESC" % ",".join("?" * len(ids)), [login] + list(ids)).fetchall():
+            if paid - float(row[2]) >= -CENT:
+                break
+            refunds.append(int(rid))
+            paid += float(amount)
+        if paid - float(row[2]) < -CENT:
+            raise MoneyError("Оплату по заказу №%d отменить нельзя: оплачено меньше, чем эта запись." % int(row[3]))
+    marks = [row[0]] + refunds
+    conn.execute("UPDATE b2b_money SET undone_at = ?, undone_by = ? WHERE id IN (%s)" % ",".join("?" * len(marks)), [now, author] + marks)
+    if balance(conn, login) < -CENT:                            # the returned money already paid other orders: nothing is changed
+        raise MoneyError("Деньги, вернувшиеся на баланс по этому заказу, уже оплатили другие заказы: сначала отмените те оплаты.")
+    _audit(conn, now, author, "b2b_money_undo", {"login": login, "kind": row[1], "amount": row[2], "order": row[3], "reason": reason,
+                                                 "refunds": len(refunds)})
+    return {"kind": row[1], "amount": row[2], "order": row[3], "refunds": len(refunds)}
 
 
 def settle(conn, login: str, now: str, author: str = "system", today: str = "") -> List[int]:
