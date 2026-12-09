@@ -28,6 +28,30 @@
 {% else %}<form method="post" action="/connections/bots/telegram/on" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary" style="min-height:44px"{% if not tg_token %} disabled{% endif %}>Включить бота</button></form>{% endif %}</div>{% endif %}
 {% if tg.hook_at %}<p class="small muted">Вебхук Telegram подключён {{ tg.hook_at }}: сообщения приходят в панель сразу.</p>{% endif %}
 </div></section>
+<section class="card" id="tg-route"><div class="card-head"><h3>Связь с Telegram</h3>{% if route.base or route.proxy %}<span class="badge badge--info">{% if route.base %}через ретранслятор {{ route.base }}{% endif %}{% if route.base and route.proxy %} и {% endif %}{% if route.proxy %}через прокси {{ route.proxy }}{% endif %}</span>{% else %}<span class="badge badge--neutral">напрямую</span>{% endif %}</div>
+<div class="card-body stack">
+<p>Если панель пишет «Telegram недоступен: нет связи с сервером», значит, сервер не достаёт до Telegram (адрес заблокирован). Тогда запросы идут через посредника. Это касается и бота, и уведомлений панели в Telegram — настройка общая.</p>
+{% if route.check %}<p class="small">Последняя проверка {{ route.check.at }}: {% if route.check.status.startswith("ok") %}<span class="text-ok">{{ route.check.status[4:] }}</span>{% else %}<span class="text-err">{{ route.check.status.split(": ", 1)[-1] }}</span>{% endif %}</p>{% endif %}
+<details><summary><b>Вариант 1, бесплатно: свой ретранслятор на Cloudflare</b></summary><ol class="small" style="margin-top:6px">
+<li>Зарегистрируйтесь на dash.cloudflare.com (бесплатный тариф; его ограничения — уточняется).</li>
+<li>Слева «Workers & Pages» → «Create» → «Create Worker» → придумайте имя → «Deploy».</li>
+<li>Нажмите «Edit code», удалите всё и вставьте код ниже → «Deploy».</li>
+<li>Скопируйте адрес вида https://имя.ваш-аккаунт.workers.dev и вставьте в поле «Адрес ретранслятора» ниже → «Сохранить» → «Проверить связь».</li>
+<li>Если проверка прошла — нажмите «Включить бота» выше. Если и адрес workers.dev с сервера недоступен — нужен вариант 2.</li></ol>
+<pre class="small" style="white-space:pre-wrap;background:var(--gray-50);padding:8px;border-radius:6px">export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    url.hostname = "api.telegram.org";
+    return fetch(new Request(url, request));
+  }
+};</pre></details>
+<details><summary><b>Вариант 2, платно: небольшой сервер за рубежом</b></summary><p class="small" style="margin-top:6px">Арендуйте недорогой сервер вне России (стоимость — уточняется) и поднимите на нём HTTP-прокси (например, Squid или 3proxy) с логином и паролем. Адрес впишите в поле «Прокси» в виде http://логин:пароль@адрес:порт. SOCKS-прокси панель не поддерживает.</p></details>
+{% if can_post("connections_bots_tg_route") %}<form method="post" action="/connections/bots/telegram/route" class="stack" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Адрес ретранслятора</span><input class="input" style="max-width:480px;font-size:16px" type="password" name="base" maxlength="300" placeholder="{{ 'сохранён (пусто — не менять)' if route.base else 'https://имя.ваш-аккаунт.workers.dev' }}"><span class="hint">Вместо api.telegram.org.</span></label>{% if route.base %}<label class="check"><input type="checkbox" name="clear_base" value="1"> Убрать ретранслятор</label>{% endif %}
+<label class="field"><span class="label">Прокси</span><input class="input" style="max-width:480px;font-size:16px" type="password" name="proxy" maxlength="300" placeholder="{{ 'сохранён (пусто — не менять)' if route.proxy else 'http://логин:пароль@адрес:порт' }}"><span class="hint">Оба значения хранятся зашифрованными.</span></label>{% if route.proxy %}<label class="check"><input type="checkbox" name="clear_proxy" value="1"> Убрать прокси</label>{% endif %}
+<div class="row" style="gap:8px"><button class="btn btn--primary" style="min-height:44px">Сохранить</button></div></form>
+<form method="post" action="/connections/bots/telegram/check" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">Проверить связь</button></form>{% endif %}
+</div></section>
 <section class="card" id="max"><div class="card-head"><h3>Max</h3>{% if mx.on %}<span class="badge badge--ok">включён{% if mx.username %} · {{ mx.username }}{% endif %}</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}</div>
 <div class="card-body stack">
 <p class="small muted">Тот же бот в мессенджере Max. Бота Max создаёт организация, ИП или самозанятый на платформе «MAX для партнёров» (профиль проверяется), бот проходит модерацию — после этого платформа выдаёт токен. Вставьте его сюда и нажмите «Включить бота».</p>

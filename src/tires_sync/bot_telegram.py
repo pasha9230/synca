@@ -20,7 +20,7 @@ import re
 import secrets
 from typing import Optional, Tuple
 
-from . import bot, connections, store
+from . import bot, connections, store, tg_route
 from .secretbox import SecretKeyError
 from .transport import Transport, urllib_transport
 
@@ -78,7 +78,7 @@ def call(http: Transport, tok: str, method: str, payload: Optional[dict] = None)
         raise TelegramError("Telegram-бот не настроен: нет токена.")
     body = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8")
     try:
-        status, _h, raw = http("POST", "https://api.telegram.org/bot%s/%s" % (tok, method), {"Content-Type": "application/json"}, body)
+        status, _h, raw = tg_route.call(http, "POST", "bot%s/%s" % (tok, method), {"Content-Type": "application/json"}, body)   # relay / proxy
     except OSError:
         raise TelegramError("Telegram недоступен: нет связи с сервером.") from None
     try:
