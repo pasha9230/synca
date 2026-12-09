@@ -13,5 +13,5 @@
 {% if t.months %}<div class="table-wrap"><table class="table"><thead><tr><th>Месяц</th><th class="num">Шин</th><th class="num">За шину</th><th class="num">Начислено</th><th class="num">Выплачено</th></tr></thead><tbody>
 {% for m in t.months %}<tr><td>{{ m.month[5:7] }}.{{ m.month[:4] }}</td><td class="num">{{ m.tyres }}</td><td class="num">{{ m.rub|money }}</td><td class="num">{{ m.bonus|money }}</td><td class="num">{{ m.paid|money }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
-{% if referral.list %}<h3>Ваши передачи</h3><ul class="shop-ref-list">{% for r in referral.list %}<li>№{{ r.id }} · {{ r.name or r.phone }} · {{ r.at[8:10] }}.{{ r.at[5:7] }} — {{ "Ждёт ответа" if r.status == "new" else r.status_word }}</li>{% endfor %}</ul>{% endif %}
+{% if referral.list %}<h3>Ваши передачи</h3><ul class="shop-ref-list">{% for r in referral.list %}<li>№{{ r.id }} · {{ r.name or r.phone }} · {{ r.at|day }} — {{ "Ждёт ответа" if r.status == "new" else r.status_word }}</li>{% endfor %}</ul>{% endif %}
 </section>{% endif %}

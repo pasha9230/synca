@@ -11,7 +11,7 @@
 {% if rows %}<div class="table-x"><table class="table"><thead><tr><th>№</th><th>Партнёр</th><th>Клиент</th><th>Что нужно</th><th>Когда</th><th>Итог</th></tr></thead><tbody>
 {% for r in rows %}<tr data-referral="{{ r.id }}"><td>{{ r.id }}</td><td><a href="/b2b/c/{{ r.login }}/program#referral">{{ names.get(r.login, r.login) }}</a></td>
 <td>{{ r.name or "—" }}<br><span class="small">{{ r.phone|phone }}</span></td><td class="small">{{ r.need or "—" }}</td>
-<td class="small">{{ r.at[8:10] }}.{{ r.at[5:7] }}.{{ r.at[:4] }}</td>
+<td class="small">{{ r.at|day }}</td>
 <td>{% if r.status == "new" %}{% if edit %}<div class="stack" style="gap:var(--s-2)">
 <form method="post" action="/b2b/referrals/{{ r.id }}/order"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--primary btn--sm">Создать заказ</button></form>
 <form method="post" action="/b2b/referrals/{{ r.id }}/bind" class="row" style="gap:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="order" size="7" inputmode="numeric" placeholder="№ заказа" aria-label="Номер заказа панели"><button class="btn btn--secondary btn--sm">Привязать заказ</button></form>
