@@ -40,6 +40,33 @@ def _done_filters():
             "method": how if how in km_done.METHODS else "", "file_id": _int(request.args.get("file"))}
 
 
+def _columns(chosen):
+    """The rows of «Колонки файла на списание»: the chosen ones first in their order (with it), then the others."""
+    order = {k: i for i, k in enumerate(chosen, start=1)}
+    rows = [{"key": k, "head": head, "name": name, "on": k in order, "order": order.get(k, "")} for k, head, name, _w in km_files.COLUMNS]
+    return sorted(rows, key=lambda r: (not r["on"], r["order"] or 0))
+
+
+def _next_file(conn, today):
+    """The preview of the file the schedule (or «Сформировать сейчас» for the whole queue) would make now; None — the queue is empty."""
+    ids = km_files.pick(conn, today)
+    if not ids:
+        return None
+    try:
+        return km_files.preview_ours(conn, ids, today)
+    except km_files.FileError:
+        return None
+
+
+def _pick_args(form):
+    """The choice of «Сформировать сейчас»: the days of the sale from / to, or sold more than N days ago (all empty — the whole queue)."""
+    def day(name):
+        value = str(form.get(name, "")).strip()
+        return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
+    older = str(form.get("older", "")).strip()
+    return {"since": day("from"), "until": day("to"), "older": int(older) if older.isascii() and older.isdigit() and len(older) <= 4 else None}
+
+
 def register(app) -> None:
     @app.route("/orders/km")
     @login_required
@@ -63,7 +90,7 @@ def register(app) -> None:
         elif tab == "done":
             rows, df = km_done.written(conn, today), _done_filters()
             data.update(done=rows, shown=km_done.filtered(rows, **df), df=df, methods=km_done.METHODS,
-                        done_files=sorted({r["file_id"] for r in rows if r["file_id"]}))
+                        done_files=sorted({r["file_no"] for r in rows if r["file_no"]}))
         elif tab == "queue":
             rows = km_queue.queue(conn, today, no_number=nonum, with_bonus=not nonum)
             shown = km_queue.filtered(rows, **f)
@@ -76,7 +103,8 @@ def register(app) -> None:
             except sqlite3.Error:                                   # busy: the next opening clears them
                 conn.rollback()
             files = km_files.list_files(conn)
-            data.update(files=[f for f in files if f["status"] not in (km_files.DRAFT, km_files.DELETED)], repeats=km_files.repeats(files),
+            data.update(files=km_files.by_number([f for f in files if f["status"] not in (km_files.DRAFT, km_files.DELETED)]),
+                        repeats=km_files.repeats(files), nos=km_files.numbers(conn),
                         drafts=[f for f in km_files.list_files(conn) if f["status"] == km_files.DRAFT], who=km_files.last_who(conn),
                         today=today.isoformat(), file_max=km_files.FILE_MAX // (1024 * 1024))
         elif tab == "history":
@@ -85,7 +113,8 @@ def register(app) -> None:
         elif tab == "schedule":
             data.update(schedules=km_auto.schedules(conn), weekdays=km_auto.WEEKDAYS, s=km_auto.settings(conn), mail=km_auto.preview(conn),
                         vars=km_auto.VARS, next_run=km_auto.when_text(km_auto.next_run(conn, local_now().replace(microsecond=0))),
-                        days_max=km_auto.DAYS_MAX, mail_defaults=mail_book.defaults_text(conn, "km"))
+                        days_max=km_auto.DAYS_MAX, columns=_columns(km_auto.settings(conn)["columns"]), next_file=_next_file(conn, today) if request.args.get("preview") == "1" else None,
+                        asked=request.args.get("preview") == "1", mail_defaults=mail_book.defaults_text(conn, "km"))
         else:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
@@ -220,6 +249,39 @@ def register(app) -> None:
         flash("Файл на списание сформирован: «Скачать», отправьте его MIM и нажмите «Отправил».", "ok")
         return redirect("/orders/km/files/%d" % file_id)
 
+    @app.route("/orders/km/file/now", methods=["POST"])
+    @login_required
+    def orders_km_file_now():
+        """«Сформировать сейчас» (the owner 2026-12-09): the orders of «К списанию» by the period of the sale or its age; first the preview
+        (the first lines and «Итого» with the chosen columns), «Сформировать» of that page makes the file — only if the orders are the same."""
+        conn, today = get_conn(), local_now().date()
+        args = _pick_args(request.form)
+        if args["since"] and args["until"] and args["since"] > args["until"]:
+            flash("Период: дата «с» позже даты «по».")
+            return redirect("/orders/km?tab=schedule")
+        ids = km_files.pick(conn, today, **args)
+        if not ids:
+            flash("Под условия не попал ни один заказ «К списанию» (заказы в неотправленном файле не берутся).")
+            return redirect("/orders/km?tab=schedule")
+        seen = sorted(i for i in (_int(v) for v in request.form.getlist("order")) if i)
+        try:
+            columns = km_files.chosen_columns(conn)
+            same = seen == sorted(ids) and request.form.get("cols", "") == ",".join(columns)
+            if request.form.get("confirm") != "yes" or not same:
+                if request.form.get("confirm") == "yes":
+                    flash("Очередь или колонки изменились после предпросмотра — проверьте ещё раз.")
+                return render_template("orders_km_make.html", plan=km_files.preview_ours(conn, ids, today), args=args)
+            file_id = km_files.make_ours(conn, ids, today, local_iso(), author(), columns=columns)
+        except km_files.FileError as err:
+            flash(str(err))
+            return redirect("/orders/km?tab=schedule")
+        except sqlite3.Error:
+            conn.rollback()
+            flash("База была занята, файл не сформирован. Нажмите ещё раз.")
+            return redirect("/orders/km?tab=schedule")
+        flash("Файл на списание сформирован: проверьте предпросмотр, «Скачать», отправьте MIM и нажмите «Отправил».", "ok")
+        return redirect("/orders/km/files/%d" % file_id)
+
     @app.route("/orders/km/answer", methods=["POST"])
     @login_required
     def orders_km_answer_upload():
@@ -261,8 +323,16 @@ def register(app) -> None:
         lines = f["summary"].get("lines") or []
         ids = [o["id"] for o in f["orders"]] + [i for line in lines for i in line.get("ids") or []]
         repeat = km_files.repeats(km_files.list_files(conn, limit=500)).get(f["id"])
+        peek = None
+        if f["status"] not in (km_files.DRAFT, km_files.DELETED):
+            got = km_files.file_data(conn, file_id)
+            try:
+                peek = km_files.peek(got[1], layout=f["summary"].get("layout") if f["kind"] == km_files.ANSWER else None) if got else None
+            except km_files.FileError:
+                peek = None
         return render_template("orders_km_file.html", f=f, sheets=sheets, lines=lines, totals=f["summary"].get("totals") or {},
-                               marks=km_files.marks_of(conn, ids) if f["status"] != km_files.SENT else {}, repeat=repeat,
+                               marks=km_files.marks_of(conn, ids) if f["status"] != km_files.SENT else {}, repeat=repeat, peek=peek,
+                               repeat_no=km_files.numbers(conn).get(repeat) if repeat else None,
                                numbers={o["id"]: o.get("number") for o in f["orders"]})
 
     @app.route("/orders/km/files/<int:file_id>/layout", methods=["POST"])
@@ -406,6 +476,11 @@ def register(app) -> None:
     @login_required
     def orders_km_settings():
         return _schedule_do(lambda conn: km_auto.save_settings(conn, request.form, local_iso(), author()) and "Настройки сохранены.")
+
+    @app.route("/orders/km/columns", methods=["POST"])
+    @login_required
+    def orders_km_columns():
+        return _schedule_do(lambda conn: km_auto.save_columns(conn, request.form, local_iso(), author()) and "Колонки файла сохранены.")
 
     @app.route("/orders/km/mail", methods=["POST"])
     @login_required

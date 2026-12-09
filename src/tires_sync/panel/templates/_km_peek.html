@@ -1,0 +1,6 @@
+{# «Списание КМ»: the first lines of a file and its «Итого» (km_files.preview_ours / km_files.peek; the owner 2026-12-09). #}
+{% macro peek_table(heads, rows, totals, more) %}<div class="table-x"><table class="table small" data-km-peek>
+<thead><tr>{% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in rows %}<tr data-km-peek-row>{% for v in r %}<td>{{ "—" if v is none else v }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ heads|length or 1 }}" class="muted">Строк нет.</td></tr>{% endfor %}
+{% if more %}<tr><td colspan="{{ heads|length or 1 }}" class="muted" data-km-peek-more>… ещё {{ more }} {{ plural(more, "строка", "строки", "строк") }}</td></tr>{% endif %}
+</tbody>{% if totals %}<tfoot>{% for t in totals %}<tr data-km-peek-total>{% for v in t %}<th>{{ "" if v is none else v }}</th>{% endfor %}</tr>{% endfor %}</tfoot>{% endif %}</table></div>{% endmacro %}
