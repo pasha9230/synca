@@ -484,17 +484,22 @@ def list_open(conn) -> List[dict]:
 
 def point_payments(conn, until: str) -> List[dict]:
     """One press of «Рассчитан» = one payment: the rows of point_paid of a point written at one moment, not cancelled; the day is the
-    day of the press. A hold-back (an overpayment taken back) is a payment below 0: money back into the wallet."""
+    day of the press. A hold-back (an overpayment taken back) is a payment below 0: money back into the wallet. «Сняли с кассы» of a point
+    (point_cash, item «cash:<id>», the day the point typed) is paid from «наличные у точек» (the owner 2026-12-09) unless a wallet is chosen
+    for it: `cash` — its comment, `author` — who wrote it."""
     default = settings(conn)["points_wallet"]
     chosen = {r[0]: r[1] for r in conn.execute("SELECT pay_key, wallet FROM finance_point_paid_wallet")}
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     groups: Dict[str, dict] = {}
-    for point_id, item, amount, paid_at in conn.execute(
-            "SELECT point_id, item, amount, paid_at FROM point_paid WHERE cancelled_at IS NULL AND substr(paid_at, 1, 10) <= ? ORDER BY id",
+    notes = {r[0]: r[1] for r in conn.execute("SELECT paid_id, comment FROM point_cash WHERE paid_id IS NOT NULL")}   # the withdrawal rows
+    for row_id, point_id, item, amount, paid_at, author in conn.execute(
+            "SELECT id, point_id, item, amount, paid_at, author FROM point_paid WHERE cancelled_at IS NULL AND substr(paid_at, 1, 10) <= ? ORDER BY id",
             (until,)):
         key = "%d|%s" % (point_id, paid_at)
+        cash = row_id in notes
         got = groups.setdefault(key, {"key": key, "point_id": point_id, "point": names.get(point_id) or "точка №%d" % point_id,
-                                      "day": paid_at[:10], "amount": 0.0, "items": [], "wallet": chosen.get(key, default)})
+                                      "day": paid_at[:10], "amount": 0.0, "items": [], "author": author, "cash": notes[row_id] if cash else None,
+                                      "wallet": chosen.get(key, POINTS if cash else default)})
         got["amount"] = round(got["amount"] + float(amount), 2)
         got["items"].append(item)
     return [g for g in groups.values() if abs(g["amount"]) >= CENT]
@@ -585,10 +590,14 @@ def entries(conn, start: str, end: str) -> List[dict]:
         if p["day"] < start:
             continue
         orders_of = [int(i.split(":")[1]) for i in p["items"] if i.startswith("order:") and i.split(":")[1].isdigit()]
+        cash = p.get("cash") is not None                     # «Сняли с кассы»: the point itself, its day, its author
+        comment = ("Точка «%s»: сняли с кассы%s" % (p["point"], " — " + p["cash"] if p["cash"] else "")) if cash else \
+            "Точка «%s»: позиций %d" % (p["point"], len(p["items"]))
         out.append({"src": "point", "id": p["key"], "day": p["day"], "kind": "expense", "amount": p["amount"], "article": POINT_PAID_ARTICLE,
                     "account": finance_split.SPLIT_POINTS, "from": p["wallet"], "to": OUTSIDE,
-                    "order_id": orders_of[0] if len(orders_of) == 1 else None, "comment": "Точка «%s»: позиций %d" % (p["point"], len(p["items"])),
-                    "file_id": None, "author": "", "in_dds": True, "note": "из «Пунктов выдачи» (Рассчитан)", "point_id": p["point_id"]})
+                    "order_id": orders_of[0] if len(orders_of) == 1 else None, "comment": comment,
+                    "file_id": None, "author": p.get("author", "") if cash else "", "in_dds": True,
+                    "note": "«Сняли с кассы» (точка)" if cash else "из «Пунктов выдачи» (Рассчитан)", "point_id": p["point_id"]})
     for row in out:
         row["account_name"] = finance_split.split_label(row["account"]) if row["account"] else "—"
         row["from_name"] = wallet_label(conn, row["from"], names) if row["from"] else "извне"
