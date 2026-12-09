@@ -548,6 +548,8 @@ _MORE_TEXTS = {
     "pipeline_created": lambda d: "Создана воронка заказов «%s» (все системные этапы)" % (d.get("name") or "?"),
     "stage_off_board": lambda d: "Этап «%s» убран с доски: его заказы — в «Списке», в поиске и в фильтре «Этап»" % (d.get("name") or d.get("stage", "?")),
     "b2b_stock_rules": lambda d: "Остатки в каталоге клиента: показывать от %s шт., границы слов %s" % ((d.get("now") or {}).get("min_show", "?"), ", ".join(str(x) for x in (d.get("now") or {}).get("bounds", []))),
+    "b2b_rec_pct": lambda d: "Рекомендованная цена клиенту: наша цена + %s %% (было %s %%)" % (d.get("now", "?"), d.get("was", "?")),
+    "client_share_created": lambda d: "Клиент %s создал подборку «Поделиться»: %s шин, цена %s" % (_q(d.get("login")), d.get("items", "?"), "показана" if d.get("price") else "скрыта"),
     "client_pickup": lambda d: "Клиент %s выбрал пункт выдачи по умолчанию: %s" % (_q(d.get("login")), _q(d.get("name") or "—")),
     "client_own_name": lambda d: "Клиент %s сменил своё имя: %s → %s" % (_q(d.get("login")), _q(d.get("from") or "—"), _q(d.get("to") or "—")),
     "user_sheet_label": lambda d: "Подпись в таблице заказов у «%s» изменена" % _q(d.get("login")),

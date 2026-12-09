@@ -1,0 +1,21 @@
+{# The buyer's page of a link that no longer opens (expired, switched off or no such): the same answer for all of them #}
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Ссылка больше не действует</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+</head>
+<body class="shop shop-buyer">
+<main class="main"><div class="page shop-narrow">
+<section class="card card-body stack" data-gone>
+<h1 class="shop-h1">Срок ссылки истёк</h1>
+<p>Подборка больше не открывается: ссылка действует 3 дня или продавец её отключил.</p>
+<p>Попросите у продавца новую ссылку.</p>
+</section>
+</div></main>
+</body>
+</html>

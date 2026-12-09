@@ -221,7 +221,7 @@ def test_on_the_cabinet_has_its_sections_and_the_default_pickup(tmp_path):
     new_view(conn)
     html = page(client, "/shop/profile")
     for anchor in ("#contacts", "#pickup", "#addresses", "#notices", "#password"):
-        assert 'href="%s"' % anchor in html, anchor
+        assert 'href="/shop/profile%s"' % anchor in html, anchor
     assert post(client, "/shop/profile", "tok", part="pickup", pickup="point:999").status_code == 400
     r = post(client, "/shop/profile", "tok", part="pickup", pickup="point:%d" % pid)
     assert r.status_code == 302 and shop_cart.pickup(conn, "buyer") == {"kind": "point", "id": str(pid)}
