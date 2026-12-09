@@ -92,14 +92,15 @@ def _lines(conn, ids: List[int], today: date, migrated: Optional[Dict[int, str]]
             out[card_id] = {"id": card_id, "number": (number or "").strip(), "point": point, "point_id": point_id, "items": [], "pieces": 0,
                             "stage": stage, "code": code, "since": since, "days": (today - day).days if day else None, "row_of": None,
                             "_card": {"id": card_id, "webmim_id": webmim_id or "", "webmim_number": number or "", "created_at": created, "items": []}}
-        for item_id, order_id, name, qty, buy, brand, season, diameter in conn.execute(
-                "SELECT id, order_id, name, qty, supplier_price, brand_key, season, diameter FROM order_item WHERE qty >= 1 AND order_id IN (%s)"
+        for item_id, order_id, name, qty, buy, brand, season, diameter, code, goods_id in conn.execute(
+                "SELECT id, order_id, name, qty, supplier_price, brand_key, season, diameter, code, goods_id FROM order_item"
+                " WHERE qty >= 1 AND order_id IN (%s)"
                 " ORDER BY id" % marks, chunk):
             if order_id in out:
                 out[order_id]["items"].append("%s × %d" % (name, int(qty)))
                 out[order_id]["pieces"] += int(qty)
                 out[order_id]["_card"]["items"].append({"id": item_id, "name": name, "qty": qty, "supplier_price": buy, "brand_key": brand, "season": season,
-                                                        "diameter": diameter})
+                                                        "diameter": diameter, "code": code or "", "goods_id": goods_id or ""})
     return out
 
 

@@ -829,20 +829,23 @@ _MORE_TEXTS = {
     "orders_km_mark": lambda d: "Отмечено списание кодов маркировки («Отметить списание КМ»): заказов %s, уже были отмечены %s" % (
         _count(d.get("marked") or 0), _count(d.get("skipped") or 0)),
     "orders_km_file": lambda d: "Списание КМ: сформирован файл на списание №%s — заказов %s, шин %s" % (
-        _q(d.get("file")), _count(d.get("orders") or 0), _count(d.get("pieces") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("orders") or 0), _count(d.get("pieces") or 0)),
     "orders_km_answer": lambda d: "Списание КМ: ответ на файл MIM №%s — списать %s шт, не списывать %s шт, не заказ ИМ %s шт" % (
-        _q(d.get("file")), _count(d.get("sold") or 0), _count(d.get("keep") or 0), _count(d.get("left") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("sold") or 0), _count(d.get("keep") or 0), _count(d.get("left") or 0)),
     "orders_km_sent": lambda d: "Списание КМ: файл №%s отмечен отправленным — отмечено списание у %s из %s заказов" % (
-        _q(d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("marked") or 0), _count(d.get("orders") or 0)),
     "orders_km_unsent": lambda d: "Списание КМ: отменена отправка файла №%s — снята отметка у %s заказов, не тронуто %s" % (
-        _q(d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
+        _q(d["no"] if "no" in d else d.get("file")), _count(d.get("removed") or 0), _count(d.get("kept") or 0)),
     "orders_km_unmark": lambda d: "Списание КМ: снята отметка «Списание» у %s заказов, причина: %s" % (
         _count(d.get("removed") or 0), _q(d.get("reason"))),
-    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s №%s" % (
-        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM", _q(d.get("file"))),
+    "orders_km_file_delete": lambda d: "Списание КМ: удалён %s%s" % (
+        "файл на списание" if d.get("kind") == "ours" else "ответ на файл MIM",
+        " (черновик, без номера)" if "no" in d and d["no"] is None else " №%s" % _q(d["no"] if "no" in d else d.get("file"))),
     "orders_km_schedule": lambda d: "Списание КМ: расписание «%s» %s" % (
         _q(d.get("when")), {"add": "добавлено", "on": "включено", "off": "выключено", "delete": "удалено"}.get(d.get("do"), _q(d.get("do")))),
-    "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d.get("file")), _count(d.get("orders") or 0))
+    "orders_km_columns": lambda d: "Списание КМ: колонки файла на списание — было: %s; стало: %s" % (
+        _q(", ".join(map(str, d.get("from") or []))), _q(", ".join(map(str, d.get("to") or [])))),
+    "orders_km_auto": lambda d: ("Списание КМ по расписанию: сформирован файл на списание №%s — заказов %s" % (_q(d["no"] if "no" in d else d.get("file")), _count(d.get("orders") or 0))
                                  if d.get("file") else "Списание КМ по расписанию: новых заказов в очереди нет, файл не сформирован"),
     "share_created": lambda d: "Создана подборка №%s: позиций %s, %s" % (_q(d.get("link")), _count(d.get("items")), _on(d.get("price"), "с ценами", "без цен")),
     "share_price_toggled": lambda d: "Подборка №%s: цены %s" % (_q(d.get("link")), _on(d.get("show"), "показаны", "скрыты")),

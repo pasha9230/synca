@@ -47,6 +47,7 @@ SWITCHES = ("send_file", "remind_unsent", "remind_answer", "remind_old")
 LIMITS = ("unsent_days", "answer_days", "old_days")
 ACTION_SCHEDULE = "orders_km_schedule"
 ACTION_AUTO = "orders_km_auto"
+ACTION_COLUMNS = "orders_km_columns"
 SECTION = "/orders/km"
 GONE, REPLACED = "причина ушла: закрыто само", "заменено напоминанием"
 log = logging.getLogger("tires_sync.km_auto")
@@ -70,7 +71,28 @@ def settings(conn) -> dict:
     for k in ("mail_to", "mail_cc", "mail_subject", "mail_body"):
         if isinstance(got.get(k), str):
             out[k] = got[k]
+    out["columns"] = km_files.columns_of(got.get("columns") if isinstance(got.get("columns"), list) else None)
     return out
+
+
+def save_columns(conn, form, now: str, author: str) -> List[str]:
+    """«Колонки файла на списание» (the owner 2026-12-09): the ticked columns in the order typed next to them (a tie or an empty order —
+    as listed); none ticked is refused. Used by «Сформировать файл» and by the schedule alike."""
+    picked = []
+    for index, (k, *_rest) in enumerate(km_files.COLUMNS):
+        if str(form.get("col_" + k) or "") not in ("1", "on", "yes"):
+            continue
+        order = str(form.get("ord_" + k) or "").strip()
+        picked.append((int(order) if order.isascii() and order.isdigit() and len(order) <= 3 else 999, index, k))
+    if not picked:
+        raise AutoError("Отметьте хотя бы одну колонку.")
+    columns = [k for _o, _i, k in sorted(picked)]
+    before = settings(conn)["columns"]
+    if columns != before:
+        connections.set_config(conn, KIND, 0, {**connections.get_config(conn, KIND, 0), "columns": columns}, now, author)
+        _audit(conn, now, author, ACTION_COLUMNS, {"from": [km_files.COL[k][1] for k in before], "to": [km_files.COL[k][1] for k in columns]})
+        conn.commit()
+    return columns
 
 
 def save_settings(conn, form: dict, now: str, author: str) -> dict:
@@ -329,7 +351,8 @@ def _run_one(conn, sid: int, today, stamp: str) -> Optional[int]:
             return None
         file_id = km_files.make_ours(conn, ids, today, stamp, AUTHOR, commit=False)
         conn.execute("UPDATE km_run SET file_id = ? WHERE schedule_id = ? AND day = ?", (file_id, sid, today.isoformat()))
-        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": file_id, "orders": len(ids)})
+        no = conn.execute("SELECT no FROM km_file WHERE id = ?", (file_id,)).fetchone()[0]
+        _audit(conn, stamp, AUTHOR, ACTION_AUTO, {"schedule": sid, "file": file_id, "no": no, "orders": len(ids)})
         conn.commit()
         return file_id
     except BaseException:
