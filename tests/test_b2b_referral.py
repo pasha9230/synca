@@ -37,11 +37,13 @@ def done(conn, order_id):
     conn.commit()
 
 
-def test_only_a_partner_with_the_tick_hands_over(tmp_path):
+def test_a_client_hands_over_while_the_programs_are_on(tmp_path):
+    """The owner 2026-12-09: «Передать клиента» for every client while the programs are switched on (the tick is not needed)."""
     app, buyer, conn = ready(tmp_path, hands=False)
+    bp.save_settings(conn, dict(FORM_ON, on=""), NOW, "owner")
     with pytest.raises(br.ReferralError):
         handed(conn)
-    bp.set_models(conn, "buyer", {"hands": "1"}, NOW, "owner")
+    bp.save_settings(conn, FORM_ON, NOW, "owner")
     with pytest.raises(br.ReferralError):
         handed(conn, phone="123")
     rid = handed(conn)
@@ -132,8 +134,9 @@ def test_the_office_pages_and_the_rights(tmp_path):
 
 def test_the_partner_hands_over_in_its_cabinet_and_sees_its_bonus(tmp_path):
     app, buyer, conn = ready(tmp_path, hands=False)
-    assert "data-shop-referral" not in page(buyer, "/shop/profile")                  # no «Передаёт»: nothing
-    bp.set_models(conn, "buyer", {"hands": "1"}, NOW, "owner")
+    bp.save_settings(conn, dict(FORM_ON, on=""), NOW, "owner")
+    assert "data-shop-referral" not in page(buyer, "/shop/profile")                  # the programs off: nothing
+    bp.save_settings(conn, FORM_ON, NOW, "owner")
     assert "Передать клиента" in page(buyer, "/shop/profile")
     r = post(buyer, "/shop/profile", "tok", part="referral", name="Сергей", phone="+7 900 123-45-67", need="R16")
     assert r.status_code == 302 and br.new_count(conn) == 1
