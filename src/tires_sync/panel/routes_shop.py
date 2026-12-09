@@ -133,7 +133,10 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
     at = _at_points(conn, [i.offer.goods_id for i in found[(page - 1) * cc.PAGE: page * cc.PAGE]], sr)
     from .. import client_prices                                  # «Рекомендованная» and «Ваша цена» (the owner 2026-12-08)
     pricer = client_prices.Pricer(conn, login)
-    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i))
+    from .. import brand_info                                     # «Подробнее»: the site's texts of the brand, the two countries (2026-12-09)
+    lands = brand_info.Countries(conn)
+    rows = [dict(r, at_points=at.get(i.offer.goods_id, []), retail=pricer.retail(i), mine=pricer.mine(i),
+                 about=brand_info.texts(i.brand_label or i.brand), countries=lands.line(i))
             for r, i in zip(rows, found[(page - 1) * cc.PAGE: page * cc.PAGE])]
     if cart:
         have = shop_cart.cart(conn, login)
