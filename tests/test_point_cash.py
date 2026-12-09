@@ -216,3 +216,36 @@ def test_the_pages_the_rights_and_the_setting(tmp_path):
     assert "data-cash-over-form" in money
     post(owner, "/orders/report/rates", tok, what="cash_over", cash_over="5 000")
     assert point_cash.over_limit(conn) == 5000
+
+
+def test_the_withdrawal_is_a_dds_expense_from_the_points_cash_and_is_in_the_journals(tmp_path):
+    """The owner 2026-12-09: an expense of «наличные у точек» on the day the point typed, seen in «Финансы → журнал операций», in the
+    point's history and in «Пункты выдачи»; a «Рассчитан» netted to 0 ₽ is not shown as a payment."""
+    import json
+    from tires_sync import point_log
+    conn = db(tmp_path)
+    a, b = base(conn)
+    conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (finance_ledger.SETTINGS_KEY, json.dumps({"points_wallet": "supplier"})))
+    conn.commit()
+    cash = point_cash.add(conn, a, "2026-12-14", 300, "на сдачу", NOW, "gamma", today=TODAY)
+    conn.commit()
+    pay = [p for p in finance_ledger.point_payments(conn, TODAY) if p["point_id"] == a]
+    assert [(p["day"], p["amount"], p["wallet"], p["author"]) for p in pay] == [("2026-12-14", 300, finance_ledger.POINTS, "gamma")]
+    rows = [r for r in finance_ledger.entries(conn, "2026-12-01", TODAY) if r["src"] == "point"]
+    assert [(r["day"], r["kind"], r["amount"], r["from"], r["author"]) for r in rows] == [("2026-12-14", "expense", 300, finance_ledger.POINTS, "gamma")]
+    assert "сняли с кассы — на сдачу" in rows[0]["comment"] and rows[0]["in_dds"]
+    point_cash.cancel(conn, cash["id"], "ошибка", NOW, "owner")
+    conn.commit()
+    assert not [r for r in finance_ledger.entries(conn, "2026-12-01", TODAY) if r["src"] == "point"]
+    kinds = [(h["kind"], h["author"]) for h in point_log.journal(conn, a)]
+    assert ("cash", "gamma") in kinds and ("cash_cancel", "owner") in kinds
+    # a «Рассчитан» that the withdrawal covers whole: 0 ₽, not in «История расчётов»
+    point_cash.add(conn, a, TODAY, 300, "", NOW, "gamma", today=TODAY)
+    conn.commit()
+    item = [e["item"] for e in point_payouts.items(conn, "2026-10-23", TODAY, a) if e["kind"] == "cash" and e["due"]][0]
+    point_payouts.settle(conn, [(a, item), (a, "order:1")], "2026-10-23", TODAY, "2026-12-15T13:00:00", "owner", today=TODAY)
+    conn.commit()
+    shown = point_payouts.payments(conn, "2026-10-23", TODAY, a)
+    live = [g for g in shown if not g["cancelled"]]
+    assert [(g["amount"], g["cash"]) for g in live] == [(300, True)]                          # the 0 ₽ press is not shown
+    assert [g["cancelled"] for g in shown if g not in live] == [True]                         # the cancelled withdrawal stays, marked
