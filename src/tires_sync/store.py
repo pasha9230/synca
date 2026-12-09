@@ -1399,6 +1399,14 @@ def _migrate(conn) -> None:
     # the record stays for «История» with who and when
     _add_column(conn, "km_file", "deleted_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "km_file", "deleted_by", "TEXT NOT NULL DEFAULT ''")
+    # «Списание КМ»: the seen № of a file (№1, №2… in the order the files were made, never given again after a delete; a draft gets it
+    # when its answer is made — the owner 2026-12-09). Once, when the column comes: the files there numbered in the order of their id.
+    if "no" not in {row[1] for row in conn.execute("PRAGMA table_info(km_file)")}:
+        _add_column(conn, "km_file", "no", "INTEGER")
+        for n, (file_id,) in enumerate(conn.execute("SELECT id FROM km_file WHERE status != 'draft' ORDER BY id").fetchall(), start=1):
+            conn.execute("UPDATE km_file SET no = ? WHERE id = ?", (n, file_id))
+        conn.commit()
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS km_file_no ON km_file (no)")
     # the money of the B2B clients (b2b_money): the orders are counted from the day this came to the panel (the orders of before are no debts)
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
