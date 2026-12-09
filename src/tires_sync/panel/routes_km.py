@@ -409,4 +409,4 @@ def register(app) -> None:
     @app.route("/orders/km/mail", methods=["POST"])
     @login_required
     def orders_km_mail():
-        return _schedule_do(lambda conn: km_auto.save_mail(conn, request.form, local_iso(), author()) and "Почта и шаблон письма сохранены (письма пока не отправляются).")
+        return _schedule_do(lambda conn: km_auto.save_mail(conn, request.form, local_iso(), author()) and "Почта и шаблон письма сохранены.")

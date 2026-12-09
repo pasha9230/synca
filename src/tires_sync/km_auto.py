@@ -98,7 +98,7 @@ def _mail(value: str, need: bool) -> str:
 
 
 def save_mail(conn, form: dict, now: str, author: str) -> dict:
-    """«Почта и шаблон письма»: only kept (no letter is sent until the mail is connected, and that is another stage)."""
+    """«Почта и шаблон письма»: kept; the letter goes only by «Отправить файл письмом» of a file (supplier_mail, 2026-12-08)."""
     out = settings(conn)
     out["mail_to"] = _mail(form.get("mail_to"), True)
     out["mail_cc"] = _mail(form.get("mail_cc"), False)

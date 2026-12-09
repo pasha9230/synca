@@ -1,0 +1,23 @@
+{# «Настройки заказов → Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): the subject and the text of each letter, on/off. #}
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Письма поставщику · Настройка · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "supplier_mail" %}{% include "_orders_settings_head.html" %}
+<section class="card" style="margin-bottom:var(--s-4)"><div class="card-body stack">
+<p class="sub" style="margin:0">Письма менеджеру MIM с вашей почты Gmail. Сами не уходят: в заказе «Написать поставщику» → выбрать шаблон → проверить текст (можно поправить) → «Отправить». Выключенный шаблон не отправляется.</p>
+{% if lacking %}<p class="small text-err" style="margin:0" data-mail-lacking>Почта не настроена: не хватает — {{ lacking|join(", ") }}. Настраивает администратор в <a href="/connections/mail">«Подключения → Почта»</a>.</p>{% endif %}
+<p class="small muted" style="margin:0">В тему и текст можно вставить данные заказа: {% for k, label in variables.items() %}<code title="{{ label }}">{{ "{" ~ k ~ "}" }}</code> — {{ label }}{% if not loop.last %}; {% endif %}{% endfor %}. Нет значения у заказа — в письме будет «[что это]», такое письмо не отправится, пока не впишете.</p>
+</div></section>
+{% for t in items %}<section class="card" id="m-{{ t.key }}" data-mail-template="{{ t.key }}"><div class="card-head"><h3>{{ t.name }}</h3>{% if t.changed %}<span class="badge badge--warn">Изменён</span>{% endif %}{% if not t.enabled %}<span class="badge badge--neutral" data-off>Выключено</span>{% endif %}<span class="sub">{{ t.when }}</span></div>
+<div class="card-body stack">
+{% if t.km %}<div><b>Тема:</b> {{ t.subject }}</div><pre style="white-space:pre-wrap;margin:0">{{ t.body }}</pre>
+<p class="small muted" style="margin:0">Это тот же шаблон, что в «Списание КМ → Расписание и отправка»: <a href="/orders/km?tab=schedule">изменить там</a>. Файл прикладывается к письму сам.</p>
+{% elif can_post("supplier_mail_template_save") %}<form method="post" action="/orders/templates/supplier" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}">
+<label class="field"><span class="label">Тема</span><input class="input" name="subject" maxlength="200" value="{{ t.subject }}" required></label>
+<label class="field"><span class="label">Текст</span><textarea class="textarea" name="body" rows="{{ [[t.body.count('\n') + 2, 5]|max, 16]|min }}" maxlength="5000" required>{{ t.body }}</textarea></label>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary btn--sm">Сохранить</button>{% if t.changed %}<button class="btn btn--secondary btn--sm" formaction="/orders/templates/supplier/reset">Вернуть исходный текст</button>{% endif %}</div></form>
+{% else %}<div><b>Тема:</b> {{ t.subject }}</div><pre style="white-space:pre-wrap;margin:0">{{ t.body }}</pre>{% endif %}
+{% if can_post("supplier_mail_template_switch") %}<form method="post" action="/orders/templates/supplier/switch" class="row" style="gap:var(--s-2);align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}"><input type="hidden" name="on" value="{{ '0' if t.enabled else '1' }}"><span class="small">{{ "Отправляется" if t.enabled else "Выключено: не отправляется" }}</span><button class="btn btn--secondary btn--sm" data-switch>{{ "Выключить" if t.enabled else "Включить" }}</button></form>{% endif %}
+</div></section>{% endfor %}
+{% endblock %}
