@@ -39,6 +39,14 @@ MOVED_KEY = "finance_split_tables"          # app_state: when the settings moved
 ROLES = {"holder": "держатель активов", "partner": "партнёр"}
 KINDS = {"avito": "Авито", "site": "Сайт", "own": "Свой"}
 SITE_LABEL, SITE_POSITION = "Сайт", 1000
+# The channels of the orders without an Avito chat (the owner 2026-12-08): by «Откуда» — the clients' catalog «B2B», a hand-over of a point
+# «Точки», an order the office typed itself «Офис» («Сайт»: the channel «Сайт»). Made once (ensure_auto_channels), the shares as those of
+# account 1 at that moment; app_state AUTO_KEY {role: channel id}: renamed or hidden by the owner — never made again.
+AUTO_KEY = "split_auto_channels"
+AUTO_CHANNELS = (("b2b", "B2B"), ("office", "Офис"), ("points", "Точки"))
+AUTO_POSITION = 1001
+MADE_KEY = "made"                                    # in AUTO_KEY: the ids of the channels made (not the owner's taken as they are)
+SOURCE_ROLE = {"shop": "b2b", "pvz": "points"}       # any other «Откуда» (avito, repeat, none) of an order without a chat: «Офис»
 MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES, MAX_ALIASES = 40, 50, 40, 50, 10
 POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
 SPLIT_COMMON, SPLIT_POINTS, SPLIT_ACCOUNT = "common", "points", "acc:"
@@ -151,7 +159,70 @@ def settings(conn) -> dict:
     rules = {str(k): str(v) for k, v in (raw.get("rules") or {}).items()}
     next_id = raw.get("next_id") if isinstance(raw.get("next_id"), int) else 0
     return {"members": members, "channels": channels, "accounts": [c for c in channels if c["versions"]], "rules": rules,
-            "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1])}
+            "next_id": max([next_id] + [m["id"] + 1 for m in members] + [1]), "auto_made": sorted(made_channels(conn))}
+
+
+def auto_channels(conn) -> Dict[str, int]:
+    """{role: channel id} of the channels of ensure_auto_channels (a role whose channel is not there any more: left out)."""
+    there = {r[0] for r in conn.execute("SELECT id FROM split_channel")}
+    return {str(k): int(v) for k, v in _auto_raw(conn).items() if k != MADE_KEY and isinstance(v, int) and v in there}
+
+
+def _auto_raw(conn) -> dict:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (AUTO_KEY,)).fetchone()
+    try:
+        raw = json.loads(row[0]) if row else {}
+    except ValueError:
+        raw = {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def made_channels(conn) -> set:
+    """The channels ensure_auto_channels made itself (not those of the owner it took): shown only when a period has something of them."""
+    return {int(x) for x in _auto_raw(conn).get(MADE_KEY) or [] if isinstance(x, int)}
+
+
+def ensure_auto_channels(conn, now: str) -> Dict[str, int]:
+    """The channels «B2B», «Офис», «Точки» (the owner 2026-12-08), each once: a channel the owner already has by that name (or another
+    label) is taken as it is; else a new one («Свой»), its shares — the versions of account 1 (the first channel «Авито» with shares) as
+    they are now; the owner changes them with «Действует с». Nothing while no account has shares yet (a new base: the next start).
+    The money of before is untouched: a closed period keeps its count; only the orders no channel took before go to them. One process at
+    a time (BEGIN IMMEDIATE, read again inside: the panel and a timer starting at once make them once)."""
+    if all(role in _auto_raw(conn) for role, _ in AUTO_CHANNELS):
+        return auto_channels(conn)
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        made = _auto_raw(conn)
+        channels = _channels(conn)
+        first = next((c for c in channels if c["kind"] == "avito" and c["versions"]), None)
+        if first is not None and not all(role in made for role, _ in AUTO_CHANNELS):
+            new_ids = [int(x) for x in made.get(MADE_KEY) or [] if isinstance(x, int)]
+            position = max([AUTO_POSITION - 1] + [c["position"] for c in channels]) + 1
+            for role, label in AUTO_CHANNELS:
+                if role in made:
+                    continue
+                have = next((c for c in channels if _norm(label) == _norm(c["label"]) or _norm(label) in {_norm(x) for x in c["aliases"]}), None)
+                if have is not None:
+                    made[role] = have["id"]
+                    continue
+                cid = conn.execute("INSERT INTO split_channel (label, kind, position) VALUES (?, 'own', ?)", (label, position)).lastrowid
+                position += 1
+                for v in first["versions"]:
+                    conn.execute("INSERT INTO split_share (channel_id, valid_from, shares, author, created_at) VALUES (?,?,?,?,?)",
+                                 (cid, v["from"], json.dumps({str(k): x for k, x in v["shares"].items()}), "server", now))
+                made[role] = cid
+                new_ids.append(cid)
+                _event(conn, now, "server", "split", cid, "settings", "Раздел прибыли, новый канал: %s (заказы без чата Авито; доли — как у «%s»)"
+                       % (label, first["label"]))
+            made[MADE_KEY] = new_ids
+            conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                         (AUTO_KEY, json.dumps(made)))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return auto_channels(conn)
 
 
 def plain(data: dict) -> dict:
@@ -725,10 +796,12 @@ def _batches_in(conn, start: str, end: str) -> List[dict]:
 def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
     """The channel of each order: the one chosen by hand on the card («Канал», order_card.sale_channel; the owner 2026-12-04), else a
     channel of the settings whose «Откуда» is the order's («Сайт»: «Каталог клиента»; the owner 2026-12-03), else «Аккаунт» as the
-    table «Заказы» writes it (order_sheet.account_label)."""
+    table «Заказы» writes it (order_sheet.account_label); none of them and no chat of Avito — by «Откуда» (the owner 2026-12-08:
+    «B2B», «Сайт», «Точки», «Офис»; _source_label)."""
     from . import order_sheet
     by_source = {r[1]: r[0] for r in conn.execute("SELECT label, source FROM split_channel WHERE source != ''")}
     by_id = {r[0]: r[1] for r in conn.execute("SELECT id, label FROM split_channel")}
+    by_role = _source_label(conn)
     out = {}
     for order_id in sorted(set(order_ids)):
         row = conn.execute("SELECT id, responsible, source, sale_channel FROM order_card WHERE id = ?", (order_id,)).fetchone()
@@ -738,8 +811,31 @@ def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
         if row and by_source.get(row[2]):
             out[order_id] = by_source[row[2]]
             continue
-        out[order_id] = order_sheet.account_label(conn, {"id": row[0], "responsible": row[1]}) if row else ""
+        label = order_sheet.account_label(conn, {"id": row[0], "responsible": row[1]}) if row else ""
+        if not label and row and not _has_chat(conn, row[0]):
+            label = by_role(row[2])                   # no chat, no signature: by «Откуда» (the owner 2026-12-08); none — «без аккаунта»
+        out[order_id] = label
     return out
+
+
+def _has_chat(conn, order_id) -> bool:
+    """An order of an Avito chat or call: its channel is its account's (its account without a label: «без аккаунта», as before)."""
+    return bool(conn.execute("SELECT 1 FROM avito_chat WHERE order_id = ? LIMIT 1", (order_id,)).fetchone()
+                or conn.execute("SELECT 1 FROM avito_call WHERE order_id = ? LIMIT 1", (order_id,)).fetchone()
+                or conn.execute("SELECT 1 FROM order_card WHERE id = ? AND COALESCE(avito_chat, '') != ''", (order_id,)).fetchone())
+
+
+def _source_label(conn):
+    """«Откуда» → the channel an order without a chat counts in (ensure_auto_channels; «Сайт» — the channel «Сайт»)."""
+    auto = auto_channels(conn)
+    by_id = {r[0]: r[1] for r in conn.execute("SELECT id, label FROM split_channel")}
+    site = conn.execute("SELECT label FROM split_channel WHERE kind = 'site' ORDER BY position, id LIMIT 1").fetchone()
+
+    def label(source) -> str:
+        if source == "site":
+            return site[0] if site else ""
+        return by_id.get(auto.get(SOURCE_ROLE.get(source or "", "office")), "")
+    return label
 
 
 def panel_data(conn, start: str, end: str, skip) -> dict:
@@ -908,8 +1004,9 @@ def compute(conn, start: str, end: str) -> dict:
             accounts[label] = {"label": label, "kind": conf["kind"] if conf else "avito", "sold": 0, "pay": 0, "revenue": 0.0, "profit": 0.0,
                                "own": 0.0, "points": 0.0, "common": 0.0, "adjust": 0.0, "net": 0.0, "from_file": False, "from_panel": False}
         return accounts[label]
-    for label in order:
-        if not conf_of[label]["hidden"]:                         # a hidden channel: only when the period has something of it
+    auto_ids = set(data.get("auto_made") or [])
+    for label in order:                                          # a hidden channel, «Офис», «Точки», «B2B»: only when the period has something of it
+        if not conf_of[label]["hidden"] and conf_of[label]["id"] not in auto_ids:
             acc(label)
     notes: List[str] = []
     for b in batches:
