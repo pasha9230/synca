@@ -10,7 +10,7 @@ import json
 from panel_helpers import login, post
 from test_shop import page
 from test_shop_cart import add, checkout, keys, second_client, shop as _bare_shop
-from tires_sync import orders, shop_cart
+from tires_sync import b2b_clients, orders, shop_cart
 from tires_sync.panel import texts
 
 NOW = "2026-10-07T12:00:00"
@@ -23,8 +23,21 @@ def shop(tmp_path):
     return app, client, conn, tg, pid
 
 
+ADDRESS = dict(label="", city="г. Тест", street="ул. Первая", house="1", recipient="", recipient_phone="", driver_note="")
+
+
 def _order(client, **form):
+    """An order; by default a delivery to the client's agreed address (only such since 2026-12-08), made on the first call."""
     add(client, keys(page(client))[0], qty="2")
+    if not form:
+        from tires_sync import store
+        conn = store.connect(client.application.config["DB_PATH"])
+        try:
+            have = b2b_clients.addresses(conn, "buyer")
+            aid = have[0]["id"] if have else b2b_clients.save_address(conn, "buyer", "", ADDRESS, NOW, "owner")
+        finally:
+            conn.close()
+        form = dict(way="delivery", address_id=str(aid))
     return int(checkout(client, **form).headers["Location"].rsplit("/", 1)[1])
 
 
@@ -44,7 +57,7 @@ def test_the_list_says_how_the_client_receives_each_order(tmp_path):
     pickup = _order(client, way="point", point_id=str(pid))
     html = page(client, "/shop/orders")
     assert "<th>Получение</th>" in html
-    assert "Доставка: г. Тест, ул. Первая, 1" in html and "Самовывоз: Бета" in html
+    assert "Доставка: г. Тест, ул. Первая, д. 1" in html and "Самовывоз: Бета" in html
     assert "Самовывоз: Бета" in page(client, "/shop/orders/%d" % pickup) and "Доставка: г. Тест" in page(client, "/shop/orders/%d" % delivery)
     assert "к пятнице" not in html                                                     # the comment itself is never shown
 
@@ -54,7 +67,7 @@ def test_the_delivery_address_is_the_one_of_the_order_not_of_the_profile_now(tmp
     order = _order(client)
     post(client, "/shop/profile", "tok", name="Покупатель", phone="+7 900 111-22-33", address="г. Другой, ул. Новая, 9")
     html = page(client, "/shop/orders/%d" % order)
-    assert "Доставка: г. Тест, ул. Первая, 1" in html and "Новая" not in html
+    assert "Доставка: г. Тест, ул. Первая, д. 1" in html and "Новая" not in html
 
 
 def test_an_order_before_the_choice_was_kept_reads_it_from_the_first_words_of_its_comment(tmp_path):
