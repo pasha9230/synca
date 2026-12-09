@@ -606,6 +606,21 @@ _MORE_TEXTS = {
     "b2b_program_pin": lambda d: ("Клиент %s: уровень «%s» закреплён с %s, причина: %s" % (
         _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
         "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
+    "b2b_money": lambda d: "Клиент %s: %s %s ₽%s%s" % (
+        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса",
+                             "pay": "оплата заказа", "refund": "переплата возвращена на баланс"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
+        (" за заказ №%s" % _q(d.get("order"))) if d.get("order") else "", (" (%s)" % _q(d.get("comment"))) if d.get("comment") else ""),
+    "b2b_money_undo": lambda d: "Клиент %s: отменена запись «%s» на %s ₽%s, причина: %s" % (
+        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса",
+                             "pay": "оплата заказа", "refund": "возврат переплаты"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
+        (" (заказ №%s)" % _q(d.get("order"))) if d.get("order") else "", _q(d.get("reason"))),
+    "b2b_credit_limit": lambda d: "Клиент %s: лимит долга %s → %s" % (
+        _q(d.get("login")), "по уровню" if d.get("was") is None else "%s ₽" % _q(d.get("was")),
+        "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),
+    "b2b_credit_settings": lambda d: "B2B → Лимит долга: %s; %s; считать с %s" % (
+        "включён" if (d.get("now") or {}).get("on") else "выключен",
+        ", ".join("%s %s ₽" % (PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
+        _q((d.get("now") or {}).get("since"))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),

@@ -629,3 +629,10 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop .shop-share-n::after{content:counter(shop-share)}
 .shop .shop-results:has([data-share-tick]:checked) .shop-share-bar{display:flex}
 @supports not selector(:has(*)){.shop .shop-share-bar{display:flex}}
+/* «Оплата и лимит» of «Личный кабинет», the payment of an order, the window of «Лимит долга» (b2b_money, 2026-12-08) */
+.shop-money{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0 0 8px}
+.shop-money div{min-width:140px}.shop-money dt{color:var(--muted,#667085);font-size:.875rem}.shop-money dd{margin:0;font-size:1.25rem;font-weight:600}
+.shop-pay{display:block;font-size:.8125rem;color:var(--muted,#667085);margin-top:2px}
+.shop-pay-line{margin:4px 0 12px}
+.shop-limit-back{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.shop-limit{max-width:480px;width:100%}.shop-limit .btn{min-height:44px}
