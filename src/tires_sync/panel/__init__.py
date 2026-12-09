@@ -22,6 +22,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
+    "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
@@ -406,7 +407,7 @@ def create_app(config: dict) -> Flask:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                                 "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
-                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order") \
+                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (

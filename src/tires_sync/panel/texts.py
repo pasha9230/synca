@@ -202,6 +202,15 @@ def audit_text(entry: dict) -> str:
         return text.replace("→ — ", "→ общая ") if d.get("to") is None else text
     if action == "point_paid":
         return "Расчёт с точками: отмечено «Рассчитан» %s поз. на %s ₽" % (d.get("count", "?"), d.get("amount", "?"))
+    if action == "point_cash":
+        return "Точка «%s» сняла с кассы %s ₽ (дата %s)%s" % (d.get("point_name", d.get("point", "?")), d.get("amount", "?"), d.get("day", "?"),
+                                                           " — " + d["comment"] if d.get("comment") else "")
+    if action == "point_cash_confirm":
+        return "Снятие с кассы №%s подтверждено офисом" % d.get("id", "?")
+    if action == "point_cash_cancel":
+        return "Снятие с кассы №%s (точка №%s, %s ₽) отменено — %s" % (d.get("id", "?"), d.get("point", "?"), d.get("amount", "?"), d.get("reason") or "без причины")
+    if action == "point_cash_over":
+        return "Порог «Сняли с кассы» сверх «К выплате»: %s → %s ₽" % (d.get("from", "?"), d.get("to", "?"))
     if action == "point_close":
         return "Закрыт расчёт с точками по %s: «Рассчитан» %s поз. на %s ₽" % (d.get("upto", "?"), d.get("count", "?"), d.get("amount", "?"))
     if action == "point_close_cancel":
@@ -437,7 +446,7 @@ def _b2b_changes(changes) -> str:
                      for k, v in changes.items() if isinstance(v, list) and len(v) == 2) or "?"
 
 PROGRAM_MODELS = (("sells", "Продаёт"), ("issues", "Выдаёт"), ("hands", "Передаёт"))
-PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой"}
+PROGRAM_TIERS = {"start": "Старт", "partner": "Партнёр", "key": "Ключевой", "flagman": "Флагман"}
 
 
 def _program_models(value) -> str:
@@ -450,7 +459,8 @@ def _program_models(value) -> str:
 def _program_settings_text(d: dict) -> str:
     """«включено; Старт 0+ 2 % · Партнёр 12+ 3 % · …; предохранитель 3 %» of b2b_program.save_settings (the new settings)."""
     now = d.get("now") if isinstance(d.get("now"), dict) else {}
-    tiers = " · ".join("%s %s+ %s %%" % (_q(t.get("name")), _q(t.get("from")), _q(t.get("pct")))
+    tiers = " · ".join("%s %s%s+ шин %s %%" % (_q(t.get("name")), ("%s+ зак. или " % _q(t.get("orders"))) if t.get("orders") else "",
+                                               _q(t.get("from")), _q(t.get("pct")))
                        for t in now.get("tiers") or [] if isinstance(t, dict))
     return "%s; %s; первый месяц — %s; предохранитель %s %% от закупки; бонус передачи %s" % (
         "включены" if now.get("on") else "выключены", tiers or "?", PROGRAM_TIERS.get(now.get("first"), _q(now.get("first"))),
@@ -616,6 +626,9 @@ _MORE_TEXTS = {
     "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
         _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))),
         _q(d.get("reason"))),
+    "b2b_program_pin": lambda d: ("Клиент %s: уровень «%s» закреплён с %s, причина: %s" % (
+        _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
+        "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
     "shop_tochki_stale": lambda d: "Каталог клиента: «Склад 2» скрыт, снимок 4 Точек старше 6 часов (загружен %s)" % _q(d.get("fetched_at")),
     "supplier_created": lambda d: "Добавлен поставщик «%s»" % _q(d.get("name")),
     "account_chats_send": lambda d: "Отправка сообщений из панели, %s: %s" % (_acc(d), _on(d.get("enabled"), "включена", "выключена")),

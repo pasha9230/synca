@@ -1,0 +1,40 @@
+{# «Шинный калькулятор» of the client (/shop/calc, tirecalc.py; the owner 2026-12-08): «было» and «стало» by the width, the profile and the
+   diameter; a GET form the server counts (no script needed), static/shop_calc.js counts the same on the fly. The words of the site's. #}
+{% extends "shop_base.html" %}
+{% block title %}Шинный калькулятор{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='shop_calc.css') }}">
+<div class="shop2 shop-calc" data-calc>
+<h1 class="shop-h1">Шинный калькулятор</h1>
+<p class="muted shop-calc-sub">Сравните штатный размер с новым: разница диаметра, спидометр, клиренс и ширина диска.</p>
+<form class="card card-body shop-calc-form" method="get" action="/shop/calc" data-calc-form>
+{% for prefix, label, size in (("a", "Было (штатный размер)", c.a), ("b", "Стало (новый размер)", c.b)) %}
+<fieldset class="shop-calc-size"><legend>{{ label }}</legend><div class="shop-calc-three">
+{% for key, name, values, value in (("w", "Ширина", widths, size[0]), ("p", "Профиль", profiles, size[1]), ("d", "Диаметр", diameters, size[2])) %}
+<label class="field"><span class="label">{{ name }}</span><select class="select" name="{{ prefix }}{{ key }}">{% for x in values %}<option value="{{ x }}"{% if x == value %} selected{% endif %}>{% if key == "d" %}R{% endif %}{{ x }}</option>{% endfor %}</select></label>
+{% endfor %}</div></fieldset>
+{% endfor %}
+<div><button class="btn btn--primary" data-calc-submit>Посчитать</button></div>
+</form>
+
+<section class="card card-body shop-calc-result" aria-live="polite" data-calc-result>
+<p class="shop-calc-verdict shop-calc-{{ c.verdict }}" data-calc-verdict><b><span data-calc-bname>{{ c.b_name }}</span>: <span data-calc-diff>{{ c.diff }}</span>% по диаметру.</b> <span data-calc-vtext>{{ c.verdict_text }}</span>.</p>
+<div class="shop-calc-grid">
+<div class="shop-calc-box"><h2>Спидометр</h2><ul class="shop-calc-list">{% for shown, real, delta in c.speeds %}
+<li>На приборе {{ shown }} км/ч — реально <b data-calc-speed="{{ loop.index0 }}">{{ real }} км/ч</b> <span class="muted">(<span data-calc-sdelta="{{ loop.index0 }}">{{ delta }}</span> км/ч)</span></li>{% endfor %}</ul>
+<p class="small muted">Без учёта заводской погрешности спидометра, давления и износа шин.</p></div>
+<div class="shop-calc-box"><h2>Клиренс</h2><p class="shop-calc-big"><b data-calc-clear>{{ c.clearance }}</b> мм</p>
+<h2>Ширина диска, дюймы</h2><p>Было <b data-calc-rima>{{ c.rim_a }}</b>, стало <b data-calc-rimb>{{ c.rim_b }}</b></p></div>
+</div>
+<div class="table-wrap"><table class="table shop-calc-table">
+<thead><tr><th></th><th data-calc-aname>{{ c.a_name }}</th><th data-calc-bname2>{{ c.b_name }}</th><th class="num">Разница</th></tr></thead>
+<tbody>{% for name, x, y, d in c.rows %}<tr data-calc-row="{{ loop.index0 }}"><td>{{ name }}</td><td class="num">{{ x }}</td><td class="num">{{ y }}</td><td class="num">{{ d }}</td></tr>{% endfor %}
+<tr><td>Клиренс</td><td colspan="2"></td><td class="num" data-calc-clear2>{{ c.clearance }} мм</td></tr>
+<tr><td>Рекомендуемая ширина диска, дюймы</td><td class="num" data-calc-rima2>{{ c.rim_a }}</td><td class="num" data-calc-rimb2>{{ c.rim_b }}</td><td></td></tr></tbody></table></div>
+<p class="small shop-calc-scale">Оценка: до 1,5% — оптимально, до 3% — допустимо, больше — не рекомендуется.</p>
+<p><a class="btn btn--primary" href="{{ c.catalog }}" data-calc-catalog>Найти шины этого размера в каталоге</a></p>
+<p class="small muted"><b>Важно.</b> {{ note }}</p>
+</section>
+</div>
+<script src="{{ url_for('static', filename='shop_calc.js') }}" defer></script>
+{% endblock %}
