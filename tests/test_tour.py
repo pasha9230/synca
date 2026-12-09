@@ -161,13 +161,14 @@ def test_every_step_of_the_client_lights_an_element_of_the_catalog(tmp_path):
     response = client.get("/shop")
     html = text(response)
     steps = tour.steps_for("client")
-    assert shown(html) == [s["title"] for s in steps] == ["Каталог", "Фильтры", "Склад 1 и Склад 2", "Корзина и заказ", "Шинный калькулятор", tour.AGAIN["title"]]
+    assert shown(html) == [s["title"] for s in steps] == ["Каталог", "Фильтры", "Склад 1 и Склад 2", "Корзина и заказ", "Поделиться с клиентом", "Ваша цена и подборки",
+                                                            "Заявки покупателей", "Шинный калькулятор", tour.AGAIN["title"]]
     for s in steps:
         assert len(select(html, s["sel"])) == 1, s["sel"]
         if "phone" in s:                                       # a step hidden on a phone lights its `phone` there
             assert len(select(html, s["phone"])) == 1, s["phone"]
             assert "@media (max-width:%dpx){body:has(#tour-s%d:checked) %s{" % (tour.PHONE, steps.index(s) + 1, s["phone"]) in html
-    assert [s["title"] for s in steps if "phone" in s] == ["Фильтры", "Склад 1 и Склад 2"]   # the audit 2026-12-04: folded into «Фильтры» on a phone
+    assert [s["title"] for s in steps if "phone" in s] == ["Фильтры", "Склад 1 и Склад 2", "Шинный калькулятор"]   # the audit 2026-12-04: folded into «Фильтры» on a phone
     assert "<script" not in html and "script-src" not in response.headers["Content-Security-Policy"]     # the catalog keeps no script
 
 
@@ -273,9 +274,10 @@ def test_an_empty_catalog_shows_no_tour_and_keeps_it_for_later(tmp_path):
 def test_a_catalog_found_empty_keeps_its_steps_and_the_cart(tmp_path):
     app, client, conn, _ = make_shop(tmp_path, warehouses=(1, 2))        # both warehouses on (the owner 2026-11-10: else no «Склад»)
     html = text(client.get("/shop?q=nothing-like-this"))                    # nothing found: the filters and the table head are still there
-    assert shown(html) == ["Каталог", "Фильтры", "Склад 1 и Склад 2", "Корзина и заказ", "Шинный калькулятор", tour.AGAIN["title"]]
+    assert shown(html) == ["Каталог", "Фильтры", "Склад 1 и Склад 2", "Корзина и заказ", "Ваша цена и подборки",       # no tyre: no tick to share
+                                                            "Заявки покупателей", "Шинный калькулятор", tour.AGAIN["title"]]
     for s in tour.steps_for("client"):
-        assert len(select(html, s["sel"])) == 1, s["sel"]
+        assert len(select(html, s["sel"])) == (0 if s.get("when") == "rows" else 1), s["sel"]
     assert "оформите заказ" in next(s for s in tour.STEPS["client"] if s["title"] == "Корзина и заказ")["text"]   # the owner 2026-10-30: with the cart
 
 
