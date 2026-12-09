@@ -629,4 +629,7 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop .shop-share-n::after{content:counter(shop-share)}
 .shop .shop-results:has([data-share-tick]:checked) .shop-share-bar{display:flex}
 @supports not selector(:has(*)){.shop .shop-share-bar{display:flex}}
-@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]>span{font-size:10px;letter-spacing:-.3px}}   /* 6 items of ~62px on a 375px phone: «Калькулятор» in one line */
+/* a 375px phone (checked in a browser 2026-12-09): 6 items of the bar at the bottom do not fit — «Калькулятор» goes to the sections of
+   «Личный кабинет» (_shop_cabinet_nav.html) there; «Ваша цена» of a row wraps instead of widening the page */
+@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]{display:none}}
+.shop .shop-sell{white-space:normal}

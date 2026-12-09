@@ -99,7 +99,8 @@ def test_whats_new_has_the_express_tour_of_the_client(tmp_path):
     html = page(client, "/whats-new?tab=tour")
     assert "Экспресс-тур по панели" in html and "Пройти тур на странице" in html
     assert 'action="/tour/again" class="shop-express-start"' in html
-    for section in ("Каталог", "Корзина", "Мои заказы", "Шинный калькулятор", "Личный кабинет"):
+    for section in ("Каталог", "Корзина", "Мои заказы", "Шинный калькулятор", "Личный кабинет", "Поделиться с клиентом",
+                    "Управление ценами", "Мои подборки", "Заявки покупателей"):
         assert section in html, section
     for never in ("гарант", "оплат", "рабочих дн", "срок доставки"):         # nothing the panel does not do or promise
         assert never not in html.lower(), never
