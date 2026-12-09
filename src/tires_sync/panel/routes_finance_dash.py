@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from flask import abort, current_app, flash, g, redirect, render_template, request
 
-from .. import finance, finance_dash, finance_dash_plan
+from .. import finance, finance_dash, finance_dash_more, finance_dash_plan
 from ..users import person_name
 from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _who
@@ -55,6 +55,9 @@ def register(app) -> None:
         chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
         data = finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
                                       visual=True)
+        today = local_iso()[:10]
+        data["more"] = {"headline": finance_dash_more.headline(data), "actions": finance_dash_more.actions(conn, data, today),
+                        "flow": finance_dash_more.money_flow(conn, data), "matrix": finance_dash_more.matrix(data)}
         main = current_app.config["AUTHOR"]
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}
