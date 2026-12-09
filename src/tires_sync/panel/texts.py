@@ -705,6 +705,7 @@ _MORE_TEXTS = {
     "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
+    "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
     "bot_settings": lambda d: "Настройки бота: %s" % ("свои настройки канала «Бот»" if d.get("mode") == "own" else "как сайт"),
     "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",

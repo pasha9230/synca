@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Callable, Optional, Tuple
 
-from . import connections
+from . import connections, tg_route
 from .secretbox import SecretBox, SecretKeyError
 from .transport import Transport, urllib_transport
 
@@ -32,7 +32,7 @@ def _checked(token: str, chat_id: str):
 def _post_telegram(http: Transport, token: str, method: str, headers: dict, body: bytes, what: str) -> None:
     """POST to the bot API; any failure is a NotifyError that never carries the token."""
     try:
-        status, _, raw = http("POST", "https://api.telegram.org/bot%s/%s" % (token, method), headers, body)
+        status, _, raw = tg_route.call(http, "POST", "bot%s/%s" % (token, method), headers, body)      # the relay / proxy when set (tg_route)
     except OSError:
         raise NotifyError("Telegram недоступен: нет связи с сервером.") from None
     if status != 200:
@@ -133,7 +133,7 @@ def read_inbox(token: str, owner_chat_id: str, http: Transport = urllib_transpor
 
     def call(method, query=""):
         try:
-            status, _, raw = http("GET", "https://api.telegram.org/bot%s/%s%s" % (token, method, query), {}, None)
+            status, _, raw = tg_route.call(http, "GET", "bot%s/%s%s" % (token, method, query), {}, None)
         except OSError:
             raise NotifyError("Telegram недоступен: нет связи с сервером.") from None
         try:
@@ -150,7 +150,7 @@ def read_inbox(token: str, owner_chat_id: str, http: Transport = urllib_transpor
         if not path:
             raise NotifyError("Telegram не отдал путь файла.")
         try:
-            status, _, body = http("GET", "https://api.telegram.org/file/bot%s/%s" % (token, path), {}, None)
+            status, _, body = tg_route.call(http, "GET", "file/bot%s/%s" % (token, path), {}, None)
         except OSError:
             raise NotifyError("Telegram недоступен: нет связи с сервером.") from None
         if status != 200 or len(body) > MAX_FILE:

@@ -3711,6 +3711,8 @@ def main(argv=None) -> int:
     args = _build_parser().parse_args(argv)
     from . import reliability                                       # the breaker of the outside services keeps its state in this base
     reliability.bind(getattr(args, "db", None), reliability.owner_alert(lambda: load_box(args.key_file) if getattr(args, "key_file", None) else None))
+    from . import tg_route                                          # the way to Telegram of «Подключения → Боты» (a relay / a proxy)
+    tg_route.bind(getattr(args, "db", None), lambda: load_box(args.key_file) if getattr(args, "key_file", None) else None)
     try:
         if args.command == "dry-run":
             return _cmd_dry_run(args)
