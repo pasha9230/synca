@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from flask import Response, abort, current_app, flash, g, make_response, redirect, render_template, request
 
-from .. import brand_info, client_prices, client_share, shop_cart, shop_stock, store, users
+from .. import brand_info, client_prices, client_share, origin, shop_cart, shop_stock, store, users
 from . import client_catalog as cc
 from .common import current_user, get_conn, now
 from .routes_orders import local_iso
@@ -258,7 +258,8 @@ def register(app) -> None:
             if not link["show_price"]:
                 line["price"] = None
             line.pop("goods_id", None)
-            line.pop("origin", None)                              # the buyer never reads the country (the owner 2026-12-09)
+            line.pop("origin", None)                              # the buyer never reads the country (the owner 2026-12-09):
+            line["name"] = origin.MADE_IN_CHINA.sub("", line.get("name") or "").strip()   # nor the supplier's mark of it in the name
             line["about"] = brand_info.texts(line.get("brand") or "")
             rows.append(line)
         return {"link": link, "client": name, "phone": phone, "rows": rows, "until": _msk(link["expires_at"])}
@@ -312,7 +313,8 @@ def register(app) -> None:
         if request.form.get("website"):                        # a field people never see: a robot filled it
             return redirect("/p/%s?sent=1" % token)
         try:
-            client_share.want(conn, link, request.form, now())
+            shown = _buyer(conn, link)["rows"]
+            client_share.want(conn, link, request.form, now(), allowed={r["pos"] for r in shown if not r["gone"]})
         except client_share.ShareError as err:
             return render_template("share_buyer.html", **_buyer(conn, link), form=request.form, error=str(err), error_field=err.field, sent=False), 400
         return redirect("/p/%s?sent=1" % token)

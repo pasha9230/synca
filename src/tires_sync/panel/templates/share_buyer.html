@@ -52,7 +52,7 @@
 <section class="card card-body stack" id="want">
 <h2>Хочу эти шины</h2>
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
-{% if not one %}<p class="small muted" style="margin:0">Отметьте «Хочу эту» у нужных шин и укажите количество.</p>{% endif %}
+{% if not one %}<p class="small muted shop-buyer-hint">Отметьте «Хочу эту» у нужных шин и укажите количество.</p>{% endif %}
 <form method="post" action="/p/{{ request.view_args.token }}/want" class="stack" id="want-form">
 <label class="field{% if error_field == 'name' %} is-err{% endif %}"><span class="label">Имя</span><input class="input" name="name" required maxlength="60" autocomplete="name" value="{{ v.get('name', '') }}"></label>
 <label class="field{% if error_field == 'phone' %} is-err{% endif %}"><span class="label">Телефон</span><input class="input" type="tel" name="phone" required maxlength="40" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" value="{{ v.get('phone', '') }}"></label>

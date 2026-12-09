@@ -160,7 +160,7 @@ def set_phone_shown(conn, login: str, show: bool, now: str) -> None:
 
 # ---- «Хочу эти шины»: the buyer's request to the client ------------------------------------------------------------------------------
 
-def want(conn, link: dict, form, now: datetime) -> int:
+def want(conn, link: dict, form, now: datetime, allowed=None) -> int:
     """A request of the buyer of a live link: the name, the phone (Russian), a comment. ShareError with the field otherwise."""
     if not link.get("live"):
         raise ShareError("Срок ссылки истёк.")
@@ -171,7 +171,7 @@ def want(conn, link: dict, form, now: datetime) -> int:
     if not phone:
         raise ShareError("Телефон: российский номер, например +7 900 000-00-00.", "phone")
     comment = " ".join(str(form.get("comment", "") or "").split())[:MAX_COMMENT]
-    chosen = picked(conn, link["id"], form)
+    chosen = picked(conn, link["id"], form, allowed)
     if conn.execute("SELECT COUNT(*) FROM client_share_request WHERE share_id = ?", (link["id"],)).fetchone()[0] >= MAX_REQUESTS:
         raise ShareError("По этой ссылке уже много заявок: позвоните продавцу.")
     rid = conn.execute("INSERT INTO client_share_request (share_id, login, name, phone, comment, created_at, updated_at, items) "
@@ -181,10 +181,10 @@ def want(conn, link: dict, form, now: datetime) -> int:
     return rid
 
 
-def picked(conn, share_id: int, form) -> List[list]:
+def picked(conn, share_id: int, form, allowed=None) -> List[list]:
     """The tyres «Хочу эту» of the buyer and their quantities: [[pos, qty], …] of this link only; one tyre in the set — it by itself.
     ShareError when none is ticked among several or a quantity is wrong."""
-    lines = {l["pos"]: l for l in items(conn, share_id)}
+    lines = {l["pos"]: l for l in items(conn, share_id) if allowed is None or l["pos"] in allowed}   # in stock now only
     wanted = [str(p) for p in (form.getlist("want") if hasattr(form, "getlist") else form.get("want", []))]
     if not wanted and len(lines) == 1:
         wanted = [str(next(iter(lines)))]

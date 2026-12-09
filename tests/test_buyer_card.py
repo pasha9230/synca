@@ -102,6 +102,7 @@ def test_the_buyer_sees_the_photos_the_cards_and_no_country(tmp_path):
     assert html.count("data-open") == 2 and 'href="#ab-1" data-more' in html
     for country in ("Страна", "Бренд:", "Производство", "Корея", "data-countries", "data-origin"):
         assert country not in html, country
+    assert 'style="' not in html                                                        # the CSP of /p/: styles of our files only
     assert html.count('name="want"') == 2 and html.count("data-want") == 2 and 'form="want-form"' in html
     assert "<script" not in html
 
