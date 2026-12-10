@@ -107,3 +107,20 @@ def test_a_transfer_deleted_in_finance_is_no_more_received(tmp_path, monkeypatch
     assert b2b_cash.owed_of(conn, "buyer")["due"] == 20000                       # the money is not in ДДС: not received
     with pytest.raises(b2b_cash.CashError):
         b2b_cash.receive(conn, "buyer", "20001", b2b_cash.wallets(conn)[0]["key"], "2026-12-10", "", NOW, "owner")
+
+
+def test_the_cash_goes_to_the_common_cash_by_default(tmp_path, monkeypatch):
+    _today(monkeypatch)
+    app, buyer, conn = make(tmp_path)
+    pid = pickup(conn)
+    given_out(buyer, conn, pid)
+    keys = [w["key"] for w in b2b_cash.wallets(conn)]
+    assert keys[0] == "common" and "points" not in keys and "none" not in keys and "supplier" not in keys
+    with pytest.raises(b2b_cash.CashError):
+        b2b_cash.receive(conn, "buyer", "1000", "none", "2026-12-10", "", NOW, "owner")          # «Не указан»: refused
+    owner = app.test_client()
+    tok = login(owner)
+    assert 'value="common" selected>Общая касса' in page(owner, "/b2b/c/buyer/money")
+    post(owner, "/b2b/cash/received", tok, login="buyer", amount="20000", wallet="common", back="/b2b/c/buyer/money")
+    assert conn.execute("SELECT wallet_from, wallet_to, amount FROM finance_op").fetchall() == [("points", "common", 20000.0)]
+    assert b2b_cash.owed_of(conn, "buyer")["due"] == 0
