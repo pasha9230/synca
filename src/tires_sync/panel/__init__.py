@@ -28,7 +28,7 @@ MOSCOW_AUDIT = frozenset({
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
-    "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
+    "alerts_clear_all", "alerts_resolve_done", "tiktak_add", "tiktak_update", "tiktak_switch", "tiktak_delete", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
     "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "client_share_created", "clients_linked", "critical", "id_scheme",
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
@@ -493,6 +493,8 @@ def create_app(config: dict) -> Flask:
     routes_team.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
+    from . import routes_tiktak                                        # «Тик-Так»: own automations (tiktak, 2026-12-08)
+    routes_tiktak.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)
     routes_stock.register(app)
     from . import routes_tire_spec                                     # «Вес и объём» of a position (tire_spec, 2026-12-04)
