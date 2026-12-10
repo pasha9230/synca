@@ -374,8 +374,12 @@ def card_rows(conn, card: dict, placed_at: str, sent: Optional[Dict[str, str]] =
     from . import order_webmim
     added = order_webmim.extras(conn, card)                        # pieces added after the order had its own number: a row of their own (2026-11-07)
     out = {}
+    from . import calc_terms
+    from .supplier_sale import purchase_of                         # «Цена MIM» of a supplier's sale: the sale price (the owner 2026-12-10)
+    pricing = calc_terms.pricing_of(conn)
+    day = calc_terms.order_day(conn, card) if getattr(pricing, "sales", None) else ""
     for item in card["items"]:
-        qty, buy, sell = int(item["qty"]), round(float(item["supplier_price"]), 2), round(float(item["sale_unit"]), 2)
+        qty, buy, sell = int(item["qty"]), round(purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]))[0], 2),             round(float(item["sale_unit"]), 2)
         profit = profits.get(item["id"])
         row = common
         extra = added.get(item["id"])

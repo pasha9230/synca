@@ -17,7 +17,7 @@
 {% set keep_q %}{% for k, v in keep.items() if v %}&amp;{{ k }}={{ v|urlencode }}{% endfor %}{% endset %}
 <header class="page-head"><div><h1>Заказы</h1><p class="sub orders-intro">Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.</p></div>
 <div class="actions"><div class="seg" role="group" aria-label="Вид"><a href="/orders?v=board{{ keep_q }}"{% if view == "board" %} class="is-active" aria-current="true"{% endif %}>{{ icon("layers", "i-sm") }}Доска</a><a href="/orders?v=list{{ keep_q }}"{% if view == "list" %} class="is-active" aria-current="true"{% endif %}>{{ icon("report", "i-sm") }}Список</a></div>
-{% if xport %}{{ export_button(xport) }}{% endif %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
+<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
 {% if has_right("money") %}<a class="menu-item" href="/orders/report">Отчёт</a>{% endif %}
 <a class="menu-item" href="/orders/webmim">Сверка с WebMIM</a>
 <a class="menu-item" href="/orders/inbox">Входящие{% if inbox_new %} ({{ inbox_new }}){% endif %}</a>{# no button on the head (the owner 08.11); the page stays reachable #}
@@ -25,7 +25,7 @@
 {% if can("setup") %}<a class="menu-item" href="/orders/templates">Шаблоны</a>
 <a class="menu-item" href="/orders/settings">Настроить воронку</a>{% endif %}
 <hr><a class="menu-item" href="/deleted">Удалённые</a>{% if can_post("orders_km_mark_run") %}<a class="menu-item" href="/orders/km-mark" title="Вставить № заказов MIM, у которых коды маркировки списаны">Отметить списание КМ</a>{% endif %}{% include "_orders_empty_delete.html" %}
-</div></details>
+</div></details>{% if xport %}{{ export_button(xport) }}{% endif %}
 {% if can_post("order_blank") %}<form method="post" action="/orders/blank" data-once style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if funnel and funnel != 1 %}<input type="hidden" name="f" value="{{ funnel }}">{% endif %}<button class="btn btn--primary" data-new-order title="Откроется карточка нового заказа: те же поля, что у любого заказа">{{ icon("plus") }}Новый заказ</button></form>{% endif %}{# the owner 26.11: the same card as any order, not a window of its own #}</div></header>
 {% if not point_view|default(false) %}{% include "_orders_tabs.html" %}{% endif %}
 {% set more_on = [point, tag, only_stage, returning, date_from or date_to]|select|list|length + flags|length %}

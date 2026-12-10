@@ -987,6 +987,7 @@ def _run_cycle(args) -> int:
         _alert(conn, box, "Tires Sync: поставщик не используется в этом цикле, его объявления удерживаются.\n" + "\n".join(notes))
     _record_probe(conn, parsed, "cycle")
     _record_archive(conn, box, parsed, args.unload)
+    _own_price_ends(conn, parsed)                                        # own prices «до даты / пока есть остаток» that ended: off before the feed
     _site_catalog(conn, parsed, ref)
     with feed_lock(args.feed_root):
         results = run_for_accounts(conn, None, ref, date.today(), args.feed_root, parsed=parsed, input_sha=input_sha, now=moscow_now(), wheel_path=wheel_snapshot_path(args.unload))
@@ -1340,6 +1341,24 @@ def _km_auto(conn, key_file) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: списание КМ по расписанию не проверено (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _own_price_ends(conn, parsed) -> None:
+    """Своя цена с окончанием (own_price_end, the owner 2026-12-10): the ends that came this cycle take their own prices off (a new settings
+    version) and are told in the journal and the owners' bell. A failure is printed; the cycle goes on with the settings as they are."""
+    if parsed is None:
+        return
+    from . import critical, order_alerts, own_price_end
+    now = _now()
+    try:
+        own_price_end.run(conn, parsed.offers, getattr(parsed, "unavailable", ()), now, today=moscow_now().date().isoformat(),
+                          tell=lambda text: critical.note(conn, order_alerts.owner_people(conn), text, now))
+    except Exception as err:                       # noqa: BLE001 — never stop the feed over it
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print("окончание своих цен не проверено: %s: %s" % (type(err).__name__, err), file=sys.stderr)
 
 
 def _brand_plans(conn) -> None:
