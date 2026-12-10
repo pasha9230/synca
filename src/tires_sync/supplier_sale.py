@@ -275,9 +275,9 @@ def apply(conn, lines: List[dict], valid_from: str, now: str, author: str, until
     if conn.in_transaction:
         conn.commit()
     from .settings_store import get_active
-    prev = {k: v for k, v in (get_active(conn)[1].get("price_overrides") or {}).items() if k in prices}   # back when the sale ends
     conn.execute("BEGIN IMMEDIATE")                       # the prices, their ends and the sales: all or nothing
     try:
+        prev = {k: v for k, v in (get_active(conn)[1].get("price_overrides") or {}).items() if k in prices}   # back when the sale ends
         vid = None
         if prices:
             vid = own_price_end.change_prices(conn, prices, now, author, "распродажа поставщика (%d)" % len(ready))

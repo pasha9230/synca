@@ -35,6 +35,8 @@ def _day(value: str) -> str:
     value = str(value or "").strip()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         raise ValueError("«Распродажа с»: дата ДД.ММ.ГГГГ.")
+    if value > _today():                              # the prices are set at «Применить»: a sale starts today or before
+        raise ValueError("«Распродажа с» не может быть позже сегодняшнего дня: цены ставятся сразу при «Применить».")
     from .. import finance
     closed = finance.closed_text(get_conn(), value, "распродажа", _today())
     if closed:                                        # a closed period never changes
@@ -105,6 +107,8 @@ def register(app) -> None:
         form = request.form
         try:
             valid_from, until_day = _day(form.get("valid_from")), _until(form.get("until_day"))
+            if until_day and until_day < valid_from:
+                raise ValueError("«До даты» раньше «Распродажа с»: распродажа ни разу не подействует.")
             text = _text(form)
             conn, lines, bad = _build(form, text)
         except ValueError as err:
@@ -122,6 +126,8 @@ def register(app) -> None:
         form = request.form
         try:
             valid_from, until_day = _day(form.get("valid_from")), _until(form.get("until_day"))
+            if until_day and until_day < valid_from:
+                raise ValueError("«До даты» раньше «Распродажа с»: распродажа ни разу не подействует.")
             until_stock = form.get("until_stock") == "1"
             if not until_day and not until_stock:
                 raise ValueError("Укажите окончание распродажи: дату и/или «пока есть текущий остаток».")
