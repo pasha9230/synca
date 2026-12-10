@@ -335,3 +335,29 @@ def test_a_letter_to_the_supplier_waits_for_its_hours(env):
     assert tiktak.mail_hours(conn) == (8, 18) and tiktak.mail_due(conn, "2026-12-09T18:30:00") == "2026-12-10T08:00"
     with pytest.raises(tiktak.TikTakError):
         tiktak.set_mail_hours(conn, 20, 9, ON, "owner")
+
+
+def test_a_waiting_letter_does_not_go_when_the_order_was_cancelled_or_too_late(env):
+    conn, _row, card = env
+    sent = []
+    mail = lambda key, c: sent.append(c["id"]) or {}
+    aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "supplier_mail", "mail": "order"}], per_order=0)
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    orders.move_card(conn, card, stage(conn, "talk"), "2026-12-08T21:00:00", "worker2")
+    tiktak.run(conn, "2026-12-08T21:01:00", mail=mail)
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage(conn, "cancel"), card))
+    conn.commit()
+    tiktak.run(conn, "2026-12-09T09:00:10", mail=mail)
+    assert sent == [] and conn.execute("SELECT status FROM tiktak_mail").fetchone()[0] == "cancelled"
+    assert "заказ закрыт" in logs(conn)[0][1]
+    # set again, the system did not run for two days: not sent, an error
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage(conn, "talk"), card))
+    conn.execute("UPDATE tiktak_mail SET status = 'pending', due_at = '2026-12-09T09:00'")
+    conn.commit()
+    tiktak.run(conn, "2026-12-11T09:30:00", mail=mail)
+    assert sent == [] and conn.execute("SELECT status FROM tiktak_mail").fetchone()[0] == "error"
+    # one cut off while sending: an error, never sent again
+    conn.execute("UPDATE tiktak_mail SET status = 'sending', done_at = '2026-12-11T09:00:00'")
+    conn.commit()
+    tiktak.run(conn, "2026-12-11T09:40:00", mail=mail)
+    assert sent == [] and "прервалась" in conn.execute("SELECT result FROM tiktak_mail").fetchone()[0]

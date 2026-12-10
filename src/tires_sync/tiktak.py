@@ -828,8 +828,8 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
             return "error", "%s: почта не настроена (Подключения → Почта)" % line
         due = mail_due(conn, now)
         if due != now[:16]:                                        # out of the hours of the letters: it waits (the owner 2026-12-10)
-            conn.execute("INSERT INTO tiktak_mail (log_id, auto_id, order_id, mail_key, due_at, status, created_at) VALUES (?,?,?,?,?, 'pending', ?)",
-                         (log_id, item["id"], card["id"], action["mail"], due, now))
+            conn.execute("INSERT INTO tiktak_mail (log_id, auto_id, order_id, mail_key, due_at, status, created_at, closed) VALUES (?,?,?,?,?, 'pending', ?, ?)",
+                         (log_id, item["id"], card["id"], action["mail"], due, now, 1 if card["stage"].get("kind") != "open" else 0))
             conn.commit()
             return "done", "%s уйдёт %s (рабочее время писем)" % (line, _shown(due))
         try:
@@ -969,17 +969,21 @@ def run_mail(conn, now: str, mail: Optional[Mail]) -> int:
     sent = 0
     if mail is None:
         return 0
-    for row_id, log_id, auto_id, order_id, key in conn.execute(
-            "SELECT id, log_id, auto_id, order_id, mail_key FROM tiktak_mail WHERE status = 'pending' AND due_at <= ? ORDER BY id", (now[:16],)).fetchall():
-        if conn.execute("UPDATE tiktak_mail SET status = 'sending' WHERE id = ? AND status = 'pending'", (row_id,)).rowcount != 1:
+    stuck = _iso(_dt(now) - timedelta(minutes=10))                # a run cut off while sending: never sent again, shown as an error
+    for row_id, log_id in conn.execute("SELECT id, log_id FROM tiktak_mail WHERE status = 'sending' AND done_at < ?", (stuck,)).fetchall():
+        _mail_done(conn, row_id, log_id, "error", "неизвестно, ушло ли (отправка прервалась): проверьте почту", now)
+    for row_id, log_id, auto_id, order_id, key, due, closed in conn.execute(
+            "SELECT id, log_id, auto_id, order_id, mail_key, due_at, closed FROM tiktak_mail WHERE status = 'pending' AND due_at <= ? ORDER BY id",
+            (now[:16],)).fetchall():
+        if conn.execute("UPDATE tiktak_mail SET status = 'sending', done_at = ? WHERE id = ? AND status = 'pending'", (now, row_id)).rowcount != 1:
             conn.rollback()
             continue
         conn.commit()
         from . import supplier_mail
-        on = conn.execute("SELECT 1 FROM tiktak WHERE id = ? AND enabled = 1 AND deleted = 0", (auto_id,)).fetchone()
         try:
-            if not on:
-                status, result = "cancelled", "не отправлено: автодействие выключено"
+            why = _mail_stop(conn, auto_id, order_id, due, closed, now)
+            if why:
+                status, result = ("error" if why.startswith("не ушло") else "cancelled"), "не отправлено: %s" % why
             else:
                 mail(key, orders.get_card(conn, order_id))
                 status, result = "sent", "отправлено"
@@ -989,11 +993,36 @@ def run_mail(conn, now: str, mail: Optional[Mail]) -> int:
             conn.rollback()
             log.exception("tiktak letter %s", row_id)
             status, result = "error", "не отправлено: сбой %s" % type(err).__name__
-        conn.execute("UPDATE tiktak_mail SET status = ?, result = ?, done_at = ? WHERE id = ?", (status, result, now, row_id))
-        conn.execute("UPDATE tiktak_log SET result = result || ? WHERE id = ?", (" · письмо поставщику %s %s" % (_shown(now), result), log_id))
-        conn.commit()
+        _mail_done(conn, row_id, log_id, status, result, now)
         sent += 1 if status == "sent" else 0
     return sent
+
+
+def _mail_done(conn, row_id, log_id, status: str, result: str, now: str) -> None:
+    conn.execute("UPDATE tiktak_mail SET status = ?, result = ?, done_at = ? WHERE id = ?", (status, result, now, row_id))
+    conn.execute("UPDATE tiktak_log SET result = result || ? WHERE id = ?", (" · письмо поставщику %s %s" % (_shown(now), result), log_id))
+    conn.commit()
+
+
+def _mail_stop(conn, auto_id, order_id, due: str, closed, now: str) -> str:
+    """Why a letter that waited must not go now ('' when it may): too late, the automation off, the order gone, closed since it was set,
+    its «Если» no longer met."""
+    if _dt(now) - _dt(due) > CATCH_UP:
+        return "не ушло вовремя (система не отправляла письма с %s)" % _shown(due)
+    try:
+        item = get(conn, auto_id)
+    except TikTakError:
+        return "автодействие удалено"
+    if not item["enabled"]:
+        return "автодействие выключено"
+    try:
+        card = orders.get_card(conn, order_id)
+    except OrderError:
+        return "заказ удалён"
+    if not closed and card["stage"].get("kind") != "open":
+        return "заказ закрыт («%s»)" % card["stage"]["name"]
+    failed = [name for name, ok in conditions(conn, item, card) if not ok]
+    return ("больше не выполнено условие: %s" % ", ".join(failed)) if failed else ""
 
 
 def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram] = None, mail: Optional[Mail] = None) -> Dict[str, int]:
