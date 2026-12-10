@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{# «История цены» of a position (routes_catalog.catalog_price_history, price_history.build; the owner 2026-12-10). The right «money» only. #}
+{% block title %}История цены · {{ title }} · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>История цены</h1><p class="sub">{{ title }} · закупка сейчас {{ h.purchase|money }}</p></div></header>
+<nav class="tabs" aria-label="Позиция"><a class="tab" href="{{ item_url }}">Позиция</a><a class="tab is-active" href="{{ item_url }}/price-history" aria-current="page">История цены</a></nav>
+<section class="card"><div class="card-body stack" data-ph-page>
+<ul class="small muted">
+<li>Закупка у поставщика: {% if h.starts.supplier %}история с {{ h.starts.supplier|dt }}; нет данных до {{ h.starts.supplier|dt }}.{% else %}история не ведётся — нет данных.{% endif %}</li>
+<li>Своя цена: из копий настроек, с {% if h.starts.own %}{{ h.starts.own|dt }}; нет данных до {{ h.starts.own|dt }}{% else %}— нет данных{% endif %}. «Кто» — кто нажал «Применить»; кто внёс в черновик — записывается с 10.12.2026.</li>
+<li>Процент бренда: {% if h.starts.brand %}журнал «Бренды и наценки» с {{ h.starts.brand|dt }}; нет данных до {{ h.starts.brand|dt }}.{% else %}журнала по этому бренду нет — нет данных.{% endif %}</li>
+<li>«Наша цена» — расчёт за 1 шт. по настройкам на тот момент и закупке на тот момент; поправки аккаунтов и каналов — сегодняшние (их историю здесь не читаем). «—»: закупка на тот момент неизвестна или цена не считается.</li>
+</ul>
+<div class="table-x"><table class="table"><thead><tr><th>Когда (МСК)</th><th>Что</th><th class="num">Было</th><th class="num">Стало</th><th>Кто</th><th>Как</th>{% for c in h.cols %}<th class="num">Наша цена: {{ c.label }}</th>{% endfor %}</tr></thead><tbody>
+{% for e in h.events %}<tr data-ph-kind="{{ e.kind }}"><td>{{ e.at|dt }}</td><td>{{ e.what }}</td><td class="num">{{ e.was }}</td><td class="num"><b>{{ e.now }}</b>{% if e.below %} <span class="badge badge--err">ниже закупки</span>{% endif %}</td><td>{{ e.author or "—" }}</td><td class="small">{{ e.source }}</td>
+{% for c in h.cols %}<td class="num">{% if e.prices[c.id] is not none %}{{ e.prices[c.id]|money }}{% else %}—{% endif %}</td>{% endfor %}</tr>
+{% else %}<tr><td colspan="{{ 6 + h.cols|length }}" class="muted">Изменений цены по этой позиции не записано.</td></tr>{% endfor %}
+</tbody></table></div>
+</div></section>
+{% endblock %}

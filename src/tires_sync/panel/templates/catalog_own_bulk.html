@@ -22,6 +22,6 @@
 {% if rows|length > shown %}<p class="small muted">Показаны первые {{ shown }} строк из {{ rows|length }}; в черновик уйдут все.</p>{% endif %}
 <form method="post" action="/catalog/own-price/bulk" class="row" style="gap:var(--s-2)" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 {% for k, v in fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="step" value="draft"><input type="hidden" name="plan" value="{{ plan }}">
-<button class="btn btn--primary">В черновик</button><a class="btn btn--secondary" href="{{ back }}">Назад</a></form>
+{% if below_any %}<label class="small" data-below-ok-label><input type="checkbox" name="below_ok" value="1" required data-below-ok> Да, ниже закупки — сохранить</label>{% endif %}<button class="btn btn--primary">В черновик</button><a class="btn btn--secondary" href="{{ back }}">Назад</a></form>
 </div></section>
 {% endblock %}

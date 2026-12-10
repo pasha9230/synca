@@ -66,6 +66,7 @@
 <a class="sb-link{% if path.startswith('/feeds') %} is-active{% endif %}" href="/feeds">{{ icon("upload") }}Фиды</a>
 <a class="sb-link{% if path.startswith('/oth') %} is-active{% endif %}" href="/oth">{{ icon("undo") }}На ОТХ</a>
 <a class="sb-link{% if path.startswith('/stock') %} is-active{% endif %}" href="/stock">{{ icon("layers") }}Остатки по местам</a>
+{% if has_right("money") %}<a class="sb-link{% if path.startswith('/catalog/own-below') %} is-active{% endif %}" href="/catalog/own-below">{{ icon("warn") }}Цена ниже закупки</a>{% endif %}
 {% if current_user().role == "owner" %}<a class="sb-link{% if path.startswith('/prices') %} is-active{% endif %}" href="/prices/changes">{{ icon("arrow-up") }}Изменения цен</a>{% endif %}
 {% endcall %}{% endif %}
 {% if can("home") %}{% call sb_section("analytics", "Аналитика") %}
