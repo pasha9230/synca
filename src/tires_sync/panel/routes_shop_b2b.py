@@ -98,17 +98,18 @@ def income_view(conn, login: str, today: str) -> dict:
 def register(app) -> None:
     from .routes_shop import _page
 
+    @app.context_processor
     def shop_nav_items():
-        """The extra items of the client's menu (shop_base.html / _shop_nav.html)."""
+        """`shop_nav_extra` of the client's menu (_shop_nav.html adds its items): «Выдача» and «Доход» when they are on. Only for a
+        signed-in client (the office's pages never ask the base for it)."""
         try:
             user = current_user()
             if not user or user.get("role") != "client":
-                return []
-            return nav_extra(get_conn(), user["login"])
+                return {}
+            return {"shop_nav_extra": nav_extra(get_conn(), user["login"])}
         except Exception:                                    # noqa: BLE001 - a menu item never breaks a page
             current_app.logger.exception("the client's menu items")
-            return []
-    app.jinja_env.globals.update(shop_nav_items=shop_nav_items)
+            return {}
 
     @app.route("/shop/issue")
     def shop_issue_page():
