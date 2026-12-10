@@ -2,11 +2,11 @@
    this person (a field of money only with the right on money), ticked as the last time (else the defaults), the format, the filters of
    the page sent along. Without a script: a plain form (the numbers «№» set the order). With export_any.js: ↑ ↓ instead of the numbers,
    «Все / Ничего / Как в прошлый раз». #}
-{% macro export_button(x, label="Выгрузить", cls="btn btn--secondary", live="") %}{# live: the page changes its filters without a reload (office_catalog.js): the filters are read from the address when sending, these names left out #}
+{% macro export_button(x, label="Выгрузить", cls="btn btn--secondary", live="", form_id="") %}{# form_id: the page's own inputs join the window with form="…" (the filters of «Изменения цен → Выгрузка») #}{# live: the page changes its filters without a reload (office_catalog.js): the filters are read from the address when sending, these names left out #}
 <details class="menu xport" data-xport>
 <summary class="{{ cls }}" title="Скачать .xlsx или .csv: выберите поля и их порядок; в файл попадёт то, что сейчас найдено поиском и фильтрами">{{ label }}</summary>
 <div class="menu-list xport-box">
-<form method="get" action="{{ x.action }}" class="xport-form" data-xport-form data-last="{{ x.last|join(',') }}" data-defaults="{{ x.defaults|join(',') }}"{% if live %} data-live="{{ live }}"{% endif %}>
+<form method="get" action="{{ x.action }}"{% if form_id %} id="{{ form_id }}"{% endif %} class="xport-form" data-xport-form data-last="{{ x.last|join(',') }}" data-defaults="{{ x.defaults|join(',') }}"{% if live %} data-live="{{ live }}"{% endif %}>
 {% for k, v in x.carry %}<input type="hidden" name="{{ k }}" value="{{ v }}" data-xport-carry>{% endfor %}<input type="hidden" name="x" value="1"><input type="hidden" name="xk" value="{{ x.mark }}">
 <p class="xport-head"><b>{{ x.title }}</b> <span class="muted small">— выгрузится то, что найдено сейчас</span></p>
 <div class="xport-tools" data-xport-tools hidden><button type="button" class="btn btn--secondary btn--xs" data-xport-all>Все</button><button type="button" class="btn btn--secondary btn--xs" data-xport-none>Ничего</button>{% if x.last %}<button type="button" class="btn btn--secondary btn--xs" data-xport-last>Как в прошлый раз</button>{% endif %}</div>

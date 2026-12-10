@@ -180,6 +180,23 @@ def columns(conn, settings) -> List[Tuple[str, str, Callable]]:
 DEFAULT = ("brand", "model", "size", "code", "stock", "purchase", "own", "sale")
 
 
+def export_spec(cols):
+    """«Выгрузка» as the common «Выгрузить» (export_any, 2026-12-10): the same fields; ticked by default DEFAULT and every «Наша цена»
+    (as the page of before), in the order of `cols`. The purchase is money; the page itself is the right on money's only."""
+    from . import export_any
+    from .export_any import MONEY, OFFICE, Field
+    fields = [Field(k, label, MONEY if k == "purchase" else OFFICE, 18) for k, label, _fn in cols]
+    default = tuple(k for k, _l, _f in cols if k in DEFAULT or k.startswith("price_"))
+    return export_any.Spec("prices", "Цены", fields, default=default, filename="prices")
+
+
+def export_rows(cols, offers, keys):
+    """A dict a position of only the keys asked (each «Наша цена» is a count of its own)."""
+    wanted = [(k, fn) for k, _l, fn in cols if k in set(keys)]
+    for o in offers:
+        yield {k: fn(o) for k, fn in wanted}
+
+
 def table(cols, offers: Iterable[object], keys: Iterable[str]) -> Tuple[List[str], List[list]]:
     chosen = [c for c in cols if c[0] in set(keys)]
     return [c[1] for c in chosen], [[c[2](o) for c in chosen] for o in offers]

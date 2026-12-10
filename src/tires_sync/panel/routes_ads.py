@@ -7,7 +7,7 @@ from __future__ import annotations
 from urllib.parse import urlencode
 from datetime import date, timedelta
 
-from flask import abort, redirect, render_template, request
+from flask import abort, flash, redirect, render_template, request
 
 from .. import ads_spend, ads_tree, users, user_prefs
 from .common import current_user, get_conn, local_today, login_required, now_iso, safe_path
@@ -32,10 +32,9 @@ def address(p: int, g, s: str, d: str, f: str, start: str = "", end: str = "", a
 
 
 def register(app) -> None:
-    @app.route(PATH)
-    @login_required
-    def ads_analytics_page():
-        conn, login = get_conn(), current_user()["login"]
+    def _ads_data(conn, login, save: bool = True):
+        """The page's reading of the address (the period, the grouping, the filters) and its data; `save` False («Выгрузить»): nothing
+        of the person's choice is written."""
         try:
             days = int(request.args.get("p", ""))
         except ValueError:
@@ -63,18 +62,20 @@ def register(app) -> None:
             start = end - timedelta(days=days - 1)
         start_raw, end_raw = start.isoformat(), end.isoformat()
         if ((explicit and valid_range) or (not explicit and "p" in request.args)) and user_prefs.get(conn, login, "ads.period") != {"start": start_raw, "end": end_raw}:
-            user_prefs.put(conn, login, "ads.period", {"start": start_raw, "end": end_raw}, now_iso())
+            if save:
+                user_prefs.put(conn, login, "ads.period", {"start": start_raw, "end": end_raw}, now_iso())
         asked = request.args.getlist("l") and ",".join(request.args.getlist("l")) or request.args.get("g", "")
         levels = ads_tree.parse_levels(asked)
         if levels:
-            ads_tree.save_levels(conn, login, levels, now_iso())
+            if save:
+                ads_tree.save_levels(conn, login, levels, now_iso())
         else:
             levels = ads_tree.saved_levels(conn, login)
         sort = request.args.get("s", "")
         desc = request.args.get("d", "") != "asc"
         if any(k in request.args for k in ("f", "a", "b", "flt")):           # «Фильтры» chosen: kept for the next visit
             chosen = {"f": request.args.get("f", ""), "a": request.args.get("a", ""), "b": request.args.get("b", "")}
-            if user_prefs.get(conn, login, FILTERS_PREF) != chosen:
+            if save and user_prefs.get(conn, login, FILTERS_PREF) != chosen:
                 user_prefs.put(conn, login, FILTERS_PREF, chosen, now_iso())
         else:
             chosen = user_prefs.get(conn, login, FILTERS_PREF)
@@ -87,6 +88,37 @@ def register(app) -> None:
         query = request.args.get("q", "")[:100]
         data = ads_tree.build(conn, end + timedelta(days=1), days, levels, sort, desc, only, custom=True, reference_today=today,
                               query=query, account=acc, brand=str(chosen.get("b") or ""))
+        return data, explicit, saved, start_raw, end_raw
+
+    def _xport(state):
+        """The windows «Выгрузить» of the page: the period, the grouping and the filters of the page go along."""
+        from .. import ads_export
+        from . import export_view
+        pairs = [(k, v) for k, v in state.items() if v and k != "g"] + [("l", lv) for lv in state.get("g") or []]
+        return {key: export_view.window(spec, PATH + "/export", pairs + [("tb", key)]) for key, (spec, _rows) in ads_export.SPECS.items()}
+
+    @app.route(PATH + "/export")
+    @login_required
+    def ads_analytics_export():
+        """«Выгрузить» (export_any, the owner 2026-12-10): the table (`tb` table), or the table under a chart (days / brands)."""
+        from .. import ads_export
+        from . import export_view
+        key = request.args.get("tb", "table")
+        if key not in ads_export.SPECS:
+            abort(404)
+        data = _ads_data(get_conn(), current_user()["login"], save=False)[0]
+        spec, rows = ads_export.SPECS[key]
+        try:
+            return export_view.send(spec, lambda fields: rows(data))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PATH)
+
+    @app.route(PATH)
+    @login_required
+    def ads_analytics_page():
+        conn, login = get_conn(), current_user()["login"]
+        data, explicit, saved, start_raw, end_raw = _ads_data(conn, login)
         hidden = set(ads_tree.hidden_columns(conn, login))
         shown = [c for c in ads_tree.COLUMNS if c[0] not in hidden and c[0] in data["filled"] | {"spend"}]
         state = {"p": data["days"], "g": data["levels"], "s": data["sort"], "d": "" if data["desc"] else "asc", "f": data["only"], "start": start_raw if explicit or saved else "", "end": end_raw if explicit or saved else "",
@@ -98,10 +130,11 @@ def register(app) -> None:
         grouping = next((k for k, (_, lv) in GROUPINGS.items() if tuple(data["levels"]) == lv), "")
         return render_template("ads_analytics.html", data=data, periods=PERIOD_NAMES, filters=FILTER_NAMES, reasons=REASON_NAMES,
                                levels=ads_tree.LEVELS, columns=ads_tree.COLUMNS, shown=shown, hidden=hidden, url=url,
-                               here=url(), no_data=ads_tree.NO_DATA, today=today.isoformat(), groupings=GROUPINGS, grouping=grouping,
+                               here=url(), no_data=ads_tree.NO_DATA, today=local_today().isoformat(), groupings=GROUPINGS, grouping=grouping,
                                good_up=ads_tree.GOOD_UP, chart={"series": data["series"], "brands": [
                                    {"name": b["name"], "spend": b["m"]["spend"], "pieces": b["m"]["pieces"], "profit": b["m"]["profit"]}
-                                   for b in data["brands"]]})
+                                   for b in data["brands"]]},
+                               xport=_xport(state))
 
     @app.route(PATH + "/columns", methods=["POST"])
     @login_required
