@@ -110,6 +110,8 @@ def save(conn, box, name: str, on: bool, to: List[str], kinds: Dict[str, bool], 
     if name not in CHANNELS:
         raise ChannelError("Нет такого канала.")
     old = get(conn, name)
+    if on and not to:
+        raise ChannelError("Чтобы включить канал, впишите хотя бы одного получателя.")
     if token:
         token = token.strip()
         if name == "telegram" and not _TG_TOKEN.match(token):
@@ -273,7 +275,7 @@ def chat_ids(conn, box, http: Transport = urllib_transport, token: str = "") -> 
         raise ChannelError("Сначала впишите токен бота (или подключите бота в «Подключения → Telegram»).")
     try:
         status, _, raw = tg_route.call(http, "GET", "bot%s/getUpdates?limit=100" % token, {}, None)
-    except OSError:
+    except Exception:                                             # noqa: BLE001 - never a trace with the token's address
         raise ChannelError("Telegram недоступен: нет связи (проверьте ретранслятор в «Подключения → Боты»).") from None
     try:
         data = json.loads(raw.decode("utf-8"))

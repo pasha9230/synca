@@ -106,7 +106,7 @@ def register(app) -> None:
         builtin = {"handover": "✓" if on.get("handover") else "выкл", "order_b2b": "✓" if on.get("b2b_order") else "выкл",
                    "km": "✓" if on.get("km") else "выкл", "critical": "✓ всегда"}
         return render_template("settings_notify_channels.html", tab="notify", ntab="channels", events=nc.EVENTS,
-                               channels=nc.channel_rows(conn, app.config.get("SECRET_BOX")), builtin=builtin, found_ids=found_ids,
+                               channels=nc.channel_rows(conn, app.config.get("SECRET_BOX")), builtin=builtin, found_ids=found_ids, is_owner=current_user()["role"] == "owner",
                                whatsapp_note=nc.WHATSAPP_NOTE)
 
     def _channel_owner(name):

@@ -14,6 +14,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 UTC_AUDIT = frozenset({
     "mail_book",                                         # «Подключения → Почта»: now_iso, as the other connections
     "telegram_news",
+    "notify_channel",                  # «Уведомления → Каналы» (routes_main: now_iso)
     "b2b_address_added", "b2b_address_changed", "b2b_address_default", "b2b_address_removed", "b2b_client_created", "b2b_client_saved",
     "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
     "b2b_request_new", "b2b_request_rejected", "b2b_status", "b2b_lead_in_work", "b2b_lead_rejected", "b2b_lead_client",
