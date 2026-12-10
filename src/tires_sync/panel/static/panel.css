@@ -21,7 +21,7 @@ body.ui-new{
   --sh-xs:none; --sh-sm:none;
   --sh-md:0 0 0 1px #D0D7DE,0 8px 24px rgba(66,74,83,.12); --sh-lg:var(--sh-md); --sh-xl:var(--sh-md);
   --s-2:8px; --s-3:12px; --s-4:12px; --s-5:16px; --s-6:16px; --s-8:24px;   /* the grid of 8 (small 4), compact as the browser at 80 % (the design review 2026-11-12; was 7/10/14/20/28) */
-  --ring:0 0 0 2px var(--gray-0),0 0 0 4px var(--primary-600);   /* :root computes it from its own values: again here */
+  --ring:0 0 0 2px var(--gray-0),0 0 0 4px var(--primary-600); --sw-on:var(--primary-600);   /* :root computes it from its own values: again here */
   /* этапы воронки: код старой палитры из базы → токен «Строгого» (routes_design.STAGE_TOKENS, фильтр stage_color) */
   --stage-violet:#4F46E5; --stage-violet-light:#8250DF; --stage-blue:#0969DA; --stage-sky:#218BFF; --stage-amber:#BF8700;
   --stage-orange:#BC4C00; --stage-green:#2DA44E; --stage-teal:#1B7C83; --stage-gray:#59636E; --stage-amber-dark:#9A6700;
@@ -71,7 +71,7 @@ body.ui-new h1{font-size:22px;line-height:30px}
   --sh-md:0 4px 8px -2px rgba(16,24,40,.10),0 2px 4px -2px rgba(16,24,40,.06);
   --sh-lg:0 12px 16px -4px rgba(16,24,40,.08),0 4px 6px -2px rgba(16,24,40,.03);
   --sh-xl:0 20px 24px -4px rgba(16,24,40,.08),0 8px 8px -4px rgba(16,24,40,.03);
-  --ring:0 0 0 2px var(--gray-0),0 0 0 4px var(--primary-600);
+  --ring:0 0 0 2px var(--gray-0),0 0 0 4px var(--primary-600); --sw-on:var(--primary-600);
   /* подложка модального окна */
   --overlay:rgba(16,24,40,.55);
   /* отступы */
@@ -957,7 +957,7 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
   cursor:pointer;transition:background .15s;
   &::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;margin:0;border:0;border-radius:50%;background:var(--gray-0);
     box-shadow:var(--sh-sm);transform:none;transition:transform .15s}
-  &:checked,&:indeterminate{background:var(--sw-on,var(--primary-600));border:0}
+  &:checked,&:indeterminate{background:var(--sw-on);border:0}
   &:checked::after{transform:translateX(16px)}
   &:indeterminate::after{transform:translateX(8px)}
   &:focus-visible{outline:0;box-shadow:var(--ring)}
@@ -967,6 +967,4 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
     &:checked::after{transform:translateX(20px)}
     &:indeterminate::after{transform:translateX(10px)}}
 }
-/* панель клиента: тумблер в её цвете (--cl-primary) */
-body.shop input[type=checkbox]:checked:not(.chk-sq,[data-share-tick]):where(:not(td>input:only-child)){--sw-on:var(--cl-primary)}
 @media (max-width:760px){.check{align-items:center}}
