@@ -13,7 +13,11 @@ lost):
   own programs for that. The point is never offered to the clients nor the site (its name is the client's business).
 - «Передаёт клиентов» (`hands`): the button «Передать клиента» of its panel and the bonus of a tyre (b2b_referral, unchanged).
 
-The journal: b2b_program_models (the switches, as before), b2b_point_made, point_rate (the fee, as for any point)."""
+The journal: b2b_program_models (the switches, as before), b2b_point_made, point_rate (the fee, as for any point).
+
+Next (the owner 2026-12-10, NOT made yet): «Партнёрская программа» — the client gives its own link, gets a reward for the orders of the
+buyers it brought, the size is a setting. It comes as a fourth method here (a column «refers» of b2b_program_client beside the three, its
+reward a setting of «B2B → Программы», the link a token as client_share), counted on the fly as «Передаёт» (b2b_referral) is."""
 from __future__ import annotations
 
 import re
