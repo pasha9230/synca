@@ -3021,15 +3021,26 @@ def _tiktak_mail(conn, box, key: str, card: dict, now: str) -> dict:
     return supplier_mail.send_supplier_mail(conn, box, key, card, now)
 
 
+def _tiktak_tell(conn, box, logins, text: str, now: str) -> str:
+    """A message of «Тик-Так» to the staff: the panel's Telegram as before and the channels of «Уведомления → Каналы» that have
+    «Автодействие Тик-Так» ticked (notify_channels, 2026-12-10; the same text within the hour once)."""
+    from . import notify_channels, order_notify
+    how = order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=now, kind="tiktak")
+    if notify_channels.fanout(conn, box, "tiktak", text, now, http=_http()):
+        how += "; каналы уведомлений: отправлено"
+    return how
+
+
 def _tiktak(conn, box, now: str) -> None:
     """«Тик-Так» (tiktak.py): the administrator's own automations switched on, every minute, before the auto messages go (a message to the
     client it sets goes in the same run). A failure is only a warning."""
     try:
         from . import order_notify, tiktak, vk_send
-        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone():
+        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone() and not conn.execute(
+                "SELECT 1 FROM tiktak_mail WHERE status = 'pending' LIMIT 1").fetchone():
             return
         made = tiktak.run(conn, now, vk=vk_send.sender_for(conn, box, http=_http()),
-                          telegram=lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=now, kind="tiktak"),
+                          telegram=lambda logins, text: _tiktak_tell(conn, box, logins, text, now),
                           mail=lambda key, card: _tiktak_mail(conn, box, key, card, now))
         if made.get("done") or made.get("partial") or made.get("error"):
             print("Тик-Так: выполнено %(done)d, частично %(partial)d, с ошибкой %(error)d, пропущено %(skipped)d" % made)

@@ -227,3 +227,12 @@ def test_an_avito_order_tied_to_a_chat_later_is_told_once_within_24_hours(w):
     assert len(texts) == 1 and "№%d — Авито (аккаунт %d" % (fresh, w["rust_acc"]) in texts[0]
     nc.look_new(conn, box, "2026-12-10T13:01:00", http=http)
     assert len(http.of("vk")) == 1                                          # once; the old one (over 24 h) never
+
+
+def test_a_tiktak_message_to_the_staff_goes_to_the_channels_that_tick_it(w):
+    conn, box, http = w["conn"], w["box"], w["http"]
+    _all_on(conn, box, "vk", ["4242"])
+    _all_on(conn, box, "max", ["9001"], kinds={k: k != "tiktak" for k, _ in nc.EVENTS})
+    how = cli._tiktak_tell(conn, box, ["zaman"], "Перезвоните клиенту\nЗаказ №7", NOW)
+    assert "2001" in [m[2] for m in http.of("tg")]                          # the panel's Telegram as before
+    assert [m[2] for m in http.of("vk")] == ["4242"] and http.of("max") == [] and "каналы" in how
