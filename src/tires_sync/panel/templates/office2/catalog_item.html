@@ -9,7 +9,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='office2-pages.css') }}">{% endblock %}
 {% block content %}
 <div class="entity-page o2-item">
-<header>{{ entity_ui.crumbs(entity.crumbs) }}{% if can_post("catalog_wait") %}{% call entity_ui.head(entity) %}<a class="btn btn--secondary btn--sm" href="{{ wait_url }}" title="Клиент ждёт эту шину: заказ на этапе «Ожидает наличие» с именем и телефоном клиента">В лист ожидания</a>{% endcall %}{% else %}{{ entity_ui.head(entity) }}{% endif %}</header>
+<header>{{ entity_ui.crumbs(entity.crumbs) }}{% call entity_ui.head(entity) %}{% if has_right("money") %}<a class="btn btn--secondary btn--sm" href="/catalog/item/{{ entity.goods_id|urlencode }}/price-history" data-ph-link>История цены</a>{% endif %}{% if can_post("catalog_wait") %} <a class="btn btn--secondary btn--sm" href="{{ wait_url }}" title="Клиент ждёт эту шину: заказ на этапе «Ожидает наличие» с именем и телефоном клиента">В лист ожидания</a>{% endif %}{% endcall %}</header>
 {% if entity.out_of_stock %}<div class="flash flash--warn" data-out-of-stock>{{ icon("warn") }}<div class="flash-text"><b>Нет в наличии</b>{% if entity.out_note %}: {{ entity.out_note }}{% endif %}. Ниже последние известные цены и когда позиция последний раз была в наличии.</div></div>
 {% elif not entity.built %}<div class="flash flash--warn">{{ icon("warn") }}<div class="flash-text">Объявление не собирается: {{ entity.reason }}.{% if entity.price_note %} Цена: {{ entity.price_note }}.{% endif %}</div></div>{% endif %}
 <div class="o2-item-cols"><div class="o2-item-main">
@@ -33,6 +33,7 @@
 <div><label><input type="radio" name="kind" value="pct" checked> % к закупке</label> <label><input type="radio" name="kind" value="price"> цена продажи, ₽</label></div>
 <div><input class="input" name="value" inputmode="decimal" autocomplete="off" placeholder="например 12,5 или 6990" aria-label="Значение"> <span class="muted" data-own-result></span></div>
 <div>На аккаунтах: {% for r in entity.own_prices %}<label><input type="checkbox" name="a" value="{{ r.account_id }}"{% if loop.first %} checked{% endif %}> {{ r.account }}</label> {% endfor %}<span class="muted xs">— отметьте, где включить ту же цену</span></div>
+<div><label class="small" data-below-ok-label><input type="checkbox" name="below_ok" value="1" data-below-ok> Да, ниже закупки</label> <span class="muted xs">— нужно отметить, если цена ниже закупки (иначе не сохранится)</span></div>
 <div><button class="btn btn--primary btn--sm" name="action" value="save">В черновик</button> <button class="btn btn--secondary btn--sm" name="action" value="clear" title="Убрать свою цену: цена снова считается по % бренда и сезона; {% for r in entity.own_prices if r.own %}{{ r.account }}: было {{ r.price|money if r.price is not none else "—" }} → станет {{ r.brand_price|money if r.brand_price is not none else "—" }}{% if not loop.last %}; {% endif %}{% endfor %}" data-own-reset>Вернуть цену по настройкам фида</button></div>
 </form><script src="{{ url_for('static', filename='own_price.js') }}"></script>{% endif %}</div>{% endcall %}{% endif %}
 {% include "_price_history.html" %}

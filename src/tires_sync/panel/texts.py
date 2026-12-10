@@ -39,6 +39,19 @@ def _order_rate_text(d: dict) -> str:
     return "Ставка «%s» с %s: %s → %s %s" % (label, d.get("valid_from", "?"), shown(d.get("from")), shown(d.get("to")), unit)
 
 
+def _own(value) -> str:
+    """An own price as stored ({"price": n} / {"pct": x} / None) in plain words; a text (a press of «Своя цена выбранным») as it is."""
+    if isinstance(value, str) and value:
+        return value
+    if not isinstance(value, dict) or not value:
+        return "по настройкам фида"
+    if "pct" in value:
+        return ("%+g" % float(value["pct"])).replace(".", ",").replace("-", "−") + " % к закупке"
+    if "price" in value:
+        return "цена %s ₽" % "{:,}".format(int(value["price"])).replace(",", " ")
+    return "?"
+
+
 def audit_text(entry: dict) -> str:
     action, d = entry["action"], entry.get("detail") or {}
     if not isinstance(d, dict):                                          # a record is a dict; anything else shows its fields as «?»
@@ -53,6 +66,16 @@ def audit_text(entry: dict) -> str:
         return "Свои цены, черновик №%s: %s%s" % (d.get("draft", "?"), "; ".join(lines[:5]) or "—", "; ещё %d" % more if more > 0 else "")
     if action == "settings_rollback":
         return "Откат настроек к версии %s" % d.get("to_copy_of", "?")
+    if action == "own_price_rollback":                                 # 2026-12-10: the own prices a rollback changed
+        items = [x for x in d.get("changes") if isinstance(x, dict)] if isinstance(d.get("changes"), list) else []
+        more = len(items) - 5 + (d.get("more") if isinstance(d.get("more"), int) else 0)
+        return "Свои цены при откате к версии %s: %s%s" % (d.get("to_copy_of", "?"), "; ".join(
+            "%s: %s → %s" % (x.get("key", "?"), _own(x.get("was")), _own(x.get("now"))) for x in items[:5]) or "—", "; ещё %d" % more if more > 0 else "")
+    if action == "own_price_draft":                                    # 2026-12-10: who typed an own price into the draft
+        count = d.get("count") if isinstance(d.get("count"), int) else 0
+        goods = [str(g) for g in d.get("goods") or []] if isinstance(d.get("goods"), list) else []
+        return "Своя цена в черновик №%s (%s): %s — %s%s" % (d.get("draft") or "?", d.get("page") or "?", _own(d.get("value")),
+                                                            ", ".join(goods[:5]) or "—", " и ещё %d" % (count - 5) if count > 5 else "")
     if action == "account_created":
         return "Добавлен аккаунт Авито"
     if action == "account_live":

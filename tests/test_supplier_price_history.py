@@ -118,7 +118,7 @@ def test_a_position_never_in_the_unload_prices_are_counted_from_gets_an_own_pric
     page = client.get("/catalog/item/s2-5").get_data(as_text=True)
     assert "data-own-view" in page and 'action="/catalog/item/s2-5/own-price"' in page and "data-own-closed" not in page
     assert "data-price-history" not in page                               # её закупку цикл не пишет: истории нет
-    r = post(client, "/catalog/item/s2-5/own-price", tok, kind="price", value="4500", a=[str(first)], action="save")
+    r = post(client, "/catalog/item/s2-5/own-price", tok, kind="price", value="4500", a=[str(first)], action="save", below_ok="1")
     assert "цена начнёт действовать, когда позиция войдёт в фид" in _flash(client, r)
     r = post(client, "/catalog/item/s2-77/own-price", tok, kind="price", value="4500", a=[str(first)], action="save")
     assert "нет в выгрузке и не было в ней раньше" in _flash(client, r)       # Id, которого не было нигде: цену некуда применить

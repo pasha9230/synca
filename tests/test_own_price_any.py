@@ -137,7 +137,7 @@ def test_a_price_below_the_purchase_is_a_warning_not_a_refusal(tmp_path):
     conn.execute("UPDATE catalog_item SET gone_since = '' WHERE goods_id = ?", (GONE,))
     conn.commit()
     client, tok = _owner(app)
-    post(client, "/catalog/item/%s/own-price" % GONE, tok, kind="price", value="3000", a=[str(first)], action="save")    # закупка 4 000
+    post(client, "/catalog/item/%s/own-price" % GONE, tok, kind="price", value="3000", a=[str(first)], action="save", below_ok="1")    # закупка 4 000
     assert _changes(conn) == {"%d:%s" % (first, GONE): {"price": 3000}}
     assert "ниже закупки" in client.get("/catalog/item/%s" % GONE).get_data(as_text=True)
 
