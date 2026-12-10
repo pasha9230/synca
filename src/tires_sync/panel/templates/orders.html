@@ -15,7 +15,7 @@
 <header class="page-head"><div><h1>Заказы</h1><p class="sub">{% if point_view %}Продажи точки из своего наличия: клиенты из Авито аккаунта точки. Наши заказы, которые едут к вам, — на «Рабочем месте».{% else %}Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.{% endif %}</p></div>
 <div class="actions"><div class="seg" role="group" aria-label="Вид"><a href="/orders?v=board{% if query %}&q={{ query|urlencode }}{% endif %}{% if funnel and funnel != 1 %}&f={{ funnel }}{% endif %}"{% if view == "board" %} class="is-active" aria-current="true"{% endif %}>Доска</a><a href="/orders?v=list{% if query %}&q={{ query|urlencode }}{% endif %}{% if funnel and funnel != 1 %}&f={{ funnel }}{% endif %}"{% if view == "list" %} class="is-active" aria-current="true"{% endif %}>Список</a></div>
 {% if inbox_new and not point_view %}<a class="btn btn--secondary" href="/orders/inbox" title="Новые входящие заказы">Входящие <span class="sb-count sb-count--red">{{ inbox_new }}</span></a>{% endif %}
-{% if not point_view %}{% if xport %}{{ export_button(xport) }}{% endif %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
+{% if not point_view %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
 {% if has_right("money") %}<a class="menu-item" href="/orders/report">Отчёт</a>{% endif %}
 {% if current_user().role != "point" %}<a class="menu-item" href="/orders/webmim">Сверка с WebMIM</a>{% endif %}
 <a class="menu-item" href="/orders/inbox">Входящие{% if inbox_new %} ({{ inbox_new }}){% endif %}</a>
@@ -23,7 +23,7 @@
 {% if can("setup") %}<a class="menu-item" href="/orders/templates">Шаблоны</a>
 <a class="menu-item" href="/orders/settings">Настроить воронку</a>{% endif %}
 <hr><a class="menu-item" href="/deleted">Удалённые</a>{% if can_post("orders_km_mark_run") %}<a class="menu-item" href="/orders/km-mark" title="Вставить № заказов MIM, у которых коды маркировки списаны">Отметить списание КМ</a>{% endif %}{% include "_orders_empty_delete.html" %}
-</div></details>{% endif %}
+</div></details>{% if xport %}{{ export_button(xport) }}{% endif %}{% endif %}
 {% if can_post("order_blank") %}<form method="post" action="/orders/blank" data-once style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if funnel and funnel != 1 %}<input type="hidden" name="f" value="{{ funnel }}">{% endif %}<button class="btn btn--primary" data-new-order title="Откроется карточка нового заказа: те же поля, что у любого заказа">{{ icon("plus") }}Новый заказ</button></form>{% endif %}{# the owner 26.11: the same card as any order, not a window of its own #}</div></header>
 {% if not point_view|default(false) %}{% include "_orders_tabs.html" %}{% endif %}
 {% if not point_view %}<div class="tiles tiles--row">
