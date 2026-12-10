@@ -75,6 +75,8 @@ def test_the_menu_shows_issue_and_income_when_switched_on(tmp_path, monkeypatch)
     pickup(conn)
     html = page(buyer, "/shop")
     assert 'href="/shop/issue"' in html and 'href="/shop/income"' in html
+    cab = page(buyer, "/shop/profile")
+    assert "data-cabinet-extra" in cab and "/shop/income" in cab
 
 
 def test_the_office_reason_is_not_the_clients(tmp_path, monkeypatch):
