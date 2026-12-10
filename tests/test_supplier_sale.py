@@ -163,20 +163,20 @@ def test_the_page_previews_was_and_will_be_and_applies_only_after_confirm(tmp_pa
     client = app.test_client()
     tok = login(client)
     before = get_active(conn)[0]
-    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-12-10").get_data(as_text=True)
+    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-10-07").get_data(as_text=True)
     assert get_active(conn)[0] == before                                                             # предпросмотр ничего не меняет
     assert "найдено несколько: выберите позицию" in page and "не найдена" in page and "Применить" not in page
-    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-12-10", goods_2="100").get_data(as_text=True)
+    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-10-07", goods_2="100").get_data(as_text=True)
     assert "Применить (1)" in page and "→" in page
     plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
-    r = post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-12-10", goods_2="100", plan="0" * 16)
+    r = post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-10-07", goods_2="100", plan="0" * 16)
     assert get_active(conn)[0] == before                                                             # чужой план — ничего
-    post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-12-10", goods_2="100", plan=plan)
+    post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-10-07", goods_2="100", plan=plan)
     po = active_settings(conn).price_overrides
     assert set(po) == {"%d:100" % first, "%d:100" % second}
     assert set(own_price_end.open_ends(conn)) == set(po) and all(e["until_stock"] for e in own_price_end.open_ends(conn).values())
     sale = supplier_sale.list_sales(conn)[0]
-    assert (sale["goods_id"], sale["sale_price"], sale["valid_from"], sale["mode"]) == ("100", 4050.0, "2026-12-10", "markup")
+    assert (sale["goods_id"], sale["sale_price"], sale["valid_from"], sale["mode"]) == ("100", 4050.0, "2026-10-07", "markup")
     assert supplier_sale.purchase_of(calc_terms.pricing_of(conn), "100", "2026-12-10", 5000) == (4050.0, True)
     catalog = client.get("/catalog?sale=1").get_data(as_text=True)
     assert "data-sale-badge" in catalog and 'name="g" value="100"' in catalog and 'name="g" value="101"' not in catalog
@@ -188,10 +188,10 @@ def test_keep_leaves_an_own_price_as_it_is(tmp_path):
     conn.commit()
     client = app.test_client()
     tok = login(client)
-    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-12-10", goods_2="100").get_data(as_text=True)
+    page = post(client, "/prices/sale/preview", tok, until_stock="1", text=LIST, valid_from="2026-10-07", goods_2="100").get_data(as_text=True)
     assert 'value="keep" selected' in page
     plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
-    post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-12-10", goods_2="100", plan=plan)
+    post(client, "/prices/sale/apply", tok, until_stock="1", text=LIST, valid_from="2026-10-07", goods_2="100", plan=plan)
     assert active_settings(conn).price_overrides == {"%d:100" % first: ("price", 11955)}             # своя цена не тронута
     assert own_price_end.open_ends(conn) == {} and supplier_sale.list_sales(conn)[0]["mode"] == "keep"
 
@@ -266,7 +266,7 @@ def test_the_previous_own_price_comes_back_when_the_sale_ends(tmp_path):
     conn.commit()
     client = app.test_client()
     tok = login(client)
-    form = dict(text=LIST, valid_from="2026-12-10", goods_2="100", mode_2="manual", price_2="4990")
+    form = dict(text=LIST, valid_from="2026-10-07", goods_2="100", mode_2="manual", price_2="4990")
     page = post(client, "/prices/sale/preview", tok, until_stock="1", **form).get_data(as_text=True)
     plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
     post(client, "/prices/sale/apply", tok, until_stock="1", plan=plan, **form)
@@ -309,3 +309,13 @@ def test_no_end_is_refused_and_the_brands_are_one_list_with_km(tmp_path):
     assert km_auto.settings(conn)["brands"] == {"айкон": "ikon"}
     page = client.get("/prices/sale").get_data(as_text=True)
     assert "data-prices-tabs" in page and "Резкое изменение" in page and "айкон = ikon" in page
+
+
+def test_a_start_in_the_future_or_an_end_before_the_start_is_refused(tmp_path):
+    app, conn, _ = _app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    for form in (dict(valid_from="2026-10-08"), dict(valid_from="2026-10-05", until_day="2026-10-04")):
+        r = post(client, "/prices/sale/preview", tok, text=LIST, goods_2="100", until_stock="1", **form)
+        assert r.status_code == 302
+    assert supplier_sale.list_sales(conn) == [] and own_price_end.open_ends(conn) == {}
