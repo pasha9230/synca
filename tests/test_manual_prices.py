@@ -42,7 +42,7 @@ def _draft(client, tok, goods, accounts, **form):
     if r.status_code != 200:
         return r
     plan = re.search(r'name="plan" value="([0-9a-f]+)"', r.get_data(as_text=True)).group(1)
-    return _preview(client, tok, goods, accounts, step="draft", plan=plan, **form)
+    return _preview(client, tok, goods, accounts, step="draft", plan=plan, below_ok="1", **form)     # «Да, ниже закупки» (2026-12-10)
 
 
 def _changes(conn):

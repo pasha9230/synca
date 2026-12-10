@@ -171,6 +171,11 @@ def rollback(conn, to_version: int, now: str, author: str) -> int:
         conn.execute("UPDATE settings_active SET version_id = ? WHERE id = 1", (vid,))
         conn.execute("DELETE FROM app_state WHERE key = 'nav_pending_pairs'")
         _audit(conn, now, author, "settings_rollback", {"to_copy_of": to_version, "from": old_active, "to": vid})
+        from . import own_price_log                              # the own prices a rollback changes, «было → стало» (2026-12-10)
+        own = own_price_log.rollback_lines(old_raw.get("price_overrides"), json.loads(row[0]).get("price_overrides"))
+        if own:
+            _audit(conn, now, author, "own_price_rollback", {"to_copy_of": to_version, "to": vid, "changes": own[:2000],
+                                                             "more": max(0, len(own) - 2000)})
     return vid
 
 
