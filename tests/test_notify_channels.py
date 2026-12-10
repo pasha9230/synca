@@ -208,3 +208,22 @@ def test_the_panels_telegram_of_before_is_untouched(w):
     panel = sorted(m[2] for m in http.of("tg") if m[1] == PANEL_BOT)
     assert panel == ["1000", "2001"]                                         # the owner's chat and the partner's, as before
     assert [m[2] for m in http.of("tg") if m[1] == OWN_BOT] == ["555"]
+
+
+def test_an_avito_order_tied_to_a_chat_later_is_told_once_within_24_hours(w):
+    conn, box, http = w["conn"], w["box"], w["http"]
+    _all_on(conn, box, "vk", ["4242"])
+    nc.look_new(conn, box, NOW, http=http)
+    fresh = orders.create_card(conn, {"client_name": "Позже привязан", "source": "avito"}, NOW, "o", many_open=True)
+    old = orders.create_card(conn, {"client_name": "Старый", "source": "avito"}, "2026-12-08T10:00:00", "o", many_open=True)
+    conn.commit()
+    nc.look_new(conn, box, NOW, http=http)
+    assert http.of("vk") == []                                              # no chat yet: no news
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (fresh, w["petr"]["id"]))
+    conn.execute("UPDATE order_card SET avito_chat = 'x' WHERE id = ?", (old,))
+    conn.commit()
+    nc.look_new(conn, box, "2026-12-10T13:00:00", http=http)
+    texts = [m[3] for m in http.of("vk")]
+    assert len(texts) == 1 and "№%d — Авито (аккаунт %d" % (fresh, w["rust_acc"]) in texts[0]
+    nc.look_new(conn, box, "2026-12-10T13:01:00", http=http)
+    assert len(http.of("vk")) == 1                                          # once; the old one (over 24 h) never

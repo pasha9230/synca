@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
 from . import connections, store
@@ -353,6 +354,72 @@ def _orders(where: str):
     return rows
 
 
+AVITO_LINKED = ("(c.avito_chat != '' OR EXISTS (SELECT 1 FROM avito_call a WHERE a.order_id = c.id) "
+                "OR EXISTS (SELECT 1 FROM avito_chat h WHERE h.order_id = c.id))")
+WAIT = "notify_ch_avito_wait"       # app_state: JSON {order id: created_at} of the Avito orders not yet tied to a chat or call
+WAIT_SPAN = timedelta(hours=24)     # tied later (the coordinator 2026-12-10): the news once, when tied within 24 h of the making
+
+
+def _avito_orders(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
+    """The new Avito orders: tied to a chat or call — the news now; not yet — they wait (WAIT) for the tie within WAIT_SPAN."""
+    out, waiting = [], {}
+    for oid, created, linked in conn.execute(
+            "SELECT c.id, c.created_at, %s FROM order_card c WHERE c.id > ? AND c.id <= ? AND c.source = 'avito' "
+            "AND c.id NOT IN (SELECT into_order FROM order_merge) ORDER BY c.id" % AVITO_LINKED, (upto, top)).fetchall():
+        if linked:
+            out.append((oid, order_text(conn, oid, base)))
+        else:
+            waiting[str(oid)] = str(created or "")[:19]
+    if waiting:
+        found = _wait_read(conn)
+        old = store.get_state(conn, WAIT)
+        found.update(waiting)
+        _wait_write(conn, old, found)
+        conn.commit()
+    return out
+
+
+def _wait_read(conn) -> Dict[str, str]:
+    try:
+        found = json.loads(store.get_state(conn, WAIT) or "{}")
+    except ValueError:
+        found = {}
+    return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
+
+
+def _wait_write(conn, old: Optional[str], new: Dict[str, str]) -> bool:
+    """Write the waiting list only if nobody changed it meanwhile (of two callers one wins)."""
+    value = json.dumps(new, sort_keys=True)
+    if old is None:
+        return conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (WAIT, value)).rowcount == 1
+    return conn.execute("UPDATE app_state SET value = ? WHERE key = ? AND value = ?", (value, WAIT, old)).rowcount == 1
+
+
+def _avito_tied_later(conn, now: str, base: str) -> List[Tuple[int, str]]:
+    """The waiting Avito orders tied to a chat or call by now (the news once); older than WAIT_SPAN or gone — off the list, no news."""
+    old = store.get_state(conn, WAIT)
+    found = _wait_read(conn)
+    if not found:
+        return []
+    border = (datetime.fromisoformat(now[:19]) - WAIT_SPAN).isoformat(timespec="seconds")
+    keep, out = {}, []
+    for oid, created in found.items():
+        row = conn.execute("SELECT %s FROM order_card c WHERE c.id = ?" % AVITO_LINKED, (int(oid),)).fetchone()
+        if row is None or created < border:
+            continue
+        if row[0]:
+            out.append((int(oid), order_text(conn, int(oid), base)))
+        else:
+            keep[oid] = created
+    if keep == found:
+        return []
+    if not _wait_write(conn, old, keep):
+        conn.rollback()                                            # another caller took them
+        return []
+    conn.commit()
+    return out
+
+
 def _site_orders(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
     return [(r[0], order_text(conn, r[0], base)) for r in
             conn.execute("SELECT order_id FROM site_order WHERE order_id > ? AND order_id <= ? ORDER BY order_id", (upto, top)).fetchall()]
@@ -400,8 +467,7 @@ def _handovers(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
 
 # source -> (the news, SQL of the newest id, its rows)
 SOURCES = {
-    "order_avito": ("order_avito", "SELECT COALESCE(MAX(id), 0) FROM order_card", _orders("source = 'avito' AND (avito_chat != '' OR EXISTS (SELECT 1 FROM avito_call a WHERE a.order_id = c.id) "
-                                                                         "OR EXISTS (SELECT 1 FROM avito_chat h WHERE h.order_id = c.id))")),
+    "order_avito": ("order_avito", "SELECT COALESCE(MAX(id), 0) FROM order_card", _avito_orders),
     "order_bot": ("order_bot", "SELECT COALESCE(MAX(id), 0) FROM order_card", _orders("source = 'bot' AND created_by = 'bot'")),
     "order_site": ("order_site", "SELECT COALESCE(MAX(order_id), 0) FROM site_order", _site_orders),
     "order_b2b": ("order_b2b", "SELECT COALESCE(MAX(order_id), 0) FROM shop_order", _b2b_orders),
@@ -430,23 +496,27 @@ def look_new(conn, box, now: str, http: Transport = urllib_transport, base: str 
         print("уведомления по каналам: не проверено (%s)" % type(err).__name__, file=sys.stderr)
         return 0
     for source, (kind, newest, rows_of) in SOURCES.items():
+        rows: List[Tuple[int, str]] = []
         try:
             top = int(conn.execute(newest).fetchone()[0])
             key = UPTO + source
             upto = store.get_state(conn, key) or "0"
-            if top <= int(upto):
-                continue
-            if conn.execute("UPDATE app_state SET value = ? WHERE key = ? AND value = ?", (str(top), key, upto)).rowcount != 1:
-                conn.rollback()                                    # another caller took them
-                continue
-            conn.commit()
-            if kind not in wanted:
-                continue                                           # nobody wants them: the cursor moved, nothing piles up for later
-            rows = [r for r in rows_of(conn, int(upto), top, base) if r[1]]
+            if top > int(upto):
+                if conn.execute("UPDATE app_state SET value = ? WHERE key = ? AND value = ?", (str(top), key, upto)).rowcount == 1:
+                    conn.commit()
+                    if kind in wanted:                         # nobody wants them: the cursor moved, nothing piles up for later
+                        rows = [r for r in rows_of(conn, int(upto), top, base) if r[1]]
+                else:
+                    conn.rollback()                            # another caller took them
         except Exception as err:                                  # noqa: BLE001
             _rollback(conn)
             print("уведомления по каналам «%s»: не проверено (%s)" % (source, type(err).__name__), file=sys.stderr)
-            continue
+        if source == "order_avito" and kind in wanted:
+            try:
+                rows += [r for r in _avito_tied_later(conn, now, base) if r[1]]
+            except Exception as err:                              # noqa: BLE001
+                _rollback(conn)
+                print("уведомления по каналам: привязанные позже заказы Авито не проверены (%s)" % type(err).__name__, file=sys.stderr)
         texts = [t for _i, t in rows[:BATCH]]
         if len(rows) > BATCH:
             texts.append("%s: и ещё %d — смотрите в панели." % (EVENT_NAMES[kind], len(rows) - BATCH))
