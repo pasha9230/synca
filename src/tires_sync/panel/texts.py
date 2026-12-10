@@ -67,13 +67,13 @@ def audit_text(entry: dict) -> str:
     if action == "settings_rollback":
         return "Откат настроек к версии %s" % d.get("to_copy_of", "?")
     if action == "own_price_rollback":                                 # 2026-12-10: the own prices a rollback changed
-        items = [x for x in d.get("changes") or [] if isinstance(x, dict)]
-        more = len(items) - 5 + int(d.get("more") or 0)
+        items = [x for x in d.get("changes") if isinstance(x, dict)] if isinstance(d.get("changes"), list) else []
+        more = len(items) - 5 + (d.get("more") if isinstance(d.get("more"), int) else 0)
         return "Свои цены при откате к версии %s: %s%s" % (d.get("to_copy_of", "?"), "; ".join(
             "%s: %s → %s" % (x.get("key", "?"), _own(x.get("was")), _own(x.get("now"))) for x in items[:5]) or "—", "; ещё %d" % more if more > 0 else "")
     if action == "own_price_draft":                                    # 2026-12-10: who typed an own price into the draft
-        count = int(d.get("count") or 0)
-        goods = [str(g) for g in d.get("goods") or []]
+        count = d.get("count") if isinstance(d.get("count"), int) else 0
+        goods = [str(g) for g in d.get("goods") or []] if isinstance(d.get("goods"), list) else []
         return "Своя цена в черновик №%s (%s): %s — %s%s" % (d.get("draft") or "?", d.get("page") or "?", _own(d.get("value")),
                                                             ", ".join(goods[:5]) or "—", " и ещё %d" % (count - 5) if count > 5 else "")
     if action == "account_created":
