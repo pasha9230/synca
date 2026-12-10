@@ -83,8 +83,7 @@ def start(conn, d: dict, goods_id: str, items: dict, now: str) -> List[bot.Out]:
         return [{"text": "Этих шин уже нет в наличии. Подберём другие?", "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
     tire = found[0]
     state["co"] = {"goods": goods_id, "step": "qty"}
-    total = int(tire["offer"]["totalQty"])
-    buttons = [(label, data) for label, data, n in (("2 шт", "q:2", 2), ("4 шт", "q:4", 4)) if n <= total]
+    buttons = [("2 шт", "q:2"), ("4 шт", "q:4")]                # always both: the buttons never tell the stock
     return [{"text": "%s\nЦена: %s ₽ за 1 шт.\n\nСколько штук нужно?" % (tire["title"], _money(tire["offer"]["price"])),
              "buttons": [buttons + [("Другое", "q:other")], cancel_row()]}]
 
@@ -116,11 +115,7 @@ def quantity(conn, d: dict, value: str, items: dict, now: str) -> List[bot.Out]:
         co["step"] = "qty_other"
         return [{"text": "Можно заказать от 1 до %d шт. Если нужно больше, нажмите «Позвоните мне» — менеджер поможет." % QTY_MAX,
                  "buttons": [[("Позвоните мне", "call")], cancel_row()]}]
-    if qty > int(tire["offer"]["totalQty"]):                    # the exact stock is never told
-        co["step"] = "qty_other"
-        return [{"text": "Столько сейчас нет в наличии. Напишите меньшее количество или нажмите «Позвоните мне».",
-                 "buttons": [[("Позвоните мне", "call")], cancel_row()]}]
-    co["qty"] = qty
+    co["qty"] = qty                                             # more than in stock: taken, the manager tells (the stock is never told)
     return _ask_point(conn, d)
 
 
@@ -189,7 +184,10 @@ def summary(conn, d: dict, items: dict, lead: str = "") -> List[bot.Out]:
     qty = int(co["qty"])
     co.update(step="confirm", price=price, token=secrets.token_hex(8))
     lines = [lead] if lead else []
-    lines += ["Проверьте заказ:", tire["title"], "%d шт × %s ₽ = %s ₽" % (qty, _money(price), _money(price * qty)),
+    lines += ["Проверьте заказ:", tire["title"], "%d шт × %s ₽ = %s ₽" % (qty, _money(price), _money(price * qty))]
+    if qty > int(tire["offer"]["totalQty"]):
+        lines.append("Столько может не оказаться в наличии — менеджер уточнит.")
+    lines += [
               "Пункт выдачи: " + _point_line(_point(conn, co.get("point"))), "Имя: " + co["name"], "Телефон: " + clients.display(d["phone"]),
               "", CONFIRMED]
     return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])], [("Другой телефон", "ph:new"), ("Отменить", "co:x")]]}]
@@ -230,10 +228,6 @@ def confirm(conn, d: dict, token: str, items: dict, now: str) -> List[bot.Out]:
     tire = _tire(items, co)
     if tire is None:
         return _gone(state)
-    if int(co["qty"]) > int(tire["offer"]["totalQty"]):
-        co["step"] = "qty_other"
-        return [{"text": "Столько этих шин уже нет в наличии. Напишите меньшее количество или нажмите «Позвоните мне».",
-                 "buttons": [[("Позвоните мне", "call")], cancel_row()]}]
     if int(tire["offer"]["price"]) != int(co.get("price") or 0):
         return summary(conn, d, items, lead="Цена изменилась, проверьте ещё раз.")
     try:
@@ -257,11 +251,11 @@ def confirm(conn, d: dict, token: str, items: dict, now: str) -> List[bot.Out]:
 
 def accepted_text(conn, order_id: int, now: str) -> str:
     """«Клиенту в бот: заказ принят» of «Шаблонов сообщений»; switched off — only the number of the order (the bot must answer the press)."""
-    from . import message_texts, order_templates, orders
+    from . import bot_notify, message_texts, order_templates, orders
     if not message_texts.enabled(conn, message_texts.BOT_ACCEPTED):
         return "Заказ №%d оформлен." % order_id
     values = order_templates.values(conn, orders.get_card(conn, order_id), now)
-    return message_texts.text(conn, message_texts.BOT_ACCEPTED, **values).strip() or ("Заказ №%d оформлен." % order_id)
+    return bot_notify.clean(message_texts.text(conn, message_texts.BOT_ACCEPTED, **values)) or ("Заказ №%d оформлен." % order_id)
 
 
 def make(conn, d: dict, found: tuple, co: dict, now: str) -> int:

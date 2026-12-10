@@ -289,6 +289,10 @@ def test_a_failure_given_up_after_the_tries_is_noted_and_the_next_order_still_go
     assert got == ["556"]
     assert [n["delivered"] for n in site_api.notices_view(conn, first)][0] is False
     assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (first,)).fetchone()[0] == 1
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, "cancel"), second))
+    conn.commit()
+    bot_notify.tick(conn, at(), lambda t: sender)                                    # cancelled: nothing more to tell, no place taken
+    assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (second,)).fetchone()[0] == 3 and got == ["556"]
 
 
 def test_the_quantity_other_a_changed_price_cancel_and_the_day_limit(tmp_path):
@@ -298,12 +302,11 @@ def test_the_quantity_other_a_changed_price_cancel_and_the_day_limit(tmp_path):
     _d, outs = say(w, {"data": "q:other"})
     _d, outs = say(w, {"text": "40"})
     assert "от 1 до 20" in outs[0]["text"]
-    _d, outs = say(w, {"text": "6"})                                                 # 5 in stock: never told as a number
-    assert "нет в наличии" in outs[0]["text"] and "5" not in outs[0]["text"]
-    _d, outs = say(w, {"text": "3"})                                                 # one point: taken by itself
-    assert "Как к вам обращаться" in outs[0]["text"] and outs[0]["buttons"][0] == [("Иван Тестов", "nm:keep")]
+    _d, outs = say(w, {"text": "6"})                    # 5 in stock: taken, the manager tells — the stock is never told by a refusal
+    assert "Как к вам обращаться" in outs[0]["text"] and outs[0]["buttons"][0] == [("Иван Тестов", "nm:keep")]   # one point: by itself
     _d, outs = say(w, {"data": "nm:keep"})
     _d, outs = say(w, {"text": "+7 900 000-00-05"})
+    assert "может не оказаться в наличии" in outs[0]["text"] and "6 шт" in outs[0]["text"]
     token = ok_of(outs)
     d = bot.dialog(conn, "tg", "555", "", "", NOW)
     d["state"]["co"]["price"] = 1                                                     # the price changed meanwhile
