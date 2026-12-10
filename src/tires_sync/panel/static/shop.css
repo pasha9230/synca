@@ -35,6 +35,14 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-nav .sb-link .shop-count{margin-left:auto}
 .shop-nav .sb-link .wn-dot{margin-left:auto}
 .shop .shop-top-in{max-width:none}
+/* a tablet (721–1000px): the menu of icons only, like a point's folded one — the catalog keeps its width */
+@media (min-width:721px) and (max-width:1000px){
+  .shop-app{grid-template-columns:72px minmax(0,1fr)}
+  .shop .shop-menu{padding:16px 8px}
+  .shop-nav .sb-link{font-size:0;justify-content:center;padding:10px 0}
+  .shop-nav .sb-link .shop-count{position:absolute;top:2px;right:4px;font-size:10px;line-height:16px;padding:0 5px;margin:0}
+  .shop-nav .sb-link .wn-dot{position:absolute;top:6px;right:10px;margin:0}
+}
 .shop-top-right{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap}
 .shop-top-right form{margin:0}
 .shop-me{color:var(--cl-text-2)}

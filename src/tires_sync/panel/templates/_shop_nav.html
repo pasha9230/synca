@@ -6,12 +6,12 @@
   {"href": "/shop", "icon": "tire", "label": "Каталог", "exact": True, "bar": True, "tour": "nav-catalog"},
   {"href": "/shop/cart", "icon": "cart", "label": "Корзина", "bar": True, "count": cart_count, "tour": "cart"},
   {"href": "/shop/orders", "icon": "clipboard", "label": "Мои заказы", "bar": True, "count": orders_count, "count_title": "Заказы в работе"},
-  {"href": "/shop/shares", "icon": "send", "label": "Мои подборки", "tour": "shares"},
+  {"href": "/shop/shares", "icon": "send", "label": "Мои подборки", "also": ("/shop/share/",), "tour": "shares"},
   {"href": "/shop/requests", "icon": "inbox", "label": "Заявки покупателей", "count": requests_new, "tour": "requests"},
   {"href": "/shop/calc", "icon": "sliders", "label": "Калькулятор", "tour": "calc"},
   {"href": "/whats-new", "icon": "sparkle", "label": "Что нового", "bar": True, "dot": whatsnew_dot()},
-  {"href": "/shop/profile", "icon": "user", "label": "Личный кабинет", "bar": True, "also": "/account"},
+  {"href": "/shop/profile", "icon": "user", "label": "Личный кабинет", "bar": True, "also": ("/account", "/shop/prices")},
 ] + (shop_nav_extra if shop_nav_extra is defined else []) %}
 <nav class="shop-nav" aria-label="Разделы" data-tour="shop-nav">
-{% for it in items %}{% set on = (p == it.href) if it.exact else (p.startswith(it.href) or (it.also and p.startswith(it.also))) %}<a href="{{ it.href }}" class="sb-link{% if on %} is-active{% endif %}"{% if on %} aria-current="page"{% endif %}{% if not it.bar %} data-side-only{% endif %}{% if it.tour %} data-tour="{{ it.tour }}"{% endif %}>{{ icon(it.icon) }}<span>{{ it.label }}</span>{% if it.count %} <b class="shop-count"{% if it.count_title %} title="{{ it.count_title }}"{% endif %}>{{ it.count }}</b>{% endif %}{% if it.dot %}<i class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></i>{% endif %}</a>
+{% for it in items %}{% set on = (p == it.href) if it.exact else (p.startswith(it.href) or (it.also and p.startswith(it.also))) %}<a href="{{ it.href }}" class="sb-link{% if on %} is-active{% endif %}"{% if on %} aria-current="page"{% endif %}{% if not it.bar %} data-side-only{% endif %} title="{{ it.label }}"{% if it.tour %} data-tour="{{ it.tour }}"{% endif %}>{{ icon(it.icon) }}<span>{{ it.label }}</span>{% if it.count %} <b class="shop-count"{% if it.count_title %} title="{{ it.count_title }}"{% endif %}>{{ it.count }}</b>{% endif %}{% if it.dot %}<i class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></i>{% endif %}</a>
 {% endfor %}</nav>
