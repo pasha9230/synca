@@ -42,6 +42,7 @@ def register(app) -> None:
         f = _filters(request.args)
         found = price_tools.filtered(parsed.offers, f["q"], f["brand"], f["season"], f["diameter"]) if any(f.values()) else []
         return render_template("prices_bulk.html", tab="bulk", f=f, found=found[:SHOWN], total=len(found), limit=1000,
+                               all_ids=[o.goods_id for o in found[:1000]],             # every position of the filter goes to the press
                                accounts=connections.list_feed_accounts(conn), back=request.full_path.rstrip("?"),
                                **dict(dict(lines=None, bad=[], text="", until_day="", until_stock=False), **kw))
 

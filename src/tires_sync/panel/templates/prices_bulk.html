@@ -35,7 +35,7 @@
 <button class="btn btn--secondary">Найти</button></form>
 {% if total %}<p class="small">Найдено позиций: {{ total }}{% if total > found|length %} (показаны первые {{ found|length }}){% endif %}.{% if total > limit %} <span class="text-err">За раз — не больше {{ limit }}: сузьте фильтр.</span>{% endif %}</p>
 {% if can_post("catalog_own_price_bulk") and total <= limit %}<form method="post" action="/catalog/own-price/bulk" class="stack" data-prices-filter-bulk><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ back }}">
-{% for o in found %}<input type="hidden" name="g" value="{{ o.goods_id }}">{% endfor %}
+{% for g in all_ids %}<input type="hidden" name="g" value="{{ g }}">{% endfor %}
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap"><label><input type="radio" name="base" value="purchase" checked> от закупки</label><label><input type="radio" name="base" value="own"> от своей цены</label>
 <label><input type="radio" name="side" value="up" checked> наценка (+)</label><label><input type="radio" name="side" value="down"> уценка (−)</label>
 <label><input type="radio" name="unit" value="pct" checked> в %</label><label><input type="radio" name="unit" value="rub"> в ₽</label>

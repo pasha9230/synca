@@ -81,7 +81,7 @@ def file_text(data: bytes, name: str) -> str:
                 break
         return "\n".join(lines)
     if not lower.endswith((".csv", ".tsv", ".txt")):
-        raise ValueError("Файл распродажи: .xlsx, .csv или .tsv.")
+        raise ValueError("Файл: .xlsx, .csv или .tsv.")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:

@@ -82,3 +82,26 @@ def test_the_export_with_the_fields_chosen(tmp_path):
     r = client.get("/prices/export?fmt=csv&c=code&c=stock")
     text = r.data.decode("utf-8-sig")
     assert text.splitlines()[0] == "Код;Остаток поставщика" and len(text.splitlines()) == 5
+
+
+def test_a_price_with_spaces_or_a_dash_is_read_whole_and_a_fraction_is_refused():
+    rows, bad = price_tools.parse_prices("TS72253 — 11 990\nTS2 11 990\nTS1 11990,50\n")
+    assert [(r["code"], r["price"]) for r in rows] == [("TS72253", 11990), ("TS2", 11990)] and len(bad) == 1
+
+
+def test_a_code_two_positions_share_is_not_applied():
+    class O:
+        def __init__(self, code):
+            self.code = code
+    rows = price_tools.match_codes([{"line": 1, "code": "TS1", "price": 5000}, {"line": 2, "code": "101", "price": 5000}],
+                                   {"100": O("TS1"), "101": O("TS1")})
+    assert rows[0]["goods"] is None and rows[0]["ambiguous"] == 2 and rows[1]["goods"] == "101"
+
+
+def test_the_filter_hands_all_its_positions_not_only_the_shown(tmp_path, monkeypatch):
+    from tires_sync.panel import routes_prices_tools
+    monkeypatch.setattr(routes_prices_tools, "SHOWN", 1)
+    app, conn, _ = _app(tmp_path)
+    client, _tok = _owner(app)
+    page = client.get("/prices/bulk?brand=Ikon").get_data(as_text=True)
+    assert "показаны первые 1" in page and page.count('type="hidden" name="g"') == 2

@@ -32,8 +32,12 @@ def parse_prices(text: str) -> Tuple[List[dict], List[str]]:
     for n, line in enumerate(str(text or "").splitlines(), 1):
         if not line.strip():
             continue
-        cells = [c.strip() for c in (line.split("\t") if "\t" in line else line.split(";") if ";" in line else re.split(r"[\s,]+", line.strip()))]
-        cells = [c for c in cells if c]
+        if "\t" in line or ";" in line:
+            cells = [c.strip() for c in (line.split("\t") if "\t" in line else line.split(";"))]
+            cells = [c for c in cells if c]
+        else:                                             # «TS72253 — 11 990»: the code is the first word, the price all after it
+            head, _, rest = line.strip().partition(" ")
+            cells = [head, rest.replace("—", "").replace("-", "").strip()] if rest.strip() else [head]
         price = _num(cells[-1]) if len(cells) >= 2 else None
         if price is None or not cells[0]:
             if n == 1:
@@ -50,31 +54,44 @@ def parse_prices(text: str) -> Tuple[List[dict], List[str]]:
 
 
 def match_codes(rows: List[dict], offers: Dict[str, object]) -> List[dict]:
-    by_code = {}
+    """The position of each row: its number (goods id) first, else the supplier's code — one position only; a code two positions share
+    is «неоднозначен» and the row is not applied."""
+    by_id = {str(gid).upper(): gid for gid in offers}
+    by_code: Dict[str, List[str]] = {}
     for gid, offer in offers.items():
-        by_code.setdefault(str(gid).upper(), gid)
         if getattr(offer, "code", ""):
-            by_code.setdefault(str(offer.code).strip().upper(), gid)
-    return [dict(r, goods=by_code.get(r["code"].strip().upper())) for r in rows]
+            by_code.setdefault(str(offer.code).strip().upper(), []).append(gid)
+    out = []
+    for r in rows:
+        key = r["code"].strip().upper()
+        if key in by_id:
+            out.append(dict(r, goods=by_id[key], ambiguous=0))
+        else:
+            found = by_code.get(key, [])
+            out.append(dict(r, goods=found[0] if len(found) == 1 else None, ambiguous=len(found) if len(found) > 1 else 0))
+    return out
 
 
 def preview(conn, general, rows: List[dict], offers: Dict[str, object]) -> List[dict]:
     """«было → станет» of each row: our price now in each feed account, the price of the file after; below the purchase marked."""
     from .pricing import position_price
+    import math
     accounts = connections.list_feed_accounts(conn)
     effs = {a["id"]: connections.effective_settings(conn, a["id"], general) for a in accounts}
+    names = {a["id"]: connections.display_name(conn, a["id"]) for a in accounts}
     out = []
     for r in rows:
         line = dict(r, offer=None, accounts=[], below=0, needs="")
         if not r["goods"]:
-            line["needs"] = "код не найден в выгрузке"
+            line["needs"] = ("код неоднозначен: %d позиции с таким кодом — укажите номер позиции" % r["ambiguous"] if r.get("ambiguous")
+                             else "код не найден в выгрузке")
             out.append(line)
             continue
         offer = offers[r["goods"]]
         cost = float(offer.base_price or 0)
-        line.update(offer=offer, purchase=cost, stock=offer.stock, below=int(round(cost - r["price"])) if cost > r["price"] else 0)
+        line.update(offer=offer, purchase=cost, stock=offer.stock, below=int(math.ceil(cost - r["price"])) if cost > r["price"] else 0)
         for a in accounts:
-            line["accounts"].append({"id": a["id"], "name": connections.display_name(conn, a["id"]),
+            line["accounts"].append({"id": a["id"], "name": names[a["id"]],
                                      "was": position_price(offer, effs[a["id"]]), "now": r["price"]})
         out.append(line)
     return out
@@ -137,9 +154,11 @@ def columns(conn, settings) -> List[Tuple[str, str, Callable]]:
     sales = {s["goods_id"]: s for s in supplier_sale.list_sales(conn, 5000) if not s["ended_day"]}
     on_sale = supplier_sale.active_ids(conn)
 
+    names = {a["id"]: connections.display_name(conn, a["id"]) for a in accounts}
+
     def own_text(o):
         from .panel.service import own_price_text
-        texts = ["%s: %s" % (connections.display_name(conn, a["id"]), own_price_text(own["%d:%s" % (a["id"], o.goods_id)]))
+        texts = ["%s: %s" % (names[a["id"]], own_price_text(own["%d:%s" % (a["id"], o.goods_id)]))
                  for a in accounts if "%d:%s" % (a["id"], o.goods_id) in own]
         return "; ".join(texts)
 
@@ -166,7 +185,7 @@ def table(cols, offers: Iterable[object], keys: Iterable[str]) -> Tuple[List[str
 
 
 def _cell(value):
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@"):
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + value
     return "" if value is None else value
 
