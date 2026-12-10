@@ -10,6 +10,8 @@ from datetime import date
 from flask import abort, flash, make_response, redirect, render_template, request
 
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
+from .. import b2b_export
+from . import export_view
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
@@ -48,7 +50,8 @@ def _waiting_values(conn, login: str, back: str) -> dict:
     from .. import b2b_cash
     return {"waiting": money.waiting(conn, login), "wallets": money.wallets(conn), "wallet0": money.default_wallet(conn), "pay_back": back,
             "pay_one": bool(login), "cash_due": [c for c in b2b_cash.due(conn, login) if login or c["due"] > money.CENT],
-            "cash_received": b2b_cash.received(conn, login) if login else [], "cash_wallets": b2b_cash.wallets(conn)}
+            "cash_received": b2b_cash.received(conn, login) if login else [], "cash_wallets": b2b_cash.wallets(conn),
+            "xport_waiting": export_view.window(b2b_export.WAITING, "/b2b/waiting/export", [("login", login)] if login else [])}
 
 
 ORDER_GROUPS = {"active": "Активные", "waiting": "Ждут оплаты", "paid": "Оплаченные"}
@@ -99,9 +102,8 @@ def register(app) -> None:
 
     # ---- the section ----------------------------------------------------------------------------------------------------------------
 
-    @app.route("/b2b")
-    def b2b_page():
-        conn = get_conn()
+    def _b2b_list(conn):
+        """The clients of «B2B → Клиенты» under the filters of the address, their money and the filters read."""
         from .routes_orders import local_iso
         f = {k: request.args.get(k, "").strip() for k in ("q", "status", "kind", "level", "manager")}
         clients = b2b.list_clients(conn, **f)
@@ -110,7 +112,36 @@ def register(app) -> None:
         if debtors:
             clients = [c for c in clients if cash[c["login"]]["debt"] > 0]
         f["debt"] = "1" if debtors else ""
+        return clients, cash, f
+
+    @app.route("/b2b/export")
+    def b2b_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): the clients of the list under its filters."""
+        conn = get_conn()
+        clients, cash, _ = _b2b_list(conn)
+        try:
+            return export_view.send(b2b_export.CLIENTS, lambda fields: b2b_export.client_rows(clients, cash, b2b.KINDS, _names(conn)))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/b2b")
+
+    @app.route("/b2b/waiting/export")
+    def b2b_waiting_export():
+        """«Выгрузить» of «Ждут оплаты»: of all the clients, or of one (`login`, its card)."""
+        conn = get_conn()
+        rows = money.waiting(conn, request.args.get("login", "").strip()[:60])
+        try:
+            return export_view.send(b2b_export.WAITING, lambda fields: b2b_export.waiting_rows(rows))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/b2b#waiting")
+
+    @app.route("/b2b")
+    def b2b_page():
+        conn = get_conn()
+        clients, cash, f = _b2b_list(conn)
         return render_template("b2b_clients.html", **_waiting_values(conn, "", "/b2b#waiting"), clients=clients, cash=cash, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
+                               xport=export_view.window(b2b_export.CLIENTS, "/b2b/export"),
                                staff=b2b.staff(conn), names=_names(conn), kinds=b2b.KINDS, statuses=b2b.STATUSES,
                                **section_values(conn, "clients"))
 

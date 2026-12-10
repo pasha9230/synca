@@ -1,5 +1,6 @@
 {# «Заказы → Списание КМ» (routes_km, km_queue; the owner 2026-12-07, stage 1): «Обзор», «К списанию», «Не реализовано». #}
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% from "_km_peek.html" import peek_table %}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block title %}Списание КМ · Tires Sync{% endblock %}
@@ -44,7 +45,7 @@
 <a class="btn btn--xs {{ 'btn--primary' if f.code == 'shipped' else 'btn--secondary' }}" href="/orders/km?{{ qs(st=('' if f.code == 'shipped' else 'shipped')) }}">Отправлен в ТК</a>
 <a class="btn btn--xs {{ 'btn--primary' if f.old else 'btn--secondary' }}" href="/orders/km?{{ qs(old=(not f.old)) }}">Старше {{ old_days }} дней</a>
 <form method="get" action="/orders/km" class="inline"><input type="hidden" name="tab" value="queue">{% if f.point_id %}<input type="hidden" name="p" value="{{ f.point_id }}">{% endif %}{% if f.code %}<input type="hidden" name="st" value="{{ f.code }}">{% endif %}{% if f.old %}<input type="hidden" name="old" value="1">{% endif %}<input class="input input--sm" name="q" value="{{ f.query }}" placeholder="№ MIM / размер" aria-label="Поиск по № MIM или размеру"> <button class="btn btn--secondary btn--xs">Найти</button></form>
-<a class="btn btn--secondary btn--xs" href="/orders/km/export.xlsx?{{ qs() }}">Excel списка</a>
+{{ export_button(xport, label="Выгрузить список", cls="btn btn--secondary btn--xs") }}
 </div>
 <form method="post" id="km-queue"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <section class="card"><div class="table-x"><table class="table" data-km-queue>
@@ -196,8 +197,8 @@
 <label class="field"><span class="label">Файл</span><select class="input input--sm" name="file" data-km-done-file><option value="">любой</option>{% for i in done_files %}<option value="{{ i }}"{% if df.file_id == i %} selected{% endif %}>Файл №{{ i }}</option>{% endfor %}</select></label>
 <button class="btn btn--secondary btn--xs">Показать</button>
 <a class="btn btn--secondary btn--xs" href="/orders/km?tab=done">Сбросить</a>
-<a class="btn btn--secondary btn--xs" href="/orders/km/done.xlsx?q={{ df.query|urlencode }}&amp;from={{ df.since }}&amp;to={{ df.until }}&amp;how={{ df.method }}{% if df.file_id %}&amp;file={{ df.file_id }}{% endif %}">Excel</a>
 </form>
+{{ export_button(xport_done, cls="btn btn--secondary btn--xs") }}
 {% if can_post("orders_km_unmark") %}<form method="post" action="/orders/km/unmark"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
 <section class="card"><div class="table-x"><table class="table" data-km-done>
 <thead><tr>{% if can_post("orders_km_unmark") %}<th><input type="checkbox" data-check-all="order" title="Выбрать все" aria-label="Выбрать все"></th>{% endif %}<th>№ MIM</th><th>Позиции</th><th>Точка</th><th>Шт</th><th>Дата отметки</th><th>Как отмечено</th><th>Кто</th></tr></thead><tbody>

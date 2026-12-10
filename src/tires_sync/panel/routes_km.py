@@ -10,6 +10,8 @@ from flask import abort, flash, redirect, render_template, request
 from .. import mail_book
 from .. import km_auto, km_done, km_edited, km_files, km_mark, km_queue, order_points as points_store
 from ..orders import OrderError
+from .. import km_export
+from . import export_view
 from .common import author, get_conn, has_right, login_required
 from .routes_orders import local_iso, local_now
 
@@ -124,6 +126,8 @@ def register(app) -> None:
             unreal = km_queue.unrealized(conn, today)
             data.update(unreal=unreal, unreal_shown=[r for r in unreal if r["kind"] == kind] if kind else unreal,
                         counts=km_queue.unreal_counts(unreal))
+        data.update(xport=export_view.window(km_export.QUEUE, "/orders/km/export.xlsx"),
+                    xport_done=export_view.window(km_export.DONE, "/orders/km/done.xlsx"))
         return render_template("orders_km.html", **data)
 
     @app.route("/orders/km/export.xlsx")
@@ -131,15 +135,12 @@ def register(app) -> None:
     def orders_km_export():
         if not has_right(LOOK):
             abort(403)
-        try:
-            data = km_queue.export(km_queue.filtered(km_queue.queue(get_conn(), local_now().date(), with_bonus=True), **_filters()))
+        rows = km_queue.filtered(km_queue.queue(get_conn(), local_now().date(), with_bonus=True), **_filters())
+        try:                                          # «Выгрузить» (export_any, 2026-12-10): the old columns by default, the bonus with money only
+            return export_view.send(km_export.QUEUE, lambda fields: km_export.queue_rows(rows), total=km_export.queue_total(rows))
         except ImportError:
             flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
             return redirect("/orders/km?tab=queue")
-        resp = app.response_class(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp.headers["Content-Disposition"] = 'attachment; filename="km-%s.xlsx"' % local_now().date().isoformat()
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
 
     @app.route("/orders/km/done.xlsx")
     @login_required
@@ -147,15 +148,12 @@ def register(app) -> None:
         """«Списано» → «Excel» of the rows as filtered."""
         if not has_right(LOOK):
             abort(403)
+        rows = km_done.filtered(km_done.written(get_conn(), local_now().date()), **_done_filters())
         try:
-            data = km_done.export(km_done.filtered(km_done.written(get_conn(), local_now().date()), **_done_filters()))
+            return export_view.send(km_export.DONE, lambda fields: km_export.done_rows(rows), total=km_export.done_total(rows))
         except ImportError:
             flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
             return redirect("/orders/km?tab=done")
-        resp = app.response_class(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp.headers["Content-Disposition"] = 'attachment; filename="km-spisano-%s.xlsx"' % local_now().date().isoformat()
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
 
     @app.route("/orders/km/unmark", methods=["POST"])
     @login_required

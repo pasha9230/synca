@@ -89,7 +89,7 @@
 {% endmacro %}
 
 <header class="rv-top">
-<h1>Отзывы</h1>
+<h1>Отзывы</h1>{% if xport %}{% from "_export.html" import export_button %}{{ export_button(xport, cls="btn btn--secondary btn--sm") }}{% endif %}
 {% if tab == "reviews" and account and account.flags.load_on %}<span class="small muted rv-loaded">{% if account.rating.fetched_at %}загружено {{ account.rating.fetched_at|short_dt }}{% else %}ещё не загружено{% endif %}</span>
 <form method="post" action="/reviews/refresh" class="inline" data-once>{{ hidden() }}<input type="hidden" name="account" value="{{ account.id }}"><button class="btn btn--secondary btn--sm">{{ icon("refresh") }}Обновить</button></form>{% endif %}
 </header>

@@ -8,6 +8,7 @@ from urllib.parse import quote, urlencode
 from flask import Response, abort, flash, redirect, render_template, request, session
 
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
+from . import export_view
 from .common import author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _names, _period, _who
 from .routes_orders import local_iso
@@ -82,7 +83,7 @@ def register(app) -> None:
                 edit = None
         data = fs.settings(conn)
         totals = {k: round(sum(r["amount"] for r in rows if r["kind"] == k), 2) for k in fl.KINDS}
-        return render_template("finance_ledger.html", tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
+        return render_template("finance_ledger.html", xport=export_view.window(fl.journal_spec(), PAGE + "/export.xlsx"), tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
                                wallets=fl.wallets(conn), kinds=fl.KINDS, articles=fl.articles(conn), data=data, edit=edit,
                                history=history, history_of=wanted if history or request.args.get("history") else "", names=_names(conn),
                                split_label=fs.split_label, columns=fl.BULK_COLUMNS, bulk=request.args.get("bulk", ""))
@@ -169,7 +170,12 @@ def register(app) -> None:
         conn = get_conn()
         start, end = _period(request.args, local_iso()[:10])
         rows = fl.filtered(fl.entries(conn, start, end), **_filters(request.args))
-        return _xlsx(fl.journal_xlsx(rows, start, end), "zhurnal_%s_%s.xlsx" % (start, end))
+        try:                                                          # «Выгрузить» (export_any, 2026-12-10): the fields chosen, the old file by default
+            return export_view.send(fl.journal_spec(), lambda fields: fl.journal_rows(rows), "zhurnal_%s_%s" % (start, end),
+                                    caption="Журнал операций %s–%s" % (fl._ru_day(start), fl._ru_day(end)), dated=False)
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PAGE)
 
     @app.route(DDS)
     @login_required

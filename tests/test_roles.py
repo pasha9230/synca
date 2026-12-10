@@ -445,6 +445,7 @@ def test_the_forms_of_the_client_are_only_the_own_password():
                        "shop_order_cancel",                                                   # its own early order cancelled (the owner 2026-10-31)
                        "shop_columns",                                                        # «Колонки» of its own table (the owner 2026-11-09)
                        "shop_filters_view",                                                   # «Вид 1 / Вид 2» of its own filters (the owner 2026-11-10)
+                       "shop_export_file", "shop_orders_export",                              # «Выгрузить» of its own rows (GET only, 2026-12-10)
                        "whatsnew_page"}                                                       # «Что нового» (GET only; the owner 2026-11-02)
 
 
