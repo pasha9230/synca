@@ -49,7 +49,7 @@
 <form method="post" id="km-queue"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <section class="card"><div class="table-x"><table class="table" data-km-queue>
 <thead><tr>{% if can_post("orders_km_mark_ids") %}<th><input type="checkbox" data-check-all="order" title="Выбрать все" aria-label="Выбрать все"></th>{% endif %}<th>№ MIM</th><th>Дата</th><th>Точка</th><th>Позиции</th><th>Шт</th><th>Этап</th><th>Ждёт</th><th>{{ bonus_head }}</th></tr></thead><tbody>
-{% for r in shown %}<tr data-km-row="{{ r.id }}">{% if can_post("orders_km_mark_ids") %}<td><input type="checkbox" name="order" value="{{ r.id }}" aria-label="Заказ №{{ r.id }}"></td>{% endif %}
+{% for r in shown %}<tr data-km-row="{{ r.id }}">{% if can_post("orders_km_mark_ids") %}<td><input type="checkbox" class="chk-sq" name="order" value="{{ r.id }}" aria-label="Заказ №{{ r.id }}"></td>{% endif %}
 <td>{{ r.number }}<div class="small"><a href="/orders/{{ r.id }}">№{{ r.id }}</a>{% if r.row_of %} · строка таблицы: заказ №{{ r.row_of }}{% endif %}</div></td>
 <td class="nowrap">{{ r.since|day }}</td><td>{{ r.point or "—" }}</td><td class="small">{{ r["items"]|join("; ") or "—" }}</td><td>{{ r.pieces }}</td><td>{{ r.stage }}</td>
 <td class="nowrap{% if r.days is not none and r.days > old_days %} text-err{% endif %}">{% if r.days is not none %}{{ r.days }} дн{% else %}—{% endif %}</td>
@@ -201,7 +201,7 @@
 {% if can_post("orders_km_unmark") %}<form method="post" action="/orders/km/unmark"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
 <section class="card"><div class="table-x"><table class="table" data-km-done>
 <thead><tr>{% if can_post("orders_km_unmark") %}<th><input type="checkbox" data-check-all="order" title="Выбрать все" aria-label="Выбрать все"></th>{% endif %}<th>№ MIM</th><th>Позиции</th><th>Точка</th><th>Шт</th><th>Дата отметки</th><th>Как отмечено</th><th>Кто</th></tr></thead><tbody>
-{% for r in shown %}<tr data-km-done-row="{{ r.id }}" data-km-how="{{ r.method }}">{% if can_post("orders_km_unmark") %}<td><input type="checkbox" name="order" value="{{ r.id }}" aria-label="Заказ №{{ r.id }}"></td>{% endif %}
+{% for r in shown %}<tr data-km-done-row="{{ r.id }}" data-km-how="{{ r.method }}">{% if can_post("orders_km_unmark") %}<td><input type="checkbox" class="chk-sq" name="order" value="{{ r.id }}" aria-label="Заказ №{{ r.id }}"></td>{% endif %}
 <td>{{ r.number or "без № MIM" }}<div class="small"><a href="/orders/{{ r.id }}">№{{ r.id }}</a></div></td><td class="small">{{ r["items"]|join("; ") or "—" }}</td><td>{{ r.point or "—" }}</td><td>{{ r.pieces }}</td><td class="nowrap">{{ r.day|day }}</td>
 <td>{% if r.file_id %}<a href="/orders/km/files/{{ r.file_id }}">{{ r.how }}</a>{% else %}{{ r.how }}{% endif %}</td><td>{{ r.who or "—" }}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">Здесь пусто.</td></tr>{% endfor %}

@@ -666,3 +666,5 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop-sheet-x{position:absolute;top:10px;right:10px;display:flex;width:44px;height:44px;align-items:center;justify-content:center;border-radius:6px;color:var(--cl-text-3);background:#fff;z-index:1}
 .shop-sheet-name{margin:0;font-size:18px;font-weight:400}
 .shop-buyer .shop-buyer-hint{margin:0}
+/* тумблеры вместо галочек: включённый — в цвете панели клиента (panel.css, --sw-on) */
+body.shop{--sw-on:var(--cl-primary)}
