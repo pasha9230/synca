@@ -9,6 +9,7 @@ from .. import analytics, daily_summary, new_filter, order_alerts, staging, stor
 from ..settings_store import active_settings, get_active
 from .common import SECTION_OF, author, can, current_user, get_conn, has_right, login_required, now, now_iso
 from .data import load_merged, load_reference
+from ..transport import urllib_transport
 from . import service
 
 
@@ -81,7 +82,7 @@ def register(app) -> None:
         from .. import office_notify
         mine = office_notify.get(conn, current_user()["login"]) if current_user()["role"] != "point" else None
         from .. import telegram_news
-        return render_template("settings_notify.html", tab="notify", summary_on=daily_summary.is_on(conn), mine=mine,
+        return render_template("settings_notify.html", tab="notify", ntab="main", summary_on=daily_summary.is_on(conn), mine=mine,
                                news=telegram_news.switches(conn), **values)
 
     @app.route("/settings/notify/telegram", methods=["POST"])
@@ -96,6 +97,74 @@ def register(app) -> None:
         telegram_news.set_on(get_conn(), kind, on, now_iso(), author())
         flash("«%s» в Telegram: %s." % (telegram_news.KINDS[kind], "включено" if on else "выключено"))
         return redirect("/settings/notify")
+
+    # ---- «Настройки → Уведомления → Каналы» (notify_channels, the owner 2026-12-10) --------------------------------------------------
+    def _channels_page(found_ids=None):
+        from .. import notify_channels as nc, telegram_news
+        conn = get_conn()
+        on = {k: telegram_news.is_on(conn, k) for k in telegram_news.KINDS}
+        builtin = {"handover": "✓" if on.get("handover") else "выкл", "order_b2b": "✓" if on.get("b2b_order") else "выкл",
+                   "km": "✓" if on.get("km") else "выкл", "critical": "✓ всегда"}
+        return render_template("settings_notify_channels.html", tab="notify", ntab="channels", events=nc.EVENTS,
+                               channels=nc.channel_rows(conn, app.config.get("SECRET_BOX")), builtin=builtin, found_ids=found_ids,
+                               whatsapp_note=nc.WHATSAPP_NOTE)
+
+    def _channel_owner(name):
+        from .. import notify_channels as nc
+        if name not in nc.CHANNELS:
+            abort(404)
+        if current_user()["role"] != "owner":                    # keys and recipients: the owner only (the partner looks)
+            abort(403)
+
+    @app.route("/settings/notify/channels")
+    @login_required
+    def settings_notify_channels():
+        if not can("setup"):
+            abort(403)
+        return _channels_page()
+
+    @app.route("/settings/notify/channels/<name>", methods=["POST"])
+    @login_required
+    def settings_notify_channel_save(name):
+        from .. import notify_channels as nc
+        _channel_owner(name)
+        conn = get_conn()
+        form = request.form
+        try:
+            to = nc.recipients_of(name, form.get("to", ""))
+            nc.save(conn, app.config.get("SECRET_BOX"), name, form.get("on") == "1", to,
+                    {k: form.get("kind_" + k) == "1" for k, _ in nc.EVENTS}, now_iso(), author(),
+                    url=form.get("url") if name == "whatsapp" else None, token=None if name == "vk" else form.get("token", ""))
+        except nc.ChannelError as err:
+            conn.rollback()
+            flash(str(err), "error")
+            return redirect("/settings/notify/channels#ch-" + name)
+        flash("«%s»: сохранено." % nc.CHANNELS[name])
+        return redirect("/settings/notify/channels#ch-" + name)
+
+    @app.route("/settings/notify/channels/<name>/test", methods=["POST"])
+    @login_required
+    def settings_notify_channel_test(name):
+        from .. import notify_channels as nc
+        _channel_owner(name)
+        got = nc.test(get_conn(), app.config.get("SECRET_BOX"), name, now_iso(), http=app.config.get("TG_HTTP") or urllib_transport)
+        if got["sent"] and not got["failed"]:
+            flash("«%s»: тестовое сообщение отправлено (%d)." % (nc.CHANNELS[name], got["sent"]))
+        else:
+            flash("«%s»: не отправлено — %s" % (nc.CHANNELS[name], "; ".join(got["failed"])[:300]), "error")
+        return redirect("/settings/notify/channels#ch-" + name)
+
+    @app.route("/settings/notify/channels/telegram/chat-ids", methods=["POST"])
+    @login_required
+    def settings_notify_channel_chat_ids():
+        from .. import notify_channels as nc
+        _channel_owner("telegram")
+        try:
+            found = nc.chat_ids(get_conn(), app.config.get("SECRET_BOX"), http=app.config.get("TG_HTTP") or urllib_transport)
+        except nc.ChannelError as err:
+            flash(str(err), "error")
+            return redirect("/settings/notify/channels#ch-telegram")
+        return _channels_page(found_ids=found)
 
     @app.route("/settings/notify/mine", methods=["POST"])
     @login_required

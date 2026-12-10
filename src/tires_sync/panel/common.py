@@ -283,7 +283,8 @@ for _section, _endpoints in {
                   "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
-    "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",      # a draft shows the markups: the owner's
+    "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",
+              "settings_notify_channels", "settings_notify_channel_save", "settings_notify_channel_test", "settings_notify_channel_chat_ids",      # a draft shows the markups: the owner's
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
               "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices", "settings_channel_terms",
