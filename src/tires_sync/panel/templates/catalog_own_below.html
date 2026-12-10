@@ -3,7 +3,7 @@
 {% block title %}Своя цена ниже закупки · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Своя цена ниже закупки</h1><p class="sub">Применённые свои цены, которые сейчас ниже закупки у поставщика (за 1 шт.). Цены здесь не меняются.</p></div>
-<div class="row"><a class="btn btn--secondary" href="/catalog/own-below.xlsx" data-own-below-xlsx>Скачать Excel</a> <a class="btn btn--secondary" href="/catalog?own_below=1">В каталоге</a></div></header>
+<div class="row">{% if has_right("export_prices") %}<a class="btn btn--secondary" href="/catalog/own-below.xlsx" data-own-below-xlsx>Скачать Excel</a>{% endif %} <a class="btn btn--secondary" href="/catalog?own_below=1">В каталоге</a></div></header>
 <section class="card"><div class="card-body stack">
 <div class="table-x"><table class="table" data-own-below><thead><tr><th>Позиция</th><th>Аккаунт</th><th>Своя цена</th><th class="num">Цена</th><th class="num">Закупка</th><th class="num">Разница</th><th>Кто и когда поставил</th></tr></thead><tbody>
 {% for r in rows %}<tr data-own-below-row="{{ r.key }}"><td><a href="/catalog/item/{{ r.goods_id|urlencode }}/price-history">{{ r.name }}</a> <span class="muted xs mono">{{ r.code }}</span></td><td>{{ r.account }}</td><td class="small">{{ r.own }}</td>

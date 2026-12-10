@@ -1,19 +1,34 @@
 {% extends "base.html" %}
 {# «Настройки → Роли и права» (the owner 2026-12-01, routes_roles / roles.py): the built-in «Администратор» only #}
 {% block title %}Роли и права · Настройки · Tires Sync{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='roles_matrix.js') }}" defer></script>{% endblock %}
 {% block content %}
 {% include "_settings_head.html" %}
-<section class="card"><div class="card-head"><h3>Роли</h3></div>
+<section class="card" id="table"><div class="card-head"><h3>Права по ролям</h3></div>
 <div class="card-body">
-<p class="muted small" style="margin-top:0">Встроенные роли не меняются и не удаляются: их права заданы в системе. Нужна другая роль — скопируйте встроенную и поправьте галочки. «Администратор» не копируется: только у него право менять пользователей, роли и права. Своя роль работает на основе встроенной: особые правила основы (страницы точки, каталог клиента, кому приходят уведомления, «Работать как точка») сохраняются, а разделы и права — по галочкам.</p>
-<div class="table-x"><table class="table"><thead><tr><th>Роль</th><th>Основа</th>{% for key, label in sections.items() if key != "self" %}<th>{{ label }}</th>{% endfor %}<th>Особые права</th><th>Людей</th><th></th></tr></thead><tbody>
-{% for r in roles_list %}<tr data-role="{{ r.key }}"><td><b>{{ r.name }}</b>{% if r.builtin %} <span class="badge badge--neutral">встроенная</span>{% endif %}</td>
-<td>{{ "—" if r.builtin else (r.base|role_label) }}</td>
-{% for s in sections if s != "self" %}{% set lv = r.perms.sections.get(s, 0) %}<td>{{ levels[lv] if lv else "—" }}</td>{% endfor %}
-<td>{% for x in rights if x in r.perms.rights %}{{ rights[x] }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
-<td>{{ r.people }}</td>
-<td>{% if not r.builtin %}<a class="btn btn--secondary btn--sm" href="/settings/roles/{{ r.id }}">Изменить</a>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div></div></section>
+<p class="muted small" style="margin-top:0">Таблица «роль × функция»: что каждая роль видит и может делать. Разделы — «нет / смотреть / менять», функции внутри разделов — переключателями. Отметьте нужное и нажмите «Сохранить всё»: права людей с этой ролью меняются сразу, каждое изменение — в журнале ниже. «Администратор» не меняется: у него всегда всё. У встроенных ролей по умолчанию права «как в системе» — кнопка «Как в системе» вернёт их. Своя роль работает на основе встроенной: особые правила основы (страницы точки, каталог клиента, кому приходят уведомления) сохраняются.</p>
+<label class="field" style="max-width:420px"><span class="label">Найти строку</span><input class="input" type="search" data-roles-search placeholder="например: выгрузить, бонус, цены" aria-label="Найти строку таблицы"></label>
+<form method="post" action="/settings/roles/table" id="roles-table"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% for c in columns if not c.locked %}<input type="hidden" name="m" value="{{ c.key }}">{% endfor %}
+<div class="table-x"><table class="table roles-matrix" data-roles-matrix>
+<thead><tr><th style="min-width:260px">Раздел или функция</th>{% for c in columns %}<th data-col="{{ c.key }}" style="min-width:120px">{{ c.name }}<div class="small muted" style="font-weight:400">{% if c.builtin %}встроенная{% else %}на основе «{{ c.base|role_label }}»{% endif %} · людей: {{ c.people }}</div>{% if c.switched %}<span class="badge badge--warn" title="Права изменены по сравнению с системой">изменена</span>{% endif %}</th>{% endfor %}</tr></thead>
+{% for g in rows %}<tbody data-roles-group>
+<tr data-roles-head><th colspan="{{ columns|length + 1 }}" style="background:var(--surface-2, transparent)">{{ g.group }}</th></tr>
+{% for it in g["items"] %}<tr data-roles-row data-text="{{ (g.group ~ ' ' ~ it.label)|lower }}"><td>{{ it.label }}{% if it.hint %}<div class="small muted">{{ it.hint }}</div>{% endif %}</td>
+{% for c in columns %}<td data-cell="{{ c.key }}.{{ it.key }}">{% if it.kind == "section" %}{% if c.locked %}{{ "—" if it.key == "shop" else "менять" }}{% elif it.key in c.sections_shown %}{% set lv = c.perms.sections.get(it.key, 0) %}<select class="select" name="m.{{ c.key }}.s.{{ it.key }}" aria-label="{{ c.name }}: {{ it.label }}" style="min-height:44px">{% for v in (0, 1, 2) if not (it.key == "users" and v == 2) %}<option value="{{ v }}"{% if lv == v %} selected{% endif %}>{{ levels[v] }}</option>{% endfor %}</select>{% else %}<span class="muted">—</span>{% endif %}
+{% else %}{% if c.locked %}да{% elif it.key in c.keys_shown %}<label style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center"><input type="checkbox" name="m.{{ c.key }}.r.{{ it.key }}" value="1"{% if it.key in c.perms.rights %} checked{% endif %} aria-label="{{ c.name }}: {{ it.label }}"></label>{% else %}<span class="muted">—</span>{% endif %}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}</tbody>{% endfor %}
+</table></div>
+<div class="row" style="margin-top:var(--s-3)"><button class="btn btn--primary" style="min-height:44px">Сохранить всё</button><span class="small muted">Функция включается только вместе с разделом: без раздела роль её не увидит.</span></div>
+</form>
+<h4 style="margin-top:var(--s-4)">Как у другой роли</h4>
+<div class="table-x"><table class="table"><thead><tr><th>Роль</th><th>Скопировать права роли</th><th></th></tr></thead><tbody>
+{% for c in columns if not c.locked %}<tr><td>{{ c.name }}</td>
+<td><form method="post" action="/settings/roles/table/like" class="row" style="gap:var(--s-2);flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ c.key }}"><select class="select" name="source" aria-label="{{ c.name }}: как у роли" style="min-height:44px">{% for o in columns if o.key != c.key %}<option value="{{ o.key }}">как у роли «{{ o.name }}»</option>{% endfor %}</select><button class="btn btn--secondary btn--sm" style="min-height:44px">Скопировать</button></form></td>
+<td>{% if c.builtin and c.switched %}<form method="post" action="/settings/roles/table/reset"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ c.key }}"><button class="btn btn--secondary btn--sm" style="min-height:44px">Как в системе</button></form>{% elif not c.builtin %}<a class="btn btn--secondary btn--sm" href="/settings/roles/{{ c.id }}" style="min-height:44px">Название и удаление</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="small muted">Скопировать — сразу сохраняет: роль получит те же разделы и функции, что у выбранной (кроме того, что её основе нельзя).</p>
+</div></section>
 
 <section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Новая роль</h3></div>
 <div class="card-body"><form method="post" action="/settings/roles/new" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}">

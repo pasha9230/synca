@@ -32,7 +32,55 @@ def register(app) -> None:
         conn = get_conn()
         return render_template("settings_roles.html", tab="roles", roles_list=roles.list_roles(conn), sections=users.SECTIONS,
                                rights=users.RIGHTS, bases=roles.BASES, people=users.list_users(conn), journal=roles.journal(conn, 100),
-                               choices=roles.choices(conn), levels=roles.LEVEL_NAMES)
+                               choices=roles.choices(conn), levels=roles.LEVEL_NAMES, columns=roles.columns(conn), rows=roles.rows())
+
+    @app.route("/settings/roles/table", methods=["POST"])
+    def settings_roles_table():
+        """«Сохранить всё» of the table «роль × функция»: every column sent (`m` = its key) — the sections' levels and the ticks."""
+        _owner_only()
+        conn = get_conn()
+        changed, errors = 0, []
+        for key in request.form.getlist("m"):
+            sections = {s: request.form.get("m.%s.s.%s" % (key, s)) for s in users.SECTIONS if request.form.get("m.%s.s.%s" % (key, s)) is not None}
+            on = [k for k in roles.KEYS if request.form.get("m.%s.r.%s" % (key, k)) == "1"]
+            try:
+                if roles.set_role(conn, key, sections, on, now_iso(), author()):
+                    changed += 1
+            except users.UserError as err:
+                errors.append(str(err))
+        conn.commit()
+        for text in errors:
+            flash(text, "error")
+        flash(("Сохранено: изменены права ролей — %d. Действует сразу, изменения — в журнале ниже." % changed) if changed else "Изменений нет.", "ok")
+        return redirect("/settings/roles#table")
+
+    @app.route("/settings/roles/table/like", methods=["POST"])
+    def settings_roles_like():
+        """«Как у роли …» of one column."""
+        _owner_only()
+        conn = get_conn()
+        try:
+            changed = roles.copy_like(conn, request.form.get("key", ""), request.form.get("source", ""), now_iso(), author())
+        except users.UserError as err:
+            flash(str(err), "error")
+            return redirect("/settings/roles#table")
+        conn.commit()
+        flash("Права скопированы." if changed else "Права уже такие же.", "ok")
+        return redirect("/settings/roles#table")
+
+    @app.route("/settings/roles/table/reset", methods=["POST"])
+    def settings_roles_reset():
+        """«Как в системе»: a built-in role back to the rights of the code."""
+        _owner_only()
+        conn = get_conn()
+        try:
+            roles.reset_builtin(conn, request.form.get("key", ""), now_iso(), author())
+        except users.UserError as err:
+            flash(str(err), "error")
+            return redirect("/settings/roles#table")
+        conn.commit()
+        flash("Права роли — как в системе.", "ok")
+        return redirect("/settings/roles#table")
 
     @app.route("/settings/roles/new", methods=["POST"])
     def settings_role_create():
@@ -96,7 +144,7 @@ def register(app) -> None:
         base_info = dict(info, own_perms="")
         return render_template("settings_user_perms.html", tab="roles", person=person, info=info, role_name=roles.name_of(conn, info["role"], info["role_id"]),
                                own=roles.overrides(info["own_perms"]), of_role=roles.effective(conn, base_info), now=roles.effective(conn, info),
-                               sections=users.SECTIONS, shown=_sections_of(info["role"]), rights=users.RIGHTS, levels=roles.LEVEL_NAMES,
+                               sections=users.SECTIONS, shown=_sections_of(info["role"]), rights=roles.LABELS, levels=roles.LEVEL_NAMES,
                                owner_only=roles.OWNER_ONLY_RIGHTS)
 
     @app.route("/settings/roles/user/<login>", methods=["POST"])
@@ -107,7 +155,7 @@ def register(app) -> None:
             abort(404)
         base = users.get_role(conn, login)["role"]
         sections = {s: _level(request.form.get("s_" + s)) for s in _sections_of(base)}
-        rights = {r: {"1": True, "0": False}.get(request.form.get("r_" + r, "")) for r in users.RIGHTS}
+        rights = {r: {"1": True, "0": False}.get(request.form.get("r_" + r, "")) for r in roles.KEYS}
         try:
             changed = roles.set_user_perms(conn, login, sections, rights, now_iso(), author())
         except users.UserError as err:

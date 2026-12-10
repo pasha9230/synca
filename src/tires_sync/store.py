@@ -1456,6 +1456,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    # the switches of «роль × функция» (2026-12-11, roles._switches): '' = as the code (a built-in role) / the functions by default
+    _add_column(conn, "panel_role", "funcs", "TEXT NOT NULL DEFAULT ''")
     # the funnel «B2B» (2026-12-04, order_channel): made once where the base has orders of the clients' catalog; a new base gets it with
     # its first such order
     if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(

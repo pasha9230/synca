@@ -424,7 +424,8 @@ def _level(value) -> str:
 
 def _rights_change(d: dict) -> str:
     """What a change of the rights did: «Заказы: смотреть → менять; + удалять; − видеть закупку и прибыль» (roles.py)."""
-    from ..users import RIGHTS, SECTIONS
+    from ..roles import LABELS as RIGHTS
+    from ..users import SECTIONS
     parts = []
     name = d.get("name")
     if isinstance(name, list) and len(name) == 2:
@@ -564,6 +565,7 @@ _MORE_TEXTS = {
                                                                "; личные галочки сброшены" if d.get("own_dropped") else ""),
     "role_created": lambda d: "Создана роль «%s» копированием %s" % (_q(d.get("name")), _role(d.get("base"), None) if not d.get("from") else "«%s»" % d.get("from")),
     "role_saved": lambda d: "Роль «%s» изменена: %s" % (_q(d.get("name") if not isinstance(d.get("name"), list) else d["name"][1]), _rights_change(d)),
+    "role_funcs": lambda d: "Права роли «%s»%s: %s" % (_q(d.get("name")), " (%s)" % d["how"] if d.get("how") else "", _rights_change(d)),
     "role_removed": lambda d: "Роль «%s» удалена" % _q(d.get("name")),
     "user_perms": lambda d: "Личные права пользователя %s: %s" % (_q(d.get("login")), _rights_change(d) if (d.get("sections") or d.get("rights_on") or d.get("rights_off")) else "галочки изменены, итог тот же"),
     "user_on": lambda d: "Пользователь %s включён" % _q(d.get("login")),

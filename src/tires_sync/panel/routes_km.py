@@ -136,7 +136,7 @@ def register(app) -> None:
         if not has_right(LOOK):
             abort(403)
         rows = km_queue.filtered(km_queue.queue(get_conn(), local_now().date(), with_bonus=True), **_filters())
-        try:                                          # «Выгрузить» (export_any, 2026-12-10): the old columns by default, the bonus with money only
+        try:                                          # «Выгрузить» (export_any, 2026-12-10): the old columns by default, the bonus as on the page (2026-12-11)
             return export_view.send(km_export.QUEUE, lambda fields: km_export.queue_rows(rows), total=km_export.queue_total(rows))
         except ImportError:
             flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
