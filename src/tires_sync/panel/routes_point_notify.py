@@ -68,7 +68,9 @@ def _compare(conn, point_id, now: str, issued) -> dict:
         if pid not in found:
             found[pid] = issued(conn, pid, today)
         return found[pid]
-    rows = ps.compare(conn, points.list_points(conn), start, end, issued_of, point_id)
+    from .. import b2b_methods
+    skip = b2b_methods.point_ids(conn)                     # a B2B client's point is not one of «Другие точки» (2026-12-10)
+    rows = ps.compare(conn, [p for p in points.list_points(conn) if p["id"] not in skip], start, end, issued_of, point_id)
     return {"period": period, "cmp_start": start, "cmp_end": end, "cmp_rows": rows, "month_name": ps.month_name(first)}
 
 

@@ -257,6 +257,53 @@ def pay_words(conn, login: str) -> Dict[int, str]:
     return {i: o["pay_word"] for o in orders(conn, login) if o["state"] != "cancelled" for i in o["ids"]}
 
 
+# ---- «Ждут оплаты»: the easy mark of a payment (the owner 2026-12-10) --------------------------------------------------------------
+
+def waiting(conn, login: str = "") -> List[dict]:
+    """The sold orders (Выполнено / Отправлен в ТК) not paid in full, of one client or of all, the oldest first: the rows of orders() with
+    the client's login and name. What «Оплачено» pays (mark_paid → pay): the same money as «Оплаты» of the card, never twice."""
+    logins = [users.normalize(login)] if login else [r[0] for r in conn.execute("SELECT DISTINCT login FROM shop_order ORDER BY login")]
+    names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
+    out = []
+    for who in logins:
+        for o in orders(conn, who):
+            if o["state"] == "sold" and o["due"] > CENT:
+                out.append(dict(o, login=who, name=names.get(who, who)))
+    return sorted(out, key=lambda r: (r["created_at"], r["id"]))
+
+
+def login_of_order(conn, order_id) -> str:
+    """The client whose catalog order it is (an order merged into another: the client of either); "" — not a client's order."""
+    order_id = int(order_id)
+    ids = [order_id] + [s for s, t in _targets(conn).items() if t == order_id]
+    row = conn.execute("SELECT login FROM shop_order WHERE order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)), ids).fetchone()
+    return row[0] if row else ""
+
+
+def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author: str, today: str = "") -> dict:
+    """«Оплачено» of one row or «Отметить выбранные оплаченными» (the owner 2026-12-10): each order is a payment «paid apart» (pay, the
+    kind «pay») of the sum typed for it — by default all that is left — into `wallet` (empty: the wallet of the settings), dated today.
+    An order already paid, cancelled or not a client's is told and skipped; the others are paid. {paid: [(id, sum)], failed: [(id, text)]}."""
+    paid, failed = [], []
+    for order_id in dict.fromkeys(int(i) for i in order_ids):
+        who = login_of_order(conn, order_id)
+        if not who:
+            failed.append((order_id, "не заказ клиента"))
+            continue
+        row = _order_of(conn, who, order_id)
+        if row is not None and row["state"] == "open":          # «Ждут оплаты» are the sold ones; a prepayment — «Оплаты» of the card
+            failed.append((order_id, "заказ ещё не выполнен — предоплата вносится в «Оплатах» карточки клиента"))
+            continue
+        try:
+            got = pay(conn, who, order_id, {"amount": str(amounts.get(order_id, "") or "").strip(), "source": "manual", "wallet": wallet,
+                                            "day": today}, now, author, today)
+        except MoneyError as err:
+            failed.append((order_id, str(err)))
+            continue
+        paid.append((order_id, got))
+    return {"paid": paid, "failed": failed}
+
+
 # ---- the balance, the debt, the limit -------------------------------------------------------------------------------------------
 
 def balance(conn, login: str) -> float:

@@ -5,6 +5,7 @@
 {% block title %}Оплаты · {{ card.name or login }} · Tires Sync{% endblock %}
 {% block content %}
 {% include "_b2b_client_head.html" %}
+{% include "_b2b_waiting.html" %}
 {% set edit = can_post("b2b_money_pay") %}
 <section class="card"><div class="card-body stack" data-money-summary>
 <div class="row" style="gap:var(--s-5);flex-wrap:wrap">

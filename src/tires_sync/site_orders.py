@@ -156,7 +156,8 @@ def _point(conn, point_id) -> Optional[dict]:
         return None
     from . import oth_stock
     row = conn.execute("SELECT id, name FROM point WHERE id = ?", (point_id,)).fetchone()
-    if row is None or row[0] in oth_stock._test_points(conn):
+    from . import b2b_methods
+    if row is None or row[0] in oth_stock._test_points(conn) or row[0] in b2b_methods.point_ids(conn):
         raise ApiError(400, "invalid", "pointId: нет такой точки")
     return {"id": row[0], "name": row[1]}
 

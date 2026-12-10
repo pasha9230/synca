@@ -43,9 +43,11 @@ def _year(text: str) -> Optional[int]:
 
 def point_stock(conn) -> Dict[str, Dict[int, int]]:
     """goods_id → {point id: pieces of ours there} (oth_stock.by_point: «На ОТХ» and «Свой остаток (ОТХ)», no test point)."""
+    from . import b2b_methods
     found: Dict[str, Dict[int, int]] = {}
+    skip = b2b_methods.point_ids(conn)                     # a B2B client's point is not ours to show (2026-12-10)
     for (gid, pid), qty in oth_stock.by_point(conn).items():
-        if qty > 0:
+        if qty > 0 and pid not in skip:
             found.setdefault(gid, {})[pid] = found.setdefault(gid, {}).get(pid, 0) + int(qty)
     return found
 
@@ -221,7 +223,8 @@ def offers(conn, ids: List[str]) -> List[dict]:
 
 def points(conn) -> List[dict]:
     """The points (TsPoint) without the test ones; the fields of the showcase are the site's own (not kept here yet): defaults."""
-    test = oth_stock._test_points(conn)
+    from . import b2b_methods
+    test = oth_stock._test_points(conn) | b2b_methods.point_ids(conn)
     out = []
     for r in conn.execute("SELECT id, name, address, hours, map_url, manager_name, manager_phone, webmim_address_id, where_text FROM point "
                           "ORDER BY id"):
