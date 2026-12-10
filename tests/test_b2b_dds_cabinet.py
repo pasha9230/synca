@@ -97,6 +97,9 @@ def test_the_cabinet_shows_my_level_and_hand_over_while_the_programs_are_on(tmp_
     bp.save_settings(conn, dict(FORM_ON, first="start"), NOW, "owner")                     # on, no tick on the client
     html = page(buyer, "/shop/profile")
     assert "data-shop-level" in html and "Мой уровень" in html and "Старт" in html and "До «Партнёр»" in html
+    assert "data-shop-referral" not in html                                                # the owner 2026-12-10: only with «Передаёт клиентов»
+    bp.set_models(conn, "buyer", {"hands": "1"}, NOW, "owner")
+    html = page(buyer, "/shop/profile")
     assert "data-shop-referral" in html and "Передать клиента" in html
     assert "Скидка от рекомендованной" not in html.split("data-shop-level")[1].split("</section>")[0]   # no «Продаёт»: no discount
 
