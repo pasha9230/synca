@@ -771,6 +771,7 @@ _MORE_TEXTS = {
     "tiktak_add": lambda d: "Тик-Так: создано автодействие «%s»%s (выключено)" % (_q(d.get("name")), " — копия №%s" % d["copy_of"] if d.get("copy_of") else ""),
     "tiktak_update": lambda d: "Тик-Так: изменено автодействие «%s»" % _q(d.get("name")),
     "tiktak_switch": lambda d: "Тик-Так: автодействие «%s» %s" % (_q(d.get("name")), "включено" if d.get("on") else "выключено"),
+    "tiktak_mail_hours": lambda d: "Тик-Так: часы писем поставщику %s (было %s)" % (_q(d.get("now")), _q(d.get("was"))),
     "tiktak_delete": lambda d: "Тик-Так: удалено автодействие «%s»" % _q(d.get("name")),
     "unsent_by_hand": lambda d: "Заказ №%s: сообщение клиенту отправлено вручную (не дошло из панели)" % _q(d.get("order")),
     "order_item_mim": lambda d: "Заказ №%s: номера WebMIM для строки с ОТХ — %s" % (_q(d.get("order")), (
