@@ -30,18 +30,24 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 56px)}
 .shop .shop-menu{top:56px;height:calc(100vh - 56px);padding:16px 12px}
 .shop-nav{display:flex;flex-direction:column;gap:2px}
-.shop-nav .sb-link{position:relative;min-height:40px;text-decoration:none}
-.shop-nav .sb-link .i{width:18px;height:18px;flex:none}
-.shop-nav .sb-link .shop-count{margin-left:auto}
-.shop-nav .sb-link .wn-dot{margin-left:auto}
+/* the look of a point's menu item (panel.css .sb-link), a class of its own: «sb-link» marks the staff's frame (test_roles) */
+.shop-nav .shop-link{display:flex;align-items:center;gap:var(--s-3);padding:9px var(--s-3);border-radius:var(--r-md);color:var(--gray-700);font-weight:500;position:relative;min-height:40px;text-decoration:none}
+.shop-nav .shop-link svg{color:var(--gray-500)}
+.shop-nav .shop-link:hover{background:var(--gray-50);color:var(--gray-900)}
+.shop-nav .shop-link.is-active{background:var(--primary-50);color:var(--primary-700)}
+.shop-nav .shop-link.is-active svg{color:var(--primary-600)}
+.shop-nav .shop-link:focus-visible{outline:0;box-shadow:var(--ring)}
+.shop-nav .shop-link .i{width:18px;height:18px;flex:none}
+.shop-nav .shop-link .shop-count{margin-left:auto}
+.shop-nav .shop-link .wn-dot{margin-left:auto}
 .shop .shop-top-in{max-width:none}
 /* a tablet (721–1000px): the menu of icons only, like a point's folded one — the catalog keeps its width */
 @media (min-width:721px) and (max-width:1000px){
   .shop-app{grid-template-columns:72px minmax(0,1fr)}
   .shop .shop-menu{padding:16px 8px}
-  .shop-nav .sb-link{font-size:0;justify-content:center;padding:10px 0}
-  .shop-nav .sb-link .shop-count{position:absolute;top:2px;right:4px;font-size:10px;line-height:16px;padding:0 5px;margin:0}
-  .shop-nav .sb-link .wn-dot{position:absolute;top:6px;right:10px;margin:0}
+  .shop-nav .shop-link{font-size:0;justify-content:center;padding:10px 0}
+  .shop-nav .shop-link .shop-count{position:absolute;top:2px;right:4px;font-size:10px;line-height:16px;padding:0 5px;margin:0}
+  .shop-nav .shop-link .wn-dot{position:absolute;top:6px;right:10px;margin:0}
 }
 .shop-top-right{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap}
 .shop-top-right form{margin:0}
@@ -161,10 +167,10 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
   .shop-app{display:block;min-height:0}
   .shop .shop-menu{position:static;height:auto;padding:0;border:0;background:none;overflow:visible}
   .shop-nav [data-side-only]{display:none}
-  .shop .shop-nav .sb-link{border-radius:0;background:none;font-weight:400;color:var(--cl-text-2);min-height:60px}
-  .shop .shop-nav .sb-link.is-active{color:var(--cl-primary);font-weight:500}
-  .shop .shop-nav .sb-link .shop-count,.shop .shop-nav .sb-link .wn-dot{margin-left:0}
-  .shop .shop-nav .sb-link .i{width:22px;height:22px}
+  .shop .shop-nav .shop-link{border-radius:0;background:none;font-weight:400;color:var(--cl-text-2);min-height:60px;padding:6px 2px;gap:3px}
+  .shop .shop-nav .shop-link.is-active{color:var(--cl-primary);font-weight:500}
+  .shop .shop-nav .shop-link .shop-count,.shop .shop-nav .shop-link .wn-dot{margin-left:0}
+  .shop .shop-nav .shop-link .i{width:22px;height:22px}
   .shop-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--cl-border-2);display:grid;
     grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding-bottom:env(safe-area-inset-bottom)}
   .shop-nav a{flex-direction:column;justify-content:center;gap:3px;min-height:60px;padding:6px 2px;font-size:11px;border:0;position:relative}

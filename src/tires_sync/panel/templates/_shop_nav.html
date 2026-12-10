@@ -1,4 +1,4 @@
-{% from "_ui.html" import icon %}{# The sections of a client (the owner 2026-12-10): on a computer a menu on the left like a point's (panel.css .sidebar/.sb-link),
+{% from "_ui.html" import icon %}{# The sections of a client (the owner 2026-12-10): on a computer a menu on the left like a point's (panel.css .sidebar/.shop-link),
    on a phone the bar at the bottom (shop.css; the items with `bar` only, the rest in «Личный кабинет» and the inbox of the header).
    A new section = one line of `items`: href, icon, label, the prefixes that make it current, `bar` (on the phone's bar), `count`, `tour`. #}
 {% set p = request.path %}
@@ -13,5 +13,5 @@
   {"href": "/shop/profile", "icon": "user", "label": "Личный кабинет", "bar": True, "also": ("/account", "/shop/prices")},
 ] + (shop_nav_extra if shop_nav_extra is defined else []) %}
 <nav class="shop-nav" aria-label="Разделы" data-tour="shop-nav">
-{% for it in items %}{% set on = (p == it.href) if it.exact else (p.startswith(it.href) or (it.also and p.startswith(it.also))) %}<a href="{{ it.href }}" class="sb-link{% if on %} is-active{% endif %}"{% if on %} aria-current="page"{% endif %}{% if not it.bar %} data-side-only{% endif %} title="{{ it.label }}"{% if it.tour %} data-tour="{{ it.tour }}"{% endif %}>{{ icon(it.icon) }}<span>{{ it.label }}</span>{% if it.count %} <b class="shop-count"{% if it.count_title %} title="{{ it.count_title }}"{% endif %}>{{ it.count }}</b>{% endif %}{% if it.dot %}<i class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></i>{% endif %}</a>
+{% for it in items %}{% set on = (p == it.href) if it.exact else (p.startswith(it.href) or (it.also and p.startswith(it.also))) %}<a href="{{ it.href }}" class="shop-link{% if on %} is-active{% endif %}"{% if on %} aria-current="page"{% endif %}{% if not it.bar %} data-side-only{% endif %} title="{{ it.label }}"{% if it.tour %} data-tour="{{ it.tour }}"{% endif %}>{{ icon(it.icon) }}<span>{{ it.label }}</span>{% if it.count %} <b class="shop-count"{% if it.count_title %} title="{{ it.count_title }}"{% endif %}>{{ it.count }}</b>{% endif %}{% if it.dot %}<i class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></i>{% endif %}</a>
 {% endfor %}</nav>

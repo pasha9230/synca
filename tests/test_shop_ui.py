@@ -19,7 +19,7 @@ def test_the_four_sections_on_every_page_of_the_client(tmp_path):
         html = page(client, url)
         nav = html[html.index('class="shop-nav"'):].split("</nav>")[0]
         assert re.findall(r'<a href="(/shop[a-z/]*)"', nav) == ["/shop", "/shop/cart", "/shop/orders", "/shop/shares", "/shop/requests", "/shop/calc", "/shop/profile"], url
-        assert '<a href="%s" class="sb-link is-active" aria-current="page"' % here in nav, url
+        assert '<a href="%s" class="shop-link is-active" aria-current="page"' % here in nav, url
 
 
 def test_the_tiles_are_a_link_and_the_links_keep_them(tmp_path):

@@ -79,7 +79,7 @@ def test_the_page_counts_on_the_server_and_links_the_catalog(tmp_path):
     csp = response.headers["Content-Security-Policy"]
     assert "default-src 'none'" in csp and "script-src 'self'" in csp and "'unsafe-inline'" not in csp.split("script-src")[1]
     nav = html[html.index('class="shop-nav"'):].split("</nav>")[0]
-    assert '<a href="/shop/calc" class="sb-link is-active" aria-current="page"' in nav
+    assert '<a href="/shop/calc" class="shop-link is-active" aria-current="page"' in nav
     assert page(client, "/shop?w=235&h=60&d=18")                      # the link of the result opens the catalog with the size
 
 
