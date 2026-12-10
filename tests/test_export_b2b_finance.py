@@ -132,10 +132,10 @@ def test_the_client_exports_only_its_own_catalog_and_orders_and_never_our_money(
     app, client, conn, tg, pid = shop(tmp_path)
     add(client, keys(page(client))[0], qty="3")
     mine = int(checkout(client).headers["Location"].rsplit("/", 1)[1])
-    got = rows_of(client.get("/shop/export?xc=size&xc=price&xc=brand").get_data())
+    got = rows_of(client.get("/shop/export?xc=k_size&xc=k_price&xc=k_brand").get_data())
     assert got[0] == ["Размер", "Цена, ₽", "Бренд"] and len(got) - 1 == len(keys(page(client))) and {"205/55 R16", "245/45 R18"} <= {r[0] for r in got[1:]}
-    assert [r[0] for r in rows_of(client.get("/shop/export?xc=size&w=245").get_data())[1:]] == ["245/45 R18"]          # the filters of the page
-    got = rows_of(client.get("/shop/export?xc=size&xc=purchase&xc=cost&xc=goods_id&xc=code").get_data())
+    assert [r[0] for r in rows_of(client.get("/shop/export?xc=k_size&w=245").get_data())[1:]] == ["245/45 R18"]          # the filters of the page
+    got = rows_of(client.get("/shop/export?xc=k_size&xc=purchase&xc=cost&xc=goods_id&xc=code&xc=k_purchase").get_data())
     assert got[0] == ["Размер"]                                                  # nothing but the client's own fields, whatever is asked
     orders_file = rows_of(client.get("/shop/orders/export?xc=id&xc=pieces").get_data())
     assert orders_file[0] == ["№ заказа", "Шт"] and orders_file[1:] == [[mine, 3]]

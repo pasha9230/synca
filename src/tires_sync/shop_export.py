@@ -10,12 +10,22 @@ from .export_any import ALL, Field
 
 SEASONS = {"summer": "Лето", "winter": "Зима", "all": "Всесезон"}
 
+# the keys «k_…»: never the same text as the page's own «Колонки» (value="country"…)
 CATALOG = export_any.Spec("shop_catalog", "Каталог", [
-    Field("brand", "Бренд", ALL, 16), Field("model", "Модель", ALL, 22), Field("size", "Размер", ALL, 14), Field("season", "Сезон", ALL, 12),
-    Field("studs", "Шипы", ALL, 8), Field("load", "Индекс нагрузки", ALL, 8), Field("speed", "Индекс скорости", ALL, 8),
-    Field("runflat", "RunFlat", ALL, 8), Field("year", "Год", ALL, 8), Field("country", "Страна", ALL, 14), Field("name", "Название", ALL, 44),
-    Field("warehouse", "Склад", ALL, 14), Field("stock", "Наличие", ALL, 10), Field("price", "Цена, ₽", ALL, 12), Field("mine", "Рекомендованная цена, ₽", ALL, 14)],
-    default=("brand", "model", "size", "season", "stock", "price"), filename="katalog")
+    Field("k_brand", "Бренд", ALL, 16), Field("k_model", "Модель", ALL, 22), Field("k_size", "Размер", ALL, 14), Field("k_season", "Сезон", ALL, 12),
+    Field("k_studs", "Шипы", ALL, 8), Field("k_load", "Индекс нагрузки", ALL, 8), Field("k_speed", "Индекс скорости", ALL, 8),
+    Field("k_runflat", "RunFlat", ALL, 8), Field("k_year", "Год", ALL, 8), Field("k_country", "Страна", ALL, 14), Field("k_name", "Название", ALL, 44),
+    Field("k_warehouse", "Склад", ALL, 14), Field("k_stock", "Наличие", ALL, 10), Field("k_price", "Цена, ₽", ALL, 12), Field("k_mine", "Рекомендованная цена, ₽", ALL, 14)],
+    default=("k_brand", "k_model", "k_size", "k_season", "k_stock", "k_price"), filename="katalog")
+
+
+
+def catalog_spec(both: bool) -> export_any.Spec:
+    """«Склад» only when the client has both warehouses (as the page: client_catalog.both_warehouses)."""
+    if both:
+        return CATALOG
+    return export_any.Spec(CATALOG.section, CATALOG.title, [f for f in CATALOG.fields if f.key != "k_warehouse"], CATALOG.default, CATALOG.filename)
+
 
 ORDERS = export_any.Spec("shop_orders", "Мои заказы", [
     Field("id", "№ заказа", ALL, 10), Field("created", "Дата", ALL, 17), Field("receive", "Получение", ALL, 28), Field("status", "Статус", ALL, 16),
@@ -31,10 +41,10 @@ def _text(value) -> str:
 
 def catalog_rows(rows: List[dict]) -> Iterable[dict]:
     for r in rows:
-        yield {"brand": _text(r.get("brand")), "model": _text(r.get("model")), "size": _text(r.get("size")),
+        yield {"k_" + k: v for k, v in {"brand": _text(r.get("brand")), "model": _text(r.get("model")), "size": _text(r.get("size")),
                "season": SEASONS.get(r.get("season"), _text(r.get("season"))), "studs": _text(r.get("studs")), "load": _text(r.get("load")),
                "speed": _text(r.get("speed")), "runflat": _text(r.get("runflat")), "year": _text(r.get("year")), "country": _text(r.get("country")),
-               "name": _text(r.get("name")), "warehouse": _text(r.get("warehouse")), "stock": r.get("stock"), "price": r.get("price"), "mine": r.get("mine")}
+               "name": _text(r.get("name")), "warehouse": _text(r.get("warehouse")), "stock": r.get("stock"), "price": r.get("price"), "mine": r.get("mine")}.items()}
 
 
 def _moment(value) -> str:

@@ -428,7 +428,7 @@ def register(app) -> None:
         values.update(recent=[] if values.get("mixed") is not None else cc.recent_links("/shop", here, recent), hidden=cc.hidden_columns(conn, login) + ([] if values["wh_both"] else ["wh"]))
         from .. import shop_export
         here_all = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS and k != "p"]
-        values["xport"] = export_view.window(shop_export.CATALOG, "/shop/export", here_all)
+        values["xport"] = export_view.window(shop_export.catalog_spec(values.get("wh_both", False)), "/shop/export", here_all)
         return _page("shop.html", conn, login, **values)
 
     @app.route("/shop/export")
@@ -440,12 +440,13 @@ def register(app) -> None:
         from .. import client_prices, shop_export, shop_stock
         items = _visible(app, conn, _offers(app, conn).offers.values(), login)
         f = cc.filters_of(request.args, {i.brand for i in items}, wide=ui_new())
-        if not cc.both_warehouses(conn, login):
+        both = cc.both_warehouses(conn, login)
+        if not both:
             f.warehouse = 0
         found, sr, pricer = cc.apply(items, f), shop_stock.rules(conn), client_prices.Pricer(conn, login)
         rows = [dict(cc.row(i, None, rules=sr), mine=pricer.mine(i)) for i in found]
         try:
-            return export_view.send(shop_export.CATALOG, lambda fields: shop_export.catalog_rows(rows))
+            return export_view.send(shop_export.catalog_spec(both), lambda fields: shop_export.catalog_rows(rows))
         except ImportError:
             flash("Выгрузка в Excel недоступна. Выберите формат CSV.")
             return redirect("/shop")
