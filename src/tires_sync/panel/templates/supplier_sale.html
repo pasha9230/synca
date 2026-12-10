@@ -23,7 +23,7 @@
 </tbody></table></div>
 {% if past %}<div class="flash flash--warn" data-sale-past><div class="flash-text"><b>«Распродажа с» в прошлом:</b> закупка этих заказов станет ценой распродажи (карточка, Google-таблица, «Списание КМ»; уже записанные продажи не меняются).
 <ul class="small">{% for o in past %}{% set x = (lines|selectattr("goods", "equalto", o.goods_id)|list)[0] %}<li>Заказ <a href="/orders/{{ o.order_id }}">№{{ o.number or o.order_id }}</a> от {{ o.created|day }}: закупка {{ o.was|money }} → {{ x.sale|money }} × {{ o.qty }} шт.</li>{% endfor %}</ul>
-<label class="small"><input type="checkbox" name="past_ok" value="1" required> Да, пересчитать закупку этих заказов</label></div></div>{% endif %}
+<label class="small"><input type="checkbox" name="past_ok" value="1"> Да, пересчитать закупку этих заказов</label></div></div>{% endif %}
 <p class="muted xs">«Оставить свою цену как есть» — для позиций, где своя цена уже стоит: она не меняется, закупка считается по цене распродажи. Своя цена распродажи сама снимется, когда остаток поставщика станет 0 или позиция уйдёт из выгрузки.</p>
 <div class="row" style="gap:var(--s-2)"><button class="btn btn--secondary">Пересчитать</button>
 {% if can_apply and ready %}<input type="hidden" name="plan" value="{{ plan }}"><button class="btn btn--primary" formaction="/catalog/supplier-sale/apply" data-once>Применить ({{ ready|length }})</button>{% endif %}</div>
