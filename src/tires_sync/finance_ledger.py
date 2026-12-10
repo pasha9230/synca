@@ -38,6 +38,7 @@ from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_
 
 OWN, GIVEN = "m:", "a:"
 POINTS, SUPPLIER, NONE = "points", "supplier", "none"
+COMMON = "common"                     # «Общая касса»: the business's own cash, no participant's (the owner 2026-12-10)
 OUTSIDE = ""                                                         # the world outside the wallets: the clients, the services, the points
 KINDS = {"income": "приход", "expense": "расход", "transfer": "перевод"}
 RECEIPT_ARTICLE = "Переводы клиентов на карту"
@@ -81,6 +82,7 @@ def wallets(conn, names: Optional[Dict[int, str]] = None) -> List[dict]:
         out.append({"key": OWN + str(mid), "name": "%s — свои" % name})
         out.append({"key": GIVEN + str(mid), "name": "%s — выданные на расходы" % name})
     out.append({"key": POINTS, "name": "Наличные у точек"})
+    out.append({"key": COMMON, "name": "Общая касса"})
     out.append({"key": SUPPLIER, "name": "Поставщик (депозит / долг)"})
     return out
 
@@ -92,6 +94,8 @@ def wallet_label(conn, key: str, names: Optional[Dict[int, str]] = None) -> str:
         return "Не указан"
     if key == POINTS:
         return "Наличные у точек"
+    if key == COMMON:
+        return "Общая касса"
     if key == SUPPLIER:
         return "Поставщик (депозит / долг)"
     names = _members(conn) if names is None else names
