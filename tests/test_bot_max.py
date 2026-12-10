@@ -80,20 +80,30 @@ def test_a_dialog_in_max_offers_orders_and_skips_a_repeat(w):
     fake = w["fake"]
     fake.calls.clear()
     assert hook(w, secret, message("m1", "зима 205/55 R16")).status_code == 200
+    assert "шип" in fake.to("/messages?user_id=42")[-1][3]["text"].lower()           # studded and not: the bot asks
+    hook(w, secret, button("cb0", "st:any"))
     sent = [c for c in fake.to("/messages?user_id=42")]
     cards = [c for c in sent if any(a["type"] == "image" for a in c[3]["attachments"])]
     assert len(cards) == 2
     kb = [a for a in cards[0][3]["attachments"] if a["type"] == "inline_keyboard"][0]["payload"]["buttons"]
-    assert kb[0][0] == {"type": "callback", "text": "Хочу эти, 4 шт", "payload": "buy:101"}
+    assert kb[0][0] == {"type": "callback", "text": "Выбрать", "payload": "buy:101"}
     hook(w, secret, message("m1", "зима 205/55 R16"))
     assert len(fake.to("/messages?user_id=42")) == len(sent)                        # the same mid: nothing
     hook(w, secret, button("cb1", "buy:100"))
     assert fake.to("/answers?callback_id=cb1")
+    hook(w, secret, button("cb2", "q:4"))
+    hook(w, secret, button("cb3", "nm:keep"))                                       # one point: taken by itself; the name of Max
     ask = fake.to("/messages?user_id=42")[-1][3]["attachments"][0]["payload"]["buttons"][0][0]
     assert ask["type"] == "request_contact"
     hook(w, secret, message("m2", contact="+79000000004"))
-    row = w["conn"].execute("SELECT source, client_phone FROM order_card").fetchone()
-    assert row == ("bot", "+79000000004")
+    last = fake.to("/messages?user_id=42")[-1][3]
+    ok = [b for row in last["attachments"][0]["payload"]["buttons"] for b in row if b["payload"].startswith("ok:")][0]
+    assert "Мария Тест" in last["text"] and not w["conn"].execute("SELECT COUNT(*) FROM order_card").fetchone()[0]
+    hook(w, secret, button("cb4", ok["payload"]))
+    row = w["conn"].execute("SELECT source, client_phone, client_name FROM order_card").fetchone()
+    assert row == ("bot", "+79000000004", "Мария Тест")
+    menu = fake.to("/messages?user_id=42")[-1][3]["attachments"][0]["payload"]["buttons"]
+    assert [b["payload"] for r in menu for b in r] == ["pick", "orders", "contact"]   # Max: the menu as buttons of the message
     hook(w, secret, {"update_type": "message_created", "message": {"sender": {"user_id": 5}, "recipient": {"chat_type": "chat"},
                                                                    "body": {"mid": "g1", "text": "зима"}}})
     assert w["conn"].execute("SELECT transport, COUNT(*) FROM bot_dialog").fetchone() == ("max", 1)

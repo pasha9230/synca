@@ -3075,7 +3075,23 @@ def _cmd_chats_sync(args) -> int:
         result = _chats_sync_locked(conn, box, args, now)
     _google_sheet_retries(conn, box, now)
     _site_tick(conn, box)
+    _bot_tick(conn, box)
     return result
+
+
+def _bot_tick(conn, box) -> None:
+    """Every minute (chats-sync): the buyers of the bot's orders are told in the bot that the order was placed, came to the point, was
+    given (bot_notify.tick). A failure is only a warning."""
+    try:
+        from . import bot_notify
+        if not conn.execute("SELECT 1 FROM bot_order WHERE order_id > 0 AND told < 3 LIMIT 1").fetchone():
+            return
+        done = bot_notify.tick(conn, moscow_now().isoformat(timespec="seconds"), bot_notify.senders(conn, box, _http()))
+        if done["sent"] or done["failed"]:
+            print("сообщения покупателям в бот: доставлено %d, не дошло %d" % (done["sent"], done["failed"]))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: сообщения покупателям в бот не отправлены (%s)" % type(err).__name__, file=sys.stderr)
 
 
 def _site_catalog(conn, parsed, ref) -> None:

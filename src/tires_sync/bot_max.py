@@ -115,6 +115,9 @@ def attachments(out: bot.Out) -> list:
     rows = [[{"type": "callback", "text": label[:64], "payload": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
     if out.get("ask_phone"):
         rows = [[{"type": "request_contact", "text": "📞 Отправить мой номер"}]] + rows
+    elif out.get("menu") and not rows:                   # Max has no keyboard under the chat: the menu as buttons of the message
+        codes = {label: code for code, label in bot.MENU_DATA.items()}
+        rows = [[{"type": "callback", "text": label, "payload": codes[label]} for label in row] for row in bot.MENU]
     if rows:
         found.append({"type": "inline_keyboard", "payload": {"buttons": rows}})
     return found
