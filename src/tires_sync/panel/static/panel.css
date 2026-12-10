@@ -945,10 +945,10 @@ tr.is-b2b-new>td:first-child{box-shadow:inset 4px 0 0 var(--pend-500)}
 /* ============ ТУМБЛЕРЫ ВМЕСТО ГАЛОЧЕК (владелец 10.12) ============
    Каждая обычная галочка (input[type=checkbox]) выглядит как двухпозиционный тумблер: разметка и поведение формы те же.
    Квадратными остаются галочки выбора строк (массовые действия, «Выбрать все», «Поделиться» в каталоге): data-атрибуты
-   выбора, ячейка таблицы с одной галочкой, name=pick/item/order/id/ids/g/k/o внутри таблицы, класс .chk-sq (для новых мест).
+   выбора (data-check-all/select-*/sel/pick-all/share-tick/act-order/close-point-box/km-edited-order), скрытые переключатели панелей (.o2-toggle, .shop-ff-toggle), ячейка таблицы с одной галочкой, name=pick/item/order/id/ids/g/k/o внутри таблицы, класс .chk-sq (для новых мест).
    Уже готовые тумблеры (.toggle, .oc-brand-switch, .wheel-precise) не трогаем. Цвета — токены панели (светлая/тёмная тема). */
 html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle input,.oc-brand-switch input,.wheel-precise input,
-  [data-check-all],[data-select-all],[data-select-row],[data-sel-all],[data-sel],[data-share-tick],[data-act-order],
+  .o2-toggle,.shop-ff-toggle,[data-pick-all],[data-close-point-box],[data-km-edited-order],[data-check-all],[data-select-all],[data-select-row],[data-sel-all],[data-sel],[data-share-tick],[data-act-order],
   td>input:only-child,td>label:only-child>input:only-child,th input,
   :is(td,th) [name="pick"],:is(td,th) [name="item"],:is(td,th) [name="order"],:is(td,th) [name="id"],:is(td,th) [name="ids"],
   :is(td,th) [name="g"],:is(td,th) [name="k"],:is(td,th) [name="o"])){
