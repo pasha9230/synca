@@ -64,8 +64,12 @@ def _kept(conn, point_id: int) -> float:
 
 
 def received(conn, login: str) -> List[dict]:
-    rows = conn.execute("SELECT id, day, amount, wallet, op_id, comment, at, author, undone_at, undone_by FROM b2b_cash WHERE login = ? "
-                        "ORDER BY id DESC", (users.normalize(login),))
+    """The «Получено» of the partner, the newest first; the sum and the day are those of its transfer of ДДС now (changed in «Финансы» —
+    as changed; deleted there — counted as undone)."""
+    rows = conn.execute("SELECT b.id, COALESCE(o.day, b.day), COALESCE(o.amount, b.amount), b.wallet, b.op_id, b.comment, b.at, b.author, "
+                        "CASE WHEN b.undone_at != '' THEN b.undone_at WHEN o.id IS NULL OR o.deleted_at != '' THEN COALESCE(o.deleted_at, '-') "
+                        "ELSE '' END, b.undone_by FROM b2b_cash b LEFT JOIN finance_op o ON o.id = b.op_id WHERE b.login = ? ORDER BY b.id DESC",
+                        (users.normalize(login),))
     return [dict(zip(("id", "day", "amount", "wallet", "op_id", "comment", "at", "author", "undone_at", "undone_by"), r)) for r in rows]
 
 
@@ -92,13 +96,24 @@ def due(conn, login: str = "") -> List[dict]:
 
 
 def receive(conn, login: str, amount, wallet, day: str, comment, now: str, author: str) -> dict:
-    """«Получено»: the partner handed over its cash — a transfer of ДДС from the points' cash into `wallet` (empty: the wallet of the
-    B2B payments' settings), dated `day`; never more than it owes now."""
-    from . import finance_dds, finance_ledger as fl
+    """«Получено»: the partner handed over its cash — a transfer of ДДС from the points' cash into `wallet` (a participant's own money,
+    b2b_cash.wallets), dated `day`; never more than it owes now."""
     login = users.normalize(login)
     pid = b2b_methods.point_of(conn, login)
     if pid is None:
         raise CashError("У клиента нет точки «Пункт выдачи».")
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the transfer written under one lock: a double press never twice
+    try:
+        return _receive(conn, login, amount, wallet, day, comment, now, author)
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _receive(conn, login: str, amount, wallet, day: str, comment, now: str, author: str) -> dict:
+    from . import finance_dds, finance_ledger as fl
     found = due(conn, login)
     left = found[0]["due"] if found else 0.0
     raw = str(amount or "").strip().replace(" ", "").replace(",", ".")
@@ -120,7 +135,6 @@ def receive(conn, login: str, amount, wallet, day: str, comment, now: str, autho
         op_id = fl.add_op(conn, {"kind": "transfer", "day": day, "amount": value, "article": ARTICLE, "from": cfg["cash_wallet"], "to": key,
                                  "comment": ("Наличные за выдачу: %s" % name) + ((" · " + note) if note else "")}, now, author)
     except fl.FinanceError as err:
-        conn.rollback()
         raise CashError(str(err), "wallet") from None
     cur = conn.execute("INSERT INTO b2b_cash (login, day, amount, wallet, op_id, comment, at, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                        (login, day, value, key, op_id, note, now, author))
@@ -134,13 +148,14 @@ def undo(conn, login: str, cash_id, now: str, author: str) -> float:
     from . import finance_ledger as fl
     login = users.normalize(login)
     row = next((r for r in received(conn, login) if str(r["id"]) == str(cash_id)), None)
-    if row is None or row["undone_at"]:
+    if row is None or conn.execute("SELECT undone_at FROM b2b_cash WHERE id = ?", (row["id"],)).fetchone()[0]:
         raise CashError("Этой отметки нет или она уже отменена.")
-    try:
-        fl.delete_op(conn, row["op_id"], now, author)
-    except fl.FinanceError as err:
-        conn.rollback()
-        raise CashError(str(err)) from None
+    if not row["undone_at"]:                              # its transfer still in ДДС: deleted (a closed period refuses)
+        try:
+            fl.delete_op(conn, row["op_id"], now, author)
+        except fl.FinanceError as err:
+            conn.rollback()
+            raise CashError(str(err)) from None
     conn.execute("UPDATE b2b_cash SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, row["id"]))
     _audit(conn, now, author, "b2b_cash_undone", {"login": login, "amount": row["amount"], "day": row["day"]})
     conn.commit()

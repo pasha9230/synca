@@ -147,6 +147,8 @@ def register(app) -> None:
         if action not in ISSUE_ACTIONS:
             abort(404)
         back = "/shop/issue?tab=%s" % (request.form.get("tab") if request.form.get("tab") in ISSUE_TABS else "here")
+        if not conn.execute("SELECT 1 FROM order_card WHERE id = ? AND point_id = ?", (card_id, pid)).fetchone():
+            abort(404)
         if action in ("oth_issued", "oth_here") and not conn.execute("SELECT 1 FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
                                                                     "WHERE c.id = ? AND s.code = 'oth'", (card_id,)).fetchone():
             flash("Этот заказ сейчас не на ОТХ: обновите страницу.", "error")
@@ -206,6 +208,10 @@ def register(app) -> None:
                 amount = parse_amount(request.form.get("amount", ""))
             except ValueError:
                 raise point_payouts.PayoutError("Сумма: нужно число.")
+            from .. import b2b_cash
+            held = b2b_cash.owed_of(conn, login)
+            if held is None or amount > held["due"] + 0.005:
+                raise point_payouts.PayoutError("Больше, чем наличных у вас: %s ₽." % ("%.2f" % (held["due"] if held else 0)).replace(".00", ""))
             done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
             conn.commit()
             flash("Записано: оставили себе %s ₽ из наличных." % ("%.2f" % done["amount"]).replace(".00", ""), "ok")

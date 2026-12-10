@@ -91,3 +91,19 @@ def test_hands_over_only_with_the_switch(tmp_path):
     assert not br.may_hand(conn, "buyer")
     bp.set_models(conn, "buyer", {"hands": "1"}, NOW, "owner")
     assert br.may_hand(conn, "buyer")
+
+
+def test_a_transfer_deleted_in_finance_is_no_more_received(tmp_path, monkeypatch):
+    _today(monkeypatch)
+    app, buyer, conn = make(tmp_path)
+    pid = pickup(conn)
+    given_out(buyer, conn, pid)
+    setup(conn)
+    from tires_sync import finance_ledger as fl
+    b2b_cash.receive(conn, "buyer", "5000", b2b_cash.wallets(conn)[0]["key"], "2026-12-10", "", NOW, "owner")
+    assert b2b_cash.owed_of(conn, "buyer")["due"] == 15000
+    fl.delete_op(conn, b2b_cash.received(conn, "buyer")[0]["op_id"], NOW, "owner")
+    conn.commit()
+    assert b2b_cash.owed_of(conn, "buyer")["due"] == 20000                       # the money is not in ДДС: not received
+    with pytest.raises(b2b_cash.CashError):
+        b2b_cash.receive(conn, "buyer", "20001", b2b_cash.wallets(conn)[0]["key"], "2026-12-10", "", NOW, "owner")
