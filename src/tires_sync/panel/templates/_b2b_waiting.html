@@ -21,3 +21,20 @@
 </form>{% endif %}
 {% else %}<p class="muted" style="margin:0">Неоплаченных выполненных заказов нет.</p>{% endif %}
 </div></section>
+{% if cash_due is defined and cash_due %}{% set edit_cash = can_post("b2b_cash_received") %}
+<section class="card" id="cash-due" style="margin-top:var(--s-4)"><div class="card-body stack" data-b2b-cash>
+<h3 style="margin:0">Наличные за выдачу</h3>
+<p class="small muted" style="margin:0">Покупатели платят партнёру — «Пункту выдачи» наличными при выдаче. Продажа уже записана, деньги числятся у партнёра («Наличные у точек» в ДДС). Долг = наличные за выданные заказы − что партнёр отдал («Получено») − вознаграждение, которое он оставил себе («Сняли с кассы»). «Получено» переводит деньги в ДДС из «Наличных у точек» в выбранный кошелёк.</p>
+<div class="table-x"><table class="table"><thead><tr>{% if not pay_one %}<th>Партнёр</th>{% endif %}<th class="num">Наличные за выдачу</th><th class="num">Оставил себе (вознаграждение)</th><th class="num">Отдал</th><th class="num">Должен</th>{% if edit_cash %}<th>Получено</th>{% endif %}</tr></thead><tbody>
+{% for c in cash_due %}<tr data-cash-due="{{ c.login }}">{% if not pay_one %}<td><a href="/b2b/c/{{ c.login }}/money#cash-due">{{ c.name }}</a></td>{% endif %}
+<td class="num">{{ c.cash|money }}</td><td class="num">{{ c.kept|money }}</td><td class="num">{{ c.received|money }}</td><td class="num"><b>{{ c.due|money }}</b></td>
+{% if edit_cash %}<td>{% if c.due > 0 %}<form method="post" action="/b2b/cash/received" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ c.login }}"><input type="hidden" name="back" value="{{ pay_back }}">
+<input class="input" name="amount" value="{{ ('%.2f'|format(c.due)).replace('.00', '') }}" inputmode="decimal" size="8" aria-label="Сколько получено от {{ c.name }}">
+<select class="select" name="wallet" aria-label="К кому пришли наличные" required>{% for wl in cash_wallets %}<option value="{{ wl.key }}">{{ wl.name }}</option>{% else %}<option value="">нет участников в «Разделе прибыли»</option>{% endfor %}</select>
+<button class="btn btn--secondary btn--sm" style="min-height:44px">Получено</button></form>{% else %}—{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+{% if cash_received is defined and cash_received %}<div class="table-x"><table class="table"><thead><tr><th>Получено</th><th class="num">Сумма</th><th>Кто</th><th></th></tr></thead><tbody>
+{% for r in cash_received %}<tr{% if r.undone_at %} class="muted"{% endif %}><td>{{ r.day|day }}{% if r.comment %} · {{ r.comment }}{% endif %}</td><td class="num">{{ r.amount|money }}</td><td class="small">{{ r.author }}{% if r.undone_at %} · отменено{% endif %}</td>
+<td>{% if not r.undone_at and edit_cash %}<form method="post" action="/b2b/cash/undo/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ r.login if r.login is defined else cash_due[0].login }}"><input type="hidden" name="back" value="{{ pay_back }}"><button class="btn btn--link-gray btn--sm">Отменить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</div></section>{% endif %}

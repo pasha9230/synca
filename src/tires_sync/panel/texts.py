@@ -608,6 +608,8 @@ _MORE_TEXTS = {
     "b2b_address_default": lambda d: "Клиент %s: адрес по умолчанию «%s»" % (_q(d.get("login")), _q(d.get("address"))),
     "b2b_address_confirmed": lambda d: "Клиент %s: адрес «%s» %s" % (_q(d.get("login")), _q(d.get("address")),
                                                                     "подтверждён" if d.get("on") else "— подтверждение снято"),
+    "b2b_cash_received": lambda d: "Клиент %s: получены наличные за выдачу %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
+    "b2b_cash_undone": lambda d: "Клиент %s: отменено «Получено» %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
     "b2b_point_made": lambda d: "Клиент %s: создана точка «Пункт выдачи» №%s" % (_q(d.get("login")), _q(d.get("point"))),
     "b2b_status": lambda d: "Клиент %s: статус %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_contact_added": lambda d: "Клиент %s: добавлен контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),

@@ -19,7 +19,8 @@
 <span class="small muted">{{ hint }}</span>
 {% if key == "issues" %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <label class="field{% if error_field == 'fee' %} is-err{% endif %}"><span class="label">Вознаграждение, ₽ за выданную шину</span><input class="input" name="fee" inputmode="decimal" size="8" value="{{ ('%.2f'|format(methods.fee)).replace('.00', '') if methods.fee else '' }}" placeholder="не задано"></label>
-<p class="small muted" style="margin:0;flex:1;min-width:220px">Пусто — ничего не начисляется. Начисляется как у наших точек: один раз за заказ, когда шины выданы клиенту или возвращены. Новая сумма действует с сегодняшнего дня.{% if methods.point_id %} Точка клиента: <a href="/points/payouts?p={{ methods.point_id }}">«{{ methods.point_name }}»</a> — выбирайте её в заказах, которые везём к нему.{% endif %}</p></div>{% endif %}
+<p class="small muted" style="margin:0;flex:1;min-width:220px">Пусто — ничего не начисляется. Начисляется как у наших точек: один раз за заказ, когда шины выданы клиенту или возвращены. Новая сумма действует с сегодняшнего дня.{% if methods.point_id %} Точка клиента: <a href="/points/payouts?p={{ methods.point_id }}">«{{ methods.point_name }}»</a> — выбирайте её в заказах, которые везём к нему.{% endif %}</p></div>
+{% if partner_cash %}<p style="margin:0" data-partner-cash>Наличные за выдачу: партнёр должен <b>{{ partner_cash.due|money }}</b> · <a href="/b2b/c/{{ login }}/money#cash-due">Отметить «Получено»</a></p>{% endif %}{% endif %}
 </div>{% endfor %}
 {% if mw %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</fieldset>{% endif %}
 </div></section>

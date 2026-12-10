@@ -20,8 +20,9 @@ from .. import b2b_methods, b2b_program, b2b_referral, order_manager as mgr, ord
 from .common import author, current_user, get_conn
 from .routes_orders import local_iso
 
-ISSUE_TABS = {"moving": "Едут", "here": "На точке", "issued": "Выдано", "return": "Вернуть поставщику"}
-ISSUE_ACTIONS = ("arrived", "issued", "refuse", "act_signed")
+ISSUE_TABS = {"moving": "Едут", "here": "На точке", "issued": "Выдано", "oth": "На ОТХ", "return": "Вернуть поставщику"}
+# the presses of «Рабочее место» a partner has (the owner 2026-12-10, answer 4): «Передал курьеру ТК», the answers of the seventh day on ОТХ
+ISSUE_ACTIONS = ("arrived", "issued", "refuse", "act_signed", "shipped", "oth_issued", "oth_here")
 INCOME_TABS = {"income": "Доход", "bonus": "Бонусы", "kpi": "KPI"}
 
 
@@ -56,19 +57,30 @@ def _point(conn, login: str) -> int:
     return pid
 
 
-def _card_view(conn, card: dict) -> dict:
-    return {"card": card, "label": mgr.label(card), "token": secrets.token_hex(12),
-            "lines": ["%s × %s" % (i["name"], i["qty"]) for i in card["items"] if i["qty"] >= 1] or ["Шины не указаны"]}
+def _card_view(conn, card: dict, now: str = "") -> dict:
+    from .. import order_intercity, order_oth
+    code = card["stage"]["code"]
+    out = {"card": card, "label": mgr.label(card), "token": secrets.token_hex(12),
+           "lines": ["%s × %s" % (i["name"], i["qty"]) for i in card["items"] if i["qty"] >= 1] or ["Шины не указаны"],
+           "intercity": order_intercity.on(card) and code not in order_oth.RETURNING, "since": card.get("entered_at") or "",
+           "oth_asked": False, "oth_question": ""}
+    if code in order_oth.RETURNING:
+        out["oth_asked"] = order_oth.question_open(conn, card)
+        out["oth_question"] = order_oth.question(conn, card, now) if out["oth_asked"] else ""
+    return out
 
 
 def issue_view(conn, point_id: int, today: str) -> dict:
     from . import routes_mypoint as mp
-    rows = {"moving": [], "here": [], "issued": [], "return": []}
+    rows = {"moving": [], "here": [], "issued": [], "oth": [], "return": []}
+    now = local_iso()
     for card in mp._cards(conn, point_id):
         code = card["stage"]["code"]
-        rows["moving" if code in ("placed", "moving") else "here"].append(_card_view(conn, card))
+        rows["moving" if code in ("placed", "moving") else "here"].append(_card_view(conn, card, now))
     rows["issued"] = [dict(r, lines=mp.issue_lines(r["card"])[1:-1]) for r in mp._issued(conn, point_id, today)]
     rows["return"] = [dict(r, lines=["%s × %s" % (i["name"], i["qty"]) for i in r["lines"]]) for r in mp._returns(conn, point_id)]
+    returning = {r["card"]["id"] for r in rows["return"]}
+    rows["oth"] = [_card_view(conn, card, now) for card in mp._oth_cards(conn, point_id) if card["id"] not in returning]   # «На ОТХ»
     return rows
 
 
@@ -81,7 +93,9 @@ def income_view(conn, login: str, today: str) -> dict:
         rows = point_payouts.items(conn, point_payouts.LEDGER_FROM, today, pid, report)
         waiting = order_report.waiting(conn, today, pid)
         bal = point_payouts.balance(conn, pid, today, report)
-        out["pickup"] = {"fee": b2b_methods.fee(conn, login, today), "waiting": round(sum(w["expected"] for w in waiting), 2),
+        from .. import b2b_cash
+        cash = b2b_cash.owed_of(conn, login)
+        out["pickup"] = {"fee": b2b_methods.fee(conn, login, today), "cash_due": cash["due"] if cash else 0.0, "today": today, "waiting": round(sum(w["expected"] for w in waiting), 2),
                          "waiting_rows": waiting, "owed": bal["total"], "paid": round(sum(r["paid_sum"] for r in rows), 2),
                          "rows": list(reversed(rows))[:200]}
     s = b2b_referral.settings(conn)
@@ -133,6 +147,10 @@ def register(app) -> None:
         if action not in ISSUE_ACTIONS:
             abort(404)
         back = "/shop/issue?tab=%s" % (request.form.get("tab") if request.form.get("tab") in ISSUE_TABS else "here")
+        if action in ("oth_issued", "oth_here") and not conn.execute("SELECT 1 FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
+                                                                    "WHERE c.id = ? AND s.code = 'oth'", (card_id,)).fetchone():
+            flash("Этот заказ сейчас не на ОТХ: обновите страницу.", "error")
+            return redirect(back)
         if not conn.execute("SELECT 1 FROM order_card WHERE id = ? AND point_id = ?", (card_id, pid)).fetchone():
             abort(404)
         card = orders.get_card(conn, card_id)
@@ -146,7 +164,7 @@ def register(app) -> None:
         if action == "refuse" and not reason:
             flash("Отказ не отмечен: выберите причину (или впишите свою).", "error")
             return redirect(back)
-        if action == "issued" and request.form.get("confirm") != "yes":
+        if action in ("issued", "oth_issued", "shipped") and request.form.get("confirm") != "yes":
             flash("Выдача не отмечена: подтвердите кнопкой «Да, выдал».", "error")
             return redirect(back)
         if action == "act_signed" and request.form.get("handover") != "yes":
@@ -174,6 +192,27 @@ def register(app) -> None:
             point_log.remember(conn, card, action, pid, author(), now)
         flash(answer, "info" if ok else "error")
         return redirect(back)
+
+    @app.route("/shop/income/cash", methods=["POST"])
+    def shop_income_cash():
+        """«Оставил себе из наличных» — «Сняли с кассы» of our points (point_cash.add): the partner's reward taken from the buyers' cash;
+        «К выплате» and its cash debt fall by the sum at once."""
+        from .. import point_cash
+        from ..amounts import parse_amount
+        conn, login = get_conn(), current_user()["login"]
+        pid = _point(conn, login)
+        try:
+            try:
+                amount = parse_amount(request.form.get("amount", ""))
+            except ValueError:
+                raise point_payouts.PayoutError("Сумма: нужно число.")
+            done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
+            conn.commit()
+            flash("Записано: оставили себе %s ₽ из наличных." % ("%.2f" % done["amount"]).replace(".00", ""), "ok")
+        except point_payouts.PayoutError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        return redirect("/shop/income?tab=income")
 
     @app.route("/shop/income")
     def shop_income_page():

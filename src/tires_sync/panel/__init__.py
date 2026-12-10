@@ -412,7 +412,7 @@ def create_app(config: dict) -> Flask:
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                                 "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
                                 "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
-                                "shop_issue_page", "shop_issue_action", "shop_income_page") \
+                                "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (

@@ -45,8 +45,10 @@ def card_values(conn, login: str, tab: str) -> dict:
 
 def _waiting_values(conn, login: str, back: str) -> dict:
     """What «Ждут оплаты» (_b2b_waiting.html) draws: of one client (`login`) or of all."""
+    from .. import b2b_cash
     return {"waiting": money.waiting(conn, login), "wallets": money.wallets(conn), "wallet0": money.default_wallet(conn), "pay_back": back,
-            "pay_one": bool(login)}
+            "pay_one": bool(login), "cash_due": [c for c in b2b_cash.due(conn, login) if login or c["due"] > money.CENT],
+            "cash_received": b2b_cash.received(conn, login) if login else [], "cash_wallets": b2b_cash.wallets(conn)}
 
 
 ORDER_GROUPS = {"active": "Активные", "waiting": "Ждут оплаты", "paid": "Оплаченные"}
@@ -67,6 +69,11 @@ def _order_group(pay, row) -> str:
 
 
 PAY_BACKS = ("/b2b", "/b2b/settings", "/b2b/c/", "/orders", "/finance")      # where «Оплачено» may come back to (a path of ours)
+
+
+def _pay_back() -> str:
+    back = str(request.form.get("back") or "/b2b")
+    return back if back.startswith(PAY_BACKS) and "//" not in back and "\\" not in back else "/b2b"
 
 
 def _field_error(err) -> None:
@@ -315,7 +322,10 @@ def register(app) -> None:
         editing = next((c for c in people if str(c["id"]) == request.args.get("contact", "")), None) if can_post("b2b_contact_save") else None
         from .routes_orders import local_iso
         today = local_iso()[:10]
-        return render_template("b2b_client.html", methods=methods.state(conn, login, today), method_list=methods.METHODS,
+        from .. import b2b_cash
+        state = methods.state(conn, login, today)
+        return render_template("b2b_client.html", methods=state, method_list=methods.METHODS,
+                               partner_cash=b2b_cash.owed_of(conn, login) if state["point_id"] else None,
                                prices=methods.prices(conn, login, today), form=form or card, error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
                                levels=b2b.levels(conn, with_removed=True), people=people, editing=editing,
                                contact_form=contact_form or editing or {}, roles=b2b.CONTACT_ROLES, status_hints=b2b.STATUS_HINTS,
@@ -512,10 +522,12 @@ def register(app) -> None:
         conn = get_conn()
         login = client_or_404(conn, login)
         rows = money.orders(conn, login)
+        from .. import b2b_cash as _cash
         return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
                                entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
                                wallets=money.wallets(conn), wallet0=money.default_wallet(conn),
                                today=local_iso()[:10], names=_names(conn), waiting=money.waiting(conn, login), pay_back="/b2b/c/%s/money#waiting" % login, pay_one=True,
+                               cash_due=_cash.due(conn, login), cash_received=_cash.received(conn, login), cash_wallets=_cash.wallets(conn),
                                **card_values(conn, login, "money"))
 
     def _today() -> str:
@@ -709,6 +721,34 @@ def register(app) -> None:
         for i, text in got["failed"]:
             flash("Заказ №%d: %s" % (i, text), "error")
         return redirect(back)
+
+    @app.route("/b2b/cash/received", methods=["POST"])
+    def b2b_cash_received():
+        """«Получено» of «Наличные за выдачу» (b2b_cash.receive): the administrator."""
+        from .. import b2b_cash
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, request.form.get("login", ""))
+        back = _pay_back()
+        try:
+            got = b2b_cash.receive(conn, login, request.form.get("amount", ""), request.form.get("wallet", ""), local_iso()[:10],
+                                   request.form.get("comment", ""), now_iso(), author())
+            flash("Получено %s ₽ наличными: в ДДС — перевод из «Наличных у точек»." % ("%.2f" % got["amount"]).replace(".00", ""), "ok")
+        except b2b_cash.CashError as err:
+            flash(str(err), "error")
+        return redirect(back)
+
+    @app.route("/b2b/cash/undo/<int:cash_id>", methods=["POST"])
+    def b2b_cash_undo(cash_id):
+        from .. import b2b_cash
+        conn = get_conn()
+        login = client_or_404(conn, request.form.get("login", ""))
+        try:
+            b2b_cash.undo(conn, login, cash_id, now_iso(), author())
+            flash("«Получено» отменено, перевод в ДДС удалён.", "ok")
+        except b2b_cash.CashError as err:
+            flash(str(err), "error")
+        return redirect(_pay_back())
 
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):

@@ -535,6 +535,10 @@ CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, lo
 CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
 -- «Пункт выдачи» of a B2B client (b2b_methods.py, the owner 2026-12-10): the point of the panel made for the client once, bound to its login
 CREATE TABLE IF NOT EXISTS b2b_point (login TEXT PRIMARY KEY, point_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
+-- «Наличные за выдачу» (b2b_cash.py, the owner 2026-12-10): «Получено» — the partner handed its cash over; `op_id` — its transfer of ДДС
+CREATE TABLE IF NOT EXISTS b2b_cash (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL,
+    wallet TEXT NOT NULL, op_id INTEGER NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);

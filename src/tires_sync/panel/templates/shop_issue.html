@@ -19,6 +19,11 @@
 {% if tab == "return" %}<p style="margin:0">Отдать поставщику: <b>{{ r.return_by }}</b>{% if r.late %} <span class="badge badge--err">срок прошёл</span>{% endif %}</p>{% endif %}
 {% if tab == "moving" %}
 <form method="post" action="/shop/issue/{{ c.id }}/arrived"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="moving"><button class="btn btn--primary" style="min-height:44px">Шины приехали</button></form>
+{% elif tab == "here" and r.intercity %}
+<p class="small" style="margin:0">Заказ в другой город: покупатель не придёт. Отдайте шины с этикетками курьеру ТК.</p>
+<details><summary class="btn btn--primary" style="min-height:44px">Передал курьеру ТК</summary>
+<form method="post" action="/shop/issue/{{ c.id }}/shipped" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="here"><input type="hidden" name="confirm" value="yes">
+<p class="small" style="margin:0">Шины и этикетки отданы курьеру; заказ закроется.</p><button class="btn btn--primary" style="min-height:44px">Да, передал</button></form></details>
 {% elif tab == "here" %}
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-start">
 <details><summary class="btn btn--primary" style="min-height:44px">Выдал покупателю</summary>
@@ -29,11 +34,19 @@
 <label class="field"><span class="label">Причина</span><select class="select" name="reason" required>{% for key, label in refuse_reasons %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Своя причина (если «Другая»)</span><input class="input" name="other" maxlength="200"></label>
 <button class="btn btn--secondary" style="min-height:44px">Отметить отказ</button></form></details></div>
+{% elif tab == "oth" %}
+<p class="small muted" style="margin:0">Покупатель не забрал шины, они хранятся у вас{% if r.since %} с {{ r.since|day }}{% endif %}. Офис решает: продать другому покупателю или вернуть поставщику.</p>
+{% if r.oth_asked %}<p style="margin:0"><b>{{ r.oth_question }}</b></p>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-start">
+{% if not c.oth_record %}<details><summary class="btn btn--primary" style="min-height:44px">Выдали</summary>
+<form method="post" action="/shop/issue/{{ c.id }}/oth_issued" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="oth"><input type="hidden" name="confirm" value="yes">
+<p class="small" style="margin:0">Покупатель всё-таки забрал заказ; возврат отменится.</p><button class="btn btn--primary" style="min-height:44px">Да, выдали</button></form></details>{% endif %}
+<form method="post" action="/shop/issue/{{ c.id }}/oth_here"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="oth"><button class="btn btn--secondary" style="min-height:44px">На точке</button></form></div>{% endif %}
 {% elif tab == "return" %}
-<details><summary class="btn btn--primary" style="min-height:44px">Передал поставщику</summary>
+<details><summary class="btn btn--primary" style="min-height:44px">Вернули поставщику</summary>
 <form method="post" action="/shop/issue/{{ c.id }}/act_signed" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="return"><input type="hidden" name="handover" value="yes">
 <p class="small" style="margin:0">Шины отданы водителю поставщика, акт подписан.</p><button class="btn btn--primary" style="min-height:44px">Да, передал</button></form></details>
 {% endif %}
 </section>
-{% else %}<section class="card card-body"><p class="muted" style="margin:0">{{ {"moving": "Сейчас к вам ничего не едет.", "here": "Заказов, которые ждут покупателя, нет.", "issued": "За последние 30 дней выдач нет.", "return": "Отдавать поставщику нечего."}[tab] }}</p></section>{% endfor %}
+{% else %}<section class="card card-body"><p class="muted" style="margin:0">{{ {"moving": "Сейчас к вам ничего не едет.", "here": "Заказов, которые ждут покупателя, нет.", "issued": "За последние 30 дней выдач нет.", "oth": "На ОТХ у вас ничего нет.", "return": "Отдавать поставщику нечего."}[tab] }}</p></section>{% endfor %}
 {% endblock %}

@@ -547,7 +547,9 @@ def _b2b_due(conn, flags: dict) -> dict:
     if not flags.get("b2bdue"):
         return {}
     from .. import b2b_money
-    return {"waiting_pay": b2b_money.waiting(conn), "pay_wallets": b2b_money.wallets(conn), "pay_wallet0": b2b_money.default_wallet(conn)}
+    from .. import b2b_cash
+    return {"waiting_pay": b2b_money.waiting(conn), "pay_wallets": b2b_money.wallets(conn), "pay_wallet0": b2b_money.default_wallet(conn),
+            "cash_due": [c for c in b2b_cash.due(conn) if c["due"] > b2b_money.CENT], "cash_wallets": b2b_cash.wallets(conn)}
 
 
 def flag_ids(conn, args) -> Optional[set]:

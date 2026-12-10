@@ -21,6 +21,15 @@
 <p class="small muted" style="margin:0">Начисляется один раз за заказ, когда покупатель забрал шины или шины отданы поставщику. Пока заказ у вас — сумма «К начислению».</p>
 {% else %}<p style="margin:0">Вознаграждение за выдачу пока не задано — уточните у менеджера.</p>{% endif %}
 </section>
+<section class="card card-body stack" style="margin-top:var(--s-3)" data-income-cash>
+<h2 style="margin:0">Наличные покупателей</h2>
+<p style="margin:0">Покупатели платят вам наличными при выдаче — эти деньги наши. Сейчас у вас: <b data-cash-due>{{ p.cash_due|money }}</b>. Вознаграждение можно оставить себе из этих наличных — запишите сумму, она уйдёт из «К выплате» и из долга. Остальное отдайте менеджеру.</p>
+<form method="post" action="/shop/income/cash" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ p.today }}" required></label>
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" size="8" required></label>
+<label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label>
+<button class="btn btn--secondary" style="min-height:44px">Оставил себе</button></form>
+</section>
 {% if p.waiting_rows %}<section class="card card-body" style="margin-top:var(--s-3)"><h2>К начислению</h2><div class="table-wrap"><table class="table"><thead><tr><th>Заказ</th><th>Приехал</th><th class="num">Шин</th><th class="num">Будет начислено</th></tr></thead><tbody>
 {% for w in p.waiting_rows %}<tr><td>№ {{ w.order }}</td><td>{{ w.arrived|day }}</td><td class="num">{{ w.pieces }}</td><td class="num">{{ w.expected|money }}</td></tr>{% endfor %}
 </tbody></table></div></section>{% endif %}
