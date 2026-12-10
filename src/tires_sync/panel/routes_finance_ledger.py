@@ -188,8 +188,15 @@ def register(app) -> None:
         return render_template("finance_dds.html", tab="dds", start=start, end=end, today=today, r=result, wallets=fl.wallets(conn),
                                opens=fl.list_open(conn), wallet_label=lambda k: fl.wallet_label(conn, k), payments=payments,
                                ledger=fl.settings(conn), names=_names(conn), view=view, cfg=finance_dds.settings(conn),
-                               expected=expected, checks=finance_dds.checks(conn, result, today),
+                               expected=expected, checks=finance_dds.checks(conn, result, today), b2b_due=_b2b_due(conn) if view == "summary" else None,
                                events=[e for e in finance.list_events(conn) if e["kind"] == "ledger"][:30])
+
+    def _b2b_due(conn):
+        """«Долг B2B-клиентов» of «Ожидается» (the owner 2026-12-10): the sold orders of the B2B clients not paid in full — a line for
+        reference with a link to «Ждут оплаты»; never in a sum of ДДС (a B2B payment comes into ДДС the day it is marked)."""
+        from .. import b2b_money
+        rows = b2b_money.waiting(conn)
+        return {"count": len(rows), "sum": round(sum(r["due"] for r in rows), 2)}
 
     @app.route(DDS + "/open", methods=["POST"])
     @login_required
