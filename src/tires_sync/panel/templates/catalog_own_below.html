@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{# «Своя цена ниже закупки» (routes_catalog.catalog_own_below, price_history.below_rows; the owner 2026-12-10). The right «money» only. #}
+{% block title %}Своя цена ниже закупки · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Своя цена ниже закупки</h1><p class="sub">Применённые свои цены, которые сейчас ниже закупки у поставщика (за 1 шт.). Цены здесь не меняются.</p></div>
+<div class="row"><a class="btn btn--secondary" href="/catalog/own-below.xlsx" data-own-below-xlsx>Скачать Excel</a> <a class="btn btn--secondary" href="/catalog?own_below=1">В каталоге</a></div></header>
+<section class="card"><div class="card-body stack">
+<div class="table-x"><table class="table" data-own-below><thead><tr><th>Позиция</th><th>Аккаунт</th><th>Своя цена</th><th class="num">Цена</th><th class="num">Закупка</th><th class="num">Разница</th><th>Кто и когда поставил</th></tr></thead><tbody>
+{% for r in rows %}<tr data-own-below-row="{{ r.key }}"><td><a href="/catalog/item/{{ r.goods_id|urlencode }}/price-history">{{ r.name }}</a> <span class="muted xs mono">{{ r.code }}</span></td><td>{{ r.account }}</td><td class="small">{{ r.own }}</td>
+<td class="num"><b>{{ r.price|money }}</b></td><td class="num">{{ r.purchase|money }}</td><td class="num text-err">−{{ r.diff|money }}</td>
+<td class="small">{% if r.at %}{{ r.author }}, {{ r.at|dt }} <span class="muted">({{ r.source }})</span>{% else %}<span class="muted">неизвестно</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Нет своих цен ниже закупки.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted xs">Закупка — сегодняшняя цена поставщика. Своя цена в процентах ниже закупки тоже попадает в список. «Кто» — кто нажал «Применить».</p>
+</div></section>
+{% endblock %}
