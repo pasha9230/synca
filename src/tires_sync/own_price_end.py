@@ -101,15 +101,18 @@ def change_prices(conn, change: Dict[str, Optional[dict]], now: str, author: str
 
 
 def set_prices(conn, prices: Dict[str, dict], now: str, author: str, note: str, until_day: str = "", until_stock: bool = False,
-               source: str = "") -> Optional[int]:
-    """Own prices with their end, applied at once (the caller showed «было → станет» and was confirmed): one transaction."""
+               source: str = "", keep_prev: bool = False) -> Optional[int]:
+    """Own prices with their end, applied at once (the caller showed «было → станет» and was confirmed): one transaction. `keep_prev`:
+    the own price before comes back when the end comes (else the count by the settings)."""
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        from .settings_store import get_active
+        before = get_active(conn)[1].get("price_overrides") or {}
         vid = change_prices(conn, prices, now, author, note)
         for key, value in prices.items():
-            set_end(conn, key, value, until_day, until_stock, now, author, source)
+            set_end(conn, key, value, until_day, until_stock, now, author, source, prev=before.get(key) if keep_prev else None)
         conn.commit()
         return vid
     except BaseException:
