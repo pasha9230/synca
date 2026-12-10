@@ -7,7 +7,8 @@ from urllib.parse import parse_qsl, urlencode
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import clients, connections, custom_fields, order_manager
+from .. import clients, clients_export, connections, custom_fields, order_manager
+from . import export_view
 from .common import author, can, get_conn, has_right, now_iso, own_point, point_account
 from .routes_design import office_page
 
@@ -37,7 +38,23 @@ def register(app) -> None:
                                next_url=page_url(found["page"] + 1) if found["page"] < found["pages"] else "",
                                dup_url=_url("/clients/duplicates", f.pairs()), f=f, query=f.query, tag=f.tag, tags=clients.all_tags(conn),
                                origins=clients.origin_options(conn), NAMED=clients.NAMED, ORDER_COUNTS=clients.ORDER_COUNTS,
-                               DATE_KINDS=clients.DATE_KINDS, PRAGMATIC=clients.PRAGMATIC, HANDED=clients.HANDED)
+                               DATE_KINDS=clients.DATE_KINDS, PRAGMATIC=clients.PRAGMATIC, HANDED=clients.HANDED,
+                               xport=export_view.window(clients_export.spec(conn), "/clients/export", [(k, v) for k, v in rest]))
+
+    @app.route("/clients/export")
+    def clients_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): every client of the list's filters and search (all the pages). The office's."""
+        if own_point() is not None or not export_view.office():
+            abort(403)
+        conn = get_conn()
+        f = clients.list_filter(request.args)
+        f.fields = custom_fields.read_filters(conn, "client", request.args)
+        ids = clients.list_ids(conn, f)
+        try:
+            return export_view.send(clients_export.spec(conn), lambda fields: clients_export.rows(conn, ids, fields))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/clients")
 
     @app.route("/clients/duplicates")
     def clients_duplicates():

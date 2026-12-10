@@ -1,21 +1,30 @@
-"""The orders as an Excel file: the same orders the page lists under the same filters, one row each, newest first. Read only: nothing is written
-anywhere. Every text goes into the file as plain text (never as a formula) and without the signs Excel does not accept."""
+"""The orders as a file («Выгрузить», export_any): the same orders the page lists under the same filters, one row each, newest first. Read
+only: nothing is written anywhere. Every text goes into the file as plain text (never as a formula) and without the signs Excel does not
+accept. The default fields are the columns of the file of before (HEAD, the owner 2026-10-15…2026-12-04); the person may tick more."""
 from __future__ import annotations
 
-import io
 import re
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from . import orders, oth_sale
+from . import export_any, orders, oth_sale
+from .export_any import ALL, MONEY, OFFICE, Field
 
 HEAD = ["№ заказа", "Создан", "Этап", "Клиент", "Телефон", "Точка", "Ответственный", "Источник", "Теги", "Позиции", "Штук", "Сумма, ₽",
         "Дата доставки", "Номер заказа WebMIM", "Статус WebMIM", "Комментарий", "Чат Авито", "Канал"]
 WIDTHS = [10, 17, 22, 28, 18, 16, 16, 18, 24, 60, 8, 14, 14, 18, 18, 40, 16, 18]
+KEYS = ["id", "created", "stage", "client", "phone", "point", "responsible", "source", "tags", "items", "qty", "sum", "delivery",
+        "webmim_number", "webmim_status", "comment", "chat", "channel"]
 WEBMIM = {"Номер заказа WebMIM", "Статус WebMIM"}                    # nor WebMIM (the owner 2026-10-30)
-MONEY = {"Сумма, ₽"}                                                # the columns of money: never in the file of a point (the owner 2026-10-27)
+MONEY_COLUMNS = {"Сумма, ₽"}                                        # the sums: never in the file of a point (the owner 2026-10-27)
 CHANNEL = {"Канал"}                                                 # the channel of sales of «Раздел прибыли» (2026-12-04): nor that
-FORBIDDEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")        # signs a sheet cannot hold (XML 1.0 forbids these too)
+FORBIDDEN = export_any.FORBIDDEN
+# fields the file of before did not have: off by default
+MORE = [Field("codes", "Коды позиций", OFFICE, 24), Field("brands", "Бренды", ALL, 20), Field("sizes", "Размеры", ALL, 20),
+        Field("cost", "Закупка MIM, ₽", MONEY, 14), Field("bonus", "Бонус + ЕЖ, ₽", MONEY, 14), Field("profit", "Ожидаемая прибыль, ₽", MONEY, 16)]
+# the money as the order's card shows it (calc_terms.for_card, one function since 2026-12-07): bonus + ЕЖ and the expected profit; empty
+# without a term of «Условия расчёта» (never a made-up number); «Закупка MIM» — the supplier's price × the pieces, as typed
+CARD_MONEY = {"bonus", "profit"}
 
 
 def _text(value) -> str:
@@ -29,54 +38,77 @@ def _created(value: str) -> str:
         return _text(value)
 
 
-def _row(card: dict, hidden=frozenset(), channel: str = "") -> list:
+def spec(conn, card_money: bool = True) -> export_any.Spec:
+    """The fields of «Заказы»: HEAD, then «Свои поля» of the orders (the office's only, 2026-12-02), then MORE. Without `card_money` (the
+    card shows «Бонус + ЕЖ» and the profit to calc_terms.EDITORS only) neither of those two."""
+    base = [Field(k, h, OFFICE if h in MONEY_COLUMNS | WEBMIM | CHANNEL else ALL, w) for k, h, w in zip(KEYS, HEAD, WIDTHS)]
+    from . import custom_fields
+    own = [Field("cf%d" % f["id"], f["name"], OFFICE, 20) for f in custom_fields.export_columns(conn, "order")]
+    more = [f for f in MORE if card_money or f.key not in CARD_MONEY]
+    return export_any.Spec("orders", "Заказы", base + own + more, default=tuple(KEYS + [f.key for f in own]), filename="orders")
+
+
+def _sizes(items) -> str:
+    found = []
+    for i in items:
+        m = re.search(r"\d{3}/\d{2}\s*Z?R\s?\d{2}(?:[.,]5)?C?", i["name"])
+        if m and m.group(0) not in found:
+            found.append(m.group(0))
+    return ", ".join(found)
+
+
+def _row(card: dict, hidden=frozenset(), channel: str = "") -> dict:
     items = card["items"]
     money = orders.totals(items)
-    return [card["id"], _created(card["created_at"]), card["stage"]["name"], card["client_name"], card["client_phone"],
-            card["point"]["name"] if card["point"] else "", card["responsible"], orders.SOURCES.get(card["source"], card["source"]),
-            ", ".join(t for t in card["tags"] if t.lower() not in hidden), "; ".join("%s × %d" % (i["name"], i["qty"]) for i in items), money["qty"], money["sale"],
-            card["delivery_date"] or (oth_sale.IN_STOCK if card.get("in_stock") and card["stage"]["kind"] == "open" else ""), card["webmim_number"], card["webmim_status"], card["comment"], card["avito_chat"], channel]
+    return {"id": card["id"], "created": _created(card["created_at"]), "stage": card["stage"]["name"], "client": card["client_name"],
+            "phone": card["client_phone"], "point": card["point"]["name"] if card["point"] else "", "responsible": card["responsible"],
+            "source": orders.SOURCES.get(card["source"], card["source"]), "tags": ", ".join(t for t in card["tags"] if t.lower() not in hidden),
+            "items": "; ".join("%s × %d" % (i["name"], i["qty"]) for i in items), "qty": money["qty"], "sum": money["sale"],
+            "delivery": card["delivery_date"] or (oth_sale.IN_STOCK if card.get("in_stock") and card["stage"]["kind"] == "open" else ""),
+            "webmim_number": card["webmim_number"], "webmim_status": card["webmim_status"], "comment": card["comment"], "chat": card["avito_chat"],
+            "channel": channel, "codes": ", ".join(dict.fromkeys(str(i.get("code") or "") for i in items if i.get("code"))),
+            "brands": ", ".join(dict.fromkeys(re.sub(r"^S\d+:", "", str(i.get("brand_key") or "")) for i in items if i.get("brand_key"))), "sizes": _sizes(items),
+            "cost": None if any(not float(i["supplier_price"] or 0) > 0 for i in items) else round(sum(float(i["supplier_price"]) * int(i["qty"]) for i in items), 2)}
+
+
+def order_ids(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", query: str = "", only=None, start: str = "", end: str = "",
+              pipeline_id: int = orders.DEFAULT_PIPELINE, returning: str = "", stage: Optional[int] = None) -> List[int]:
+    """The orders the page lists under these filters, newest first: the funnel (and its tab «B2B»), the stage, «На возврат», the point,
+    the tag, the search, «Дата создания» and `only` (the ids the flags / the selection keep)."""
+    data = orders.board(conn, now, point_id=point_id, tag=tag, query=query, returning=returning, pipeline_id=pipeline_id)
+    return sorted((c["id"] for col in data["columns"] if stage is None or col["stage"]["id"] == stage for c in col["cards"]
+                   if (only is None or c["id"] in only) and (not start or c["created"] >= start) and (not end or c["created"] <= end)), reverse=True)
+
+
+def rows(conn, ids: List[int], fields, office: bool = True):
+    """A dict a order of `ids` for the file. Not the office (a point): no tag nor comment with an account's name (the owner 2026-10-29)."""
+    keys = {f.key for f in fields}
+    hidden = frozenset() if office else frozenset(orders.account_tags(conn))
+    own = [k for k in keys if k.startswith("cf")]
+    from . import custom_fields
+    own_values = custom_fields.export_values(conn, "order", ids) if own and office else {}
+    channels: Dict[int, dict] = {}
+    if office and "channel" in keys:
+        from . import order_channel
+        channels = order_channel.of_orders(conn, ids)
+    for card_id in ids:
+        card = orders.get_card(conn, card_id)
+        if not office:
+            card = dict(card, comment=orders.without_account_names(conn, card["comment"]))
+        row = _row(card, hidden, (channels.get(card_id) or {}).get("label", ""))
+        if office and keys & CARD_MONEY:
+            from . import calc_terms
+            got = calc_terms.for_card(conn, card) or {}
+            row.update(bonus=got.get("margin"), profit=got.get("profit"))
+        for k in own:
+            row[k] = own_values.get(card_id, {}).get(int(k[2:]), "")
+        yield row
 
 
 def build(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", query: str = "", money: bool = True, only=None, start: str = "",
-          end: str = "") -> bytes:
-    """The file (bytes) with the orders the page would list under these filters; without `money` (a point) no column of MONEY. «Новый вид»
-    (lane port-office-orders): `only` — the selected orders of the list among them, `start` / `end` — «Дата создания» (ГГГГ-ММ-ДД)."""
-    import openpyxl
-    from openpyxl.styles import Font
-    data = orders.board(conn, now, point_id=point_id, tag=tag, query=query)
-    ids = sorted((c["id"] for col in data["columns"] for c in col["cards"] if (only is None or c["id"] in only)
-                  and (not start or c["created"] >= start) and (not end or c["created"] <= end)), reverse=True)
-    book = openpyxl.Workbook()
-    sheet = book.active
-    sheet.title = "Заказы"
-    hidden = frozenset() if money else frozenset(orders.account_tags(conn))
-    # the file of a point: no tag with an account's name (the owner 2026-10-29)
-    keep = [i for i, name in enumerate(HEAD) if money or name not in MONEY | WEBMIM | CHANNEL]      # a point: no WebMIM either (the owner 2026-10-30)
-    from . import custom_fields                                          # «Свои поля» (2026-12-02): a column each, after the others;
-    extra = custom_fields.export_columns(conn, "order") if money else []    # the office's only (a point never sees them)
-    extra_values = custom_fields.export_values(conn, "order", ids) if extra else {}
-    from . import order_channel
-    channels = order_channel.of_orders(conn, ids) if money else {}
-    sheet.append([HEAD[i] for i in keep] + [f["name"] for f in extra])
-    for cell in sheet[1]:
-        cell.font = Font(bold=True)
-    for card_id in ids:
-        card = orders.get_card(conn, card_id)
-        if not money:                                                    # a point: the comment without an account's name either
-            card = dict(card, comment=orders.without_account_names(conn, card["comment"]))
-        values = [_row(card, hidden, (channels.get(card_id) or {}).get("label", ""))[i] for i in keep] + [extra_values.get(card_id, {}).get(f["id"], "") for f in extra]
-        sheet.append([None] * len(values))
-        for column, value in enumerate(values, start=1):
-            cell = sheet.cell(row=sheet.max_row, column=column)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                cell.value = value
-            else:
-                cell.value = _text(value)
-                cell.data_type = "s"                                    # a text, never a formula, whatever it starts with
-    for index, width in enumerate([WIDTHS[i] for i in keep] + [20] * len(extra), start=1):
-        sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = width
-    sheet.freeze_panes = "A2"
-    out = io.BytesIO()
-    book.save(out)
-    return out.getvalue()
+          end: str = "", pipeline_id: int = orders.DEFAULT_PIPELINE) -> bytes:
+    """The .xlsx of the default fields (the file of before); without `money` (a point) no field of the office."""
+    s = spec(conn)
+    fields = [f for f in s.fields if f.key in export_any.default_keys(s, False, money)]
+    ids = order_ids(conn, now, point_id=point_id, tag=tag, query=query, only=only, start=start, end=end, pipeline_id=pipeline_id)
+    return export_any.write(s, fields, rows(conn, ids, fields, office=money), "xlsx")

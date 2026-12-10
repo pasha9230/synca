@@ -1,0 +1,21 @@
+{# «Выгрузить» (export_any, the owner 2026-12-10): one window for every section. `x` = export_view.window(...): the fields offered to
+   this person (a field of money only with the right on money), ticked as the last time (else the defaults), the format, the filters of
+   the page sent along. Without a script: a plain form (the numbers «№» set the order). With export_any.js: ↑ ↓ instead of the numbers,
+   «Все / Ничего / Как в прошлый раз». #}
+{% macro export_button(x, label="Выгрузить", cls="btn btn--secondary", live="") %}{# live: the page changes its filters without a reload (office_catalog.js): the filters are read from the address when sending, these names left out #}
+<details class="menu xport" data-xport>
+<summary class="{{ cls }}" title="Скачать .xlsx или .csv: выберите поля и их порядок; в файл попадёт то, что сейчас найдено поиском и фильтрами">{{ label }}</summary>
+<div class="menu-list xport-box">
+<form method="get" action="{{ x.action }}" class="xport-form" data-xport-form data-last="{{ x.last|join(',') }}" data-defaults="{{ x.defaults|join(',') }}"{% if live %} data-live="{{ live }}"{% endif %}>
+{% for k, v in x.carry %}<input type="hidden" name="{{ k }}" value="{{ v }}" data-xport-carry>{% endfor %}<input type="hidden" name="x" value="1"><input type="hidden" name="xk" value="{{ x.mark }}">
+<p class="xport-head"><b>{{ x.title }}</b> <span class="muted small">— выгрузится то, что найдено сейчас</span></p>
+<div class="xport-tools" data-xport-tools hidden><button type="button" class="btn btn--secondary btn--xs" data-xport-all>Все</button><button type="button" class="btn btn--secondary btn--xs" data-xport-none>Ничего</button>{% if x.last %}<button type="button" class="btn btn--secondary btn--xs" data-xport-last>Как в прошлый раз</button>{% endif %}</div>
+<ol class="xport-list" data-xport-list>
+{% for f in x.fields %}<li class="xport-item" data-key="{{ f.key }}"><label class="xport-label"><input type="checkbox" name="xc" value="{{ f.key }}"{% if f.on %} checked{% endif %}> {{ f.label }}{% if f.money %} <span class="badge badge--neutral xs" title="Видно только с правом на деньги">₽</span>{% endif %}</label>
+<label class="xport-pos" data-xport-pos><span class="sr-only">Порядок поля «{{ f.label }}»</span>№ <input class="input input--xs" type="number" name="xo_{{ f.key }}" value="{{ f.pos }}" min="1" max="999" inputmode="numeric"></label>
+<span class="xport-move" data-xport-move hidden><button type="button" class="icon-btn" data-xport-up aria-label="Выше: {{ f.label }}">↑</button><button type="button" class="icon-btn" data-xport-down aria-label="Ниже: {{ f.label }}">↓</button></span></li>
+{% endfor %}</ol>
+<fieldset class="xport-fmt"><legend class="label">Формат</legend><label><input type="radio" name="xf" value="xlsx"{% if x.fmt != "csv" %} checked{% endif %}> Excel (.xlsx)</label> <label><input type="radio" name="xf" value="csv"{% if x.fmt == "csv" %} checked{% endif %}> CSV (для Excel, «;»)</label></fieldset>
+<button class="btn btn--primary xport-go" data-xport-go>Скачать</button>
+</form></div></details>
+{% endmacro %}
