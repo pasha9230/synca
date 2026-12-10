@@ -14,7 +14,7 @@ from panel_helpers import login, make_app, post
 from test_calls import FakeClient as FakeCalls, call
 from test_chat_deals import Fake
 from test_order_search import REF, UNLOAD
-from tires_sync import calls, chats, clients, connections, order_points as points, store, users
+from tires_sync import calls, chats, clients, connections, order_points as points, roles, store, users
 from tires_sync.settings_store import confirm_draft, create_draft
 from tires_sync.panel import common
 
@@ -78,7 +78,7 @@ def allowed_to_post(app, role: str, path: str) -> bool:
     (common.POINT_SALE_PAGES) are checked per order: the order of the world is the point's own sale (deal_kind «stock»), so can_post agrees."""
     with app.test_request_context(path, method="POST"):
         g.user_info = {"login": role, "role": role, "point_id": 1 if role == "point" else None, "display_name": "",
-                       "real_role": role, "as_point": None, "as_point_name": "", "perms": users.MATRIX.get(role)}   # common.current_user()
+                       "real_role": role, "as_point": None, "as_point_name": "", "perms": roles.effective(common.get_conn(), {"role": role})}   # common.current_user(): the built-in role, its functions too
         common.session_valid, saved = (lambda: True), common.session_valid
         try:
             common.check_access()
@@ -152,7 +152,7 @@ def test_can_post_says_what_the_server_says_for_every_role_and_every_page(world)
                 continue
             with app.test_request_context("/"):
                 g.user_info = {"login": role, "role": role, "point_id": 1 if role == "point" else None, "display_name": "",
-                               "real_role": role, "as_point": None, "as_point_name": "", "perms": users.MATRIX.get(role)}   # common.current_user()
+                               "real_role": role, "as_point": None, "as_point_name": "", "perms": roles.effective(common.get_conn(), {"role": role})}   # common.current_user(): the built-in role, its functions too
                 helper = common.can_post(endpoint)
             assert helper == allowed_to_post(app, role, _post_path(app, endpoint)), (role, endpoint)
 
