@@ -99,7 +99,7 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
                 site_api.add_notices(conn, order_id, [{"channel": transport, "status": STATUS[rank], "delivered": bool(sent), "at": now}], now,
                                      source="bot", author="bot")
             else:                                                  # given back: tried again on the next pass
-                conn.execute("UPDATE bot_order SET told = ?, tries = tries + 1 WHERE token = ?", (told, token))
+                conn.execute("UPDATE bot_order SET told = ?, tries = tries + 1 WHERE token = ? AND told = ?", (told, token, rank))
             conn.commit()
         except Exception:
             conn.rollback()
