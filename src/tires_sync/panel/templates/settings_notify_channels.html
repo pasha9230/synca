@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{# «Настройки → Уведомления → Каналы» (notify_channels, the owner 2026-12-10): where the office's news go — Telegram-бот, ВКонтакте, Max,
+   WhatsApp (a gateway only, off). Changes: the owner only (edit); the partner sees it read-only, never a key. #}
+{% block title %}Каналы уведомлений · Настройки · Tires Sync{% endblock %}
+{% block content %}
+{% include "_settings_head.html" %}
+{% include "_notify_tabs.html" %}
+<section class="card"><div class="card-head"><h3>Куда приходят уведомления</h3></div>
+<div class="card-body"><p class="muted" style="margin:0 0 var(--s-2)">Новые заказы и заявки из любых каналов (Авито, сайт, бот, B2B, передача точкой, перезвоны) приходят сотрудникам в выбранные каналы. В каждом сообщении написано, откуда пришло: «Авито (аккаунт N)», «Сайт», «Бот Telegram», «B2B: клиент», «Передала точка X». Приходят только новые: после включения прошлые события не присылаются.</p>
+<div class="table-x"><table class="table" data-notify-matrix><thead><tr><th>Уведомление</th><th title="Как было: бот и чаты из «Подключения → Telegram»">Telegram панели</th>{% for c in channels %}<th>{{ c.title }}{% if not c.on %} <span class="muted">(выкл)</span>{% endif %}</th>{% endfor %}</tr></thead>
+<tbody>{% for key, name in events %}<tr><td>{{ name }}</td><td>{{ builtin.get(key, "—") }}</td>{% for c in channels %}<td>{% if c.name == "whatsapp" %}—{% elif c.on and c.kinds[key] %}✓{% else %}—{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<p class="muted" style="margin:var(--s-2) 0 0">«Telegram панели» работает как раньше (получатели — чаты сотрудников в «Подключения → Telegram»); его переключатели — во вкладке «Общие».</p></div></section>
+{% if found_ids is not none %}<section class="card" data-chat-ids><div class="card-head"><h3>Кто написал боту</h3></div><div class="card-body">
+{% if found_ids %}<p style="margin:0 0 var(--s-2)">Скопируйте нужные chat id в «Получатели» Telegram-бота и нажмите «Сохранить».</p><ul>{% for f in found_ids %}<li><b>{{ f.id }}</b>{% if f.name %} — {{ f.name }}{% endif %}</li>{% endfor %}</ul>
+{% else %}<p style="margin:0">Боту пока никто не писал. Напишите боту /start (или добавьте его в группу и напишите там), затем снова нажмите «Получить chat id».</p>{% endif %}</div></section>{% endif %}
+{% for c in channels %}<section class="card" id="ch-{{ c.name }}" data-notify-channel="{{ c.name }}"><div class="card-head"><h3>{{ c.title }}: <span class="{{ 'ok' if c.on else 'muted' }}">{{ "включён" if c.on else "выключен" }}</span></h3></div>
+<div class="card-body">
+{% if c.name == "telegram" %}<p class="muted" style="margin:0 0 var(--s-2)">Свой бот (например, бот заявок сайта): вставьте токен от @BotFather. Пусто — сообщения отправляет бот панели из «Подключения → Telegram». Работает через ретранслятор из «Подключения → Боты». Как узнать chat id: напишите боту /start, затем нажмите «Получить chat id».</p>
+{% elif c.name == "vk" %}<p class="muted" style="margin:0 0 var(--s-2)">Сообщения от сообщества — тот же ключ, что для сообщений точкам («Подключения → ВКонтакте»). Получатели — номера страниц ВКонтакте (только цифры). Сообщество может писать только тем, кто сам написал ему хотя бы раз.</p>
+{% elif c.name == "max" %}<p class="muted" style="margin:0 0 var(--s-2)">Бот Max из «Подключения → Боты» (или свой токен). Получатели — user_id в Max; человек сначала нажимает «Начать» у бота.</p>
+{% else %}<p class="notice" style="margin:0 0 var(--s-2)">{{ whatsapp_note }}</p>{% endif %}
+{% if (can_post("settings_notify_channel_save") and is_owner) %}<form method="post" action="/settings/notify/channels/{{ c.name }}" data-channel-form>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label style="display:flex;gap:var(--s-2);align-items:center;min-height:44px"><input type="checkbox" name="on" value="1"{% if c.on %} checked{% endif %}> Канал включён</label>
+{% if c.name == "whatsapp" %}<label class="field"><span>Адрес API шлюза</span><input type="url" name="url" value="{{ c.url }}" placeholder="https://…" autocomplete="off"></label>{% endif %}
+<label class="field"><span>{{ "Ключ шлюза" if c.name == "whatsapp" else "Токен бота" }}{% if c.own_token %} — сохранён (пусто: оставить как есть){% endif %}</span><input type="password" name="token" value="" autocomplete="new-password" placeholder="{{ 'сохранён' if c.own_token else ('не обязательно' if c.name in ('telegram', 'max') else ('не нужен' if c.name == 'vk' else '')) }}"{% if c.name == "vk" %} disabled{% endif %}></label>
+<label class="field"><span>Получатели (по одному в строке)</span><textarea name="to" rows="3" placeholder="{{ {'telegram': '123456789\n-1001234567890', 'vk': '123456789', 'max': '123456789', 'whatsapp': '+79990000000'}[c.name] }}">{{ c.to_text }}</textarea></label>
+<fieldset style="border:0;padding:0;margin:var(--s-2) 0"><legend>Что присылать</legend>
+{% for key, name in events %}<label style="display:flex;gap:var(--s-2);align-items:center;min-height:44px"><input type="checkbox" name="kind_{{ key }}" value="1"{% if c.kinds[key] %} checked{% endif %}> {{ name }}</label>{% endfor %}</fieldset>
+<button class="btn btn--primary" style="min-height:44px">Сохранить</button>{% if (can_post("settings_notify_channel_save") and is_owner) %}</form>{% else %}</fieldset>{% endif %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-2)">
+{% if (can_post("settings_notify_channel_test") and is_owner) %}<form method="post" action="/settings/notify/channels/{{ c.name }}/test" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">Тест</button></form>{% endif %}
+{% if c.name == "telegram" and (can_post("settings_notify_channel_chat_ids") and is_owner) %}<form method="post" action="/settings/notify/channels/telegram/chat-ids" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">Получить chat id</button></form>{% endif %}
+</div>
+{% if c.last %}<p class="{{ 'muted' if c.last.ok else 'err' }}" style="margin:var(--s-2) 0 0" data-channel-last>Последняя отправка {{ c.last.at }}: {{ c.last.text }}</p>{% endif %}
+</div></section>{% endfor %}
+{% endblock %}
