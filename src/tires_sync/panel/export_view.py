@@ -25,7 +25,7 @@ def money() -> bool:
 
 
 def mark() -> str:
-    """The sign of the window in the address (`k`): only a choice sent from one's own window is remembered — a link from elsewhere still
+    """The sign of the window in the address (`xk`): only a choice sent from one's own window is remembered — a link from elsewhere still
     gives the file but never changes «Как в прошлый раз». Derived from the session's token, never the token itself (it would sit in the
     history and in the logs)."""
     return hashlib.sha256(("export:" + csrf_token()).encode("utf-8")).hexdigest()[:16]
@@ -34,7 +34,7 @@ def mark() -> str:
 def window(spec: export_any.Spec, action: str, carry=None) -> dict:
     """The window «Выгрузить» of a page: the filters of the page (the address by default) go along with the choice."""
     pairs = list(carry if carry is not None else request.args.items(multi=True))
-    found = export_any.dialog(spec, money(), office(), action, [(k, v) for k, v in pairs if k != "k"],
+    found = export_any.dialog(spec, money(), office(), action, [(k, v) for k, v in pairs if k != "xk"],
                               export_any.remembered(get_conn(), current_user()["login"], spec))
     return dict(found, mark=mark())
 
@@ -48,7 +48,7 @@ def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterabl
     fields = chosen(spec)
     fmt = export_any.fmt_of(request.args)
     data = export_any.write(spec, fields, rows(fields), fmt, caption)            # ImportError (no openpyxl): the caller tells it
-    if request.args.get("x") == "1" and session.get("csrf") and request.args.get("k") == mark():
+    if request.args.get("x") == "1" and session.get("csrf") and request.args.get("xk") == mark():
         export_any.remember(get_conn(), current_user()["login"], spec, fields, fmt, now_iso())
     resp = current_app.response_class(data, mimetype=export_any.mimetype(fmt))
     stem = name or spec.filename or spec.section

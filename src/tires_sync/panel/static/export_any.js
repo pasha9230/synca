@@ -10,13 +10,13 @@
     }
   }
   function tick(form, keys) {
-    var boxes = form.querySelectorAll("input[name=c]");
+    var boxes = form.querySelectorAll("input[name=xc]");
     for (var i = 0; i < boxes.length; i++) boxes[i].checked = keys === null || keys.indexOf(boxes[i].value) >= 0;
     sync(form);
   }
   function sync(form) {
     var go = form.querySelector("[data-xport-go]");
-    if (go) go.disabled = !form.querySelector("input[name=c]:checked");
+    if (go) go.disabled = !form.querySelector("input[name=xc]:checked");
   }
   function setup(form) {
     var list = form.querySelector("[data-xport-list]");
@@ -53,7 +53,7 @@
       var drop = form.getAttribute("data-live").split(","), old = form.querySelectorAll("[data-xport-carry]"), k;
       for (k = 0; k < old.length; k++) old[k].parentNode.removeChild(old[k]);
       new URLSearchParams(window.location.search).forEach(function (value, name) {   // the filters as the page shows them now
-        if (name === "c" || name === "fmt" || name === "x" || name === "k" || name.indexOf("o_") === 0 || drop.indexOf(name) >= 0) return;
+        if (name === "xc" || name === "xf" || name === "x" || name === "xk" || name.indexOf("xo_") === 0 || drop.indexOf(name) >= 0) return;
         var input = document.createElement("input");
         input.type = "hidden"; input.name = name; input.value = value; input.setAttribute("data-xport-carry", "");
         form.insertBefore(input, form.firstChild);

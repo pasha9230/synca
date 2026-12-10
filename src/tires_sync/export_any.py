@@ -73,19 +73,19 @@ def _pos(value, fallback: int) -> float:
 
 
 def pick(spec: Spec, args, money: bool, office: bool) -> List[Field]:
-    """The fields of the file: the ticked ones (`c`, repeated) in the order of their numbers (`o_<key>`, the window without a script) or as
+    """The fields of the file: the ticked ones (`xc`, repeated) in the order of their numbers (`xo_<key>`, the window without a script) or as
     sent; a field not offered is dropped. Nothing asked (an old link) or nothing left: the default fields."""
     by_key = {f.key: f for f in offered(spec, money, office)}
-    asked = [k for k in (args.getlist("c") if hasattr(args, "getlist") else list(args.get("c") or [])) if k in by_key]
+    asked = [k for k in (args.getlist("xc") if hasattr(args, "getlist") else list(args.get("xc") or [])) if k in by_key]
     asked = list(dict.fromkeys(asked))                                   # one column a field
     if not asked:
         return [by_key[k] for k in default_keys(spec, money, office)]
-    order = {k: (_pos(args.get("o_" + k), i + 1), i) for i, k in enumerate(asked)}
+    order = {k: (_pos(args.get("xo_" + k), i + 1), i) for i, k in enumerate(asked)}
     return [by_key[k] for k in sorted(asked, key=lambda k: order[k])]
 
 
 def fmt_of(args) -> str:
-    return "csv" if str(args.get("fmt") or "") == "csv" else "xlsx"
+    return "csv" if str(args.get("xf") or "") == "csv" else "xlsx"
 
 
 def _text(value) -> str:
@@ -198,9 +198,9 @@ def dialog(spec: Spec, money: bool, office: bool, action: str, carry: Sequence[t
     first = last_keys or [k for k in keys if k in defaults]
     order = list(dict.fromkeys(first + keys))
     by_key = {f.key: f for f in fields}
-    own = {"c", "fmt", "x"}
+    own = {"xc", "xf", "x", "xk"}
     return {"section": spec.section, "title": spec.title, "action": action,
             "fields": [{"key": k, "label": by_key[k].label, "on": k in ticked, "pos": i + 1, "money": by_key[k].who == MONEY}
                        for i, k in enumerate(order)],
             "defaults": defaults, "last": last_keys, "fmt": (last or {}).get("f") or "xlsx",
-            "carry": [(k, v) for k, v in carry if k not in own and not str(k).startswith("o_")]}
+            "carry": [(k, v) for k, v in carry if k not in own and not str(k).startswith("xo_")]}
