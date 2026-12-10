@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
+{% from "_export.html" import export_button %}
 {# «Заказы» of the office in «Новый вид» (lane port-office-orders; the prototype docs/ux/prototype-2026-10-30/index.html, role «Офис»:
    renderOrders, orderCard, ordersTable, bulkSide — variant 3): routes_orders.orders_page draws it instead of orders.html while
    routes_design.office_new(). The same values, filters, links, drag and drop and «Колонки» as orders.html; the new view adds «Дата создания»
@@ -16,10 +17,9 @@
 {% set keep_q %}{% for k, v in keep.items() if v %}&amp;{{ k }}={{ v|urlencode }}{% endfor %}{% endset %}
 <header class="page-head"><div><h1>Заказы</h1><p class="sub orders-intro">Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.</p></div>
 <div class="actions"><div class="seg" role="group" aria-label="Вид"><a href="/orders?v=board{{ keep_q }}"{% if view == "board" %} class="is-active" aria-current="true"{% endif %}>{{ icon("layers", "i-sm") }}Доска</a><a href="/orders?v=list{{ keep_q }}"{% if view == "list" %} class="is-active" aria-current="true"{% endif %}>{{ icon("report", "i-sm") }}Список</a></div>
-<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
+{% if xport %}{{ export_button(xport) }}{% endif %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
 {% if has_right("money") %}<a class="menu-item" href="/orders/report">Отчёт</a>{% endif %}
 <a class="menu-item" href="/orders/webmim">Сверка с WebMIM</a>
-<a class="menu-item" href="/orders/export.xlsx?{{ dict({'p': point or '', 't': tag, 'q': query, 'from': date_from, 'to': date_to}, **flags)|urlencode }}" title="Файл Excel с заказами по текущим фильтрам (поиск, точка, тег, дата создания)">Выгрузить в Excel</a>
 <a class="menu-item" href="/orders/inbox">Входящие{% if inbox_new %} ({{ inbox_new }}){% endif %}</a>{# no button on the head (the owner 08.11); the page stays reachable #}
 {% if can_post("orders_bulk_run") %}<a class="menu-item" href="/orders/bulk">Закрыть разом</a>{% endif %}
 {% if can("setup") %}<a class="menu-item" href="/orders/templates">Шаблоны</a>
@@ -44,8 +44,7 @@
 {% if flag_filters and channel_choices is defined %}<label class="field"><span class="label">Канал</span><select class="select" name="ch" data-channel-filter><option value="">Все</option>{% for ch in channel_choices %}<option value="{{ ch.id }}"{% if flags.get("ch") == ch.id|string %} selected{% endif %}>{{ ch.label }}</option>{% endfor %}<option value="none"{% if flags.get("ch") == "none" %} selected{% endif %}>Без канала</option></select></label>
 <label class="field"><span class="label">Откуда клиент</span><select class="select" name="src" data-source-filter><option value="">Все</option>{% for key, name in sources.items() %}<option value="{{ key }}"{% if flags.get("src") == key %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="none"{% if flags.get("src") == "none" %} selected{% endif %}>Не указано</option></select></label>{% endif %}{# 2026-12-04 #}
 {% for f in custom_filters("order") %}{% set key = "cf%d"|format(f.id) %}<label class="field"><span class="label">{{ f.name }}</span><select class="select" name="{{ key }}" data-custom-filter="{{ f.id }}"><option value="">Все</option>{% if f.kind == "bool" %}<option value="1"{% if flags.get(key) == "1" %} selected{% endif %}>Да</option><option value="0"{% if flags.get(key) == "0" %} selected{% endif %}>Нет</option>{% else %}{% for o in f.options %}<option{% if flags.get(key) == o %} selected{% endif %}>{{ o }}</option>{% endfor %}{% endif %}</select></label>{% endfor %}{# «Свои поля» (2026-12-02) #}
-<button class="btn btn--secondary">Показать</button>
-<a class="btn btn--secondary o2-icon-btn" href="/orders/export.xlsx?{{ dict({'p': point or '', 't': tag, 'q': query, 'from': date_from, 'to': date_to}, **flags)|urlencode }}" title="Скачать в Excel по текущим фильтрам" aria-label="Скачать в Excel">{{ icon("download") }}</a></div>
+<button class="btn btn--secondary">Показать</button></div>
 </form>
 {% set on = [query, point, tag, only_stage, returning, date_from or date_to]|select|list|length + flags|length %}
 {% if on %}<div class="o2-filter-on" data-o2-filter-on>Фильтр включён: {{ on }} · <a href="/orders?v={{ view }}{% if funnel and funnel != 1 %}&amp;f={{ funnel }}{% endif %}">Сбросить фильтры</a></div>{% endif %}

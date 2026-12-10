@@ -22,7 +22,7 @@ from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
-from . import economics_view, service
+from . import economics_view, export_view, service
 from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
@@ -845,6 +845,7 @@ def register(app) -> None:
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
                 {t for col in data["columns"] for c in col["cards"] for t in c["tags"] if t.lower() in known}))
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
+                               xport=None if own_point() else export_view.window(orders_export.spec(conn), "/orders/export"),
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
@@ -968,30 +969,38 @@ def register(app) -> None:
         return redirect(back)
 
     @app.route("/orders/export.xlsx")
+    @app.route("/orders/export")
     @login_required
     def orders_export_file():
-        """The orders of the page (the same filters) as an Excel file. Read only."""
+        """«Выгрузить» (export_any, the owner 2026-12-10): the orders of the page (the same funnel / tab «B2B», stage, filters, search) as
+        .xlsx or .csv of the fields chosen; an old link without a choice — the columns of before. Read only."""
         conn = get_conn()
         orders.ensure_pipeline(conn, local_iso())
         stamp = local_now()
+        new = office_new()                                           # «Excel» of the selected and «Дата создания»: the new view's only
+        ids = ({i for i in (_int(x) for x in request.args.get("ids", "").split(",")) if i} or None) if new else None
+        kept = flag_ids(conn, request.args) if own_point() is None else None       # «Отправка ТК», «Предоплата», «Канал», «Откуда»
+        if own_point() is None:
+            kept = custom_kept(conn, kept, {})[0]                                 # «Свои поля» of «Фильтры» (2026-12-02)
+        if kept is not None:
+            ids = kept if ids is None else ids & kept
+        funnel, stage, returning = orders.DEFAULT_PIPELINE, None, ""
+        if own_point() is None:                                      # the office: the funnel (the tab «B2B») and the stage of the page
+            funnel = _int(request.args.get("f"))
+            picked = next((s for s in orders.all_stages(conn) if s["id"] == _int(request.args.get("s"))), None)
+            if funnel not in {p["id"] for p in orders.list_pipelines(conn)}:
+                funnel = picked["pipeline_id"] if picked else orders.DEFAULT_PIPELINE
+            stage = picked["id"] if picked and picked["pipeline_id"] == funnel else None
+            returning = request.args.get("r", "") if request.args.get("r", "") in order_oth.FILTERS else ""
+        order_list = orders_export.order_ids(conn, stamp, point_id=own_point() or _int(request.args.get("p")), tag=request.args.get("t", "").strip()[:30],
+                                             query=request.args.get("q", "").strip()[:80], only=ids, start=_day(request.args.get("from")) if new else "",
+                                             end=_day(request.args.get("to")) if new else "", pipeline_id=funnel, returning=returning, stage=stage)
         try:
-            new = office_new()                                       # «Excel» of the selected and «Дата создания»: the new view's only
-            ids = ({i for i in (_int(x) for x in request.args.get("ids", "").split(",")) if i} or None) if new else None
-            kept = flag_ids(conn, request.args) if own_point() is None else None       # «Отправка ТК», «Предоплата» of «Фильтры»
-            if own_point() is None:
-                kept = custom_kept(conn, kept, {})[0]                                 # «Свои поля» of «Фильтры» (2026-12-02)
-            if kept is not None:
-                ids = kept if ids is None else ids & kept
-            data = orders_export.build(conn, stamp, point_id=own_point() or _int(request.args.get("p")), tag=request.args.get("t", "").strip()[:30],
-                                       query=request.args.get("q", "").strip()[:80], money=own_point() is None,   # a point: no sums
-                                       only=ids, start=_day(request.args.get("from")) if new else "", end=_day(request.args.get("to")) if new else "")
+            return export_view.send(orders_export.spec(conn), lambda fields: orders_export.rows(conn, order_list, fields, office=export_view.office()),
+                                    "orders")
         except ImportError:                                           # the library of Excel files is not installed on this machine
-            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
             return redirect("/orders")
-        resp = app.response_class(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp.headers["Content-Disposition"] = 'attachment; filename="orders-%s.xlsx"' % stamp.date().isoformat()
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
 
     def _report_args():
         today = local_now().date()

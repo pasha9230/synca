@@ -1,0 +1,45 @@
+"""The panel's side of «Выгрузить» (export_any): who the person is (the right on money, the office or a point / a client), the window's
+values for a page, and the answer with the file. A section's route reads its own filters, builds its rows and calls send()."""
+from __future__ import annotations
+
+from typing import Callable, Iterable, List
+
+from flask import current_app, request
+
+from .. import export_any
+from .common import current_user, get_conn, has_right, local_today, now_iso
+
+NEVER = ("point", "client")              # a point and a client never see our purchase, profit, bonus, ЕЖ — nor the office's fields
+
+
+def office() -> bool:
+    return current_user()["role"] not in NEVER                         # «Работать как точка»: the role is «point» then
+
+
+def money() -> bool:
+    return office() and has_right("money")
+
+
+def window(spec: export_any.Spec, action: str, carry=None) -> dict:
+    """The window «Выгрузить» of a page: the filters of the page (the address by default) go along with the choice."""
+    pairs = list(carry if carry is not None else request.args.items(multi=True))
+    return export_any.dialog(spec, money(), office(), action, pairs, export_any.remembered(get_conn(), current_user()["login"], spec))
+
+
+def chosen(spec: export_any.Spec) -> List[export_any.Field]:
+    return export_any.pick(spec, request.args, money(), office())
+
+
+def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = ""):
+    """The file of the fields asked (or the defaults) from `rows(fields)`; the choice remembered when the window sent it (`x`)."""
+    fields = chosen(spec)
+    fmt = export_any.fmt_of(request.args)
+    data = export_any.write(spec, fields, rows(fields), fmt)            # ImportError (no openpyxl): the caller tells it
+    if request.args.get("x") == "1":
+        export_any.remember(get_conn(), current_user()["login"], spec, fields, fmt, now_iso())
+    resp = current_app.response_class(data, mimetype=export_any.mimetype(fmt))
+    resp.headers["Content-Disposition"] = 'attachment; filename="%s-%s.%s"' % (name or spec.filename or spec.section,
+                                                                            local_today().isoformat(), fmt)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp

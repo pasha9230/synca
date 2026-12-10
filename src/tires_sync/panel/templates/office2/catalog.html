@@ -3,6 +3,7 @@
    catalog.html while routes_design.office_new(). The filters in two rows, the sort and the page size as segments, the table of
    office2/_catalog_table.html; the same fields, forms, ids and scripts as catalog.html (app.js: #items, #stage, #bulk, #bulk-price, #pv). #}
 {% from "_ui.html" import icon, season %}
+{% from "_export.html" import export_button %}
 {% from "office2/_o2.html" import stud %}
 {% from "_catalog_filters.html" import mim_rows %}
 {% block title %}Каталог · Tires Sync{% endblock %}
@@ -11,7 +12,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='office2-pages.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='office_catalog.css') }}">{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Каталог<span class="help-q" tabindex="0" data-tip="Все позиции поставщика и то, попадают ли они в фид. Здесь можно вручную добавить или снять отдельную позицию. Наценки и публикация брендов: «Настройки → Бренды и наценки», сопоставление моделей: «Сопоставления».">?</span></h1></div>
-<div class="actions">{% if can_post("feed_update_fetch") %}<form method="post" action="/feed/update/fetch" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" title="Скачать выгрузку поставщика, показать изменения, обновить фид и запустить загрузку на Авито">{{ icon("refresh") }}Принудительная синхронизация</button></form>{% endif %}</div></header>
+<div class="actions">{% if xport %}{{ export_button(xport, live="wait,p") }}{% endif %}{% if can_post("feed_update_fetch") %}<form method="post" action="/feed/update/fetch" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" title="Скачать выгрузку поставщика, показать изменения, обновить фид и запустить загрузку на Авито">{{ icon("refresh") }}Принудительная синхронизация</button></form>{% endif %}</div></header>
 <div id="oc-tabs" data-oc-live>{% if supplier_tabs %}<nav class="tabs o2-tabs">{% for t in supplier_tabs %}<a{% if t.on %} class="is-active"{% endif %} href="{{ t.url }}">{{ t.label }} {% if t.count is not none %}<span class="badge badge--neutral">{{ t.count }}</span>{% endif %}</a>{% endfor %}</nav>{% endif %}</div>
 <section class="o2-cat-filters">
 <form method="get" action="/catalog" class="filters oc-filters" data-oc>

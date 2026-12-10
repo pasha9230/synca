@@ -13,7 +13,7 @@ from flask import abort, current_app, flash, jsonify, redirect, render_template,
 from werkzeug.exceptions import NotFound
 from werkzeug.datastructures import MultiDict
 
-from .. import catalog_archive, connections, market, own_bulk, order_oth, order_points, order_wait, orders, share_photos, staging, store, tochki_feed, user_prefs, wheel_archive, wheel_manifest
+from .. import catalog_archive, catalog_export, connections, market, own_bulk, order_oth, order_points, order_wait, orders, share_photos, staging, store, tochki_feed, user_prefs, wheel_archive, wheel_manifest
 from ..config import own_price_value, settings_from_dict
 from ..fetcher import wheel_snapshot_path
 from ..webmim_wheels import parse_unload as parse_wheels
@@ -23,6 +23,7 @@ from ..pricing import position_price
 from ..suppliers import supplier_of_id
 from ..settings_store import StaleDraftError, get_active
 from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, remember_page, return_page, safe_path
+from . import export_view
 from .routes_design import office_page
 from .data import load_merged, stale_unload
 from ..webmim import ParseResult, brand_key
@@ -371,7 +372,7 @@ def register(app) -> None:
     from . import routes_catalog_oth                                  # «Товар и фид» → «На ОТХ»
     routes_catalog_oth.register(app)
 
-    def build(args):
+    def build(args, everything=False):
         conn, settings, parsed, ref = context(app)
         _, raw = get_active(conn)
         staged = staging.summary(conn)
@@ -426,7 +427,7 @@ def register(app) -> None:
         size = _page_size(args)
         pages = 1 if mixed else max(1, -(-total // size))
         page = min(max(_num(args, "p") or 1, 1), pages)
-        shown = items if mixed else items[(page - 1) * size: page * size]
+        shown = items if mixed or everything else items[(page - 1) * size: page * size]      # «Выгрузить»: every page
         if not has_right("money"):                                    # the supplier's price is a purchase price: not even in the HTML
             shown = [dict(i, supplier_price=None, purchase=None) for i in shown]
         accounts = connections.list_feed_accounts(conn)
@@ -564,7 +565,18 @@ def register(app) -> None:
             size_options=options, supplier_tabs=supplier_tabs, wait=wait,
             pick=client_catalog.size_pick("/catalog", here, {k: _nums(args, k) or () for k in ("w", "h", "d")}, options),
             mim=_mim_block(args, here, options, brand_choices, view, b),
-            recent=client_catalog.recent_links("/catalog", _pairs(args, ("wait",)), client_catalog.recent_sizes(conn, current_user()["login"])), **b)
+            recent=client_catalog.recent_links("/catalog", _pairs(args, ("wait",)), client_catalog.recent_sizes(conn, current_user()["login"])), xport=export_view.window(catalog_export.SPEC, "/catalog/export", _pairs(args, ("wait", "p"))), **b)
+
+    @app.route("/catalog/export")
+    @login_required
+    def catalog_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): every position of the filters and the search of «Каталог» (all the pages)."""
+        b = build(MultiDict(_pairs(request.args, ("wait", "p"))), everything=True)
+        try:
+            return export_view.send(catalog_export.SPEC, lambda fields: (catalog_export.row(i) for i in b["items"]))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.", "error")
+            return redirect("/catalog")
 
     def _mim_block(args, here, options, brand_choices, view, b) -> dict:
         """The block of the filters of the office's «Новый вид» as the catalog of MIM (lane office-catalog-mim, the owner 2026-11-11; the

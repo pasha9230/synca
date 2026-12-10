@@ -79,7 +79,8 @@ def test_the_page_gives_the_file_to_a_logged_in_manager_with_the_filters_and_a_b
     assert "orders-2026-10-15.xlsx" in resp.headers["Content-Disposition"] and resp.headers["Cache-Control"].startswith("no-store")
     assert [r[3] for r in list(sheet(resp.get_data()).iter_rows(values_only=True))[1:]] == ["Иван"]
     page = client.get("/orders?q=Иван").get_data(as_text=True)
-    assert re.search(r'href="/orders/export\.xlsx\?p=&amp;t=&amp;q=%D0%98%D0%B2%D0%B0%D0%BD"', page) and "Выгрузить в Excel" in page     # the button carries the filters of the page
+    # «Выгрузить» (export_any, 2026-12-10): the window carries the filters of the page
+    assert 'action="/orders/export"' in page and '<input type="hidden" name="q" value="Иван">' in page and ">Выгрузить</summary>" in page
 
 
 def test_a_machine_without_the_excel_library_gets_a_message_not_an_error_page(tmp_path, monkeypatch):
@@ -89,7 +90,8 @@ def test_a_machine_without_the_excel_library_gets_a_message_not_an_error_page(tm
 
     def broken(*a, **k):
         raise ImportError("no openpyxl")
-    monkeypatch.setattr(orders_export, "build", broken)
+    from tires_sync import export_any
+    monkeypatch.setattr(export_any, "_xlsx", broken)
     resp = client.get("/orders/export.xlsx")
     assert resp.status_code == 302 and resp.headers["Location"].endswith("/orders")
     assert "не установлена библиотека openpyxl" in client.get("/orders").get_data(as_text=True)

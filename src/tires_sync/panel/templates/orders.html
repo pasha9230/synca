@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
+{% from "_export.html" import export_button %}
 {% block title %}Заказы · Tires Sync{% endblock %}
 {% block page_class %} page--wide{% endblock %}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
@@ -14,10 +15,9 @@
 <header class="page-head"><div><h1>Заказы</h1><p class="sub">{% if point_view %}Продажи точки из своего наличия: клиенты из Авито аккаунта точки. Наши заказы, которые едут к вам, — на «Рабочем месте».{% else %}Заказы клиентов по этапам воронки: от переговоров до выдачи на точке.{% endif %}</p></div>
 <div class="actions"><div class="seg" role="group" aria-label="Вид"><a href="/orders?v=board{% if query %}&q={{ query|urlencode }}{% endif %}{% if funnel and funnel != 1 %}&f={{ funnel }}{% endif %}"{% if view == "board" %} class="is-active" aria-current="true"{% endif %}>Доска</a><a href="/orders?v=list{% if query %}&q={{ query|urlencode }}{% endif %}{% if funnel and funnel != 1 %}&f={{ funnel }}{% endif %}"{% if view == "list" %} class="is-active" aria-current="true"{% endif %}>Список</a></div>
 {% if inbox_new and not point_view %}<a class="btn btn--secondary" href="/orders/inbox" title="Новые входящие заказы">Входящие <span class="sb-count sb-count--red">{{ inbox_new }}</span></a>{% endif %}
-{% if not point_view %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
+{% if not point_view %}{% if xport %}{{ export_button(xport) }}{% endif %}<details class="menu orders-more"><summary class="btn btn--secondary">Ещё ⋯</summary><div class="menu-list">
 {% if has_right("money") %}<a class="menu-item" href="/orders/report">Отчёт</a>{% endif %}
 {% if current_user().role != "point" %}<a class="menu-item" href="/orders/webmim">Сверка с WebMIM</a>{% endif %}
-<a class="menu-item" href="/orders/export.xlsx?{{ dict({'p': point or '', 't': tag, 'q': query}, **flags)|urlencode }}" title="Файл Excel с заказами по текущим фильтрам (поиск, точка, тег)">Выгрузить в Excel</a>
 <a class="menu-item" href="/orders/inbox">Входящие{% if inbox_new %} ({{ inbox_new }}){% endif %}</a>
 {% if can_post("orders_bulk_run") %}<a class="menu-item" href="/orders/bulk">Закрыть разом</a>{% endif %}
 {% if can("setup") %}<a class="menu-item" href="/orders/templates">Шаблоны</a>
