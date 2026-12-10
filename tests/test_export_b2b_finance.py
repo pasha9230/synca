@@ -95,3 +95,13 @@ def test_stock_every_row_of_the_filter_the_fields_chosen_never_a_point(tmp_path)
     assert got[0] == ["Шт.", "Место", "Позиция"] and len(got) - 1 == len(want) and {r[1] for r in got[1:]} == {"В пути"}
     assert 'action="/stock/export"' in client.get("/stock").get_data(as_text=True)
     assert manager(app, conn, alpha).get("/stock/export").status_code == 403
+
+
+def test_the_line_itogo_in_both_formats():
+    from tires_sync import export_any
+    from tires_sync.export_any import Field
+    spec = export_any.Spec("t", "Т", [Field("n", "Шт"), Field("a", "Номер"), Field("s", "Сумма")])
+    data = export_any.write(spec, spec.fields, [{"n": 2, "a": "x", "s": 1.5}], "csv", total={"n": 2, "s": 1.5})
+    assert data.decode("utf-8-sig").splitlines() == ["Шт;Номер;Сумма", "2;x;1,5", "2;Итого;1,5"]
+    rows = rows_of(export_any.write(spec, spec.fields, [{"n": 2, "a": "x", "s": 1.5}], "xlsx", total={"n": 2, "s": 1.5}))
+    assert rows[-1] == [2, "Итого", 1.5]
