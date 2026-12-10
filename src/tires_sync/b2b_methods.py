@@ -20,7 +20,6 @@ buyers it brought, the size is a setting. It comes as a fourth method here (a co
 reward a setting of «B2B → Программы», the link a token as client_share), counted on the fly as «Передаёт» (b2b_referral) is."""
 from __future__ import annotations
 
-import json
 import re
 from typing import Dict, List, Optional
 
@@ -96,8 +95,7 @@ def _make_point(conn, login: str, now: str, author: str) -> int:
             conn.execute("INSERT OR IGNORE INTO point_rate (point_id, name, valid_from, value, created, author) VALUES (?, ?, ?, 0, ?, ?)",
                          (point_id, rate, ZERO_FROM, now, author))
         conn.execute("INSERT INTO b2b_point (login, point_id, created_at, author) VALUES (?, ?, ?, ?)", (login, point_id, now, author))
-        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?, ?, 'b2b_point_made', ?)",
-                     (now, author, json.dumps({"login": login, "point": point_id}, ensure_ascii=False)))
+        b2b_clients._audit(conn, now, author, "b2b_point_made", {"login": login, "point": point_id})       # no commit: inside
     except BaseException:
         conn.rollback()
         raise
