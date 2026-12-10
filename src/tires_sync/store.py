@@ -1182,6 +1182,12 @@ CREATE INDEX IF NOT EXISTS tiktak_log_order ON tiktak_log (order_id, at);
 CREATE TABLE IF NOT EXISTS tiktak_send (
     autosend_id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, template_id INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
 );
+-- a letter to the supplier of an automation set outside the hours of the letters (tiktak.mail_hours): it goes at their start (run_mail)
+CREATE TABLE IF NOT EXISTS tiktak_mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, log_id INTEGER NOT NULL, auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, mail_key TEXT NOT NULL,
+    due_at TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS tiktak_mail_due ON tiktak_mail (status, due_at);
 -- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
 CREATE TABLE IF NOT EXISTS tiktak_seen (
     auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)

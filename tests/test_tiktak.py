@@ -295,6 +295,43 @@ def test_a_letter_to_the_supplier_goes_by_the_mail_of_the_run_and_its_refusal_st
     aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "supplier_mail", "mail": "order"}, {"kind": "tag_add", "tag": "Письмо"}])
     tiktak.set_enabled(conn, aid, True, ON, "owner")
     orders.move_card(conn, card, stage(conn, "talk"), LATER, "worker2")
+    tiktak.set_mail_hours(conn, 0, 24, ON, "owner")
     tiktak.run(conn, "2026-12-08T10:06:00", mail=lambda key, c: sent.append((key, c["id"])) or {})
     assert sent == [("order", card)] and tags(conn, card) == ["Письмо"]
     assert tiktak.describe_action(conn, {"kind": "supplier_mail", "mail": "order"}) == "письмо поставщику «Заявка на заказ»"
+
+
+def test_a_message_to_a_person_of_the_office_goes_to_the_bell_and_telegram(env):
+    conn, _row, card = env
+    template = tpl.add_template(conn, "Менеджеру: проверить", "manager", "Проверьте заказ {order_label}, клиент {client_name}")
+    aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "staff_message", "template": template, "to": "responsible"}])
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    orders.move_card(conn, card, stage(conn, "talk"), LATER, "worker2")
+    told = []
+    tiktak.run(conn, "2026-12-08T10:06:00", telegram=lambda logins, text: told.append((logins, text)) or "Telegram: отправлено")
+    owner = tiktak._owner(conn)
+    assert told == [([owner], "Проверьте заказ %d, клиент Иван\nЗаказ №%d" % (card, card))]
+    bell = conn.execute("SELECT detail FROM audit WHERE action = 'staff_note'").fetchall()
+    assert len(bell) == 1 and "Проверьте заказ" in bell[0][0]
+    assert logs(conn)[0][0] == "done"
+
+
+def test_a_letter_to_the_supplier_waits_for_its_hours(env):
+    conn, _row, card = env
+    sent = []
+    mail = lambda key, c: sent.append((key, c["id"])) or {}
+    aid = make(conn, {"kind": "enter", "stages": [stage(conn, "talk")]}, [{"kind": "supplier_mail", "mail": "order"}, {"kind": "tag_add", "tag": "Т"}])
+    tiktak.set_enabled(conn, aid, True, ON, "owner")
+    assert tiktak.mail_hours(conn) == (9, 20)
+    orders.move_card(conn, card, stage(conn, "talk"), "2026-12-08T21:00:00", "worker2")
+    tiktak.run(conn, "2026-12-08T21:01:00", mail=mail)
+    assert sent == [] and tags(conn, card) == ["Т"] and "уйдёт 09.12.2026 09:00" in logs(conn)[0][1]
+    tiktak.run(conn, "2026-12-09T08:59:00", mail=mail)
+    assert sent == []
+    tiktak.run(conn, "2026-12-09T09:00:10", mail=mail)
+    tiktak.run(conn, "2026-12-09T09:01:10", mail=mail)
+    assert sent == [("order", card)] and "отправлено" in logs(conn)[0][1].split("·")[-1]
+    tiktak.set_mail_hours(conn, 8, 18, ON, "owner")
+    assert tiktak.mail_hours(conn) == (8, 18) and tiktak.mail_due(conn, "2026-12-09T18:30:00") == "2026-12-10T08:00"
+    with pytest.raises(tiktak.TikTakError):
+        tiktak.set_mail_hours(conn, 20, 9, ON, "owner")
