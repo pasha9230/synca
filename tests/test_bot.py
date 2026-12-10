@@ -291,8 +291,21 @@ def test_a_failure_given_up_after_the_tries_is_noted_and_the_next_order_still_go
     assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (first,)).fetchone()[0] == 1
     conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, "cancel"), second))
     conn.commit()
-    bot_notify.tick(conn, at(), lambda t: sender)                                    # cancelled: nothing more to tell, no place taken
-    assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (second,)).fetchone()[0] == 3 and got == ["556"]
+    bot_notify.tick(conn, at(), lambda t: sender)                                    # cancelled: the pass is over, nothing is sent
+    assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (second,)).fetchone()[0] == 0 and got == ["556"]
+    for code in ("new", "placed", "moving", "at_point"):                         # back in work: a new pass, each step once again
+        conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, code), second))
+        conn.commit()
+        bot_notify.tick(conn, at(), lambda t: sender)
+        bot_notify.tick(conn, at(), lambda t: sender)
+    assert got == ["556", "556", "556"]
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, "oth"), second))
+    conn.commit()
+    bot_notify.tick(conn, at(), lambda t: sender)
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, "at_point"), second))
+    conn.commit()
+    bot_notify.tick(conn, at(), lambda t: sender)                                    # from «На ОТХ» back to the point: told again
+    assert got == ["556"] * 4
 
 
 def test_the_bots_texts_switched_off_never_go(tmp_path):

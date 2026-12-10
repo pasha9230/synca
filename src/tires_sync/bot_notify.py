@@ -18,7 +18,9 @@ log = logging.getLogger(__name__)
 
 RANK = {"placed": 1, "moving": 1, "at_point": 2, "done": 3, "shipped": 3}     # the stage's role → the step told
 SILENT = {"shipped"}            # «Отправлен в ТК»: the end of the order, but «выдан» does not fit it — nothing is sent, the step is passed
-CLOSED = ("cancel", "oth", "return_agree", "return_given", "return")         # the order ended otherwise: nothing more to tell
+CLOSED = ("cancel", "oth", "return_agree", "return_given", "return")         # the order left the way to the buyer: its pass is over
+# the owner 2026-12-10: an order of the bot taken back into work from «Отмена» / «На ОТХ» is a new pass — its steps are told again,
+# each once a pass (told goes back to 0 while it stands on such a stage: rank 0 there, so it takes no place of the others)
 STATUS = {1: "processing", 2: "ready", 3: "done"}                  # the step → the buyer's status (site_api.BUYER_STATUS) of the notice
 TRIES = 3
 BATCH = 50
@@ -57,7 +59,7 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
     from . import message_texts, site_api
     done = {"sent": 0, "failed": 0, "skipped": 0}
     since = (datetime.fromisoformat(now[:19]) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
-    conn.execute("UPDATE bot_order SET told = 3 WHERE order_id > 0 AND told < 3 AND order_id IN (SELECT c.id FROM order_card c "
+    conn.execute("UPDATE bot_order SET told = 0, tries = 0 WHERE order_id > 0 AND told > 0 AND order_id IN (SELECT c.id FROM order_card c "
                  "JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (%s))" % ",".join("'%s'" % c for c in CLOSED))
     conn.commit()
     rows = conn.execute(
