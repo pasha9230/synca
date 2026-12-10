@@ -349,7 +349,7 @@ for _section, _endpoints in {
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
                 "mypoint_partial"),                     # «Частично»: the partial issue (order_partial, №78)
-    "shop": ("shop_page", "shop_photo",         # «Каталог для клиента»: the client's only (its photos through our server)
+    "shop": ("shop_page", "shop_photo", "shop_export_file", "shop_orders_export",         # «Каталог для клиента»: the client's only (its photos through our server)
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
@@ -583,7 +583,8 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
                           "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
-                          "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash"})
+                          "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
+                          "shop_export_file", "shop_orders_export"})          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})

@@ -124,3 +124,24 @@ def test_reviews_the_source_and_the_filters_of_the_tab(tmp_path, monkeypatch):
     assert got[0] == ["Автор", "Отзыв", "Откуда"] and sorted(r[0] for r in got[1:]) == ["Ольга", "Пётр"] and got[1][2] == "Яндекс · Точка Север"
     assert [r[0] for r in rows_of(owner.get("/reviews/export?src=yandex&q=долго&xc=author").get_data())[1:]] == ["Пётр"]
     assert 'action="/reviews/export"' in owner.get("/reviews?src=yandex").get_data(as_text=True)
+
+
+def test_the_client_exports_only_its_own_catalog_and_orders_and_never_our_money(tmp_path):
+    from test_shop import page
+    from test_shop_cart import add, checkout, keys, second_client, shop
+    app, client, conn, tg, pid = shop(tmp_path)
+    add(client, keys(page(client))[0], qty="3")
+    mine = int(checkout(client).headers["Location"].rsplit("/", 1)[1])
+    got = rows_of(client.get("/shop/export?xc=size&xc=price&xc=brand").get_data())
+    assert got[0] == ["Размер", "Цена, ₽", "Бренд"] and len(got) - 1 == len(keys(page(client))) and {"205/55 R16", "245/45 R18"} <= {r[0] for r in got[1:]}
+    assert [r[0] for r in rows_of(client.get("/shop/export?xc=size&w=245").get_data())[1:]] == ["245/45 R18"]          # the filters of the page
+    got = rows_of(client.get("/shop/export?xc=size&xc=purchase&xc=cost&xc=goods_id&xc=code").get_data())
+    assert got[0] == ["Размер"]                                                  # nothing but the client's own fields, whatever is asked
+    orders_file = rows_of(client.get("/shop/orders/export?xc=id&xc=pieces").get_data())
+    assert orders_file[0] == ["№ заказа", "Шт"] and orders_file[1:] == [[mine, 3]]
+    other = second_client(app, conn)
+    assert rows_of(other.get("/shop/orders/export?xc=id").get_data())[1:] == []         # another client: its own (none)
+    assert 'action="/shop/orders/export"' in page(client, "/shop/orders") and 'action="/shop/export"' in page(client)
+    owner = app.test_client()
+    login(owner)
+    assert owner.get("/shop/export").status_code in (302, 403) and owner.get("/shop/orders/export").status_code in (302, 403)

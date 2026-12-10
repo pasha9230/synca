@@ -14,7 +14,7 @@ from flask import Response, abort, current_app, flash, g, make_response, redirec
 
 from .. import order_manager, order_points, orders, oth_stock, photo_cache, shop_cart, shop_stock, store, tochki_feed
 from ..settings_store import active_settings
-from . import client_catalog as cc, shop_photos
+from . import client_catalog as cc, export_view, shop_photos
 from ..suppliers import supplier_of_id
 from .. import connections, users
 from .common import current_user, get_conn, now, safe_path
@@ -426,7 +426,43 @@ def register(app) -> None:
         recent = cc.remember_sizes(conn, login, cc.searched_sizes(f.widths, f.heights, f.diameters, f.sizes), now().isoformat(timespec="seconds"))
         here = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS]
         values.update(recent=[] if values.get("mixed") is not None else cc.recent_links("/shop", here, recent), hidden=cc.hidden_columns(conn, login) + ([] if values["wh_both"] else ["wh"]))
+        from .. import shop_export
+        here_all = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS and k != "p"]
+        values["xport"] = export_view.window(shop_export.CATALOG, "/shop/export", here_all)
         return _page("shop.html", conn, login, **values)
+
+    @app.route("/shop/export")
+    def shop_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): the client's catalog under its filters, every page, its own prices only."""
+        conn, login = get_conn(), current_user()["login"]
+        if current_user()["role"] != "client" or not login:
+            abort(403)
+        from .. import client_prices, shop_export, shop_stock
+        items = _visible(app, conn, _offers(app, conn).offers.values(), login)
+        f = cc.filters_of(request.args, {i.brand for i in items}, wide=ui_new())
+        if not cc.both_warehouses(conn, login):
+            f.warehouse = 0
+        found, sr, pricer = cc.apply(items, f), shop_stock.rules(conn), client_prices.Pricer(conn, login)
+        rows = [dict(cc.row(i, None, rules=sr), mine=pricer.mine(i)) for i in found]
+        try:
+            return export_view.send(shop_export.CATALOG, lambda fields: shop_export.catalog_rows(rows))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна. Выберите формат CSV.")
+            return redirect("/shop")
+
+    @app.route("/shop/orders/export")
+    def shop_orders_export():
+        """«Выгрузить» of «Мои заказы»: the client's own orders."""
+        conn, login = get_conn(), current_user()["login"]
+        if current_user()["role"] != "client" or not login:
+            abort(403)
+        from .. import b2b_money, shop_export
+        found, pay = shop_cart.my_orders(conn, login), b2b_money.pay_words(conn, login)
+        try:
+            return export_view.send(shop_export.ORDERS, lambda fields: shop_export.order_rows(found, pay))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна. Выберите формат CSV.")
+            return redirect("/shop/orders")
 
     @app.route("/shop/filters-view", methods=["POST"])
     def shop_filters_view():
@@ -553,7 +589,9 @@ def register(app) -> None:
     def shop_orders_page():
         conn, login = get_conn(), current_user()["login"]
         from .. import b2b_money
+        from .. import shop_export
         return _page("shop_orders.html", conn, login, orders_list=shop_cart.my_orders(conn, login), program=_program(conn, login),
+                     xport=export_view.window(shop_export.ORDERS, "/shop/orders/export", []),
                      pay=b2b_money.pay_words(conn, login))                  # «Оплата» of each order (2026-12-08)
 
     @app.route("/shop/orders/<order_id>")
