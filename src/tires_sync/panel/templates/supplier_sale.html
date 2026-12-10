@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{# «Изменения цен → Распродажа» (routes_supplier_sale, supplier_sale.py; the owner 2026-12-10). Prices change only by «Применить» of «было → станет». #}
+{% block title %}Распродажа · Изменения цен · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Изменения цен</h1><p class="sub">Распродажа поставщика: закупка позиции — цена распродажи (без бонуса, наш ЕЖ остаётся), цена для покупателя — временная.</p></div></header>
+{% include "_prices_tabs.html" %}
+{% if can_post("supplier_sale_preview") %}<section class="card"><div class="card-body stack">
+<form method="post" action="/prices/sale/preview" enctype="multipart/form-data" class="stack" data-supplier-sale-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Файл распродажи (.xlsx, .csv, .tsv)</span><input class="input" type="file" name="file" accept=".xlsx,.csv,.tsv,.txt"></label>
+<label class="field"><span class="label">или вставьте список (код или название, скидка %, базовая цена, цена распродажи — через табуляцию, как копирует таблица)</span>
+<textarea class="input" name="text" rows="6" placeholder="Бренд 255/60/19 T 113 Модель XL Ш.&#9;19&#9;11937&#9;9 668,97">{{ text }}</textarea></label>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field" style="max-width:200px"><span class="label">Распродажа с</span><input class="input" type="date" name="valid_from" value="{{ valid_from }}"></label>
+<label class="field" style="max-width:200px"><span class="label">До даты (необязательно)</span><input class="input" type="date" name="until_day" value="{{ until_day }}"></label>
+<label class="small"><input type="checkbox" name="until_stock" value="1"{% if until_stock %} checked{% endif %}> пока есть текущий остаток поставщика</label></div>
+<p class="muted xs">Когда распродажа закончится (дата прошла или остаток поставщика стал 0 / позиция ушла из выгрузки), вернётся прежняя цена: своя, если была, иначе по настройкам.</p>
+{% if lines is not none %}
+{% set ready = lines|rejectattr("needs")|selectattr("goods")|list %}
+<p class="small">Строк: {{ lines|length }} · найдено: {{ lines|selectattr("goods")|list|length }} · готово к применению: {{ ready|length }}{% if bad %} · не понял строк: {{ bad|length }}{% endif %}</p>
+{% if bad %}<ul class="small text-err">{% for b in bad %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+<div class="table-x"><table class="table" data-supplier-sale-preview><thead><tr><th>Строка списка</th><th>Позиция каталога</th><th class="num">Остаток сейчас</th><th class="num">Закупка сейчас</th><th class="num">Цена распродажи</th><th>Цена для покупателя</th><th>Было → станет (за 1 шт.)</th></tr></thead><tbody>
+{% for x in lines %}<tr data-sale-line="{{ x.line }}"{% if x.needs %} class="is-warn"{% endif %}><td class="small">{{ x.name }}</td>
+<td>{% if x.found|length > 1 %}<select class="input" name="goods_{{ x.line }}"><option value="">— выберите —</option>{% for g in x.found %}<option value="{{ g }}"{% if g == x.goods %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>{% endif %}{% if x.goods %} <a href="/catalog/item/{{ x.goods|urlencode }}">{{ x.offer.name_orig or x.offer.name }}</a> <span class="muted xs mono">{{ x.offer.code }}</span> <span class="muted xs">({{ "по коду" if x.how == "code" else "по названию" }})</span>{% elif not x.found %}<span class="text-err">не найдена</span>{% endif %}
+{% if x.needs %}<br><span class="xs text-err">{{ x.needs }}</span>{% endif %}</td>
+<td class="num">{% if x.goods %}{{ x.stock }}{% endif %}</td><td class="num">{% if x.goods %}{{ x.purchase|money }}{% endif %}</td><td class="num"><b>{{ x.sale|money }}</b></td>
+<td>{% if x.goods %}<select class="input" name="mode_{{ x.line }}">{% for m, label in mode_names.items() %}{% if m != "keep" or x.own %}<option value="{{ m }}"{% if m == x.mode %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select>
+<input class="input" name="price_{{ x.line }}" inputmode="numeric" value="{{ x.price or '' }}" placeholder="своя, ₽" aria-label="Цена вручную" title="Поправить цену вручную: цена для покупателя на всех аккаунтах" style="max-width:110px">{% endif %}</td>
+<td class="small">{% for a in x.accounts %}{{ a.name }}: {{ a.was|money if a.was is not none else "—" }} → <b>{{ a.now|money if a.now is not none else "—" }}</b>{% if a.now is not none and x.sale and a.now < x.sale %} <span class="badge badge--err">ниже цены распродажи</span>{% endif %}<br>{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if past %}<div class="flash flash--warn" data-sale-past><div class="flash-text"><b>«Распродажа с» в прошлом:</b> закупка этих заказов станет ценой распродажи (карточка, Google-таблица, «Списание КМ»; уже записанные продажи не меняются).
+<ul class="small">{% for o in past %}{% set x = (lines|selectattr("goods", "equalto", o.goods_id)|list)[0] %}<li>Заказ <a href="/orders/{{ o.order_id }}">№{{ o.number or o.order_id }}</a> от {{ o.created|day }}: закупка {{ o.was|money }} → {{ x.sale|money }} × {{ o.qty }} шт.</li>{% endfor %}</ul>
+<label class="small"><input type="checkbox" name="past_ok" value="1"> Да, пересчитать закупку этих заказов</label></div></div>{% endif %}
+<p class="muted xs">«Оставить свою цену как есть» — для позиций, где своя цена уже стоит: она не меняется, закупка считается по цене распродажи.</p>
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--secondary">Пересчитать</button>
+{% if can_apply and ready %}<input type="hidden" name="plan" value="{{ plan }}"><button class="btn btn--primary" formaction="/prices/sale/apply" data-once>Применить ({{ ready|length }})</button>{% endif %}</div>
+{% else %}<div><button class="btn btn--primary">Показать «было → станет»</button></div>{% endif %}
+</form>
+<details class="small"><summary>Написания брендов (как пишет поставщик = бренд в панели)</summary>
+<form method="post" action="/prices/sale/brands" class="stack" data-sale-brands><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<textarea class="input" name="brands" rows="5" placeholder="Кумхо = Kumho">{{ brands }}</textarea>
+<p class="muted xs">Один список и для распродажи, и для «Списания КМ». Встроены: Пирелли, Гиславед, Кумхо, Кордиант, Нокиан, Икон, Даблстар, Виатти и др.</p>
+<div><button class="btn btn--secondary btn--sm">Сохранить</button></div></form></details>
+</div></section>{% else %}<p class="muted">Вносит распродажу администратор; здесь — список распродаж.</p>{% endif %}
+<section class="card"><div class="card-head"><h3>Распродажи</h3></div><div class="card-body"><div class="table-x"><table class="table" data-supplier-sales><thead><tr><th>Позиция</th><th class="num">Цена распродажи</th><th>С</th><th>До</th><th>Цена покупателя</th><th>Кто внёс</th><th>Статус</th></tr></thead><tbody>
+{% for s in sales %}<tr><td><a href="/catalog/item/{{ s.goods_id|urlencode }}">{{ s.name }}</a> <span class="muted xs mono">{{ s.code }}</span></td><td class="num">{{ s.sale_price|money }}</td><td>{{ s.valid_from|day }}</td>
+<td class="small">{% if s.until_day %}{{ s.until_day|day }}{% endif %}{% if s.until_day and s.until_stock %} или {% endif %}{% if s.until_stock %}пока есть остаток (было {{ s.stock_at_start }} шт.){% endif %}</td>
+<td class="small">{{ mode_names.get(s.mode, s.mode) }}</td><td class="small">{{ s.author }}, {{ s.created|dt_utc }}</td>
+<td class="small">{% if s.ended_day %}закончилась {{ s.ended_day|day }} ({{ s.ended_why }}){% else %}<span class="badge badge--warn">идёт</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Распродаж ещё не было.</td></tr>{% endfor %}</tbody></table></div></div></section>
+{% endblock %}

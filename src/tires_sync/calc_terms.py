@@ -54,7 +54,8 @@ def pricing_of(conn) -> dict:
         pricing = get_active(conn)[1].get("pricing") or {}
     except SettingsNotInitialized:
         pricing = {}
-    return brand_history.dated(conn, pricing)
+    from . import supplier_sale                              # «Распродажа поставщика» (2026-12-10): THE purchase of a sale position
+    return supplier_sale.attach(conn, brand_history.dated(conn, pricing))
 
 
 def _diameter(value) -> int:
@@ -288,15 +289,17 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
     term = pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing or {})
     if term is None:
         return None
+    from .supplier_sale import purchase_of                   # a supplier's sale: its price is the purchase, no bonus (the owner 2026-12-10)
+    price, clearance = purchase_of(pricing, item.get("goods_id"), day, price)
     purchase = price * qty
-    supplier, ezh = float(term["supplier_counted"]), float(term["our_pct"])
+    supplier, ezh = (0.0 if clearance else float(term["supplier_counted"])), float(term["our_pct"])
     pct = supplier + ezh
     return {"purchase": round(purchase, 2), "pct": round(pct, 2), "margin": round(purchase * pct / 100.0, 2), "term": term,
             "kind": term["kind"], "supplier_pct": round(supplier, 2), "ezh_pct": round(ezh, 2),
-            "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2)}
+            "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2), "clearance": clearance}
 
 
-def profit_parts(purchase: float, sale: float, supplier_pct: float, ezh_pct: float, discount_pct: float = 0.0) -> dict:
+def profit_parts(purchase: float, sale: float, supplier_pct: float, ezh_pct: float, discount_pct: float = 0.0, clearance: bool = False) -> dict:
     """THE formula of the expected profit of a position (the owner 2026-12-07), unrounded: profit = (sale − purchase MIM) + purchase MIM ×
     (supplier % + ЕЖ %) / 100. `supplier_pct`: the supplier % that counts (calc_terms.counted: 0 for a discount brand); a moved row of the
     old «Условия поставщика» may hold a part of it as a discount at purchase (`discount_pct`, then supplier_pct is its bonus part only):
@@ -304,6 +307,8 @@ def profit_parts(purchase: float, sale: float, supplier_pct: float, ezh_pct: flo
     takes its part off the bonus. {"cost": purchase less the discount, "diff": sale − cost, "bonus", "ezh", "profit"}. Each caller rounds as
     it always did: position_profit (the card, the table) per part to kopecks, economics.unit (the unit economics, a sale, an order's
     position) once at the end; the commission and the promotion of Avito are not in it (economics.unit takes them off after)."""
+    if clearance:                        # a supplier's sale (the owner 2026-12-10): «просто итоговая цена» — no bonus, no discount; ЕЖ stays
+        supplier_pct = discount_pct = 0.0
     purchase = float(purchase)
     cost = purchase * (1 - float(discount_pct) / 100.0)
     bonus, ezh = purchase * float(supplier_pct) / 100.0, purchase * float(ezh_pct) / 100.0
@@ -324,7 +329,7 @@ def position_profit(item: dict, terms: Iterable[dict], day: str, pricing: Option
     except (TypeError, ValueError):
         sale = 0.0
     if sale > 0:                         # profit_parts; the card shows each part in kopecks and the profit as their sum (as before)
-        parts = profit_parts(one["purchase"], sale, one["supplier_pct"], one["ezh_pct"])
+        parts = profit_parts(one["purchase"], sale, one["supplier_pct"], one["ezh_pct"], clearance=one.get("clearance", False))
         diff = round(parts["diff"], 2)
         return dict(one, name=item.get("name") or "", sale=round(sale, 2), diff=diff, profit=round(diff + one["bonus"] + one["ezh"], 2))
     return dict(one, name=item.get("name") or "", sale=None, diff=None, profit=None)

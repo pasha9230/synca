@@ -1,0 +1,2 @@
+{# The tabs of «Изменения цен» (/prices/…, the owner 2026-12-10). `tab`: the one shown. #}
+<nav class="tabs" aria-label="Изменения цен" data-prices-tabs>{% for key, href, label in [("changes", "/prices/changes", "Резкое изменение"), ("sale", "/prices/sale", "Распродажа")] %}<a class="tab{% if key == tab %} is-active{% endif %}" href="{{ href }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
