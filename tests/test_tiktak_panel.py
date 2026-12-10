@@ -75,3 +75,12 @@ def test_only_the_administrator_changes_the_partner_looks(tmp_path):
     assert tiktak.get(conn, item["id"])["enabled"] is False
     chats = as_user(app, conn, "olga", "chats")
     assert chats.get("/orders/settings/tiktak").status_code == 403
+
+
+def test_the_hours_of_the_letters_are_set_by_the_administrator_only(tmp_path):
+    app, client, tok, conn = setup(tmp_path)
+    assert post(client, "/orders/settings/tiktak/mail-hours", tok, **{"from": "8", "to": "19"}).status_code == 302
+    assert tiktak.mail_hours(conn) == (8, 19)
+    partner = as_user(app, conn, "zaman", "partner")
+    assert post(partner, "/orders/settings/tiktak/mail-hours", "tok", **{"from": "1", "to": "2"}).status_code == 403
+    assert tiktak.mail_hours(conn) == (8, 19)

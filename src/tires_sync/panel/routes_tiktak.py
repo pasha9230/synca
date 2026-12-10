@@ -49,8 +49,8 @@ def parse(form) -> dict:
         if not kind:
             continue
         actions.append({"kind": kind, "stage": form.get(p + "stage", ""), "tag": form.get(p + "tag", ""), "task_kind": form.get(p + "task_kind", ""),
-                        "title": form.get(p + "title", ""), "to": form.get(p + ("task_to" if kind == "task" else "notify_to"), ""),
-                        "hours": form.get(p + "hours", ""), "template": form.get(p + "template", ""), "new_name": form.get(p + "new_name", ""),
+                        "title": form.get(p + "title", ""), "to": form.get(p + {"task": "task_to", "staff_message": "staff_to"}.get(kind, "notify_to"), ""),
+                        "hours": form.get(p + "hours", ""), "template": form.get(p + ("staff_template" if kind == "staff_message" else "template"), ""), "new_name": form.get(p + "new_name", ""),
                         "new_audience": form.get(p + "new_audience", "client"), "new_body": form.get(p + "new_body", ""),
                         "channel": form.get(p + "channel", ""), "text": form.get(p + "text", ""), "field": form.get(p + "field", ""),
                         "value": form.get(p + "value", ""), "mail": form.get(p + "mail", "")})
@@ -88,7 +88,7 @@ def _choices(conn) -> dict:
             "cf_dates": [f for f in fields if f["kind"] == "date"], "task_kinds": tasks.kind_choices(conn), "task_to": tiktak.TASK_TO,
             "notify_to": tiktak.NOTIFY_TO, "staff": [{"login": u["login"], "name": panel_users.person_name(conn, u["login"])} for u in staff],
             "templates": templates.list_templates(conn), "audiences": templates.AUDIENCES, "variables": templates.VARIABLES,
-            "mails": [(t["key"], t["name"]) for t in supplier_mail.TEMPLATES], "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
+            "mails": [(t["key"], t["name"]) for t in supplier_mail.TEMPLATES], "staff_to": tiktak.STAFF_TO, "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
 
 
 def _form_item(item: dict) -> dict:
@@ -127,7 +127,21 @@ def register(app) -> None:
                                  order_id=int(order) if order.isascii() and order.isdigit() else None) if tab == "journal" else []
         return render_template("orders_tiktak.html", tab="tiktak", view=tab, items=items, stats=tiktak.stats(conn, now), show=shown, journal=journal,
                                all_items=tiktak.listing(conn), statuses=tiktak.STATUS_NAMES, f_status=status, f_auto=auto, f_order=order,
-                               edit=_owner())
+                               edit=_owner(), mail_hours=tiktak.mail_hours(conn))
+
+    @app.route("/orders/settings/tiktak/mail-hours", methods=["POST"])
+    @login_required
+    def tiktak_mail_hours():
+        """The hours (Moscow) the letters to the supplier of the automations go; outside them a letter waits for their start."""
+        _need_owner()
+        conn = get_conn()
+        try:
+            tiktak.set_mail_hours(conn, request.form.get("from"), request.form.get("to"), local_iso(), author())
+            flash("Письма поставщику из автодействий: с %d:00 до %d:00." % tiktak.mail_hours(conn), "ok")
+        except tiktak.TikTakError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        return redirect("/orders/settings/tiktak")
 
     @app.route("/orders/settings/tiktak/new")
     @app.route("/orders/settings/tiktak/<int:auto_id>")

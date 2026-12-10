@@ -378,7 +378,7 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
 # «Тик-Так» (routes_tiktak, the owner 2026-12-08): «Настройка» to look; every change — the administrator only (the route checks the role)
-SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup")
+SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup")
 # «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
 # The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",

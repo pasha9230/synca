@@ -3021,7 +3021,8 @@ def _tiktak(conn, box, now: str) -> None:
     client it sets goes in the same run). A failure is only a warning."""
     try:
         from . import order_notify, tiktak, vk_send
-        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone():
+        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone() and not conn.execute(
+                "SELECT 1 FROM tiktak_mail WHERE status = 'pending' LIMIT 1").fetchone():
             return
         made = tiktak.run(conn, now, vk=vk_send.sender_for(conn, box, http=_http()),
                           telegram=lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=now, kind="tiktak"),
