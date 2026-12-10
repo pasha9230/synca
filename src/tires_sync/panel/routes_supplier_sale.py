@@ -34,7 +34,16 @@ def _day(value: str) -> str:
     value = str(value or "").strip()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         raise ValueError("«Распродажа с»: дата ДД.ММ.ГГГГ.")
+    from .. import finance
+    closed = finance.closed_text(get_conn(), value, "распродажа", _today())
+    if closed:                                        # a closed period never changes
+        raise ValueError(closed)
     return value
+
+
+def _today() -> str:
+    from datetime import timedelta
+    return (now() + timedelta(hours=3)).date().isoformat()        # the Moscow day
 
 
 def register(app) -> None:
@@ -50,12 +59,15 @@ def register(app) -> None:
         lines = supplier_sale.preview(conn, general, matched, parsed.offers, _choices(form))
         return conn, lines, bad
 
+    def _past(conn, lines, valid_from):
+        return supplier_sale.affected_orders(conn, [x["goods"] for x in lines if x["goods"] and not x["needs"]], valid_from, _today())
+
     @app.route(PAGE)
     @login_required
     def supplier_sale_page():
         if not has_right("money"):
             abort(403)
-        return render_template("supplier_sale.html", lines=None, bad=[], text="", valid_from=now().date().isoformat(),
+        return render_template("supplier_sale.html", lines=None, bad=[], text="", valid_from=_today(), past=[],
                                sales=supplier_sale.list_sales(get_conn()), mode_names=supplier_sale.MODE_NAMES)
 
     @app.route(PAGE + "/preview", methods=["POST"])
@@ -69,6 +81,7 @@ def register(app) -> None:
             flash(str(err))
             return redirect(PAGE)
         return render_template("supplier_sale.html", lines=lines, bad=bad, text=form.get("text", ""), valid_from=valid_from,
+                               past=_past(conn, lines, valid_from),
                                sales=supplier_sale.list_sales(conn), mode_names=supplier_sale.MODE_NAMES,
                                plan=supplier_sale.fingerprint(lines, valid_from), can_apply=can_post("supplier_sale_apply"))
 
@@ -81,6 +94,8 @@ def register(app) -> None:
             conn, lines, _bad = _build(form)
             if supplier_sale.fingerprint(lines, valid_from) != form.get("plan", ""):
                 raise ValueError("Цены изменились после просмотра «было → станет» (новая выгрузка или другая вкладка): посмотрите ещё раз.")
+            if _past(conn, lines, valid_from) and form.get("past_ok") != "1":
+                raise ValueError("«Распродажа с» в прошлом меняет закупку уже сделанных заказов: отметьте «Да, пересчитать закупку этих заказов».")
             done = supplier_sale.apply(conn, lines, valid_from, now_iso(), author())
         except ValueError as err:
             flash(str(err))

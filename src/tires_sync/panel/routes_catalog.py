@@ -994,6 +994,8 @@ def register(app) -> None:
                 raise ValueError("Дата окончания: ДД.ММ.ГГГГ.")
             if until_day and until_day < now().date().isoformat():
                 raise ValueError("Дата окончания уже прошла.")
+            if form.get("until_stock") == "1" and value is not None and outside:
+                raise ValueError("«Пока не закончится остаток поставщика» — только для позиции из выгрузки поставщика: у этой остатка в выгрузке нет.")
             staging.set_own_price(conn, goods_id, accounts, value, now_iso())
             if value is not None:                                    # «Своя цена с окончанием» (the owner 2026-12-10): waits for «Применить»
                 from .. import own_price_end

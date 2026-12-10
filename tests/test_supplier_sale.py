@@ -115,7 +115,7 @@ def test_an_own_price_ends_when_the_suppliers_stock_ends(tmp_path):
     told = []
     assert own_price_end.run(conn, {"100": O(3)}, (), NOW, "2026-12-10", told.append) == []          # остаток есть — ничего
     lines = own_price_end.run(conn, {"100": O(0)}, (), NOW, "2026-12-10", told.append)
-    assert len(lines) == 1 and "остаток поставщика 0" in lines[0] and told and "Своя цена закончилась" in told[0]
+    assert len(lines) == 1 and "остаток поставщика 0" in lines[0] and told and "закончилась" in told[0]
     assert key not in active_settings(conn).price_overrides
     assert staging.summary(conn)["changes"]["price_overrides"] == {"%d:101" % second: {"price": 7000}} and not staging.summary(conn)["stale"]
     assert own_price_end.open_ends(conn) == {}
@@ -194,3 +194,48 @@ def test_keep_leaves_an_own_price_as_it_is(tmp_path):
     post(client, "/catalog/supplier-sale/apply", tok, text=LIST, valid_from="2026-12-10", goods_2="100", plan=plan)
     assert active_settings(conn).price_overrides == {"%d:100" % first: ("price", 11955)}             # своя цена не тронута
     assert own_price_end.open_ends(conn) == {} and supplier_sale.list_sales(conn)[0]["mode"] == "keep"
+
+
+# --- ревью: распродажа заканчивается сама, прошлая дата показывается -------------------------------------------------------------------
+
+def test_a_kept_sale_ends_with_the_suppliers_stock_too(tmp_path):
+    app, conn, _ = _app(tmp_path)
+    conn.execute("INSERT INTO supplier_sale (goods_id, sale_price, mode, valid_from, created, author) VALUES ('100', 4050, 'keep', '2026-12-01',"
+                 " '2026-12-01T09:00:00', 'owner')")
+    conn.commit()
+    assert own_price_end.run(conn, {"100": O(2)}, (), NOW, "2026-12-10") == []
+    assert own_price_end.run(conn, {}, (1,), NOW, "2026-12-10") == []                                 # выгрузка не прочитана
+    lines = own_price_end.run(conn, {"100": O(0)}, (), NOW, "2026-12-10")
+    assert "распродажа поставщика закончилась" in lines[0] and supplier_sale.active_ids(conn) == set()
+    assert supplier_sale.purchase_of(calc_terms.pricing_of(conn), "100", "2026-12-11", 5000) == (5000.0, False)
+    assert supplier_sale.purchase_of(calc_terms.pricing_of(conn), "100", "2026-12-10", 5000) == (4050.0, True)
+
+
+def test_until_stock_is_refused_for_a_position_out_of_the_unload(tmp_path):
+    from test_manual_prices import GONE, _gone_app
+    app, conn, (first, _) = _gone_app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    post(client, "/catalog/item/%s/own-price" % GONE, tok, kind="price", value="9000", a=[str(first)], action="save", until_stock="1")
+    assert own_price_end.open_ends(conn) == {} and staging.summary(conn)["draft_id"] is None
+
+
+def test_a_past_start_shows_the_orders_it_changes_and_asks(tmp_path):
+    """Сегодня в тестовой панели — 07.10.2026: «Распродажа с 01.10» задевает заказ от 05.10."""
+    app, conn, (first, _) = _app(tmp_path)
+    orders.ensure_pipeline(conn, "2026-11-01T10:00:00")
+    card = orders.create_card(conn, {"client_name": "Пётр", "client_phone": "+7 900 000-00-02", "delivery_date": "2026-12-12",
+                                     "point_id": point(conn), "tags": "тест"}, "2026-10-05T12:00:00", "o")
+    orders.add_item(conn, card, goods_id="100", name="Ikon test", brand_key="IKON TYRES", season="winter", diameter=16, territory="", qty=4,
+                    sale_unit=5500.0, supplier_price=5000.0, terms={}, fee_pct=0.0, promo_pct=0.0, now="2026-10-05T12:00:00", author="o")
+    client = app.test_client()
+    tok = login(client)
+    form = dict(text=LIST, valid_from="2026-10-01", goods_2="100", mode_2="manual", price_2="5990")
+    page = post(client, "/catalog/supplier-sale/preview", tok, **form).get_data(as_text=True)
+    assert "data-sale-past" in page and "Да, пересчитать закупку этих заказов" in page
+    plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
+    post(client, "/catalog/supplier-sale/apply", tok, plan=plan, **form)
+    assert supplier_sale.list_sales(conn) == []                                                      # без отметки — ничего
+    post(client, "/catalog/supplier-sale/apply", tok, plan=plan, past_ok="1", **form)
+    assert supplier_sale.list_sales(conn)[0]["valid_from"] == "2026-10-01"
+    assert active_settings(conn).price_overrides["%d:100" % first] == ("price", 5990)

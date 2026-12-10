@@ -132,21 +132,41 @@ def due(conn, offers: Dict[str, object], unavailable: Iterable[int], today: str)
         if e["until_day"] and today > e["until_day"]:
             out[key] = "срок до %s прошёл" % ".".join(reversed(e["until_day"].split("-")))
         elif e["until_stock"]:
-            offer = offers.get(gid)
-            if offer is None and _supplier_of(gid) not in off:
-                out[key] = "позиция ушла из выгрузки поставщика"
-            elif offer is not None and int(getattr(offer, "stock", 0) or 0) <= 0:
-                out[key] = "остаток поставщика 0"
+            why = gone_or_empty(gid, offers, off)
+            if why:
+                out[key] = why
+    return out
+
+
+def gone_or_empty(goods_id: str, offers: Dict[str, object], off: set) -> str:
+    """Why the supplier's stock of a position ended (0, or gone from an unload that was read), "" — it did not."""
+    offer = offers.get(goods_id)
+    if offer is None:
+        return "позиция ушла из выгрузки поставщика" if _supplier_of(goods_id) not in off else ""
+    return "остаток поставщика 0" if int(getattr(offer, "stock", 0) or 0) <= 0 else ""
+
+
+def sales_due(conn, offers: Dict[str, object], unavailable: Iterable[int]) -> Dict[str, str]:
+    """{goods_id: why} of the supplier's sales whose stock ended (the sale itself, whatever its own price is: «оставить свою цену» too)."""
+    from . import supplier_sale
+    off = {int(s) for s in unavailable or ()}
+    out = {}
+    for gid in sorted(supplier_sale.active_ids(conn)):
+        why = gone_or_empty(gid, offers, off)
+        if why:
+            out[gid] = why
     return out
 
 
 def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, today: Optional[str] = None, tell=None) -> List[str]:
-    """The ends that came: the own prices off (one settings version), the ends closed, the sales of those positions ended, the journal and
-    the bell. An end whose own price was changed by hand is only closed. Returns the lines told."""
+    """The ends that came: the own prices off (one settings version), the ends closed; the supplier's sales whose stock ended closed (the
+    purchase is the unload's again from the next day); the journal and the bell. An end whose own price was changed by hand is only
+    closed. Returns the lines told."""
     from . import settings_store, supplier_sale
     today = today or date.today().isoformat()
     fired = due(conn, offers, unavailable, today)
-    if not fired:
+    sales = sales_due(conn, offers, unavailable)
+    if not fired and not sales:
         return []
     if conn.in_transaction:
         conn.commit()
@@ -156,7 +176,7 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
         raw = settings_store.get_active(conn)[1]
         po = raw.get("price_overrides") or {}
         draft = _draft_po(conn)
-        change, lines, closed, goods_done = {}, [], [], set()
+        change, lines, closed = {}, [], []
         for key, why in sorted(fired.items()):
             e = ends.get(key)
             if e is None:
@@ -165,21 +185,21 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
                 change[key] = None
                 lines.append("%s — %s: своя цена %s снята, цена снова по настройкам" % (_label(offers, e["goods_id"], key), why, _text(e["value"])))
                 closed.append((now, why, e["id"]))
-                goods_done.add(e["goods_id"])
             elif draft.get(key) == e["value"]:
                 continue                                          # still waiting for «Применить»: the end waits too
             else:
                 closed.append((now, "цена изменена вручную — условие не применено", e["id"]))
         vid = change_prices(conn, change, now, "система", "своя цена закончилась (%d)" % len(change)) if change else None
         conn.executemany("UPDATE own_price_end SET ended_at = ?, ended_why = ? WHERE id = ?", closed)
-        if goods_done:
-            supplier_sale.end_sales(conn, goods_done, today, "закончился остаток поставщика")
+        for gid, why in sales.items():
+            if supplier_sale.end_sales(conn, [gid], today, why):
+                lines.append("%s — %s: распродажа поставщика закончилась, закупка снова по выгрузке" % (_name(offers, gid), why))
         conn.commit()
     except BaseException:
         conn.rollback()
         raise
     if lines:
-        text = "Своя цена закончилась (%d):\n%s" % (len(lines), "\n".join(lines[:30]) + ("\nи ещё %d" % (len(lines) - 30) if len(lines) > 30 else ""))
+        text = "Своя цена или распродажа закончилась (%d):\n%s" % (len(lines), "\n".join(lines[:30]) + ("\nи ещё %d" % (len(lines) - 30) if len(lines) > 30 else ""))
         store.write_audit(conn, now, "система", "own_price_ended", {"version": vid, "lines": lines[:500]})
         if tell is not None:
             tell(text)
@@ -195,11 +215,13 @@ def _draft_po(conn) -> dict:
     return (summary.get("changes") or {}).get("price_overrides") or {}
 
 
-def _label(offers, goods_id, key) -> str:
+def _name(offers, goods_id) -> str:
     offer = offers.get(goods_id)
-    account = key.partition(":")[0]
-    name = "%s (%s)" % (offer.name_orig or offer.name, offer.code) if offer is not None else goods_id
-    return "аккаунт %s · %s" % (account, name)
+    return "%s (%s)" % (offer.name_orig or offer.name, offer.code) if offer is not None else goods_id
+
+
+def _label(offers, goods_id, key) -> str:
+    return "аккаунт %s · %s" % (key.partition(":")[0], _name(offers, goods_id))
 
 
 def _text(value) -> str:

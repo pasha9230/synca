@@ -261,6 +261,22 @@ def apply(conn, lines: List[dict], valid_from: str, now: str, author: str) -> di
     return {"sales": len(ready), "prices": len(prices), "version": vid}
 
 
+def affected_orders(conn, goods_ids: Iterable[str], valid_from: str, today: str) -> List[dict]:
+    """The orders made from `valid_from` to yesterday with these positions: a past «Распродажа с» changes their purchase (the card, the
+    Google sheet, «Списание КМ»; the sales already written stay as written). Shown in «было → станет» before «Применить»."""
+    ids = sorted({str(g) for g in goods_ids})
+    if not ids or not valid_from or valid_from >= today:
+        return []
+    out = []
+    for at in range(0, len(ids), 500):
+        part = ids[at:at + 500]
+        out += [{"order_id": r[0], "goods_id": r[1], "qty": r[2], "was": r[3], "created": r[4], "number": r[5] or ""} for r in conn.execute(
+            "SELECT i.order_id, i.goods_id, i.qty, i.supplier_price, c.created_at, c.webmim_number FROM order_item i JOIN order_card c"
+            " ON c.id = i.order_id WHERE i.goods_id IN (%s) AND substr(c.created_at, 1, 10) >= ? ORDER BY c.created_at" % ",".join("?" * len(part)),
+            part + [valid_from])]
+    return out
+
+
 def end_sales(conn, goods_ids: Iterable[str], day: str, why: str) -> int:
     """The sales of these positions end on `day` (the stock ended): from the next day the purchase is the unload's again."""
     ids = sorted({str(g) for g in goods_ids})
