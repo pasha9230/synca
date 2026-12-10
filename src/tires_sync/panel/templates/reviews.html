@@ -50,7 +50,7 @@
 <div class="rv-list">
 {% for r in found %}{% set rid = ("y-" if source == "yandex" else "r-") ~ r.id %}
 <article class="rv{% if r.score <= 3 %} rv--bad{% endif %}" id="{{ rid }}"{% if source == "avito" %} data-review="{{ r.review_id }}"{% else %} data-yandex="{{ r.id }}"{% endif %}>
-<label class="check rv-pick"><input type="checkbox" name="ids" value="{{ r.id }}" form="{{ form_id }}"><span class="sr-only">Отметить</span></label>
+<label class="check rv-pick"><input type="checkbox" class="chk-sq" name="ids" value="{{ r.id }}" form="{{ form_id }}"><span class="sr-only">Отметить</span></label>
 <div class="rv-main">
 <div class="rv-head">{{ stars(r.score) }}<b class="rv-name">{{ (r.sender_name if source == "avito" else r.author) or "Без имени" }}</b><span class="small muted">{{ r.day if source == "avito" else r.shown_day }}</span>
 {% if source == "yandex" %}<span class="badge badge--neutral">{{ r.point_name }}</span>{% if r.url %}<a class="small" href="{{ r.url }}" target="_blank" rel="noopener noreferrer">на Картах ↗</a>{% endif %}{% endif %}
@@ -147,7 +147,7 @@
 <div class="table-x"><table class="table rv-table" data-not-asked>
 <thead><tr><th class="rv-w-chk"><label class="check"><input type="checkbox" data-pick-all="ask-pick"><span class="sr-only">Все</span></label></th><th>Заказ</th><th>Клиент</th><th>Выдан</th><th>Аккаунт</th><th>Канал</th><th></th></tr></thead>
 <tbody>{% for w in waiting %}<tr data-order="{{ w.order_id }}">
-<td><label class="check"><input type="checkbox" name="o" value="{{ w.order_id }}" form="ask-pick"><span class="sr-only">Выбрать заказ №{{ w.order_id }}</span></label></td>
+<td><label class="check"><input type="checkbox" class="chk-sq" name="o" value="{{ w.order_id }}" form="ask-pick"><span class="sr-only">Выбрать заказ №{{ w.order_id }}</span></label></td>
 <td><a href="/orders/{{ w.order_id }}">№{{ w.order_id }}</a>{% if w.mim %} <span class="small muted">MIM {{ w.mim }}</span>{% endif %}</td>
 <td>{{ w.client or "—" }}</td><td>{{ w.day }}</td><td>{{ w.account }}</td><td><span class="rv-chan"><span class="rv-logo rv-logo--avito">A</span>Чат Авито</span></td>
 <td><a class="btn btn--secondary btn--xs" href="/reviews?tab=ask&confirm=1&o={{ w.order_id }}">Попросить</a></td></tr>{% endfor %}</tbody></table></div>
