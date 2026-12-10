@@ -1,0 +1,122 @@
+"""The buyer of an order made in the bot is told in the bot when his order reaches a key stage (the owner 2026-12-10): «оформлен у
+поставщика» (the role «Заказ оформлен» or «Едет на точку»), «приехал на точку — можно забирать, адрес» («На точке»), «выдан»
+(«Выполнено»). «Принят» is the answer to «Подтвердить» itself (bot_order.confirm).
+
+Every minute (chats-sync → tick): the orders of bot_order whose stage is further than the step told last; one message per step, only
+the furthest one when the order jumped (no «оформлен» after «приехал»); a step back and forward again never repeats. The texts are of
+«Шаблонов сообщений» («Клиенту в бот: …»): switched off — nothing goes, the step counts as passed. A message the messenger did not
+take is tried again on the next ticks (TRIES in all), then left; it never stops anything else (the order, the stages, the other
+orders). Each attempt is in the journal of the dialog («Чаты → Бот») and in «Уведомления клиенту» of the order."""
+from __future__ import annotations
+
+import logging
+from typing import Callable, Dict, Optional
+
+from . import bot
+
+log = logging.getLogger(__name__)
+
+RANK = {"placed": 1, "moving": 1, "at_point": 2, "done": 3, "shipped": 3}     # the stage's role → the step told
+SILENT = {"shipped"}            # «Отправлен в ТК»: the end of the order, but «выдан» does not fit it — nothing is sent, the step is passed
+CLOSED = ("cancel", "oth", "return_agree", "return_given", "return")         # the order ended otherwise: nothing more to tell
+STATUS = {1: "processing", 2: "ready", 3: "done"}                  # the step → the buyer's status (site_api.BUYER_STATUS) of the notice
+TRIES = 3
+BATCH = 50
+KEEP_DAYS = 60                                                     # older orders are not told any more (a stage set long after)
+_RANK_SQL = "CASE s.code %s ELSE 0 END" % " ".join("WHEN '%s' THEN %d" % (k, v) for k, v in RANK.items())
+
+
+def _key(rank: int) -> str:
+    from . import message_texts
+    return {1: message_texts.BOT_PLACED, 2: message_texts.BOT_ARRIVED, 3: message_texts.BOT_DONE}[rank]
+
+
+def clean(text: str) -> str:
+    """A line whose value is empty («Адрес: , » of an order without a point) is left out."""
+    out = []
+    for line in str(text or "").split("\n"):
+        line = line.rstrip(" ,")
+        head, sep, value = line.partition(":")
+        if sep and not value.strip(" ,.;—-") and head.strip():
+            continue
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def text_of(conn, order_id: int, rank: int, now: str) -> str:
+    from . import message_texts, order_templates, orders
+    values = order_templates.values(conn, orders.get_card(conn, order_id), now)
+    return clean(message_texts.text(conn, _key(rank), **values))
+
+
+def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> Dict[str, int]:
+    """{"sent", "failed", "skipped"} of this pass. Only the orders whose stage is further than the step told are read (an order that stays
+    on a stage takes no place of the others); a step is taken (told = the step, compare-and-set) before it is sent, so two passes at once
+    never send it twice; a failure gives the step back with one try more (TRIES in all, any failure)."""
+    from datetime import datetime, timedelta
+    from . import message_texts, site_api
+    done = {"sent": 0, "failed": 0, "skipped": 0}
+    since = (datetime.fromisoformat(now[:19]) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
+    conn.execute("UPDATE bot_order SET told = 3 WHERE order_id > 0 AND told < 3 AND order_id IN (SELECT c.id FROM order_card c "
+                 "JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (%s))" % ",".join("'%s'" % c for c in CLOSED))
+    conn.commit()
+    rows = conn.execute(
+        "SELECT b.token, b.order_id, b.told, b.tries, s.code, d.id, d.transport, d.chat_id, %s FROM bot_order b "
+        "JOIN order_card c ON c.id = b.order_id JOIN order_stage s ON s.id = c.stage_id JOIN bot_dialog d ON d.id = b.dialog_id "
+        "WHERE b.order_id > 0 AND b.told < 3 AND b.created_at >= ? AND %s > b.told ORDER BY b.created_at LIMIT ?" % (_RANK_SQL, _RANK_SQL),
+        (since, BATCH * 4)).fetchall()
+    senders: Dict[str, Optional[bot.Sender]] = {}
+    handled = 0
+    for token, order_id, told, tries, code, dialog_id, transport, chat_id, rank in rows:
+        told, tries, rank = int(told or 0), int(tries or 0), int(rank or 0)
+        if handled >= BATCH:
+            break
+        if code in SILENT or not message_texts.enabled(conn, _key(rank)):
+            conn.execute("UPDATE bot_order SET told = ?, tries = 0 WHERE token = ? AND told = ?", (rank, token, told))
+            conn.commit()
+            done["skipped"] += 1
+            continue
+        if transport not in senders:
+            senders[transport] = sender_for(transport)
+        send = senders[transport]
+        if send is None:                                           # the bot of that messenger is off: waits (the order is not lost)
+            continue
+        if conn.execute("UPDATE bot_order SET told = ? WHERE token = ? AND told = ?", (rank, token, told)).rowcount != 1:
+            conn.rollback()                                        # another pass took it
+            continue
+        conn.commit()
+        handled += 1
+        sent = 0
+        try:
+            text = text_of(conn, order_id, rank, now)
+            sent = bot.deliver(conn, {"id": dialog_id, "chat_id": chat_id, "transport": transport}, [{"text": text, "order_id": order_id}], send, now)
+        except Exception:                                          # one order never stops the others
+            conn.rollback()
+            log.exception("the bot's notice of order %s failed", order_id)
+        try:
+            if sent or tries + 1 >= TRIES:
+                conn.execute("UPDATE bot_order SET tries = 0 WHERE token = ?", (token,))
+                site_api.add_notices(conn, order_id, [{"channel": transport, "status": STATUS[rank], "delivered": bool(sent), "at": now}], now,
+                                     source="bot", author="bot")
+            else:                                                  # given back: tried again on the next pass
+                conn.execute("UPDATE bot_order SET told = ?, tries = tries + 1 WHERE token = ? AND told = ?", (told, token, rank))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            log.exception("the bot's notice of order %s was not noted", order_id)
+        done["sent" if sent else "failed"] += 1
+    return done
+
+
+def senders(conn, box, http) -> Callable[[str], Optional[bot.Sender]]:
+    """The senders of the bots (None while that bot is off or has no token)."""
+    from . import bot_max, bot_telegram
+
+    def pick(transport):
+        if transport == "tg":
+            return bot_telegram.sender(conn, box, http)
+        if transport == "max":
+            return bot_max.sender(conn, box, http)
+        return None
+    return pick
+
