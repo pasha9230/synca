@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Тик-Так · Настройка · Tires Sync{% endblock %}
+{# «Настройки заказов → Тик-Так» (routes_tiktak, the owner 2026-12-08): the own automations and the journal of their firings. `edit`: the
+   administrator; who only looks gets no form (test_buttons_by_rights). The switch is saved at once by tiktak.js; without it by its button. #}
+{% block content %}
+{% include "_orders_settings_head.html" %}
+{% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endset %}
+<nav class="tabs" aria-label="Тик-Так" style="margin-bottom:var(--s-3)"><a href="/orders/settings/tiktak"{% if view == "list" %} class="is-active" aria-current="page"{% endif %}>Автодействия</a><a href="/orders/settings/tiktak?tab=journal"{% if view == "journal" %} class="is-active" aria-current="page"{% endif %}>Журнал</a></nav>
+{% if view == "list" %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">
+<a class="btn btn--secondary btn--sm{% if not show %} is-active{% endif %}" href="/orders/settings/tiktak">Все · {{ all_items|length }}</a>
+<a class="btn btn--secondary btn--sm{% if show == 'on' %} is-active{% endif %}" href="/orders/settings/tiktak?show=on">Включённые · {{ all_items|selectattr("enabled")|list|length }}</a>
+<a class="btn btn--secondary btn--sm{% if show == 'off' %} is-active{% endif %}" href="/orders/settings/tiktak?show=off">Выключенные · {{ all_items|rejectattr("enabled")|list|length }}</a>
+{% if edit %}<a class="btn btn--primary btn--sm" href="/orders/settings/tiktak/new" style="margin-left:auto">+ Новое автодействие</a>{% endif %}
+</div>
+<p class="small muted">Автодействие срабатывает только на то, что произошло после включения, один раз на заказ и событие. Неотправленное сообщение не мешает остальным действиям. Встроенные правила этапов («Воронка») и сообщения, которые система отправляет сама («Шаблоны сообщений»), работают как раньше и настраиваются там.</p>
+{% for i in items %}<section class="card" style="margin-bottom:var(--s-3)" data-tiktak="{{ i.id }}"><div class="card-body stack">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><b class="grow">{{ i.name }}</b>
+{% if i.preset %}<span class="badge badge--neutral">заготовка</span>{% endif %}
+<span class="badge {{ 'badge--ok' if i.enabled else 'badge--warn' }}" data-state>{{ "включено" if i.enabled else "выключено" }}</span>
+{% if edit %}<form method="post" action="/orders/settings/tiktak/{{ i.id }}/switch" class="inline" data-tiktak-switch>{{ csrf }}<input type="hidden" name="on" value="{{ '0' if i.enabled else '1' }}"><button class="btn btn--secondary btn--sm">{{ "Выключить" if i.enabled else "Включить" }}</button></form>{% endif %}</div>
+<div class="small"><b>Когда:</b> {{ i.when }}</div>
+<div class="small"><b>Если:</b> {{ i["if"]|join(" · ") if i["if"] else "без условий" }}</div>
+<div class="small"><b>Сделать:</b> {% for d in i.do %}{{ loop.index }}) {{ d }}{% if not loop.last %}; {% endif %}{% endfor %}</div>
+{% set st = stats.get(i.id, {}) %}<div class="small muted">Сработало за 7 дней: {{ st.week or 0 }}{% if st.last %} · последнее {{ st.last|short_dt }}{% endif %}{% if i.enabled and i.enabled_at %} · включено с {{ i.enabled_at|short_dt }}{% endif %}</div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><a class="btn btn--secondary btn--sm" href="/orders/settings/tiktak/{{ i.id }}">{{ "Изменить и проверить" if edit else "Открыть" }}</a><a class="btn btn--secondary btn--sm" href="/orders/settings/tiktak?tab=journal&auto={{ i.id }}">Журнал</a>
+{% if edit %}<form method="post" action="/orders/settings/tiktak/{{ i.id }}/copy" class="inline">{{ csrf }}<button class="btn btn--secondary btn--sm">Копия</button></form>{% endif %}</div>
+</div></section>
+{% else %}<p class="muted">Автодействий нет.</p>{% endfor %}
+{% else %}
+<form method="get" action="/orders/settings/tiktak" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--s-3)"><input type="hidden" name="tab" value="journal">
+<label class="field"><span class="label">Автодействие</span><select class="select" name="auto"><option value="">Все</option>{% for a in all_items %}<option value="{{ a.id }}"{% if f_auto == a.id|string %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Итог</span><select class="select" name="status"><option value="">Все</option>{% for k, v in statuses.items() if k != "running" %}<option value="{{ k }}"{% if f_status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="width:140px"><span class="label">Заказ №</span><input class="input" name="order" value="{{ f_order }}" inputmode="numeric"></label>
+<button class="btn btn--secondary btn--sm">Показать</button></form>
+<div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Автодействие</th><th>Заказ</th><th>Итог</th><th>Что сделано</th></tr></thead><tbody>
+{% for r in journal %}<tr><td class="nowrap">{{ r.at|short_dt }}</td><td>{{ r.name }}</td><td><a href="/orders/{{ r.order_id }}">№{{ r.order_id }}</a></td>
+<td><span class="badge {{ {'done': 'badge--ok', 'partial': 'badge--warn', 'error': 'badge--err'}.get(r.status, 'badge--neutral') }}">{{ r.status_name }}</span></td><td class="small">{{ r.result }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">Срабатываний пока нет.</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='tiktak.js') }}"></script>{% endblock %}
