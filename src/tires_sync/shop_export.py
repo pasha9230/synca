@@ -14,7 +14,7 @@ CATALOG = export_any.Spec("shop_catalog", "Каталог", [
     Field("brand", "Бренд", ALL, 16), Field("model", "Модель", ALL, 22), Field("size", "Размер", ALL, 14), Field("season", "Сезон", ALL, 12),
     Field("studs", "Шипы", ALL, 8), Field("load", "Индекс нагрузки", ALL, 8), Field("speed", "Индекс скорости", ALL, 8),
     Field("runflat", "RunFlat", ALL, 8), Field("year", "Год", ALL, 8), Field("country", "Страна", ALL, 14), Field("name", "Название", ALL, 44),
-    Field("stock", "Наличие", ALL, 10), Field("price", "Цена, ₽", ALL, 12), Field("mine", "Рекомендованная цена, ₽", ALL, 14)],
+    Field("warehouse", "Склад", ALL, 14), Field("stock", "Наличие", ALL, 10), Field("price", "Цена, ₽", ALL, 12), Field("mine", "Рекомендованная цена, ₽", ALL, 14)],
     default=("brand", "model", "size", "season", "stock", "price"), filename="katalog")
 
 ORDERS = export_any.Spec("shop_orders", "Мои заказы", [
@@ -34,7 +34,7 @@ def catalog_rows(rows: List[dict]) -> Iterable[dict]:
         yield {"brand": _text(r.get("brand")), "model": _text(r.get("model")), "size": _text(r.get("size")),
                "season": SEASONS.get(r.get("season"), _text(r.get("season"))), "studs": _text(r.get("studs")), "load": _text(r.get("load")),
                "speed": _text(r.get("speed")), "runflat": _text(r.get("runflat")), "year": _text(r.get("year")), "country": _text(r.get("country")),
-               "name": _text(r.get("name")), "stock": r.get("stock"), "price": r.get("price"), "mine": r.get("mine")}
+               "name": _text(r.get("name")), "warehouse": _text(r.get("warehouse")), "stock": r.get("stock"), "price": r.get("price"), "mine": r.get("mine")}
 
 
 def _moment(value) -> str:
