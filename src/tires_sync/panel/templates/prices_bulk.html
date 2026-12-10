@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{# «Изменения цен → Массовая правка цен» (routes_prices_tools, price_tools; the owner 2026-12-10). Prices change only by «Применить» of «было → станет». #}
+{% block title %}Массовая правка цен · Изменения цен · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Изменения цен</h1><p class="sub">Своя цена многим позициям сразу: файлом «код — цена» или по фильтру. Всё через «было → станет» и журнал.</p></div></header>
+{% include "_prices_tabs.html" %}
+{% if can_post("prices_bulk_preview") %}<section class="card"><div class="card-head"><h3>Цены файлом</h3></div><div class="card-body stack">
+<form method="post" action="/prices/bulk/preview" enctype="multipart/form-data" class="stack" data-prices-file><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Файл (.xlsx, .csv, .tsv): код позиции и цена за 1 шт.</span><input class="input" type="file" name="file" accept=".xlsx,.csv,.tsv,.txt"></label>
+<label class="field"><span class="label">или вставьте строки «код — цена»</span><textarea class="input" name="text" rows="5" placeholder="TS72253&#9;11990">{{ text }}</textarea></label>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field" style="max-width:200px"><span class="label">До даты (необязательно)</span><input class="input" type="date" name="until_day" value="{{ until_day }}"></label>
+<label class="small"><input type="checkbox" name="until_stock" value="1"{% if until_stock %} checked{% endif %}> пока есть текущий остаток поставщика</label></div>
+<p class="muted xs">Без срока — цена стоит, пока её не поменяют. Со сроком — потом вернётся прежняя цена (своя, если была, иначе по настройкам).</p>
+{% if lines is not none %}
+{% set ready = lines|selectattr("goods")|list %}
+<p class="small">Строк: {{ lines|length }} · найдено: {{ ready|length }}{% if bad %} · не понял: {{ bad|length }}{% endif %}</p>
+{% if bad %}<ul class="small text-err">{% for b in bad %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+<div class="table-x"><table class="table" data-prices-file-preview><thead><tr><th>Код</th><th>Позиция</th><th class="num">Остаток</th><th class="num">Закупка</th><th>Было → станет (за 1 шт.)</th></tr></thead><tbody>
+{% for x in lines %}<tr data-price-line="{{ x.line }}"><td class="mono">{{ x.code }}</td><td>{% if x.goods %}<a href="/catalog/item/{{ x.goods|urlencode }}">{{ x.offer.name_orig or x.offer.name }}</a>{% else %}<span class="text-err">{{ x.needs }}</span>{% endif %}</td>
+<td class="num">{% if x.goods %}{{ x.stock }}{% endif %}</td><td class="num">{% if x.goods %}{{ x.purchase|money }}{% endif %}</td>
+<td class="small">{% for a in x.accounts %}{{ a.name }}: {{ a.was|money if a.was is not none else "—" }} → <b>{{ a.now|money }}</b><br>{% endfor %}{% if x.below %}<span class="badge badge--err">ниже закупки на {{ x.below|money }}</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if lines|selectattr("below")|list %}<label class="small"><input type="checkbox" name="below_ok" value="1"> Да, ниже закупки</label>{% endif %}
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--secondary">Пересчитать</button>
+{% if can_apply and ready %}<input type="hidden" name="plan" value="{{ plan }}"><button class="btn btn--primary" formaction="/prices/bulk/apply" data-once>Применить ({{ ready|length }})</button>{% endif %}</div>
+{% else %}<div><button class="btn btn--primary">Показать «было → станет»</button></div>{% endif %}
+</form></div></section>{% endif %}
+<section class="card"><div class="card-head"><h3>По фильтру: ±% / ±₽ / вернуть цену по настройкам</h3></div><div class="card-body stack">
+<form method="get" action="/prices/bulk" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-prices-filter>
+<label class="field"><span class="label">Поиск</span><input class="input" name="q" value="{{ f.q }}" placeholder="название или код"></label>
+<label class="field"><span class="label">Бренд</span><input class="input" name="brand" value="{{ f.brand }}" placeholder="Ikon"></label>
+<label class="field"><span class="label">Сезон</span><select class="input" name="s"><option value="">все</option>{% for k, v in [("winter", "зима"), ("summer", "лето"), ("all", "всесезонные")] %}<option value="{{ k }}"{% if f.season == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="max-width:90px"><span class="label">R</span><input class="input" name="d" inputmode="numeric" value="{{ f.diameter or '' }}"></label>
+<button class="btn btn--secondary">Найти</button></form>
+{% if total %}<p class="small">Найдено позиций: {{ total }}{% if total > found|length %} (показаны первые {{ found|length }}){% endif %}.{% if total > limit %} <span class="text-err">За раз — не больше {{ limit }}: сузьте фильтр.</span>{% endif %}</p>
+{% if can_post("catalog_own_price_bulk") and total <= limit %}<form method="post" action="/catalog/own-price/bulk" class="stack" data-prices-filter-bulk><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ back }}">
+{% for o in found %}<input type="hidden" name="g" value="{{ o.goods_id }}">{% endfor %}
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap"><label><input type="radio" name="base" value="purchase" checked> от закупки</label><label><input type="radio" name="base" value="own"> от своей цены</label>
+<label><input type="radio" name="side" value="up" checked> наценка (+)</label><label><input type="radio" name="side" value="down"> уценка (−)</label>
+<label><input type="radio" name="unit" value="pct" checked> в %</label><label><input type="radio" name="unit" value="rub"> в ₽</label>
+<input class="input input--num" name="value" inputmode="decimal" placeholder="5" aria-label="Сколько" style="max-width:90px"></div>
+<div>Аккаунты: {% for a in accounts %}<label><input type="checkbox" name="a" value="{{ a.id }}"{% if loop.first %} checked{% endif %}> {{ a.name }}</label> {% endfor %}</div>
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--primary" name="action" value="set">Показать «было → станет»</button><button class="btn btn--secondary" name="action" value="clear">Вернуть цену по настройкам</button></div>
+<p class="muted xs">Дальше — как «Своя цена выбранным» в каталоге: «было → станет», черновик и «Применить» с проверками.</p></form>{% endif %}
+<div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th>Код</th><th class="num">Остаток</th><th class="num">Закупка</th></tr></thead><tbody>
+{% for o in found %}<tr><td><a href="/catalog/item/{{ o.goods_id|urlencode }}">{{ o.name_orig or o.name }}</a></td><td class="mono small">{{ o.code }}</td><td class="num">{{ o.stock }}</td><td class="num">{{ o.base_price|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% elif f.q or f.brand or f.season or f.diameter %}<p class="muted">Ничего не найдено.</p>{% endif %}
+</div></section>
+{% endblock %}
