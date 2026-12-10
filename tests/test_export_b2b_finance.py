@@ -105,3 +105,22 @@ def test_the_line_itogo_in_both_formats():
     assert data.decode("utf-8-sig").splitlines() == ["Шт;Номер;Сумма", "2;x;1,5", "2;Итого;1,5"]
     rows = rows_of(export_any.write(spec, spec.fields, [{"n": 2, "a": "x", "s": 1.5}], "xlsx", total={"n": 2, "s": 1.5}))
     assert rows[-1] == [2, "Итого", 1.5]
+
+
+def test_reviews_the_source_and_the_filters_of_the_tab(tmp_path, monkeypatch):
+    from test_avito_reviews import setup
+    from test_reviews_page import NOW as R_NOW, _point
+    from tires_sync import orders, yandex_reviews as yandex
+    from tires_sync.panel import routes_reviews
+    monkeypatch.setattr(routes_reviews, "local_iso", lambda: R_NOW)
+    app, conn, http, account = setup(tmp_path)
+    orders.ensure_pipeline(conn, R_NOW)
+    north = _point(conn)
+    owner = app.test_client()
+    login(owner)
+    for author, text in (("Ольга", "Хорошая точка"), ("Пётр", "Долго ждал")):
+        owner.post("/reviews/yandex", data={"csrf": "tok", "point_id": str(north), "author": author, "score": "4", "day": "2026-11-30", "text": text})
+    got = rows_of(owner.get("/reviews/export?src=yandex&xc=author&xc=text&xc=source").get_data())
+    assert got[0] == ["Автор", "Отзыв", "Откуда"] and sorted(r[0] for r in got[1:]) == ["Ольга", "Пётр"] and got[1][2] == "Яндекс · Точка Север"
+    assert [r[0] for r in rows_of(owner.get("/reviews/export?src=yandex&q=долго&xc=author").get_data())[1:]] == ["Пётр"]
+    assert 'action="/reviews/export"' in owner.get("/reviews?src=yandex").get_data(as_text=True)

@@ -17,6 +17,8 @@ from .. import yandex_reviews as yandex
 from ..avito import AvitoClient
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
+from .. import reviews_export
+from . import export_view
 from .common import author, current_user, get_conn, login_required
 from .routes_orders import local_iso
 
@@ -91,6 +93,31 @@ def _ids(name: str = "ids") -> list:
 
 
 def register(app):
+    @app.route("/reviews/export")
+    @login_required
+    def reviews_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): the reviews of the source and the filters of the tab «Отзывы», every page."""
+        _who()
+        conn, args = get_conn(), request.args
+        accounts = {a["id"]: a for a in connections.list_accounts(conn)}
+        src = str(args.get("src") or "")
+        view = args.get("view") if args.get("view") in VIEWS else ""
+        link = args.get("link") if args.get("link") in LINKS else ""
+        text = str(args.get("q") or "").strip()[:100]
+        if src == "yandex":
+            found = reviews_export.yandex_rows(yandex.find(conn, _int(args.get("p")), view, link, text, 10 ** 6, 0)[0])
+        else:
+            loaded = [i for i in accounts if reviews.account_flags(conn, i)["load_on"]]
+            account_id = int(src[1:]) if src[:1] == "a" and src[1:].isdigit() and int(src[1:]) in accounts else (loaded[0] if loaded else None)
+            rows = reviews.find_reviews(conn, [account_id], score="bad" if view == "bad" else None, answered=False if view == "noans" else None,
+                                        link=link, text=text, limit=10 ** 6)[0] if account_id and reviews.account_flags(conn, account_id)["load_on"] else []
+            found = reviews_export.avito_rows(rows, accounts[account_id]["name"] if account_id else "")
+        try:
+            return export_view.send(reviews_export.SPEC, lambda fields: found)
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(BACK)
+
     @app.route("/reviews")
     @login_required
     def reviews_page():
@@ -185,6 +212,8 @@ def register(app):
                                                                % ",".join("?" * len(ids)), ids):
                 info[order_id] = {"client": client, "day": entered[8:10] + "." + entered[5:7] if entered else "", "mim": mim}
         values["order_info"] = info
+        if tab == "reviews":
+            values["xport"] = export_view.window(reviews_export.SPEC, BACK + "/export", list(keep.items()))
         return render_template("reviews.html", **values)
 
     @app.route("/reviews/refresh", methods=["POST"])
