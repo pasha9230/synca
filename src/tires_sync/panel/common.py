@@ -326,6 +326,7 @@ for _section, _endpoints in {
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
+              "b2b_methods_save", "b2b_address_confirm", "b2b_paid_mark",   # «Как работает клиент», «подтверждён», «Ждут оплаты» (2026-12-10)
               "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
               "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»

@@ -39,11 +39,12 @@ MAX_OPEN_REQUESTS = 5                                         # a client's reque
 JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_password", "client_own_name", "client_pct_changed",
                    "client_warehouses_changed", "login_reset_created", "b2b_client_created", "b2b_client_saved", "b2b_status",
                    "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_address_added", "b2b_address_changed",
-                   "b2b_address_removed", "b2b_address_default", "b2b_request_new", "b2b_request_accepted", "b2b_request_rejected", "b2b_lead_client",
+                   "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new", "b2b_request_accepted", "b2b_request_rejected", "b2b_lead_client",
                    "b2b_program_models", "b2b_program_tier", "b2b_program_pin", "client_pickup",
                    "b2b_money", "b2b_money_undo", "b2b_credit_limit",
-                   "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo")
-ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_request_new",
+                   "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo",
+                   "b2b_point_made")
+ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -417,27 +418,30 @@ def _address_line(a: dict) -> str:
 
 
 def _address_row(r) -> dict:
-    out = dict(zip(("id",) + ADDRESS_FIELDS + ("is_default", "removed_at"), r))
+    out = dict(zip(("id",) + ADDRESS_FIELDS + ("is_default", "removed_at", "confirmed"), r))
     out["is_default"] = bool(out["is_default"])
+    out["confirmed"] = bool(out["confirmed"])
     out["address"] = _address_line(out)
     return out
 
 
-def addresses(conn, login: str, removed: bool = False) -> List[dict]:
-    """The client's addresses now, «по умолчанию» first; `removed`: the removed ones instead (the history), the newest first."""
-    rows = conn.execute("SELECT id, %s, is_default, removed_at FROM b2b_address WHERE login = ? AND removed_at %s ORDER BY %s"
-                        % (", ".join(ADDRESS_FIELDS), "!= ''" if removed else "= ''", "removed_at DESC" if removed else "is_default DESC, id"),
+def addresses(conn, login: str, removed: bool = False, confirmed_only: bool = False) -> List[dict]:
+    """The client's addresses now, «по умолчанию» first; `removed`: the removed ones instead (the history), the newest first;
+    `confirmed_only`: only the ones the administrator confirmed — what the client is offered (the owner 2026-12-10)."""
+    rows = conn.execute("SELECT id, %s, is_default, removed_at, confirmed FROM b2b_address WHERE login = ? AND removed_at %s%s ORDER BY %s"
+                        % (", ".join(ADDRESS_FIELDS), "!= ''" if removed else "= ''", " AND confirmed = 1" if confirmed_only else "",
+                           "removed_at DESC" if removed else "is_default DESC, id"),
                         (users.normalize(login),))
     return [_address_row(r) for r in rows]
 
 
-def address(conn, login: str, address_id) -> Optional[dict]:
-    """One address of this login (None: another's, removed or no such)."""
+def address(conn, login: str, address_id, confirmed_only: bool = False) -> Optional[dict]:
+    """One address of this login (None: another's, removed or no such; `confirmed_only`: or not confirmed)."""
     try:
         aid = int(address_id)
     except (TypeError, ValueError):
         return None
-    return next((a for a in addresses(conn, login) if a["id"] == aid), None)
+    return next((a for a in addresses(conn, login, confirmed_only=confirmed_only) if a["id"] == aid), None)
 
 
 def clean_address(form) -> dict:
@@ -457,14 +461,14 @@ def _text_of(a: dict) -> str:
     return (a.get("label") + ": " if a.get("label") else "") + _address_line(a)
 
 
-def _add_address(conn, login: str, data: dict, make_default: bool, now: str, author: str) -> int:
+def _add_address(conn, login: str, data: dict, make_default: bool, now: str, author: str, confirmed: bool = True) -> int:
     now_list = addresses(conn, login)
     if len(now_list) >= MAX_ADDRESSES:
         raise ClientError("Адресов не больше %d." % MAX_ADDRESSES)
-    aid = conn.execute("INSERT INTO b2b_address (login, %s, is_default, created_at, updated_at) VALUES (?, %s, 0, ?, ?)"
+    aid = conn.execute("INSERT INTO b2b_address (login, %s, is_default, created_at, updated_at, confirmed) VALUES (?, %s, 0, ?, ?, ?)"
                        % (", ".join(ADDRESS_FIELDS), ", ".join("?" * len(ADDRESS_FIELDS))),
-                       [login] + [data[k] for k in ADDRESS_FIELDS] + [now, now]).lastrowid
-    _audit(conn, now, author, "b2b_address_added", {"login": login, "address": _text_of(data)})
+                       [login] + [data[k] for k in ADDRESS_FIELDS] + [now, now, int(confirmed)]).lastrowid
+    _audit(conn, now, author, "b2b_address_added", {"login": login, "address": _text_of(data), "confirmed": bool(confirmed)})
     if make_default or not now_list:
         _set_default(conn, login, aid, now, author)
     return aid
@@ -475,10 +479,12 @@ def save_address(conn, login: str, address_id, form, now: str, author: str) -> i
     login = _need_client(conn, login)
     data = clean_address(form)
     make_default = form.get("is_default") == "1"
+    # «Подтверждён» (the owner 2026-12-10): the form of the card sends `confirmed_field`; a form without it keeps the address as it is
+    confirmed = (form.get("confirmed") == "1") if form.get("confirmed_field") == "1" else None
 
     def work():
         if not address_id:
-            return _add_address(conn, login, data, make_default, now, author)
+            return _add_address(conn, login, data, make_default, now, author, True if confirmed is None else confirmed)
         old = address(conn, login, address_id)
         if old is None:
             raise ClientError("Этого адреса нет.")
@@ -488,8 +494,28 @@ def save_address(conn, login: str, address_id, form, now: str, author: str) -> i
             _audit(conn, now, author, "b2b_address_changed", {"login": login, "from": _text_of(old), "to": _text_of(data)})
         if make_default:
             _set_default(conn, login, old["id"], now, author)
+        if confirmed is not None and confirmed != old["confirmed"]:
+            _confirm(conn, login, old, confirmed, now, author)
         return old["id"]
     return _tx(conn, work)
+
+
+def _confirm(conn, login: str, a: dict, on: bool, now: str, author: str) -> None:
+    conn.execute("UPDATE b2b_address SET confirmed = ?, updated_at = ? WHERE id = ?", (int(on), now, a["id"]))
+    _audit(conn, now, author, "b2b_address_confirmed", {"login": login, "address": _text_of(a), "on": bool(on)})
+
+
+def set_confirmed(conn, login: str, address_id, on: bool, now: str, author: str) -> bool:
+    """«Подтвердить» / «Снять подтверждение» of an address: only a confirmed one is offered to the client (its checkout, «Пункт выдачи
+    по умолчанию»); the orders made before keep their address. True when it changed."""
+    login = users.normalize(login)
+    a = address(conn, login, address_id)
+    if a is None:
+        raise ClientError("Этого адреса нет.")
+    if a["confirmed"] == bool(on):
+        return False
+    _tx(conn, lambda: _confirm(conn, login, a, bool(on), now, author))
+    return True
 
 
 def _set_default(conn, login: str, aid: int, now: str, author: str) -> None:
@@ -527,7 +553,7 @@ def remove_address(conn, login: str, address_id, now: str, author: str) -> None:
 def delivery_of(conn, login: str, address_id, phone: str, name: str) -> Optional[dict]:
     """The fields of the checkout's delivery (shop_cart.DELIVERY) of a picked address; an empty recipient is the client (its first contact
     or name), an empty phone of the recipient the phone of the order. None: not this client's address."""
-    a = address(conn, login, address_id)
+    a = address(conn, login, address_id, confirmed_only=True)
     if a is None:
         return None
     first = contacts(conn, login)[:1]

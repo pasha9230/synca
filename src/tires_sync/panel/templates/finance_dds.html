@@ -59,7 +59,8 @@
 <tr><td>От клиентов: заказы «На точке» ({{ expected.orders }})</td><td>{{ expected.clients|money_delta }}</td></tr>
 <tr><td>Точкам к выплате сейчас («Пункты выдачи»)</td><td>{% if expected.points is none %}не посчитано{% else %}{{ (0 - expected.points)|money_delta }}{% endif %}</td></tr>
 <tr><td>Поставщик ({% if expected.supplier < 0 %}долг{% else %}депозит{% endif %})</td><td>{{ expected.supplier|money_delta }}</td></tr>
-<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr></tbody></table></div></section>{% endif %}
+<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr>
+{% if b2b_due %}<tr data-dds-b2b-due><td>Долг B2B-клиентов: ждут оплаты {{ b2b_due.count }} зак. <a href="/b2b#waiting">отметить оплату</a><div class="small muted">справочно, в итог выше не входит: оплата B2B попадает в ДДС днём отметки</div></td><td>{{ b2b_due.sum|money }}</td></tr>{% endif %}</tbody></table></div></section>{% endif %}
 </div></div>
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-buckets><div class="card-head"><h3>Пришло и ушло {% if r.group == "month" %}по месяцам{% elif r.group == "week" %}по неделям{% else %}по дням{% endif %}</h3></div><div class="card-body table-x">
 {% if r.by_bucket %}{% set top = [r.by_bucket|map(attribute="income")|max, r.by_bucket|map(attribute="expense")|max, 1]|max %}<table class="table"><thead><tr><th>Период</th><th>Пришло</th><th>Ушло</th><th>Чистый поток</th><th>Перемещения</th></tr></thead><tbody>

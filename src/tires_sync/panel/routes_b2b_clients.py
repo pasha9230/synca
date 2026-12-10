@@ -9,7 +9,7 @@ from datetime import date
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import b2b_clients as b2b, b2b_money as money, b2b_program as program, b2b_referral as referral, users
+from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
 
@@ -41,6 +41,32 @@ def card_values(conn, login: str, tab: str) -> dict:
     """What the head of a client's card draws (_b2b_client_head.html)."""
     return dict(section_values(conn, "clients"), login=login, info=users.get_role(conn, login), card=b2b.info(conn, login), tab=tab,
                 tabs=CARD_TABS, card_pending=b2b.pending_count(conn, login), kinds=b2b.KINDS, statuses=b2b.STATUSES)
+
+
+def _waiting_values(conn, login: str, back: str) -> dict:
+    """What «Ждут оплаты» (_b2b_waiting.html) draws: of one client (`login`) or of all."""
+    return {"waiting": money.waiting(conn, login), "wallets": money.wallets(conn), "wallet0": money.default_wallet(conn), "pay_back": back,
+            "pay_one": bool(login)}
+
+
+ORDER_GROUPS = {"active": "Активные", "waiting": "Ждут оплаты", "paid": "Оплаченные"}
+
+
+def _order_group(pay, row) -> str:
+    """«Активные» (in work), «Ждут оплаты» (sold, not paid in full), «Оплаченные» (sold and paid); "" — cancelled, deleted, or sold
+    before «Считать с» of the money (its payment is not counted here)."""
+    if not row["exists"] or row["stage_kind"] in ("lost", "closed"):
+        return ""
+    if pay is None:
+        return "active" if row["stage_kind"] not in ("won",) else ""
+    if pay["state"] == "open":
+        return "active"
+    if pay["state"] == "sold":
+        return "waiting" if pay["due"] > money.CENT else "paid"
+    return ""
+
+
+PAY_BACKS = ("/b2b", "/b2b/settings", "/b2b/c/", "/orders", "/finance")      # where «Оплачено» may come back to (a path of ours)
 
 
 def _field_error(err) -> None:
@@ -77,7 +103,7 @@ def register(app) -> None:
         if debtors:
             clients = [c for c in clients if cash[c["login"]]["debt"] > 0]
         f["debt"] = "1" if debtors else ""
-        return render_template("b2b_clients.html", clients=clients, cash=cash, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
+        return render_template("b2b_clients.html", **_waiting_values(conn, "", "/b2b#waiting"), clients=clients, cash=cash, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
                                staff=b2b.staff(conn), names=_names(conn), kinds=b2b.KINDS, statuses=b2b.STATUSES,
                                **section_values(conn, "clients"))
 
@@ -188,7 +214,8 @@ def register(app) -> None:
         from .. import brand_info, client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
                                rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
-                               tiers=program.settings(get_conn())["tiers"], **section_values(get_conn(), "settings"))
+                               tiers=program.settings(get_conn())["tiers"], **_waiting_values(get_conn(), "", "/b2b/settings#waiting"),
+                               **section_values(get_conn(), "settings"))
 
     @app.route("/b2b/settings/made", methods=["POST"])
     def b2b_made_save():
@@ -286,7 +313,10 @@ def register(app) -> None:
         card = b2b.info(conn, login)
         people = b2b.contacts(conn, login)
         editing = next((c for c in people if str(c["id"]) == request.args.get("contact", "")), None) if can_post("b2b_contact_save") else None
-        return render_template("b2b_client.html", form=form or card, error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
+        from .routes_orders import local_iso
+        today = local_iso()[:10]
+        return render_template("b2b_client.html", methods=methods.state(conn, login, today), method_list=methods.METHODS,
+                               prices=methods.prices(conn, login, today), form=form or card, error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
                                levels=b2b.levels(conn, with_removed=True), people=people, editing=editing,
                                contact_form=contact_form or editing or {}, roles=b2b.CONTACT_ROLES, status_hints=b2b.STATUS_HINTS,
                                **card_values(conn, login, "main")), status
@@ -407,8 +437,17 @@ def register(app) -> None:
         except ValueError:
             since = until = ""
         rows = b2b.orders_of(conn, login, since, until)
-        return render_template("b2b_client_orders.html", orders_list=rows, summary=b2b.orders_summary(rows), since=since, until=until,
-                               **card_values(conn, login, "orders"))
+        group = request.args.get("g", "")
+        group = group if group in ORDER_GROUPS else ""
+        pays = {i: o for o in money.orders(conn, login, all_days=True) for i in o["ids"]}
+        for o in rows:
+            o["pay"] = pays.get(o["id"])
+            o["group"] = _order_group(o["pay"], o)
+        counts = {g: sum(1 for o in rows if o["group"] == g) for g in ORDER_GROUPS}
+        shown = [o for o in rows if o["group"] == group] if group else rows
+        return render_template("b2b_client_orders.html", orders_list=shown, summary=b2b.orders_summary(rows), since=since, until=until,
+                               group=group, groups=ORDER_GROUPS, group_counts=counts,
+                               **_waiting_values(conn, login, "/b2b/c/%s/orders#waiting" % login), **card_values(conn, login, "orders"))
 
     # ---- the card: «Программа» ----------------------------------------------------------------------------------------------------
 
@@ -421,7 +460,7 @@ def register(app) -> None:
         month = request.args.get("m", "")
         month = month if program.month_valid(month) and month <= today[:7] else today[:7]
         s = program.settings(conn)
-        return render_template("b2b_client_program.html", s=s, models=program.models(conn, login), model_list=program.MODELS,
+        return render_template("b2b_client_program.html", s=s, models=program.models(conn, login), model_list=methods.METHODS,
                                ref=referral.totals(conn, login), ref_s=referral.settings(conn), ref_paid=referral.payouts(conn, login),
                                ref_list=referral.listing(conn, login=login, limit=50), today=today, names=_names(conn),
                                progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
@@ -476,7 +515,8 @@ def register(app) -> None:
         return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
                                entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
                                wallets=money.wallets(conn), wallet0=money.default_wallet(conn),
-                               today=local_iso()[:10], names=_names(conn), **card_values(conn, login, "money"))
+                               today=local_iso()[:10], names=_names(conn), waiting=money.waiting(conn, login), pay_back="/b2b/c/%s/money#waiting" % login, pay_one=True,
+                               **card_values(conn, login, "money"))
 
     def _today() -> str:
         from .routes_orders import local_iso
@@ -615,6 +655,60 @@ def register(app) -> None:
         login = client_or_404(get_conn(), login)
         return _ref_action(lambda conn: referral.undo_pay(conn, login, paid_id, request.form.get("reason", ""), now_iso(), author()),
                            "/b2b/c/%s/program#referral" % login, "Выплата отменена.")
+
+    # ---- «Как работает клиент» and «Ждут оплаты» (the owner 2026-12-10) ------------------------------------------------------------
+
+    @app.route("/b2b/c/<login>/methods", methods=["POST"])
+    def b2b_methods_save(login):
+        """The three switches of the card (b2b_methods.save): the administrator; «Пункт выдачи» makes the client's point once."""
+        from .routes_orders import local_iso
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        try:
+            got = methods.save(conn, login, request.form, local_iso()[:10], now_iso(), author())
+        except methods.MethodError as err:
+            _field_error(err)
+            return redirect("/b2b/c/%s#methods" % login)
+        if got["made"]:
+            flash("Сохранено. Для «Пункта выдачи» создана точка: выберите её в заказах, которые везём этому клиенту.", "ok")
+        else:
+            flash("Сохранено." if got["changed"] else "Ничего не изменилось.", "ok")
+        return redirect("/b2b/c/%s#methods" % login)
+
+    @app.route("/b2b/c/<login>/addresses/<int:address_id>/confirm", methods=["POST"])
+    def b2b_address_confirm(login, address_id):
+        conn = get_conn()
+        login = client_or_404(conn, login)
+        on = request.form.get("on") == "1"
+        try:
+            if b2b.set_confirmed(conn, login, address_id, on, now_iso(), author()):
+                flash("Адрес подтверждён: клиент может выбрать его при заказе." if on else
+                      "Подтверждение снято: клиенту этот адрес больше не предлагается.", "ok")
+        except b2b.ClientError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/c/%s/addresses" % login)
+
+    @app.route("/b2b/paid", methods=["POST"])
+    def b2b_paid_mark():
+        """«Оплачено» of a row or «Отметить выбранные оплаченными» of «Ждут оплаты» (b2b_money.mark_paid → pay): one logic for every
+        place the table is drawn (the list, the card, «Настройки», «Заказы», «Финансы»)."""
+        from .routes_orders import local_iso
+        back = str(request.form.get("back") or "/b2b")
+        if not back.startswith(PAY_BACKS) or "//" in back or "\\" in back:
+            back = "/b2b"
+        one = str(request.form.get("one") or "").strip()
+        picked = [one] if one else request.form.getlist("pick")
+        ids = [int(v) for v in picked if v.isascii() and v.isdigit() and len(v) <= 12]
+        if not ids:
+            flash("Отметьте заказы, которые клиент оплатил.", "error")
+            return redirect(back)
+        amounts = {i: request.form.get("amount_%d" % i, "") for i in ids}
+        got = money.mark_paid(get_conn(), ids, amounts, request.form.get("wallet", ""), now_iso(), author(), local_iso()[:10])
+        if got["paid"]:
+            flash("Оплата записана: %s." % ", ".join("№%d — %s ₽" % (i, ("%.2f" % a).replace(".00", "")) for i, a in got["paid"]), "ok")
+        for i, text in got["failed"]:
+            flash("Заказ №%d: %s" % (i, text), "error")
+        return redirect(back)
 
     @app.route("/b2b/c/<login>/journal")
     def b2b_client_journal(login):

@@ -27,6 +27,7 @@
 <td>{% if c.status == "active" %}<span class="badge badge--ok">активен</span>{% elif c.status == "paused" %}<span class="badge badge--warn">приостановлен</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="10" class="muted">{% if filtered %}Никого не нашлось — <a href="/b2b">сбросить фильтры</a>.{% else %}Клиентов пока нет{% if can_post("b2b_client_create") %}: «+ Новый клиент» или приглашение в «Пользователях», роль «Клиент»{% endif %}.{% endif %}</td></tr>{% endfor %}
 </tbody></table></div></div></section>
+{% include "_b2b_waiting.html" %}
 <section class="card" style="margin-top:var(--s-4)" id="levels"><div class="card-head"><h3>Уровни клиентов</h3></div><div class="card-body stack">
 <p class="small muted" style="margin:0">Свой список категорий (например, «Партнёр», «Новый»): выбирается в карточке клиента, по нему фильтруется список. На цены не влияет.</p>
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% for l in levels %}<span class="badge badge--neutral" data-level="{{ l.id }}">{{ l.name }}{% if can_post("b2b_level_remove") %}<form method="post" action="/b2b/levels/{{ l.id }}/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" aria-label="Убрать уровень {{ l.name }}" title="Убрать из списка">×</button></form>{% endif %}</span>{% else %}<span class="muted">Уровней пока нет.</span>{% endfor %}</div>

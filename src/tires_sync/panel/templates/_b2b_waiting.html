@@ -1,0 +1,23 @@
+{# «Ждут оплаты» (b2b_money.waiting, the owner 2026-12-10): the sold orders of the clients not paid in full; «Оплачено» of a row or
+   «Отметить выбранные оплаченными» — a payment of the order (b2b_money.pay) into the wallet chosen. Needs: waiting, wallets, wallet0,
+   pay_back (where to come back), pay_one (one client: no column «Клиент»). #}
+<section class="card" id="waiting" style="margin-top:var(--s-4)"><div class="card-body stack" data-b2b-waiting>
+<h3 style="margin:0">Ждут оплаты <span class="muted small">{{ waiting|length }}{% if waiting %} · {{ waiting|sum(attribute="due")|money }}{% endif %}</span></h3>
+{% if waiting %}
+<p class="small muted" style="margin:0">Выполненные заказы, которые клиент ещё не оплатил полностью. «Оплачено» записывает оплату заказа: сумма подставлена вся, её можно поправить. Деньги попадут в ДДС в выбранный кошелёк сегодняшним днём.</p>
+{% set edit_pay = can_post("b2b_paid_mark") %}
+{% if edit_pay %}<form method="post" action="/b2b/paid" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ pay_back }}"><button name="many" value="1" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"></button>{% endif %}
+<div class="table-x"><table class="table"><thead><tr>{% if edit_pay %}<th><span class="sr-only">Выбрать</span></th>{% endif %}<th>Заказ</th>{% if not pay_one %}<th>Клиент</th>{% endif %}<th>Дата</th><th class="num">Сумма</th><th class="num">Осталось оплатить</th>{% if edit_pay %}<th>Оплата, ₽</th><th></th>{% endif %}</tr></thead><tbody>
+{% for w in waiting %}<tr data-waiting="{{ w.id }}">
+{% if edit_pay %}<td><label class="toggle" style="min-height:44px"><input type="checkbox" name="pick" value="{{ w.id }}" aria-label="Выбрать заказ №{{ w.id }}"></label></td>{% endif %}
+<td><a href="/orders/{{ w.id }}">№{{ w.id }}</a></td>{% if not pay_one %}<td><a href="/b2b/c/{{ w.login }}/money">{{ w.name }}</a></td>{% endif %}
+<td>{{ w.created_at|day }}</td><td class="num">{{ w.total|money }}</td><td class="num"><b>{{ w.due|money }}</b></td>
+{% if edit_pay %}<td><input class="input" name="amount_{{ w.id }}" value="{{ ('%.2f'|format(w.due)).replace('.00', '') }}" inputmode="decimal" size="9" aria-label="Сумма оплаты заказа №{{ w.id }}"></td>
+<td><button class="btn btn--secondary btn--sm" name="one" value="{{ w.id }}" style="min-height:44px">Оплачено</button></td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+{% if edit_pay %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Куда пришли деньги</span><select class="select" name="wallet">{% for wl in wallets %}<option value="{{ wl.key }}"{% if wl.key == wallet0 %} selected{% endif %}>{{ wl.name }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary" name="many" value="1" style="min-height:44px">Отметить выбранные оплаченными</button></div>
+</form>{% endif %}
+{% else %}<p class="muted" style="margin:0">Неоплаченных выполненных заказов нет.</p>{% endif %}
+</div></section>

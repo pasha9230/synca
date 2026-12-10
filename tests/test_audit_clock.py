@@ -19,7 +19,7 @@ UTC_AUDIT = frozenset({
     "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_level_added", "b2b_level_removed", "b2b_request_accepted",
     "b2b_request_new", "b2b_request_rejected", "b2b_status", "b2b_lead_in_work", "b2b_lead_rejected", "b2b_lead_client",
     "b2b_program_models", "b2b_program_settings", "b2b_program_tier", "b2b_program_pin", "b2b_support_phone", "b2b_stock_rules", "b2b_rec_pct", "b2b_made_rule",
-    "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings",
+    "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings", "b2b_address_confirmed", "b2b_point_made",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",

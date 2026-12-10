@@ -533,6 +533,8 @@ CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, lo
     recipient_phone TEXT NOT NULL DEFAULT '', driver_note TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
+-- «Пункт выдачи» of a B2B client (b2b_methods.py, the owner 2026-12-10): the point of the panel made for the client once, bound to its login
+CREATE TABLE IF NOT EXISTS b2b_point (login TEXT PRIMARY KEY, point_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
@@ -1470,6 +1472,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "b2b_money", "wallet", "TEXT NOT NULL DEFAULT ''")       # the wallet of ДДС the money came into (2026-12-09)
     # «Поставщик включён / выключен» (connections.set_supplier_on, the owner 2026-12-09): 0 = on, as every supplier was before
     _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
+    # «Адреса» of a B2B client (the owner 2026-12-10): «подтверждён» — offered to the client; 1 = as every address was before
+    _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
