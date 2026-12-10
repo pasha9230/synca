@@ -1045,6 +1045,14 @@ CREATE TABLE IF NOT EXISTS task_type (
 -- «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04): one row per field of a brand's % («BRAND|season»,
 -- pct_small/pct_large): start (the value when the journal began, valid_from ''), done, planned («Действует с» in the future), cancelled.
 -- Only added and moved planned → done/cancelled; the settings stay where they were (settings_version), nothing of them is changed here.
+-- «История цены» (own_price_log.py, the owner 2026-12-10): the changes of the own prices read from settings_version (a new table only;
+-- the settings are not touched). was/now: JSON {"price": n} | {"pct": x} or NULL (none).
+CREATE TABLE IF NOT EXISTS own_price_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, goods_id TEXT NOT NULL, account_id INTEGER NOT NULL, at TEXT NOT NULL,
+    author TEXT NOT NULL, note TEXT NOT NULL, version_id INTEGER NOT NULL, was TEXT, now TEXT
+);
+CREATE INDEX IF NOT EXISTS own_price_hist_goods ON own_price_hist (goods_id, id);
+CREATE INDEX IF NOT EXISTS own_price_hist_key ON own_price_hist (key, id);
 CREATE TABLE IF NOT EXISTS brand_pricing_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, pkey TEXT NOT NULL, field TEXT NOT NULL, old_value REAL, new_value REAL,
     valid_from TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
