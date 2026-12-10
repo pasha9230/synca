@@ -295,6 +295,23 @@ def test_a_failure_given_up_after_the_tries_is_noted_and_the_next_order_still_go
     assert conn.execute("SELECT told FROM bot_order WHERE order_id = ?", (second,)).fetchone()[0] == 3 and got == ["556"]
 
 
+def test_the_bots_texts_switched_off_never_go(tmp_path):
+    w = world(tmp_path)
+    conn = w["conn"]
+    for key in (message_texts.BOT_ACCEPTED, message_texts.BOT_PLACED, message_texts.BOT_ARRIVED):
+        message_texts.switch(conn, key, False, "owner", NOW)
+    conn.commit()
+    _d, outs = say(w, {"data": ok_of(checkout(w, goods="101", qty="q:2"))})
+    order_id = outs[0]["order_id"]
+    assert outs[0]["text"] == "Заказ №%d оформлен." % order_id                      # the press is answered, the text is not sent
+    got = []
+    for code in ("placed", "at_point"):
+        conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage_of(conn, code), order_id))
+        conn.commit()
+        assert bot_notify.tick(conn, NOW, lambda t: lambda chat, out: got.append(out))["skipped"] == 1
+    assert got == []
+
+
 def test_the_quantity_other_a_changed_price_cancel_and_the_day_limit(tmp_path):
     w = world(tmp_path)
     conn = w["conn"]
