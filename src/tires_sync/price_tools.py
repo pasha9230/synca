@@ -37,7 +37,8 @@ def parse_prices(text: str) -> Tuple[List[dict], List[str]]:
             cells = [c for c in cells if c]
         else:                                             # «TS72253 — 11 990»: the code is the first word, the price all after it
             head, _, rest = line.strip().partition(" ")
-            cells = [head, rest.replace("—", "").replace("-", "").strip()] if rest.strip() else [head]
+            rest = re.sub(r"^\s*[—–-]\s+", "", rest.strip()).replace("₽", "").strip()       # «— 11 990»; «-500» stays a minus
+            cells = [head, rest] if re.fullmatch(r"\d{1,3}(\s\d{3})+|\d+(,\d+)?", rest) else [head, "?"] if rest else [head]
         price = _num(cells[-1]) if len(cells) >= 2 else None
         if price is None or not cells[0]:
             if n == 1:
