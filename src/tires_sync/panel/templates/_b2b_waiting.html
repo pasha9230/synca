@@ -6,7 +6,7 @@
 {% if waiting %}
 <p class="small muted" style="margin:0">Выполненные заказы, которые клиент ещё не оплатил полностью. «Оплачено» записывает оплату заказа: сумма подставлена вся, её можно поправить. Деньги попадут в ДДС в выбранный кошелёк сегодняшним днём.</p>
 {% set edit_pay = can_post("b2b_paid_mark") %}
-{% if edit_pay %}<form method="post" action="/b2b/paid" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ pay_back }}">{% endif %}
+{% if edit_pay %}<form method="post" action="/b2b/paid" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ pay_back }}"><button name="many" value="1" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"></button>{% endif %}
 <div class="table-x"><table class="table"><thead><tr>{% if edit_pay %}<th><span class="sr-only">Выбрать</span></th>{% endif %}<th>Заказ</th>{% if not pay_one %}<th>Клиент</th>{% endif %}<th>Дата</th><th class="num">Сумма</th><th class="num">Осталось оплатить</th>{% if edit_pay %}<th>Оплата, ₽</th><th></th>{% endif %}</tr></thead><tbody>
 {% for w in waiting %}<tr data-waiting="{{ w.id }}">
 {% if edit_pay %}<td><label class="toggle" style="min-height:44px"><input type="checkbox" name="pick" value="{{ w.id }}" aria-label="Выбрать заказ №{{ w.id }}"></label></td>{% endif %}

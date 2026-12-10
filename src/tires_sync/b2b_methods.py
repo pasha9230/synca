@@ -20,10 +20,11 @@ buyers it brought, the size is a setting. It comes as a fourth method here (a co
 reward a setting of «B2B → Программы», the link a token as client_share), counted on the fly as «Передаёт» (b2b_referral) is."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Dict, List, Optional
 
-from . import b2b_program as program, store, users
+from . import b2b_program as program, users
 
 METHODS = (("sells", "Покупает у нас", "цена по уровню B2B (скидка от цены Авито) и по своим условиям клиента — всё ниже, в «Цены клиента»"),
            ("issues", "Пункт выдачи", "мы привозим к нему заказы наших покупателей, он выдаёт; вознаграждение — ₽ за выданную шину"),
@@ -78,18 +79,29 @@ def _make_point(conn, login: str, now: str, author: str) -> int:
     default confirmed address. Its own rates of our points' money are 0 from the start (ZERO_RATES): nothing is counted until the
     administrator types the fee."""
     from . import b2b_clients, order_points
-    found = point_of(conn, login)
-    if found is not None:
-        return found
-    name = users.get_role(conn, login)["display_name"] or login
-    addr = next((a["address"] for a in b2b_clients.addresses(conn, login, confirmed_only=True)), "")
-    point_id = order_points.save_point(conn, {"name": _free_name(conn, "B2B: " + name, login), "channel": order_points.PANEL,
-                                              "address": addr[:200]})          # commits
-    for rate in ZERO_RATES:
-        conn.execute("INSERT OR IGNORE INTO point_rate (point_id, name, valid_from, value, created, author) VALUES (?, ?, ?, 0, ?, ?)",
-                     (point_id, rate, ZERO_FROM, now, author))
-    conn.execute("INSERT OR REPLACE INTO b2b_point (login, point_id, created_at, author) VALUES (?, ?, ?, ?)", (login, point_id, now, author))
-    store.write_audit(conn, now, author, "b2b_point_made", {"login": login, "point": point_id})        # commits
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                  # the point, its rates and its binding: all or nothing, one at a time (two «Сохранить»)
+    try:
+        found = point_of(conn, login)
+        if found is not None:
+            conn.rollback()
+            return found
+        name = users.get_role(conn, login)["display_name"] or login
+        addr = next((a["address"] for a in b2b_clients.addresses(conn, login, confirmed_only=True)), "")
+        name = _free_name(conn, "B2B: " + name, login)
+        order_points.save_point(conn, {"name": name, "channel": order_points.PANEL, "address": addr[:200]}, commit=False)
+        point_id = conn.execute("SELECT id FROM point WHERE name = ?", (name,)).fetchone()[0]
+        for rate in ZERO_RATES:
+            conn.execute("INSERT OR IGNORE INTO point_rate (point_id, name, valid_from, value, created, author) VALUES (?, ?, ?, 0, ?, ?)",
+                         (point_id, rate, ZERO_FROM, now, author))
+        conn.execute("INSERT INTO b2b_point (login, point_id, created_at, author) VALUES (?, ?, ?, ?)", (login, point_id, now, author))
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?, ?, 'b2b_point_made', ?)",
+                     (now, author, json.dumps({"login": login, "point": point_id}, ensure_ascii=False)))
+    except BaseException:
+        conn.rollback()
+        raise
+    conn.commit()
     return point_id
 
 
