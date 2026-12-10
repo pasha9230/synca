@@ -11,6 +11,27 @@
 {% if not ro %}</form>{% else %}</fieldset>{% endif %}
 </div></section>
 
+{% set mw = can_post("b2b_methods_save") %}
+<section class="card" style="margin-top:var(--s-4)" id="methods"><div class="card-head"><h3>Как работает клиент</h3></div><div class="card-body stack" data-methods>
+<p class="small muted" style="margin:0">Включите то, как вы работаете с клиентом. Можно совмещать.</p>
+{% if mw %}<form method="post" action="/b2b/c/{{ login }}/methods" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+{% for key, name, hint in method_list %}<div class="stack" style="gap:var(--s-1)" data-method="{{ key }}"><label class="toggle" style="min-height:44px"><input type="checkbox" name="{{ key }}" value="1"{% if methods[key] %} checked{% endif %}> <b>{{ name }}</b></label>
+<span class="small muted">{{ hint }}</span>
+{% if key == "issues" %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field{% if error_field == 'fee' %} is-err{% endif %}"><span class="label">Вознаграждение, ₽ за выданную шину</span><input class="input" name="fee" inputmode="decimal" size="8" value="{{ ('%.2f'|format(methods.fee)).replace('.00', '') if methods.fee else '' }}" placeholder="не задано"></label>
+<p class="small muted" style="margin:0;flex:1;min-width:220px">Пусто — ничего не начисляется. Начисляется как у наших точек: один раз за заказ, когда шины выданы клиенту или возвращены. Новая сумма действует с сегодняшнего дня.{% if methods.point_id %} Точка клиента: <a href="/points/payouts?p={{ methods.point_id }}">«{{ methods.point_name }}»</a> — выбирайте её в заказах, которые везём к нему.{% endif %}</p></div>{% endif %}
+</div>{% endfor %}
+{% if mw %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</fieldset>{% endif %}
+</div></section>
+
+{% set pr = prices %}
+<section class="card" style="margin-top:var(--s-4)" id="prices"><div class="card-head"><h3>Цены клиента</h3></div><div class="card-body stack" data-client-prices>
+<p style="margin:0"><b>Общие условия B2B.</b> {% if pr.sells and pr.program_on and pr.level %}Уровень этого месяца — «{{ pr.level.name }}»: скидка {{ '%g'|format(pr.level.pct) }} % от цены Авито. <a href="/b2b/c/{{ login }}/program">Уровень и прогресс</a>{% elif pr.sells %}Уровни B2B выключены в «<a href="/b2b/programs">Программах</a>»: цены — по своим условиям клиента.{% else %}«Покупает у нас» выключено: уровни B2B к клиенту не применяются, цены — по его своим условиям.{% endif %}</p>
+<p class="small muted" style="margin:0">Уровни: {% for t in pr.tiers %}{{ t.name }} — {{ '%g'|format(t.pct) }} %{% if not loop.last %}; {% endif %}{% endfor %}.</p>
+<p style="margin:0"><b>Свои условия клиента.</b> {% if pr.own_brands %}Свой % у брендов: {{ pr.own_brands|join(", ") }}{% if pr.own_more %} и ещё {{ pr.own_more }}{% endif %}.{% else %}Своих условий нет — % брендов как у нас.{% endif %} <a href="/b2b/c/{{ login }}/terms">Задать свои условия</a> · <a href="/b2b/c/{{ login }}/preview">Каталог глазами клиента</a></p>
+<p class="small muted" style="margin:0">Рекомендованная цена в каталоге клиента = его цена + {{ '%g'|format(pr.rec_pct) }} % («B2B → Настройки»).</p>
+</div></section>
+
 <section class="card" style="margin-top:var(--s-4)" id="status"><div class="card-head"><h3>Статус и вход</h3></div><div class="card-body stack">
 <p style="margin:0">Логин: <b>{{ login }}</b> · сейчас <b>{{ statuses[card.status] }}</b> — {{ status_hints[card.status] }}.</p>
 {% if can_post("b2b_client_status") %}<form method="post" action="/b2b/c/{{ login }}/status" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
