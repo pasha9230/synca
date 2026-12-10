@@ -1,7 +1,9 @@
 """The bot-seller of tyres (the owner 2026-12-04 and 2026-12-08, item 9): a buyer writes in plain words («нужна зима 205/55 R16», «шипы
 на 17») or presses the buttons of the radius, the width, the profile, the season and the studs; the bot answers with 3–5 offers of the
-catalog — a photo, the price, the stock in words as the site says it (never the exact number) — and two buttons: «Хочу эти» (an order
-«Новый» of «Воронка 1», «Откуда» «Бот») and «Позвоните мне» (a task «Перезвонить» to the people of the requests, as the site's request).
+catalog — a photo, the price, the stock in words as the site says it (never the exact number) — and two buttons: «Выбрать» (the checkout
+of bot_order.py: the pieces, the point, the name, the phone, «Подтвердить» → an order «Новый» of «Воронка 1», «Откуда» «Бот») and
+«Позвоните мне» (a task «Перезвонить» to the people of the requests, as the site's request). The menu under the chat (the owner
+2026-12-10): «Подобрать шины», «Мои заказы», «Связаться»; the stages of an order of the bot are told to its buyer by bot_notify.py.
 
 One engine, the transports apart (bot_telegram.py, bot_max.py): an event in, a list of messages out ({"text", "photo", "buttons":
 [[(label, data)]], "ask_phone", "remove_kb"}), each transport draws them its own way. No model and no paid service: the words are read by
@@ -30,7 +32,9 @@ TO_KEY = "bot_to"                      # app_state: the login the requests of th
 MODES = {"site": "Как сайт", "own": "Свои настройки канала «Бот»"}
 SHOW = 5                               # offers in one answer (the owner: 3–5)
 SET = 4                                # «Хочу эти»: a set of four (fewer when fewer are there)
-DAY_LIMIT = 5                          # requests (orders and calls) of one dialog a day: more is a flood, the bot asks to wait
+DAY_LIMIT = 5                          # the default of «Заказов в день из одного чата» (LIMIT_KEY); the calls of one dialog a day too
+LIMIT_KEY = "bot_day_limit"            # app_state: the owner's number (1–50)
+LIMIT_MAX = 50
 TEXT_MAX = 1000
 BUTTONS_MAX = 24                       # options of one question (radii, widths, profiles)
 TTL = timedelta(minutes=10)
@@ -38,7 +42,13 @@ SEASON_WORDS = {"winter": "Зимние", "summer": "Летние", "all": "Вс
 MANAGER = ("Это подскажет менеджер: сроки, оплату, доставку и гарантию он уточнит сам. Нажмите «Позвоните мне» — "
            "он свяжется с вами.")
 ASK_PHONE = ("Чтобы менеджер связался с вами, отправьте номер телефона кнопкой ниже или напишите его, например +7 900 000-00-00.")
-HELP = ("Напишите размер, например: «зима 205/55 R16» или «шипы на 17», — или выберите радиус кнопкой.")
+HELP = ("Напишите размер, например: «205/55 R16 зима», — или выберите его кнопками.")
+MENU_PICK, MENU_ORDERS, MENU_CONTACT = "Подобрать шины", "Мои заказы", "Связаться"
+MENU = [[MENU_PICK], [MENU_ORDERS, MENU_CONTACT]]           # the buttons always under the chat (Telegram); Max: a row of buttons
+MENU_DATA = {"pick": MENU_PICK, "orders": MENU_ORDERS, "contact": MENU_CONTACT}
+GREETING = ("Здравствуйте! Я помогу подобрать шины из наличия и оформить заказ. Нажмите «Подобрать шины» внизу "
+            "или сразу напишите размер, например «205/55 R16 зима».")
+CONTACT = ("Напишите вопрос прямо сюда — менеджер ответит в этом чате. Или нажмите «Позвоните мне», и менеджер перезвонит.")
 
 Out = dict
 
@@ -59,16 +69,30 @@ def manager(conn) -> str:
     return store.get_state(conn, TO_KEY) or ""
 
 
-def save_settings(conn, *, new_mode: str, to: str, now: str, author: str) -> None:
+def day_limit(conn) -> int:
+    """«Заказов в день из одного чата» (the owner 2026-12-10): more orders of one chat a day are refused (a flood); the default DAY_LIMIT."""
+    raw = store.get_state(conn, LIMIT_KEY) or ""
+    return int(raw) if raw.isdigit() and 1 <= int(raw) <= LIMIT_MAX else DAY_LIMIT
+
+
+def save_settings(conn, *, new_mode: str, to: str, now: str, author: str, limit=None) -> None:
     from . import channels, site_api
     if new_mode not in MODES:
         raise ValueError("Выберите, что предлагает бот.")
     if to and to not in {m["login"] for m in site_api.managers(conn)}:
         raise ValueError("Такого сотрудника офиса нет.")
+    detail = {"mode": new_mode, "to": to}
+    if limit is not None and str(limit).strip() != "":
+        raw = str(limit).strip()
+        if not raw.isdigit() or not 1 <= int(raw) <= LIMIT_MAX:
+            raise ValueError("Заказов в день из одного чата: число от 1 до %d." % LIMIT_MAX)
+        if int(raw) != day_limit(conn):
+            detail["limit"] = "%d → %d" % (day_limit(conn), int(raw))
+        store.set_state(conn, LIMIT_KEY, str(int(raw)))
     channels.ensure_bot(conn, now, author)
     store.set_state(conn, MODE_KEY, new_mode)
     store.set_state(conn, TO_KEY, to)
-    store.write_audit(conn, now, author, "bot_settings", {"mode": new_mode, "to": to})
+    store.write_audit(conn, now, author, "bot_settings", detail)
 
 
 def recipients(conn) -> List[str]:
@@ -133,7 +157,7 @@ def _money(value) -> str:
     return "{:,}".format(int(value)).replace(",", " ")
 
 
-DIMS = (("diameter", "diameter"), ("width", "width"), ("profile", "profile"))
+DIMS = (("width", "width"), ("profile", "profile"), ("diameter", "diameter"))     # the owner 2026-12-10: width, profile, radius
 
 
 def _fits(tire: dict, q: dict) -> bool:
@@ -142,7 +166,7 @@ def _fits(tire: dict, q: dict) -> bool:
             return False
     if q.get("season") and tire["season"] != q["season"]:
         return False
-    if q.get("studs") is not None and q.get("season") == "winter" and bool(tire["studded"]) != bool(q["studs"]):
+    if q.get("studs") in (True, False) and q.get("season") == "winter" and bool(tire["studded"]) != bool(q["studs"]):
         return False
     return True
 
@@ -158,6 +182,7 @@ def _rows(buttons: List[tuple], per: int = 4) -> List[List[tuple]]:
 
 
 SEASON_ROW = [("Зима", "s:winter"), ("Лето", "s:summer"), ("Всесезонные", "s:all")]
+SEASON_BUTTONS = {"winter": ("Зима", "s:winter"), "summer": ("Лето", "s:summer"), "all": ("Всесезонные", "s:all")}
 QUESTIONS = {"diameter": ("Какой радиус (диаметр диска)?", "R%d", "d"), "width": ("Какая ширина шины?", "%d", "wd"),
              "profile": ("Какой профиль (высота)?", "%d", "h")}
 
@@ -173,19 +198,20 @@ def _card(tire: dict) -> Out:
     lines = [tire["title"], season, "%s ₽ за 1 шт · %s ₽ за %d шт" % (_money(price), _money(price * qty), qty),
              "В наличии: " + stock_words(total)]
     return {"text": "\n".join(l for l in lines if l), "photo": (tire.get("images") or [""])[0],
-            "buttons": [[("Хочу эти, %d шт" % qty, "buy:" + tire["id"])]]}
+            "buttons": [[("Выбрать", "buy:" + tire["id"])]]}
 
 
 def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
-    """The next question of the size (only one choice: taken by itself), or the offers."""
+    """The next question (the size: width, profile, radius; then the season; then the studs of a winter tyre) — a single choice is taken
+    by itself — or the offers, SHOW at a time with «Ещё» / «Назад»."""
     q = state.setdefault("q", {})
+    head_text = ((lead + "\n") if lead else "")
     pool = _pool(items, q)
     if not pool:
         text = "По этим условиям сейчас ничего нет в наличии."
         if q.get("season") or q.get("studs") is not None:
             text += " Попробуйте другой сезон или напишите другой размер."
-        return [{"text": ((lead + "\n") if lead else "") + text,
-                 "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
+        return [{"text": head_text + text, "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
     for key, _field in DIMS:
         if q.get(key):
             continue
@@ -195,26 +221,33 @@ def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
             continue
         question, label, code = QUESTIONS[key]
         buttons = [(label % v, "%s:%d" % (code, v)) for v in values[:BUTTONS_MAX]]
-        rows = _rows(buttons, 4)
-        if key == "diameter" and not q.get("season"):
-            rows.append(SEASON_ROW)
-        return [{"text": ((lead + "\n") if lead else "") + question + ("" if len(values) <= BUTTONS_MAX else " Или напишите размер."),
-                 "buttons": rows}]
-    start = int(state.get("offset") or 0)
+        return [{"text": head_text + question + ("" if len(values) <= BUTTONS_MAX else " Или напишите размер."), "buttons": _rows(buttons, 4)}]
+    if not q.get("season"):
+        seasons = [s_ for s_ in ("winter", "summer", "all") if any(t["season"] == s_ for t in pool)]
+        if len(seasons) > 1:
+            return [{"text": head_text + "Какой сезон?", "buttons": [[SEASON_BUTTONS[s_] for s_ in seasons]]}]
+        q["season"] = seasons[0] if seasons else ""
+    if q.get("season") == "winter" and q.get("studs") is None:
+        kinds = {bool(t["studded"]) for t in pool}
+        if len(kinds) > 1:
+            return [{"text": head_text + "Шипованные или без шипов?",
+                     "buttons": [[("Шипованные", "st:1"), ("Без шипов", "st:0")], [("Не важно", "st:any")]]}]
+        q["studs"] = "any"
+    start = max(int(state.get("offset") or 0), 0)
+    if start >= len(pool):
+        start = 0
+    state["offset"] = start
     shown = pool[start:start + SHOW]
     out = [_card(t) for t in shown]
     rest = len(pool) - start - len(shown)
     size = "%s/%s R%s" % (q.get("width"), q.get("profile"), q.get("diameter"))
-    head = "Нашлось вариантов: %d (%s). Показаны %s." % (len(pool), size, "самые недорогие" if start == 0 else "следующие")
+    head = "Нашлось вариантов: %d (%s). Показаны %d–%d." % (len(pool), size, start + 1, start + len(shown))
     rows: List[List[tuple]] = []
-    if not q.get("season"):
-        rows.append(SEASON_ROW)
-    elif q["season"] == "winter" and q.get("studs") is None:
-        rows.append([("Только шипы", "st:1"), ("Без шипов", "st:0")])
-    if rest > 0:
-        rows.append([("Показать ещё (%d)" % rest, "more")])
-    rows.append([("Позвоните мне", "call"), ("Новый подбор", "new")])
-    return ([{"text": lead}] if lead else []) + out + [{"text": head + " Цены и наличие уточнит менеджер.", "buttons": rows}]
+    pages = [b for b in (("« Назад", "back") if start > 0 else None, ("Ещё (%d) »" % rest, "more") if rest > 0 else None) if b]
+    if pages:
+        rows.append(pages)
+    rows.append([("Новый подбор", "new"), ("Позвоните мне", "call")])
+    return ([{"text": lead}] if lead else []) + out + [{"text": head + " Нажмите «Выбрать» под шиной, чтобы оформить заказ.", "buttons": rows}]
 
 
 # ---- the dialogs and the journal ----------------------------------------------------------------------------------------------------
@@ -294,15 +327,57 @@ def _items(conn, load, now):
     return catalog(conn, load, now[:10])
 
 
-def _text(conn, d, text, now, load) -> List[Out]:
+def _reset(state: dict) -> None:
+    """A new start: the search and the checkout go, the name the buyer gave stays (offered in the next order)."""
+    name = state.get("client_name")
+    state.clear()
+    if name:
+        state["client_name"] = name
+
+
+def _menu_word(text: str) -> str:
+    """The button of the menu the text is ("pick" / "orders" / "contact"), '' — none."""
+    plain = "".join(ch for ch in text.lower() if ch.isalpha() or ch == " ").strip()
+    for code, label in MENU_DATA.items():
+        if plain == label.lower():
+            return code
+    return ""
+
+
+def _menu(conn, d, code, now, load) -> List[Out]:
+    from . import bot_order
     state = d["state"]
+    if code == "pick":
+        state.pop("q", None)
+        state.pop("co", None)
+        state["offset"] = 0
+        return _search(_items(conn, load, now), state)
+    if code == "orders":
+        return bot_order.mine(conn, d)
+    return [{"text": CONTACT, "buttons": [[("Позвоните мне", "call")]]}]
+
+
+def _text(conn, d, text, now, load) -> List[Out]:
+    from . import bot_order
+    state = d["state"]
+    if bot_parse.is_hello(text):
+        _reset(state)
+        return [{"text": GREETING, "menu": True}]
+    word = _menu_word(text)
+    if word:
+        return _menu(conn, d, word, now, load)
+    co = state.get("co") or {}
+    step = co.get("step")
+    if step == "qty_other":
+        return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
+    if step == "name" and not bot_parse.size(text):
+        return bot_order.take_name(conn, d, text, _items(conn, load, now))
+    if step == "phone" and (bot_parse.is_phone(text) or not bot_parse.size(text)):
+        return bot_order.take_phone(conn, d, clients.normalize(text) if bot_parse.is_phone(text) else "", _items(conn, load, now))
     if state.get("pending") and bot_parse.is_phone(text):
         found = clients.normalize(text)
         if found:
             return _phone(conn, d, found, now, load)
-    if bot_parse.is_hello(text):
-        state.clear()
-        return _search(_items(conn, load, now), state, "Здравствуйте! Я подберу шины из наличия. " + HELP)
     got = bot_parse.parse(text)
     if got["question"] and not got["size"]:
         return [{"text": MANAGER, "buttons": [[("Позвоните мне", "call")]]}]
@@ -314,10 +389,11 @@ def _text(conn, d, text, now, load) -> List[Out]:
                      "buttons": [[("Позвоните мне", "call")]]}]
     if not got["size"] and got["season"] is None and got["studs"] is None:
         return [{"text": "Не понял размер. " + HELP, "buttons": [[("Подобрать кнопками", "new"), ("Позвоните мне", "call")]]}]
+    state.pop("co", None)                                    # a new search: the checkout begun is left
     q = state.setdefault("q", {})
     if got["size"]:
-        for key in ("width", "profile", "diameter"):
-            q.pop(key, None)
+        for key in ("width", "profile", "diameter") + (() if got["season"] or got["studs"] is not None else ("season", "studs")):
+            q.pop(key, None)                                 # a new size: the season and the studs are asked again (unless written)
         q.update(got["size"])
     if got["season"]:
         if got["season"] != q.get("season"):
@@ -331,18 +407,34 @@ def _text(conn, d, text, now, load) -> List[Out]:
 
 
 def _button(conn, d, data, now, load) -> List[Out]:
+    from . import bot_order
     state = d["state"]
     q = state.setdefault("q", {})
     code, _sep, value = data.partition(":")
+    if code in MENU_DATA:
+        return _menu(conn, d, code, now, load)
     if code == "new":
-        state.clear()
-        return _search(_items(conn, load, now), state, HELP)
+        _reset(state)
+        return _search(_items(conn, load, now), state)
     if code == "call":
         return _ask_or_do(conn, d, {"kind": "call"}, now, load)
     if code == "buy" and value:
-        return _ask_or_do(conn, d, {"kind": "buy", "goods": value}, now, load)
-    if code == "more":
-        state["offset"] = int(state.get("offset") or 0) + SHOW
+        return bot_order.start(conn, d, value, _items(conn, load, now), now)
+    co = state.get("co") or {}
+    if code == "co" and value == "x":
+        return bot_order.cancel(d)
+    if code == "ok" and value:
+        return bot_order.confirm(conn, d, value, _items(conn, load, now), now)
+    if code == "q" and co.get("step") in ("qty", "qty_other"):
+        return bot_order.quantity(conn, d, value, _items(conn, load, now), now)
+    if code == "p" and co.get("step") == "point":
+        return bot_order.pick_point(conn, d, value)
+    if code == "nm" and co.get("step") == "name":
+        return bot_order.take_name(conn, d, "\x00keep", _items(conn, load, now))
+    if code == "ph" and value == "new":
+        return bot_order.change_phone(d)
+    if code in ("more", "back"):
+        state["offset"] = max(int(state.get("offset") or 0) + (SHOW if code == "more" else -SHOW), 0)
         return _search(_items(conn, load, now), state)
     if code in ("d", "wd", "h") and value.isdigit():
         key = {"d": "diameter", "wd": "width", "h": "profile"}[code]
@@ -355,12 +447,12 @@ def _button(conn, d, data, now, load) -> List[Out]:
         q["season"] = value
         state["offset"] = 0
         return _search(_items(conn, load, now), state)
-    if code == "st" and value in ("0", "1"):
+    if code == "st" and value in ("0", "1", "any"):
         q["season"] = "winter"
-        q["studs"] = value == "1"
+        q["studs"] = "any" if value == "any" else value == "1"
         state["offset"] = 0
         return _search(_items(conn, load, now), state)
-    return _search(_items(conn, load, now), state, "Эта кнопка устарела. " + HELP)
+    return [{"text": "Эта кнопка устарела. Нажмите «Подобрать шины» или напишите размер.", "menu": True}]
 
 
 def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
@@ -371,6 +463,9 @@ def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
 
 
 def _phone(conn, d, phone, now, load) -> List[Out]:
+    from . import bot_order
+    if (d["state"].get("co") or {}).get("step") == "phone":
+        return bot_order.take_phone(conn, d, phone, _items(conn, load, now))
     if not phone:
         return [{"text": "Не похоже на номер телефона. " + ASK_PHONE, "ask_phone": True}]
     d["phone"] = phone
@@ -383,25 +478,15 @@ def _phone(conn, d, phone, now, load) -> List[Out]:
     return out
 
 
-def _over_limit(d, now) -> bool:
+def _over_limit(conn, d, now) -> bool:
+    """The calls of one dialog a day (as many as the orders: «Заказов в день из одного чата»)."""
     state = d["state"]
     if state.get("day") != now[:10]:
         state["day"], state["made"] = now[:10], 0
-    if int(state.get("made") or 0) >= DAY_LIMIT:
+    if int(state.get("made") or 0) >= day_limit(conn):
         return True
     state["made"] = int(state.get("made") or 0) + 1
     return False
-
-
-REPEAT_MINUTES = 30                    # «Хочу эти» of the same tyres again within this time: the order made is told, no second one
-
-
-def _made_order(conn, d, goods_id: str, now: str) -> Optional[int]:
-    """An order of the bot with these tyres for this phone made in the last REPEAT_MINUTES (a second press, a press of another worker)."""
-    since = (datetime.fromisoformat(now[:19]) - timedelta(minutes=REPEAT_MINUTES)).isoformat(timespec="seconds")
-    row = conn.execute("SELECT c.id FROM order_card c JOIN order_item i ON i.order_id = c.id WHERE c.source = 'bot' AND c.client_phone = ? "
-                       "AND i.goods_id = ? AND c.created_at >= ? ORDER BY c.id DESC LIMIT 1", (d["phone"], goods_id, since)).fetchone()
-    return row[0] if row else None
 
 
 def _open_callback(conn, d) -> bool:
@@ -412,25 +497,14 @@ def _open_callback(conn, d) -> bool:
 
 
 def _do(conn, d, action: dict, now, load) -> List[Out]:
-    if action.get("kind") == "buy":
-        made = _made_order(conn, d, str(action.get("goods") or ""), now)
-        if made:
-            return [{"text": "Заявка №%d на эти шины уже принята. Менеджер свяжется с вами по номеру %s." % (made, clients.display(d["phone"])),
-                     "buttons": [[("Новый подбор", "new")]]}]
-    elif _open_callback(conn, d):
+    if action.get("kind") == "buy":                          # «Хочу эти» asked before the checkout came: the checkout of those tyres
+        from . import bot_order
+        return bot_order.start(conn, d, str(action.get("goods") or ""), _items(conn, load, now), now)
+    if _open_callback(conn, d):
         return [{"text": "Заявка уже передана менеджеру: он перезвонит на номер %s." % clients.display(d["phone"]),
                  "buttons": [[("Новый подбор", "new")]]}]
-    if _over_limit(d, now):
+    if _over_limit(conn, d, now):
         return [{"text": "Заявки за сегодня уже переданы менеджеру. Он свяжется с вами."}]
-    if action.get("kind") == "buy":
-        items = _items(conn, load, now)
-        found = items.get(str(action.get("goods") or ""))
-        if found is None:
-            d["state"]["made"] = max(int(d["state"].get("made") or 1) - 1, 0)
-            return [{"text": "Этих шин уже нет в наличии. Подберём другие?", "buttons": [[("Новый подбор", "new"), ("Позвоните мне", "call")]]}]
-        order_id, qty = make_order(conn, d, found, now)
-        return [{"text": "Заявка №%d принята: %s, %d шт. Менеджер свяжется с вами по номеру %s, подтвердит наличие и цену." % (
-            order_id, found[0]["title"], qty, clients.display(d["phone"])), "buttons": [[("Новый подбор", "new")]], "order_id": order_id}]
     make_callback(conn, d, now)
     return [{"text": "Спасибо! Передал менеджеру: он перезвонит на номер %s." % clients.display(d["phone"]),
              "buttons": [[("Новый подбор", "new")]]}]
@@ -469,40 +543,6 @@ def make_callback(conn, d: dict, now: str) -> List[int]:
     critical.note(conn, to, "Бот %s «Позвоните мне»: %s. Задача «Перезвонить» в «Задачах»." % (where, _who(d)), now)
     store.write_audit(conn, now, "bot", "bot_callback", {"dialog": d["id"], "tasks": made, "to": to})
     return made
-
-
-def make_order(conn, d: dict, found: tuple, now: str) -> Tuple[int, int]:
-    """«Хочу эти»: an order on the first stage of «Воронка 1» («Новый заказ»), «Откуда» «Бот», the position with the bot's price and the
-    supplier's purchase and terms (as an order of the site). Nothing goes to the supplier by itself. (order id, pieces)."""
-    from . import critical, economics, orders, terms as terms_store
-    tire, inner = found
-    qty = min(SET, int(tire["offer"]["totalQty"]))
-    where = TRANSPORTS.get(d["transport"], d["transport"])
-    fields = {"client_name": d["name"] or "Покупатель из бота", "client_phone": d["phone"], "source": "bot", "responsible": responsible(conn),
-              "comment": ("Заявка из бота %s%s. Покупатель нажал «Хочу эти»: подтвердите наличие, цену и способ получения."
-                          % (where, (" (@%s)" % d["username"]) if d["username"] else ""))[:orders.MAX_COMMENT]}
-    season = inner["season"] if inner["season"] in ("winter", "summer", "all") else "all"
-    try:
-        card_id = orders.create_card(conn, fields, now, "bot", require_contact=False, commit=False, stage=orders._first_stage(conn), many_open=True)
-        orders.add_item(conn, card_id, goods_id=tire["id"], code=inner["code"], name=inner["name"], brand_key=inner["brand_key"], season=season,
-                        diameter=inner["diameter"], territory=inner["territory"], qty=qty, sale_unit=int(tire["offer"]["price"]),
-                        supplier_price=inner["base_price"], terms=economics.pick_terms(terms_store.list_terms(conn), inner["brand_key"], season,
-                                                                                         inner["diameter"], now[:10]),
-                        fee_pct=0, promo_pct=0, now=now, author="bot", commit=False)
-        orders.add_event(conn, card_id, now, "bot", "note", "Заказ из бота %s, переписка: «Чаты → Бот»" % where)
-    except Exception:
-        conn.rollback()
-        raise
-    conn.commit()
-    try:
-        orders._fire_rules(conn, card_id, now, ())
-    except Exception:
-        conn.rollback()
-        log.exception("the rules of the bot's order %s failed", card_id)
-    critical.note(conn, recipients(conn), "Заказ из бота %s №%d: %s — %s, %d шт. Откройте заказ и подтвердите с покупателем." % (
-        where, card_id, _who(d), tire["title"], qty), now)
-    store.write_audit(conn, now, "bot", "bot_order", {"order": card_id, "dialog": d["id"], "goods": tire["id"], "qty": qty})
-    return card_id, qty
 
 
 # ---- sending -------------------------------------------------------------------------------------------------------------------------

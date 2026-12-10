@@ -478,6 +478,6 @@ def notices_view(conn, order_id: int) -> List[dict]:
     for channel, status, delivered, at, source, author in sorted(found, key=lambda r: _moment(r[3]), reverse=True):
         shown = _moment(at).astimezone(_MOSCOW).strftime("%d.%m.%Y %H:%M")
         rows.append({"channel": CHANNELS.get(channel, channel), "status": BUYER_STATUS.get(status, status), "delivered": bool(delivered),
-                     "at": shown, "who": users.person_name(conn, author) if source == "panel" else "сайт"})
+                     "at": shown, "who": users.person_name(conn, author) if source == "panel" else ("бот" if source == "bot" else "сайт")})
     return rows
 

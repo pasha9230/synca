@@ -1162,6 +1162,15 @@ CREATE TABLE IF NOT EXISTS bot_message (
 );
 CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
 CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
+-- bot_order (bot_order.py, the owner 2026-12-10): an order the buyer confirmed in the bot — token: the button «Подтвердить» pressed (one
+-- order a token: a second press finds it), order_id 0 while it is being made; told: the last step the buyer was told in the bot
+-- (bot_notify: 0 принят, 1 оформлен у поставщика, 2 на точке, 3 выдан), tries: the failed tries of the next step. New table only.
+CREATE TABLE IF NOT EXISTS bot_order (
+    token TEXT PRIMARY KEY, dialog_id INTEGER NOT NULL, order_id INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    told INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS bot_order_dialog ON bot_order (dialog_id, created_at);
+CREATE INDEX IF NOT EXISTS bot_order_order ON bot_order (order_id);
 -- «Тик-Так» (tiktak.py, the owner 2026-12-08): the administrator's own automations «Когда → Если → Сделать». trigger/conds/actions: JSON;
 -- enabled_at: since when it is on (what happened before is never acted on); cursor: the last message / journal record looked at;
 -- ran_at: its last run. A new one is off. deleted: put aside (its journal stays). Nothing of before is changed by these tables.
