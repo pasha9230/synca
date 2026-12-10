@@ -96,7 +96,7 @@ def due(conn, login: str = "") -> List[dict]:
 
 
 def receive(conn, login: str, amount, wallet, day: str, comment, now: str, author: str) -> dict:
-    """«Получено»: the partner handed over its cash — a transfer of ДДС from the points' cash into `wallet` (a participant's own money,
+    """«Получено»: the partner handed over its cash — a transfer of ДДС from the points' cash into `wallet` («Общая касса» by default,
     b2b_cash.wallets), dated `day`; never more than it owes now."""
     login = users.normalize(login)
     pid = b2b_methods.point_of(conn, login)
@@ -127,7 +127,7 @@ def _receive(conn, login: str, amount, wallet, day: str, comment, now: str, auth
         raise CashError("Больше долга партнёра: %s ₽." % ("%.2f" % left).replace(".00", ""), "amount")
     key = str(wallet or "").strip()
     if key not in {w["key"] for w in wallets(conn)}:
-        raise CashError("Кошелёк: выберите, к кому пришли наличные.", "wallet")
+        raise CashError("Кошелёк: выберите, куда пришли наличные.", "wallet")
     note = " ".join(str(comment or "").split())[:COMMENT_MAX]
     name = users.get_role(conn, login)["display_name"] or login
     cfg = finance_dds.settings(conn)
@@ -163,9 +163,12 @@ def undo(conn, login: str, cash_id, now: str, author: str) -> float:
 
 
 def wallets(conn) -> List[dict]:
-    """Where the handed cash goes: a participant's own money (the wallets of ДДС; never the points' cash, the supplier, the given money)."""
-    from . import finance_ledger as fl
-    return [w for w in fl.wallets(conn) if w["key"].startswith(fl.OWN)]
+    """Where the handed cash goes: any wallet of ours in ДДС, «Общая касса» first (the default, the owner 2026-12-10); never the cash of
+    the points it comes from, the supplier, the money given for the expenses, «Не указан»."""
+    from . import finance_dds, finance_ledger as fl
+    src = finance_dds.settings(conn)["cash_wallet"]
+    found = [w for w in fl.wallets(conn) if w["key"] not in (src, fl.POINTS, fl.SUPPLIER, fl.NONE) and not w["key"].startswith(fl.GIVEN)]
+    return sorted(found, key=lambda w: w["key"] != fl.COMMON)
 
 
 def owed_of(conn, login: str) -> Optional[dict]:
