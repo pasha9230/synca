@@ -30,7 +30,8 @@ TRIGGERS = {"enter": "Заказ вошёл в этап", "stale": "Заказ �
             "client_msg": "Клиент написал", "no_answer": "Клиент не отвечает N часов", "payment": "Оплата по заказу",
             "daily": "Каждый день в ЧЧ:ММ"}
 ACTIONS = {"move": "Перевести на этап", "tag_add": "Поставить тег", "tag_remove": "Снять тег", "task": "Создать задачу",
-           "message": "Отправить шаблон сообщения", "notify": "Уведомить", "set_field": "Заполнить поле", "supplier_mail": "Письмо поставщику"}
+           "message": "Отправить шаблон сообщения", "notify": "Уведомить", "set_field": "Заполнить поле", "supplier_mail": "Письмо поставщику",
+           "staff_message": "Сообщение сотруднику"}
 CONDS = ("pipelines", "stages", "channels", "points", "accounts", "tag_has", "tag_not", "sum_min", "sum_max", "field", "chat", "phone", "mim")
 STATUS_NAMES = {"running": "выполняется", "done": "выполнено", "partial": "выполнено частично", "error": "ошибка", "skipped": "пропущено"}
 STD_FIELDS = {"point_id": "Точка", "delivery_date": "Дата доставки", "reserve_until": "Крайняя дата резерва", "client_phone": "Телефон",
@@ -51,6 +52,9 @@ CATCH_UP = timedelta(days=1)                        # a moment missed while the 
 DAILY_LATE = timedelta(hours=1)                     # «каждый день в ЧЧ:ММ»: not later than this (an order that fits within it still gets it)
 EVENT = "autosend"                                  # the kind of its records in the order's journal: hidden from a point (order_autosend.for_office)
 PRESETS_KEY = "tiktak_presets"
+MAIL_HOURS_KEY = "tiktak_mail_hours"               # app_state "<from>-<to>": the hours (Moscow) the letters to the supplier go (the owner 2026-12-10)
+MAIL_HOURS = (9, 20)
+STAFF_TO = {"responsible": "ответственному заказа"}
 AUTHOR = "Тик-Так «%s»"
 FIELDS = ("id, name, enabled, trigger, conds, actions, hours_from, hours_to, per_order, per_day, enabled_at, cursor, ran_at, preset, deleted, "
           "created_at, created_by, updated_at, updated_by")
@@ -265,6 +269,14 @@ def check_action(conn, raw: dict) -> dict:
             raise TikTakError("Уведомить: колокольчик или Telegram.")
         to = str(raw.get("to") or "responsible")
         out.update(channel=channel, to=to if to in NOTIFY_TO else _login(conn, to, "Кому уведомление"), text=_text(raw.get("text"), "Текст уведомления", 500))
+    elif kind == "staff_message":
+        from . import order_templates as templates
+        try:
+            out["template"] = templates.get_template(conn, int(str(raw.get("template") or "0")))["id"]
+        except (OrderError, ValueError):
+            raise TikTakError("Сообщение сотруднику: выберите шаблон из «Шаблонов сообщений».")
+        to = str(raw.get("to") or "responsible")
+        out["to"] = to if to in STAFF_TO else _login(conn, to, "Кому сообщение")
     elif kind == "supplier_mail":
         from . import supplier_mail
         key = str(raw.get("mail") or "")
@@ -672,6 +684,10 @@ def describe_action(conn, action: dict) -> str:
             return "сообщение %s «%s»" % ("клиенту в чат Авито" if t["audience"] == "client" else "менеджеру точки в ВК", t["name"])
         if kind == "notify":
             return "уведомление в %s %s" % ("Telegram" if action["channel"] == "telegram" else "колокольчик", NOTIFY_TO.get(action["to"], action["to"]))
+        if kind == "staff_message":
+            from . import order_templates as templates
+            return "сообщение сотруднику %s «%s» (колокольчик и Telegram)" % (STAFF_TO.get(action["to"], action["to"]),
+                                                                              templates.get_template(conn, action["template"])["name"])
         if kind == "supplier_mail":
             from . import supplier_mail
             return "письмо поставщику «%s»" % supplier_mail.BY_KEY[action["mail"]]["name"]
@@ -783,6 +799,24 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
         ok = critical.note(conn, logins, text, now)
         suffix = "" if action["channel"] == "bell" else " (Telegram недоступен — в колокольчик)"
         return ("done", line + suffix) if ok else ("error", "%s: колокольчик не записан" % line)
+    if kind == "staff_message":
+        try:
+            template = templates.get_template(conn, action["template"])
+        except OrderError:
+            return "error", "%s: шаблон удалён" % line
+        to = _responsible(conn, card) if action["to"] == "responsible" else action["to"]
+        body, missing = templates.render(conn, card, template["body"], now)
+        if missing:
+            return "error", "%s: в заказе не хватает — %s" % (line, ", ".join(missing))
+        text = "%s\nЗаказ №%d" % (body, card["id"])
+        from . import users
+        if dry:
+            return "done", "%s (%s): %s" % (line, users.person_name(conn, to), text[:200])
+        from . import critical
+        parts = ["колокольчик" if critical.note(conn, [to], text, now) else "колокольчик не записан"]
+        if telegram is not None:
+            parts.append(telegram([to], text))
+        return ("done" if parts[0] == "колокольчик" else "error"), "%s (%s): %s" % (line, users.person_name(conn, to), "; ".join(parts))
     if kind == "supplier_mail":
         from . import supplier_mail
         if dry:
@@ -792,6 +826,12 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
             return ("error", "%s: у заказа нет — %s" % (line, ", ".join(got["missing"]))) if got["missing"] else ("done", "%s: %s" % (line, got["subject"]))
         if mail is None:
             return "error", "%s: почта не настроена (Подключения → Почта)" % line
+        due = mail_due(conn, now)
+        if due != now[:16]:                                        # out of the hours of the letters: it waits (the owner 2026-12-10)
+            conn.execute("INSERT INTO tiktak_mail (log_id, auto_id, order_id, mail_key, due_at, status, created_at, closed) VALUES (?,?,?,?,?, 'pending', ?, ?)",
+                         (log_id, item["id"], card["id"], action["mail"], due, now, 1 if card["stage"].get("kind") != "open" else 0))
+            conn.commit()
+            return "done", "%s уйдёт %s (рабочее время писем)" % (line, _shown(due))
         try:
             mail(action["mail"], card)
         except supplier_mail.MailError as err:
@@ -898,9 +938,102 @@ def _fire(conn, item: dict, order_id: int, okey: str, what: str, now: str, vk, t
     return status
 
 
+def mail_hours(conn) -> Tuple[int, int]:
+    raw = str(store.get_state(conn, MAIL_HOURS_KEY) or "")
+    try:
+        start, end = (int(x) for x in raw.split("-"))
+        if 0 <= start < end <= 24:
+            return start, end
+    except ValueError:
+        pass
+    return MAIL_HOURS
+
+
+def set_mail_hours(conn, start, end, now: str, who: str) -> None:
+    start, end = _int(start, 0, 23, "Письма поставщику с"), _int(end, 1, 24, "Письма поставщику до")
+    if start >= end:
+        raise TikTakError("Часы писем поставщику: «с» раньше, чем «до».")
+    was = "%d-%d" % mail_hours(conn)
+    conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (MAIL_HOURS_KEY, "%d-%d" % (start, end)))
+    store.write_audit(conn, now, who, "tiktak_mail_hours", {"was": was, "now": "%d-%d" % (start, end)})
+
+
+def mail_due(conn, now: str) -> str:
+    """When a letter to the supplier may go: now inside its hours, else at the start of the next ones (ЧЧ:ММ local)."""
+    start, end = mail_hours(conn)
+    return window_due({"hours_from": start, "hours_to": end}, now)
+
+
+def run_mail(conn, now: str, mail: Optional[Mail]) -> int:
+    """The letters that waited for the hours: each once (claimed), only while its automation is on; the outcome in the journal of the firing."""
+    sent = 0
+    if mail is None:
+        return 0
+    stuck = _iso(_dt(now) - timedelta(minutes=10))                # a run cut off while sending: never sent again, shown as an error
+    for row_id, log_id in conn.execute("SELECT id, log_id FROM tiktak_mail WHERE status = 'sending' AND done_at < ?", (stuck,)).fetchall():
+        _mail_done(conn, row_id, log_id, "error", "неизвестно, ушло ли (отправка прервалась): проверьте почту", now)
+    for row_id, log_id, auto_id, order_id, key, due, closed in conn.execute(
+            "SELECT id, log_id, auto_id, order_id, mail_key, due_at, closed FROM tiktak_mail WHERE status = 'pending' AND due_at <= ? ORDER BY id",
+            (now[:16],)).fetchall():
+        if conn.execute("UPDATE tiktak_mail SET status = 'sending', done_at = ? WHERE id = ? AND status = 'pending'", (now, row_id)).rowcount != 1:
+            conn.rollback()
+            continue
+        conn.commit()
+        from . import supplier_mail
+        try:
+            why = _mail_stop(conn, auto_id, order_id, due, closed, now)
+            if why:
+                status, result = ("error" if why.startswith("не ушло") else "cancelled"), "не отправлено: %s" % why
+            else:
+                mail(key, orders.get_card(conn, order_id))
+                status, result = "sent", "отправлено"
+        except (supplier_mail.MailError, OrderError) as err:
+            status, result = "error", "не отправлено: %s" % str(err)[:200]
+        except Exception as err:                                   # noqa: BLE001 - one letter never stops the others
+            conn.rollback()
+            log.exception("tiktak letter %s", row_id)
+            status, result = "error", "не отправлено: сбой %s" % type(err).__name__
+        _mail_done(conn, row_id, log_id, status, result, now)
+        sent += 1 if status == "sent" else 0
+    return sent
+
+
+def _mail_done(conn, row_id, log_id, status: str, result: str, now: str) -> None:
+    conn.execute("UPDATE tiktak_mail SET status = ?, result = ?, done_at = ? WHERE id = ?", (status, result, now, row_id))
+    conn.execute("UPDATE tiktak_log SET result = result || ? WHERE id = ?", (" · письмо поставщику %s %s" % (_shown(now), result), log_id))
+    conn.commit()
+
+
+def _mail_stop(conn, auto_id, order_id, due: str, closed, now: str) -> str:
+    """Why a letter that waited must not go now ('' when it may): too late, the automation off, the order gone, closed since it was set,
+    its «Если» no longer met."""
+    if _dt(now) - _dt(due) > CATCH_UP:
+        return "не ушло вовремя (система не отправляла письма с %s)" % _shown(due)
+    try:
+        item = get(conn, auto_id)
+    except TikTakError:
+        return "автодействие удалено"
+    if not item["enabled"]:
+        return "автодействие выключено"
+    try:
+        card = orders.get_card(conn, order_id)
+    except OrderError:
+        return "заказ удалён"
+    if not closed and card["stage"].get("kind") != "open":
+        return "заказ закрыт («%s»)" % card["stage"]["name"]
+    failed = [name for name, ok in conditions(conn, item, card) if not ok]
+    return ("больше не выполнено условие: %s" % ", ".join(failed)) if failed else ""
+
+
 def run(conn, now: str, vk: Optional[VkSend] = None, telegram: Optional[Telegram] = None, mail: Optional[Mail] = None) -> Dict[str, int]:
-    """Every minute: each automation switched on, its occasions since it was on, each once. One automation, one order never stops the others."""
+    """Every minute: each automation switched on, its occasions since it was on, each once. One automation, one order never stops the others.
+    First the letters to the supplier that waited for their hours."""
     made = {"done": 0, "partial": 0, "error": 0, "skipped": 0}
+    try:
+        run_mail(conn, now, mail)
+    except Exception:                                              # noqa: BLE001
+        conn.rollback()
+        log.exception("tiktak letters")
     budget = MAX_PER_RUN
     for item in listing(conn, with_off=False):
         try:
