@@ -391,7 +391,7 @@ SECTION_OF.update(connections_site_page="setup", connections_site="setup", conne
 SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
                   connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
                   connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats")
-SECTION_OF.update(catalog_export_file="catalog", clients_export_file="clients")   # «Выгрузить» (export_any, 2026-12-10): as their pages
+SECTION_OF.update(catalog_export_file="catalog", clients_export_file="clients", b2b_export_file=SECTION_OF["b2b_page"], b2b_waiting_export=SECTION_OF["b2b_page"])   # «Выгрузить» (export_any, 2026-12-10): as their pages
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below

@@ -111,15 +111,18 @@ def _csv_cell(value) -> str:
     return text
 
 
-def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict]) -> bytes:
+def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: str = "") -> bytes:
     import openpyxl
     from openpyxl.styles import Font
     book = openpyxl.Workbook()
     sheet = book.active
     sheet.title = (SHEET_BAD.sub(" ", title) or "Лист")[:31]
+    if caption:                                                          # a line above the header (the journal's period), as before
+        sheet.append([_text(caption)])
     sheet.append([None] * len(fields))
+    head = sheet.max_row
     for column, f in enumerate(fields, start=1):
-        cell = sheet.cell(row=1, column=column)
+        cell = sheet.cell(row=head, column=column)
         cell.value = _text(f.label)
         cell.data_type = "s"                                             # an own field named «=…»: a text too
         cell.font = Font(bold=True)
@@ -135,7 +138,7 @@ def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict]) -> bytes:
                 cell.data_type = "s"                                     # a text, never a formula, whatever it starts with
     for index, f in enumerate(fields, start=1):
         sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = f.width
-    sheet.freeze_panes = "A2"
+    sheet.freeze_panes = "A%d" % (head + 1)
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
@@ -150,9 +153,10 @@ def _csv(fields: Sequence[Field], rows: Iterable[dict]) -> bytes:
     return ("﻿" + out.getvalue()).encode("utf-8")                   # the BOM: Excel reads the Cyrillic right
 
 
-def write(spec: Spec, fields: Sequence[Field], rows: Iterable[dict], fmt: str) -> bytes:
-    """The file: a header of the labels, a row a dict (a missing key — an empty cell). ImportError (no openpyxl) for .xlsx only."""
-    return _csv(fields, rows) if fmt == "csv" else _xlsx(spec.title, fields, rows)
+def write(spec: Spec, fields: Sequence[Field], rows: Iterable[dict], fmt: str, caption: str = "") -> bytes:
+    """The file: a header of the labels, a row a dict (a missing key — an empty cell); `caption` — a line above the header (.xlsx only).
+    ImportError (no openpyxl) for .xlsx only."""
+    return _csv(fields, rows) if fmt == "csv" else _xlsx(spec.title, fields, rows, caption)
 
 
 def mimetype(fmt: str) -> str:

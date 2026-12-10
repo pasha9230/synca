@@ -864,6 +864,31 @@ def _bold(ws, row: int) -> None:
         cell.font = Font(bold=True)
 
 
+JOURNAL = None                         # the fields of «Выгрузить» of the journal (journal_spec)
+
+
+def journal_spec():
+    """«Журнал операций» for «Выгрузить» (export_any, the owner 2026-12-10): the columns of the file of before, in its order."""
+    from . import export_any
+    from .export_any import OFFICE, Field
+    global JOURNAL
+    if JOURNAL is None:
+        JOURNAL = export_any.Spec("fin_journal", "Журнал операций", [
+            Field(k, h, OFFICE, w) for k, h, w in (("day", "Дата", 12), ("kind", "Тип", 10), ("article", "Статья", 26), ("amount", "Сумма, ₽", 12),
+                                                  ("from", "Откуда", 28), ("to", "Куда", 28), ("account", "Аккаунт", 18), ("order", "Заказ", 8),
+                                                  ("comment", "Комментарий", 40), ("in_dds", "В ДДС", 7), ("note", "Пометка", 40), ("author", "Кто внёс", 14))],
+            filename="zhurnal")
+    return JOURNAL
+
+
+def journal_rows(rows: List[dict]):
+    """The journal's rows for the file, by day as journal_xlsx wrote them."""
+    for r in sorted(rows, key=lambda x: (x["day"], str(x["src"]), str(x["id"]))):
+        yield {"day": _ru_day(r["day"]), "kind": KINDS[r["kind"]], "article": r["article"], "amount": r["amount"], "from": r["from_name"],
+               "to": r["to_name"], "account": r["account_name"], "order": r["order_id"] or "", "comment": r["comment"],
+               "in_dds": "да" if r["in_dds"] else "нет", "note": r["note"], "author": r["author"]}
+
+
 def journal_xlsx(rows: List[dict], start: str, end: str) -> bytes:
     from .finance_split import _cell
     book = _book()

@@ -2,7 +2,7 @@
    «Отметить выбранные оплаченными» — a payment of the order (b2b_money.pay) into the wallet chosen. Needs: waiting, wallets, wallet0,
    pay_back (where to come back), pay_one (one client: no column «Клиент»). #}
 <section class="card" id="waiting" style="margin-top:var(--s-4)"><div class="card-body stack" data-b2b-waiting>
-<h3 style="margin:0">Ждут оплаты <span class="muted small">{{ waiting|length }}{% if waiting %} · {{ waiting|sum(attribute="due")|money }}{% endif %}</span></h3>
+{% from "_export.html" import export_button %}<div class="row" style="justify-content:space-between;align-items:center;gap:var(--s-2);flex-wrap:wrap"><h3 style="margin:0">Ждут оплаты <span class="muted small">{{ waiting|length }}{% if waiting %} · {{ waiting|sum(attribute="due")|money }}{% endif %}</span></h3>{% if waiting and xport_waiting is defined %}{{ export_button(xport_waiting, cls="btn btn--secondary btn--sm") }}{% endif %}</div>
 {% if waiting %}
 <p class="small muted" style="margin:0">Выполненные заказы, которые клиент ещё не оплатил полностью. «Оплачено» записывает оплату заказа: сумма подставлена вся, её можно поправить. Деньги попадут в ДДС в выбранный кошелёк сегодняшним днём.</p>
 {% set edit_pay = can_post("b2b_paid_mark") %}
