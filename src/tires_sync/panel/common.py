@@ -325,6 +325,7 @@ for _section, _endpoints in {
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
+              "b2b_methods_save", "b2b_address_confirm", "b2b_paid_mark",   # «Как работает клиент», «подтверждён», «Ждут оплаты» (2026-12-10)
               "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
               "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»
@@ -377,7 +378,7 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
 # «Тик-Так» (routes_tiktak, the owner 2026-12-08): «Настройка» to look; every change — the administrator only (the route checks the role)
-SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup")
+SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup")
 # «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
 # The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",

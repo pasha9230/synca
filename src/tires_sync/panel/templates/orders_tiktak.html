@@ -14,6 +14,12 @@
 {% if edit %}<a class="btn btn--primary btn--sm" href="/orders/settings/tiktak/new" style="margin-left:auto">+ Новое автодействие</a>{% endif %}
 </div>
 <p class="small muted">Автодействие срабатывает только на то, что произошло после включения, один раз на заказ и событие. Неотправленное сообщение не мешает остальным действиям. Встроенные правила этапов («Воронка») и сообщения, которые система отправляет сама («Шаблоны сообщений»), работают как раньше и настраиваются там.</p>
+<section class="card" style="margin-bottom:var(--s-3)" id="mail-hours"><div class="card-body">{% if edit %}<form method="post" action="/orders/settings/tiktak/mail-hours" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">{{ csrf }}
+<b class="small">Письма поставщику из автодействий — только в рабочее время (МСК):</b>
+<label class="field" style="width:90px"><span class="label">с, ч</span><input class="input" type="number" min="0" max="23" name="from" value="{{ mail_hours[0] }}"></label>
+<label class="field" style="width:90px"><span class="label">до, ч</span><input class="input" type="number" min="1" max="24" name="to" value="{{ mail_hours[1] }}"></label>
+<button class="btn btn--secondary btn--sm">Сохранить</button><span class="small muted">Вне этого времени письмо ждёт начала следующего.</span></form>
+{% else %}<span class="small">Письма поставщику из автодействий уходят с {{ mail_hours[0] }}:00 до {{ mail_hours[1] }}:00 (МСК).</span>{% endif %}</div></section>
 {% for i in items %}<section class="card" style="margin-bottom:var(--s-3)" data-tiktak="{{ i.id }}"><div class="card-body stack">
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><b class="grow">{{ i.name }}</b>
 {% if i.preset %}<span class="badge badge--neutral">заготовка</span>{% endif %}

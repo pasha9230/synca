@@ -539,7 +539,15 @@ def in_dates(data: dict, start: str, end: str) -> dict:
     return dict(data, columns=columns)
 
 
-FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата"}     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
+FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "b2bdue": "B2B: не оплачен"}   # «B2B: не оплачен» (2026-12-10): b2b_money.waiting     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
+
+
+def _b2b_due(conn, flags: dict) -> dict:
+    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»)."""
+    if not flags.get("b2bdue"):
+        return {}
+    from .. import b2b_money
+    return {"waiting_pay": b2b_money.waiting(conn), "pay_wallets": b2b_money.wallets(conn), "pay_wallet0": b2b_money.default_wallet(conn)}
 
 
 def flag_ids(conn, args) -> Optional[set]:
@@ -551,6 +559,9 @@ def flag_ids(conn, args) -> Optional[set]:
             continue
         if key == "tk":
             ids = order_intercity.enabled_ids(conn)
+        elif key == "b2bdue":                                     # sold orders of B2B clients not paid in full (and the ones merged in)
+            from .. import b2b_money
+            ids = {i for w in b2b_money.waiting(conn) for i in w["ids"]}
         else:
             ids = {r[0] for r in conn.execute("SELECT id FROM order_card WHERE prepay = 1 OR prepay_amount > 0")}
         found = ids if found is None else found & ids
@@ -835,7 +846,7 @@ def register(app) -> None:
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
-                               flags=flags, flag_filters={} if own_point() else FLAG_FILTERS,
+                               flags=flags, flag_filters={} if own_point() else FLAG_FILTERS, **_b2b_due(conn, flags),
                                waiting={} if own_point() else engine.waiting_counts(conn), inbox_new=0 if own_point() else manager.new_count(conn),
                                empty_old=[] if own_point() else order_cleanup.empty_to_delete(conn, local_iso()), empty_sign=order_cleanup.empty_sign)
 

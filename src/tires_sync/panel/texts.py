@@ -606,6 +606,9 @@ _MORE_TEXTS = {
     "b2b_address_changed": lambda d: "Клиент %s: адрес «%s» → «%s»" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_address_removed": lambda d: "Клиент %s: удалён адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
     "b2b_address_default": lambda d: "Клиент %s: адрес по умолчанию «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_address_confirmed": lambda d: "Клиент %s: адрес «%s» %s" % (_q(d.get("login")), _q(d.get("address")),
+                                                                    "подтверждён" if d.get("on") else "— подтверждение снято"),
+    "b2b_point_made": lambda d: "Клиент %s: создана точка «Пункт выдачи» №%s" % (_q(d.get("login")), _q(d.get("point"))),
     "b2b_status": lambda d: "Клиент %s: статус %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_contact_added": lambda d: "Клиент %s: добавлен контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),
     "b2b_contact_changed": lambda d: "Клиент %s: контакт %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
@@ -768,6 +771,7 @@ _MORE_TEXTS = {
     "tiktak_add": lambda d: "Тик-Так: создано автодействие «%s»%s (выключено)" % (_q(d.get("name")), " — копия №%s" % d["copy_of"] if d.get("copy_of") else ""),
     "tiktak_update": lambda d: "Тик-Так: изменено автодействие «%s»" % _q(d.get("name")),
     "tiktak_switch": lambda d: "Тик-Так: автодействие «%s» %s" % (_q(d.get("name")), "включено" if d.get("on") else "выключено"),
+    "tiktak_mail_hours": lambda d: "Тик-Так: часы писем поставщику %s (было %s)" % (_q(d.get("now")), _q(d.get("was"))),
     "tiktak_delete": lambda d: "Тик-Так: удалено автодействие «%s»" % _q(d.get("name")),
     "unsent_by_hand": lambda d: "Заказ №%s: сообщение клиенту отправлено вручную (не дошло из панели)" % _q(d.get("order")),
     "order_item_mim": lambda d: "Заказ №%s: номера WebMIM для строки с ОТХ — %s" % (_q(d.get("order")), (

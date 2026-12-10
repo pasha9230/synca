@@ -533,6 +533,8 @@ CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, lo
     recipient_phone TEXT NOT NULL DEFAULT '', driver_note TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
+-- «Пункт выдачи» of a B2B client (b2b_methods.py, the owner 2026-12-10): the point of the panel made for the client once, bound to its login
+CREATE TABLE IF NOT EXISTS b2b_point (login TEXT PRIMARY KEY, point_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
@@ -1182,6 +1184,13 @@ CREATE INDEX IF NOT EXISTS tiktak_log_order ON tiktak_log (order_id, at);
 CREATE TABLE IF NOT EXISTS tiktak_send (
     autosend_id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, template_id INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
 );
+-- a letter to the supplier of an automation set outside the hours of the letters (tiktak.mail_hours): it goes at their start (run_mail)
+CREATE TABLE IF NOT EXISTS tiktak_mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, log_id INTEGER NOT NULL, auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, mail_key TEXT NOT NULL,
+    due_at TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '',
+    closed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS tiktak_mail_due ON tiktak_mail (status, due_at);
 -- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
 CREATE TABLE IF NOT EXISTS tiktak_seen (
     auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)
@@ -1463,6 +1472,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "b2b_money", "wallet", "TEXT NOT NULL DEFAULT ''")       # the wallet of ДДС the money came into (2026-12-09)
     # «Поставщик включён / выключен» (connections.set_supplier_on, the owner 2026-12-09): 0 = on, as every supplier was before
     _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
+    # «Адреса» of a B2B client (the owner 2026-12-10): «подтверждён» — offered to the client; 1 = as every address was before
+    _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover

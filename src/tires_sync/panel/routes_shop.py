@@ -290,13 +290,14 @@ def _cart_view(app, conn, login: str) -> dict:
              "sum": l.qty * l.item.price if l.item is not None else 0} for l in lines]
     from .. import b2b_clients                                 # the addresses the office keeps for the client (B2B-клиенты, 2026-12-07)
     return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": _points(conn),
-            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login), "addresses": b2b_clients.addresses(conn, login),
+            "error": "", "form": {}, "wh_both": cc.both_warehouses(conn, login), "addresses": b2b_clients.addresses(conn, login, confirmed_only=True),
             "pickup": shop_cart.pickup(conn, login), "need_address": shop_cart.NEED_ADDRESS}
 
 
 def _points(conn) -> list:
-    """Our points a client picks up at (a point of the tests never)."""
-    tests = oth_stock._test_points(conn)
+    """Our points a client picks up at (a point of the tests or of a B2B client never)."""
+    from .. import b2b_methods
+    tests = oth_stock._test_points(conn) | b2b_methods.point_ids(conn)       # a B2B client's own point is never offered (2026-12-10)
     return [{"id": p["id"], "name": p["name"], "address": p.get("address") or "", "hours": p.get("hours") or ""}
             for p in order_points.list_points(conn) if p["id"] not in tests]
 
@@ -324,7 +325,7 @@ def _listed_delivery(conn, login: str, f, phone: str, name: str):
     picked: refused."""
     from .. import b2b_clients
     aid = str(f.get("address_id", "") or "").strip()
-    if not b2b_clients.addresses(conn, login):
+    if not b2b_clients.addresses(conn, login, confirmed_only=True):
         raise shop_cart.CartError(shop_cart.NEED_ADDRESS, "way")
     if not aid:                                               # approved addresses: the delivery goes to one of them (the owner 2026-12-07)
         raise shop_cart.CartError("Выберите адрес доставки из списка. Нужен другой — заявка в «Личном кабинете».", "address_id")
@@ -338,7 +339,7 @@ def _b2b_profile(conn, login: str, req_form=None, req_error: str = "", req_field
     """«Адреса доставки» of «Профиль» («B2B», 2026-12-07): the addresses the office approved, the client's requests with their status and
     the form «Заявка на добавление адреса» (`req_*`: a refused request comes back with what was typed)."""
     from .. import b2b_clients
-    return {"b2b_addresses": b2b_clients.addresses(conn, login), "b2b_requests": b2b_clients.requests(conn, login=login, limit=20),
+    return {"b2b_addresses": b2b_clients.addresses(conn, login, confirmed_only=True), "b2b_requests": b2b_clients.requests(conn, login=login, limit=20),
             "req_form": req_form or {}, "req_error": req_error, "req_field": req_field, "addr_limits": b2b_clients.ADDRESS_LIMITS}
 
 
@@ -347,7 +348,7 @@ def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     from .. import b2b_clients, b2b_money, b2b_referral
     may = b2b_referral.may_hand(conn, login)                   # «Передать клиента» of «Передаёт» (2026-12-08): the form and the bonuses
     handed = b2b_referral.listing(conn, login=login, limit=30)
-    return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login),
+    return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login, confirmed_only=True),
             "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
             "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None,
             "level": _level(conn, login)}
@@ -617,7 +618,7 @@ def register(app) -> None:
     def _profile_pickup(conn, login: str, f):
         """«Пункт выдачи по умолчанию» (the owner 2026-12-08): one of our points or an approved address; the checkout offers it first."""
         from .. import b2b_clients
-        points, addresses = _points(conn), b2b_clients.addresses(conn, login)
+        points, addresses = _points(conn), b2b_clients.addresses(conn, login, confirmed_only=True)
         try:
             value = shop_cart.pickup_value(f.get("pickup", ""), points, addresses)
         except shop_cart.CartError as err:
