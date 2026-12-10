@@ -54,15 +54,15 @@ SPEC = export_any.Spec("t", "Тест", [Field("a", "А"), Field("b", "Б", OFFI
 def test_the_fields_come_in_the_order_asked_and_a_field_one_may_not_see_is_never_given():
     pick = lambda money, office, **kw: [f.key for f in export_any.pick(SPEC, MultiDict(kw.pop("pairs")), money, office)]
     assert pick(True, True, pairs=[]) == ["a", "b"]                                                   # nothing asked: the defaults
-    assert pick(True, True, pairs=[("c", "m"), ("c", "a")]) == ["m", "a"]                              # as sent
-    assert pick(True, True, pairs=[("c", "a"), ("c", "m"), ("o_a", "3"), ("o_m", "1")]) == ["m", "a"]   # the numbers of the window
-    assert pick(False, True, pairs=[("c", "m"), ("c", "a")]) == ["a"]                                  # no right on money: no purchase
-    assert pick(True, False, pairs=[("c", "m"), ("c", "b"), ("c", "a")]) == ["a"]                      # a point: neither
-    assert pick(True, True, pairs=[("c", "zzz")]) == ["a", "b"]
+    assert pick(True, True, pairs=[("xc", "m"), ("xc", "a")]) == ["m", "a"]                              # as sent
+    assert pick(True, True, pairs=[("xc", "a"), ("xc", "m"), ("xo_a", "3"), ("xo_m", "1")]) == ["m", "a"]   # the numbers of the window
+    assert pick(False, True, pairs=[("xc", "m"), ("xc", "a")]) == ["a"]                                  # no right on money: no purchase
+    assert pick(True, False, pairs=[("xc", "m"), ("xc", "b"), ("xc", "a")]) == ["a"]                      # a point: neither
+    assert pick(True, True, pairs=[("xc", "zzz")]) == ["a", "b"]
 
 
 def test_the_window_offers_only_the_fields_one_may_see_and_ticks_the_last_choice():
-    w = export_any.dialog(SPEC, False, True, "/t", [("q", "x"), ("c", "a"), ("o_a", "1")], None)
+    w = export_any.dialog(SPEC, False, True, "/t", [("q", "x"), ("xc", "a"), ("xo_a", "1")], None)
     assert [f["key"] for f in w["fields"]] == ["a", "b"] and all(f["on"] for f in w["fields"]) and w["carry"] == [("q", "x")]
     w = export_any.dialog(SPEC, True, True, "/t", [], {"c": ["m", "a"], "f": "csv"})
     assert [(f["key"], f["on"]) for f in w["fields"]] == [("m", True), ("a", True), ("b", False)] and w["fmt"] == "csv" and w["last"] == ["m", "a"]
@@ -101,26 +101,26 @@ def test_orders_by_default_the_same_columns_as_before_for_the_office_and_a_point
 
 def test_orders_the_fields_chosen_are_the_columns_of_the_file_in_both_formats(tmp_path):
     app, owner, conn, pid, cid = orders_app(tmp_path)
-    url = "/orders/export?x=1&c=sizes&c=client&c=codes&c=cost&c=brands&c=profit"
+    url = "/orders/export?x=1&xc=sizes&xc=client&xc=codes&xc=cost&xc=brands&xc=profit"
     rows = head_xlsx(owner.get(url).get_data())
     assert rows[0] == ["Размеры", "Клиент", "Коды позиций", "Закупка MIM, ₽", "Бренды", "Ожидаемая прибыль, ₽"]
     assert rows[1][:5] == ["225/55 R17", "Иван", "TS1", 4 * 7311.0, "PIRELLI"]
     from tires_sync import calc_terms
     assert rows[1][5] == (calc_terms.for_card(conn, orders.get_card(conn, cid)) or {}).get("profit")     # as the card shows it (none without a term)
     assert user_prefs.get(conn, "owner", "export.orders") is None                 # a link from elsewhere (no sign of the window): not remembered
-    k = re.search(r'name="k" value="([0-9a-f]+)"', owner.get("/orders").get_data(as_text=True)).group(1)
-    resp = owner.get(url + "&fmt=csv&k=" + k)
+    k = re.search(r'name="xk" value="([0-9a-f]+)"', owner.get("/orders").get_data(as_text=True)).group(1)
+    resp = owner.get(url + "&xf=csv&xk=" + k)
     assert resp.mimetype == "text/csv" and 'orders-2026-12-10.csv' in resp.headers["Content-Disposition"]
     assert read_csv(resp.get_data())[0] == rows[0]
     assert user_prefs.get(conn, "owner", "export.orders") == {"c": ["sizes", "client", "codes", "cost", "brands", "profit"], "f": "csv"}
     page = owner.get("/orders").get_data(as_text=True)                                      # «Как в прошлый раз»: ticked, csv chosen
-    assert 'data-last="sizes,client,codes,cost,brands,profit"' in page and 'name="fmt" value="csv" checked' in page
+    assert 'data-last="sizes,client,codes,cost,brands,profit"' in page and 'name="xf" value="csv" checked' in page
 
 
 def test_orders_money_only_with_the_right_and_never_for_a_point(tmp_path):
     from test_mypoint import manager
     app, owner, conn, pid, cid = orders_app(tmp_path)
-    url = "/orders/export?x=1&c=client&c=cost&c=profit&c=bonus&c=sum"
+    url = "/orders/export?x=1&xc=client&xc=cost&xc=profit&xc=bonus&xc=sum"
     assert "Закупка MIM, ₽" in owner.get("/orders").get_data(as_text=True)
     chats = as_role(app, conn, "chats")
     assert head_xlsx(chats.get(url).get_data())[0] == ["Клиент", "Сумма, ₽"]                   # no right on money: no purchase, no markup
@@ -136,7 +136,7 @@ def test_orders_the_tab_b2b_and_the_stage_of_the_page_cut_the_file(tmp_path):
     stage = orders.list_stages(conn, other)[0]
     second = orders.create_card(conn, {"client_name": "Пётр"}, NOW, "o", stage=stage)
     conn.commit()
-    ids = lambda q: [r[0] for r in head_xlsx(owner.get("/orders/export?c=id" + q).get_data())[1:]]
+    ids = lambda q: [r[0] for r in head_xlsx(owner.get("/orders/export?xc=id" + q).get_data())[1:]]
     assert ids("") == [cid] and ids("&f=%d" % other) == [second] and ids("&s=%d" % stage["id"]) == [second]
     first_stage = orders.list_stages(conn, orders.DEFAULT_PIPELINE)[1]
     assert ids("&s=%d" % first_stage["id"]) == []                                            # another stage of «Воронка 1»: none there
@@ -159,7 +159,7 @@ def catalog_app(tmp_path):
 
 def test_catalog_the_fields_chosen_are_the_columns_and_every_page_of_the_filter_goes(tmp_path):
     app, owner, conn = catalog_app(tmp_path)
-    rows = head_xlsx(owner.get("/catalog/export?x=1&w=205&n=1&c=size&c=code&c=radius&c=stock").get_data())
+    rows = head_xlsx(owner.get("/catalog/export?x=1&w=205&n=1&xc=size&xc=code&xc=radius&xc=stock").get_data())
     assert rows[0] == ["Размер", "Код (артикул)", "Радиус", "Остаток"]
     assert sorted(r[1] for r in rows[1:]) == ["C1", "C2", "C3"] and {r[0] for r in rows[1:]} == {"205/55 R16"} and {r[3] for r in rows[1:]} == {12}
     default = head_xlsx(owner.get("/catalog/export").get_data())[0]
@@ -169,7 +169,7 @@ def test_catalog_the_fields_chosen_are_the_columns_and_every_page_of_the_filter_
 
 def test_catalog_the_purchase_only_with_the_right_on_money(tmp_path):
     app, owner, conn = catalog_app(tmp_path)
-    url = "/catalog/export?x=1&c=code&c=purchase&c=markup"
+    url = "/catalog/export?x=1&xc=code&xc=purchase&xc=markup"
     assert head_xlsx(owner.get(url).get_data())[0] == ["Код (артикул)", "Закупка, ₽", "Наценка, ₽"]
     chats = as_role(app, conn, "chats")
     assert head_xlsx(chats.get(url).get_data())[0] == ["Код (артикул)"]
@@ -189,9 +189,9 @@ def test_clients_the_fields_chosen_every_page_and_never_a_point(tmp_path, monkey
     for i, name in enumerate(("Анна", "Борис", "Вера")):
         orders.create_card(conn, {"client_name": name, "client_phone": "+7900000001%d" % i}, NOW, "o")
     conn.commit()
-    rows = head_xlsx(owner.get("/clients/export?x=1&c=phone&c=name").get_data())
+    rows = head_xlsx(owner.get("/clients/export?x=1&xc=phone&xc=name").get_data())
     assert rows[0] == ["Телефон", "Имя"] and sorted(r[1] for r in rows[1:]) == ["Анна", "Борис", "Вера"]
-    assert [r[0] for r in head_xlsx(owner.get("/clients/export?c=name&q=Вера").get_data())[1:]] == ["Вера"]
+    assert [r[0] for r in head_xlsx(owner.get("/clients/export?xc=name&q=Вера").get_data())[1:]] == ["Вера"]
     assert head_xlsx(owner.get("/clients/export").get_data())[0] == ["№ клиента", "Имя", "Телефон", "Заказов", "Чатов", "Звонков", "Машина", "Теги", "Последнее касание"]
     assert 'action="/clients/export"' in owner.get("/clients").get_data(as_text=True)
     pid = points.save_point(conn, {"name": "Гамма"})
