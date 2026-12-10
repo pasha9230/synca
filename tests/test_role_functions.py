@@ -197,6 +197,11 @@ def test_like_another_role_and_an_own_role_keeps_its_switches(tmp_path):
     viewer, chats = roles.role_perms(conn, "viewer"), roles.role_perms(conn, "chats")
     assert viewer["sections"] == chats["sections"] and viewer["rights"] == chats["rights"]
     assert "как у роли «Менеджер чатов»" in audit_text(next(a for a in roles.journal(conn) if a["action"] == "role_funcs"))
+    with pytest.raises(users.UserError):
+        roles.copy_like(conn, "client", "partner", NOW, "owner")                # another kind: the sections are not the same
+    page = owner.get("/settings/roles").get_data(as_text=True)
+    client_like = re.search(r'name="key" value="client">(.*?)</select>', page).group(1)
+    assert "Партнёр" not in client_like
     rid = roles.create(conn, "Старший", "chats", NOW, "owner")
     key = "r%d" % rid
     roles.set_role(conn, key, {}, set(roles.role_perms(conn, key)["rights"]) - {"export_orders"} | {"km_mark"}, NOW, "owner")

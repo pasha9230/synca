@@ -517,14 +517,21 @@ def set_role(conn, key: str, sections: dict, on, now: str, author: str, how: str
     return detail
 
 
+def kind_of(base: str) -> str:
+    """«Как у роли …» copies within one kind: the office, a point, a client (their sections are not the same)."""
+    return base if base in ("point", "client") else "office"
+
+
 def copy_like(conn, key: str, source: str, now: str, author: str) -> dict:
     """«Как у роли …»: the column gets the sections, rights and functions of another role (what its основа allows)."""
     perms = role_perms(conn, source)
-    if perms is None:
+    if perms is None or source == key:
         raise RoleError("Нет такой роли.")
     base = _base_of(conn, key)
     if base is None:
         raise RoleError("Нет такой роли.")
+    if kind_of(base) != kind_of(_base_of(conn, source)):
+        raise RoleError("Права копируются только у роли того же вида: офис — с офиса, точка — с точки, клиент — с клиента.")
     return set_role(conn, key, {s: perms["sections"].get(s, 0) for s in shown_sections(base)}, perms["rights"], now, author,
                     how="как у роли «%s»" % name_of(conn, _base_of(conn, source) or source,
                                                       None if source in users.ROLES else int(source[1:])))

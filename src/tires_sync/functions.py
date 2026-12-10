@@ -47,7 +47,7 @@ def _export(key, group, what, bases=OFFICE_BASES):
 FUNCS = (
     Fn("km_mark", "Заказы", "Списание КМ: «Отметить списание КМ», убрать из очереди, снять отметку", "orders", "supplier", _KM_MARK),
     Fn("km_files", "Заказы", "Списание КМ: файлы на списание, ответ MIM, расписание, письма", "orders", "supplier", _KM_FILES),
-    Fn("km_bonus", "Заказы", "Списание КМ: видеть «Ожидаемый бонус ₽» (на странице и в файле)", always=True),
+    Fn("km_bonus", "Заказы", "Списание КМ: видеть «Ожидаемый бонус ₽» (на странице и в «Выгрузить»)", always=True),
     _export("export_orders", "Заказы", "заказы", OFFICE_BASES + ("point",)),
     _export("export_km", "Заказы", "Списание КМ"),
     Fn("price_edit", "Товар и фид", "Правка цен: своя цена, «Массовая правка цен», распродажа поставщика", "catalog", "money", _PRICES,
@@ -82,7 +82,7 @@ EXPORT_ENDPOINT: Dict[str, str] = {
     "ads_analytics_export": "export_ads", "reviews_export_file": "export_reviews", "shop_export_file": "export_shop",
     "shop_orders_export": "export_shop"}
 
-# the window «Выгрузить» of a page (export_view.window): the section of its export_any.Spec → the function (the longest prefix wins)
+# the window «Выгрузить» of a page (export_view.window): the section of its export_any.Spec → the function (the first prefix that fits; none overlap)
 SPEC_FN = (("orders", "export_orders"), ("km_", "export_km"), ("catalog", "export_catalog"), ("prices", "export_prices"),
            ("stock", "export_stock"), ("clients", "export_clients"), ("b2b_", "export_b2b"), ("fin_", "export_finance"),
            ("dash_", "export_dashboard"), ("payouts", "export_payouts"), ("ads", "export_ads"), ("reviews", "export_reviews"),

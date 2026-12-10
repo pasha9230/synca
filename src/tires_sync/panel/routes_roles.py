@@ -32,7 +32,7 @@ def register(app) -> None:
         conn = get_conn()
         return render_template("settings_roles.html", tab="roles", roles_list=roles.list_roles(conn), sections=users.SECTIONS,
                                rights=users.RIGHTS, bases=roles.BASES, people=users.list_users(conn), journal=roles.journal(conn, 100),
-                               choices=roles.choices(conn), levels=roles.LEVEL_NAMES, columns=roles.columns(conn), rows=roles.rows())
+                               choices=roles.choices(conn), levels=roles.LEVEL_NAMES, columns=roles.columns(conn), rows=roles.rows(), kind_of=roles.kind_of)
 
     @app.route("/settings/roles/table", methods=["POST"])
     def settings_roles_table():
