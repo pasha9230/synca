@@ -14,7 +14,7 @@
 <section class="card card-body stack" style="margin-bottom:var(--s-3)" data-issue-card="{{ c.id }}">
 <h2 style="margin:0">Заказ № {{ r.label }}</h2>
 <ul class="small" style="margin:0">{% for line in r.lines %}<li>{{ line }}</li>{% endfor %}</ul>
-{% if tab != "return" %}<p style="margin:0">Покупатель: <b>{{ c.client_name or "без имени" }}</b>{% if c.client_phone %} · <a href="tel:{{ c.client_phone }}">{{ c.client_phone|phone }}</a>{% endif %}</p>{% endif %}
+{% if tab != "return" %}<p style="margin:0">Покупатель: <b>{{ c.client_name or "без имени" }}</b>{% if c.client_phone %} · <a href="tel:{{ tel(c.client_phone) }}">{{ c.client_phone|phone }}</a>{% endif %}</p>{% endif %}
 {% if tab == "issued" %}<p class="small muted" style="margin:0">Выдан {{ r.at|dt }}{% if r.who %} · {{ r.who }}{% endif %}</p>{% endif %}
 {% if tab == "return" %}<p style="margin:0">Отдать поставщику: <b>{{ r.return_by }}</b>{% if r.late %} <span class="badge badge--err">срок прошёл</span>{% endif %}</p>{% endif %}
 {% if tab == "moving" %}
@@ -35,5 +35,5 @@
 <p class="small" style="margin:0">Шины отданы водителю поставщика, акт подписан.</p><button class="btn btn--primary" style="min-height:44px">Да, передал</button></form></details>
 {% endif %}
 </section>
-{% else %}<section class="card card-body"><p class="muted" style="margin:0">{{ {"moving": "Сейчас к вам ничего не едет.", "here": "Заказов, которые ждут покупателя, нет.", "issued": "За последние две недели выдач нет.", "return": "Отдавать поставщику нечего."}[tab] }}</p></section>{% endfor %}
+{% else %}<section class="card card-body"><p class="muted" style="margin:0">{{ {"moving": "Сейчас к вам ничего не едет.", "here": "Заказов, которые ждут покупателя, нет.", "issued": "За последние 30 дней выдач нет.", "return": "Отдавать поставщику нечего."}[tab] }}</p></section>{% endfor %}
 {% endblock %}

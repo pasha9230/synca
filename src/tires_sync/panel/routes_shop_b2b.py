@@ -118,9 +118,9 @@ def register(app) -> None:
         tab = request.args.get("tab", "")
         rows = issue_view(conn, pid, today)
         tab = tab if tab in ISSUE_TABS else ("here" if rows["here"] or not rows["moving"] else "moving")
-        from .routes_mypoint import REFUSE_CHOICES
+        from .routes_mypoint import REFUSE_CHOICES, tel as mp_tel
         return _page("shop_issue.html", conn, login, tab=tab, tabs=ISSUE_TABS, rows=rows, counts={k: len(v) for k, v in rows.items()},
-                     refuse_reasons=[(k, v or "Другая причина") for k, v in REFUSE_CHOICES.items() if k != "status"])   # «Точка не передала статус»: the office's
+                     tel=mp_tel, refuse_reasons=[(k, v or "Другая причина") for k, v in REFUSE_CHOICES.items() if k != "status"])   # «Точка не передала статус»: the office's
 
     @app.route("/shop/issue/<int:card_id>/<action>", methods=["POST"])
     def shop_issue_action(card_id, action):
@@ -140,6 +140,8 @@ def register(app) -> None:
             flash("Отметка не выполнена: обновите страницу.", "error")
             return redirect(back)
         reason = mp._refuse_reason() if action == "refuse" and request.form.get("reason") != "status" else ""
+        if reason and mgr.REFUSE_REASONS[2].casefold() in reason.casefold():     # «Точка не передала статус» is the office's mark only
+            reason = ""
         if action == "refuse" and not reason:
             flash("Отказ не отмечен: выберите причину (или впишите свою).", "error")
             return redirect(back)

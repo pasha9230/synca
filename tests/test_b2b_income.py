@@ -52,7 +52,6 @@ def test_the_client_gives_out_and_earns_its_fee(tmp_path, monkeypatch):
     card = _card(conn, pid, code="moving")
     html = page(buyer, "/shop/issue?tab=moving")
     assert "Татьяна" in html and "Nokian" in html and "5000" not in re.sub(r"5000100", "", html)     # no money of the order
-    assert 'href="/shop/issue"' in page(buyer, "/shop") and 'href="/shop/income"' in page(buyer, "/shop")
     tok = token(html, card, "arrived")
     assert post(buyer, "/shop/issue/%d/arrived" % card, "tok", token=tok, tab="moving").status_code == 302
     assert orders.get_card(conn, card)["stage"]["code"] == "at_point"
@@ -68,6 +67,27 @@ def test_the_client_gives_out_and_earns_its_fee(tmp_path, monkeypatch):
     owed = point_payouts.balance(conn, pid, "2026-12-10")
     assert owed["issue"] == 400                                                                    # 4 tyres × 100 ₽, once
     assert "№ " in page(buyer, "/shop/income") and "к выплате" in page(buyer, "/shop/income")
+
+
+def test_the_menu_shows_issue_and_income_when_switched_on(tmp_path, monkeypatch):
+    _today(monkeypatch)
+    app, buyer, conn = make(tmp_path)
+    pickup(conn)
+    html = page(buyer, "/shop")
+    assert 'href="/shop/issue"' in html and 'href="/shop/income"' in html
+
+
+def test_the_office_reason_is_not_the_clients(tmp_path, monkeypatch):
+    _today(monkeypatch)
+    app, buyer, conn = make(tmp_path)
+    pid = pickup(conn)
+    card = _card(conn, pid, code="at_point")
+    html = page(buyer, "/shop/issue?tab=here")
+    assert "не передала статус" not in html
+    tok = token(html, card, "refuse")
+    post(buyer, "/shop/issue/%d/refuse" % card, "tok", token=tok, tab="here", reason="other", other="Точка не передала статус")
+    post(buyer, "/shop/issue/%d/refuse" % card, "tok", token=tok, tab="here", reason="status")
+    assert orders.get_card(conn, card)["stage"]["code"] == "at_point"
 
 
 def test_another_points_order_is_not_the_clients(tmp_path, monkeypatch):
