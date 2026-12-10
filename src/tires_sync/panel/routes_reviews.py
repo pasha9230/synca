@@ -105,6 +105,7 @@ def register(app):
         link = args.get("link") if args.get("link") in LINKS else ""
         text = str(args.get("q") or "").strip()[:100]
         if src == "yandex":
+            yandex.relink_all(conn)                                       # the links as the tab shows them
             found = reviews_export.yandex_rows(yandex.find(conn, _int(args.get("p")), view, link, text, 10 ** 6, 0)[0])
         else:
             loaded = [i for i in accounts if reviews.account_flags(conn, i)["load_on"]]
