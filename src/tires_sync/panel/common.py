@@ -354,7 +354,8 @@ for _section, _endpoints in {
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
              "shop_order_cancel",                                                                                    # its early order cancelled
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
-             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"),   # «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
+             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+             "shop_issue_page", "shop_issue_action", "shop_income_page"),   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -577,7 +578,8 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
-                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"})
+                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+                          "shop_issue_page", "shop_issue_action", "shop_income_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
