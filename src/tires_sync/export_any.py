@@ -117,8 +117,11 @@ def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict]) -> bytes:
     book = openpyxl.Workbook()
     sheet = book.active
     sheet.title = (SHEET_BAD.sub(" ", title) or "Лист")[:31]
-    sheet.append([f.label for f in fields])
-    for cell in sheet[1]:
+    sheet.append([None] * len(fields))
+    for column, f in enumerate(fields, start=1):
+        cell = sheet.cell(row=1, column=column)
+        cell.value = _text(f.label)
+        cell.data_type = "s"                                             # an own field named «=…»: a text too
         cell.font = Font(bold=True)
     for row in rows:
         values = [row.get(f.key) for f in fields]

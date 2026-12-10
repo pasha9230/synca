@@ -7,7 +7,11 @@ from typing import Callable, Iterable, List
 from flask import current_app, request
 
 from .. import export_any
-from .common import current_user, get_conn, has_right, local_today, now_iso
+import hashlib
+
+from flask import session
+
+from .common import csrf_token, current_user, get_conn, has_right, local_today, now_iso
 
 NEVER = ("point", "client")              # a point and a client never see our purchase, profit, bonus, ЕЖ — nor the office's fields
 
@@ -20,10 +24,19 @@ def money() -> bool:
     return office() and has_right("money")
 
 
+def mark() -> str:
+    """The sign of the window in the address (`k`): only a choice sent from one's own window is remembered — a link from elsewhere still
+    gives the file but never changes «Как в прошлый раз». Derived from the session's token, never the token itself (it would sit in the
+    history and in the logs)."""
+    return hashlib.sha256(("export:" + csrf_token()).encode("utf-8")).hexdigest()[:16]
+
+
 def window(spec: export_any.Spec, action: str, carry=None) -> dict:
     """The window «Выгрузить» of a page: the filters of the page (the address by default) go along with the choice."""
     pairs = list(carry if carry is not None else request.args.items(multi=True))
-    return export_any.dialog(spec, money(), office(), action, pairs, export_any.remembered(get_conn(), current_user()["login"], spec))
+    found = export_any.dialog(spec, money(), office(), action, [(k, v) for k, v in pairs if k != "k"],
+                              export_any.remembered(get_conn(), current_user()["login"], spec))
+    return dict(found, mark=mark())
 
 
 def chosen(spec: export_any.Spec) -> List[export_any.Field]:
@@ -35,7 +48,7 @@ def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterabl
     fields = chosen(spec)
     fmt = export_any.fmt_of(request.args)
     data = export_any.write(spec, fields, rows(fields), fmt)            # ImportError (no openpyxl): the caller tells it
-    if request.args.get("x") == "1":
+    if request.args.get("x") == "1" and session.get("csrf") and request.args.get("k") == mark():
         export_any.remember(get_conn(), current_user()["login"], spec, fields, fmt, now_iso())
     resp = current_app.response_class(data, mimetype=export_any.mimetype(fmt))
     resp.headers["Content-Disposition"] = 'attachment; filename="%s-%s.%s"' % (name or spec.filename or spec.section,

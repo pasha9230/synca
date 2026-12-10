@@ -38,12 +38,14 @@ def _created(value: str) -> str:
         return _text(value)
 
 
-def spec(conn) -> export_any.Spec:
-    """The fields of «Заказы»: HEAD, then «Свои поля» of the orders (the office's only, 2026-12-02), then MORE."""
+def spec(conn, card_money: bool = True) -> export_any.Spec:
+    """The fields of «Заказы»: HEAD, then «Свои поля» of the orders (the office's only, 2026-12-02), then MORE. Without `card_money` (the
+    card shows «Бонус + ЕЖ» and the profit to calc_terms.EDITORS only) neither of those two."""
     base = [Field(k, h, OFFICE if h in MONEY_COLUMNS | WEBMIM | CHANNEL else ALL, w) for k, h, w in zip(KEYS, HEAD, WIDTHS)]
     from . import custom_fields
     own = [Field("cf%d" % f["id"], f["name"], OFFICE, 20) for f in custom_fields.export_columns(conn, "order")]
-    return export_any.Spec("orders", "Заказы", base + own + MORE, default=tuple(KEYS + [f.key for f in own]), filename="orders")
+    more = [f for f in MORE if card_money or f.key not in CARD_MONEY]
+    return export_any.Spec("orders", "Заказы", base + own + more, default=tuple(KEYS + [f.key for f in own]), filename="orders")
 
 
 def _sizes(items) -> str:
@@ -66,7 +68,7 @@ def _row(card: dict, hidden=frozenset(), channel: str = "") -> dict:
             "webmim_number": card["webmim_number"], "webmim_status": card["webmim_status"], "comment": card["comment"], "chat": card["avito_chat"],
             "channel": channel, "codes": ", ".join(dict.fromkeys(str(i.get("code") or "") for i in items if i.get("code"))),
             "brands": ", ".join(dict.fromkeys(re.sub(r"^S\d+:", "", str(i.get("brand_key") or "")) for i in items if i.get("brand_key"))), "sizes": _sizes(items),
-            "cost": round(sum(float(i["supplier_price"] or 0) * int(i["qty"]) for i in items), 2)}
+            "cost": None if any(not float(i["supplier_price"] or 0) > 0 for i in items) else round(sum(float(i["supplier_price"]) * int(i["qty"]) for i in items), 2)}
 
 
 def order_ids(conn, now: datetime, point_id: Optional[int] = None, tag: str = "", query: str = "", only=None, start: str = "", end: str = "",

@@ -7,7 +7,7 @@
 <summary class="{{ cls }}" title="Скачать .xlsx или .csv: выберите поля и их порядок; в файл попадёт то, что сейчас найдено поиском и фильтрами">{{ label }}</summary>
 <div class="menu-list xport-box">
 <form method="get" action="{{ x.action }}" class="xport-form" data-xport-form data-last="{{ x.last|join(',') }}" data-defaults="{{ x.defaults|join(',') }}"{% if live %} data-live="{{ live }}"{% endif %}>
-{% for k, v in x.carry %}<input type="hidden" name="{{ k }}" value="{{ v }}" data-xport-carry>{% endfor %}<input type="hidden" name="x" value="1">
+{% for k, v in x.carry %}<input type="hidden" name="{{ k }}" value="{{ v }}" data-xport-carry>{% endfor %}<input type="hidden" name="x" value="1"><input type="hidden" name="k" value="{{ x.mark }}">
 <p class="xport-head"><b>{{ x.title }}</b> <span class="muted small">— выгрузится то, что найдено сейчас</span></p>
 <div class="xport-tools" data-xport-tools hidden><button type="button" class="btn btn--secondary btn--xs" data-xport-all>Все</button><button type="button" class="btn btn--secondary btn--xs" data-xport-none>Ничего</button>{% if x.last %}<button type="button" class="btn btn--secondary btn--xs" data-xport-last>Как в прошлый раз</button>{% endif %}</div>
 <ol class="xport-list" data-xport-list>

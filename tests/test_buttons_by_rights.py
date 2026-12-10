@@ -66,7 +66,7 @@ def world(tmp_path, monkeypatch):
             session.update(user=role + "1", epoch=store.get_session_epoch(conn, role + "1"), csrf="tok")
         people[role] = c
     pages = sorted(r.rule for r in app.url_map.iter_rules() if "GET" in r.methods and not r.arguments and r.endpoint not in common.OPEN
-                   and not r.rule.endswith((".xlsx", ".csv", ".json")))
+                   and not r.rule.endswith((".xlsx", ".csv", ".json", "/export")))     # «/export»: the files of «Выгрузить» (2026-12-10)
     pages += ["/orders?view=list", "/orders/%d" % card, "/chats/%d" % chat, "/catalog/preview/100"]
     if client_row:
         pages.append("/clients/%d" % client_row[0])

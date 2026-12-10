@@ -53,7 +53,7 @@
       var drop = form.getAttribute("data-live").split(","), old = form.querySelectorAll("[data-xport-carry]"), k;
       for (k = 0; k < old.length; k++) old[k].parentNode.removeChild(old[k]);
       new URLSearchParams(window.location.search).forEach(function (value, name) {   // the filters as the page shows them now
-        if (name === "c" || name === "fmt" || name === "x" || name.indexOf("o_") === 0 || drop.indexOf(name) >= 0) return;
+        if (name === "c" || name === "fmt" || name === "x" || name === "k" || name.indexOf("o_") === 0 || drop.indexOf(name) >= 0) return;
         var input = document.createElement("input");
         input.type = "hidden"; input.name = name; input.value = value; input.setAttribute("data-xport-carry", "");
         form.insertBefore(input, form.firstChild);

@@ -845,7 +845,7 @@ def register(app) -> None:
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
                 {t for col in data["columns"] for c in col["cards"] for t in c["tags"] if t.lower() in known}))
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
-                               xport=None if own_point() else export_view.window(orders_export.spec(conn), "/orders/export"),
+                               xport=None if own_point() else export_view.window(orders_export.spec(conn, _card_money()), "/orders/export"),
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
@@ -968,6 +968,11 @@ def register(app) -> None:
             user_prefs.put(get_conn(), session["user"], onboarding_texts.PREF % where, request.form.get("fold") == "1", now_iso())
         return redirect(back)
 
+    def _card_money() -> bool:
+        """«Бонус + ЕЖ» and «Ожидаемая прибыль» of the file: to whom the order's card shows them (calc_terms.EDITORS)."""
+        from .. import calc_terms
+        return current_user()["role"] in calc_terms.EDITORS
+
     @app.route("/orders/export.xlsx")
     @app.route("/orders/export")
     @login_required
@@ -996,7 +1001,7 @@ def register(app) -> None:
                                              query=request.args.get("q", "").strip()[:80], only=ids, start=_day(request.args.get("from")) if new else "",
                                              end=_day(request.args.get("to")) if new else "", pipeline_id=funnel, returning=returning, stage=stage)
         try:
-            return export_view.send(orders_export.spec(conn), lambda fields: orders_export.rows(conn, order_list, fields, office=export_view.office()),
+            return export_view.send(orders_export.spec(conn, _card_money()), lambda fields: orders_export.rows(conn, order_list, fields, office=export_view.office()),
                                     "orders")
         except ImportError:                                           # the library of Excel files is not installed on this machine
             flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")

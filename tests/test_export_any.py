@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import datetime
 
 import openpyxl
@@ -14,7 +15,7 @@ from werkzeug.datastructures import MultiDict
 from helpers import catalog_xml, commodity_xml
 from panel_helpers import login, make_app
 from test_orders_core import NOW, item
-from tires_sync import clients, export_any, order_points as points, orders, store, user_prefs, users
+from tires_sync import clients, export_any, orders_export, order_points as points, orders, store, user_prefs, users
 from tires_sync.export_any import ALL, MONEY, OFFICE, Field
 
 ORDERS_HEAD = ["№ заказа", "Создан", "Этап", "Клиент", "Телефон", "Точка", "Ответственный", "Источник", "Теги", "Позиции", "Штук", "Сумма, ₽",
@@ -106,7 +107,9 @@ def test_orders_the_fields_chosen_are_the_columns_of_the_file_in_both_formats(tm
     assert rows[1][:5] == ["225/55 R17", "Иван", "TS1", 4 * 7311.0, "PIRELLI"]
     from tires_sync import calc_terms
     assert rows[1][5] == (calc_terms.for_card(conn, orders.get_card(conn, cid)) or {}).get("profit")     # as the card shows it (none without a term)
-    resp = owner.get(url + "&fmt=csv")
+    assert user_prefs.get(conn, "owner", "export.orders") is None                 # a link from elsewhere (no sign of the window): not remembered
+    k = re.search(r'name="k" value="([0-9a-f]+)"', owner.get("/orders").get_data(as_text=True)).group(1)
+    resp = owner.get(url + "&fmt=csv&k=" + k)
     assert resp.mimetype == "text/csv" and 'orders-2026-12-10.csv' in resp.headers["Content-Disposition"]
     assert read_csv(resp.get_data())[0] == rows[0]
     assert user_prefs.get(conn, "owner", "export.orders") == {"c": ["sizes", "client", "codes", "cost", "brands", "profit"], "f": "csv"}
@@ -193,3 +196,18 @@ def test_clients_the_fields_chosen_every_page_and_never_a_point(tmp_path, monkey
     assert 'action="/clients/export"' in owner.get("/clients").get_data(as_text=True)
     pid = points.save_point(conn, {"name": "Гамма"})
     assert manager(app, conn, pid).get("/clients/export").status_code in (302, 403)
+
+
+def test_orders_bonus_and_profit_as_the_card_and_no_made_up_purchase(tmp_path):
+    app, owner, conn, pid, cid = orders_app(tmp_path)
+    partner = as_role(app, conn, "partner")
+    assert "Ожидаемая прибыль, ₽" in partner.get("/orders").get_data(as_text=True)
+    card = orders.get_card(conn, cid)                                         # a point's tyre before its purchase is typed (price 0)
+    no_price = dict(card, items=[dict(i, supplier_price=0.0) for i in card["items"]])
+    assert orders_export._row(card)["cost"] == 4 * 7311.0 and orders_export._row(no_price)["cost"] is None     # never a made-up 0
+
+
+def test_a_header_starting_as_a_formula_stays_a_text():
+    spec = export_any.Spec("t", "Т", [Field("a", "=1+1")])
+    ws = openpyxl.load_workbook(io.BytesIO(export_any.write(spec, spec.fields, [{"a": "x"}], "xlsx"))).active
+    assert ws["A1"].data_type == "s" and ws["A1"].value == "=1+1"
