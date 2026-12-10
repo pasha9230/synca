@@ -411,7 +411,8 @@ def create_app(config: dict) -> Flask:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                                 "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
-                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc") \
+                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+                                "shop_issue_page", "shop_issue_action", "shop_income_page") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (
@@ -420,7 +421,7 @@ def create_app(config: dict) -> Flask:
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 
-    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
+    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_shop_b2b, routes_client_terms, tour
 
     routes.register(app)
     tour.register(app)
@@ -514,6 +515,7 @@ def create_app(config: dict) -> Flask:
     from . import routes_receipt
     routes_receipt.register(app)
     routes_shop.register(app)
+    routes_shop_b2b.register(app)
     from . import routes_client_share
     routes_client_share.register(app)          # «Поделиться», «Управление ценами», the buyer's page /p/ (2026-12-08)
     routes_client_terms.register(app)

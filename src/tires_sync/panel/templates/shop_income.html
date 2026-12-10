@@ -1,0 +1,56 @@
+{# «Доход» of a B2B client (routes_shop_b2b.income_view, the owner 2026-12-10), as «Доход» of our points: the sums on top, the tabs
+   «Доход» (the fee of the issue at its point), «Бонусы» (the handed-over clients), «KPI» (the level of a buyer) with short words how to
+   earn. Every figure comes from the settings; only the client's own money. #}
+{% extends "shop_base.html" %}
+{% block title %}Доход{% endblock %}
+{% block content %}
+<h1 class="shop-h1">Доход</h1>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:var(--s-3);margin-bottom:var(--s-3)" data-income-cards>
+<div class="card card-body"><span class="small muted">К начислению</span><br><b style="font-size:1.4em" data-income-waiting>{{ v.cards.waiting|money }}</b><br><span class="small muted">заказы у вас, ещё не выданы</span></div>
+<div class="card card-body"><span class="small muted">К выплате</span><br><b style="font-size:1.4em" data-income-owed>{{ v.cards.owed|money }}</b><br><span class="small muted">начислено, ещё не выплачено</span></div>
+<div class="card card-body"><span class="small muted">Выплачено</span><br><b style="font-size:1.4em" data-income-paid>{{ v.cards.paid|money }}</b></div>
+</div>
+<nav class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-3)" aria-label="Доход" data-income-tabs>
+{% for key, label in tabs.items() %}<a class="btn btn--sm {{ 'btn--primary' if tab == key else 'btn--secondary' }}" style="min-height:44px" href="/shop/income?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+
+{% if tab == "income" and v.pickup %}{% set p = v.pickup %}
+<section class="card card-body stack" data-income-pickup>
+<h2 style="margin:0">Как заработать на выдаче</h2>
+{% if p.fee %}<p style="margin:0">За каждую выданную шину — <b>{{ p.fee|money }}</b> (комплект из 4 шин — {{ (p.fee * 4)|money }}).</p>
+<p class="small muted" style="margin:0">Начисляется один раз за заказ, когда покупатель забрал шины или шины отданы поставщику. Пока заказ у вас — сумма «К начислению».</p>
+{% else %}<p style="margin:0">Вознаграждение за выдачу пока не задано — уточните у менеджера.</p>{% endif %}
+</section>
+{% if p.waiting_rows %}<section class="card card-body" style="margin-top:var(--s-3)"><h2>К начислению</h2><div class="table-wrap"><table class="table"><thead><tr><th>Заказ</th><th>Приехал</th><th class="num">Шин</th><th class="num">Будет начислено</th></tr></thead><tbody>
+{% for w in p.waiting_rows %}<tr><td>№ {{ w.order }}</td><td>{{ w.arrived|day }}</td><td class="num">{{ w.pieces }}</td><td class="num">{{ w.expected|money }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+<section class="card card-body" style="margin-top:var(--s-3)" data-income-history><h2>История начислений</h2>
+{% if p.rows %}<div class="table-wrap"><table class="table"><thead><tr><th>Дата</th><th>За что</th><th class="num">Сумма</th><th>Статус</th></tr></thead><tbody>
+{% for e in p.rows %}<tr><td>{{ e.day|day }}</td><td>{% if e.kind == "order" %}Заказ № {{ e.order }}{% if e.issue_pieces %} · {{ e.issue_pieces }} шин{% endif %}{% elif e.kind == "adj" %}Корректировка{% else %}Начисление{% endif %}</td><td class="num">{{ e.total|money }}</td><td>{{ {"unpaid": "к выплате", "paid": "выплачено"}.get(e.status, e.status_name|lower) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Начислений пока нет.</p>{% endif %}
+</section>
+
+{% elif tab == "bonus" %}{% set b = v.bonus %}
+<section class="card card-body stack" data-income-bonus>
+<h2 style="margin:0">Как заработать на передаче клиентов</h2>
+<p style="margin:0">Передайте нам клиента кнопкой «Передать клиента» в «Личном кабинете». Когда его заказ выполнен, за каждую шину начисляется бонус — чем больше шин за месяц, тем выше ставка:</p>
+<ul style="margin:0" data-ref-tiers>{% for t in b.tiers %}<li>{{ t.name }}: {% if loop.first %}до {{ b.tiers[1].from - 1 if b.tiers|length > 1 else "" }}{% else %}от {{ t.from }}{% endif %} шин в месяц — <b>{{ t.rub }} ₽</b> за шину</li>{% endfor %}</ul>
+<p style="margin:0">Начислено: <b>{{ b.bonus|money }}</b> · выплачено: <b>{{ b.paid|money }}</b> · к выплате: <b>{{ b.owed|money }}</b></p>
+</section>
+{% if b.totals.months %}<section class="card card-body" style="margin-top:var(--s-3)"><h2>По месяцам</h2><div class="table-wrap"><table class="table"><thead><tr><th>Месяц</th><th class="num">Шин</th><th>Уровень</th><th class="num">За шину</th><th class="num">Начислено</th><th class="num">Выплачено</th></tr></thead><tbody>
+{% for m in b.totals.months %}<tr><td>{{ m.month[5:7] }}.{{ m.month[:4] }}</td><td class="num">{{ m.tyres }}</td><td>{{ m.name }}</td><td class="num">{{ m.rub|money }}</td><td class="num">{{ m.bonus|money }}</td><td class="num">{{ m.paid|money }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+
+{% elif tab == "kpi" and v.kpi %}{% set k = v.kpi %}{% set pr = k.progress %}
+<section class="card card-body stack" data-income-kpi>
+<h2 style="margin:0">Ваш уровень: {{ pr.tier.name }}</h2>
+{% if k.sells %}<p style="margin:0">Скидка от рекомендованной цены — {{ "%g"|format(pr.tier.pct)|replace('.', ',') }} %.</p>{% endif %}
+<p style="margin:0">Куплено в этом месяце: <b>{{ pr.orders }}</b> зак., <b>{{ pr.bought }}</b> шин. С {{ pr.next_month[5:7] }}.{{ pr.next_month[:4] }} уровень будет «{{ pr.next.name }}».
+{% if pr.upper %}До «{{ pr.upper.name }}» — ещё <b data-kpi-left>{{ pr.upper.left_orders }}</b> зак. или <b>{{ pr.left }}</b> шин.{% elif pr.pinned %}Уровень закреплён за вами.{% else %}Это высший уровень.{% endif %}</p>
+{% if pr.upper %}<progress class="shop-program-bar" max="100" value="{{ pr.bar }}" aria-label="Прогресс до уровня {{ pr.upper.name }}">{{ pr.bar }} %</progress>{% endif %}
+<h3 style="margin:0">Уровни</h3>
+<ul style="margin:0" data-kpi-tiers>{% for t in k.tiers %}<li>{{ t.name }}: {% if loop.first %}с первого заказа{% else %}от {{ t.orders }} заказов или {{ t.from }} шин в месяц{% endif %} — скидка {{ "%g"|format(t.pct)|replace('.', ',') }} %</li>{% endfor %}</ul>
+<p class="small muted" style="margin:0">Уровень пересчитывается 1-го числа по заказам или шинам прошлого месяца.</p>
+</section>
+{% endif %}
+{% endblock %}

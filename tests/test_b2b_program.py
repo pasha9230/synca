@@ -102,7 +102,9 @@ def test_off_the_prices_are_as_before_byte_for_byte(tmp_path):
     assert page(buyer) == before
     bp.save_settings(conn, dict(FORM_ON), NOW, "owner")
     bp.set_models(conn, "buyer", {}, NOW, "owner")                      # the switch alone: the tick is off
-    assert page(buyer) == before
+    # the menu gets «Доход» while the programs are on (the owner 2026-12-10: the level is there); the catalog is as before
+    no_menu = lambda html: re.sub(r'<nav class="shop-nav".*?</nav>', "", html, flags=re.S)     # noqa: E731
+    assert no_menu(page(buyer)) == no_menu(before) and 'href="/shop/income"' in page(buyer)
     assert "data-rec" not in before and sorted(prices(before)) == sorted([13580, 65190, 3670])
 
 
