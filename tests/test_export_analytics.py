@@ -87,5 +87,7 @@ def test_prices_the_file_by_default_and_an_old_address_are_the_files_of_before(t
     assert "Наша цена: Основной" in default and default[-2:] == ["Своя цена", "Распродажа, цена"] and "Номер позиции" not in default
     old = rows_of(client.get("/prices/export?fmt=xlsx&c=price_%d&c=code&brand=Ikon" % first).get_data())
     assert old[0] == ["Код", "Наша цена: Основной"]                                            # an old address: the fields' order, as before
+    assert rows_of(client.get("/prices/export?fmt=xlsx").get_data())[0] == ["Бренд", "Модель", "Размер", "Код", "Остаток поставщика", "Закупка, ₽",
+                                                                       "Своя цена", "Распродажа, цена"]     # an old address without fields
     resp = client.get("/prices/export?xf=csv&xc=stock&xc=code")
     assert 'filename="prices.csv"' in resp.headers["Content-Disposition"] and resp.get_data().decode("utf-8-sig").splitlines()[0] == "Остаток поставщика;Код"

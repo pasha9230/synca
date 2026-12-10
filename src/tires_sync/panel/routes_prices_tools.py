@@ -119,7 +119,8 @@ def register(app) -> None:
         args = request.args
         if args.get("fmt") in ("xlsx", "csv") and not args.get("xf"):    # an address of before (?fmt=…&c=…): the same file, in the fields' order
             from werkzeug.datastructures import MultiDict
-            order = [k for k, _l, _f in cols if k in set(args.getlist("c"))]
+            asked = set(args.getlist("c") or price_tools.DEFAULT)              # an old address without fields: DEFAULT, as before
+            order = [k for k, _l, _f in cols if k in asked]
             args = MultiDict([(k, v) for k, v in args.items(multi=True) if k not in ("c", "fmt")] + [("xf", args["fmt"])] + [("xc", k) for k in order])
         if not args.get("xf"):
             # the filters are the page's own inputs of the window's form (form="xport-prices"): nothing carried twice
