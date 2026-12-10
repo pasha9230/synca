@@ -44,9 +44,12 @@ def positions(conn, effective, parsed, ref, day: str, params: Dict[str, float], 
                    "reason": item["reason"], "scode": item["scode"], "car_type": item["car_type"], "supplier_price": offer.base_price,
                    "sale": sale, "has_terms": found is not None, "unit": None, "set4": None}
             if sale is not None and offer.base_price > 0:
-                row["unit"] = economics.unit(offer.base_price, sale, found, params["fee_pct"], params["promo_pct"])
+                from ..supplier_sale import purchase_of            # a supplier's sale: its price is the purchase, no bonus (2026-12-10)
+                buy, clearance = purchase_of(pricing, offer.goods_id, day, offer.base_price)
+                row["supplier_price"] = buy
+                row["unit"] = economics.unit(buy, sale, found, params["fee_pct"], params["promo_pct"], clearance=clearance)
                 if effective.pack4_for(offer) and offer.stock >= 4:
-                    row["set4"] = economics.unit(offer.base_price, sale, found, params["fee_pct"], params["promo_pct"], pieces=4)
+                    row["set4"] = economics.unit(buy, sale, found, params["fee_pct"], params["promo_pct"], pieces=4, clearance=clearance)
             row["ads"] = (1 + (1 if row["set4"] else 0)) if item["state"] == "feed" else 0
             rows.append(row)
     return rows

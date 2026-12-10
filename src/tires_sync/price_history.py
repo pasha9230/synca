@@ -156,6 +156,18 @@ def build(conn, offer, account_names: Optional[Dict[int, str]] = None) -> dict:
             continue
         events.append({"at": msk(created), "kind": "brand", "what": "Процент бренда (%s)" % ("до R17" if small else "от R18"),
                        "was": _pct(old), "now": _pct(new), "author": author, "source": "«Бренды и наценки»"})
+    try:                                                      # «Распродажа поставщика» (2026-12-10): its start and its end
+        sales = conn.execute("SELECT valid_from, sale_price, author, ended_day, ended_why, until_day FROM supplier_sale WHERE goods_id = ?"
+                             " AND cancelled_at = '' ORDER BY id", (goods_id,)).fetchall()
+    except Exception:
+        sales = []
+    for start, price, author, ended, why, until in sales:
+        events.append({"at": start + "T00:00:00", "kind": "sale", "what": "Распродажа поставщика", "was": "",
+                       "now": "закупка " + _rub(price) + (" до %s" % ".".join(reversed(until.split("-"))) if until else ""),
+                       "author": author, "source": "«Изменения цен → Распродажа»"})
+        if ended:
+            events.append({"at": ended + "T23:59:59", "kind": "sale", "what": "Распродажа закончилась", "was": _rub(price), "now": why,
+                           "author": "система", "source": "цикл"})
     events.sort(key=lambda e: e["at"], reverse=True)
     events = events[:SHOWN]
     for e in events:

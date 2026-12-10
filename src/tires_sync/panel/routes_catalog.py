@@ -415,6 +415,10 @@ def register(app) -> None:
         if args.get("own_below") == "1" and has_right("money"):      # «Своя цена ниже закупки» (the owner 2026-12-10): applied own prices only
             below = {r["goods_id"] for r in price_history.below_rows(conn, raw, lambda ids: _bulk_positions(conn, ids)[0])}   # as /catalog/own-below
             items = [i for i in items if i["goods_id"] in below]
+        from .. import supplier_sale
+        on_sale = supplier_sale.active_ids(conn)                     # «Распродажа поставщика» (2026-12-10): the badge and the filter
+        if args.get("sale") == "1":
+            items = [i for i in items if i["goods_id"] in on_sale]
         market_on = MARKET_SHOWN and has_right("money")               # the competitors' prices: the owner's, as the purchase (market.py)
         snaps = market.latest(conn) if market_on else {}
         market_over = market_on and args.get("mk") == "over"
@@ -458,7 +462,7 @@ def register(app) -> None:
                                                          for a, shift in service.account_shifts(conn, i.get("brand", ""), accounts)], ensure_ascii=False)
                     i["own_shifts"] = shifts[i.get("brand", "")]
         on_oth = order_oth.goods_on_oth(conn)                        # our own tyres of refused orders: a mark only, the feed is not touched
-        shown = [dict(i, oth=on_oth.get(i["goods_id"])) for i in shown]
+        shown = [dict(i, oth=on_oth.get(i["goods_id"]), on_sale=i["goods_id"] in on_sale) for i in shown]
         if market_on:
             shown = [dict(i, market=_market_cell(i["price"], snaps.get(i["goods_id"]))) for i in shown]
         if mixed:                                                     # the sets of the rows as drawn (each row enriched once)
@@ -944,6 +948,12 @@ def register(app) -> None:
             data["purchase"] = offer.base_price
             data["own_gone"] = own[2].get(goods_id) == "gone"
             data["own_view"] = own[2].get(goods_id) == "view"
+        if has_right("money"):                                        # «Своя цена с окончанием», «Распродажа поставщика» (2026-12-10)
+            from .. import own_price_end, supplier_sale
+            names = {a["id"]: a["name"] for a in connections.list_accounts(conn)}
+            data["own_ends"] = [dict(e, account=names.get(int(e["key"].partition(":")[0]), e["key"].partition(":")[0]),
+                                     text=own_price_end.end_text(e)) for e in own_price_end.ends_of(conn, goods_id) if not e["ended_at"]]
+            data["supplier_sale"] = next((x for x in supplier_sale.list_sales(conn) if x["goods_id"] == goods_id and not x["ended_day"]), None)
         if has_right("money") and catalog_archive.price_tracked(conn, goods_id):  # the history of the supplier's purchase: who may
             data["price_history"], data["price_history_since"] = catalog_archive.price_history(conn, goods_id)   # see the purchase; of every
                                                                       # supplier the cycle saw (4tochki shown for viewing only too)
@@ -1021,8 +1031,22 @@ def register(app) -> None:
                 gap = own_price_log.below_gap(offers[goods_id].base_price, [value])
                 if gap and form.get("below_ok") != "1":                             # the owner 2026-12-10: below the purchase — asked first
                     raise ValueError(own_price_log.below_text(gap))
+            until_day = str(form.get("until_day") or "").strip()
+            if until_day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_day):
+                raise ValueError("Дата окончания: ДД.ММ.ГГГГ.")
+            if until_day and until_day < now().date().isoformat():
+                raise ValueError("Дата окончания уже прошла.")
+            if form.get("until_stock") == "1" and value is not None and outside:
+                raise ValueError("«Пока не закончится остаток поставщика» — только для позиции из выгрузки поставщика: у этой остатка в выгрузке нет.")
             staging.set_own_price(conn, goods_id, accounts, value, now_iso())
             own_price_log.write_draft_audit(conn, now_iso(), author(), "карточка позиции", [goods_id], value, accounts)
+            if value is not None:                                    # «Своя цена с окончанием» (the owner 2026-12-10): waits for «Применить»
+                from .. import own_price_end
+                kind, number = own_price_value(value)
+                for account in accounts:
+                    own_price_end.set_end(conn, "%d:%s" % (account, goods_id), {kind: number}, until_day, form.get("until_stock") == "1",
+                                          now_iso(), author(), "карточка позиции")
+                conn.commit()
         except (StaleDraftError, ValueError) as err:
             flash(str(err))
             return redirect(_item_path(goods_id))
