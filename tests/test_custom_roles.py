@@ -106,6 +106,16 @@ def _old_can_post(endpoint):
     return endpoint not in common.NEEDS or _old_right(role, common.NEEDS[endpoint])
 
 
+def _old_functions(role):
+    """The functions of «Роли и права» (functions.py, 2026-12-11) a built-in role had before they were switches: an action — «менять» of
+    its section and the right of its forms; «Выгрузить» and a column — whoever sees the page; the owner — all."""
+    from tires_sync import functions
+    if role == "owner":
+        return set(functions.BY_KEY)
+    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (_old_level(role, f.section) >= users.EDIT
+                                                                                  and (f.right is None or _old_right(role, f.right))))}
+
+
 def _outcome(check):
     try:
         got = check()
@@ -175,7 +185,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
             for right in users.RIGHTS:
                 assert common.has_right(right) == _old_right(role, right), (login, as_point, right)
             assert dict(user["perms"]["sections"]) == dict(users.MATRIX[role]["sections"])
-            assert set(user["perms"]["rights"]) == set(users.MATRIX[role]["rights"])
+            assert set(user["perms"]["rights"]) & set(users.RIGHTS) == set(users.MATRIX[role]["rights"])
+            assert set(user["perms"]["rights"]) - set(users.RIGHTS) == _old_functions(role)   # the functions (2026-12-11): as before
     assert checked > 1000                     # every page of the panel, for 9 people
     assert seen == {r.endpoint for r in rules}  # the pages added since too (the calendar, the pipelines, the reviews, the Avito stock…)
     assert {"calendar_page", "orders_pipeline_add", "reviews_page", "connections_stock_push"} <= seen
@@ -304,7 +315,9 @@ def test_own_ticks_over_a_built_in_role_and_a_new_role_drops_them(tmp_path):
     assert _decision(app, "olga", "/orders") == 200                                   # «как в роли»
     users.set_role(conn, "olga", "viewer", None, "", NOW, "owner")
     assert users.get_role(conn, "olga")["own_perms"] == ""
-    assert roles.perms_of(conn, "olga") == {"sections": users.MATRIX["viewer"]["sections"], "rights": frozenset()}
+    assert roles.perms_of(conn, "olga") == roles.effective(conn, {"role": "viewer"})          # the built-in role as is
+    assert roles.perms_of(conn, "olga")["sections"] == users.MATRIX["viewer"]["sections"]
+    assert roles.perms_of(conn, "olga")["rights"] & set(users.RIGHTS) == frozenset()
     texts = [audit_text(a) for a in roles.journal(conn)]
     assert any("личные галочки сброшены" in t for t in texts)
     assert any(t.startswith("Личные права пользователя olga:") and "Товар и фид: смотреть → нет" in t and "+ видеть закупку и прибыль" in t
@@ -327,7 +340,8 @@ def test_own_ticks_never_give_users_to_change_nor_the_keys_and_never_touch_an_ow
         roles.set_user_perms(conn, "boss", {"orders": 0}, {}, NOW, "boss2")
     conn.execute("UPDATE panel_user_role SET perms = '{\"sections\": {\"orders\": 0}, \"rights\": {\"money\": 0}}' WHERE login = 'boss'")
     conn.commit()                                                       # even written by hand: the owner keeps everything
-    assert roles.perms_of(conn, "boss") == {"sections": users.MATRIX["owner"]["sections"], "rights": frozenset(users.MATRIX["owner"]["rights"])}
+    assert roles.perms_of(conn, "boss") == {"sections": users.MATRIX["owner"]["sections"],
+                                            "rights": frozenset(users.MATRIX["owner"]["rights"]) | frozenset(roles.functions.BY_KEY)}
 
 
 # ---- 4. the guards of the owner -----------------------------------------------------------------------------------------------------

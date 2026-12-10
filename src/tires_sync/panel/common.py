@@ -10,7 +10,7 @@ from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
 
-from .. import roles, store, users
+from .. import functions, roles, store, users
 
 
 def get_conn():
@@ -334,6 +334,7 @@ for _section, _endpoints in {
               "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save", "b2b_made_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
+              "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the table «роль × функция» (2026-12-11)
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
              "orders_hint_fold",                        # «Что делать сейчас» folded: one's own setting
@@ -612,7 +613,7 @@ def current_user() -> dict:
             if point is None:
                 end_as_point(login, "invalid")
             else:
-                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms))
+                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, get_conn()))
                 g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         g.user_info = user
     return g.user_info
@@ -691,7 +692,8 @@ def can_post(endpoint: str) -> bool:
         return True
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
-    if section is None or users.level(perms, section) < (users.VIEW if role == "point" and endpoint in VIEW_POSTS else users.EDIT):
+    fn = functions.ENDPOINT_FN.get(endpoint)                # a function of «Роли и права» opens its forms to whoever sees the section
+    if section is None or users.level(perms, section) < (users.VIEW if fn or (role == "point" and endpoint in VIEW_POSTS) else users.EDIT):
         return False
     if role == "point" and endpoint not in POINT_PAGES:
         return False
@@ -699,6 +701,8 @@ def can_post(endpoint: str) -> bool:
         return False
     if section == "analytics" and not users.has_right(perms, "money"):
         return False
+    if fn:
+        return users.has_right(perms, fn)
     return endpoint not in NEEDS or users.has_right(perms, NEEDS[endpoint])
 
 
@@ -798,11 +802,21 @@ def check_access():
                 or (endpoint in POINT_SALE_PAGES and not _own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
     perms = user["perms"]
-    if users.level(perms, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in VIEW_POSTS) else users.VIEW):
+    fn = functions.ENDPOINT_FN.get(endpoint) if request.method == "POST" else None    # «Роли и права → функции» (2026-12-11): the
+    # function replaces «менять» of the section and the right of NEEDS for its forms; by default it is exactly them (functions.default)
+    if users.level(perms, section) < (users.EDIT if request.method == "POST" and not fn and not (role == "point" and endpoint in VIEW_POSTS)
+                                      else users.VIEW):
         abort(403)
     if section == "analytics" and not users.has_right(perms, "money"):
         abort(403)
+    if fn:
+        if not users.has_right(perms, fn):
+            abort(403)
+        return None
     right = NEEDS.get(endpoint)
     if right and request.method == "POST" and not users.has_right(perms, right):
+        abort(403)
+    export = functions.EXPORT_ENDPOINT.get(endpoint)      # «Выгрузить» of a section switched off for the role (on by default)
+    if export and not users.has_right(perms, export):
         abort(403)
     return None

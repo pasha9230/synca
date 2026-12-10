@@ -3,7 +3,7 @@
    the page sent along. Without a script: a plain form (the numbers «№» set the order). With export_any.js: ↑ ↓ instead of the numbers,
    «Все / Ничего / Как в прошлый раз». #}
 {% macro export_button(x, label="Выгрузить", cls="btn btn--secondary", live="", form_id="") %}{# form_id: the page's own inputs join the window with form="…" (the filters of «Изменения цен → Выгрузка») #}{# live: the page changes its filters without a reload (office_catalog.js): the filters are read from the address when sending, these names left out #}
-<details class="menu xport" data-xport>
+{% if x %}<details class="menu xport" data-xport>
 <summary class="{{ cls }}" title="Скачать .xlsx или .csv: выберите поля и их порядок; в файл попадёт то, что сейчас найдено поиском и фильтрами">{{ label }}</summary>
 <div class="menu-list xport-box">
 <form method="get" action="{{ x.action }}"{% if form_id %} id="{{ form_id }}"{% endif %} class="xport-form" data-xport-form data-last="{{ x.last|join(',') }}" data-defaults="{{ x.defaults|join(',') }}"{% if live %} data-live="{{ live }}"{% endif %}>
@@ -17,5 +17,5 @@
 {% endfor %}</ol>
 <fieldset class="xport-fmt"><legend class="label">Формат</legend><label><input type="radio" name="xf" value="xlsx"{% if x.fmt != "csv" %} checked{% endif %}> Excel (.xlsx)</label> <label><input type="radio" name="xf" value="csv"{% if x.fmt == "csv" %} checked{% endif %}> CSV (для Excel, «;»)</label></fieldset>
 <button class="btn btn--primary xport-go" data-xport-go>Скачать</button>
-</form></div></details>
+</form></div></details>{% endif %}
 {% endmacro %}

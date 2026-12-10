@@ -29,7 +29,7 @@
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <label class="field"><span class="label">Срез</span><select class="select" name="g">{% for k, name in (("day", "по дням"), ("week", "по неделям"), ("month", "по месяцам")) %}<option value="{{ k }}"{% if r.group == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary">Показать</button>
-<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a></form>
+{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% if start < cfg.auto_from %}<p class="small muted" style="margin-bottom:var(--s-3)" data-dds-before>Деньги клиентов и закупку панель считает с {{ cfg.auto_from|day }}; до этой даты — только внесённое вручную.</p>{% endif %}
 
 {% if view == "summary" %}

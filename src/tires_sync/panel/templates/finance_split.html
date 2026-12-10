@@ -28,7 +28,7 @@
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <button class="btn btn--primary">Посчитать</button>
-<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a></form>
+{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% else %}
 <p><a class="btn btn--secondary" href="/finance/split?from={{ start }}&to={{ end }}">← К расчёту</a></p>
 {% endif %}

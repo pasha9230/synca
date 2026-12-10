@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Callable, Iterable, List
 
-from flask import current_app, request
+from flask import abort, current_app, request
 
-from .. import export_any
+from .. import export_any, functions
+import dataclasses
 import hashlib
 
 from flask import session
@@ -24,6 +25,22 @@ def money() -> bool:
     return office() and has_right("money")
 
 
+# a column switched per role in «Роли и права» (functions.py): (the section of the Spec, the field) → the function
+FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus"}
+
+
+def allowed(spec: export_any.Spec) -> bool:
+    """«Выгрузить» of this section is on for the person (functions «export_*», on by default)."""
+    fn = functions.of_spec(spec.section)
+    return fn is None or has_right(fn)
+
+
+def _visible(spec: export_any.Spec) -> export_any.Spec:
+    """The spec without the columns a function of the role hides."""
+    hidden = {k for (section, k), fn in FIELD_FN.items() if section == spec.section and not has_right(fn)}
+    return dataclasses.replace(spec, fields=[f for f in spec.fields if f.key not in hidden]) if hidden else spec
+
+
 def mark() -> str:
     """The sign of the window in the address (`xk`): only a choice sent from one's own window is remembered — a link from elsewhere still
     gives the file but never changes «Как в прошлый раз». Derived from the session's token, never the token itself (it would sit in the
@@ -32,7 +49,11 @@ def mark() -> str:
 
 
 def window(spec: export_any.Spec, action: str, carry=None) -> dict:
-    """The window «Выгрузить» of a page: the filters of the page (the address by default) go along with the choice."""
+    """The window «Выгрузить» of a page: the filters of the page (the address by default) go along with the choice. None: «Выгрузить» of
+    the section is switched off for the person (the button is not drawn)."""
+    if not allowed(spec):
+        return None
+    spec = _visible(spec)
     pairs = list(carry if carry is not None else request.args.items(multi=True))
     found = export_any.dialog(spec, money(), office(), action, [(k, v) for k, v in pairs if k != "xk"],
                               export_any.remembered(get_conn(), current_user()["login"], spec))
@@ -40,11 +61,13 @@ def window(spec: export_any.Spec, action: str, carry=None) -> dict:
 
 
 def chosen(spec: export_any.Spec, args=None) -> List[export_any.Field]:
-    return export_any.pick(spec, request.args if args is None else args, money(), office())
+    return export_any.pick(_visible(spec), request.args if args is None else args, money(), office())
 
 
 def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = "", caption: str = "", dated: bool = True, total=None, args=None):
     """The file of the fields asked (or the defaults) from `rows(fields)`; the choice remembered when the window sent it (`x`)."""
+    if not allowed(spec):
+        abort(403)
     args = request.args if args is None else args                      # `args`: an address of before read as the window's (price_tools)
     fields = chosen(spec, args)
     fmt = export_any.fmt_of(args)
