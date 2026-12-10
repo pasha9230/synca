@@ -7,7 +7,8 @@ from urllib.parse import urlencode
 
 from flask import abort, current_app, flash, g, redirect, render_template, request
 
-from .. import finance, finance_dash, finance_dash_more, finance_dash_plan
+from .. import dash_export, finance, finance_dash, finance_dash_more, finance_dash_plan
+from . import export_view
 from ..users import person_name
 from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _who
@@ -46,15 +47,33 @@ def orders_terms(start, end):
 def register(app) -> None:
     app.jinja_env.globals.update(finance_brief=finance_brief, orders_terms=orders_terms)
 
+    def _data(conn, args):
+        chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
+        return finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
+                                      visual=True)
+
+    @app.route(PAGE + "/export")
+    @login_required
+    def finance_dash_export():
+        """«Выгрузить» of a table under a chart (`tb`, dash_export.KEYS) for the period and the slice of the page."""
+        _who()
+        key = request.args.get("tb", "")
+        if key not in dash_export.KEYS:
+            abort(404)
+        charts = _data(get_conn(), request.args)["charts"]
+        try:
+            return export_view.send(dash_export.spec_of(key, charts), lambda fields: dash_export.rows_of(key, charts))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PAGE)
+
     @app.route(PAGE)
     @login_required
     def finance_dash_page():
         _who()
         conn = get_conn()
         args = request.args
-        chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
-        data = finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
-                                      visual=True)
+        data = _data(conn, args)
         today = local_iso()[:10]
         data["more"] = {"headline": finance_dash_more.headline(data), "actions": finance_dash_more.actions(conn, data, today),
                         "flow": finance_dash_more.money_flow(conn, data), "matrix": finance_dash_more.matrix(data)}
@@ -62,7 +81,10 @@ def register(app) -> None:
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}
         return render_template("finance_dash.html", d=data, can_plan=_admin(), slices=finance_dash.SLICES, periods=finance_dash.PERIODS, names=names,
-                               setting_names=finance_dash.SETTING_NAMES, keep=urlencode({k: v for k, v in args.items() if v}))
+                               setting_names=finance_dash.SETTING_NAMES, keep=urlencode({k: v for k, v in args.items() if v}),
+                               xport={key: export_view.window(dash_export.spec_of(key, data["charts"]), PAGE + "/export",
+                                                              [(k, v) for k, v in args.items(multi=True) if v and k != "tb"] + [("tb", key)])
+                                      for key in dash_export.KEYS})
 
     @app.route(PAGE + "/settings", methods=["POST"])
     @login_required

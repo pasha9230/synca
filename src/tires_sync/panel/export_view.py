@@ -39,16 +39,17 @@ def window(spec: export_any.Spec, action: str, carry=None) -> dict:
     return dict(found, mark=mark())
 
 
-def chosen(spec: export_any.Spec) -> List[export_any.Field]:
-    return export_any.pick(spec, request.args, money(), office())
+def chosen(spec: export_any.Spec, args=None) -> List[export_any.Field]:
+    return export_any.pick(spec, request.args if args is None else args, money(), office())
 
 
-def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = "", caption: str = "", dated: bool = True, total=None):
+def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = "", caption: str = "", dated: bool = True, total=None, args=None):
     """The file of the fields asked (or the defaults) from `rows(fields)`; the choice remembered when the window sent it (`x`)."""
-    fields = chosen(spec)
-    fmt = export_any.fmt_of(request.args)
+    args = request.args if args is None else args                      # `args`: an address of before read as the window's (price_tools)
+    fields = chosen(spec, args)
+    fmt = export_any.fmt_of(args)
     data = export_any.write(spec, fields, rows(fields), fmt, caption, total)            # ImportError (no openpyxl): the caller tells it
-    if request.args.get("x") == "1" and session.get("csrf") and request.args.get("xk") == mark():
+    if args.get("x") == "1" and session.get("csrf") and args.get("xk") == mark():
         export_any.remember(get_conn(), current_user()["login"], spec, fields, fmt, now_iso())
     resp = current_app.response_class(data, mimetype=export_any.mimetype(fmt))
     stem = name or spec.filename or spec.section

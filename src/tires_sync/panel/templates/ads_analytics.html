@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% from "_ui.html" import icon %}
 {# «Аналитика рекламы» (the owner 2026-11-12 «как в Roistat»; 2026-12-07 «раздел каша»): the cards of the main figures on top, one block
    of the description, «Фильтры» as in «Заказы», the charts (the days, the brands, the ads without sales), the tree with 7 columns by
@@ -99,12 +100,12 @@
 {# ---- the charts ---- #}
 <div class="dash-grid">
 <section class="dash-card c7" data-chart-card="trend"><div class="dash-card-head"><div><h3>Расход и продажи<span class="help-q" tabindex="0" data-tip="Расход объявлений из таблицы по дням или неделям и шины, проданные по ним. Сумма дней равна «Итого» таблицы.">?</span></h3><div class="dash-hint">Столбцы — расход, линия — проданные шины</div></div>
-<div class="dash-tools"><div class="dash-seg" data-ads-step role="group" aria-label="Шаг"><button type="button" data-s="day" class="on">Дни</button><button type="button" data-s="week">Недели</button></div><button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
+<div class="dash-tools"><div class="dash-seg" data-ads-step role="group" aria-label="Шаг"><button type="button" data-s="day" class="on">Дни</button><button type="button" data-s="week">Недели</button></div>{% if xport %}{{ export_button(xport["days"], cls="dash-tbl") }}{% endif %}<button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
 <div class="dash-box"><canvas id="ads-trend" role="img" aria-label="График расхода и продаж"></canvas></div>
 <div class="dash-table table-x"><table class="table small"><thead><tr><th>День</th><th class="num">Расход</th><th class="num">Продано шин</th></tr></thead><tbody>
 {% for d in data.series %}<tr><td>{{ d.day[8:10] }}.{{ d.day[5:7] }}</td><td class="num">{{ d.spend|money }}</td><td class="num">{{ d.pieces }}</td></tr>{% endfor %}</tbody></table></div></section>
 <section class="dash-card c5" data-chart-card="brands"><div class="dash-card-head"><div><h3>Куда уходит реклама и что приносит<span class="help-q" tabindex="0" data-tip="Бренды по расходу (первые {{ data.brands|length }}): сколько ушло на рекламу и сколько осталось после неё (маржа − расход).">?</span></h3><div class="dash-hint">Бренды по расходу</div></div>
-<div class="dash-tools"><button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
+<div class="dash-tools">{% if xport %}{{ export_button(xport["brands"], cls="dash-tbl") }}{% endif %}<button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
 {% if data.brands %}<div class="dash-legend"><span><i class="s1"></i>Расход</span><span><i class="s2"></i>Прибыль после рекламы</span></div>
 <div class="dash-box"><canvas id="ads-brands" role="img" aria-label="Расход и прибыль по брендам"></canvas></div>
 <div class="dash-table table-x"><table class="table small"><thead><tr><th>Бренд</th><th class="num">Расход</th><th class="num">Продано шин</th><th class="num">На шину</th><th class="num">Прибыль после рекламы</th></tr></thead><tbody>
@@ -122,6 +123,7 @@
 <section class="card ads-table-card">
 <div class="ads-thead"><div class="dash-seg ads-group" role="group" aria-label="Группировка">{% for key, (label, lv) in groupings.items() %}<a href="{{ url(g=lv) }}" class="{{ 'on' if key == grouping else '' }}"{% if key == grouping %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
 <div class="ads-tools">
+{% if xport %}{{ export_button(xport["table"], cls="btn btn--secondary btn--sm") }}{% endif %}
 <details><summary class="btn btn--secondary btn--sm">Группировка: {% for l in data.levels %}{{ levels[l] }}{% if not loop.last %} → {% endif %}{% endfor %}</summary>
 <form method="get" action="/economics/ads" class="ads-pop"><input type="hidden" name="start" value="{{ data.since }}"><input type="hidden" name="end" value="{{ data.until }}"><input type="hidden" name="s" value="{{ data.sort }}">{% if not data.desc %}<input type="hidden" name="d" value="asc">{% endif %}{% if data.query %}<input type="hidden" name="q" value="{{ data.query }}">{% endif %}
 <div class="ads-levels">{% for n in range(levels|length) %}<label for="ads-l{{ n }}" class="small">Уровень {{ n + 1 }}</label><select id="ads-l{{ n }}" name="l" class="select"><option value="">—</option>{% for key, label in levels.items() %}<option value="{{ key }}"{% if data.levels[n] == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endfor %}</div>

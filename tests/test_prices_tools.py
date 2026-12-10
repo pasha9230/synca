@@ -74,7 +74,7 @@ def test_the_export_with_the_fields_chosen(tmp_path):
     app, conn, (first, _) = _app(tmp_path)
     client, _tok = _owner(app)
     page = client.get("/prices/export").get_data(as_text=True)
-    assert 'name="c" value="price_%d"' % first in page and "Наша цена: Сайт" in page
+    assert 'name="xc" value="price_%d"' % first in page and "Наша цена: Сайт" in page
     r = client.get("/prices/export?fmt=xlsx&c=code&c=purchase&c=price_%d&brand=Ikon" % first)
     ws = openpyxl.load_workbook(io.BytesIO(r.data)).active
     rows = list(ws.values)

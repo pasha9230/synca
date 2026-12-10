@@ -8,6 +8,7 @@ from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import connections, price_tools, staging
 from ..config import settings_from_dict
+from . import export_view
 from .common import author, can_post, get_conn, has_right, login_required, now, now_iso
 from .routes_main import context
 
@@ -113,14 +114,20 @@ def register(app) -> None:
             abort(403)
         conn, settings, parsed, _ref = context(app)
         cols = price_tools.columns(conn, settings)
-        fmt = request.args.get("fmt")
-        if fmt not in ("xlsx", "csv"):
-            return render_template("prices_export.html", tab="export", cols=cols, default=price_tools.DEFAULT, f=_filters(request.args))
+        spec = price_tools.export_spec(cols)
         f = _filters(request.args)
-        keys = request.args.getlist("c") or list(price_tools.DEFAULT)
-        head, rows = price_tools.table(cols, price_tools.filtered(parsed.offers, f["q"], f["brand"], f["season"], f["diameter"]), keys)
-        if fmt == "xlsx":
-            return Response(price_tools.to_xlsx(head, rows), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            headers={"Content-Disposition": "attachment; filename=prices.xlsx"})
-        return Response(price_tools.to_csv(head, rows), mimetype="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": "attachment; filename=prices.csv"})
+        args = request.args
+        if args.get("fmt") in ("xlsx", "csv") and not args.get("xf"):    # an address of before (?fmt=…&c=…): the same file, in the fields' order
+            from werkzeug.datastructures import MultiDict
+            asked = set(args.getlist("c") or price_tools.DEFAULT)              # an old address without fields: DEFAULT, as before
+            order = [k for k, _l, _f in cols if k in asked]
+            args = MultiDict([(k, v) for k, v in args.items(multi=True) if k not in ("c", "fmt")] + [("xf", args["fmt"])] + [("xc", k) for k in order])
+        if not args.get("xf"):
+            # the filters are the page's own inputs of the window's form (form="xport-prices"): nothing carried twice
+            return render_template("prices_export.html", tab="export", f=f, xport=export_view.window(spec, EXPORT, []))
+        offers = price_tools.filtered(parsed.offers, f["q"], f["brand"], f["season"], f["diameter"])
+        try:
+            return export_view.send(spec, lambda fields: price_tools.export_rows(cols, offers, [x.key for x in fields]), "prices", dated=False, args=args)
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(EXPORT)

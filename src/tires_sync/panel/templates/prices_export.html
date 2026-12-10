@@ -1,18 +1,18 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {# «Изменения цен → Выгрузка» (routes_prices_tools, price_tools.columns; the owner 2026-12-10). Read-only. #}
 {% block title %}Выгрузка · Изменения цен · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Изменения цен</h1><p class="sub">Выгрузка цен и позиций: отметьте нужные поля и формат.</p></div></header>
 {% include "_prices_tabs.html" %}
 <section class="card"><div class="card-body stack">
-<form method="get" action="/prices/export" class="stack" data-prices-export>
-<fieldset class="field"><legend class="label">Поля</legend><div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for key, label, _fn in cols %}<label><input type="checkbox" name="c" value="{{ key }}"{% if key in default or key.startswith("price_") %} checked{% endif %}> {{ label }}</label>{% endfor %}</div></fieldset>
+<div class="stack" data-prices-filter>
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
-<label class="field"><span class="label">Поиск</span><input class="input" name="q" value="{{ f.q }}" placeholder="название или код"></label>
-<label class="field"><span class="label">Бренд</span><input class="input" name="brand" value="{{ f.brand }}"></label>
-<label class="field"><span class="label">Сезон</span><select class="input" name="s"><option value="">все</option>{% for k, v in [("winter", "зима"), ("summer", "лето"), ("all", "всесезонные")] %}<option value="{{ k }}"{% if f.season == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-<label class="field" style="max-width:90px"><span class="label">R</span><input class="input" name="d" inputmode="numeric" value="{{ f.diameter or '' }}"></label></div>
-<div class="row" style="gap:var(--s-2)"><button class="btn btn--primary" name="fmt" value="xlsx">Скачать .xlsx</button><button class="btn btn--secondary" name="fmt" value="csv">Скачать .csv</button></div>
+<label class="field"><span class="label">Поиск</span><input class="input" form="xport-prices" name="q" value="{{ f.q }}" placeholder="название или код"></label>
+<label class="field"><span class="label">Бренд</span><input class="input" form="xport-prices" name="brand" value="{{ f.brand }}"></label>
+<label class="field"><span class="label">Сезон</span><select class="input" form="xport-prices" name="s"><option value="">все</option>{% for k, v in [("winter", "зима"), ("summer", "лето"), ("all", "всесезонные")] %}<option value="{{ k }}"{% if f.season == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="max-width:90px"><span class="label">R</span><input class="input" form="xport-prices" name="d" inputmode="numeric" value="{{ f.diameter or '' }}"></label></div>
 <p class="muted xs">Без фильтра — все позиции выгрузки. Цены за 1 шт.; «Наша цена» — по каждому аккаунту и сайту.</p>
-</form></div></section>
+</div>
+<div class="row" data-prices-export>{{ export_button(xport, label="Выгрузить: выбрать поля и формат", cls="btn btn--primary", form_id="xport-prices") }}</div></div></section>
 {% endblock %}
