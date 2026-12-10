@@ -80,7 +80,7 @@ def test_the_page_gives_the_file_to_a_logged_in_manager_with_the_filters_and_a_b
     assert [r[3] for r in list(sheet(resp.get_data()).iter_rows(values_only=True))[1:]] == ["Иван"]
     page = client.get("/orders?q=Иван").get_data(as_text=True)
     # «Выгрузить» (export_any, 2026-12-10): the window carries the filters of the page
-    assert 'action="/orders/export"' in page and '<input type="hidden" name="q" value="Иван">' in page and ">Выгрузить</summary>" in page
+    assert 'action="/orders/export"' in page and 'name="q" value="Иван" data-xport-carry' in page and ">Выгрузить</summary>" in page
 
 
 def test_a_machine_without_the_excel_library_gets_a_message_not_an_error_page(tmp_path, monkeypatch):
