@@ -15,7 +15,9 @@ NOW = "2026-10-12T12:00:00"
 COVERED = {"placed_client", "placed_manager", "intercity_placed", "intercity_shipped", "arrived", "reserve_client", "autosend_ask",
            "autosend_deal", "oth_point", "oth_ask", mt.WAIT_FOUND, mt.WAIT_ANALOG, mt.RESERVE_CLARIFY, mt.REVIEW_ASK, mt.RESERVE_ASK,
            mt.ASK_NUMBER, mt.MOVED_NOTE, mt.CALL_CLIENT, mt.AGREE_DUE, mt.HANDOVER_REMIND, mt.RETURN_STATUS, mt.RETURN_ASK, mt.RETURN_AGREED,
-           mt.UNAGREED, mt.UNTOLD_POINT}                  # each is switched off by a test below (off() refuses any other)
+           mt.UNAGREED, mt.UNTOLD_POINT,
+           mt.BOT_ACCEPTED, mt.BOT_PLACED, mt.BOT_ARRIVED, mt.BOT_DONE}   # each is switched off by a test below (off() refuses any other);
+#                                                    the bot's four: tests/test_bot.py (test_the_bots_texts_switched_off_never_go)
 
 
 def off(conn, *keys):
