@@ -74,16 +74,14 @@ class _Settings:
         self.conn = conn
         self.versions = [(r[0], r[1]) for r in conn.execute("SELECT id, created FROM settings_version ORDER BY id")]
         self.cache: Dict[int, object] = {}
+        self._created = [created for _, created in self.versions]
 
     def at(self, when_utc: str):
-        vid = None
-        for version_id, created in self.versions:
-            if created <= when_utc:
-                vid = version_id
-            else:
-                break
-        if vid is None:
+        import bisect
+        n = bisect.bisect_right(self._created, when_utc)
+        if n == 0:
             return None
+        vid = self.versions[n - 1][0]
         if vid not in self.cache:
             import json
             raw = json.loads(self.conn.execute("SELECT json FROM settings_version WHERE id = ?", (vid,)).fetchone()[0])
@@ -148,8 +146,8 @@ def build(conn, offer, account_names: Optional[Dict[int, str]] = None) -> dict:
                        "was": own_text(r["was"]), "now": own_text(r["now"]), "author": who, "source": r["source"],
                        "below": _below(r["now"], purchase.at(msk(r["at"])))})
     brand_start = ""
-    for created, field, old, new, author, source, status in conn.execute(
-            "SELECT created, field, old_value, new_value, author, source, status FROM brand_pricing_log WHERE pkey = ? AND status IN"
+    for created, field, old, new, author, source, status in conn.execute(     # a planned % counts from when it was applied
+            "SELECT COALESCE(NULLIF(applied_at, ''), created), field, old_value, new_value, author, source, status FROM brand_pricing_log WHERE pkey = ? AND status IN"
             " ('start', 'done') ORDER BY id", (pkey,)):
         if status == "start":
             brand_start = brand_start or created
@@ -224,8 +222,14 @@ def below_xlsx(rows: List[dict]) -> bytes:
     ws.title = "Ниже закупки"
     ws.append(["Позиция", "Код", "Аккаунт", "Своя цена", "Цена, ₽", "Закупка, ₽", "Разница, ₽", "Когда поставлена", "Кто", "Как"])
     for r in rows:
-        ws.append([r["name"], r["code"], r["account"], r["own"], r["price"], r["purchase"], r["diff"], r["at"].replace("T", " "), r["author"],
-                   r["source"]])
+        ws.append([_cell(r["name"]), _cell(r["code"]), _cell(r["account"]), r["own"], r["price"], r["purchase"], r["diff"],
+                   r["at"].replace("T", " "), _cell(r["author"]), _cell(r["source"])])
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
+
+
+def _cell(text) -> str:
+    """A text cell of Excel never read as a formula («=…», «+…», «-…», «@…»)."""
+    text = str(text or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text

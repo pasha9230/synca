@@ -413,7 +413,7 @@ def register(app) -> None:
                      if k.partition(":")[0].isdigit() and int(k.partition(":")[0]) in feed_ids}
             items = [i for i in items if i["goods_id"] in keyed]
         if args.get("own_below") == "1" and has_right("money"):      # «Своя цена ниже закупки» (the owner 2026-12-10): applied own prices only
-            below = {r["goods_id"] for r in price_history.below_rows(conn, raw, lambda ids: {g: parsed.offers[g] for g in ids if g in parsed.offers})}
+            below = {r["goods_id"] for r in price_history.below_rows(conn, raw, lambda ids: _bulk_positions(conn, ids)[0])}   # as /catalog/own-below
             items = [i for i in items if i["goods_id"] in below]
         market_on = MARKET_SHOWN and has_right("money")               # the competitors' prices: the owner's, as the purchase (market.py)
         snaps = market.latest(conn) if market_on else {}
@@ -1142,6 +1142,12 @@ def register(app) -> None:
         amount = ("%+g %%" % op["delta"]).replace(".", ",") if op["unit"] == "pct" else "%+d ₽" % op["delta"]
         return "Своя цена %s %s" % (amount.replace("-", "−"), "от закупки" if op["base"] == "purchase" else "от своей цены")
 
+    def _below_gap(offers, changes) -> int:
+        """The rubles the lowest own price of a press is under today's purchase (own_price_log.below_gap): the preview shows «Да, ниже
+        закупки» and «В черновик» asks it by the same count."""
+        return max([own_price_log.below_gap(offers[k.partition(":")[2]].base_price, [v])
+                    for k, v in changes.items() if v and k.partition(":")[2] in offers] or [0])
+
     @app.route("/catalog/own-price/bulk", methods=["POST"])
     @login_required
     def catalog_own_price_bulk():
@@ -1190,7 +1196,7 @@ def register(app) -> None:
                     rows = own_bulk.rows(conn, general, offers, purchases, result["set"], gone, float(get_active(conn)[1]["pct_limit"]))
                     for r in rows:
                         r["view"] = away.get(r["goods_id"]) == "view"
-                    return render_template("catalog_own_bulk.html", rows=rows, shown=BULK_ROWS_SHOWN, below_any=any("ниже закупки" in r["why"] for r in rows), result=result, op_text=_op_text(op),
+                    return render_template("catalog_own_bulk.html", rows=rows, shown=BULK_ROWS_SHOWN, below_any=_below_gap(offers, result["set"]) > 0, result=result, op_text=_op_text(op),
                                            plan=own_bulk.fingerprint(result["set"]), positions=len({r["goods_id"] for r in rows}),
                                            gone=len(gone), view=len(away) - len(gone), other=len(other), skips=own_bulk.SKIPS, back=back, own_price_text=service.own_price_text,
                                            fields=[(k, v) for k, v in form.items(multi=True) if k not in ("csrf", "step", "plan")])
@@ -1203,8 +1209,7 @@ def register(app) -> None:
                     if own_bulk.fingerprint(result["set"]) != form.get("plan", ""):
                         raise staging.DraftChangedError("Цены изменились после просмотра «было → стало» (другая вкладка, другой человек или "
                                                         "новая выгрузка): ничего не записано, посмотрите ещё раз.")
-                    gap = max([own_price_log.below_gap(offers[k.partition(":")[2]].base_price, [v])
-                               for k, v in result["set"].items() if v and k.partition(":")[2] in offers] or [0])
+                    gap = _below_gap(offers, result["set"])
                     if gap and form.get("below_ok") != "1":                     # the owner 2026-12-10: below the purchase — asked first
                         raise ValueError(own_price_log.below_text(gap))
                     done.update(result)

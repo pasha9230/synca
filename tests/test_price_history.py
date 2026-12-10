@@ -155,3 +155,10 @@ def test_a_point_or_viewer_without_money_does_not_see_the_history(tmp_path):
         session.clear()
     assert client.get("/catalog/item/100/price-history").status_code in (302, 401, 403)
     assert client.get("/catalog/own-below.xlsx").status_code in (302, 401, 403)
+
+
+def test_plain_words_of_the_sources_and_excel_cells_are_never_formulas():
+    from tires_sync import price_history
+    assert own_price_log.source_text("запланированные наценки брендов (2)") == "Наценки брендов по дате («Действует с»)"
+    assert own_price_log.source_text("rollback to 7") == "Откат настроек к версии 7"
+    assert price_history._cell("=HYPERLINK(1)") == "'=HYPERLINK(1)" and price_history._cell("Ikon") == "Ikon"

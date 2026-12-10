@@ -34,7 +34,7 @@ def source_text(note: str) -> str:
         return "«Применить» черновика №%s" % note[6:]
     if note.startswith("rollback to "):
         return "Откат настроек к версии %s" % note[12:]
-    if note.startswith("план:"):
+    if note.startswith("план:") or note.startswith("запланированные наценки"):
         return "Наценки брендов по дате («Действует с»)"
     if note == "initial":
         return "Начальные настройки"
@@ -46,7 +46,8 @@ def sync(conn) -> int:
     first version's own prices are rows with was = NULL and source «Начальные настройки». Returns the rows written."""
     written = 0
     while True:
-        conn.commit()
+        if conn.in_transaction:
+            conn.commit()
         conn.execute("BEGIN IMMEDIATE")
         try:
             last = int(store.get_state(conn, STATE) or 0)
