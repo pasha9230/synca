@@ -67,3 +67,31 @@ def test_the_journal_by_default_as_before_and_the_fields_chosen(tmp_path):
     assert resp.mimetype == "text/csv" and resp.get_data().decode("utf-8-sig").splitlines()[:2] == ["Статья", "Домен"]
     assert 'action="/finance/ledger/export.xlsx"' in client.get("/finance/ledger?from=2026-11-01&to=2026-11-30").get_data(as_text=True)
     assert finance.list_expenses(conn, "2026-11-01", "2026-11-30")                       # read only
+
+
+def test_km_the_fields_chosen_and_the_bonus_only_with_the_right_on_money(tmp_path):
+    from test_km_section import app_with_orders, done, person
+    app, conn = app_with_orders(tmp_path)
+    one = done(conn)
+    owner = app.test_client()
+    login(owner)
+    got = rows_of(owner.get("/orders/km/export.xlsx?xc=pieces&xc=number&xc=bonus").get_data())
+    assert got[0] == ["Шт", "№ MIM", "Ожидаемый бонус ₽"] and got[-1][:2] == [sum(r[0] for r in got[1:-1]), "Итого"]
+    chats, _ = person(app, "chats")
+    head = rows_of(chats.get("/orders/km/export.xlsx").get_data())[0]
+    assert head == ["№ MIM", "Заказ", "Дата", "Точка", "Позиции", "Шт", "Этап", "Ждёт, дн", "Строка таблицы"]      # no bonus without money
+    assert rows_of(chats.get("/orders/km/export.xlsx?xc=bonus&xc=note&xc=id").get_data())[0] == ["Заказ"]
+    assert rows_of(owner.get("/orders/km/done.xlsx?xc=who&xc=number").get_data())[0] == ["Кто", "№ MIM"]
+
+
+def test_stock_every_row_of_the_filter_the_fields_chosen_never_a_point(tmp_path):
+    from test_mypoint import manager
+    from test_stock_places import setup, world
+    from tires_sync import stock_places as sp
+    app, client, tok, conn, alpha, test_point = setup(tmp_path)
+    world(conn, alpha, test_point)
+    got = rows_of(client.get("/stock/export?kind=transit&xc=qty&xc=kind&xc=name").get_data())
+    want = sp.narrow(sp.rows(conn, kinds=["transit"]), sp.Filters(kind="transit"))
+    assert got[0] == ["Шт.", "Место", "Позиция"] and len(got) - 1 == len(want) and {r[1] for r in got[1:]} == {"В пути"}
+    assert 'action="/stock/export"' in client.get("/stock").get_data(as_text=True)
+    assert manager(app, conn, alpha).get("/stock/export").status_code == 403

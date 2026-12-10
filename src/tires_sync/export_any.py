@@ -111,7 +111,18 @@ def _csv_cell(value) -> str:
     return text
 
 
-def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: str = "") -> bytes:
+def _total_row(fields: Sequence[Field], total: Optional[dict]) -> Optional[list]:
+    """«Итого» (a file of before had it): the totals of the fields that have one; «Итого» in the first column without a total of its own."""
+    if not total:
+        return None
+    values = [total.get(f.key) for f in fields]
+    free = next((i for i, v in enumerate(values) if v is None), None)
+    if free is not None:
+        values[free] = "Итого"
+    return values
+
+
+def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: str = "", total: Optional[dict] = None) -> bytes:
     import openpyxl
     from openpyxl.styles import Font
     book = openpyxl.Workbook()
@@ -126,8 +137,8 @@ def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: st
         cell.value = _text(f.label)
         cell.data_type = "s"                                             # an own field named «=…»: a text too
         cell.font = Font(bold=True)
-    for row in rows:
-        values = [row.get(f.key) for f in fields]
+    last = _total_row(fields, total)
+    for values in [[row.get(f.key) for f in fields] for row in rows] + ([last] if last else []):
         sheet.append([None] * len(values))
         for column, value in enumerate(values, start=1):
             cell = sheet.cell(row=sheet.max_row, column=column)
@@ -136,6 +147,9 @@ def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: st
             else:
                 cell.value = _text("" if value is None else ("да" if value is True else "нет" if value is False else value))
                 cell.data_type = "s"                                     # a text, never a formula, whatever it starts with
+    if last:
+        for cell in sheet[sheet.max_row]:
+            cell.font = Font(bold=True)
     for index, f in enumerate(fields, start=1):
         sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = f.width
     sheet.freeze_panes = "A%d" % (head + 1)
@@ -144,19 +158,22 @@ def _xlsx(title: str, fields: Sequence[Field], rows: Iterable[dict], caption: st
     return out.getvalue()
 
 
-def _csv(fields: Sequence[Field], rows: Iterable[dict]) -> bytes:
+def _csv(fields: Sequence[Field], rows: Iterable[dict], total: Optional[dict] = None) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";", lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
     writer.writerow([_csv_cell(f.label) for f in fields])
     for row in rows:
         writer.writerow([_csv_cell(row.get(f.key)) for f in fields])
+    last = _total_row(fields, total)
+    if last:
+        writer.writerow([_csv_cell(v) for v in last])
     return ("﻿" + out.getvalue()).encode("utf-8")                   # the BOM: Excel reads the Cyrillic right
 
 
-def write(spec: Spec, fields: Sequence[Field], rows: Iterable[dict], fmt: str, caption: str = "") -> bytes:
-    """The file: a header of the labels, a row a dict (a missing key — an empty cell); `caption` — a line above the header (.xlsx only).
-    ImportError (no openpyxl) for .xlsx only."""
-    return _csv(fields, rows) if fmt == "csv" else _xlsx(spec.title, fields, rows, caption)
+def write(spec: Spec, fields: Sequence[Field], rows: Iterable[dict], fmt: str, caption: str = "", total: Optional[dict] = None) -> bytes:
+    """The file: a header of the labels, a row a dict (a missing key — an empty cell); `caption` — a line above the header (.xlsx only);
+    `total` — the last line «Итого» ({key: total}). ImportError (no openpyxl) for .xlsx only."""
+    return _csv(fields, rows, total) if fmt == "csv" else _xlsx(spec.title, fields, rows, caption, total)
 
 
 def mimetype(fmt: str) -> str:

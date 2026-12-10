@@ -43,11 +43,11 @@ def chosen(spec: export_any.Spec) -> List[export_any.Field]:
     return export_any.pick(spec, request.args, money(), office())
 
 
-def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = "", caption: str = "", dated: bool = True):
+def send(spec: export_any.Spec, rows: Callable[[List[export_any.Field]], Iterable[dict]], name: str = "", caption: str = "", dated: bool = True, total=None):
     """The file of the fields asked (or the defaults) from `rows(fields)`; the choice remembered when the window sent it (`x`)."""
     fields = chosen(spec)
     fmt = export_any.fmt_of(request.args)
-    data = export_any.write(spec, fields, rows(fields), fmt, caption)            # ImportError (no openpyxl): the caller tells it
+    data = export_any.write(spec, fields, rows(fields), fmt, caption, total)            # ImportError (no openpyxl): the caller tells it
     if request.args.get("x") == "1" and session.get("csrf") and request.args.get("xk") == mark():
         export_any.remember(get_conn(), current_user()["login"], spec, fields, fmt, now_iso())
     resp = current_app.response_class(data, mimetype=export_any.mimetype(fmt))
