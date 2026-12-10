@@ -1045,6 +1045,24 @@ CREATE TABLE IF NOT EXISTS task_type (
 -- «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04): one row per field of a brand's % («BRAND|season»,
 -- pct_small/pct_large): start (the value when the journal began, valid_from ''), done, planned («Действует с» in the future), cancelled.
 -- Only added and moved planned → done/cancelled; the settings stay where they were (settings_version), nothing of them is changed here.
+-- «Распродажа поставщика» (supplier_sale.py, the owner 2026-12-10): from valid_from to ended_day (the stock ended; '' — holds) the purchase
+-- of goods_id is sale_price. own_price_end (own_price_end.py): an own price that ends by itself «до даты» / «пока есть остаток поставщика»,
+-- `value` — the own price it belongs to (JSON). New tables only.
+CREATE TABLE IF NOT EXISTS supplier_sale (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+    list_name TEXT NOT NULL DEFAULT '', discount_pct REAL, base_price REAL, sale_price REAL NOT NULL, mode TEXT NOT NULL,
+    own_price TEXT NOT NULL DEFAULT '{}', valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL, batch TEXT NOT NULL DEFAULT '',
+    ended_day TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT '', cancelled_at TEXT NOT NULL DEFAULT '',
+    cancelled_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS supplier_sale_goods ON supplier_sale (goods_id);
+CREATE TABLE IF NOT EXISTS own_price_end (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, goods_id TEXT NOT NULL, value TEXT NOT NULL, until_day TEXT NOT NULL DEFAULT '',
+    until_stock INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, author TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    ended_at TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS own_price_end_open ON own_price_end (ended_at, key);
+CREATE INDEX IF NOT EXISTS own_price_end_goods ON own_price_end (goods_id);
 CREATE TABLE IF NOT EXISTS brand_pricing_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, pkey TEXT NOT NULL, field TEXT NOT NULL, old_value REAL, new_value REAL,
     valid_from TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',

@@ -444,6 +444,8 @@ def create_app(config: dict) -> Flask:
     routes_orders.register(app)
     routes_order_cleanup.register(app)
     routes_km.register(app)
+    from . import routes_supplier_sale
+    routes_supplier_sale.register(app)
     routes_supplier_mail.register(app)
     routes_order_bulk.register(app)
     routes_chats.register(app)

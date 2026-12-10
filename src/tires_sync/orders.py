@@ -1084,8 +1084,10 @@ def item_money(item: dict, pricing: Optional[dict] = None, day: Optional[str] = 
     day of the order (the brand's % in force then, the owner 2026-12-04)."""
     terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"),
                                day)
-    return economics.unit(float(item["supplier_price"]), float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
-                          float(item["promo_pct"]), int(item["qty"]))
+    from .supplier_sale import purchase_of                   # a supplier's sale: its price is the purchase (the owner 2026-12-10)
+    price, clearance = purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]))
+    return economics.unit(price, float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
+                          float(item["promo_pct"]), int(item["qty"]), clearance=clearance)
 
 
 def _item(row, pricing: Optional[dict] = None, days: Optional[Dict[int, str]] = None) -> dict:
@@ -1109,7 +1111,7 @@ def _order_days(conn, ids) -> Dict[int, str]:
 
 def list_items(conn, card_id) -> List[dict]:
     pricing = calc_terms.pricing_of(conn)
-    days = _order_days(conn, [card_id]) if card_id is not None and getattr(pricing, "has_changes", False) else {}
+    days = _order_days(conn, [card_id]) if card_id is not None and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
     return [_item(row, pricing, days) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
@@ -1118,7 +1120,7 @@ def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
     pricing = calc_terms.pricing_of(conn) if ids else {}
-    days = _order_days(conn, ids) if ids and getattr(pricing, "has_changes", False) else {}
+    days = _order_days(conn, ids) if ids and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):

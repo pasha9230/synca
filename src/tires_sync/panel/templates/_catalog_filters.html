@@ -113,14 +113,14 @@
 {% if m.mixed %}{{ mixed_control }}{% endif %}
 <div class="oc-filter-actions">
 <details class="oc-advanced">
-{% set active = (1 if m.price_from is not none or m.price_to is not none else 0) + m.runflat|int + m.commercial|int + own_only|int %}
+{% set active = (1 if m.price_from is not none or m.price_to is not none else 0) + m.runflat|int + m.commercial|int + own_only|int + (request.args.get("sale") == "1")|int %}
 <summary class="btn btn--link"><span class="oc-filter-arrow">{{ icon("chev") }}</span><span data-oc-expand>Все фильтры</span><span data-oc-collapse>Скрыть</span><b data-oc-filter-count{% if not active %} hidden{% endif %}> · {{ active }}</b></summary>
 <div class="oc-row oc-advanced-fields">
 <label class="field"><span class="label">Цена от, ₽</span><input class="input input--num" name="pf" value="{{ m.price_from if m.price_from is not none else "" }}" inputmode="numeric" maxlength="7" data-oc-num></label>
 <label class="field"><span class="label">Цена до, ₽</span><input class="input input--num" name="pt" value="{{ m.price_to if m.price_to is not none else "" }}" inputmode="numeric" maxlength="7" data-oc-num></label>
 <label class="btn btn--secondary oc-filter-option"><input type="checkbox" name="rf" value="1"{% if m.runflat %} checked{% endif %}><span>RunFlat</span></label>
 <label class="btn btn--secondary oc-filter-option"><input type="checkbox" name="commercial" value="1"{% if m.commercial %} checked{% endif %}><span>Коммерческая</span></label>
-{% if show_money %}<label class="btn btn--secondary oc-filter-option"><input type="checkbox" name="own" value="1"{% if own_only %} checked{% endif %}><span>Ручные цены</span></label>{% endif %}
+{% if show_money %}<label class="btn btn--secondary oc-filter-option"><input type="checkbox" name="own" value="1"{% if own_only %} checked{% endif %}><span>Ручные цены</span></label><label class="btn btn--secondary oc-filter-option" title="Позиции распродажи поставщика"><input type="checkbox" name="sale" value="1"{% if request.args.get("sale") == "1" %} checked{% endif %}><span>Распродажа</span></label>{% endif %}
 </div>
 </details>
 <div id="oc-filter-reset" class="oc-reset-row" data-oc-live>

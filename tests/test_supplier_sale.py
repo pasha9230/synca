@@ -1,0 +1,196 @@
+"""«Распродажа поставщика» и «Своя цена с окончанием» (владелец 2026-12-10). Все позиции и цены вымышленные.
+
+Правило денег владельца: закупка распродажной позиции = цена распродажи; бонуса и скидки бренда нет, наш ЕЖ остаётся.
+Эталон: продажа 11 960, цена распродажи 9 668,97, ЕЖ 10 % → (11 960 − 9 668,97) + 966,90 = 3 257,93 ₽/шт."""
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+from panel_helpers import login, post
+from test_own_price import NOW, _app
+from test_terms_kind import set_pricing
+from test_webmim_create import point
+from tires_sync import (calc_terms, economics, km_queue, order_sheet, orders, own_price_end, staging, store, supplier_sale,
+                        terms as terms_store, users)
+from tires_sync.settings_store import active_settings, get_active
+
+
+@pytest.fixture(autouse=True)
+def cheap_hashes(monkeypatch):
+    monkeypatch.setattr(users, "HASH_METHOD", "pbkdf2:sha256:1000")
+
+
+LIST = ("Наименование\tСкидка, %\tЦена\tЦена распр\n"
+        "Ikon Tyres  205/55/16  T 94 Test Model  XL Ш.\t19\t5000\t4 050,00\n"
+        "Нетакого  999/99/99  T 1 Nothing\t19\t1000\t810\n"
+        "строка без чисел\n")
+
+
+# --- список MIM --------------------------------------------------------------------------------------------------------------------
+
+def test_the_list_of_mim_is_read_as_it_is_sent():
+    rows, bad = supplier_sale.parse(LIST)
+    assert [(r["name"], r["discount"], r["base"], r["sale"]) for r in rows] == [
+        ("Ikon Tyres  205/55/16  T 94 Test Model  XL Ш.", 19.0, 5000.0, 4050.0), ("Нетакого  999/99/99  T 1 Nothing", 19.0, 1000.0, 810.0)]
+    assert bad == ["строка без чисел"]
+    rows, _ = supplier_sale.parse("Бренд 255/60/19 T 113 Модель\t11937\t9 668,97")
+    assert rows[0]["discount"] is None and rows[0]["sale"] == 9668.97
+
+
+# --- одна функция закупки и прибыли ---------------------------------------------------------------------------------------------------
+
+def test_profit_parts_of_a_sale_has_no_bonus_nor_discount_only_ezh():
+    parts = calc_terms.profit_parts(9668.97, 11960, 5.0, 10.0, discount_pct=2.0, clearance=True)
+    assert round(parts["profit"], 2) == 3257.93 and parts["bonus"] == 0 and round(parts["ezh"], 2) == 966.90 and parts["cost"] == 9668.97
+    assert round(calc_terms.profit_parts(9668.97, 11960, 5.0, 10.0)["profit"], 2) == 3741.38           # без флага — как раньше
+
+
+def test_the_sale_price_is_the_purchase_only_while_the_sale_holds():
+    class P(dict):
+        pass
+    p = P()
+    p.sales = {"500": [("2026-12-01", "2026-12-20", 9668.97)]}
+    assert supplier_sale.purchase_of(p, "500", "2026-12-10", 13762.98) == (9668.97, True)
+    assert supplier_sale.purchase_of(p, "500", "2026-11-30", 13762.98) == (13762.98, False)
+    assert supplier_sale.purchase_of(p, "500", "2026-12-21", 13762.98) == (13762.98, False)
+    assert supplier_sale.purchase_of(p, "501", "2026-12-10", 13762.98) == (13762.98, False)
+    assert supplier_sale.purchase_of({}, "500", "2026-12-10", 13762.98) == (13762.98, False)
+
+
+def _sale_order(conn):
+    set_pricing(conn, {"IKON|winter": {"pct_small": -3.0, "pct_large": -4.0}})                    # уценка бренда: бонусный бренд
+    calc_terms.add_term(conn, {"brand_key": "IKON", "season": "winter", "radius": "", "supplier_pct": "5", "our_pct": "10",
+                               "valid_from": "2026-11-01"}, NOW, "owner")
+    conn.execute("INSERT INTO supplier_sale (goods_id, code, name, sale_price, mode, valid_from, created, author) VALUES "
+                 "('500', 'TS90001', 'Ikon 255/60/19', 9668.97, 'keep', '2026-12-01', '2026-12-01T09:00:00', 'owner')")
+    conn.commit()
+    orders.ensure_pipeline(conn, "2026-11-01T10:00:00")
+    card = orders.create_card(conn, {"client_name": "Пётр", "client_phone": "+7 900 000-00-02", "delivery_date": "2026-12-12",
+                                     "point_id": point(conn), "tags": "тест"}, "2026-12-10T12:00:00", "o")
+    kept = economics.pick_terms(terms_store.list_terms(conn), "IKON", "winter", 19, "2026-12-10")
+    orders.add_item(conn, card, goods_id="500", name="Ikon 255/60 R19 тест", brand_key="IKON", season="winter", diameter=19, territory="",
+                    qty=1, sale_unit=11960.0, supplier_price=13762.98, terms=kept, fee_pct=0.0, promo_pct=0.0, now="2026-12-10T12:00:00",
+                    author="o")
+    return card
+
+
+def test_the_reference_profit_of_a_sale_position_everywhere(tmp_path):
+    app, conn, _ = _app(tmp_path)
+    card = orders.get_card(conn, _sale_order(conn))
+    line = calc_terms.for_card(conn, card)                                                          # карточка заказа
+    assert (line["purchase"], line["bonus"], line["ezh"], line["profit"]) == (9668.97, 0.0, 966.9, 3257.93)
+    assert list(order_sheet._profits(conn, card, True).values()) == [(3257.93, 27.2, 0.0, 966.9)]   # Google-таблица
+    rows = order_sheet.card_rows(conn, card, "2026-12-10T12:00:00")
+    assert [r["Цена MIM"] for r in rows.values()] == [9668.97]
+    assert round(card["items"][0]["money"]["margin"], 2) == 3257.93 and card["items"][0]["money"]["bonus"] == 0      # деньги позиции
+    km = km_queue.bonus(conn, card)                                                                 # «Списание КМ»: бонуса нет
+    assert km["sum"] is None and km["why"] == {"распродажа поставщика: без бонуса": 1}
+
+
+def test_an_order_before_the_sale_keeps_its_purchase(tmp_path):
+    app, conn, _ = _app(tmp_path)
+    card_id = _sale_order(conn)
+    conn.execute("UPDATE supplier_sale SET valid_from = '2026-12-11'")
+    conn.commit()
+    line = calc_terms.for_card(conn, orders.get_card(conn, card_id))
+    assert line["purchase"] == 13762.98 and line["bonus"] == 688.15
+
+
+# --- своя цена с окончанием ---------------------------------------------------------------------------------------------------------
+
+class O:
+    def __init__(self, stock):
+        self.stock, self.name, self.name_orig, self.code = stock, "Ikon test", "Ikon test", "TS1"
+
+
+def test_an_own_price_ends_when_the_suppliers_stock_ends(tmp_path):
+    app, conn, (first, second) = _app(tmp_path)
+    key = "%d:100" % first
+    own_price_end.set_prices(conn, {key: {"price": 4000}}, NOW, "owner", "тест", until_stock=True, source="тест")
+    assert active_settings(conn).price_overrides[key] == ("price", 4000)
+    staging.set_own_price(conn, "101", [second], {"price": 7000}, NOW)                              # чужой черновик остаётся
+    told = []
+    assert own_price_end.run(conn, {"100": O(3)}, (), NOW, "2026-12-10", told.append) == []          # остаток есть — ничего
+    lines = own_price_end.run(conn, {"100": O(0)}, (), NOW, "2026-12-10", told.append)
+    assert len(lines) == 1 and "остаток поставщика 0" in lines[0] and told and "Своя цена закончилась" in told[0]
+    assert key not in active_settings(conn).price_overrides
+    assert staging.summary(conn)["changes"]["price_overrides"] == {"%d:101" % second: {"price": 7000}} and not staging.summary(conn)["stale"]
+    assert own_price_end.open_ends(conn) == {}
+    assert conn.execute("SELECT 1 FROM audit WHERE action = 'own_price_ended'").fetchone()
+
+
+def test_an_end_does_not_touch_a_price_changed_by_hand_nor_a_supplier_not_read(tmp_path):
+    app, conn, (first, _) = _app(tmp_path)
+    key = "%d:100" % first
+    own_price_end.set_prices(conn, {key: {"price": 4000}}, NOW, "owner", "тест", until_stock=True)
+    assert own_price_end.due(conn, {}, (1,), "2026-12-10") == {}                                     # выгрузка не прочитана — не «ушла»
+    own_price_end.change_prices(conn, {key: {"price": 4500}}, NOW, "owner", "руками")
+    conn.commit()
+    assert own_price_end.run(conn, {}, (), NOW, "2026-12-10") == []
+    assert active_settings(conn).price_overrides[key] == ("price", 4500)
+    assert conn.execute("SELECT ended_why FROM own_price_end").fetchone()[0] == "цена изменена вручную — условие не применено"
+
+
+def test_an_end_by_date(tmp_path):
+    app, conn, (first, _) = _app(tmp_path)
+    key = "%d:100" % first
+    own_price_end.set_prices(conn, {key: {"pct": 5}}, NOW, "owner", "тест", until_day="2026-12-10")
+    assert own_price_end.run(conn, {"100": O(5)}, (), NOW, "2026-12-10") == []
+    assert len(own_price_end.run(conn, {"100": O(5)}, (), NOW, "2026-12-11")) == 1
+    assert key not in active_settings(conn).price_overrides
+
+
+def test_the_card_sets_an_end_that_waits_for_apply(tmp_path):
+    app, conn, (first, _) = _app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    page = client.get("/catalog/item/100").get_data(as_text=True)
+    assert 'name="until_day"' in page and 'name="until_stock"' in page
+    post(client, "/catalog/item/100/own-price", tok, kind="price", value="5200", a=[str(first)], action="save", until_stock="1")
+    assert own_price_end.open_ends(conn)["%d:100" % first]["value"] == {"price": 5200}
+    assert own_price_end.run(conn, {"100": O(0)}, (), NOW, "2026-12-10") == []                       # ещё в черновике — ждёт
+    assert own_price_end.open_ends(conn)
+    assert "пока не закончится остаток поставщика" in client.get("/catalog/item/100").get_data(as_text=True)
+
+
+# --- страница «Распродажа поставщика» ----------------------------------------------------------------------------------------------
+
+def test_the_page_previews_was_and_will_be_and_applies_only_after_confirm(tmp_path):
+    app, conn, (first, second) = _app(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    before = get_active(conn)[0]
+    page = post(client, "/catalog/supplier-sale/preview", tok, text=LIST, valid_from="2026-12-10").get_data(as_text=True)
+    assert get_active(conn)[0] == before                                                             # предпросмотр ничего не меняет
+    assert "найдено несколько: выберите позицию" in page and "не найдена" in page and "Применить" not in page
+    page = post(client, "/catalog/supplier-sale/preview", tok, text=LIST, valid_from="2026-12-10", goods_2="100").get_data(as_text=True)
+    assert "Применить (1)" in page and "→" in page
+    plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
+    r = post(client, "/catalog/supplier-sale/apply", tok, text=LIST, valid_from="2026-12-10", goods_2="100", plan="0" * 16)
+    assert get_active(conn)[0] == before                                                             # чужой план — ничего
+    post(client, "/catalog/supplier-sale/apply", tok, text=LIST, valid_from="2026-12-10", goods_2="100", plan=plan)
+    po = active_settings(conn).price_overrides
+    assert set(po) == {"%d:100" % first, "%d:100" % second}
+    assert set(own_price_end.open_ends(conn)) == set(po) and all(e["until_stock"] for e in own_price_end.open_ends(conn).values())
+    sale = supplier_sale.list_sales(conn)[0]
+    assert (sale["goods_id"], sale["sale_price"], sale["valid_from"], sale["mode"]) == ("100", 4050.0, "2026-12-10", "markup")
+    assert supplier_sale.purchase_of(calc_terms.pricing_of(conn), "100", "2026-12-10", 5000) == (4050.0, True)
+    catalog = client.get("/catalog?sale=1").get_data(as_text=True)
+    assert "data-sale-badge" in catalog and 'name="g" value="100"' in catalog and 'name="g" value="101"' not in catalog
+
+
+def test_keep_leaves_an_own_price_as_it_is(tmp_path):
+    app, conn, (first, _) = _app(tmp_path)
+    own_price_end.change_prices(conn, {"%d:100" % first: {"price": 11955}}, NOW, "owner", "руками")
+    conn.commit()
+    client = app.test_client()
+    tok = login(client)
+    page = post(client, "/catalog/supplier-sale/preview", tok, text=LIST, valid_from="2026-12-10", goods_2="100").get_data(as_text=True)
+    assert 'value="keep" selected' in page
+    plan = re.search(r'name="plan" value="([0-9a-f]+)"', page).group(1)
+    post(client, "/catalog/supplier-sale/apply", tok, text=LIST, valid_from="2026-12-10", goods_2="100", plan=plan)
+    assert active_settings(conn).price_overrides == {"%d:100" % first: ("price", 11955)}             # своя цена не тронута
+    assert own_price_end.open_ends(conn) == {} and supplier_sale.list_sales(conn)[0]["mode"] == "keep"

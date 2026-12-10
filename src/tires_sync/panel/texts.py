@@ -51,6 +51,15 @@ def audit_text(entry: dict) -> str:
         lines = [str(x) for x in d.get("lines") or []]
         more = len(lines) - 5 + int(d.get("more") or 0)
         return "Свои цены, черновик №%s: %s%s" % (d.get("draft", "?"), "; ".join(lines[:5]) or "—", "; ещё %d" % more if more > 0 else "")
+    if action == "own_price_ended":                                    # 2026-12-10: «Своя цена с окончанием»
+        lines = [str(x) for x in d.get("lines") or []]
+        return "Своя цена закончилась: %s%s" % ("; ".join(lines[:5]) or "—", "; ещё %d" % (len(lines) - 5) if len(lines) > 5 else "")
+    if action == "own_price_auto":
+        return "Свои цены изменены без черновика (%s): версия %s" % (d.get("note") or "?", d.get("to", "?"))
+    if action == "supplier_sale_applied":
+        lines = [str(x) for x in d.get("lines") or []]
+        return "Распродажа поставщика с %s: позиций %s, своих цен %s. %s" % (d.get("from") or "?", d.get("positions", "?"), d.get("prices", "?"),
+                                                                           "; ".join(lines[:5]))
     if action == "settings_rollback":
         return "Откат настроек к версии %s" % d.get("to_copy_of", "?")
     if action == "account_created":
