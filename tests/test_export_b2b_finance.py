@@ -69,7 +69,7 @@ def test_the_journal_by_default_as_before_and_the_fields_chosen(tmp_path):
     assert finance.list_expenses(conn, "2026-11-01", "2026-11-30")                       # read only
 
 
-def test_km_the_fields_chosen_and_the_bonus_only_with_the_right_on_money(tmp_path):
+def test_km_the_fields_chosen_and_the_operator_gets_the_bonus_as_on_the_page(tmp_path):
     from test_km_section import app_with_orders, done, person
     app, conn = app_with_orders(tmp_path)
     one = done(conn)
@@ -79,8 +79,9 @@ def test_km_the_fields_chosen_and_the_bonus_only_with_the_right_on_money(tmp_pat
     assert got[0] == ["Шт", "№ MIM", "Ожидаемый бонус ₽"] and got[-1][:2] == [sum(r[0] for r in got[1:-1]), "Итого"]
     chats, _ = person(app, "chats")
     head = rows_of(chats.get("/orders/km/export.xlsx").get_data())[0]
-    assert head == ["№ MIM", "Заказ", "Дата", "Точка", "Позиции", "Шт", "Этап", "Ждёт, дн", "Строка таблицы"]      # no bonus without money
-    assert rows_of(chats.get("/orders/km/export.xlsx?xc=bonus&xc=note&xc=id").get_data())[0] == ["Заказ"]
+    assert head == ["№ MIM", "Заказ", "Дата", "Точка", "Позиции", "Шт", "Этап", "Ждёт, дн", "Строка таблицы", "Ожидаемый бонус ₽", "Пометка"]
+    assert rows_of(chats.get("/orders/km/export.xlsx").get_data()) == rows_of(owner.get("/orders/km/export.xlsx").get_data())  # as before #265
+    assert rows_of(chats.get("/orders/km/export.xlsx?xc=bonus&xc=note&xc=id").get_data())[0] == ["Ожидаемый бонус ₽", "Пометка", "Заказ"]
     assert rows_of(owner.get("/orders/km/done.xlsx?xc=who&xc=number").get_data())[0] == ["Кто", "№ MIM"]
 
 
