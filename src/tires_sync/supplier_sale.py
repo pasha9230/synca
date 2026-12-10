@@ -21,6 +21,7 @@ from . import connections
 MODES = ("markup", "manual", "keep")
 MODE_NAMES = {"markup": "от цены распродажи по настройкам", "manual": "своя цена вручную", "keep": "оставить свою цену как есть"}
 ROWS_MAX = 500
+FILE_MAX = 5_000_000
 SALE_ATTR = "sales"            # the register on calc_terms.pricing_of(conn): {goods_id: [(from_day, until_day or "", sale_price)]}
 
 
@@ -58,6 +59,37 @@ def parse(text: str) -> Tuple[List[dict], List[str]]:
         if len(rows) > ROWS_MAX:
             raise ValueError("Не больше %d строк за раз." % ROWS_MAX)
     return rows, bad
+
+
+def file_text(data: bytes, name: str) -> str:
+    """A file of the sale as the pasted text (a row a line, the cells by tabs): .xlsx (the first sheet), .csv / .tsv / .txt (UTF-8 or
+    Windows-1251; «;», tab or «,» between the cells)."""
+    lower = str(name or "").lower()
+    if lower.endswith((".xlsx", ".xlsm")):
+        import io
+        try:
+            import openpyxl
+            book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception:                                  # zip, xml, openpyxl: not a table of Excel
+            raise ValueError("Файл не читается как таблица Excel (.xlsx).") from None
+        lines = []
+        for row in book.worksheets[0].iter_rows(values_only=True):
+            cells = ["" if c is None else (("%.2f" % c).rstrip("0").rstrip(".") if isinstance(c, float) else str(c)) for c in row]
+            if any(c.strip() for c in cells):
+                lines.append("\t".join(c.replace("\t", " ").strip() for c in cells))
+            if len(lines) > ROWS_MAX + 1:
+                break
+        return "\n".join(lines)
+    if not lower.endswith((".csv", ".tsv", ".txt")):
+        raise ValueError("Файл распродажи: .xlsx, .csv или .tsv.")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1251", errors="replace")
+    import csv
+    sample = text[:4000]
+    delim = "\t" if "\t" in sample else ";" if sample.count(";") >= sample.count(",") else ","
+    return "\n".join("\t".join(c.strip() for c in row) for row in csv.reader(text.splitlines(), delimiter=delim) if any(c.strip() for c in row))
 
 
 def _index(offers: Dict[str, object], brands: Dict[str, str]) -> Tuple[Dict[str, List[str]], Dict[str, str]]:
@@ -101,11 +133,13 @@ def match(rows: List[dict], offers: Dict[str, object], brands: Optional[Dict[str
 def register(conn) -> Dict[str, List[Tuple[str, str, float]]]:
     out = {}
     try:
-        rows = conn.execute("SELECT goods_id, valid_from, ended_day, sale_price FROM supplier_sale WHERE cancelled_at = '' ORDER BY id").fetchall()
+        rows = conn.execute("SELECT goods_id, valid_from, ended_day, until_day, sale_price FROM supplier_sale WHERE cancelled_at = ''"
+                            " ORDER BY id").fetchall()
     except Exception:                                    # a base made before the table: no sales
         return {}
-    for gid, start, end, price in rows:
-        out.setdefault(str(gid), []).append((start or "", end or "", float(price)))
+    for gid, start, end, until, price in rows:
+        last = min([d for d in (end, until) if d] or [""])          # the stock ended, or «до даты»: whichever comes first
+        out.setdefault(str(gid), []).append((start or "", last, float(price)))
     return out
 
 
@@ -144,14 +178,17 @@ def purchase_of(pricing, goods_id, day: Optional[str], purchase: float) -> Tuple
 def active_ids(conn) -> set:
     """The positions whose sale holds now (the badge «Распродажа» and the filter of the catalog)."""
     try:
-        return {r[0] for r in conn.execute("SELECT DISTINCT goods_id FROM supplier_sale WHERE cancelled_at = '' AND ended_day = ''")}
+        from datetime import datetime, timedelta
+        today = (datetime.utcnow() + timedelta(hours=3)).date().isoformat()
+        return {r[0] for r in conn.execute("SELECT DISTINCT goods_id FROM supplier_sale WHERE cancelled_at = '' AND ended_day = ''"
+                                           " AND (until_day = '' OR until_day >= ?)", (today,))}
     except Exception:
         return set()
 
 
 def list_sales(conn, limit: int = 500) -> List[dict]:
     cols = ("id", "goods_id", "code", "name", "list_name", "discount_pct", "base_price", "sale_price", "mode", "own_price", "valid_from",
-            "created", "author", "ended_day", "ended_why", "batch")
+            "created", "author", "ended_day", "ended_why", "batch", "until_day", "until_stock", "stock_at_start")
     return [dict(zip(cols, r)) for r in conn.execute("SELECT %s FROM supplier_sale WHERE cancelled_at = '' ORDER BY id DESC LIMIT ?"
                                                     % ", ".join(cols), (int(limit),))]
 
@@ -191,6 +228,8 @@ def preview(conn, general, rows: List[dict], offers: Dict[str, object], choices:
         marked = markup_prices(conn, general, offer, r["sale"])
         mode = choice.get("mode") if choice.get("mode") in MODES else ("keep" if own else "markup" if all(v for v in marked.values()) else "manual")
         price = choice.get("price")
+        if price and mode == "markup":                       # a price corrected by hand in the table: it is the price
+            mode = "manual"
         line.update(goods=goods, offer=offer, mode=mode, price=price, own=own, purchase=float(offer.base_price or 0), stock=offer.stock)
         for a in accounts:
             eff = connections.effective_settings(conn, a["id"], general)
@@ -210,13 +249,13 @@ def preview(conn, general, rows: List[dict], offers: Dict[str, object], choices:
     return out
 
 
-def fingerprint(lines: List[dict], valid_from: str) -> str:
+def fingerprint(lines: List[dict], valid_from: str, until_day: str = "", until_stock: bool = True) -> str:
     import hashlib
-    data = [(x["line"], x["goods"], x["mode"], x["sale"], [(a["id"], a["was"], a["now"]) for a in x["accounts"]]) for x in lines]
-    return hashlib.sha1(json.dumps([valid_from, data], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    data = [(x["line"], x["goods"], x["mode"], x["sale"], x.get("stock"), [(a["id"], a["was"], a["now"]) for a in x["accounts"]]) for x in lines]
+    return hashlib.sha1(json.dumps([valid_from, until_day, bool(until_stock), data], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
-def apply(conn, lines: List[dict], valid_from: str, now: str, author: str) -> dict:
+def apply(conn, lines: List[dict], valid_from: str, now: str, author: str, until_day: str = "", until_stock: bool = True) -> dict:
     """«Применить»: the sale of every ready line into the register and, for «markup» / «manual», its own price in every feed account
     with the end «пока не закончится остаток поставщика» (own_price_end.set_prices: one new settings version, the working draft kept).
     {"sales": n, "prices": n, "version": id or None}."""
@@ -235,21 +274,24 @@ def apply(conn, lines: List[dict], valid_from: str, now: str, author: str) -> di
             ends.append(key)
     if conn.in_transaction:
         conn.commit()
+    from .settings_store import get_active
+    prev = {k: v for k, v in (get_active(conn)[1].get("price_overrides") or {}).items() if k in prices}   # back when the sale ends
     conn.execute("BEGIN IMMEDIATE")                       # the prices, their ends and the sales: all or nothing
     try:
         vid = None
         if prices:
             vid = own_price_end.change_prices(conn, prices, now, author, "распродажа поставщика (%d)" % len(ready))
             for key, value in prices.items():
-                own_price_end.set_end(conn, key, value, "", True, now, author, "распродажа поставщика")
+                own_price_end.set_end(conn, key, value, until_day, until_stock, now, author, "распродажа поставщика", prev=prev.get(key))
         for x in ready:
             offer = x["offer"]
             conn.execute("UPDATE supplier_sale SET ended_day = ?, ended_why = 'заменена новым списком' WHERE goods_id = ? AND ended_day = ''"
                          " AND cancelled_at = ''", (valid_from, x["goods"]))
             conn.execute("INSERT INTO supplier_sale (goods_id, code, name, list_name, discount_pct, base_price, sale_price, mode, own_price,"
-                         " valid_from, created, author, batch) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         " valid_from, created, author, batch, until_day, until_stock, stock_at_start) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (x["goods"], offer.code or "", offer.name_orig or offer.name, x["name"], x["discount"], x["base"], x["sale"], x["mode"],
-                          json.dumps({str(a["id"]): a["now"] for a in x["accounts"]}, ensure_ascii=False), valid_from, now, author, batch))
+                          json.dumps({str(a["id"]): a["now"] for a in x["accounts"]}, ensure_ascii=False), valid_from, now, author, batch,
+                          until_day, 1 if until_stock else 0, int(getattr(offer, "stock", 0) or 0)))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "supplier_sale_applied", json.dumps({
             "positions": len(ready), "prices": len(prices), "version": vid, "from": valid_from,
             "lines": ["%s: %s ₽, %s" % (x["offer"].code or x["goods"], x["sale"], MODE_NAMES[x["mode"]]) for x in ready][:200]},

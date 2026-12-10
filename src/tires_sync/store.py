@@ -1053,13 +1053,14 @@ CREATE TABLE IF NOT EXISTS supplier_sale (
     list_name TEXT NOT NULL DEFAULT '', discount_pct REAL, base_price REAL, sale_price REAL NOT NULL, mode TEXT NOT NULL,
     own_price TEXT NOT NULL DEFAULT '{}', valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL, batch TEXT NOT NULL DEFAULT '',
     ended_day TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT '', cancelled_at TEXT NOT NULL DEFAULT '',
-    cancelled_by TEXT NOT NULL DEFAULT ''
+    cancelled_by TEXT NOT NULL DEFAULT '', until_day TEXT NOT NULL DEFAULT '', until_stock INTEGER NOT NULL DEFAULT 1,
+    stock_at_start INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS supplier_sale_goods ON supplier_sale (goods_id);
 CREATE TABLE IF NOT EXISTS own_price_end (
     id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, goods_id TEXT NOT NULL, value TEXT NOT NULL, until_day TEXT NOT NULL DEFAULT '',
     until_stock INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, author TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
-    ended_at TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT ''
+    ended_at TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT '', prev TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS own_price_end_open ON own_price_end (ended_at, key);
 CREATE INDEX IF NOT EXISTS own_price_end_goods ON own_price_end (goods_id);

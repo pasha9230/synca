@@ -19,12 +19,15 @@ def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def set_end(conn, key: str, value: dict, until_day: str, until_stock: bool, now: str, author: str, source: str) -> None:
-    """The end of the own price `value` of `key` («<account>:<goods_id>»); none (no day, no stock) takes the end off. No commit of its own."""
+def set_end(conn, key: str, value: dict, until_day: str, until_stock: bool, now: str, author: str, source: str,
+            prev: Optional[dict] = None) -> None:
+    """The end of the own price `value` of `key` («<account>:<goods_id>»); none (no day, no stock) takes the end off. `prev`: the own price
+    that comes back when it ends (a sale over an own price: «возвращается прежняя цена»), none — the count by the settings. No commit."""
     conn.execute("UPDATE own_price_end SET ended_at = ?, ended_why = 'заменено новым условием' WHERE key = ? AND ended_at = ''", (now, key))
     if until_day or until_stock:
-        conn.execute("INSERT INTO own_price_end (key, goods_id, value, until_day, until_stock, created, author, source) VALUES (?,?,?,?,?,?,?,?)",
-                     (key, key.partition(":")[2], _dump(value), until_day or "", 1 if until_stock else 0, now, author, source))
+        conn.execute("INSERT INTO own_price_end (key, goods_id, value, until_day, until_stock, created, author, source, prev)"
+                     " VALUES (?,?,?,?,?,?,?,?,?)", (key, key.partition(":")[2], _dump(value), until_day or "", 1 if until_stock else 0, now,
+                                                    author, source, _dump(prev) if prev else ""))
 
 
 def ends_of(conn, goods_id: str) -> List[dict]:
@@ -34,8 +37,8 @@ def ends_of(conn, goods_id: str) -> List[dict]:
 
 
 def open_ends(conn) -> Dict[str, dict]:
-    cols = ("id", "key", "goods_id", "value", "until_day", "until_stock", "created", "author", "source")
-    return {r[1]: dict(zip(cols, r), value=json.loads(r[3])) for r in conn.execute(
+    cols = ("id", "key", "goods_id", "value", "until_day", "until_stock", "created", "author", "source", "prev")
+    return {r[1]: dict(zip(cols, r), value=json.loads(r[3]), prev=json.loads(r[9]) if r[9] else None) for r in conn.execute(
         "SELECT %s FROM own_price_end WHERE ended_at = '' ORDER BY id" % ", ".join(cols))}
 
 
@@ -151,7 +154,9 @@ def sales_due(conn, offers: Dict[str, object], unavailable: Iterable[int]) -> Di
     from . import supplier_sale
     off = {int(s) for s in unavailable or ()}
     out = {}
-    for gid in sorted(supplier_sale.active_ids(conn)):
+    stock_bound = {r[0] for r in conn.execute("SELECT DISTINCT goods_id FROM supplier_sale WHERE cancelled_at = '' AND ended_day = ''"
+                                               " AND until_stock = 1")}
+    for gid in sorted(supplier_sale.active_ids(conn) & stock_bound):
         why = gone_or_empty(gid, offers, off)
         if why:
             out[gid] = why
@@ -182,8 +187,9 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
             if e is None:
                 continue
             if po.get(key) == e["value"]:
-                change[key] = None
-                lines.append("%s — %s: своя цена %s снята, цена снова по настройкам" % (_label(offers, e["goods_id"], key), why, _text(e["value"])))
+                change[key] = e["prev"]
+                lines.append("%s — %s: своя цена %s снята, %s" % (_label(offers, e["goods_id"], key), why, _text(e["value"]),
+                                                                   "вернулась прежняя %s" % _text(e["prev"]) if e["prev"] else "цена снова по настройкам"))
                 closed.append((now, why, e["id"]))
             elif draft.get(key) == e["value"]:
                 continue                                          # still waiting for «Применить»: the end waits too
