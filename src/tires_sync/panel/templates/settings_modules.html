@@ -1,11 +1,27 @@
-{# «Настройки → Модули» (routes_stock, the owner 2026-12-02): the parts of the system switched on later; off by default #}
+{# «Настройки → Модули» (routes_stock + modules_hub, the owner 2026-12-12): every switch of the panel by groups; each row is the switch of its own
+   page (the same setting, the same journal), the right is that of its own form: without it the switch is shown off-limits #}
 {% extends "base.html" %}
 {% block title %}Модули · Tires Sync{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='modules_hub.css') }}">{% endblock %}
 {% block content %}
 {% set tab = "modules" %}{% include "_settings_head.html" %}
-<section class="card"><div class="card-head"><div><h3>Модуль: Свой склад</h3><span class="sub">сейчас {{ "включён" if own else "выключен" }}</span></div></div><div class="card-body stack" data-module-own>
-<p class="small">Свой склад — места хранения своих шин с приходом, расходом, перемещением и инвентаризацией. Пока модуль выключен, его раздел и кнопки скрыты. Включение не меняет фид, цены, деньги, выплаты и ОТХ: свой склад виден только в «Остатках по местам».</p>
-{% if can_edit %}<form method="post" action="/settings/modules"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="own" value="{{ '0' if own else '1' }}"><button class="btn {{ 'btn--secondary' if own else 'btn--primary' }} btn--sm">{{ "Выключить" if own else "Включить" }}</button></form>
-{% else %}<p class="small muted">Включает и выключает администратор.</p>{% endif %}
+<section class="card mh-top"><div class="card-body stack">
+<p class="small" style="margin:0">Все включатели панели в одном месте. Тумблер здесь и на странице настройки — одна и та же настройка: переключили здесь — изменилось и там. Подробности — по ссылке «Подробные настройки».</p>
+<input class="input mh-search" type="search" placeholder="Поиск: название или что делает" aria-label="Поиск по модулям" data-mh-search>
+<p class="small muted mh-none" data-mh-none hidden>Ничего не найдено.</p>
 </div></section>
+{% for g in groups %}<section class="card mh-group" data-mh-group><div class="card-head"><h3>{{ g.name }}</h3><span class="sub">{{ g.rows|length }}</span></div>
+<ul class="mh-list">
+{% for r in g.rows %}<li class="mh-row" id="m-{{ r.key|replace(':', '-') }}" data-mh-row data-mh-text="{{ (r.title ~ ' ' ~ r.what ~ ' ' ~ g.name)|lower }}">
+<div class="mh-text"><b>{{ r.title }}</b><span class="small muted">{{ r.what }}</span>
+<a class="small" href="{{ r.href }}">Подробные настройки →</a>
+{% if not r.may %}<span class="xs muted">Менять может администратор или тот, у кого есть право на эту настройку.</span>
+{% elif not r.on and not r.may_on %}<span class="xs muted">Включается в подробных настройках: там выбирается режим.</span>{% endif %}</div>
+<form method="post" action="{{ r.action if r.kind == 'post' else '/settings/modules/switch' }}" class="mh-form"{% if r.kind == 'post' and r.on %} data-confirm-title="Выключить бота?" data-confirm="Покупатели перестанут получать ответы бота." data-confirm-ok="Выключить"{% endif %}>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if r.kind != 'post' %}<input type="hidden" name="key" value="{{ r.key }}">{% endif %}
+<button class="mh-switch" type="submit" name="on" value="{{ '0' if r.on else '1' }}" role="switch" aria-checked="{{ 'true' if r.on else 'false' }}" aria-label="{{ r.title }}: {{ 'выключить' if r.on else 'включить' }}"{% if not r.may or (not r.on and not r.may_on) %} disabled{% endif %}><span class="mh-knob"></span><span class="mh-state">{{ "Вкл" if r.on else "Выкл" }}</span></button>
+</form></li>
+{% endfor %}</ul></section>
+{% endfor %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='modules_hub.js') }}"></script>{% endblock %}
