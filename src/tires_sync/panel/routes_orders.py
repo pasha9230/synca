@@ -1944,6 +1944,17 @@ def register(app) -> None:
             if "stage_id" in request.form or request.form.get("tab") != "money":
                 return card_page(conn, card, dict(changes, **typed_row))  # the window comes back with what was typed: nothing saved, nothing moved
             return back(card_id, "money")
+        if own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1":   # «Предоплата»: how, who (2026-12-12)
+            from .. import finance_recipients, order_prepay
+            main = app.config["AUTHOR"]
+            try:
+                said = order_prepay.apply(conn, card_id, request.form, local_iso(), author(), local_now().date().isoformat(),
+                                          {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+                if said:
+                    flash(said, "ok")
+            except orders.OrderError as err:
+                conn.rollback()
+                flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
                 point_payouts.set_source_point(conn, card_id, request.form.get("source_point", ""), request.form.get("source_point_was", ""),

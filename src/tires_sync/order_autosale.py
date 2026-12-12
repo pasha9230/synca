@@ -108,6 +108,8 @@ def _stay(conn, card: dict, now: str, author: str) -> Optional[str]:
         return None
     done = _decide(conn, card, now, author)
     _mark(conn, card, done)
+    from . import order_prepay                   # «Списать КМ при выдаче» of a prepaid order (2026-12-12): once a stay, as its sale
+    order_prepay.km_on_sold(conn, card["id"], now)
     return done
 
 

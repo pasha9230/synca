@@ -11,7 +11,7 @@ Changes: a name of its own (the list shows it, the person's name elsewhere stays
 receiver without rows; one with rows is hidden), merged into another receiver (its rows count as that one's: the totals, the wallet),
 the wallet of ДДС.
 
-The same name twice (2026-12-12: «Павел» twice) is a person under two logins: the main login of the shared password shown by its name
+The same name twice (2026-12-12: one name twice in the list) is a person under two logins: the main login of the shared password shown by its name
 (users.main_name) and the person's own panel user, or a switched-off old login of his. When exactly one active panel user has the name,
 the others of it are merged into him by themselves (`auto`); «Разъединить» keeps them apart for good (keep_apart). Two active users of
 one name are both kept, the login added to the name.
