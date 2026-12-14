@@ -50,8 +50,12 @@ def why_not(conn, card: dict) -> Optional[str]:
         return "Заказ — в другой город: клиент за ним не придёт, частичной выдачи нет."
     if card.get("sale_ids"):
         return "По заказу уже записана продажа."
-    if card.get("prepay") or float(card.get("prepay_amount") or 0) > 0 or str(card.get("special_terms") or "").strip():
-        return "По заказу предоплата или особые условия: частичную выдачу отметит офис вручную (сумма клиента изменится)."
+    if str(card.get("special_terms") or "").strip():
+        return "По заказу особые условия: частичную выдачу отметит офис вручную (сумма клиента изменится)."
+    if card.get("prepay") or float(card.get("prepay_amount") or 0) > 0:
+        why = _prepay_why(conn, card)
+        if why:
+            return why
     if not card.get("point_id"):
         return "У заказа не указана точка."
     if oth_storage.is_record(conn, card["id"]):
@@ -65,6 +69,87 @@ def why_not(conn, card: dict) -> Optional[str]:
     if orders.role_stage(conn, "done", card) is None or orders.role_stage(conn, "oth", card) is None:
         return "В воронке нет этапа «Выполнено» или «На ОТХ»."
     return None
+
+
+def _prepay_why(conn, card: dict) -> Optional[str]:
+    """Why the prepayment of the order cannot be split now (the owner 2026-12-14: the part over the tyres given goes with the rest); None:
+    it can. Only the ways whose money is the card's own sum: «Наличные» / not said, and «Перевод на карту» with its own row of «Получено на
+    карту» in an open period. A payment from the B2B balance, rows typed in «Финансах», a closed period: the office by hand, as before."""
+    from . import b2b_money, finance, order_prepay
+    if not card.get("prepay"):
+        return "По заказу вписана сумма предоплаты без галочки «Предоплата»: частичную выдачу отметит офис вручную."
+    was = order_prepay.get(conn, card["id"])
+    if was["way"] == "balance" or card["id"] in b2b_money.counted_orders(conn):
+        return "Предоплата с баланса B2B-клиента: частичную выдачу отметит офис вручную."
+    rows = conn.execute("SELECT id, day, amount FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (card["id"],)).fetchall()
+    if any(r[0] != was["receipt_id"] for r in rows) or (rows and was["way"] != "card"):
+        return "По заказу есть записи «Получено на карту» в «Финансах»: частичную выдачу отметит офис вручную."
+    if rows and finance.closed_period(conn, rows[0][1]):
+        return "Перевод предоплаты на карту — в закрытом периоде: частичную выдачу отметит офис вручную."
+    if rows and abs(float(rows[0][2]) - float(card.get("prepay_amount") or 0)) >= order_prepay.CENT:
+        return ("Сумма предоплаты в карточке не совпадает с переводом в «Получено на карту»: исправьте одну из них, затем частичная "
+                "выдача.")
+    return None
+
+
+def _move_prepay(conn, card: dict, new: int, now: str, author: str, names) -> Optional[float]:
+    """The prepayment over the tyres given (the owner 2026-12-14) goes to the order of the rest: the order keeps the sum of its tyres, the
+    rest gets the part over it with the same way; «Перевод на карту»: its row of «Получено на карту» is split in two of the same day and
+    receiver (ДДС: the same money, never twice). Inside the caller's transaction. Returns the sum moved; None: nothing to move."""
+    from . import finance, order_prepay
+    paid = round(float(card.get("prepay_amount") or 0), 2) if card.get("prepay") else 0.0
+    kept = order_prepay.order_sum(conn, card["id"])                   # the tyres given, the positions cut already
+    over = round(paid - kept, 2)
+    if over < order_prepay.CENT:
+        return None
+    if kept < order_prepay.CENT:
+        raise PartialError("У выданных шин нет цены продажи: впишите цену в заказе, затем частичная выдача.")
+    was = order_prepay.get(conn, card["id"])
+    rest_sum = order_prepay.order_sum(conn, new)
+    whole = abs(over - rest_sum) < order_prepay.CENT
+    label = _label(card)
+    live = conn.execute("SELECT 1 FROM finance_card_receipt WHERE id = ? AND deleted_at = ''", (was["receipt_id"] or 0,)).fetchone()
+    receipt = None
+    if was["way"] == "card" and live:
+        try:
+            mine = finance.get_receipt(conn, was["receipt_id"])
+            finance.update_receipt(conn, mine["id"], mine["day"], mine["receiver"], "%.2f" % kept, str(card["id"]), mine["comment"], now,
+                                   author, {mine["receiver"]}, names)
+            receipt = finance.add_receipt(conn, mine["day"], mine["receiver"], "%.2f" % over, str(new), order_prepay.RECEIPT_COMMENT, now,
+                                          author, {mine["receiver"]}, names, add_paid=whole)["id"]
+        except finance.FinanceError as err:
+            raise PartialError("Предоплату не перенести: %s" % err) from None
+    orders.update_card(conn, card["id"], {"prepay": "1", "prepay_amount": "%.2f" % kept}, now, author, commit=False)
+    orders.update_card(conn, new, {"prepay": "1", "prepay_amount": "%.2f" % over}, now, author, commit=False, link_client=False)
+    conn.execute("INSERT INTO order_prepay (order_id, way, receiver, receipt_id, full, updated_at, updated_by) VALUES (?,?,?,?,?,?,?) "
+                 "ON CONFLICT(order_id) DO UPDATE SET way = excluded.way, receiver = excluded.receiver, receipt_id = excluded.receipt_id, "
+                 "full = excluded.full, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                 (new, was["way"], was["receiver"] if receipt else "", receipt, int(whole), now, author))
+    orders.add_event(conn, card["id"], now, author, "field", "Частичная выдача: предоплата %s ₽ из %s ₽ — за выданные шины; %s ₽ перенесено "
+                     "в заказ остатка №%d" % (order_prepay.rub(kept), order_prepay.rub(paid), order_prepay.rub(over), new))
+    orders.add_event(conn, new, now, author, "field", "Предоплата %s ₽ перенесена из заказа №%s (за шины, которые клиент не забрал)%s" % (
+        order_prepay.rub(over), label, ", %s" % order_prepay.WAYS[was["way"]].lower() if was["way"] in order_prepay.WAYS else ""))
+    return over
+
+
+def origins(conn) -> Dict[int, int]:
+    """The order of a rest → the order it was split off first (through rests of rests): ДДС counts the prepayment moved to a rest as the
+    first order's (finance_dds: made before the counting began → in the balances typed, never a row of its own)."""
+    step = {}
+    for key, value in conn.execute("SELECT key, value FROM app_state WHERE key LIKE 'partial_rest:%'"):
+        try:
+            got = json.loads(value)
+            step[int(key.split(":", 1)[1])] = int(got["from"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    out = {}
+    for rest in step:
+        first, seen = rest, set()
+        while first in step and first not in seen:
+            seen.add(first)
+            first = step[first]
+        out[rest] = first
+    return out
 
 
 def _given(card: dict, given: Dict) -> Dict[int, int]:
@@ -102,13 +187,15 @@ def _add_tag(conn, card_id: int) -> None:
 
 
 def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None,
-          rest_paid: bool = False) -> int:
+          rest_paid: bool = False, names=None) -> int:
     """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
     `client_phone`: the client of the rest, only when typed in the window (the owner 2026-12-04: none by default; a sale from «На ОТХ»
     needs no buyer's name nor phone, orders.missing_for). A phone typed holds the client's new orders of the point while the rest is open
-    (orders.open_order_conflict). All in one transaction; then the sale of the order is written
+    (orders.open_order_conflict). The prepayment over the tyres given goes to the rest (_move_prepay; `names`: how a receiver of
+    «Получено на карту» is shown in the journal). All in one transaction; then the sale of the order is written
     by itself (order_autosale). Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
     from . import order_autosale, order_chain, order_manager, order_sheet, point_arrival
+    labels = names or (lambda key: key)                              # `names` is the list of the positions below
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                                  # a second press waits for this one, then sees the order closed
@@ -171,6 +258,7 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         if card["stage"]["code"] in order_manager.ARRIVE_FROM:       # given straight from the way (as order_manager.apply says)
             orders.add_event(conn, card["id"], now, author, "point", "Заказ выдан, минуя «%s» (был на этапе «%s»)" % (
                 orders.stage_name(conn, "at_point"), card["stage"]["name"]))
+        _move_prepay(conn, card, new, now, author, labels)
         if not orders.move_card(conn, card["id"], done["id"], now, author, fire_rules=False, commit=False, rest_paid=rest_paid):
             raise PartialError("Заказ только что перенесли: обновите страницу.")
         order_sheet.enroll(conn, new, now)

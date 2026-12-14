@@ -995,8 +995,10 @@ def register(app) -> None:
             return redirect(back)
         given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
         try:
+            from .. import finance_recipients
             new = order_partial.issue(conn, card["id"], given, now, author(), form.get("name", ""), form.get("phone", ""),
-                                      rest_paid=form.get("rest_paid") == "yes")      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      rest_paid=form.get("rest_paid") == "yes",      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
             error = ""
         except orders.OrderError as err:
             error = str(err)

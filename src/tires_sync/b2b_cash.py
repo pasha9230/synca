@@ -5,8 +5,10 @@ at once (order_autosale), ДДС puts the cash of the order into the cash wallet
 «Продажа с ОТХ» of the order, its point is the partner's) — the money is ours, it lies at the partner. Nothing new is written to ДДС for
 the sale.
 
-What the partner owes in cash = the cash of its point's sold orders (those rows of ДДС) − what it handed over («Получено») − the reward it
-kept («Сняли с кассы»: point_cash, the partner's fee taken from the till; it is a payment to the point, as for our points).
+What the partner owes in cash = the cash of its point's sold orders (those rows of ДДС) + the transfers the clients made to the partner's
+card («Получено на карту» whose receiver is the partner — «point:<id>» or its login — lying, as ДДС counts it, in the same cash wallet of the
+points; the owner 2026-12-14: «как наличные») − what it handed over («Получено») − the reward it kept («Сняли с кассы»: point_cash, the
+partner's fee taken from the till; it is a payment to the point, as for our points).
 
 «Получено» is the points' own «Сдача наличных с точки»: a transfer of ДДС from the cash wallet of the points into the wallet chosen
 (finance_ledger.add_op) — the cash moves, nothing is counted twice; the row of b2b_cash binds it to the partner. «Отменить» deletes that
@@ -57,6 +59,31 @@ def _cash_of_points(conn, point_ids) -> Dict[int, List[dict]]:
     return out
 
 
+def _card_of_points(conn, partners: Dict[int, str]) -> Dict[int, List[dict]]:
+    """Point → the rows of «Получено на карту» whose receiver is its partner (the key «point:<id>», its login, or one merged into them),
+    from the day ДДС counts on, placed by ДДС into the cash wallet of the points ({receipt_id, order_id, day, amount}). A receiver bound by
+    hand to another wallet is not here: «Получено» moves the cash of the points only."""
+    from . import finance_dds, finance_ledger as fl, finance_recipients
+    if not partners:
+        return {}
+    cfg = finance_dds.settings(conn)
+    whose: Dict[str, int] = {}
+    for pid, login in partners.items():
+        whose[finance_recipients.POINT + str(pid)] = pid
+        whose[login] = pid
+    resolved = finance_recipients.context(conn)["resolved"]
+    out: Dict[int, List[dict]] = {}
+    for e in fl.entries(conn, cfg["auto_from"], "2100-12-31"):
+        if e["src"] != "receipt" or e["to"] != cfg["cash_wallet"]:
+            continue
+        key = e.get("receiver") or ""
+        pid = whose.get(key, whose.get(resolved.get(key, key)))
+        if pid is not None:
+            out.setdefault(pid, []).append({"receipt_id": int(e["id"]), "order_id": e["order_id"], "day": e["day"],
+                                            "amount": round(float(e["amount"]), 2)})
+    return out
+
+
 def _kept(conn, point_id: int) -> float:
     """«Сняли с кассы» of the point still in force (not cancelled)."""
     return round(float(conn.execute("SELECT COALESCE(SUM(amount), 0) FROM point_cash WHERE point_id = ? AND COALESCE(cancelled_at, '') = ''",
@@ -74,24 +101,28 @@ def received(conn, login: str) -> List[dict]:
 
 
 def due(conn, login: str = "") -> List[dict]:
-    """The partners' cash («Наличные за выдачу»): [{login, name, point_id, cash, received, kept, due, orders}] — of one partner or of all
-    that have something; `due` > 0: the partner owes it."""
+    """The partners' cash («Наличные за выдачу»): [{login, name, point_id, cash, card, received, kept, due, orders, cards}] — of one
+    partner or of all that have something; `card`: the clients' transfers to the partner's card (counted as cash); `due` > 0: the
+    partner owes it."""
     partners = _partners(conn)
     if login:
         partners = {p: l for p, l in partners.items() if l == users.normalize(login)}
     if not partners:
         return []
     cash = _cash_of_points(conn, list(partners))
+    cards = _card_of_points(conn, partners)
     names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
     out = []
     for pid, who in sorted(partners.items(), key=lambda x: x[1]):
         got = round(sum(r["amount"] for r in received(conn, who) if not r["undone_at"]), 2)
         total = round(sum(r["amount"] for r in cash.get(pid, [])), 2)
+        card = round(sum(r["amount"] for r in cards.get(pid, [])), 2)
         kept = _kept(conn, pid)
-        left = round(total - got - kept, 2)
-        if login or total or got or kept:
-            out.append({"login": who, "name": names.get(who, who), "point_id": pid, "cash": total, "received": got, "kept": kept,
-                        "due": left, "orders": sorted(cash.get(pid, []), key=lambda r: (r["day"], r["order_id"]))})
+        left = round(total + card - got - kept, 2)
+        if login or total or card or got or kept:
+            out.append({"login": who, "name": names.get(who, who), "point_id": pid, "cash": total, "card": card, "received": got, "kept": kept,
+                        "due": left, "orders": sorted(cash.get(pid, []), key=lambda r: (r["day"], r["order_id"])),
+                        "cards": sorted(cards.get(pid, []), key=lambda r: (r["day"], r["receipt_id"]))})
     return out
 
 

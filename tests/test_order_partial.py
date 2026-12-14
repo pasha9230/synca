@@ -134,11 +134,16 @@ def test_the_sheet_rows_follow_the_pieces_given_no_double_count(tmp_path):
     assert sorted(r["Кол-во"] for r in rows_a.values()) == [0, 1] and sorted(r["Кол-во"] for r in rows_n.values()) == [2, 3]
 
 
-def test_not_for_an_order_with_a_prepayment(tmp_path):
+def test_a_prepayment_is_split_now_special_terms_still_by_hand(tmp_path):
+    """The owner 2026-12-14: an order with a prepayment is given in part (its part over the tyres given goes to the rest,
+    test_prepay_answers); special terms — still the office by hand."""
     conn, pid, a = setup(tmp_path)
     conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = 5000 WHERE id = ?", (a,))
     conn.commit()
-    assert "предоплата" in order_partial.why_not(conn, orders.get_card(conn, a))
+    assert order_partial.why_not(conn, orders.get_card(conn, a)) is None
+    conn.execute("UPDATE order_card SET special_terms = 'долгий резерв' WHERE id = ?", (a,))
+    conn.commit()
+    assert "особые условия" in order_partial.why_not(conn, orders.get_card(conn, a))
 
 
 @pytest.mark.parametrize("given, why", [({}, order_partial.ALL_GIVEN), ({"x": 0}, order_partial.NONE_GIVEN), ({"x": 5}, "не больше 4"),
