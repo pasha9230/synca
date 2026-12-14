@@ -144,6 +144,12 @@ def items(conn) -> List[dict]:
         endpoint = "connections_bots_%s_%s" % ("tg" if name == "telegram" else "max", "off" if on else "on")
         _row(rows, "bot:" + name, g, title, "покупатели подбирают шины и оформляют заказ в чате", "/connections/bots#" +
              ("tg" if name == "telegram" else "max"), on, endpoint, kind="post", action=path + ("/off" if on else "/on"))
+    from .routes_photos import SWITCH_KEY
+    from .. import photo_library, store
+    _row(rows, "photos_feed", g, "Свои фото шин в фиде", "в объявлениях — свои фото из библиотеки вместо фото поставщика", "/photos/review",
+         store.get_state(conn, SWITCH_KEY) == "1", "photos_switch")
+    _row(rows, "photos_queue", g, "Очередь генерации фото", "новые фото шин ставятся в очередь и генерируются", "/photos/review?tab=queue",
+         not photo_library.queue_stopped(conn), "photos_queue_switch")
     _row(rows, "site_callbacks", g, "Сайт: приём заявок «Перезвоните»", "заявки с сайта становятся задачами «Перезвонить»",
          "/connections/site", site_api.callbacks_on(conn), "connections_site")
     # Сообщения и уведомления
@@ -161,6 +167,10 @@ def items(conn) -> List[dict]:
             continue
         _row(rows, "smail:" + t["key"], g, "Письмо поставщику: %s" % t["name"], "выключено — такие письма не отправляются",
              "/orders/templates/supplier#m-" + t["key"], t["enabled"], "supplier_mail_template_switch")
+    from .. import message_texts
+    for t in message_texts.listing(conn):
+        _row(rows, "text:" + t["key"], g, "Сообщение: %s" % t["name"], "выключено — это сообщение никому не уходит", "/orders/templates#t-" +
+             t["key"], t["enabled"], "orders_text_switch")
     # Финансы
     _row(rows, "dds_supplier", "Финансы", "ДДС: закупка у поставщика", "закупка проданных заказов сама считается долгом поставщику",
          "/finance/dds?v=opens", finance_dds.settings(conn)["supplier_auto"], "finance_dds_settings", _finance_role)
@@ -179,7 +189,7 @@ def grouped(rows: List[dict]) -> List[dict]:
 # ---- the switch: the same function as its own page --------------------------------------------------------------------------------------
 
 def _num(value) -> str:
-    return ("%.2f" % float(value)).rstrip("0").rstrip(".")
+    return str(value)                                   # as saved: the form takes it back unchanged (no rounding)
 
 
 def switch(conn, key: str, on: bool, now: str, local: str, author: str) -> str:
@@ -320,7 +330,7 @@ def switch(conn, key: str, on: bool, now: str, local: str, author: str) -> str:
             site_api.save_settings(conn, min_stock_text=str(site_api.min_stock(conn)), on=on, to=site_api.manager(conn), now=local,
                                    author=author, hook_url=None)
         except ValueError as err:
-            raise HubError(str(err)) from None
+            raise HubError(str(err) + " Выберите ответственного за заявки в «Подключения → Сайт».") from None
         return "Приём заявок с сайта: %s." % word
     if head == "notify":
         from .. import notify_channels as nc
@@ -343,6 +353,22 @@ def switch(conn, key: str, on: bool, now: str, local: str, author: str) -> str:
         from .. import daily_summary
         daily_summary.set_on(conn, on, now, author)
         return "Утренняя сводка включена: придёт после 9:00 МСК." if on else "Утренняя сводка выключена."
+    if head == "text":
+        from .. import message_texts, orders
+        try:
+            message_texts.switch(conn, rest, on, author, now)
+        except orders.OrderError as err:
+            raise HubError(str(err)) from None
+        return "Сообщение снова отправляется." if on else "Сообщение выключено: никому не отправляется."
+    if head == "photos_feed":
+        from .routes_photos import SWITCH_KEY
+        from .. import store
+        store.set_state(conn, SWITCH_KEY, "1" if on else "0")
+        return "Свои фото в фиде включены." if on else "Свои фото в фиде выключены."
+    if head == "photos_queue":
+        from .. import photo_library, store
+        store.set_state(conn, photo_library.QUEUE_STOP_KEY, "0" if on else "1")
+        return "Очередь запущена." if on else "Очередь остановлена."
     if head == "smail":
         from .. import supplier_mail
         try:

@@ -17,10 +17,10 @@
 <a class="small" href="{{ r.href }}">Подробные настройки →</a>
 {% if not r.may %}<span class="xs muted">Менять может администратор или тот, у кого есть право на эту настройку.</span>
 {% elif not r.on and not r.may_on %}<span class="xs muted">Включается в подробных настройках: там выбирается режим.</span>{% endif %}</div>
-<form method="post" action="{{ r.action if r.kind == 'post' else '/settings/modules/switch' }}" class="mh-form"{% if r.kind == 'post' and r.on %} data-confirm-title="Выключить бота?" data-confirm="Покупатели перестанут получать ответы бота." data-confirm-ok="Выключить"{% endif %}>
+{% if r.may and (r.on or r.may_on) %}<form method="post" action="{{ r.action if r.kind == 'post' else '/settings/modules/switch' }}" class="mh-form"{% if r.kind == 'post' and r.on %} data-confirm-title="Выключить бота?" data-confirm="Покупатели перестанут получать ответы бота." data-confirm-ok="Выключить"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if r.kind != 'post' %}<input type="hidden" name="key" value="{{ r.key }}">{% endif %}
-<button class="mh-switch" type="submit" name="on" value="{{ '0' if r.on else '1' }}" role="switch" aria-checked="{{ 'true' if r.on else 'false' }}" aria-label="{{ r.title }}: {{ 'выключить' if r.on else 'включить' }}"{% if not r.may or (not r.on and not r.may_on) %} disabled{% endif %}><span class="mh-knob"></span><span class="mh-state">{{ "Вкл" if r.on else "Выкл" }}</span></button>
-</form></li>
+<button class="mh-switch" type="submit" name="on" value="{{ '0' if r.on else '1' }}" role="switch" aria-checked="{{ 'true' if r.on else 'false' }}" aria-label="{{ r.title }}: {{ 'выключить' if r.on else 'включить' }}"><span class="mh-knob"></span><span class="mh-state">{{ "Вкл" if r.on else "Выкл" }}</span></button>
+</form>{% else %}<div class="mh-form"><button class="mh-switch" type="button" role="switch" aria-checked="{{ 'true' if r.on else 'false' }}" aria-label="{{ r.title }}: менять нельзя здесь" disabled><span class="mh-knob"></span><span class="mh-state">{{ "Вкл" if r.on else "Выкл" }}</span></button></div>{% endif %}</li>
 {% endfor %}</ul></section>
 {% endfor %}
 {% endblock %}

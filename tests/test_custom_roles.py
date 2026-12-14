@@ -78,7 +78,9 @@ def _old_check_access():
                 or (request.method == "POST" and "chat_row" in args and common.chat_of_other_point(args["chat_row"])) \
                 or (endpoint in common.POINT_SALE_PAGES and not common._own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
-    if _old_level(role, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in common.VIEW_POSTS) else users.VIEW):
+    # «Модули» (2026-12-12): its switch is sent with «смотреть» of «Настройка» and checks the right of the switch's own form itself
+    if _old_level(role, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in common.VIEW_POSTS)
+                                    and endpoint not in common.HUB_POSTS else users.VIEW):
         abort(403)
     if section == "analytics" and not _old_right(role, "money"):
         abort(403)
