@@ -360,10 +360,12 @@
 }
 
 /* ---- the small targets inside the text (2026-12-14, the tail of the phone audit): a badge that is a link or a button, a link in a table cell or in a line of
-   small print — the hit area is 44 px (the padding is paid back by a negative margin, so the page does not grow), neighbours are 8 px apart ---- */
+   small print — the hit area is 44 px; a link in a cell: inline-block, the padding paid back by a negative margin, neighbours 8 px apart; a link in running text stays
+   inline (wraps by words, no gap before a comma): the vertical padding of an inline box widens the hit area without making the line taller ---- */
 @media (max-width:760px){
   body.ofc a.badge,body.ofc button.badge,body.ofc .badge[role=button],body.ofc .badge[tabindex]{min-height:44px;padding-inline:12px;margin:2px 4px 2px 0;cursor:pointer}
-  body.ofc table:not(.m-cards) td>a:not(.btn):not(.badge),body.ofc .small a:not(.btn):not(.badge),body.ofc p>a:not(.btn):not(.badge),body.ofc .muted a:not(.btn):not(.badge),
-  body.ofc .page-head .sub a:not(.btn):not(.badge){display:inline-block;padding-block:12px;margin-block:-6px;margin-inline-end:var(--s-2)}
+  body.ofc table:not(.m-cards) td>a:not(.btn):not(.badge){display:inline-block;padding-block:12px;margin-block:-6px;margin-inline-end:var(--s-2)}
+  body.ofc .small a:not(.btn):not(.badge),body.ofc p>a:not(.btn):not(.badge),body.ofc .muted a:not(.btn):not(.badge),
+  body.ofc .page-head .sub a:not(.btn):not(.badge){display:inline;padding-block:12px}
   body.ofc table.m-cards>tbody>tr>td>a.badge{margin-block:2px}
 }

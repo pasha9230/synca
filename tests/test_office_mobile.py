@@ -123,3 +123,6 @@ def test_badges_and_links_in_text_are_a_finger_big_on_a_phone():
     assert badge and "min-height:44px" in re.sub(r"\s", "", badge[-1])
     text = [d for s, d in rules if "td>a:not(.btn):not(.badge)" in s]
     assert text and "padding-block:12px" in re.sub(r"\s", "", text[-1]) and "margin-inline-end" in text[-1]
+    inline = [d for s, d in rules if "p>a:not(.btn):not(.badge)" in s]
+    assert inline and "display:inline;" in re.sub(r"\s", "", inline[-1]) + ";" and "padding-block:12px" in re.sub(r"\s", "", inline[-1])
+    assert "margin" not in inline[-1]                                # running text: wraps by words, no gap before a comma
