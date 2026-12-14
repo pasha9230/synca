@@ -2016,7 +2016,8 @@ def register(app) -> None:
                     flash(said, "ok")
             except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
                 conn.rollback()
-                if prepay_whole and prepay_was[0] and float(orders._row(conn, card_id)["prepay_amount"] or 0) != float(prepay_was[1] or 0):
+                if (prepay_whole and prepay_was[0] and float(prepay_was[1] or 0) > 0
+                        and float(orders._row(conn, card_id)["prepay_amount"] or 0) != float(prepay_was[1] or 0)):
                     # the whole sum was written before the refusal: the old one comes back, so its receipt / payment still match it
                     orders.update_card(conn, card_id, {"prepay_amount": "%.2f" % float(prepay_was[1] or 0)}, local_iso(), author())
                 flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
