@@ -13,6 +13,7 @@ from tires_sync.candidates import evaluate
 from tires_sync.catalog import parse_reference
 from tires_sync.filters import exclusion_reason
 from tires_sync.settings_store import confirm_draft, create_draft, get_active, init_settings
+from tires_sync.panel import service
 
 NOW = "2026-10-14T10:00:00"
 TODAY = date(2026, 10, 14)
@@ -334,3 +335,82 @@ def test_exclusion_blocks_live_in_settings_not_in_the_supplier_connection(tmp_pa
     assert "Исключаемые бренды" not in client.get("/connections/webmim/1").get_data(as_text=True)
     page = client.get("/settings/exclusions").get_data(as_text=True)
     assert "Исключаемые бренды" in page and "Исключаемые радиусы" in page
+
+
+# --- «Сезонность» on /settings/exclusions (the owner 2026-12-14) --------------------------------------------------------
+
+def _counts(html):
+    part = html.split("Исключаемые бренды")[1].split("Исключаемые радиусы")[0]
+    return {m[0]: (int(m[1]), int(m[2])) for m in re.findall(
+        r'<td class="strong">([^<]+)</td><td class="num">(\d+)</td><td class="num">(\d+)</td>', part)}
+
+
+def test_season_filter_narrows_the_numbers_and_the_seasons_add_up(tmp_path):
+    app, client, tok, conn = panel(tmp_path)
+    whole = _counts(client.get("/settings/exclusions").get_data(as_text=True))
+    assert whole
+    parts = [_counts(client.get("/settings/exclusions?season=%s" % s).get_data(as_text=True)) for s in ("summer", "winter", "all")]
+    for brand, (count, stock) in whole.items():
+        got = [p.get(brand, (0, 0)) for p in parts]
+        assert sum(c for c, _ in got) <= count and sum(s for _, s in got) <= stock
+    assert any(parts) and sum(c for p in parts for c, _ in p.values()) <= sum(c for c, _ in whole.values())
+    empty = next(s for s, p in zip(("summer", "winter", "all"), parts) if not p)                      # the sample has a season it lacks
+    assert "Нет позиций по выбранному фильтру." in client.get("/settings/exclusions?season=" + empty).get_data(as_text=True)
+    studded = _counts(client.get("/settings/exclusions?season=winter&studs=studded").get_data(as_text=True))
+    friction = _counts(client.get("/settings/exclusions?season=winter&studs=friction").get_data(as_text=True))
+    for brand in set(studded) | set(friction):
+        assert studded.get(brand, (0, 0))[0] + friction.get(brand, (0, 0))[0] == parts[1][brand][0]
+    full = next(s for s, p in zip(("summer", "winter", "all"), parts) if p)
+    html = client.get("/settings/exclusions?season=" + full).get_data(as_text=True)
+    assert '<option value="%s" selected>' % full in html and "Сбросить" in html and "data-excl-totals" in html
+    bad = client.get("/settings/exclusions?season=xxx").get_data(as_text=True)
+    assert _counts(bad) == whole                                                                      # an unknown value: no filter
+
+
+def test_season_filter_changes_no_exclusion_and_no_feed(tmp_path):
+    conn = prepared(tmp_path, excluded_brands=["PIRELLI"])
+    cycle.run_for_accounts(conn, two_brands(), REF, TODAY, tmp_path / "feed")
+    before, active = feed(tmp_path, conn), get_active(conn)
+    ex = service.exclusions(conn, 1, str(tmp_path / "nothing.xml"), "summer", "friction")
+    assert ex["excluded_brands"][0]["key"] == "PIRELLI"                                               # the list of exclusions stays whole
+    cycle.run_for_accounts(conn, two_brands(), REF, TODAY, tmp_path / "feed")
+    assert feed(tmp_path, conn) == before and get_active(conn) == active and staging.summary(conn)["draft_id"] is None
+
+
+def test_totals_split_kept_and_excluded(tmp_path):
+    app, client, tok, conn = panel(tmp_path)
+    post(client, "/connections/suppliers/1/excluded-bulk", tok, excluded=["IKON TYRES"], listed=["IKON TYRES"])
+    ex = service.exclusions(conn, 1, app.config["UNLOAD_PATH"])
+    rows = {b["label"]: b for b in ex["brand_rows"]}
+    assert ex["totals"]["out"] == (rows["IKON TYRES"]["count"], rows["IKON TYRES"]["stock"])
+    assert ex["totals"]["in"][0] == sum(b["count"] for b in ex["brand_rows"] if not b["excluded"])
+
+
+def test_radius_range_is_inclusive_swapped_when_reversed_and_goes_with_the_season(tmp_path):
+    app, client, tok, conn = panel(tmp_path)
+    base = app.config["UNLOAD_PATH"]
+    radii = service.exclusions(conn, 1, base)["diameter_choices"]
+    assert radii
+    html = client.get("/settings/exclusions").get_data(as_text=True)
+    for d in radii:                                                                                    # the choices come from the data
+        assert '<option value="%d">R%d</option>' % (d, d) in html
+    lo, hi = min(radii), max(radii)
+    whole = _counts(html)
+    assert _counts(client.get("/settings/exclusions?r_from=%d&r_to=%d" % (lo, hi)).get_data(as_text=True)) == whole
+    assert _counts(client.get("/settings/exclusions?r_from=%d&r_to=%d" % (hi, lo)).get_data(as_text=True)) == whole   # от > до: swapped
+    one = _counts(client.get("/settings/exclusions?r_from=%d&r_to=%d" % (lo, lo)).get_data(as_text=True))
+    expect = {b["label"]: (b["count"], b["stock"]) for b in service.exclusions(conn, 1, base, r_from=lo, r_to=lo)["brand_rows"]}
+    assert one == expect
+    above = _counts(client.get("/settings/exclusions?r_from=%d" % (hi + 1)).get_data(as_text=True))
+    assert above == {}
+    both = _counts(client.get("/settings/exclusions?season=winter&r_to=%d" % hi).get_data(as_text=True))
+    assert both == _counts(client.get("/settings/exclusions?season=winter").get_data(as_text=True))
+    page = client.get("/settings/exclusions?r_from=%d&r_to=%d" % (hi, lo)).get_data(as_text=True)
+    assert '<option value="%d" selected>R%d</option>' % (lo, lo) in page.split('name="r_from"')[1].split("</select>")[0]
+
+
+def test_bulk_exclusion_keeps_the_filter_of_the_page(tmp_path):
+    app, client, tok, conn = panel(tmp_path)
+    r = post(client, "/connections/suppliers/1/excluded-bulk", tok, excluded=["IKON TYRES"], listed=["IKON TYRES"],
+             view_season="winter", view_r_from="15", view_r_to="<x>")
+    assert r.headers["Location"].endswith("/settings/exclusions?season=winter&r_from=15#excluded-1")

@@ -1656,8 +1656,10 @@ def supplier_catalog(conn, supplier_id: int, unload_path: str):
     return {o.brand_key for o in offers}, {o.diameter for o in offers}
 
 
-def exclusions(conn, supplier_id: int, unload_path: str) -> dict:
-    """Excluded brands and radii of one supplier for the settings page (draft changes marked)."""
+def exclusions(conn, supplier_id: int, unload_path: str, season=None, studs=None, r_from=None, r_to=None) -> dict:
+    """Excluded brands and radii of one supplier for the settings page (draft changes marked). `season` (summer/winter/all) and `studs`
+    (studded/friction), as the catalog's filters, and the radii r_from..r_to (inclusive, None = no bound) narrow only the numbers of the brands (positions, stock) and the totals; the lists of
+    exclusions and the choices stay whole (the owner 2026-12-14: «Сезонность» on /settings/exclusions)."""
     from .. import staging
     raw = get_active(conn)[1]
     staged = staging.summary(conn)
@@ -1678,15 +1680,23 @@ def exclusions(conn, supplier_id: int, unload_path: str) -> dict:
     brands, diameters = {o.brand_key for o in offers}, {o.diameter for o in offers}
     strip = lambda key: key[len(prefix):]
     stats = {}
+    narrowed = season is not None or studs is not None or r_from is not None or r_to is not None
     for offer in offers:
+        if (season is not None and offer.season.value != season) or (studs is not None and offer.studded != (studs == "studded")) \
+                or (r_from is not None and offer.diameter < r_from) or (r_to is not None and offer.diameter > r_to):
+            continue
         item = stats.setdefault(offer.brand_key, [0, 0])
         item[0] += 1
         item[1] += offer.stock
     brand_rows = [{"label": strip(key), "count": stats.get(key, [0, 0])[0], "stock": stats.get(key, [0, 0])[1], "excluded": key in brands_new,
                    "state": "add" if key in brands_new and key not in brands_now else "remove" if key in brands_now and key not in brands_new else ""}
                   for key in sorted((set(stats) | brands_now | brands_new)) if mine(key)]
+    if narrowed:                                   # a brand without a position of this season is not shown (the bulk form touches only listed brands)
+        brand_rows = [b for b in brand_rows if b["count"]]
+    total = lambda rows: (sum(b["count"] for b in rows), sum(b["stock"] for b in rows))
     return {
         "brand_rows": brand_rows,
+        "totals": {"in": total([b for b in brand_rows if not b["excluded"]]), "out": total([b for b in brand_rows if b["excluded"]])},
         "excluded_brands": rows(brands_now, brands_new, strip),
         "excluded_sizes": rows(sizes_now, sizes_new, lambda k: "%s · R%s" % (
             "Все бренды" if strip(k).startswith("*|") else strip(k).rpartition("|")[0], k.rpartition("|")[2])),

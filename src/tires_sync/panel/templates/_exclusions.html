@@ -3,7 +3,7 @@
 <div class="card-head"><h3>Исключаемые бренды{% if multi %} · {{ supplier.name }}{% endif %}</h3><span class="sub">Товары этих брендов не будут передаваться в выгрузку.</span></div>
 <div class="card-body stack">
 {% if ex.stale %}<p class="small"><span class="badge badge--warn" data-stale-unload title="Списки взяты из этой выгрузки; цикл её не берёт, объявления поставщика держатся как были. Настройки сохраняются и применятся к свежей выгрузке.">{{ ex.stale }}</span></p>{% endif %}
-{% if can_post("connections_excluded_brands_bulk") %}<form method="post" action="/connections/suppliers/{{ supplier.id }}/excluded-bulk" class="stack">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% if can_post("connections_excluded_brands_bulk") %}<form method="post" action="/connections/suppliers/{{ supplier.id }}/excluded-bulk" class="stack">{% if season %}<input type="hidden" name="view_season" value="{{ season }}">{% endif %}{% if studs %}<input type="hidden" name="view_studs" value="{{ studs }}">{% endif %}{% if r_from is not none and r_from is defined %}<input type="hidden" name="view_r_from" value="{{ r_from }}">{% endif %}{% if r_to is not none and r_to is defined %}<input type="hidden" name="view_r_to" value="{{ r_to }}">{% endif %}{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="row" style="gap:12px;flex-wrap:wrap"><div class="input-icon" style="width:280px">{{ icon("search") }}<input class="input" type="search" placeholder="Найти бренд" data-brand-filter="brands-{{ supplier.id }}" aria-label="Найти бренд" autocomplete="off"></div>
 <span class="small muted">Отмечено для исключения: <b data-brand-count="brands-{{ supplier.id }}">{{ ex.brand_rows|selectattr("excluded")|list|length }}</b> из {{ ex.brand_rows|length }}</span>
 <button class="btn btn--primary ml-auto">В черновик</button></div>
@@ -12,7 +12,8 @@
 <tbody>{% for b in ex.brand_rows %}<tr data-name="{{ b.label|lower }}"><td><input type="checkbox" name="excluded" value="{{ b.label }}"{% if b.excluded %} checked{% endif %} aria-label="Исключить {{ b.label }}"><input type="hidden" name="listed" value="{{ b.label }}"></td>
 <td class="strong">{{ b.label }}</td><td class="num">{{ b.count }}</td><td class="num">{{ b.stock }}</td>
 <td>{% if b.state == "add" %}<span class="badge badge--pend-soft">не подтверждено</span>{% elif b.state == "remove" %}<span class="badge badge--neutral">будет возвращён</span>{% elif b.excluded %}<span class="badge badge--err">исключён</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="5" class="muted">У поставщика нет брендов.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="5" class="muted">{% if season or studs or r_from is not none or r_to is not none %}Нет позиций по выбранному фильтру.{% else %}У поставщика нет брендов.{% endif %}</td></tr>{% endfor %}</tbody>
+{% if ex.brand_rows %}<tfoot><tr data-excl-totals><td></td><td class="small">В выгрузке (не исключены)<br>Исключены</td><td class="num">{{ ex.totals["in"][0] }}<br>{{ ex.totals["out"][0] }}</td><td class="num">{{ ex.totals["in"][1] }}<br>{{ ex.totals["out"][1] }}</td><td></td></tr></tfoot>{% endif %}</table></div>
 <p class="small muted">Отметьте галочками бренды, которые не должны попадать в выгрузку, и нажмите «В черновик»: изменения копятся вместе с остальными и применяются кнопкой «Применить» в полосе сверху. Чтобы вернуть бренд, снимите галочку.</p>
 {% if can_post("connections_excluded_brands_bulk") %}</form>{% else %}</fieldset>{% endif %}
 </div>
