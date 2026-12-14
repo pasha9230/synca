@@ -81,11 +81,14 @@ def _prepay_why(conn, card: dict) -> Optional[str]:
     was = order_prepay.get(conn, card["id"])
     if was["way"] == "balance" or card["id"] in b2b_money.counted_orders(conn):
         return "Предоплата с баланса B2B-клиента: частичную выдачу отметит офис вручную."
-    rows = conn.execute("SELECT id, day FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (card["id"],)).fetchall()
+    rows = conn.execute("SELECT id, day, amount FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (card["id"],)).fetchall()
     if any(r[0] != was["receipt_id"] for r in rows) or (rows and was["way"] != "card"):
         return "По заказу есть записи «Получено на карту» в «Финансах»: частичную выдачу отметит офис вручную."
     if rows and finance.closed_period(conn, rows[0][1]):
         return "Перевод предоплаты на карту — в закрытом периоде: частичную выдачу отметит офис вручную."
+    if rows and abs(float(rows[0][2]) - float(card.get("prepay_amount") or 0)) >= order_prepay.CENT:
+        return ("Сумма предоплаты в карточке не совпадает с переводом в «Получено на карту»: исправьте одну из них, затем частичная "
+                "выдача.")
     return None
 
 
@@ -99,6 +102,8 @@ def _move_prepay(conn, card: dict, new: int, now: str, author: str, names) -> Op
     over = round(paid - kept, 2)
     if over < order_prepay.CENT:
         return None
+    if kept < order_prepay.CENT:
+        raise PartialError("У выданных шин нет цены продажи: впишите цену в заказе, затем частичная выдача.")
     was = order_prepay.get(conn, card["id"])
     rest_sum = order_prepay.order_sum(conn, new)
     whole = abs(over - rest_sum) < order_prepay.CENT

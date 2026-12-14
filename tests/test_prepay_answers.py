@@ -218,3 +218,14 @@ def test_transfers_to_the_partners_card_count_as_its_cash(tmp_path, monkeypatch)
     owner = app.test_client()
     login(owner)
     assert "data-cash-card" in owner.get("/b2b/c/buyer/money").get_data(as_text=True)
+
+
+def test_refused_when_the_card_and_its_transfer_differ(tmp_path, monkeypatch):
+    """Перевод исправили в «Финансах» на 15 000, в карточке осталось 20 000: делить нечего достоверно — отказ, ничего не меняется."""
+    conn, pid = _dds(tmp_path, monkeypatch)
+    a = point_card(conn, pid)
+    orders.update_card(conn, a, {"prepay": "1", "prepay_amount": "1"}, NOW, "owner")
+    op.apply(conn, a, {"prepay_way": "card", "prepay_receiver": "anna"}, NOW, "owner", NOW[:10], {"anna"}, names)
+    conn.execute("UPDATE finance_card_receipt SET amount = 15000")
+    conn.commit()
+    assert "не совпадает" in order_partial.why_not(conn, orders.get_card(conn, a))
