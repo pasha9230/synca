@@ -48,6 +48,22 @@ def local_iso() -> str:
     return local_now().isoformat(timespec="seconds")
 
 
+def prepay_follow(conn, card_id: int) -> None:
+    """The positions of an order changed by a person: a whole prepayment follows the sum of the order (order_prepay.follow, the owner
+    2026-12-14), with its row of «Получено на карту» / its payment from the balance. A refusal is a message; the positions stay."""
+    from flask import current_app
+    from .. import finance_recipients, order_prepay
+    try:
+        main = current_app.config["AUTHOR"]
+        said = order_prepay.follow(conn, card_id, local_iso(), author(), local_now().date().isoformat(),
+                                   {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+        if said:
+            flash(said, "ok")
+    except (orders.OrderError, ValueError) as err:                        # finance.FinanceError, b2b_money.MoneyError: a text for the person
+        conn.rollback()
+        flash("Предоплата не пересчитана: %s" % err, "error")
+
+
 def from_panel() -> bool:
     """A page opened by GET that also does something («взяли в работу», «просмотрено», the journal of listening) does it only when it is
     opened inside the panel or directly (the address bar, a link from an app): Sec-Fetch-Site «same-origin» or «none», or no such header
@@ -517,6 +533,22 @@ def ask_back(card_id: int, stage: dict):
     return redirect(where)
 
 
+def rest_ask(conn, card_id: int, stage_id):
+    """«Выполнено» of an order with «Частичная оплата» (the owner 2026-12-14) without the rest confirmed: the window «Остаток получен?»
+    first (the board — told where it is); None — nothing to ask."""
+    from .. import order_prepay
+    if stage_id is None or request.form.get("rest_paid") == "yes":
+        return None
+    target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+    rest = order_prepay.debts(conn, [card_id]).get(card_id) if target is not None and target["code"] == "done" else None
+    if not rest:
+        return None
+    where = "/orders/%d/rest-confirm?stage_id=%d" % (card_id, stage_id)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=False, message=order_prepay.rest_text(conn, card_id, rest), go=where)
+    return redirect(where)
+
+
 def _day(value) -> str:
     """A date of a filter (ГГГГ-ММ-ДД) or ""."""
     text = str(value or "").strip()[:10]
@@ -539,7 +571,7 @@ def in_dates(data: dict, start: str, end: str) -> dict:
     return dict(data, columns=columns)
 
 
-FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "b2bdue": "B2B: не оплачен"}   # «B2B: не оплачен» (2026-12-10): b2b_money.waiting     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
+FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "debt": "Есть долг клиента", "b2bdue": "B2B: не оплачен"}   # «Есть долг клиента»: order_prepay.debts (2026-12-14)   # «B2B: не оплачен» (2026-12-10): b2b_money.waiting     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
 
 
 def _b2b_due(conn, flags: dict) -> dict:
@@ -561,6 +593,9 @@ def flag_ids(conn, args) -> Optional[set]:
             continue
         if key == "tk":
             ids = order_intercity.enabled_ids(conn)
+        elif key == "debt":                                       # «Частичная оплата»: the client owes the rest of an open order (2026-12-14)
+            from .. import order_prepay
+            ids = set(order_prepay.debts(conn))
         elif key == "b2bdue":                                     # sold orders of B2B clients not paid in full (and the ones merged in)
             from .. import b2b_money
             ids = {i for w in b2b_money.waiting(conn) for i in w["ids"]}
@@ -1267,6 +1302,20 @@ def register(app) -> None:
         offer_send(conn, card_id, stamp)                                  # the rules of the first stage made a message: «Отправить клиенту?» at once
         return redirect("/orders/%d" % card_id)
 
+    @app.route("/orders/<int:card_id>/rest-confirm")
+    @login_required
+    def order_rest_confirm(card_id):
+        """«Предоплата N ₽, остаток M ₽ — получили остаток от клиента?» (the owner 2026-12-14): «Да» sends the move with rest_paid=yes."""
+        from .. import order_prepay
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        stage_id = _int(request.args.get("stage_id"))
+        rest = order_prepay.rests(conn, [card_id]).get(card_id)
+        target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+        if not rest or target is None:
+            return redirect("/orders/%d" % card_id)
+        return render_template("order_rest_confirm.html", card=card, rest=rest, stage=target, label=manager.label(card))
+
     @app.route("/orders/<int:card_id>/move", methods=["POST"])
     @login_required
     def order_move(card_id):
@@ -1292,6 +1341,9 @@ def register(app) -> None:
         going_back = back_offer(conn, card, stage_id) if stage_id is not None else None
         if going_back is not None:                                         # from «На ОТХ» to the point: a new client or the same?
             return ask_back(card_id, going_back)
+        asked_rest = rest_ask(conn, card_id, stage_id)                     # «Частичная оплата»: «Остаток получен?» first (2026-12-14)
+        if asked_rest is not None:
+            return asked_rest
         if request.form.get("oth_answer") in ("yes", "no"):                # the answer to the question: its reason goes with the move, for a point too
             session.pop("oth_offer", None)
             if reason is None and request.form.get("cancel_reason"):
@@ -1307,7 +1359,8 @@ def register(app) -> None:
             if closed:                                                     # a fee of a closed period: neither the mark nor the cancel (2026-12-04)
                 raise orders.OrderError(closed)
             exception = request.form.get("return_exception", "") if own_point() is None else ""     # the office's reason (the owner 2026-11-28)
-            moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception)
+            moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception,
+                                     rest_paid=request.form.get("rest_paid") == "yes")
             message, ok = ("Заказ перенесён." if moved else "Заказ уже на этом этапе."), True
             if moved and no_arrival:
                 marked = True
@@ -1543,7 +1596,8 @@ def register(app) -> None:
         form = request.form
         given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
         try:
-            new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""))
+            new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""),
+                                      rest_paid=form.get("rest_paid") == "yes")      # «Частичная оплата»: the rest confirmed (2026-12-14)
         except orders.OrderError as err:
             return window(orders.get_card(conn, card_id), form, str(err)), 400
         flash("Выдано частично: заказ на этапе «%s», остаток — заказ №%d на «%s»." % (
@@ -1939,8 +1993,17 @@ def register(app) -> None:
         # A choice in the list fills the text too: a code without the text is what a browser restored after «Назад», not a choice
         typed_row = {"row_" + k: request.form.get(k, "").strip() for k in ("goods_id", "query", "qty", "sale_unit", "sale_auto")}
         typed_row = typed_row if typed_row["row_query"] else {}
+        prepay_whole = (own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1"
+                        and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
+        prepay_was = (card["prepay"], card["prepay_amount"])              # a refusal of «Предоплата» below gives the old sum back (the review)
         try:
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
+            if prepay_whole:                                              # a whole prepayment (2026-12-14): its sum is the order's, by itself
+                from .. import order_prepay
+                total = order_prepay.order_sum(conn, card_id)
+                if total < order_prepay.CENT:
+                    raise orders.OrderError(order_prepay.NO_SUM)
+                changes["prepay_amount"] = "%.2f" % total
             changed = orders.update_card(conn, card_id, changes, local_iso(), author())
         except orders.OrderError as err:
             flash(str(err), error_kind(conn, changes, err))
@@ -1959,6 +2022,10 @@ def register(app) -> None:
                     flash(said, "ok")
             except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
                 conn.rollback()
+                if (prepay_whole and prepay_was[0] and float(prepay_was[1] or 0) > 0
+                        and float(orders._row(conn, card_id)["prepay_amount"] or 0) != float(prepay_was[1] or 0)):
+                    # the whole sum was written before the refusal: the old one comes back, so its receipt / payment still match it
+                    orders.update_card(conn, card_id, {"prepay_amount": "%.2f" % float(prepay_was[1] or 0)}, local_iso(), author())
                 flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
@@ -1999,6 +2066,7 @@ def register(app) -> None:
             flash("Поля заказа сохранены. Позиция не выбрана: начните вводить модель и выберите шину из списка.", "error")
         else:
             flash("Сохранено.", "ok")
+        prepay_follow(conn, card_id)                                      # a whole prepayment follows the positions typed (2026-12-14)
         point_fixed(conn, card_id, vk_before)                             # the fields and the typed row saved: the point's VK messages
         row = orders._row(conn, card_id)
         typed_number = bool(row["webmim_number"]) and "webmim_number" in changed     # the transfer number from MIM's cabinet, at the end
@@ -2033,12 +2101,17 @@ def register(app) -> None:
                 if typed_number:
                     cabinet_after_save(conn, card_id, number_before)
                 return ask_back(card_id, going_back)
+            asked_rest = rest_ask(conn, card_id, _int(request.form.get("stage_id")))
+            if asked_rest is not None:                                    # the fields are saved; «Остаток получен?» asks first (2026-12-14)
+                if typed_number:
+                    cabinet_after_save(conn, card_id, number_before)
+                return asked_rest
             try:
                 stage_id = _int(request.form.get("stage_id"))
                 if stage_id is None:
                     raise orders.OrderError("Этап выбран неверно.")
                 stamp = local_iso()
-                if orders.move_card(conn, card_id, stage_id, stamp, author()):
+                if orders.move_card(conn, card_id, stage_id, stamp, author(), rest_paid=request.form.get("rest_paid") == "yes"):
                     order_oth.moved_by_hand(conn, card, stamp, author())
                     note = manager.arrived_by_move(conn, card, avito_deliver(conn, stamp), stamp, author())     # as it was before the press
                     note = note or order_intercity.shipped_by_hand(conn, card, author(), stamp, avito_deliver(conn, stamp), people_tell(conn, stamp))
@@ -2405,6 +2478,7 @@ def register(app) -> None:
             by_text = add_typed_item(conn, card_id, request.form)
             if by_text:
                 flash("Добавлено по тексту: %s." % by_text)
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))
@@ -2615,6 +2689,7 @@ def register(app) -> None:
         try:
             purchase = request.form.get("supplier_price", "").strip() if sees("purchase") and has_right("purchase_edit") else ""     # «Видеть закупку» + «Правка закупки»
             orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None)
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))
@@ -2672,6 +2747,7 @@ def register(app) -> None:
         vk_before = point_before(conn, card_id)
         try:
             orders.remove_item(conn, item_id, local_iso(), author())
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))

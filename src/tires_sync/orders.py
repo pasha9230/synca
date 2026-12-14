@@ -1628,7 +1628,7 @@ def unagreed_return(conn, card: dict) -> Optional[str]:
 
 def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[dict] = None, chain: tuple = (), fire_rules: bool = True,
               journal: bool = True, commit: bool = True, oth_split: bool = True, oth_sold: bool = False,
-              internal_return_restore: bool = False, return_exception: str = "") -> bool:
+              internal_return_restore: bool = False, return_exception: str = "", rest_paid: bool = False) -> bool:
     """Move a card to a stage. The fields that come with the move are saved first; the move itself needs the stage's required data.
     `fire_rules=False` (the bulk move) leaves the rules of the new stage asleep: no task, no message for hundreds of cards at once.
     A refusal goes to the journal as a red record; not with `journal=False` (the bulk move) and not for a rule (`chain` is given only by the
@@ -1639,7 +1639,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     A record of storage goes to «Выполнено» by any way (the board, the card, the bulk move, a chat, a rule) only as the point's «Продать»
     (order_oth.sell, the owner 2026-11-10: the office and the point never part); `oth_sold`: the move made by that sale itself.
     «Вернули поставщику» only after the agreement with the supplier (the owner 2026-11-28): «Согласование возврата» → «На возврат» →
-    «Вернули поставщику» (unagreed_return); `return_exception`: the office's reason for an exception, written to the journal and the audit."""
+    «Вернули поставщику» (unagreed_return); `return_exception`: the office's reason for an exception, written to the journal and the audit.
+    «Частичная оплата» (order_prepay, the owner 2026-12-14): an order with the client's debt goes to «Выполнено» only with `rest_paid` — the
+    person confirmed the rest was got from the client (the point's «Выдал», «Частично», the office); the sale takes it as paid at the point."""
     stage = get_stage(conn, stage_id)
     changed = update_card(conn, card_id, changes, now, author, commit=False, link_client=False) if changes else []   # not saved until
     card = get_card(conn, card_id)                                                                               # the move is allowed
@@ -1659,6 +1661,13 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
                                "Сначала отмените согласование возврата с поставщиком и снимите отметку с шин.", journal)
     if stage["code"] == "done" and not oth_sold and oth_storage.is_record(conn, card_id):
         return _sell_record(conn, card, now, author, journal, commit)
+    if stage["code"] == "done":
+        from . import order_prepay
+        rest = order_prepay.debts(conn, [card_id]).get(card_id)
+        if rest and not rest_paid:
+            raise _refuse_move(conn, card_id, now, author, order_prepay.rest_text(conn, card_id, rest), journal)
+        if rest:
+            add_event(conn, card_id, now, author, "field", "Остаток %s ₽ получен от клиента при выдаче (подтверждено)" % order_prepay.rub(rest))
     twice = oth_storage.why_not_move(conn, card, stage)                     # the same tyres never on «На ОТХ» twice (the review 2026-11-10)
     if twice:
         raise _refuse_move(conn, card_id, now, author, twice, journal)
