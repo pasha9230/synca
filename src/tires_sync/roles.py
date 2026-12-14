@@ -62,7 +62,10 @@ def cap(base: str, sections: dict, rights) -> dict:
             out[section] = lv
     office = base not in ("point", "client")              # «team» (the administrator of «Сообщения»): an office role only, never a point's
     kept = frozenset(r for r in rights if r in users.RIGHTS and r not in OWNER_ONLY_RIGHTS and (office or r != "team"))
-    fns = frozenset(r for r in rights if r in functions.BY_KEY and functions.allowed(functions.BY_KEY[r], base, kept))
+    fns = frozenset(r for r in rights if r in functions.BY_KEY and functions.BY_KEY[r].requires is None
+                    and functions.allowed(functions.BY_KEY[r], base, kept))
+    fns |= frozenset(r for r in rights if r in functions.BY_KEY and functions.BY_KEY[r].requires is not None    # «Правка цен» needs
+                     and functions.allowed(functions.BY_KEY[r], base, kept | fns))                              # «Видеть закупку»
     return {"sections": out, "rights": kept | fns}
 
 

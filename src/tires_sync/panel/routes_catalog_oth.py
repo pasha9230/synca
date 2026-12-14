@@ -10,7 +10,7 @@ from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import connections, oth_manual, oth_point_return, oth_return_act, oth_stock, order_oth, order_points, order_sheet, orders, store
 from ..settings_store import active_settings
-from .common import author, can_post, current_user, get_conn, has_right, login_required, now_iso
+from .common import author, can_post, current_user, get_conn, has_right, sees, login_required, now_iso
 
 RETURNED_DAYS = 365                                          # «Вернули поставщику» keeps a year (the owner 2026-11-22)
 
@@ -30,7 +30,7 @@ def manual_block(goods_id: str) -> dict:
     status = []
     if rows and not in_unload:
         for account in connections.list_feed_accounts(conn):
-            found = account_status(conn, goods_id, account["id"], parsed, has_right("money"))
+            found = account_status(conn, goods_id, account["id"], parsed, sees("purchase"))
             if found is not None:
                 status.append({"account": connections.display_name(conn, account["id"]), "text": found[1], "ok": found[0]})
     return {"rows": rows, "points": points, "log": oth_manual.log_of(conn, goods_id, 20), "in_unload": in_unload, "status": status,
