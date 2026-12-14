@@ -281,6 +281,7 @@ def test_the_partner_without_the_profit_keeps_the_purchase_in_the_list_and_the_f
     roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"see_purchase", "see_bonus"}, NOW, "owner")
     head = head_of(partner.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
     assert "Закупка MIM, ₽" not in head and "Бонус + ЕЖ, ₽" not in head
+    assert partner.get("/orders?v=list").status_code == 200                 # «Итого по фильтру» without the purchase and the profit
     assert partner.get("/prices/bulk").status_code == 403                    # the price pages show the purchase
     assert partner.get("/catalog/own-below").status_code == 403
 
@@ -295,3 +296,14 @@ def test_the_operator_given_the_purchase_sees_it_and_nothing_else_of_the_money(t
     assert chats.get("/economics").status_code == 403                       # the analytics stay the right «деньги»
     head = head_of(chats.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
     assert "Закупка MIM, ₽" in head and "Бонус + ЕЖ, ₽" not in head and "Ожидаемая прибыль, ₽" not in head
+
+
+def test_the_list_of_orders_with_one_of_the_two_money_columns(tmp_path):
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    partner, _ = person(app, "partner")
+    assert partner.get("/orders?v=list").status_code == 200
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"see_profit"}, NOW, "owner")
+    assert partner.get("/orders?v=list").status_code == 200                  # only the purchase
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) | {"see_profit"} - {"see_purchase"}, NOW, "owner")
+    assert partner.get("/orders?v=list").status_code == 200                  # only the profit

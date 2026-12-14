@@ -323,7 +323,7 @@ def test_own_ticks_over_a_built_in_role_and_a_new_role_drops_them(tmp_path):
     assert roles.perms_of(conn, "olga")["rights"] & set(users.RIGHTS) == frozenset()
     texts = [audit_text(a) for a in roles.journal(conn)]
     assert any("личные галочки сброшены" in t for t in texts)
-    assert any(t.startswith("Личные права пользователя olga:") and "Товар и фид: смотреть → нет" in t and "+ видеть закупку и прибыль" in t
+    assert any(t.startswith("Личные права пользователя olga:") and "Товар и фид: смотреть → нет" in t and "+ деньги: аналитика, финансы, расчёты" in t
                and "− отправлять клиенту" in t for t in texts), texts
 
 
