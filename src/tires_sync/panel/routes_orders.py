@@ -48,6 +48,31 @@ def local_iso() -> str:
     return local_now().isoformat(timespec="seconds")
 
 
+def prepay_new_apply(conn, card_id: int, whole: bool) -> None:
+    """A new order made with «Предоплата» ticked (the owner 2026-12-14: a prepayment is whole unless «Частичная оплата» is ticked): whole —
+    the sum = the sum of the order, kept following it; partial — the typed sum stays. The way is not chosen in the new order's window."""
+    from flask import current_app
+    from .. import finance_recipients, order_prepay
+    try:
+        main = current_app.config["AUTHOR"]
+        said = order_prepay.apply(conn, card_id, {"prepay_partial": "" if whole else "1"}, local_iso(), author(), local_now().date().isoformat(),
+                                  {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+        if said:
+            flash(said, "ok")
+    except (orders.OrderError, ValueError) as err:
+        conn.rollback()                                                   # the guessed sum is no partial prepayment: the tick is taken off
+        orders.update_card(conn, card_id, {"prepay": "", "prepay_amount": "0"}, local_iso(), author())
+        flash("Заказ создан, предоплата не отмечена: %s Отметьте её в карточке." % err, "error")
+
+
+def _float(value) -> float:
+    """A price or pieces of the new order's rows for a guess of its sum: 0 when there is none."""
+    try:
+        return float(str(value).replace(",", ".").replace(" ", "")) if value not in (None, "") else 0.0
+    except ValueError:
+        return 0.0
+
+
 def prepay_follow(conn, card_id: int) -> None:
     """The positions of an order changed by a person: a whole prepayment follows the sum of the order (order_prepay.follow, the owner
     2026-12-14), with its row of «Получено на карту» / its payment from the balance. A refusal is a message; the positions stay."""
@@ -1277,9 +1302,19 @@ def register(app) -> None:
                 if by_text:
                     found.append(by_text)
             stage, events = wait_stage(conn, fields) if request.form.get("wait_on") == "1" else (None, ())
+            prepay_new = own_point() is None and request.form.get("prepay") == "1"     # the office: whole or «Частичная оплата» (2026-12-14)
+            prepay_whole = prepay_new and request.form.get("prepay_partial") != "1"
+            if prepay_whole:                                              # a whole prepayment: its sum is the order's, whatever was typed
+                from .. import order_prepay
+                guess = round(sum(_float(i.get("sale_unit")) * _float(i.get("qty")) for i in items), 2)
+                if guess < order_prepay.CENT:
+                    raise orders.OrderError(order_prepay.NO_SUM)
+                fields["prepay_amount"] = "%.2f" % guess                  # order_prepay.apply below puts the exact sum of the positions
             stamp = local_iso()
             card_id = orders.create_card_with_items(conn, fields, items, stamp, author(), require_contact=not items, scope_point=own_point(),
                                                     stage=stage, events=events)
+            if prepay_new:
+                prepay_new_apply(conn, card_id, prepay_whole)
             if records:                                                   # where a position came from (the base of positions, a moved code)
                 order_search.write_notes(conn, card_id, records, stamp, author())
                 conn.commit()
@@ -2001,14 +2036,21 @@ def register(app) -> None:
         part_opts = own_point() is None and not full_opts and request.form.get("prepay_part_opts") == "1" and request.form.get("prepay_opts") != "1"
         prepay_whole = ((full_opts or part_opts) and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
         prepay_was = (card["prepay"], card["prepay_amount"])              # a refusal of «Предоплата» below gives the old sum back (the review)
+        prepay_later = False
         try:
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
             if prepay_whole:                                              # a whole prepayment (2026-12-14): its sum is the order's, by itself
                 from .. import order_prepay
                 total = order_prepay.order_sum(conn, card_id)
-                if total < order_prepay.CENT:
+                if total < order_prepay.CENT and typed_row and not card["prepay"]:
+                    # a new order's first position typed in the same press: the prepayment is ticked once the position is in (below)
+                    prepay_later = True
+                    changes.pop("prepay", None)
+                    changes.pop("prepay_amount", None)
+                elif total < order_prepay.CENT:
                     raise orders.OrderError(order_prepay.NO_SUM)
-                changes["prepay_amount"] = "%.2f" % total
+                else:
+                    changes["prepay_amount"] = "%.2f" % total
             changed = orders.update_card(conn, card_id, changes, local_iso(), author())
         except orders.OrderError as err:
             flash(str(err), error_kind(conn, changes, err))
@@ -2017,7 +2059,7 @@ def register(app) -> None:
             if "stage_id" in request.form or request.form.get("tab") != "money":
                 return card_page(conn, card, dict(changes, **typed_row))  # the window comes back with what was typed: nothing saved, nothing moved
             return back(card_id, "money")
-        if full_opts or (part_opts and orders._row(conn, card_id)["prepay"]):   # «Предоплата»: how, who (2026-12-12); the operator: whole/partial
+        def prepay_apply():
             from .. import finance_recipients, order_prepay
             main = app.config["AUTHOR"]
             pp_form, kept = request.form, set()
@@ -2037,6 +2079,8 @@ def register(app) -> None:
                     # the whole sum was written before the refusal: the old one comes back, so its receipt / payment still match it
                     orders.update_card(conn, card_id, {"prepay_amount": "%.2f" % float(prepay_was[1] or 0)}, local_iso(), author())
                 flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
+        if not prepay_later and (full_opts or (part_opts and orders._row(conn, card_id)["prepay"])):   # «Предоплата»: how, who (2026-12-12); the operator: whole/partial
+            prepay_apply()
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
                 point_payouts.set_source_point(conn, card_id, request.form.get("source_point", ""), request.form.get("source_point_was", ""),
@@ -2076,6 +2120,16 @@ def register(app) -> None:
             flash("Поля заказа сохранены. Позиция не выбрана: начните вводить модель и выберите шину из списка.", "error")
         else:
             flash("Сохранено.", "ok")
+        if prepay_later and refused is None:                              # the first position is in: the whole prepayment now (2026-12-14)
+            from .. import order_prepay
+            total = order_prepay.order_sum(conn, card_id)
+            if total < order_prepay.CENT:
+                flash("Предоплата не отмечена: %s" % order_prepay.NO_SUM, "error")
+            else:
+                orders.update_card(conn, card_id, {"prepay": "1", "prepay_amount": "%.2f" % total}, local_iso(), author())
+                prepay_apply()
+        elif prepay_later:
+            typed_row = dict(typed_row, prepay=1)                         # the window keeps the tick: nothing of it is saved without the position
         prepay_follow(conn, card_id)                                      # a whole prepayment follows the positions typed (2026-12-14)
         point_fixed(conn, card_id, vk_before)                             # the fields and the typed row saved: the point's VK messages
         row = orders._row(conn, card_id)
