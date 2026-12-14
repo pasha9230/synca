@@ -868,7 +868,9 @@ _MORE_TEXTS = {
         _q(d.get("record")), ". Причина: %s" % _q(d["reason"]) if d.get("reason") else ""),
     "order_chat_link": lambda d: "Чат Ч-%s привязан к заказу №%s" % (_q(d.get("chat")), _q(d.get("order"))),
     "order_chat_unlink": lambda d: "Чат Ч-%s отвязан от заказа №%s" % (_q(d.get("chat")), _q(d.get("order"))),
-    "order_item_purchase": lambda d: "Заказ №%s: закупочная цена позиции %s → %s" % (_q(d.get("order")), _rub(d.get("from")), _rub(d.get("to"))),
+    "order_item_purchase": lambda d: ("Заказ №%s: позиция перенесена объединением с закупкой вручную %s (автоматическая была %s)" % (_q(d.get("order")), _rub(d.get("to")), _rub(d.get("from")))
+                                      if d.get("source") == "merge" else
+                                      "Заказ №%s: закупочная цена позиции %s → %s" % (_q(d.get("order")), _rub(d.get("from")), _rub(d.get("to")))),
     "orders_bulk_delete": lambda d: "Удаление разом (новый вид, «Список»): в «Удалённые» %d (№%s), не удалены %s%s" % (
         len(d.get("orders") or []), ", №".join(str(i) for i in (d.get("orders") or [])[:50]) or "—", _q(d.get("refused")),
         "; остановлено: база была занята" if d.get("stopped") else ""),

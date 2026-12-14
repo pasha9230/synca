@@ -1474,7 +1474,7 @@
   //      «Сохранено» рядом, ошибка — текстом, значение возвращается; без скрипта — кнопка «Сохранить закупку»
   document.querySelectorAll("[data-buy]").forEach(function (buy) {
     var unit = buy.querySelector("[data-buy-unit]"), qty = document.querySelector('input[name="qty"][form="' + buy.getAttribute("data-buy-qty-form") + '"]');
-    var state = buy.querySelector("[data-buy-state]"), btn = buy.querySelector("[data-buy-btn]"), busy = false;
+    var state = buy.querySelector("[data-buy-state]"), btn = buy.querySelector("[data-buy-btn]"), busy = false, pending = false;
     function recount() {
       var n = qty ? parseInt(qty.value, 10) : NaN, price = unit ? typedAmount(unit.value) : NaN;
       buy.querySelector("[data-buy-qty]").textContent = isFinite(n) && n > 0 ? n : "?";
@@ -1490,26 +1490,33 @@
     function say(text, bad) { if (state) { state.textContent = text; state.style.color = bad ? "var(--danger, #b42318)" : "var(--ok, #067647)"; } }
     function save() {
       var value = unit.value.trim();
-      if (busy || value === unit.getAttribute("data-buy-was")) return;
+      if (busy) { pending = true; say("Сохраним после текущего…", false); return; }   // a left field: the answer re-sends it (2026-12-14)
+      if (value === unit.getAttribute("data-buy-was")) return;
       if (!value) { unit.value = unit.getAttribute("data-buy-was"); recount(); say("Закупку нельзя оставить пустой", true); return; }
       busy = true; say("Сохраняем…", false);
-      var data = new FormData(form); data.append("supplier_price", value);
+      var sent = value, data = new FormData(form); data.append("supplier_price", value);
+      function done() { busy = false; var again = pending && unit.value.trim() !== sent; pending = false; if (again) save(); }    // left meanwhile: save it too
       fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
         .then(function (r) { return r.json(); })
         .then(function (res) {
-          busy = false;
-          if (!res.ok) { unit.value = unit.getAttribute("data-buy-was"); recount(); say(res.text || "Не сохранено", true); return; }
+          var typed = unit.value.trim() !== sent;
+          if (!res.ok) {
+            if (!typed) { unit.value = unit.getAttribute("data-buy-was"); recount(); }
+            say(res.text || "Не сохранено", true); done(); return;
+          }
           if (typeof res.price === "number") {
             var shown = String(Math.round(res.price * 100) / 100).replace(".", ",");
-            unit.value = shown; unit.setAttribute("data-buy-was", shown); recount();
+            unit.setAttribute("data-buy-was", shown);
+            if (!typed) { unit.value = shown; recount(); }
           }
           say(res.text === "Сохранено" ? "Сохранено ✓ · обновите страницу, чтобы пересчитать прибыль" : res.text, false);
           if (res.hand && !buy.querySelector("[data-buy-hand]")) {
             var mark = document.createElement("span"); mark.className = "badge badge--neutral"; mark.setAttribute("data-buy-hand", ""); mark.textContent = "вручную";
             buy.insertBefore(mark, state); buy.insertBefore(document.createTextNode(" "), state);
           }
+          done();
         })
-        .catch(function () { busy = false; say("Нет связи: закупка не сохранена", true); });
+        .catch(function () { say("Нет связи: закупка не сохранена", true); done(); });
     }
     unit.addEventListener("change", save);
     unit.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); unit.blur(); } });

@@ -263,9 +263,25 @@ def _items_in(conn, source: dict, new: int, merge_id: int, now: str, author: str
              float(item["promo_pct"]), max(int(item["purchase_manual"] or 0), 1) if oth or placed or item["purchase_manual"] else 0))     # not ordered yet: WebMIM gives its purchase; a hand one (2) stays hand
         conn.execute("INSERT INTO order_merge_item (item_id, merge_id, from_item, from_order, qty, oth) VALUES (?,?,?,?,?,?)",
                      (cur.lastrowid, merge_id, item["id"], source["id"], pieces, 1 if oth else 0))
+        _carry_hand(conn, item["id"], cur.lastrowid, new, oth or placed, now, author)
         if oth:                                                         # «с ОТХ» as a take: the stock, the chain, «Б» of the table
             conn.execute("INSERT INTO order_item_oth (item_id, order_id, from_item, from_order, qty, at, author) VALUES (?,?,?,?,?,?,?)",
                          (cur.lastrowid, new, item["id"], source["id"], pieces, now, author))
+
+
+def _carry_hand(conn, from_item: int, item_id: int, new: int, kept: bool, now: str, author: str) -> None:
+    """A purchase typed by hand in the source goes on hand in the new order, and «Вернуть автоматическую» stays (the review of #277): the
+    purchase it replaced is written as the start of the new position's hand run (an audit «merge», orders._hand_start). Going back gives
+    that purchase and the mark 1 when the tyres are ordered or «с ОТХ» (kept from the source: WebMIM keeps off it, as a take from ОТХ),
+    else the source's own mark (not ordered yet: WebMIM gives its purchase, as for any merged position)."""
+    was = orders._money_item(conn, from_item)
+    if int(was["purchase_manual"] or 0) != orders.HAND:
+        return
+    auto = orders.auto_purchase(conn, from_item)
+    if auto is None:                                                    # nothing to go back to in the source either
+        return
+    mark = 1 if kept else orders._back_mark(conn, was, from_item)
+    orders._purchase_audit(conn, now, author, new, item_id, auto, round(float(was["supplier_price"] or 0), 2), "merge", mark)
 
 
 def _moved(conn, table: str, column_filter: str, source_id: int, new: int) -> List[int]:
