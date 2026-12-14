@@ -20,7 +20,7 @@
 </div></section>
 {% if cards %}<section class="card"><div class="table-wrap"><table class="table">
 <thead><tr><th></th><th>Заказ</th><th>Этап</th><th>WebMIM</th><th>Создан</th></tr></thead><tbody>
-{% for c in cards %}<tr><td><input type="checkbox" name="id" value="{{ c.id }}" checked aria-label="Заказ №{{ c.id }}"></td><td><a href="/orders/{{ c.id }}">№{{ c.id }}</a> {{ c.client_name or (c.client_phone|phone) }}</td><td>{{ c.stage.name }}</td><td>{{ c.webmim_number }}</td><td>{{ c.created_at|dt }}</td></tr>{% endfor %}
+{% for c in cards %}<tr><td><input type="checkbox" class="chk-sq" name="id" value="{{ c.id }}" checked aria-label="Заказ №{{ c.id }}"></td><td><a href="/orders/{{ c.id }}">№{{ c.id }}</a> {{ c.client_name or (c.client_phone|phone) }}</td><td>{{ c.stage.name }}</td><td>{{ c.webmim_number }}</td><td>{{ c.created_at|dt }}</td></tr>{% endfor %}
 </tbody></table></div></section>{% else %}<section class="card">{{ empty("clipboard", "Подходящих заказов нет", "На выбранном этапе открытых заказов нет: выберите другой этап выше.") }}</section>{% endif %}
 </form>{% endif %}
 {% endblock %}

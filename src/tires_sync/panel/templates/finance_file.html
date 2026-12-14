@@ -54,7 +54,7 @@
 <p class="small muted">В расчёт идут отмеченные строки с датой счёта в выбранном периоде (строка без даты при заданном периоде не берётся).</p>
 <div style="overflow-x:auto;max-height:60vh;overflow-y:auto"><table class="table" data-file-rows><thead><tr><th></th><th>Дата счёта</th><th>№ MIM</th><th>Артикул</th><th>Наименование</th><th>Кол-во</th><th>Сумма MIM</th><th>Сумма продажи</th><th>Имя</th><th>ПВЗ</th><th>Этап</th><th>Реал.</th><th>Аккаунт</th><th>Для выплаты</th></tr></thead><tbody>
 {% for r in rows %}<tr data-row="{{ r.i }}" data-day="{{ r.day }}"{% if r.problems %} data-problem class="is-warn"{% endif %}>
-<td><input type="checkbox" name="pick" value="{{ r.i }}"{% if r.i in chosen %} checked{% endif %}></td>
+<td><input type="checkbox" class="chk-sq" name="pick" value="{{ r.i }}"{% if r.i in chosen %} checked{% endif %}></td>
 <td>{% if r.day %}{{ r.day|day }}{% else %}—{% endif %}</td><td>{{ r.mim }}</td><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.qty if r.qty is not none else "—" }}</td>
 <td>{{ rub(r.sum_mim) }}</td><td>{{ rub(r.sum_sale) }}</td><td>{{ r.client }}</td><td>{{ r.point }}</td><td>{{ r.stage }}</td><td>{{ r.real }}</td><td>{{ r.account }}</td>
 <td>{{ r.state_name }}{% if r.problems %}<div class="small text-err" data-row-problems>{{ r.problems|join(", ") }}</div>{% endif %}</td></tr>{% endfor %}
