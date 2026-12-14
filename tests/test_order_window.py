@@ -186,7 +186,7 @@ def test_the_card_shows_no_profit_and_the_purchase_only_in_the_rows(tmp_path, mo
     conn.commit()
     page = client.get("/orders/%d" % cid).get_data(as_text=True)
     body = page[page.index('<main'):] if '<main' in page else page
-    assert body.lower().count("закупк") == 2 and "Закупка за 1 шт" in body and "прибыл" not in body.lower()   # the label and its aria-label of the one row
+    assert body.lower().count("закупк") == 3 and "Закупка за 1 шт" in body and "прибыл" not in body.lower()   # the label and its aria-label of the one row
     assert '<p class="ocard-sum">Итого <b>23\u00a0500' in body and "Записать продажу" in body   # «Итого», the one word of the sum (2026-11-06)
 
 

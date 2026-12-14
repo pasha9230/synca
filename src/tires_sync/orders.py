@@ -1084,8 +1084,8 @@ def item_money(item: dict, pricing: Optional[dict] = None, day: Optional[str] = 
     day of the order (the brand's % in force then, the owner 2026-12-04)."""
     terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"),
                                day)
-    from .supplier_sale import purchase_of                   # a supplier's sale: its price is the purchase (the owner 2026-12-10)
-    price, clearance = purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]))
+    from .supplier_sale import is_hand, purchase_of          # a supplier's sale: its price is the purchase (the owner 2026-12-10)
+    price, clearance = purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]), is_hand(item))   # a hand one beats it
     return economics.unit(price, float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
                           float(item["promo_pct"]), int(item["qty"]), clearance=clearance)
 
@@ -1181,10 +1181,13 @@ def _item_row(conn, item_id) -> dict:
     return {"order_id": row[0], "name": row[1], "qty": row[2], "sale_unit": row[3], "supplier_price": row[4]}
 
 
-def _purchase_audit(conn, now: str, author: str, card_id, item_id, before: float, after: float, source: str) -> None:
-    """The purchase is money: the journal of the order names no amount (everybody reads it), the audit keeps «было → стало»."""
-    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
-                 (now, author, "order_item_purchase", json.dumps({"order": card_id, "item": item_id, "from": before, "to": after, "source": source})))
+def _purchase_audit(conn, now: str, author: str, card_id, item_id, before: float, after: float, source: str, mark=None) -> None:
+    """The purchase is money: the journal of the order names no amount (everybody reads it), the audit keeps «было → стало». `mark`: the
+    purchase_manual before a hand change (1 — kept from another order, «с ОТХ» or merged: «Вернуть автоматическую» puts it back)."""
+    detail = {"order": card_id, "item": item_id, "from": before, "to": after, "source": source}
+    if mark is not None:
+        detail["mark"] = int(mark)
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_item_purchase", json.dumps(detail)))
 
 
 def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_price=None) -> None:
@@ -1199,10 +1202,172 @@ def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_p
     conn.execute("UPDATE order_item SET qty = ?, sale_unit = ? WHERE id = ?", (qty, sale, item_id))
     add_event(conn, old["order_id"], now, author, "item", "Изменено: %s × %d по %s ₽" % (old["name"], qty, format(sale, ".0f")))
     if price is not None and round(price, 2) != round(float(old["supplier_price"]), 2):     # the field shows kopecks: an untouched one is no change
-        conn.execute("UPDATE order_item SET supplier_price = ?, purchase_manual = 1 WHERE id = ?", (price, item_id))
+        mark_was = int(_money_item(conn, item_id)["purchase_manual"] or 0)
+        conn.execute("UPDATE order_item SET purchase_auto = CASE WHEN purchase_manual = 0 THEN supplier_price ELSE purchase_auto END, "
+                     "supplier_price = ?, purchase_manual = ? WHERE id = ?", (price, HAND, item_id))
         add_event(conn, old["order_id"], now, author, "item", "Закупка изменена вручную: %s" % old["name"])
-        _purchase_audit(conn, now, author, old["order_id"], item_id, float(old["supplier_price"]), price, "manual")
+        _purchase_audit(conn, now, author, old["order_id"], item_id, float(old["supplier_price"]), price, "manual", mark_was)
     conn.commit()
+
+
+HAND = 2                          # order_item.purchase_manual: typed by a person in the card (supplier_sale.HAND); 1 — kept from another order
+
+
+def _is_hand(item) -> bool:
+    from .supplier_sale import is_hand
+    return is_hand(item)
+
+
+def _money_item(conn, item_id) -> dict:
+    row = conn.execute("SELECT order_id, name, qty, supplier_price, purchase_manual, purchase_auto, goods_id FROM order_item WHERE id = ?",
+                       (item_id,)).fetchone()
+    if row is None:
+        raise OrderError("Такой позиции нет.")
+    return dict(zip(("order_id", "name", "qty", "supplier_price", "purchase_manual", "purchase_auto", "goods_id"), row))
+
+
+def _rub(value: float) -> str:
+    text = "{:,.2f}".format(float(value)).replace(",", "\u00a0").replace(".", ",")
+    return (text[:-3] if text.endswith(",00") else text) + "\u00a0₽"
+
+
+def _purchase_sale_line(conn, card: dict, item_id: int, today: str):
+    """The sale line of this position when the order's sale is recorded: (sale row, card) or None (no sale). Refused (OrderError) while the
+    sale is being written, when its line cannot be found or lies in a closed period (#168: a closed period never changes)."""
+    if not card["sale_ids"]:
+        return None
+    if -1 in card["sale_ids"]:
+        raise OrderError("Продажа по заказу сейчас записывается: обновите страницу через минуту.")
+    sold = [it for it in card["items"] if int(it["qty"]) >= 1]
+    ids = [i for i in card["sale_ids"] if i > 0]
+    pairs = dict(zip([it["id"] for it in sold], ids)) if len(sold) == len(ids) else {}
+    sale_id = pairs.get(item_id)
+    row = conn.execute("SELECT id, day, goods_id, pieces, sale_total, reversed_at FROM sale WHERE id = ?", (sale_id,)).fetchone() if sale_id else None
+    item = next((it for it in sold if it["id"] == item_id), None)
+    if row is None or row[5] is not None or item is None or str(row[2]) != str(item["goods_id"]) or int(row[3]) != int(item["qty"]):
+        raise OrderError("Не нашли строку продажи этой позиции: сторнируйте продажу заказа, поправьте закупку и запишите продажу снова.")
+    closed = sales_store._closed_text(conn, row[1], "правка закупки проданного заказа", today,
+                                      "Продажа остаётся в закрытом периоде; разницу оформите корректировкой следующего периода "
+                                      "(«Раздел прибыли» → «Корректировка»).")
+    if closed:
+        raise OrderError(closed)
+    return {"id": row[0], "day": row[1], "pieces": int(row[3]), "sale_total": float(row[4]), "item": item}
+
+
+def _reprice_sale(conn, card: dict, line: dict, price: float, hand: bool) -> None:
+    """The sale line of a sold order gets the money of the new purchase, by the very count sales.add_sale wrote it with (the order's day,
+    its kept terms, the commission and the promotion of the position); its id, day, revenue, point and order stay (terms_recount does the
+    same). The ДДС rows of the sales are made again (finance_dds.refresh). No commit."""
+    item = line["item"]
+    pricing = calc_terms.pricing_of(conn)
+    terms_day = calc_terms.order_day(conn, card)
+    terms = calc_terms.counted(item["terms"] or None, pricing, item["brand_key"] or "-", item["season"], item["diameter"], terms_day)
+    from .supplier_sale import purchase_of
+    buy, clearance = purchase_of(pricing, item["goods_id"], terms_day or line["day"], float(price), hand)
+    money = economics.unit(float(buy), line["sale_total"] / line["pieces"], terms, float(item["fee_pct"]), float(item["promo_pct"]),
+                           line["pieces"], clearance=clearance)
+    conn.execute("UPDATE sale SET price_total = ?, cost_total = ?, bonus_total = ?, monthly_total = ?, fee_total = ?, promo_total = ?, "
+                 "margin_total = ? WHERE id = ? AND reversed_at IS NULL",
+                 (money["price"], money["cost"], money["bonus"], money["monthly"], money["fee"], money["promo"], money["margin"], line["id"]))
+    from . import finance_dds
+    finance_dds.refresh(conn, "")
+
+
+def set_purchase(conn, item_id, value, now: str, author: str, today: Optional[str] = None) -> dict:
+    """«Закупка» of a position typed in the card (the owner 2026-12-12): it beats the supplier's price and its sale (purchase_manual = HAND),
+    WebMIM keeps off it, the journal of the order says «было → стало» and who (an event of kind «purchase»: only for who sees the money),
+    the audit too. A sold order: its sale line gets the new money (_reprice_sale), refused in a closed period. {"changed", "price"}."""
+    old = _money_item(conn, item_id)
+    price = _number(value, "Закупка за 1 шт", 0, 10_000_000, low_open=True)
+    price = round(price, 2)
+    before = round(float(old["supplier_price"] or 0), 2)
+    if price == before:                                  # the field shows kopecks: an untouched one is no change
+        return {"changed": False, "price": price}
+    card = get_card(conn, old["order_id"])
+    line = _purchase_sale_line(conn, card, int(item_id), today or now[:10])
+    try:
+        conn.execute("UPDATE order_item SET purchase_auto = CASE WHEN purchase_manual = 0 THEN supplier_price ELSE purchase_auto END, "
+                     "supplier_price = ?, purchase_manual = ? WHERE id = ?", (price, HAND, item_id))
+        if line is not None:
+            _reprice_sale(conn, card, line, price, True)
+        add_event(conn, old["order_id"], now, author, "purchase", "Закупка «%s»: %s → %s за 1 шт (вручную)%s" % (
+            old["name"], _rub(before) if before > 0 else "не указана", _rub(price), "; продажа пересчитана" if line is not None else ""))
+        _purchase_audit(conn, now, author, old["order_id"], item_id, before, price, "manual", int(old["purchase_manual"] or 0))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"changed": True, "price": price}
+
+
+def _hand_start(conn, item_id):
+    """(price, mark) before the hand run the position is in: the last hand change made over a not-hand purchase (its «было» and the mark
+    it had: 0 automatic, 1 kept from another order); the hand changes of before 2026-12-14 name no mark — then the first one, mark 0
+    (a hand price of before 2026-12-12 goes back to automatic). None: nothing to go back to."""
+    started, first = None, None
+    for (detail,) in conn.execute("SELECT detail FROM audit WHERE action = 'order_item_purchase' AND detail LIKE ? ORDER BY id",
+                                  ('%%"item": %d,%%' % int(item_id),)):
+        try:
+            got = json.loads(detail)
+        except ValueError:
+            continue
+        if got.get("item") != int(item_id) or got.get("source") != "manual":
+            continue
+        if first is None and float(got.get("from") or 0) > 0:
+            first = (round(float(got["from"]), 2), 0)
+        if got.get("mark") in (0, 1):
+            started = (round(float(got.get("from") or 0), 2), int(got["mark"]))
+    if started is not None:
+        return started if started[0] > 0 else None
+    return first
+
+
+def auto_purchase(conn, item_id) -> Optional[float]:
+    """The purchase a hand one replaced: kept when it was typed (purchase_auto), else the «было» of the hand run in the audit (_hand_start).
+    None: no hand purchase or nothing to go back to."""
+    old = _money_item(conn, item_id)
+    if not int(old["purchase_manual"] or 0):
+        return None
+    if int(old["purchase_manual"]) == HAND and float(old["purchase_auto"] or 0) > 0:
+        return round(float(old["purchase_auto"]), 2)
+    start = _hand_start(conn, item_id)
+    return start[0] if start else None
+
+
+def _back_mark(conn, item, item_id) -> int:
+    """The purchase_manual «Вернуть автоматическую» puts back: 0 when the hand price replaced an automatic one (purchase_auto kept), else
+    the mark of the hand run's start — 1 for a position «с ОТХ» or merged: WebMIM keeps off it again."""
+    if int(item["purchase_manual"] or 0) == HAND and float(item["purchase_auto"] or 0) > 0:
+        return 0
+    start = _hand_start(conn, item_id)
+    return start[1] if start else 0
+
+
+def reset_purchase(conn, item_id, now: str, author: str, today: Optional[str] = None) -> dict:
+    """«Вернуть автоматическую»: the purchase the hand one replaced (auto_purchase), the mark «вручную» off — WebMIM and the supplier's
+    sale count it again. Journal «было → стало», the audit; a sold order as set_purchase (closed period: refused). {"price"}."""
+    old = _money_item(conn, item_id)
+    if not int(old["purchase_manual"] or 0):
+        raise OrderError("Закупка этой позиции и так автоматическая.")
+    auto = auto_purchase(conn, item_id)
+    if auto is None:
+        raise OrderError("Автоматической закупки для этой позиции нет: впишите закупку вручную.")
+    before = round(float(old["supplier_price"] or 0), 2)
+    card = get_card(conn, old["order_id"])
+    line = _purchase_sale_line(conn, card, int(item_id), today or now[:10])
+    try:
+        mark = _back_mark(conn, old, item_id)
+        conn.execute("UPDATE order_item SET supplier_price = ?, purchase_manual = ?, purchase_auto = 0 WHERE id = ?", (auto, mark, item_id))
+        if line is not None:
+            _reprice_sale(conn, card, line, auto, False)
+        add_event(conn, old["order_id"], now, author, "purchase", "Закупка «%s»: %s → %s за 1 шт (вернули автоматическую)%s" % (
+            old["name"], _rub(before), _rub(auto), "; продажа пересчитана" if line is not None else ""))
+        _purchase_audit(conn, now, author, old["order_id"], item_id, before, auto, "auto_back")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"price": auto}
 
 
 def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: str, author: str) -> int:
@@ -1928,7 +2093,7 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
                 name=it["name"], ad_kind="single", pieces=it["qty"], sale_total=float(it["sale_unit"]) * it["qty"],
                 supplier_price=float(it["supplier_price"]), terms=it["terms"] or None, fee_pct=float(it["fee_pct"]), promo_pct=float(it["promo_pct"]),
                 account_id=None, point=point, note="Заказ №%d" % card_id, now=now, author=author, today=today, source="order",
-                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day))
+                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day, hand=_is_hand(it)))
     except Exception as err:
         for sale_id in ids:
             sales_store.reverse_sale(conn, sale_id, now, author, from_order=True)
