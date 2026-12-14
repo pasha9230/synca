@@ -3,6 +3,19 @@
 {% block title %}Исключения · Tires Sync{% endblock %}
 {% block content %}
 {% set tab = "exclusions" %}{% include "_settings_head.html" %}
+{# «Сезонность» (the owner 2026-12-14): a plain GET form, works without JS; narrows the numbers of the brands, the exclusions stay as they are #}
+<form class="row card" method="get" action="/settings/exclusions" style="gap:12px;flex-wrap:wrap;align-items:center;padding:var(--s-3);margin-bottom:var(--s-4)" data-excl-season>
+<label class="small" for="excl-season">Сезонность</label>
+<select class="select" id="excl-season" name="season" style="max-width:200px"><option value="">Все</option>{% for k, v in excl_seasons.items() %}<option value="{{ k }}"{% if season == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+<label class="small" for="excl-studs">Шипы</label>
+<select class="select" id="excl-studs" name="studs" style="max-width:180px"><option value="">Все</option>{% for k, v in excl_studs.items() %}<option value="{{ k }}"{% if studs == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+<label class="small" for="excl-rfrom">R от</label>
+<select class="select" id="excl-rfrom" name="r_from" style="max-width:110px"><option value="">—</option>{% for d in radii %}<option value="{{ d }}"{% if r_from == d %} selected{% endif %}>R{{ d }}</option>{% endfor %}</select>
+<label class="small" for="excl-rto">до</label>
+<select class="select" id="excl-rto" name="r_to" style="max-width:110px"><option value="">—</option>{% for d in radii %}<option value="{{ d }}"{% if r_to == d %} selected{% endif %}>R{{ d }}</option>{% endfor %}</select>
+<button class="btn btn--secondary" style="min-height:44px">Показать</button>{% if season or studs or r_from is not none or r_to is not none %}<a class="btn btn--ghost" style="min-height:44px" href="/settings/exclusions">Сбросить</a>
+<span class="small muted">Числа «Позиций» и «Остаток» — только по выбранному сезону и радиусам; исключения действуют на всё.</span>{% endif %}
+</form>
 {% for sp in suppliers_ex %}{% with supplier=sp.supplier, ex=sp.ex, multi=suppliers_ex|length > 1 %}{% include "_exclusions.html" %}{% endwith %}{% endfor %}
 {# «Ручные правила без позиции» (the owner 2026-10-30; it was a block of the catalog): folded, the number in its head; «Убрать правило» and
    «Убрать все» go into the working draft as before (/catalog/stage), back here #}
