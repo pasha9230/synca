@@ -16,6 +16,7 @@
 {% for t in entity.tags %}{% if t == PRAGMATIC %}<span class="badge badge--err crm-pragmatic">{{ t }}</span>{% elif t == HANDED %}<span class="badge badge--warn" title="Точка передала клиента под заказ">{{ t }}</span>{% else %}<span class="badge badge--neutral">{{ t }}</span>{% endif %}{% endfor %}
 </span>{% endcall %}</header>
 <section class="card card-body">{{ entity_ui.fields(entity.fields) }}</section>
+{% if debt and debt.total %}{% include "_client_debt.html" %}{% endif %}
 {% if not narrow %}<section class="card card-body">
 {% if edit %}<form method="post" action="/clients/{{ c.id }}/save" class="stack">{{ csrf }}
 <label class="field"><span class="label">Имя</span><input class="input" name="name" value="{{ c.name }}" maxlength="120"></label>

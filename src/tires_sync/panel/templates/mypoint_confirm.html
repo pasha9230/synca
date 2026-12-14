@@ -13,9 +13,10 @@
 <section class="mp-confirm" aria-labelledby="mp-confirm-h" data-issue-confirm="{{ card.id }}">
 <h1 id="mp-confirm-h">{{ 'Продать шины заказа' if sell else 'Выдать заказ' }} № {{ label }}?</h1>
 <p class="mp-sub" style="margin:0 0 8px">{{ 'Сверьте шины, количество и цену перед продажей.' if sell else 'Сверьте с заказом клиента перед выдачей.' }}</p>
+{% if rest %}<p class="mp-sub" data-issue-rest style="margin:0 0 8px;padding:10px;border-radius:8px;background:var(--warn-50,#fff7e6);font-size:17px"><b>Предоплата {{ rest.prepay|money }}, остаток {{ rest.rest|money }}</b> — получите остаток от клиента. Выдача отмечается только после подтверждения.</p>{% endif %}
 <ul data-issue-lines>{% for line in lines %}<li>{% if loop.first %}<b>{{ line }}</b>{% else %}{{ line }}{% endif %}</li>{% endfor %}</ul>
 <div class="mp-confirm-acts">
-<form method="post" action="/my-point/{{ card.id }}/{{ action }}" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="confirm" value="yes">{% if p %}<input type="hidden" name="p" value="{{ p }}">{% endif %}{% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}<button class="btn btn--primary" data-issue-yes>{{ 'Да, продал' if sell else 'Да, выдал' }}</button></form>
+<form method="post" action="/my-point/{{ card.id }}/{{ action }}" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="confirm" value="yes">{% if rest %}<input type="hidden" name="rest_paid" value="yes">{% endif %}{% if p %}<input type="hidden" name="p" value="{{ p }}">{% endif %}{% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}<button class="btn btn--primary" data-issue-yes>{{ 'Да, продал' if sell else ('Да, остаток получен — выдал' if rest else 'Да, выдал') }}</button></form>
 <a class="btn btn--secondary" href="{{ back }}" data-issue-cancel>Отмена</a>
 </div>
 </section>
