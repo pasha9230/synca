@@ -97,7 +97,8 @@ def _old_can_post(endpoint):
         return True
     if endpoint in common.AS_POINT_PAGES:
         return common.current_user()["real_role"] in common.AS_POINT_ROLES
-    if section is None or _old_level(role, section) < (users.VIEW if role == "point" and endpoint in common.VIEW_POSTS else users.EDIT):
+    if section is None or _old_level(role, section) < (users.VIEW if (role == "point" and endpoint in common.VIEW_POSTS) or endpoint in common.HUB_POSTS
+                                                       else users.EDIT):   # «Модули» (2026-12-12): see check_access below
         return False
     if role == "point" and endpoint not in common.POINT_PAGES:
         return False
