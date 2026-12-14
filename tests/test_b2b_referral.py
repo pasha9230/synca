@@ -182,3 +182,22 @@ def test_an_order_a_point_hands_over_later_gives_no_partner_bonus(tmp_path):
     conn.execute("UPDATE order_card SET source = 'pvz' WHERE id = ?", (o,))
     conn.commit()
     assert br.totals(conn, "buyer")["bonus"] == 0
+
+
+def test_the_payout_day_is_not_in_the_future_nor_before_dds_old_rows_untouched(tmp_path):
+    """Аудит 14.12 (как #282): дата выплаты бонуса за переданных клиентов — не позже сегодня (МСК) и не раньше начала учёта ДДС (01.12).
+    Было: 20.12 и 25.11 записывались. Стало: отказ в поле «Дата»; старая выплата 25.11 остаётся как была."""
+    app, buyer, conn = ready(tmp_path)
+    o = br.make_order(conn, handed(conn), "owner", NOW)
+    sell(conn, o, 4, "2026-12-05")
+    done(conn, o)
+    conn.execute("INSERT INTO b2b_referral_paid (login, month, amount, day, comment, at, author) VALUES ('buyer', '2026-11', 50, "
+                 "'2026-11-25', 'старая', ?, 'owner')", (NOW,))
+    conn.commit()
+    for day, word in (("2026-12-20", "позже сегодняшней"), ("2026-11-25", "раньше 01.12.2026"), ("12.12.2026", "ГГГГ-ММ-ДД")):
+        with pytest.raises(br.ReferralError, match=word) as err:
+            br.pay(conn, "buyer", {"month": "2026-12", "amount": "100", "day": day}, NOW, "owner", "2026-12-07")
+        assert err.value.field == "day"
+    assert br.pay(conn, "buyer", {"month": "2026-12", "amount": "100", "day": "2026-12-07"}, NOW, "owner", "2026-12-07") == 100
+    assert br.pay(conn, "buyer", {"month": "2026-12", "amount": "100"}, NOW, "owner", "2026-12-07") == 100     # empty: today
+    assert sorted((p["day"], p["amount"]) for p in br.payouts(conn, "buyer")) == [("2026-11-25", 50), ("2026-12-07", 100), ("2026-12-07", 100)]
