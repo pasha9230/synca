@@ -63,10 +63,30 @@ def _amount(value, field: str = "amount") -> float:
     return _round(amount)
 
 
-def _day(value, today: str) -> str:
-    day = str(value or "").strip() or today[:10]
+def dds_from(conn) -> str:
+    """The first day of «Финансы → ДДС» («Считать с» of its settings): a payment dated before it never reaches ДДС (dds_rows)."""
+    from . import finance_dds
+    return str(finance_dds.settings(conn).get("auto_from") or "")
+
+
+def _ru(day: str) -> str:
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4])
+
+
+def _day(value, today: str, conn=None) -> str:
+    """The day of a payment, an advance or a return (the audit 2026-12-14): not after today (Moscow) — a future day would land in a future
+    period — and, when the money goes to ДДС (`conn` given) and ДДС has begun, not before its first day, else it would vanish from ДДС. Old rows
+    are never touched: only what is written now is checked."""
+    today = today[:10]
+    day = str(value or "").strip() or today
     if not _DAY.match(day):
         raise MoneyError("Дата: ГГГГ-ММ-ДД.", "day")
+    if day > today:
+        raise MoneyError("Дата не может быть позже сегодняшней (%s): деньги записываются днём, когда пришли или ушли." % _ru(today), "day")
+    start = dds_from(conn) if conn is not None else ""
+    if start and start <= today and day < start:            # ДДС not started yet: its opening balances hold what came before
+        raise MoneyError("Дата не может быть раньше %s: с этого дня ведётся ДДС, более ранняя оплата в ДДС не попадёт. "
+                         "Поставьте дату с %s или поменяйте начало учёта в «Финансы → ДДС → Остатки и настройки»." % (_ru(start), _ru(start)), "day")
     return day
 
 
@@ -399,7 +419,7 @@ def deposit(conn, login: str, form, now: str, author: str, today: str = "") -> d
     Returns {"id", "amount", "paid": [order ids]}."""
     login = users.normalize(login)
     amount = _amount(form.get("amount"))
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn)
     comment = _comment(form.get("comment"))
     wallet = _wallet(conn, form.get("wallet"))
     entry = _add(conn, login, "deposit", amount, None, day, comment, now, author, wallet)
@@ -419,7 +439,7 @@ def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> 
         raise MoneyError("Напишите причину: она попадёт в журнал.", "comment")
     if amount > balance(conn, login) + CENT:
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn)
     wallet = _wallet(conn, form.get("wallet"))
     _add(conn, login, "withdraw", amount, None, day, comment, now, author, wallet)
     _audit(conn, now, author, "b2b_money", {"login": login, "kind": "withdraw", "amount": amount, "day": day, "comment": comment,
@@ -446,7 +466,7 @@ def pay(conn, login: str, order_id, form, now: str, author: str, today: str = ""
     source = "balance_pay" if form.get("source") == "balance" else "pay"
     if source == "balance_pay" and amount > balance(conn, login) + CENT:
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn if source == "pay" else None)   # from the balance: no money moves, no ДДС
     comment = _comment(form.get("comment"))
     wallet = _wallet(conn, form.get("wallet")) if source == "pay" else ""
     _add(conn, login, source, amount, int(order_id), day, comment, now, author, wallet)
