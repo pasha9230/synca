@@ -7,13 +7,15 @@
 {% set open_reqs = reqs|selectattr("status", "equalto", "new")|list %}{% if open_reqs %}<section class="card" style="margin-bottom:var(--s-4)" id="requests"><div class="card-head"><h3>Заявки клиента на адрес <span class="badge badge--err">{{ open_reqs|length }}</span></h3></div><div class="card-body stack">
 {% for r in open_reqs %}{% with rw = can_post("b2b_request_accept"), next = "/b2b/c/" ~ login ~ "/addresses" %}{% include "_b2b_request.html" %}{% endwith %}{% endfor %}</div></section>{% endif %}
 <section class="card"><div class="card-head"><h3>Адреса доставки</h3></div><div class="card-body stack">
+<p class="small" style="margin:0" data-address-rule>Клиент сам выбирает, куда везти заказ: одну из наших точек или <b>подтверждённый</b> адрес отсюда (например, свой склад). Выбранное подставляется при оформлении. Неподтверждённый адрес клиенту не предлагается.</p>
 <p class="small muted" style="margin:0">При оформлении доставки клиент выбирает один из этих адресов; «по умолчанию» выбран сразу. Нужен новый — клиент присылает заявку из «Профиля», или добавьте адрес здесь. Удалённый адрес больше не предлагается, прошлые заказы не меняются.</p>
 {% for a in addresses %}<article class="card card-body" data-address="{{ a.id }}" style="padding:var(--s-3)">
-<div class="row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap"><div><b>{{ a.label or a.address }}</b>{% if a.is_default %} <span class="badge badge--ok">по умолчанию</span>{% endif %}
+<div class="row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap"><div><b>{{ a.label or a.address }}</b>{% if a.is_default %} <span class="badge badge--ok">по умолчанию</span>{% endif %}{% if a.confirmed %} <span class="badge badge--ok" data-confirmed>подтверждён</span>{% else %} <span class="badge badge--warn" data-confirmed>не подтверждён — клиенту не виден</span>{% endif %}
 {% if a.label %}<br><span class="small">{{ a.address }}</span>{% endif %}
 {% if a.recipient or a.recipient_phone %}<br><span class="small muted">Получатель: {{ a.recipient or "—" }}{% if a.recipient_phone %}, {{ a.recipient_phone|phone }}{% endif %}</span>{% endif %}
 {% if a.driver_note %}<br><span class="small muted">Водителю: {{ a.driver_note }}</span>{% endif %}</div>
 {% if rw %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-start"><a class="btn btn--secondary btn--sm" href="/b2b/c/{{ login }}/addresses?edit={{ a.id }}#address-form">Изменить</a>
+<form method="post" action="/b2b/c/{{ login }}/addresses/{{ a.id }}/confirm"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '' if a.confirmed else '1' }}"><button class="btn btn--{{ 'link-gray' if a.confirmed else 'secondary' }} btn--sm">{{ "Снять подтверждение" if a.confirmed else "Подтвердить" }}</button></form>
 {% if not a.is_default %}<form method="post" action="/b2b/c/{{ login }}/addresses/{{ a.id }}/default"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Сделать по умолчанию</button></form>{% endif %}
 <form method="post" action="/b2b/c/{{ login }}/addresses/{{ a.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить</button></form></div>{% endif %}
 </div></article>
@@ -27,6 +29,7 @@
 <label class="field{% if ef == key %} is-err{% endif %}"><span class="label">{{ label }}{% if not need %} (по желанию){% endif %}</span><input class="input" name="{{ key }}" maxlength="{{ limits[key] }}"{% if need %} required{% endif %}{% if key == "recipient_phone" %} type="tel" inputmode="tel"{% endif %} placeholder="{{ ph }}" value="{{ v.get(key, '') }}"></label>
 {% endfor %}</div>
 {% if not editing or not editing.is_default %}<label class="row" style="gap:var(--s-2);align-items:center"><input type="checkbox" name="is_default" value="1"{% if v.get('is_default') in ('1', true) %} checked{% endif %}> Адрес по умолчанию</label>{% endif %}
+<input type="hidden" name="confirmed_field" value="1"><label class="toggle" style="min-height:44px"><input type="checkbox" name="confirmed" value="1"{% if (editing and editing.confirmed) or (not editing and v.get('confirmed', '1') in ('1', true)) %} checked{% endif %}> Подтверждён — клиент может выбрать этот адрес</label>
 <div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">{{ "Сохранить" if editing else "Добавить адрес" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/c/{{ login }}/addresses">Отмена</a>{% endif %}</div>
 </form></div></section>{% endif %}
 <section class="card" style="margin-top:var(--s-4)" id="history"><div class="card-head"><h3>История адресов</h3></div><div class="card-body stack">

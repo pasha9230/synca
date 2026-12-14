@@ -10,7 +10,7 @@ from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
 
-from .. import roles, store, users
+from .. import functions, roles, store, users
 
 
 def get_conn():
@@ -257,7 +257,7 @@ OPEN = frozenset({
 SECTION_OF = {}
 for _section, _endpoints in {
     "home": ("index", "analytics_page"),
-    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_add", "order_move",
+    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
                "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_inbox_answer",
@@ -275,7 +275,7 @@ for _section, _endpoints in {
     "clients": ("clients_page", "client_page", "client_save", "client_merge", "client_split_order", "client_split_chat",
                 "clients_duplicates", "client_tag", "client_unmerge", "client_skip"),
     "catalog": ("price_changes_page", "purchase_changes_page", "price_changes", "feeds_page", "new_positions", "new_positions_seen", "mappings", "accept_confident", "confirm_brand", "export_mappings", "import_mappings",
-                "confirm_model", "save_old_model_name", "catalog", "catalog_cancel", "catalog_item_page", "wheel_item_page", "wheel_catalog_photo", "catalog_market_switch", "catalog_market_token", "catalog_own_price", "catalog_own_price_bulk", "catalog_own_price_inline", "wheel_own_price", "wheel_feed_stage", "wheel_columns", "catalog_preview", "catalog_stage", "catalog_table", "brands", "oth_page", "oth_return", "oth_to_return",
+                "confirm_model", "save_old_model_name", "catalog", "catalog_cancel", "catalog_item_page", "catalog_price_history", "catalog_own_below", "catalog_own_below_export", "supplier_sale_page", "supplier_sale_preview", "supplier_sale_apply", "supplier_sale_brands", "prices_bulk_page", "prices_bulk_preview", "prices_bulk_apply", "prices_export_page", "wheel_item_page", "wheel_catalog_photo", "catalog_market_switch", "catalog_market_token", "catalog_own_price", "catalog_own_price_bulk", "catalog_own_price_inline", "wheel_own_price", "wheel_feed_stage", "wheel_columns", "catalog_preview", "catalog_stage", "catalog_table", "brands", "oth_page", "oth_return", "oth_to_return",
                 "pairs_page", "pairs_forget", "pairs_not_pair",    # «Пары поставщиков»: who sees the catalog sees it; «Забыть пару», «Это не пара» need «менять»
                 "feed_update_page", "feed_update_confirm", "feed_update_fetch",
                 "history_ads", "history_catalog", "photos_feed", "photos_frame_action", "photos_generate", "photos_priority", "photos_queue_switch", "photos_ref", "photos_review", "photos_switch"),
@@ -283,7 +283,8 @@ for _section, _endpoints in {
                   "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
-    "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",      # a draft shows the markups: the owner's
+    "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",
+              "settings_notify_channels", "settings_notify_channel_save", "settings_notify_channel_test", "settings_notify_channel_chat_ids",      # a draft shows the markups: the owner's
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
               "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices", "settings_channel_terms",
@@ -325,6 +326,7 @@ for _section, _endpoints in {
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
+              "b2b_methods_save", "b2b_address_confirm", "b2b_paid_mark", "b2b_cash_received", "b2b_cash_undo",   # «Как работает клиент», «подтверждён», «Ждут оплаты» (2026-12-10)
               "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
               "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»
@@ -332,6 +334,7 @@ for _section, _endpoints in {
               "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save", "b2b_made_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
+              "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the table «роль × функция» (2026-12-11)
               "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
              "orders_hint_fold",                        # «Что делать сейчас» folded: one's own setting
@@ -347,13 +350,14 @@ for _section, _endpoints in {
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
                 "mypoint_partial"),                     # «Частично»: the partial issue (order_partial, №78)
-    "shop": ("shop_page", "shop_photo",         # «Каталог для клиента»: the client's only (its photos through our server)
+    "shop": ("shop_page", "shop_photo", "shop_export_file", "shop_orders_export",         # «Каталог для клиента»: the client's only (its photos through our server)
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
              "shop_columns", "shop_filters_view",                                                                    # «Колонки», «Вид 1 / Вид 2»,
              "shop_order_cancel",                                                                                    # its early order cancelled
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
-             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"),   # «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
+             "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+             "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash"),   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -388,11 +392,14 @@ SECTION_OF.update(connections_site_page="setup", connections_site="setup", conne
 SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
                   connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
                   connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats")
+SECTION_OF.update(finance_dash_export="analytics", ads_analytics_export="analytics", points_payouts_export="analytics")   # «Выгрузить» (export_any): as their pages
+SECTION_OF.update(catalog_export_file="catalog", clients_export_file="clients", b2b_export_file=SECTION_OF["b2b_page"], b2b_waiting_export=SECTION_OF["b2b_page"], stock_export_file="catalog", reviews_export_file="analytics")   # «Выгрузить» (export_any, 2026-12-10): as their pages
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
+SECTION_OF.update(settings_modules_switch="setup")               # «Модули» (modules_hub, 2026-12-12): the switch checks the right of its own form
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(tire_spec_save="orders")                       # «Вес и объём» of the catalog card (tire_spec, 2026-12-04): the office
-SECTION_OF.update(order_partial_issue="orders")                    # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
+SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders")                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_channel_set="orders", orders_bulk_channel="orders", orders_bulk_pipeline="orders")   # «Канал продажи», «B2B» (2026-12-04)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)
@@ -407,7 +414,7 @@ SECTION_OF.update(order_receipt_file="orders", order_receipt_send="orders", orde
 SECTION_OF.update(ui_new_page="setup",                           # «Новый вид» (routes_design, 2026-11-02): the owner changes, the partner looks
                   as_point_start="self", as_point_stop="self")   # «Работать как точка»: check_access lets them by AS_POINT_PAGES
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
-NEEDS = {"catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
+NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "orders_km_mark_page": "supplier", "orders_km_mark_run": "supplier", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
          "connections_account_live": "publish", "connections_account_stock": "publish",
@@ -504,6 +511,9 @@ NEEDS.update(settings_calc_terms_recount="money")
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
                   finance_card_save="orders", finance_card_delete="orders")
 NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")
+# «Получатели денег» (finance_recipients, the owner 2026-12-12): as «Получено на карту»; the views let the administrator only
+SECTION_OF.update(finance_recipients_save="orders", finance_recipients_add="orders", finance_recipients_remove="orders")
+NEEDS.update(finance_recipients_save="money", finance_recipients_add="money", finance_recipients_remove="money")
 SECTION_OF.update(finance_file_page="analytics", finance_file_open="analytics", finance_file_upload="orders", finance_file_calc="orders",
                   finance_file_save="orders", finance_file_delete="orders")             # «Расчёт по файлу»: as the rest of «Финансы»
 NEEDS.update(finance_file_upload="money", finance_file_calc="money", finance_file_save="money", finance_file_delete="money")
@@ -578,10 +588,14 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
                           "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
-                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc"})
+                          "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+                          "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
+                          "shop_export_file", "shop_orders_export"})          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
+# a POST that «смотреть» of its section opens to anyone: the handler checks the right of the switch's own form (modules_hub, 2026-12-12)
+HUB_POSTS = frozenset({"settings_modules_switch"})
 
 
 def current_user() -> dict:
@@ -605,7 +619,7 @@ def current_user() -> dict:
             if point is None:
                 end_as_point(login, "invalid")
             else:
-                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms))
+                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, get_conn()))
                 g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         g.user_info = user
     return g.user_info
@@ -676,6 +690,17 @@ def has_right(right: str) -> bool:
     return users.has_right(current_user()["perms"], right)
 
 
+MONEY_SEE = {"purchase": "see_purchase", "profit": "see_profit", "bonus": "see_bonus"}
+
+
+def sees(kind: str) -> bool:
+    """The one check of the money on the pages (the owner 2026-12-14): «purchase» (the purchase, MIM's prices and sums), «profit» (the
+    profit, the markup), «bonus» (the supplier's bonus + ЕЖ). Functions of «Роли и права», by default exactly the right «money»; never a
+    point nor a client (nor «Работать как точка»)."""
+    user = current_user()
+    return user["role"] not in ("point", "client") and users.has_right(user["perms"], MONEY_SEE[kind])
+
+
 def can_post(endpoint: str) -> bool:
     """For the templates: the person may send this form (the same tables as check_access for a POST; the server still checks)."""
     role, perms = current_user()["role"], current_user()["perms"]
@@ -684,7 +709,9 @@ def can_post(endpoint: str) -> bool:
         return True
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
-    if section is None or users.level(perms, section) < (users.VIEW if role == "point" and endpoint in VIEW_POSTS else users.EDIT):
+    fn = functions.ENDPOINT_FN.get(endpoint)                # a function of «Роли и права» opens its forms to whoever sees the section
+    if section is None or users.level(perms, section) < (users.VIEW if fn or endpoint in HUB_POSTS or (role == "point" and endpoint in VIEW_POSTS)
+                                                         else users.EDIT):
         return False
     if role == "point" and endpoint not in POINT_PAGES:
         return False
@@ -692,6 +719,8 @@ def can_post(endpoint: str) -> bool:
         return False
     if section == "analytics" and not users.has_right(perms, "money"):
         return False
+    if fn:
+        return users.has_right(perms, fn)
     return endpoint not in NEEDS or users.has_right(perms, NEEDS[endpoint])
 
 
@@ -791,11 +820,22 @@ def check_access():
                 or (endpoint in POINT_SALE_PAGES and not _own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
     perms = user["perms"]
-    if users.level(perms, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in VIEW_POSTS) else users.VIEW):
+    fn = functions.ENDPOINT_FN.get(endpoint) if request.method == "POST" else None    # «Роли и права → функции» (2026-12-11): the
+    # function replaces «менять» of the section and the right of NEEDS for its forms; by default it is exactly them (functions.default)
+    if users.level(perms, section) < (users.EDIT if request.method == "POST" and not fn and not (role == "point" and endpoint in VIEW_POSTS)
+                                      and endpoint not in HUB_POSTS
+                                      else users.VIEW):
         abort(403)
     if section == "analytics" and not users.has_right(perms, "money"):
         abort(403)
+    if fn:
+        if not users.has_right(perms, fn):
+            abort(403)
+        return None
     right = NEEDS.get(endpoint)
     if right and request.method == "POST" and not users.has_right(perms, right):
+        abort(403)
+    export = functions.EXPORT_ENDPOINT.get(endpoint)      # «Выгрузить» of a section switched off for the role (on by default)
+    if export and not users.has_right(perms, export):
         abort(403)
     return None

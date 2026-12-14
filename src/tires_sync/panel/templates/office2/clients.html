@@ -4,11 +4,12 @@
    own page, office2/clients_duplicates.html, with the same tabs and the view of the list kept in the address: ТЗ №79), the search, the
    tag and the filters of _clients_filters.html in one row, the name with its tags in one cell, «Заказы · чаты · звонки» in one. #}
 {% from "_ui.html" import icon %}
+{% from "_export.html" import export_button %}
 {% block title %}CRM · Клиенты · Tires Sync{% endblock %}
 {% block body_class %}o2 o2-crm-page{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='office2-pages.css') }}">{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>CRM · Клиенты<span class="help-q" tabindex="0" data-tip="Один человек за заказами, чатами Авито и звонками: склеиваются сами по телефону и собеседнику Авито, остальное — вручную.">?</span></h1></div></header>
+<header class="page-head"><div><h1>CRM · Клиенты<span class="help-q" tabindex="0" data-tip="Один человек за заказами, чатами Авито и звонками: склеиваются сами по телефону и собеседнику Авито, остальное — вручную.">?</span></h1></div>{% if xport %}<div class="actions">{{ export_button(xport) }}</div>{% endif %}</header>
 <nav class="tabs o2-tabs" aria-label="CRM"><a class="is-active" href="/clients" aria-current="page">Клиенты</a><a href="{{ dup_url }}">Возможные дубли</a></nav>
 <form method="get" class="o2-crm-find" role="search">
 <label class="o2-crm-q">{{ icon("search") }}<input class="input" type="search" name="q" value="{{ query }}" placeholder="Имя, телефон, автомобиль, заказ, артикул, чат" aria-label="Имя, телефон, автомобиль, номер заказа или перемещения, артикул, текст чата"></label>

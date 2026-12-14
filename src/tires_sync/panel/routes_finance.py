@@ -10,7 +10,7 @@ from flask import abort, current_app, flash, redirect, render_template, request
 
 from .. import finance
 from ..users import person_name
-from .common import author, current_user, get_conn, login_required
+from .common import author, can_post, current_user, get_conn, login_required
 from .routes_orders import _responsible_options, local_iso
 
 ROLES = frozenset({"owner", "partner"})
@@ -33,13 +33,35 @@ def _period(args, today: str) -> tuple:
     return (end, start) if start > end else (start, end)
 
 
-def _staff(conn) -> list:
-    return _responsible_options(current_app, conn)
+def _staff(conn, every: bool = False, keep: str = "") -> list:
+    """«Кто получил»: the receivers of «Получатели денег» (finance_recipients) as {"login", "label"}; `every`: the hidden and the merged
+    too (the logins of the participants of «Раздел прибыли» keep each one they name)."""
+    from .. import finance_recipients
+    main = current_app.config["AUTHOR"]
+    if every:
+        return finance_recipients.every(conn, main)
+    return finance_recipients.choices(conn, main, keep)
 
 
 def _names(conn):
+    """A receiver by its name in «Получатели денег»; anybody else (the author of a row) by the person's name."""
+    from .. import finance_recipients
     main = current_app.config["AUTHOR"]
-    return lambda login: person_name(conn, login, main)
+    shown = finance_recipients.label_fn(conn, main)
+    return lambda login: shown(login) if login else person_name(conn, login, main)
+
+
+def recipients_view(conn) -> dict:
+    """What the block «Получатели денег» (_recipients.html, in «ДДС → Кошельки») shows."""
+    from .. import finance_recipients
+    main = current_app.config["AUTHOR"]
+    items = finance_recipients.listing(conn, main)
+    effect = finance_recipients.effective(conn, main)
+    return {"recipients": items, "recipient_wallets": finance_recipients.wallet_choices(conn),
+            "recipient_counts": finance_recipients.counts(conn), "recipient_effect": effect,
+            "recipient_unset": sum(1 for i in items if not i["hidden"] and not i["merged_into"] and effect[i["key"]]["how"] == "none"),
+            "bound_wallet": lambda key: finance_recipients.bound_wallet(conn, key), "cash_wallet": finance_recipients.cash_wallet(conn),
+            "can_recipients": current_user()["role"] == "owner" and can_post("finance_recipients_save")}
 
 
 def _back(page: str, form) -> str:
@@ -65,6 +87,32 @@ def register(app) -> None:
                 r["who"] = names(r["receiver"])
         return info
     app.jinja_env.globals["card_receipts"] = card_receipts
+
+    def prepay_info(card_id):
+        """For the order's card: how «Предоплата» was got (order_prepay); the owner and the partner only (the money right)."""
+        if current_user()["role"] not in ROLES:
+            return None
+        from .. import b2b_money, finance_recipients, order_prepay
+        conn = get_conn()
+        info = order_prepay.get(conn, card_id)
+        login = b2b_money.login_of_order(conn, card_id)
+        info.update(ways=order_prepay.WAYS, b2b=bool(login), balance=b2b_money.balance(conn, login) if login else None,
+                    receivers=finance_recipients.choices(conn, current_app.config["AUTHOR"], info["receiver"]))
+        return info
+    app.jinja_env.globals["prepay_info"] = prepay_info
+
+    def prepay_rest(card_id):
+        """«Частичная оплата» (order_prepay, the owner 2026-12-14): {"prepay", "rest"} while the client owes the rest of an open order, else
+        None. For everyone who sees the order (the point too: it takes the rest at the issue)."""
+        from .. import order_prepay
+        return order_prepay.rests(get_conn(), [card_id]).get(int(card_id))
+    app.jinja_env.globals["prepay_rest"] = prepay_rest
+
+    def prepay_full(card_id):
+        """Whole («Частичная оплата» not ticked, order_prepay) — for the window of those who do not choose the way (the operator, 2026-12-14)."""
+        from .. import order_prepay
+        return order_prepay.get(get_conn(), int(card_id))["full"]
+    app.jinja_env.globals["prepay_full"] = prepay_full
 
     @app.route(PAGE)
     @login_required
@@ -102,7 +150,9 @@ def register(app) -> None:
         today = local_iso()[:10]
         start, end = _period(request.args, today)
         receiver = request.args.get("r", "").strip()
-        rows = finance.list_receipts(conn, start, end, receiver)
+        from .. import finance_recipients
+        main = current_app.config["AUTHOR"]
+        rows = finance.list_receipts(conn, start, end, finance_recipients.group_keys(conn, main, receiver) if receiver else "")
         names = _names(conn)
         for r in rows:
             r["who"] = names(r["receiver"])
@@ -116,10 +166,10 @@ def register(app) -> None:
         chosen = request.args.get("order", "").strip()
         return render_template("finance.html", tab="card", start=start, end=end, today=today, receiver=receiver, rows=rows,
                                totals=finance.totals_by([dict(r, receiver=r["who"]) for r in rows], "receiver"),
-                               total=round(sum(r["amount"] for r in rows), 2), staff=_staff(conn), edit=edit, names=names,
-                               query=query, found=finance.find_orders(conn, query) if query else [],
+                               total=round(sum(r["amount"] for r in rows), 2), staff=_staff(conn, keep=edit["receiver"] if edit else ""),
+                               edit=edit, names=names, query=query, found=finance.find_orders(conn, query) if query else [],
                                chosen=chosen if chosen.isdigit() else "",
-                               events=[e for e in finance.list_events(conn) if e["kind"] == "receipt"][:30])
+                               events=[e for e in finance.list_events(conn) if e["kind"] in ("receipt", "recipient")][:30])
 
     def _done(page, ok_text):
         flash(ok_text)
@@ -216,3 +266,67 @@ def register(app) -> None:
             flash(str(err))
             return redirect(_back(CARD, request.form))
         return _done(CARD, "Запись удалена (видна в журнале).")
+
+    # ---- «Получатели денег» (finance_recipients, the owner 2026-12-12): the administrator changes, the partner looks ----------------
+
+    def _owner_only() -> None:
+        _who()
+        if current_user()["role"] != "owner":
+            abort(403)
+
+    def _recipients_done(text):
+        """Back to «ДДС → Кошельки» (the block lives there since 2026-12-14), the period kept."""
+        flash(text)
+        keep = {k: request.form.get(k, "") for k in ("from", "to", "g") if request.form.get(k, "")}
+        keep["v"] = "opens"
+        return redirect("/finance/dds?" + urlencode(keep) + "#recipients")
+
+    @app.route(CARD + "/recipients", methods=["POST"])
+    @login_required
+    def finance_recipients_save():
+        _owner_only()
+        from .. import finance_recipients
+        conn = get_conn()
+        form = request.form
+        rows = []
+        for i, key in enumerate(form.getlist("rk")):
+            row = {"key": key, "name": form.get("rn_%d" % i, ""), "hidden": form.get("rh_%d" % i) == "1",
+                   "merged_into": form.get("rm_%d" % i, "")}
+            if ("rw_%d" % i) in form:
+                row["wallet"] = form.get("rw_%d" % i, "")
+            rows.append(row)
+        try:
+            changed = finance_recipients.save(conn, rows, current_app.config["AUTHOR"], local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            return _recipients_done(str(err))
+        return _recipients_done("Получатели сохранены: изменено %d." % changed if changed else "Изменений нет.")
+
+    @app.route(CARD + "/recipients/add", methods=["POST"])
+    @login_required
+    def finance_recipients_add():
+        _owner_only()
+        from .. import finance_recipients
+        conn = get_conn()
+        try:
+            finance_recipients.add(conn, request.form.get("name"), request.form.get("wallet", ""), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            return _recipients_done(str(err))
+        return _recipients_done("Получатель добавлен.")
+
+    @app.route(CARD + "/recipients/remove", methods=["POST"])
+    @login_required
+    def finance_recipients_remove():
+        _owner_only()
+        from .. import finance_recipients
+        conn = get_conn()
+        try:
+            got = finance_recipients.remove(conn, request.form.get("key", ""), local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            return _recipients_done(str(err))
+        return _recipients_done("Получатель удалён." if got == "deleted" else "Получатель скрыт: по нему есть записи или он из панели — записи остались.")

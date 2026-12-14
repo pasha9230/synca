@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {# «Финансы → Журнал операций» (the owner 2026-11-30; routes_finance_ledger, finance_ledger.py): one feed of every movement of money.
    An expense is a row of «Расходы», the money on a card one of «Получено на карту», a payment to a point one of «Пункты выдачи»: each row
    has one source. The owner and the partner only. #}
@@ -51,7 +52,8 @@
 <label class="field"><span class="label">Аккаунт</span><select class="select" name="acc"><option value="">Все</option><option value="common"{% if f.account == "common" %} selected{% endif %}>общий</option><option value="points"{% if f.account == "points" %} selected{% endif %}>точки</option>{% for a in data.accounts %}<option value="acc:{{ a.label }}"{% if f.account == "acc:" ~ a.label %} selected{% endif %}>аккаунт {{ a.label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Заказ №</span><input class="input" name="o" inputmode="numeric" value="{{ f.order }}" style="max-width:7rem"></label>
 <button class="btn btn--primary">Показать</button>
-<a class="btn btn--secondary" href="/finance/ledger/export.xlsx?{{ request.query_string.decode() }}" data-ledger-export>Выгрузить в .xlsx</a></form>
+</form>
+<div class="row" style="justify-content:flex-end;margin:calc(-1 * var(--s-2)) 0 var(--s-3)" data-ledger-export>{{ export_button(xport) }}</div>
 <section class="card" style="margin-bottom:var(--s-4)" data-ledger-totals><div class="card-body small">С {{ start|day }} по {{ end|day }}: приходы {{ totals.income|money }} · расходы {{ totals.expense|money }} · переводы {{ totals.transfer|money }} · записей {{ rows|length }}</div></section>
 {% if history_of %}<section class="card" style="margin-bottom:var(--s-4)" data-ledger-history><div class="card-head"><h3>История записи</h3><a class="small" href="/finance/ledger?from={{ start }}&to={{ end }}">Закрыть</a></div><div class="card-body">{% if history %}<ul class="small">{% for h in history %}<li>{{ h.at|short_dt }} · {{ names(h.author) }} · {{ h.text }}</li>{% endfor %}</ul>{% else %}<p class="small muted">У этой записи нет истории в журнале (выплата точке — история в «Пунктах выдачи»).</p>{% endif %}</div></section>{% endif %}
 {% if rows %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-body" style="overflow-x:auto"><table class="table" data-ledger-rows><thead><tr><th>Дата</th><th>Тип</th><th>Статья</th><th>Сумма</th><th>Откуда</th><th>Куда</th><th>Аккаунт</th><th>Заказ</th><th>Комментарий</th><th></th></tr></thead><tbody>

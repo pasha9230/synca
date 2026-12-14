@@ -1470,16 +1470,49 @@
       if ((text.value.trim() || code.value.trim()) && !add()) { e.preventDefault(); e.stopImmediatePropagation(); }   // a wrong position stops the send, it is shown at its field
     });
   });
-  // 13c) Позиция заказа: «Закупка за N шт» = закупка за 1 шт × шт. строки, пересчёт при вводе (только показ; сохраняет кнопка строки)
+  // 13c) Позиция заказа: «Закупка за N шт» = закупка за 1 шт × шт. строки, пересчёт при вводе. Закупку сохраняет уход с поля (2026-12-12):
+  //      «Сохранено» рядом, ошибка — текстом, значение возвращается; без скрипта — кнопка «Сохранить закупку»
   document.querySelectorAll("[data-buy]").forEach(function (buy) {
-    var unit = buy.querySelector("[data-buy-unit]"), qty = document.querySelector('input[name="qty"][form="' + unit.getAttribute("form") + '"]');
+    var unit = buy.querySelector("[data-buy-unit]"), qty = document.querySelector('input[name="qty"][form="' + buy.getAttribute("data-buy-qty-form") + '"]');
+    var state = buy.querySelector("[data-buy-state]"), btn = buy.querySelector("[data-buy-btn]"), busy = false;
     function recount() {
-      var n = qty ? parseInt(qty.value, 10) : NaN, price = typedAmount(unit.value);
+      var n = qty ? parseInt(qty.value, 10) : NaN, price = unit ? typedAmount(unit.value) : NaN;
       buy.querySelector("[data-buy-qty]").textContent = isFinite(n) && n > 0 ? n : "?";
-      buy.querySelector("[data-buy-sum]").textContent = isFinite(n) && n > 0 && isFinite(price) && price > 0 ? Math.round(n * price).toLocaleString("ru-RU") + " ₽" : "—";
+      if (unit) buy.querySelector("[data-buy-sum]").textContent = isFinite(n) && n > 0 && isFinite(price) && price > 0 ? Math.round(n * price).toLocaleString("ru-RU") + " ₽" : "—";
     }
-    unit.addEventListener("input", recount);
     if (qty) qty.addEventListener("input", recount);
+    if (!unit) return;
+    unit.addEventListener("input", recount);
+    if (!buy.hasAttribute("data-buy-save") || !window.fetch || !window.FormData) return;
+    var form = document.getElementById(unit.getAttribute("form"));
+    if (!form) return;
+    if (btn) btn.hidden = true;
+    function say(text, bad) { if (state) { state.textContent = text; state.style.color = bad ? "var(--danger, #b42318)" : "var(--ok, #067647)"; } }
+    function save() {
+      var value = unit.value.trim();
+      if (busy || value === unit.getAttribute("data-buy-was")) return;
+      if (!value) { unit.value = unit.getAttribute("data-buy-was"); recount(); say("Закупку нельзя оставить пустой", true); return; }
+      busy = true; say("Сохраняем…", false);
+      var data = new FormData(form); data.append("supplier_price", value);
+      fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          busy = false;
+          if (!res.ok) { unit.value = unit.getAttribute("data-buy-was"); recount(); say(res.text || "Не сохранено", true); return; }
+          if (typeof res.price === "number") {
+            var shown = String(Math.round(res.price * 100) / 100).replace(".", ",");
+            unit.value = shown; unit.setAttribute("data-buy-was", shown); recount();
+          }
+          say(res.text === "Сохранено" ? "Сохранено ✓ · обновите страницу, чтобы пересчитать прибыль" : res.text, false);
+          if (res.hand && !buy.querySelector("[data-buy-hand]")) {
+            var mark = document.createElement("span"); mark.className = "badge badge--neutral"; mark.setAttribute("data-buy-hand", ""); mark.textContent = "вручную";
+            buy.insertBefore(mark, state); buy.insertBefore(document.createTextNode(" "), state);
+          }
+        })
+        .catch(function () { busy = false; say("Нет связи: закупка не сохранена", true); });
+    }
+    unit.addEventListener("change", save);
+    unit.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); unit.blur(); } });
   });
   // 13d) Возврат: пустая «Сумма возврата» по типу (поставщику — закупка, клиенту — продажа; суммы в data-suggest-*). Окно «Отмена или
   //      возврат» подставляет её в поле, смена типа меняет подставленную, набранную руками не трогает. Окно заказа только показывает

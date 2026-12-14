@@ -97,16 +97,19 @@ def markup(out: bot.Out) -> Optional[dict]:
     rows = [[{"text": label[:64], "callback_data": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
     if rows:
         return {"inline_keyboard": rows}
-    if out.get("remove_kb"):
-        return {"remove_keyboard": True}
+    if out.get("menu") or out.get("remove_kb"):           # the menu under the chat (it also takes the place of the phone's keyboard)
+        return MENU_KEYBOARD
     return None
+
+
+MENU_KEYBOARD = {"keyboard": [[{"text": label} for label in row] for row in bot.MENU], "resize_keyboard": True, "is_persistent": True}
 
 
 def send(http: Transport, tok: str, chat_id: str, out: bot.Out) -> None:
     """One message of the bot: a photo with its caption when it has an https photo (a photo Telegram cannot take: the text alone)."""
     reply = markup(out)
     if out.get("remove_kb") and reply and "inline_keyboard" in reply:          # the keyboard of the phone goes first, then the buttons
-        call(http, tok, "sendMessage", {"chat_id": chat_id, "text": "Номер получен.", "reply_markup": {"remove_keyboard": True}})
+        call(http, tok, "sendMessage", {"chat_id": chat_id, "text": "Номер получен.", "reply_markup": MENU_KEYBOARD})
     text = str(out.get("text") or "")
     photo = str(out.get("photo") or "")
     if photo.startswith("https://") and len(text) <= CAPTION_LIMIT:

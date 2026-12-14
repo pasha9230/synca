@@ -8,6 +8,7 @@
 {% set v = form or {} %}{% set ef = error_field|default("") %}{% set part = part|default("") %}
 <div class="shop2 shop2-profile">
 <h1 class="shop-h1">Личный кабинет</h1>
+{% if shop_nav_extra is defined and shop_nav_extra %}<nav class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-3)" aria-label="Мои разделы" data-cabinet-extra>{% for it in shop_nav_extra %}<a class="btn btn--secondary" style="min-height:44px" href="{{ it.href }}">{{ it.label }}</a>{% endfor %}</nav>{% endif %}
 <div class="shop-narrow">
 {% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
 <section class="card card-body shop-me-card"><span class="shop-avatar">{{ (name or "?")[:1]|upper }}</span><div><b>{{ name or current_user().login }}</b><span class="muted">{{ profile.phone|phone if profile.phone else "телефон не указан" }}</span></div></section>

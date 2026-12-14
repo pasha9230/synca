@@ -2,5 +2,6 @@
 {% extends "shop_base.html" %}
 {% block title %}Каталог{% endblock %}
 {% block content %}
+{% if xport %}{% from "_export.html" import export_button %}<div class="row" style="justify-content:flex-end;margin-bottom:var(--s-2)" data-shop-export>{{ export_button(xport) }}</div>{% endif %}{# the client's own rows (export_any); a form, no script #}
 {% include "_shop_catalog.html" %}
 {% endblock %}

@@ -96,7 +96,7 @@ def test_in_stock_is_shown_while_open_and_never_on_a_closed_stage(tmp_path, monk
         board = owner.get("/orders").get_data(as_text=True)
         card = owner.get("/orders/%d" % cid).get_data(as_text=True)
         row = orders_export._row(orders.get_card(conn, cid))
-        return IN_STOCK in board, IN_STOCK in card, IN_STOCK in row
+        return IN_STOCK in board, IN_STOCK in card, IN_STOCK in row.values()          # a row of the file: {field: value} (export_any)
     assert shown() == (True, True, True)
     conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage(conn, closed), cid))       # straight to the closed stage
     conn.commit()

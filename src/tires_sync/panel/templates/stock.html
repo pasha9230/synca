@@ -1,10 +1,11 @@
 {# «Товар и фид → Остатки по местам» (routes_stock, stock_places, the owner 2026-12-02): position × place, read from the unload, ОТХ, the
    orders by the role of their stage and (with «Модуль: Свой склад» on) the own warehouse; only the own warehouse's moves write #}
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% block title %}Остатки по местам · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Остатки по местам<span class="help-q" tabindex="0" data-tip="Где лежит товар: у поставщика (остаток последней выгрузки), на ОТХ у точек, в пути (заказ оформлен или едет), на точке под заказ{% if own %}, на своём складе{% endif %}. Страница только показывает: данные берутся из выгрузки, ОТХ и заказов, ничего в них не меняется. Фид и цены от неё не зависят.">?</span></h1>
-<p class="sub">Найдено строк: {{ total }}</p></div></header>
+<p class="sub">Найдено строк: {{ total }}</p></div><div class="actions">{{ export_button(xport) }}</div></header>
 <form method="get" action="/stock" class="filters" data-stock-filters>
 <label class="field" style="flex:1 1 220px"><span class="label">Поиск</span><input class="input" type="search" name="q" value="{{ f.query }}" maxlength="80" placeholder="название, код, № заказа"></label>
 <label class="field"><span class="label">Место</span><select class="select" name="kind"><option value="">Все</option>{% for k, v in kinds.items() %}<option value="{{ k }}"{% if k == f.kind %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>

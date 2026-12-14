@@ -1,0 +1,2 @@
+{# «Настройки → Уведомления»: «Общие» (the summary, «Мои уведомления», «Уведомления точек») and «Каналы» (notify_channels, 2026-12-10) #}
+{% if can("setup") %}<nav class="tabs tabs--sub" data-notify-tabs><a href="/settings/notify"{% if ntab == "main" %} class="is-active" aria-current="page"{% endif %}>Общие</a><a href="/settings/notify/channels"{% if ntab == "channels" %} class="is-active" aria-current="page"{% endif %}>Каналы</a></nav>{% endif %}

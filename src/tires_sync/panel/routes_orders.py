@@ -22,8 +22,8 @@ from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
-from . import economics_view, service
-from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, own_point, point_account, safe_path
+from . import economics_view, export_view, service
+from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
 
@@ -46,6 +46,47 @@ TWIN_TEXT = "Заказ №%d этому клиенту создан тольк�
 
 def local_iso() -> str:
     return local_now().isoformat(timespec="seconds")
+
+
+def prepay_new_apply(conn, card_id: int, whole: bool) -> None:
+    """A new order made with «Предоплата» ticked (the owner 2026-12-14: a prepayment is whole unless «Частичная оплата» is ticked): whole —
+    the sum = the sum of the order, kept following it; partial — the typed sum stays. The way is not chosen in the new order's window."""
+    from flask import current_app
+    from .. import finance_recipients, order_prepay
+    try:
+        main = current_app.config["AUTHOR"]
+        said = order_prepay.apply(conn, card_id, {"prepay_partial": "" if whole else "1"}, local_iso(), author(), local_now().date().isoformat(),
+                                  {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+        if said:
+            flash(said, "ok")
+    except (orders.OrderError, ValueError) as err:
+        conn.rollback()                                                   # the guessed sum is no partial prepayment: the tick is taken off
+        orders.update_card(conn, card_id, {"prepay": "", "prepay_amount": "0"}, local_iso(), author())
+        flash("Заказ создан, предоплата не отмечена: %s Отметьте её в карточке." % err, "error")
+
+
+def _float(value) -> float:
+    """A price or pieces of the new order's rows for a guess of its sum: 0 when there is none."""
+    try:
+        return float(str(value).replace(",", ".").replace(" ", "")) if value not in (None, "") else 0.0
+    except ValueError:
+        return 0.0
+
+
+def prepay_follow(conn, card_id: int) -> None:
+    """The positions of an order changed by a person: a whole prepayment follows the sum of the order (order_prepay.follow, the owner
+    2026-12-14), with its row of «Получено на карту» / its payment from the balance. A refusal is a message; the positions stay."""
+    from flask import current_app
+    from .. import finance_recipients, order_prepay
+    try:
+        main = current_app.config["AUTHOR"]
+        said = order_prepay.follow(conn, card_id, local_iso(), author(), local_now().date().isoformat(),
+                                   {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+        if said:
+            flash(said, "ok")
+    except (orders.OrderError, ValueError) as err:                        # finance.FinanceError, b2b_money.MoneyError: a text for the person
+        conn.rollback()
+        flash("Предоплата не пересчитана: %s" % err, "error")
 
 
 def from_panel() -> bool:
@@ -208,7 +249,7 @@ def _return_amount(values: dict, money: dict, items: list, typed) -> dict:
     shows the suggestion greyed (`hint`): every button of that window sends the whole form, so a value put there would be saved by
     «Отвязать» or a stage too. A saved or a typed sum stays as it is."""
     suggest = {"client": _amount_field(money["sale"])}
-    if has_right("money") and own_point() is None and not money["no_purchase"]:
+    if sees("purchase") and not money["no_purchase"]:
         suggest["supplier"] = _amount_field(round(sum(float(i["supplier_price"]) * int(i["qty"]) for i in items), 2))
     saved = values["return_amount"]
     empty = not (typed and "return_amount" in typed) and not float(saved or 0) > 0
@@ -517,6 +558,22 @@ def ask_back(card_id: int, stage: dict):
     return redirect(where)
 
 
+def rest_ask(conn, card_id: int, stage_id):
+    """«Выполнено» of an order with «Частичная оплата» (the owner 2026-12-14) without the rest confirmed: the window «Остаток получен?»
+    first (the board — told where it is); None — nothing to ask."""
+    from .. import order_prepay
+    if stage_id is None or request.form.get("rest_paid") == "yes":
+        return None
+    target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+    rest = order_prepay.debts(conn, [card_id]).get(card_id) if target is not None and target["code"] == "done" else None
+    if not rest:
+        return None
+    where = "/orders/%d/rest-confirm?stage_id=%d" % (card_id, stage_id)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=False, message=order_prepay.rest_text(conn, card_id, rest), go=where)
+    return redirect(where)
+
+
 def _day(value) -> str:
     """A date of a filter (ГГГГ-ММ-ДД) or ""."""
     text = str(value or "").strip()[:10]
@@ -539,7 +596,17 @@ def in_dates(data: dict, start: str, end: str) -> dict:
     return dict(data, columns=columns)
 
 
-FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата"}     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
+FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "debt": "Есть долг клиента", "b2bdue": "B2B: не оплачен"}   # «Есть долг клиента»: order_prepay.debts (2026-12-14)   # «B2B: не оплачен» (2026-12-10): b2b_money.waiting     # «Фильтры» of «Заказы» (the owner 2026-11-28): ?tk=1, ?pp=1
+
+
+def _b2b_due(conn, flags: dict) -> dict:
+    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»)."""
+    if not flags.get("b2bdue"):
+        return {}
+    from .. import b2b_money
+    from .. import b2b_cash
+    return {"waiting_pay": b2b_money.waiting(conn), "pay_wallets": b2b_money.wallets(conn), "pay_wallet0": b2b_money.default_wallet(conn),
+            "cash_due": [c for c in b2b_cash.due(conn) if c["due"] > b2b_money.CENT], "cash_wallets": b2b_cash.wallets(conn)}
 
 
 def flag_ids(conn, args) -> Optional[set]:
@@ -551,6 +618,12 @@ def flag_ids(conn, args) -> Optional[set]:
             continue
         if key == "tk":
             ids = order_intercity.enabled_ids(conn)
+        elif key == "debt":                                       # «Частичная оплата»: the client owes the rest of an open order (2026-12-14)
+            from .. import order_prepay
+            ids = set(order_prepay.debts(conn))
+        elif key == "b2bdue":                                     # sold orders of B2B clients not paid in full (and the ones merged in)
+            from .. import b2b_money
+            ids = {i for w in b2b_money.waiting(conn) for i in w["ids"]}
         else:
             ids = {r[0] for r in conn.execute("SELECT id FROM order_card WHERE prepay = 1 OR prepay_amount > 0")}
         found = ids if found is None else found & ids
@@ -832,10 +905,11 @@ def register(app) -> None:
             extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
                 {t for col in data["columns"] for c in col["cards"] for t in c["tags"] if t.lower() in known}))
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
+                               xport=None if own_point() else export_view.window(orders_export.spec(conn, _card_money()), "/orders/export"),
                                points=[p for p in points.list_points(conn) if not own_point() or p["id"] == own_point()],
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
-                               flags=flags, flag_filters={} if own_point() else FLAG_FILTERS,
+                               flags=flags, flag_filters={} if own_point() else FLAG_FILTERS, **_b2b_due(conn, flags),
                                waiting={} if own_point() else engine.waiting_counts(conn), inbox_new=0 if own_point() else manager.new_count(conn),
                                empty_old=[] if own_point() else order_cleanup.empty_to_delete(conn, local_iso()), empty_sign=order_cleanup.empty_sign)
 
@@ -873,9 +947,9 @@ def register(app) -> None:
         summary = dict(data["summary"], open=sum(c["count"] for c in columns if c["stage"]["kind"] == "open"))
         return dict(data, columns=columns, summary=summary)
 
-    def list_money() -> bool:
-        """The purchase and the profit in the list: the right «money», never a manager of a point (the owner 2026-10-29)."""
-        return has_right("money") and own_point() is None
+    def list_money() -> frozenset:
+        """The money columns of the list: «Видеть закупку» (Цена/Сумма MIM) and «Видеть прибыль» (Прибыль), never a point (common.sees)."""
+        return frozenset(k for k in ("purchase", "profit") if sees(k))
 
     def list_table(conn, rows: list, only, flags: Optional[dict] = None) -> dict:
         """«Список» as the Google table (orders_list): the rows of one page, the totals of every page of the filter."""
@@ -954,31 +1028,43 @@ def register(app) -> None:
             user_prefs.put(get_conn(), session["user"], onboarding_texts.PREF % where, request.form.get("fold") == "1", now_iso())
         return redirect(back)
 
+    def _card_money() -> bool:
+        """«Бонус + ЕЖ» and «Ожидаемая прибыль» of the file: «Видеть бонус + ЕЖ» / «Видеть прибыль» (export_view hides each apart)."""
+        return sees("bonus") or sees("profit")
+
     @app.route("/orders/export.xlsx")
+    @app.route("/orders/export")
     @login_required
     def orders_export_file():
-        """The orders of the page (the same filters) as an Excel file. Read only."""
+        """«Выгрузить» (export_any, the owner 2026-12-10): the orders of the page (the same funnel / tab «B2B», stage, filters, search) as
+        .xlsx or .csv of the fields chosen; an old link without a choice — the columns of before. Read only."""
         conn = get_conn()
         orders.ensure_pipeline(conn, local_iso())
         stamp = local_now()
+        new = office_new()                                           # «Excel» of the selected and «Дата создания»: the new view's only
+        ids = ({i for i in (_int(x) for x in request.args.get("ids", "").split(",")) if i} or None) if new else None
+        kept = flag_ids(conn, request.args) if own_point() is None else None       # «Отправка ТК», «Предоплата», «Канал», «Откуда»
+        if own_point() is None:
+            kept = custom_kept(conn, kept, {})[0]                                 # «Свои поля» of «Фильтры» (2026-12-02)
+        if kept is not None:
+            ids = kept if ids is None else ids & kept
+        funnel, stage, returning = orders.DEFAULT_PIPELINE, None, ""
+        if own_point() is None:                                      # the office: the funnel (the tab «B2B») and the stage of the page
+            funnel = _int(request.args.get("f"))
+            picked = next((s for s in orders.all_stages(conn) if s["id"] == _int(request.args.get("s"))), None)
+            if funnel not in {p["id"] for p in orders.list_pipelines(conn)}:
+                funnel = picked["pipeline_id"] if picked else orders.DEFAULT_PIPELINE
+            stage = picked["id"] if picked and picked["pipeline_id"] == funnel else None
+            returning = request.args.get("r", "") if request.args.get("r", "") in order_oth.FILTERS else ""
+        order_list = orders_export.order_ids(conn, stamp, point_id=own_point() or _int(request.args.get("p")), tag=request.args.get("t", "").strip()[:30],
+                                             query=request.args.get("q", "").strip()[:80], only=ids, start=_day(request.args.get("from")) if new else "",
+                                             end=_day(request.args.get("to")) if new else "", pipeline_id=funnel, returning=returning, stage=stage)
         try:
-            new = office_new()                                       # «Excel» of the selected and «Дата создания»: the new view's only
-            ids = ({i for i in (_int(x) for x in request.args.get("ids", "").split(",")) if i} or None) if new else None
-            kept = flag_ids(conn, request.args) if own_point() is None else None       # «Отправка ТК», «Предоплата» of «Фильтры»
-            if own_point() is None:
-                kept = custom_kept(conn, kept, {})[0]                                 # «Свои поля» of «Фильтры» (2026-12-02)
-            if kept is not None:
-                ids = kept if ids is None else ids & kept
-            data = orders_export.build(conn, stamp, point_id=own_point() or _int(request.args.get("p")), tag=request.args.get("t", "").strip()[:30],
-                                       query=request.args.get("q", "").strip()[:80], money=own_point() is None,   # a point: no sums
-                                       only=ids, start=_day(request.args.get("from")) if new else "", end=_day(request.args.get("to")) if new else "")
+            return export_view.send(orders_export.spec(conn, _card_money()), lambda fields: orders_export.rows(conn, order_list, fields, office=export_view.office()),
+                                    "orders")
         except ImportError:                                           # the library of Excel files is not installed on this machine
-            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl.")
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
             return redirect("/orders")
-        resp = app.response_class(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp.headers["Content-Disposition"] = 'attachment; filename="orders-%s.xlsx"' % stamp.date().isoformat()
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
 
     def _report_args():
         today = local_now().date()
@@ -1216,9 +1302,19 @@ def register(app) -> None:
                 if by_text:
                     found.append(by_text)
             stage, events = wait_stage(conn, fields) if request.form.get("wait_on") == "1" else (None, ())
+            prepay_new = own_point() is None and request.form.get("prepay") == "1"     # the office: whole or «Частичная оплата» (2026-12-14)
+            prepay_whole = prepay_new and request.form.get("prepay_partial") != "1"
+            if prepay_whole:                                              # a whole prepayment: its sum is the order's, whatever was typed
+                from .. import order_prepay
+                guess = round(sum(_float(i.get("sale_unit")) * _float(i.get("qty")) for i in items), 2)
+                if guess < order_prepay.CENT:
+                    raise orders.OrderError(order_prepay.NO_SUM)
+                fields["prepay_amount"] = "%.2f" % guess                  # order_prepay.apply below puts the exact sum of the positions
             stamp = local_iso()
             card_id = orders.create_card_with_items(conn, fields, items, stamp, author(), require_contact=not items, scope_point=own_point(),
                                                     stage=stage, events=events)
+            if prepay_new:
+                prepay_new_apply(conn, card_id, prepay_whole)
             if records:                                                   # where a position came from (the base of positions, a moved code)
                 order_search.write_notes(conn, card_id, records, stamp, author())
                 conn.commit()
@@ -1240,6 +1336,20 @@ def register(app) -> None:
             reconcile_saved_webmim(conn, card_id, fields)
         offer_send(conn, card_id, stamp)                                  # the rules of the first stage made a message: «Отправить клиенту?» at once
         return redirect("/orders/%d" % card_id)
+
+    @app.route("/orders/<int:card_id>/rest-confirm")
+    @login_required
+    def order_rest_confirm(card_id):
+        """«Предоплата N ₽, остаток M ₽ — получили остаток от клиента?» (the owner 2026-12-14): «Да» sends the move with rest_paid=yes."""
+        from .. import order_prepay
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        stage_id = _int(request.args.get("stage_id"))
+        rest = order_prepay.rests(conn, [card_id]).get(card_id)
+        target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+        if not rest or target is None:
+            return redirect("/orders/%d" % card_id)
+        return render_template("order_rest_confirm.html", card=card, rest=rest, stage=target, label=manager.label(card))
 
     @app.route("/orders/<int:card_id>/move", methods=["POST"])
     @login_required
@@ -1266,6 +1376,9 @@ def register(app) -> None:
         going_back = back_offer(conn, card, stage_id) if stage_id is not None else None
         if going_back is not None:                                         # from «На ОТХ» to the point: a new client or the same?
             return ask_back(card_id, going_back)
+        asked_rest = rest_ask(conn, card_id, stage_id)                     # «Частичная оплата»: «Остаток получен?» first (2026-12-14)
+        if asked_rest is not None:
+            return asked_rest
         if request.form.get("oth_answer") in ("yes", "no"):                # the answer to the question: its reason goes with the move, for a point too
             session.pop("oth_offer", None)
             if reason is None and request.form.get("cancel_reason"):
@@ -1281,7 +1394,8 @@ def register(app) -> None:
             if closed:                                                     # a fee of a closed period: neither the mark nor the cancel (2026-12-04)
                 raise orders.OrderError(closed)
             exception = request.form.get("return_exception", "") if own_point() is None else ""     # the office's reason (the owner 2026-11-28)
-            moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception)
+            moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception,
+                                     rest_paid=request.form.get("rest_paid") == "yes")
             message, ok = ("Заказ перенесён." if moved else "Заказ уже на этом этапе."), True
             if moved and no_arrival:
                 marked = True
@@ -1517,7 +1631,10 @@ def register(app) -> None:
         form = request.form
         given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
         try:
-            new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""))
+            from .. import finance_recipients
+            new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""),
+                                      rest_paid=form.get("rest_paid") == "yes",      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      names=finance_recipients.label_fn(conn, app.config["AUTHOR"]))
         except orders.OrderError as err:
             return window(orders.get_card(conn, card_id), form, str(err)), 400
         flash("Выдано частично: заказ на этапе «%s», остаток — заказ №%d на «%s»." % (
@@ -1625,9 +1742,9 @@ def register(app) -> None:
         return card_page(conn, card)
 
     def _terms_margin(conn, card: dict):
-        """«Доходность по условиям: X ₽ (17%)» of the card: the owner and the partner (their own role, never as a point); None for others."""
+        """«Доходность по условиям: X ₽ (17%)» of the card: «Видеть прибыль» or «Видеть бонус + ЕЖ» (never as a point), each part apart in the template."""
         from .. import calc_terms
-        if current_user()["role"] not in calc_terms.EDITORS:
+        if not (sees("bonus") or sees("profit")):
             return None
         return calc_terms.for_card(conn, card)
 
@@ -1643,15 +1760,20 @@ def register(app) -> None:
         part = request.args.get("tab") if request.args.get("tab") in ORDER_PARTS else ""
         events = orders.list_events(conn, card_id)
         newest = events[0]["id"] if events else None                     # the journal is read up to its newest record, a hidden one too
-        if own_point() is not None:                                      # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
-            events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
-            events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+        def seen_events(events):
+            if not sees("purchase"):                                     # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
+                events = [e for e in events if e["kind"] != "purchase"]
+            if own_point() is not None:                                  # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
+                events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
+                events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+            return events
+        events = seen_events(events)
         acting = from_panel()                                            # sent from another site: the page only
         if newest is not None and acting:                                # the user has seen the journal up to the newest record
             order_alerts.mark_seen(conn, session["user"], card_id, local_iso(), newest)
             conn.commit()
         if acting and own_point() is None and can("orders", "edit") and manager.take(conn, card_id, "открыл заказ", session["user"], local_iso()):     # «взяли в работу»
-            events = orders.list_events(conn, card_id)
+            events = seen_events(orders.list_events(conn, card_id))     # the same filters again (the purchase never leaks)
         tasks = [t for t in engine.list_tasks(conn, card_id, ("pending", "error", "running")) if t["kind"] != "message"]   # messages: their window
         offer = take_offer(card_id)
         messages = messages_view(conn, card_id, vk_sender(conn, quiet=True) is not None) if own_point() is None else []      # points: none
@@ -1702,6 +1824,7 @@ def register(app) -> None:
             oth_here=order_oth.pieces_here(conn, card) if card["stage"]["code"] in order_oth.RETURNING else {},
             oth_return_seen=",".join("%d:%d" % kv for kv in sorted(order_oth.pieces_here(conn, card).items())) if card["stage"]["code"] in order_oth.RETURNING else "",
             oth_taken={i: dict(t, back=oth_sale.can_untake(conn, card_id, i)) for i, t in oth_sale.taken(conn, card_id).items()},
+            buy_auto={i["id"]: orders.auto_purchase(conn, i["id"]) for i in card["items"] if i.get("purchase_manual")} if sees("purchase") else {},
             oth_invoice=order_sheet.oth_invoice(conn, card) if own_point() is None else [],             # a point: no WebMIM (the owner 2026-10-30)
             oth_title=order_sheet.mim_title(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else "",     # a purchase of WebMIM first (2026-11-06)
             oth_parts=order_sheet.mim_parts(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else None,   # its title and row (2026-11-07)
@@ -1725,7 +1848,7 @@ def register(app) -> None:
             client_texts=wait_form_texts(conn, card, sendable, {t["title"] for t in engine.list_tasks(conn, card_id, ("pending",))}),
             send_chats=sendable,
             form_titles=order_wait.FORM_TITLES, silent_title=order_wait.TITLE_SILENT, webmim=webmim_match.card_block(conn, card, with_hints=own_point() is None),
-            webmim_cost=order_report.order_webmim(conn, card_id) if has_right("money") else None,                # the purchase is money
+            webmim_cost=order_report.order_webmim(conn, card_id) if sees("purchase") else None,                # the purchase is money
             terms_margin=_terms_margin(conn, card),          # «Доходность по условиям» (calc_terms, 2026-11-30): the owner and the partner only
             webmim_create=webmim_create.button(conn, card, webmim_match.current_server(conn), local_iso()) if can_post("order_webmim_create") else None,
             supplier=supplier_view(conn, card) if can_post("order_webmim_create") and own_point() is None else None,
@@ -1907,8 +2030,27 @@ def register(app) -> None:
         # A choice in the list fills the text too: a code without the text is what a browser restored after «Назад», not a choice
         typed_row = {"row_" + k: request.form.get(k, "").strip() for k in ("goods_id", "query", "qty", "sale_unit", "sale_auto")}
         typed_row = typed_row if typed_row["row_query"] else {}
+        full_opts = own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1"
+        # the operator (2026-12-14): no way nor receiver to choose, «Частичная оплата» only — whole by default as for everyone; the way and
+        # the receiver stored stay as they are (order_prepay.apply with them, as follow does)
+        part_opts = own_point() is None and not full_opts and request.form.get("prepay_part_opts") == "1" and request.form.get("prepay_opts") != "1"
+        prepay_whole = ((full_opts or part_opts) and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
+        prepay_was = (card["prepay"], card["prepay_amount"])              # a refusal of «Предоплата» below gives the old sum back (the review)
+        prepay_later = False
         try:
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
+            if prepay_whole:                                              # a whole prepayment (2026-12-14): its sum is the order's, by itself
+                from .. import order_prepay
+                total = order_prepay.order_sum(conn, card_id)
+                if total < order_prepay.CENT and typed_row and not card["prepay"]:
+                    # a new order's first position typed in the same press: the prepayment is ticked once the position is in (below)
+                    prepay_later = True
+                    changes.pop("prepay", None)
+                    changes.pop("prepay_amount", None)
+                elif total < order_prepay.CENT:
+                    raise orders.OrderError(order_prepay.NO_SUM)
+                else:
+                    changes["prepay_amount"] = "%.2f" % total
             changed = orders.update_card(conn, card_id, changes, local_iso(), author())
         except orders.OrderError as err:
             flash(str(err), error_kind(conn, changes, err))
@@ -1917,6 +2059,28 @@ def register(app) -> None:
             if "stage_id" in request.form or request.form.get("tab") != "money":
                 return card_page(conn, card, dict(changes, **typed_row))  # the window comes back with what was typed: nothing saved, nothing moved
             return back(card_id, "money")
+        def prepay_apply():
+            from .. import finance_recipients, order_prepay
+            main = app.config["AUTHOR"]
+            pp_form, kept = request.form, set()
+            if not full_opts:                                             # the operator never unticks nor changes the way: only whole/partial
+                was = order_prepay.get(conn, card_id)
+                pp_form = {"prepay_way": was["way"], "prepay_receiver": was["receiver"], "prepay_partial": request.form.get("prepay_partial", "")}
+                kept = {was["receiver"]} if was["receiver"] else set()
+            try:
+                said = order_prepay.apply(conn, card_id, pp_form, local_iso(), author(), local_now().date().isoformat(),
+                                          {o["login"] for o in finance_recipients.choices(conn, main)} | kept, finance_recipients.label_fn(conn, main))
+                if said:
+                    flash(said, "ok")
+            except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
+                conn.rollback()
+                if (prepay_whole and prepay_was[0] and float(prepay_was[1] or 0) > 0
+                        and float(orders._row(conn, card_id)["prepay_amount"] or 0) != float(prepay_was[1] or 0)):
+                    # the whole sum was written before the refusal: the old one comes back, so its receipt / payment still match it
+                    orders.update_card(conn, card_id, {"prepay_amount": "%.2f" % float(prepay_was[1] or 0)}, local_iso(), author())
+                flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
+        if not prepay_later and (full_opts or (part_opts and orders._row(conn, card_id)["prepay"])):   # «Предоплата»: how, who (2026-12-12); the operator: whole/partial
+            prepay_apply()
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
                 point_payouts.set_source_point(conn, card_id, request.form.get("source_point", ""), request.form.get("source_point_was", ""),
@@ -1956,6 +2120,17 @@ def register(app) -> None:
             flash("Поля заказа сохранены. Позиция не выбрана: начните вводить модель и выберите шину из списка.", "error")
         else:
             flash("Сохранено.", "ok")
+        if prepay_later and refused is None:                              # the first position is in: the whole prepayment now (2026-12-14)
+            from .. import order_prepay
+            total = order_prepay.order_sum(conn, card_id)
+            if total < order_prepay.CENT:
+                flash("Предоплата не отмечена: %s" % order_prepay.NO_SUM, "error")
+            else:
+                orders.update_card(conn, card_id, {"prepay": "1", "prepay_amount": "%.2f" % total}, local_iso(), author())
+                prepay_apply()
+        elif prepay_later:
+            typed_row = dict(typed_row, prepay=1)                         # the window keeps the tick: nothing of it is saved without the position
+        prepay_follow(conn, card_id)                                      # a whole prepayment follows the positions typed (2026-12-14)
         point_fixed(conn, card_id, vk_before)                             # the fields and the typed row saved: the point's VK messages
         row = orders._row(conn, card_id)
         typed_number = bool(row["webmim_number"]) and "webmim_number" in changed     # the transfer number from MIM's cabinet, at the end
@@ -1990,12 +2165,17 @@ def register(app) -> None:
                 if typed_number:
                     cabinet_after_save(conn, card_id, number_before)
                 return ask_back(card_id, going_back)
+            asked_rest = rest_ask(conn, card_id, _int(request.form.get("stage_id")))
+            if asked_rest is not None:                                    # the fields are saved; «Остаток получен?» asks first (2026-12-14)
+                if typed_number:
+                    cabinet_after_save(conn, card_id, number_before)
+                return asked_rest
             try:
                 stage_id = _int(request.form.get("stage_id"))
                 if stage_id is None:
                     raise orders.OrderError("Этап выбран неверно.")
                 stamp = local_iso()
-                if orders.move_card(conn, card_id, stage_id, stamp, author()):
+                if orders.move_card(conn, card_id, stage_id, stamp, author(), rest_paid=request.form.get("rest_paid") == "yes"):
                     order_oth.moved_by_hand(conn, card, stamp, author())
                     note = manager.arrived_by_move(conn, card, avito_deliver(conn, stamp), stamp, author())     # as it was before the press
                     note = note or order_intercity.shipped_by_hand(conn, card, author(), stamp, avito_deliver(conn, stamp), people_tell(conn, stamp))
@@ -2251,7 +2431,7 @@ def register(app) -> None:
             conn.rollback()
             log.exception("«Сверка с кабинетом MIM» of order %s", card_id)
             result = {"state": "error", "final": True, "text": "сбой панели, номер возьмёт почасовое чтение"}
-        if not has_right("money"):
+        if not sees("purchase"):
             result = {k: v for k, v in result.items() if k not in ("sum", "purchase", "sum_differs")}
         return jsonify(result)
 
@@ -2362,6 +2542,7 @@ def register(app) -> None:
             by_text = add_typed_item(conn, card_id, request.form)
             if by_text:
                 flash("Добавлено по тексту: %s." % by_text)
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))
@@ -2570,12 +2751,55 @@ def register(app) -> None:
             abort(404)
         vk_before = point_before(conn, card_id)
         try:
-            purchase = request.form.get("supplier_price", "").strip() if has_right("money") else ""     # the purchase is money: only with the right
+            purchase = request.form.get("supplier_price", "").strip() if sees("purchase") and has_right("purchase_edit") else ""     # «Видеть закупку» + «Правка закупки»
             orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None)
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))
         return back(card_id, "sale" if own_point() else "items")     # a point: its block «Продажа точки»
+
+    def purchase_answer(card_id, ok: bool, text: str, item_id=None):
+        """The answer of «Закупка» of a position: JSON for the page's script (X-Requested-With: fetch), else the card with the message."""
+        if request.headers.get("X-Requested-With") == "fetch":
+            got = {"ok": ok, "text": text}
+            if ok and item_id is not None:
+                row = get_conn().execute("SELECT supplier_price, qty, purchase_manual FROM order_item WHERE id = ?", (item_id,)).fetchone()
+                got.update(price=float(row[0]), sum=round(float(row[0]) * int(row[1]), 2), hand=bool(row[2]))
+            return got, (200 if ok else 400)
+        flash(text, "ok" if ok else "error")
+        return back(card_id, "items")
+
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/purchase", methods=["POST"])
+    @login_required
+    def order_item_purchase(card_id, item_id):
+        """«Закупка за 1 шт» typed in the card (the owner 2026-12-12): saved as the field is left, marked «вручную»; the right «money» and
+        the function «Правка закупки» of «Роли и права» (owner and partner by default)."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase")                # the purchase is money: «Видеть закупку» too (2026-12-14)
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        try:
+            got = orders.set_purchase(conn, item_id, request.form.get("supplier_price", ""), local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        return purchase_answer(card_id, True, "Сохранено" if got["changed"] else "Без изменений", item_id)
+
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/purchase/reset", methods=["POST"])
+    @login_required
+    def order_item_purchase_reset(card_id, item_id):
+        """«Вернуть автоматическую»: the purchase the hand one replaced, the mark «вручную» off (orders.reset_purchase)."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase")                # the purchase is money: «Видеть закупку» too (2026-12-14)
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        try:
+            orders.reset_purchase(conn, item_id, local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        return purchase_answer(card_id, True, "Вернули автоматическую закупку.", item_id)
 
     @app.route("/orders/<int:card_id>/items/<int:item_id>/delete", methods=["POST"])
     @login_required
@@ -2587,6 +2811,7 @@ def register(app) -> None:
         vk_before = point_before(conn, card_id)
         try:
             orders.remove_item(conn, item_id, local_iso(), author())
+            prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))

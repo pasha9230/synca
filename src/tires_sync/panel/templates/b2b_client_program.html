@@ -7,12 +7,9 @@
 {% include "_b2b_client_head.html" %}
 {% set edit = can_post("b2b_program_models_save") %}
 {% if not s.on %}<div class="alert alert--warn" data-program-off>Программы выключены в «B2B → <a href="/b2b/programs">Программы</a>»: цены клиента — по его «Условиям», как раньше.</div>{% endif %}
-<section class="card"><div class="card-body stack">
-<h3 style="margin:0">Форматы работы</h3>
-{% if edit %}<form method="post" action="/b2b/c/{{ login }}/program/models" class="stack" data-models>{% else %}<fieldset disabled class="ro-form stack" data-models style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-{% for key, name, hint in model_list %}<label class="row" style="gap:var(--s-2)"><input type="checkbox" name="{{ key }}" value="1"{% if models[key] %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>{{ name }}</b> <span class="small muted">— {{ hint }}</span></label>{% endfor %}
-{% if edit %}<div><button class="btn btn--secondary">Сохранить форматы</button></div>
-</form>{% else %}</fieldset>{% endif %}</div></section>
+<section class="card"><div class="card-body stack" data-models>
+<p style="margin:0">Как работает клиент: {% for key, name, hint in model_list %}{% if models[key] %}<b>{{ name }}</b>{% else %}<span class="muted">{{ name }} — выкл.</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}. Включается в <a href="/b2b/c/{{ login }}#methods">«Основное» → «Как работает клиент»</a>.</p>
+</div></section>
 {% if models.sells %}{% set p = progress %}
 <section class="card"><div class="card-body stack" data-program-level>
 <h3 style="margin:0">Уровень за {{ p.month[5:7] }}.{{ p.month[:4] }}: {{ p.tier.name }} <span class="small muted">({{ sources.get(p.tier.source, p.tier.source) }}{% if p.tier.reason %}: {{ p.tier.reason }}{% endif %})</span></h3>

@@ -80,7 +80,7 @@ def register(app) -> None:
         resp = make_response(render_template(
             "conn_bots.html", tabs={"active": "bots", "services": reliability.status(conn)}, box_ok=box is not None,
             tg=tg, tg_token=status, route=route_view(conn, box), mx=bot_max.config(conn), mx_token=max_status, mx_api=bot_max.api_base(conn), mx_default=bot_max.API, mode=bot.mode(conn), modes=bot.MODES, to=bot.manager(conn), managers=site_api.managers(conn),
-            bot_channel=channels.bot_row(conn), dialogs=conn.execute("SELECT COUNT(*) FROM bot_dialog").fetchone()[0]))
+            bot_channel=channels.bot_row(conn), day_limit=bot.day_limit(conn), limit_max=bot.LIMIT_MAX, dialogs=conn.execute("SELECT COUNT(*) FROM bot_dialog").fetchone()[0]))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -94,7 +94,7 @@ def register(app) -> None:
     def connections_bots():
         try:
             bot.save_settings(get_conn(), new_mode=request.form.get("mode", "site"), to=request.form.get("to", "").strip(), now=local_iso(),
-                              author=author())
+                              author=author(), limit=request.form.get("limit"))
             flash("Настройки бота сохранены.")
         except ValueError as err:
             flash(str(err), "error")

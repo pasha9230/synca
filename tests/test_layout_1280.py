@@ -46,8 +46,8 @@ def test_the_orders_head_keeps_the_view_and_the_main_button_and_folds_the_rest_i
                         ("/orders/settings", "Настроить воронку"), ("/deleted", "Удалённые"), ("/orders/inbox", "Входящие")):
         assert '<a class="menu-item" href="%s">%s' % (href, label) in menu, label
         assert 'href="%s"' % href not in outside, label                                        # not a button of its own any more
-    assert re.search(r'<a class="menu-item" href="/orders/export\.xlsx\?[^"]*"[^>]*>Выгрузить в Excel</a>', menu)
-    assert "export.xlsx" not in page.replace(menu, "")                                          # Excel left the filters row
+    # «Выгрузить» (export_any, 2026-12-10): its own window beside «Ещё», with the filters of the page; not in the filters row
+    assert '>Выгрузить</summary>' in outside and 'action="/orders/export"' in outside and "Выгрузить в Excel" not in page
     assert 'class="seg" role="group" aria-label="Вид"' in outside and '>Доска</a>' in outside and '>Список</a>' in outside
     assert re.search(r'<form method="post" action="/orders/blank".*<button class="btn btn--primary" data-new-order[^>]*>.*Новый заказ</button>', outside)   # the card at once (2026-11-26)
     assert '<div class="page page--wide">' in page and '<div class="tiles tiles--row">' in page

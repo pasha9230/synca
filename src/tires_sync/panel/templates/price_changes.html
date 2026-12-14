@@ -1,12 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Цены поставщика · Tires Sync{% endblock %}
+{% block title %}Изменения цен · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Цены поставщика<span class="help-q" tabindex="0" data-tip="Поставщик снизил цену на 5 % и больше: наша цена на Авито оставлена прежней до вашего решения. «Принять» — новая цена уйдёт на Авито {{ waits }}. «Оставить прежнюю» — спросим снова, если поставщик снизит ещё на 5 %.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Изменения цен<span class="help-q" tabindex="0" data-tip="Поставщик снизил цену на 5 % и больше: наша цена на Авито оставлена прежней до вашего решения. «Принять» — новая цена уйдёт на Авито {{ waits }}. «Оставить прежнюю» — спросим снова, если поставщик снизит ещё на 5 %.">?</span></h1></div></header>
+{% with tab = "changes" %}{% include "_prices_tabs.html" %}{% endwith %}
+<section class="card" data-price-find><div class="card-body stack">
+<form method="get" action="/prices/changes" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" role="search">
+<label class="field grow" style="min-width:220px"><span class="label">Найти позицию</span><input class="input" type="search" name="q" value="{{ find.q }}" maxlength="80" placeholder="Код, артикул (TS…, RN, код производителя) или часть названия" autocomplete="off"></label>
+<button class="btn btn--primary" style="min-height:44px">Найти</button>{% if find.q %}<a class="btn btn--secondary" style="min-height:44px" href="/prices/changes">Сбросить</a>{% endif %}</form>
+{% if find.q %}{% if find.rows %}<div class="table-x"><table class="table" data-find-list><thead><tr><th>Позиция</th><th>Код</th><th class="num">Закупка</th><th class="num">Остаток</th><th>Найдено по</th></tr></thead><tbody>
+{% for r in find.rows %}{% set o = r.offer %}<tr{% if find.item and find.item.goods_id == o.goods_id %} class="is-active" aria-current="true"{% endif %} data-find-row="{{ o.goods_id }}"><td><a href="/prices/changes?q={{ find.q|urlencode }}&amp;item={{ o.goods_id|urlencode }}#price-history" data-find-open>{{ o.name_orig or o.name }}</a>{% if r.gone %} <span class="badge badge--neutral">нет в выгрузке</span>{% endif %}</td><td class="mono small">{{ o.goods_id }}{% if o.code %} · {{ o.code }}{% endif %}</td><td class="num">{{ o.base_price|money }}</td><td class="num">{{ o.stock if not r.gone else "—" }}</td><td class="small muted">{{ r.how }}</td></tr>{% endfor %}
+</tbody></table></div>{% if find.rows|length >= find.max %}<p class="small muted">Показаны первые {{ find.max }}: уточните запрос.</p>{% endif %}
+{% else %}<p class="muted" data-find-none>По запросу «{{ find.q }}» позиций не нашли. Проверьте код или впишите часть названия.</p>{% endif %}{% endif %}
+{% if find.item %}<div class="stack" id="price-history" data-find-history><h2 style="margin:0">История цены: {{ find.item.name_orig or find.item.name }} ({{ find.item.code or find.item.goods_id }})</h2><p class="small muted">Закупка сейчас {{ find.h.purchase|money }} · <a href="/catalog/item/{{ find.item.goods_id|urlencode }}/price-history">открыть отдельной страницей</a></p>
+{% with h = find.h %}{% include "_price_history_table.html" %}{% endwith %}</div>{% endif %}
+</div></section>
 <section class="card"><div class="card-body stack">
 {% if rows %}<form method="post" action="/prices/changes" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="rev" value="{{ rev }}">
 <div class="table-x"><table class="table"><thead><tr><th></th><th>Позиция</th><th>Поставщик было → стало</th><th>Наша цена была → станет</th><th>Решение</th></tr></thead><tbody>
 {% for r in rows %}<tr data-price-row="{{ r.goods_id }}"><td><input type="checkbox" name="goods" value="{{ r.goods_id }}" aria-label="{{ r.name }}"></td>
-<td>{{ r.name }}<div class="small muted mono">{{ r.brand }} · {{ r.goods_id }}</div></td>
+<td>{{ r.name }}<div class="small muted mono">{{ r.brand }} · {{ r.goods_id }}</div><a class="xs" href="/catalog/item/{{ r.goods_id|urlencode }}/price-history" data-ph-link>История цены</a></td>
 <td>{{ r.base_price|money }} → {{ r.now|money }} <span class="badge badge--warn">{{ r.pct }} %</span></td>
 <td>{% if r.was %}{{ r.was|money }} → {{ r.will|money }}{% else %}<span class="muted">не посчитать: позиции нет в выгрузке или нет правила цены</span>{% endif %}</td>
 <td class="small">{% if r.pending > 0 %}ждёт решения с {{ r.pending_since|short_dt }}{% else %}оставлена прежняя ({{ r.kept_by }}, {{ r.kept_at|short_dt }}){% endif %}</td></tr>{% endfor %}

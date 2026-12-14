@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% block title %}CRM · Клиенты · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>CRM · Клиенты</h1><p class="sub">{% if narrow %}Клиенты вашей точки: её заказы, чаты и звонки её аккаунта Авито.{% else %}Один человек за заказами, чатами Авито и звонками: склеиваются сами по телефону и собеседнику Авито, остальное — вручную.{% endif %}</p></div>
-{% if not narrow %}<div><a class="btn btn--secondary" href="{{ dup_url }}">Возможные дубли</a></div>{% endif %}</header>
+{% if not narrow %}<div class="actions">{% if xport %}{{ export_button(xport) }}{% endif %}<a class="btn btn--secondary" href="{{ dup_url }}">Возможные дубли</a></div>{% endif %}</header>
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;margin-bottom:var(--s-4);flex-wrap:wrap">
 <label class="field grow"><span class="label">{{ "Имя или телефон" if narrow else "Имя, телефон, автомобиль, заказ, артикул, чат" }}</span><input class="input" type="search" name="q" value="{{ query }}"></label>
 {% if not narrow %}<label class="field"><span class="label">Тег</span><select class="input" name="tag"><option value="">Все</option>{% for t in tags %}<option value="{{ t }}"{% if t == tag %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>

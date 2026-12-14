@@ -28,7 +28,7 @@
         ids.forEach(function (id) { var i = document.createElement("input"); i.type = "hidden"; i.name = "id"; i.value = id; box.appendChild(i); });
       });
       var xls = panel.querySelector("[data-bulk-xls]");
-      if (xls) xls.href = "/orders/export.xlsx?ids=" + ids.join(",");
+      if (xls) xls.href = "/orders/export.xlsx?ids=" + ids.join(",") + (xls.getAttribute("data-bulk-f") ? "&f=" + xls.getAttribute("data-bulk-f") : "");   // the funnel of the page: «B2B» too
       var sum = panel.querySelector("[data-bulk-sum]");
       if (sum) sum.textContent = money(picked.reduce(function (a, b) { return a + (parseFloat(b.dataset.sum) || 0); }, 0));
       var list = panel.querySelector("[data-bulk-list]");

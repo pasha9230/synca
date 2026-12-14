@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from flask import abort, current_app, flash, g, jsonify, redirect, render_template, request
 
 from .. import message_texts, point_notify
+from .. import order_prepay
 from .. import order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
 from . import income_view
 from .common import author, current_user, get_conn, has_right, login_required, own_point
@@ -114,7 +115,7 @@ def _not_here(card: dict, what: str):
             "Заказ №%s сейчас на этапе «%s»: «%s» отмечают, когда заказ на точке." % (mgr.label(card), card["stage"]["name"], what), False)
 
 
-def act(conn, card: dict, action: str, who: str, now: str, deliver, notify, tell=None, reason: str = ""):
+def act(conn, card: dict, action: str, who: str, now: str, deliver, notify, tell=None, reason: str = "", rest_paid: bool = False):
     """What the VK command of the same word does for an order of the point (order_manager._command for the built-in words): returns
     (outcome for the log, answer for the manager, done). A word that does not fit the stage changes nothing. `reason`: of «ОТКАЗ»."""
     code = card["stage"]["code"]
@@ -168,7 +169,7 @@ def act(conn, card: dict, action: str, who: str, now: str, deliver, notify, tell
         return ("не подходит: заказ на этапе «%s»" % card["stage"]["name"],
                 "Заказ №%s на этапе «%s»: эта отметка ему не подходит." % (mgr.label(card), card["stage"]["name"]), False)
     stage_id = orders.role_stage(conn, target, card)["id"]
-    outcome, answer = mgr.apply(conn, card, stage_id, who, now, deliver)
+    outcome, answer = mgr.apply(conn, card, stage_id, who, now, deliver, rest_paid=rest_paid)
     return outcome, answer, not outcome.startswith("не ")
 
 
@@ -797,11 +798,11 @@ def register(app) -> None:
         flash(answer, "info")
         return redirect(back)
 
-    def _confirm_issue(card, action, token, point_id, back):
+    def _confirm_issue(card, action, token, point_id, back, rest=None):
         """«Подтвердите выдачу» without the script (the owner 2026-11-09; with it, the same lines in the panel's window, app.js): the
         order's number, the tyres, the client; «Да, выдал» sends the same press (its token) once more with confirm=yes, «Отмена» goes back."""
         from urllib.parse import parse_qs, urlsplit
-        return render_template("mypoint_confirm.html", card=card, action=action, token=token, label=mgr.label(card), sell=action == "oth_sold",
+        return render_template("mypoint_confirm.html", card=card, action=action, token=token, label=mgr.label(card), sell=action == "oth_sold", rest=rest,
                                lines=sell_lines(card) if action == "oth_sold" else issue_lines(card),
                                p=point_id if own_point() is None else None, back=back,
                                tab=(parse_qs(urlsplit(back).query).get("tab") or [""])[0])
@@ -882,8 +883,11 @@ def register(app) -> None:
             return _sign_return_group(conn, point_id, back, card_id, token)
         if action == "oth_sold" and card.get("oth_record"):                    # a record of storage is sold by the window (ТЗ part D)
             return redirect(_sale_url(card_id, point_id, back))
+        rest = order_prepay.rests(conn, [card_id]).get(card_id) if action in ("issued", "reserve_issued") else None   # «Частичная оплата»
+        if rest and request.form.get("rest_paid") != "yes":                    # (the owner 2026-12-14): the rest is confirmed or no issue
+            return _confirm_issue(card, action, token, point_id, back, rest)
         if action in CONFIRM and request.form.get("confirm") != "yes" and not (order_intercity.on(card) and action not in ("oth_issued", "oth_sold")):
-            return _confirm_issue(card, action, token, point_id, back)        # nothing is taken nor changed until «Да, выдал»
+            return _confirm_issue(card, action, token, point_id, back, rest)  # nothing is taken nor changed until «Да, выдал»
         now = local_iso()
         claimed = conn.execute("INSERT OR IGNORE INTO order_command_log (message_id, at, sender, word, order_id, outcome) VALUES (?,?,?,?,?,'обрабатывается')",
                                ("page-" + token, now, "панель: %s" % author(), ACTIONS[action], card["id"]))
@@ -894,7 +898,8 @@ def register(app) -> None:
         try:
             from . import routes_vk
             _send, deliver, notify = routes_vk.channel(current_app, conn, now)
-            outcome, answer, ok = act(conn, card, action, author(), now, deliver, notify, _tell(conn, now), reason)
+            outcome, answer, ok = act(conn, card, action, author(), now, deliver, notify, _tell(conn, now), reason,
+                                     rest_paid=request.form.get("rest_paid") == "yes")
         except Exception:                                                        # the press must not stay «обрабатывается»
             conn.rollback()
             current_app.logger.exception("«Рабочее место»: %s of order %s failed", action, card_id)
@@ -990,7 +995,10 @@ def register(app) -> None:
             return redirect(back)
         given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
         try:
-            new = order_partial.issue(conn, card["id"], given, now, author(), form.get("name", ""), form.get("phone", ""))
+            from .. import finance_recipients
+            new = order_partial.issue(conn, card["id"], given, now, author(), form.get("name", ""), form.get("phone", ""),
+                                      rest_paid=form.get("rest_paid") == "yes",      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
             error = ""
         except orders.OrderError as err:
             error = str(err)

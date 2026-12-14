@@ -22,14 +22,14 @@
 <a href="/finance/dds?{{ q }}"{% if view == "summary" %} class="is-active" aria-current="page"{% endif %}>Сводка</a>
 <a href="/finance/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
 <a href="/finance/ledger?from={{ start }}&to={{ end }}">Операции</a>
-<a href="/finance/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Остатки и настройки</a></div>
+<a href="/finance/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <input type="hidden" name="v" value="{{ view if view != 'summary' else '' }}">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <label class="field"><span class="label">Срез</span><select class="select" name="g">{% for k, name in (("day", "по дням"), ("week", "по неделям"), ("month", "по месяцам")) %}<option value="{{ k }}"{% if r.group == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary">Показать</button>
-<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a></form>
+{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% if start < cfg.auto_from %}<p class="small muted" style="margin-bottom:var(--s-3)" data-dds-before>Деньги клиентов и закупку панель считает с {{ cfg.auto_from|day }}; до этой даты — только внесённое вручную.</p>{% endif %}
 
 {% if view == "summary" %}
@@ -59,7 +59,8 @@
 <tr><td>От клиентов: заказы «На точке» ({{ expected.orders }})</td><td>{{ expected.clients|money_delta }}</td></tr>
 <tr><td>Точкам к выплате сейчас («Пункты выдачи»)</td><td>{% if expected.points is none %}не посчитано{% else %}{{ (0 - expected.points)|money_delta }}{% endif %}</td></tr>
 <tr><td>Поставщик ({% if expected.supplier < 0 %}долг{% else %}депозит{% endif %})</td><td>{{ expected.supplier|money_delta }}</td></tr>
-<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr></tbody></table></div></section>{% endif %}
+<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr>
+{% if b2b_due %}<tr data-dds-b2b-due><td>Долг B2B-клиентов: ждут оплаты {{ b2b_due.count }} зак. <a href="/b2b#waiting">отметить оплату</a><div class="small muted">справочно, в итог выше не входит: оплата B2B попадает в ДДС днём отметки</div></td><td>{{ b2b_due.sum|money }}</td></tr>{% endif %}</tbody></table></div></section>{% endif %}
 </div></div>
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-buckets><div class="card-head"><h3>Пришло и ушло {% if r.group == "month" %}по месяцам{% elif r.group == "week" %}по неделям{% else %}по дням{% endif %}</h3></div><div class="card-body table-x">
 {% if r.by_bucket %}{% set top = [r.by_bucket|map(attribute="income")|max, r.by_bucket|map(attribute="expense")|max, 1]|max %}<table class="table"><thead><tr><th>Период</th><th>Пришло</th><th>Ушло</th><th>Чистый поток</th><th>Перемещения</th></tr></thead><tbody>
@@ -87,6 +88,7 @@
 {% if r.moves %}<ul class="small">{% for m in r.moves %}<li>{{ m.article }}: {{ m.from }} → {{ m.to }} — {{ m.amount|money }} ({{ m.count }})</li>{% endfor %}</ul>{% else %}<p class="small muted">—</p>{% endif %}</div></details>
 
 {% else %}
+{% include "_recipients.html" %}
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-open><div class="card-head"><h3>Остатки на начало</h3><span class="help-q" tabindex="0" data-tip="Сколько денег было в кошельке на начало дня. Остаток считается от последнего введённого: введённая сумма + все движения с этого дня. Долг поставщику — со знаком «−». Панель ничего не переносит сама: вводите то, что есть на самом деле.">?</span></div><div class="card-body">
 {% if opens %}<ul class="small">{% for o in opens %}<li data-open="{{ o.id }}">{{ o.day|day }} · {{ wallet_label(o.wallet) }} · {{ o.amount|money }}{% if o.comment %} · {{ o.comment }}{% endif %}{% if post_ok %} <form method="post" action="/finance/dds/open/{{ o.id }}/delete" class="inline" data-once>{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">Остатки не введены: кошельки считаются от нуля. Введите, сколько было на {{ cfg.auto_from|day }} в каждом кошельке и сколько должны поставщику.</p>{% endif %}
 {% if post_ok %}<form method="post" action="/finance/dds/open" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}

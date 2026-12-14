@@ -129,10 +129,8 @@ def _adjust_input(fields: dict) -> dict:
 def register(app) -> None:
     app.jinja_env.globals["source_point_for"] = lambda card_id: order_report.source_point(get_conn(), card_id)
 
-    @app.route(PAGE)
-    @login_required
-    def points_payouts_page():
-        conn = get_conn()
+    def _base(conn):
+        """The page's reading of the address: the point, the period, «Статус», the tab and the items of the period (one count)."""
         today = local_iso()[:10]
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
@@ -143,6 +141,53 @@ def register(app) -> None:
         tab = request.args.get("tab", "") if request.args.get("tab", "") in TABS else "due"
         report = point_payouts.ledger_report(conn, start, end, today)       # one count for the page, the same as «Рассчитан»
         found = point_payouts.items(conn, start, end, point_id, report)
+        return today, names, point_id, default_from, start, end, pay, tab, report, found
+
+    EXPORTS = ("due", "adjust", "cash", "history")
+
+    def _xport(tab, start, end, point_id, pay, cs):
+        """The window «Выгрузить» of the tab shown (none on «К начислению»): its period, point and filter go along."""
+        if tab not in EXPORTS:
+            return None
+        from .. import payouts_export as px
+        from . import export_view
+        spec = {"due": px.ITEMS, "adjust": px.ADJUST, "cash": px.CASH, "history": px.HISTORY}[tab]
+        pairs = [("tab", tab), ("from", start), ("to", end)] + ([("p", point_id)] if point_id else []) + [("pay", pay)] + ([("cs", cs)] if tab == "cash" else [])
+        return export_view.window(spec, PAGE + "/export", pairs)
+
+    @app.route(PAGE + "/export")
+    @login_required
+    def points_payouts_export():
+        """«Выгрузить» (export_any, the owner 2026-12-10): the rows of a tab (`tab`: due, adjust, cash, history) as the page lists them."""
+        from .. import payouts_export as px
+        from . import export_view
+        conn = get_conn()
+        today, names, point_id, default_from, start, end, pay, tab, report, found = _base(conn)
+        if tab not in EXPORTS:
+            abort(404)
+        try:
+            if tab == "due":
+                shown, cards = _shown(found, pay), {}
+                _cards(conn, {e["order"] for e in shown if e["order"]}, cards)
+                return export_view.send(px.ITEMS, lambda fields: px.item_rows(shown, cards))
+            if tab == "adjust":
+                shown = [e for e in found if e["kind"] == "adj"]
+                return export_view.send(px.ADJUST, lambda fields: px.adjust_rows(shown, point_payouts.CANCELLED))
+            if tab == "cash":
+                cs = request.args.get("cs", "") if request.args.get("cs", "") in point_cash.STATES else "all"
+                rows = point_cash.listing(conn, start, end, point_id, cs)
+                return export_view.send(px.CASH, lambda fields: px.cash_rows(rows))
+            rows = point_payouts.payments(conn, start, end, point_id)
+            return export_view.send(px.HISTORY, lambda fields: px.history_rows(rows))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PAGE)
+
+    @app.route(PAGE)
+    @login_required
+    def points_payouts_page():
+        conn = get_conn()
+        today, names, point_id, default_from, start, end, pay, tab, report, found = _base(conn)
         waiting = [w for w in order_report.waiting(conn, today, point_id) if w["point_id"] in names]   # «к начислению»: not in the sums
         last_paid = point_payouts.last_paid(conn)
         summary = {}
@@ -189,7 +234,8 @@ def register(app) -> None:
                                reasons=point_payouts.REASONS, cancelled_word=point_payouts.CANCELLED,
                                cash=cash, cs=cs, cash_states=point_cash.STATES, cash_waiting=cash_waiting,
                                cash_sum=round(sum(c["amount"] for c in cash if c["state"] != "off"), 2),
-                               filtered=start != default_from or end != today or point_id is not None or pay != "active" or cs != "all")
+                               filtered=start != default_from or end != today or point_id is not None or pay != "active" or cs != "all",
+                               xport=_xport(tab, start, end, point_id, pay, cs))
 
     def _done():
         return redirect(_back(*_period(request.form, local_iso()[:10]), request.form.get("p", ""), request.form.get("pay", "active"),

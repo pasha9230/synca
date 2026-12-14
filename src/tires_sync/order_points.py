@@ -226,7 +226,7 @@ def _account(conn, value) -> Optional[int]:
     return int(text)
 
 
-def save_point(conn, data: dict, point_id: Optional[int] = None) -> int:
+def save_point(conn, data: dict, point_id: Optional[int] = None, commit: bool = True) -> int:
     name = _single(data.get("name"), 60, "Название точки")
     if not name:
         raise PointError("Название точки обязательно.")
@@ -269,7 +269,8 @@ def save_point(conn, data: dict, point_id: Optional[int] = None) -> int:
         get_point(conn, point_id)
         conn.execute("UPDATE point SET name = ?, avito_address_id = ?, manager_name = ?, manager_phone = ?, channel = ?, webmim_address_id = ?,"
                      " default_time = ?, vk_peer_id = ?, address = ?, hours = ?, map_url = ?, avito_account_id = ?, where_text = ? WHERE id = ?", values + (point_id,))
-    conn.commit()
+    if commit:                                       # b2b_methods: inside its own transaction
+        conn.commit()
     return point_id
 
 
