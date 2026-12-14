@@ -352,9 +352,12 @@ def _pay(conn, login: str, month: str, raw: str, form, now: str, author: str, to
         raise ReferralError("Больше, чем к выплате (за месяц и с учётом прежних переплат): %s ₽." % owed, "amount")
     from . import b2b_money                                     # the audit 2026-12-14 (as #282): not after today (Moscow), not before ДДС
     try:
-        day = b2b_money._day(form.get("day"), today or now, conn)
+        day = b2b_money._day(form.get("day"), today or now)
     except b2b_money.MoneyError as err:
         raise ReferralError(str(err), "day")
+    start = b2b_money.dds_from(conn)                            # the payouts are not in ДДС themselves: only the same first day of the count
+    if start and start <= (today or now)[:10] and day < start:
+        raise ReferralError("Дата не может быть раньше %s — дня, с которого панель ведёт учёт денег (ДДС)." % b2b_money._ru(start), "day")
     comment = " ".join(str(form.get("comment") or "").split())[:300]
     conn.execute("INSERT INTO b2b_referral_paid (login, month, amount, day, comment, at, author) VALUES (?, ?, ?, ?, ?, ?, ?)",
                  (login, month, amount, day, comment, now, author))
