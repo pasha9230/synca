@@ -66,7 +66,7 @@ def register(app) -> None:
         free = sorted({label for label in (connections.get_sheet_label(conn, a["id"]) for a in connections.list_accounts(conn))
                        if label and fs._norm(label) not in known})
         return render_template("finance_split_settings.html", tab="split", data=data, roles=fs.ROLES, kinds=fs.KINDS, sources=orders.SOURCES,
-                               staff=_staff(conn), articles=finance.articles(conn), rule_names=fs.RULE_NAMES, free=free,
+                               staff=_staff(conn, every=True), articles=finance.articles(conn), rule_names=fs.RULE_NAMES, free=free,
                                last_closed=fs._last_closed_end(conn))
 
     @app.route(PAGE + "/settings", methods=["POST"])

@@ -23,7 +23,7 @@ from .. import message_texts, onboarding_texts, order_autosend, order_bulk, orde
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
 from . import economics_view, export_view, service
-from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, own_point, point_account, safe_path
+from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
 
@@ -208,7 +208,7 @@ def _return_amount(values: dict, money: dict, items: list, typed) -> dict:
     shows the suggestion greyed (`hint`): every button of that window sends the whole form, so a value put there would be saved by
     «Отвязать» or a stage too. A saved or a typed sum stays as it is."""
     suggest = {"client": _amount_field(money["sale"])}
-    if has_right("money") and own_point() is None and not money["no_purchase"]:
+    if sees("purchase") and not money["no_purchase"]:
         suggest["supplier"] = _amount_field(round(sum(float(i["supplier_price"]) * int(i["qty"]) for i in items), 2))
     saved = values["return_amount"]
     empty = not (typed and "return_amount" in typed) and not float(saved or 0) > 0
@@ -887,9 +887,9 @@ def register(app) -> None:
         summary = dict(data["summary"], open=sum(c["count"] for c in columns if c["stage"]["kind"] == "open"))
         return dict(data, columns=columns, summary=summary)
 
-    def list_money() -> bool:
-        """The purchase and the profit in the list: the right «money», never a manager of a point (the owner 2026-10-29)."""
-        return has_right("money") and own_point() is None
+    def list_money() -> frozenset:
+        """The money columns of the list: «Видеть закупку» (Цена/Сумма MIM) and «Видеть прибыль» (Прибыль), never a point (common.sees)."""
+        return frozenset(k for k in ("purchase", "profit") if sees(k))
 
     def list_table(conn, rows: list, only, flags: Optional[dict] = None) -> dict:
         """«Список» as the Google table (orders_list): the rows of one page, the totals of every page of the filter."""
@@ -969,9 +969,8 @@ def register(app) -> None:
         return redirect(back)
 
     def _card_money() -> bool:
-        """«Бонус + ЕЖ» and «Ожидаемая прибыль» of the file: to whom the order's card shows them (calc_terms.EDITORS)."""
-        from .. import calc_terms
-        return current_user()["role"] in calc_terms.EDITORS
+        """«Бонус + ЕЖ» and «Ожидаемая прибыль» of the file: «Видеть бонус + ЕЖ» / «Видеть прибыль» (export_view hides each apart)."""
+        return sees("bonus") or sees("profit")
 
     @app.route("/orders/export.xlsx")
     @app.route("/orders/export")
@@ -1652,9 +1651,9 @@ def register(app) -> None:
         return card_page(conn, card)
 
     def _terms_margin(conn, card: dict):
-        """«Доходность по условиям: X ₽ (17%)» of the card: the owner and the partner (their own role, never as a point); None for others."""
+        """«Доходность по условиям: X ₽ (17%)» of the card: «Видеть прибыль» or «Видеть бонус + ЕЖ» (never as a point), each part apart in the template."""
         from .. import calc_terms
-        if current_user()["role"] not in calc_terms.EDITORS:
+        if not (sees("bonus") or sees("profit")):
             return None
         return calc_terms.for_card(conn, card)
 
@@ -1752,7 +1751,7 @@ def register(app) -> None:
             client_texts=wait_form_texts(conn, card, sendable, {t["title"] for t in engine.list_tasks(conn, card_id, ("pending",))}),
             send_chats=sendable,
             form_titles=order_wait.FORM_TITLES, silent_title=order_wait.TITLE_SILENT, webmim=webmim_match.card_block(conn, card, with_hints=own_point() is None),
-            webmim_cost=order_report.order_webmim(conn, card_id) if has_right("money") else None,                # the purchase is money
+            webmim_cost=order_report.order_webmim(conn, card_id) if sees("purchase") else None,                # the purchase is money
             terms_margin=_terms_margin(conn, card),          # «Доходность по условиям» (calc_terms, 2026-11-30): the owner and the partner only
             webmim_create=webmim_create.button(conn, card, webmim_match.current_server(conn), local_iso()) if can_post("order_webmim_create") else None,
             supplier=supplier_view(conn, card) if can_post("order_webmim_create") and own_point() is None else None,
@@ -1944,6 +1943,17 @@ def register(app) -> None:
             if "stage_id" in request.form or request.form.get("tab") != "money":
                 return card_page(conn, card, dict(changes, **typed_row))  # the window comes back with what was typed: nothing saved, nothing moved
             return back(card_id, "money")
+        if own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1":   # «Предоплата»: how, who (2026-12-12)
+            from .. import finance_recipients, order_prepay
+            main = app.config["AUTHOR"]
+            try:
+                said = order_prepay.apply(conn, card_id, request.form, local_iso(), author(), local_now().date().isoformat(),
+                                          {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+                if said:
+                    flash(said, "ok")
+            except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
+                conn.rollback()
+                flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
                 point_payouts.set_source_point(conn, card_id, request.form.get("source_point", ""), request.form.get("source_point_was", ""),
@@ -2278,7 +2288,7 @@ def register(app) -> None:
             conn.rollback()
             log.exception("«Сверка с кабинетом MIM» of order %s", card_id)
             result = {"state": "error", "final": True, "text": "сбой панели, номер возьмёт почасовое чтение"}
-        if not has_right("money"):
+        if not sees("purchase"):
             result = {k: v for k, v in result.items() if k not in ("sum", "purchase", "sum_differs")}
         return jsonify(result)
 
@@ -2597,7 +2607,7 @@ def register(app) -> None:
             abort(404)
         vk_before = point_before(conn, card_id)
         try:
-            purchase = request.form.get("supplier_price", "").strip() if has_right("money") else ""     # the purchase is money: only with the right
+            purchase = request.form.get("supplier_price", "").strip() if sees("purchase") else ""     # the purchase is money: only with the right
             orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
