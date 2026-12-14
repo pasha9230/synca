@@ -963,7 +963,7 @@ tr.is-b2b-new>td:first-child{box-shadow:inset 4px 0 0 var(--pend-500)}
 /* ============ ТУМБЛЕРЫ ВМЕСТО ГАЛОЧЕК (владелец 10.12) ============
    Каждая обычная галочка (input[type=checkbox]) выглядит как двухпозиционный тумблер: разметка и поведение формы те же.
    Квадратными остаются галочки выбора строк (массовые действия, «Выбрать все», «Поделиться» в каталоге): data-атрибуты
-   выбора (data-check-all/select-*/sel/pick-all/share-tick/act-order/close-point-box/km-edited-order), скрытые переключатели панелей (.o2-toggle, .shop-ff-toggle), класс .chk-sq (проставлен у галочек выбора строк в шаблонах) (для новых мест).
+   выбора (data-check-all, select-all/select-row, sel, pick-all/share-tick/act-order/close-point-box/km-edited-order), скрытые переключатели панелей (.o2-toggle, .shop-ff-toggle), класс .chk-sq (проставлен у галочек выбора строк в шаблонах) (для новых мест).
    Уже готовые тумблеры (.toggle, .oc-brand-switch, .wheel-precise) не трогаем. Цвета — токены панели (светлая/тёмная тема). */
 html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle input,.oc-brand-switch input,.wheel-precise input,
   .o2-toggle,.shop-ff-toggle,[data-pick-all],[data-pick],[data-close-point-box],[data-km-edited-order],[data-check-all],[data-select-all],[data-select-row],[data-sel-all],[data-sel],[data-share-tick],[data-act-order])){
