@@ -112,4 +112,31 @@ def register(app) -> None:
             if sp.set_own_on(conn, request.form.get("own") == "1", now_iso(), author()):
                 flash("«Свой склад» %s." % ("включён" if sp.own_on(conn) else "выключен"), "ok")
             return redirect("/settings/modules")
-        return render_template("settings_modules.html", own=sp.own_on(conn), can_edit=can("setup", "edit"))
+        from . import modules_hub
+        rows = modules_hub.items(conn)
+        return render_template("settings_modules.html", own=sp.own_on(conn), can_edit=can("setup", "edit"), groups=modules_hub.grouped(rows),
+                               total=len(rows))
+
+    @app.route("/settings/modules/switch", methods=["POST"])
+    @login_required
+    def settings_modules_switch():
+        """A switch of «Модули» (modules_hub): the same setting as on its own page, by its own function; the right of its own form."""
+        from . import modules_hub
+        from .routes_orders import local_iso
+        conn = get_conn()
+        key = str(request.form.get("key") or "")
+        row = modules_hub.find(modules_hub.items(conn), key)
+        if row is None:
+            abort(404)
+        if not row["may"] or row["kind"] != "switch":
+            abort(403)
+        on = request.form.get("on") == "1"
+        try:
+            text = modules_hub.switch(conn, key, on, now_iso(), local_iso(), author())
+            conn.commit()
+            flash(text, "ok")
+        except modules_hub.HubError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        anchor = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "-" for ch in key)
+        return redirect("/settings/modules#m-" + anchor)

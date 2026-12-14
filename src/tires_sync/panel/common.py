@@ -396,6 +396,7 @@ SECTION_OF.update(finance_dash_export="analytics", ads_analytics_export="analyti
 SECTION_OF.update(catalog_export_file="catalog", clients_export_file="clients", b2b_export_file=SECTION_OF["b2b_page"], b2b_waiting_export=SECTION_OF["b2b_page"], stock_export_file="catalog", reviews_export_file="analytics")   # «Выгрузить» (export_any, 2026-12-10): as their pages
 SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_move="catalog",   # «Остатки по местам» (routes_stock, 2026-12-02):
                   settings_modules_page="setup")               # moves of «Свой склад» — «менять» in «Товар и фид»; «Модули» — «Настройка»
+SECTION_OF.update(settings_modules_switch="setup")               # «Модули» (modules_hub, 2026-12-12): the switch checks the right of its own form
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(tire_spec_save="orders")                       # «Вес и объём» of the catalog card (tire_spec, 2026-12-04): the office
 SECTION_OF.update(order_partial_issue="orders")                    # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
@@ -593,6 +594,8 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
+# a POST that «смотреть» of its section opens to anyone: the handler checks the right of the switch's own form (modules_hub, 2026-12-12)
+HUB_POSTS = frozenset({"settings_modules_switch"})
 
 
 def current_user() -> dict:
@@ -707,7 +710,8 @@ def can_post(endpoint: str) -> bool:
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
     fn = functions.ENDPOINT_FN.get(endpoint)                # a function of «Роли и права» opens its forms to whoever sees the section
-    if section is None or users.level(perms, section) < (users.VIEW if fn or (role == "point" and endpoint in VIEW_POSTS) else users.EDIT):
+    if section is None or users.level(perms, section) < (users.VIEW if fn or endpoint in HUB_POSTS or (role == "point" and endpoint in VIEW_POSTS)
+                                                         else users.EDIT):
         return False
     if role == "point" and endpoint not in POINT_PAGES:
         return False
@@ -819,6 +823,7 @@ def check_access():
     fn = functions.ENDPOINT_FN.get(endpoint) if request.method == "POST" else None    # «Роли и права → функции» (2026-12-11): the
     # function replaces «менять» of the section and the right of NEEDS for its forms; by default it is exactly them (functions.default)
     if users.level(perms, section) < (users.EDIT if request.method == "POST" and not fn and not (role == "point" and endpoint in VIEW_POSTS)
+                                      and endpoint not in HUB_POSTS
                                       else users.VIEW):
         abort(403)
     if section == "analytics" and not users.has_right(perms, "money"):
