@@ -345,7 +345,7 @@ def checks(conn, result: dict, today: str) -> List[dict]:
     unknown = [r for r in stored(conn, start, end) if r["wallet_to"] == fl.NONE]
     if unknown:
         out.append({"level": "warn", "text": "Не известно, у кого деньги: %d запис(ей) на %s (%s). Внесите «Получено на карту» по заказу "
-                    "или выберите кошелёк в «Остатки и настройки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
+                    "или выберите кошелёк в «Кошельки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
                                                                      ", ".join(sorted({r["article"] for r in unknown}))),
                     "link": "/finance/ledger?from=%s&to=%s&w=none" % (start, end)})
     for o in result.get("auto", {}).get("overpaid", []):

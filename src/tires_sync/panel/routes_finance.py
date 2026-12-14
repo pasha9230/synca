@@ -51,6 +51,19 @@ def _names(conn):
     return lambda login: shown(login) if login else person_name(conn, login, main)
 
 
+def recipients_view(conn) -> dict:
+    """What the block «Получатели денег» (_recipients.html, in «ДДС → Кошельки») shows."""
+    from .. import finance_recipients
+    main = current_app.config["AUTHOR"]
+    items = finance_recipients.listing(conn, main)
+    effect = finance_recipients.effective(conn, main)
+    return {"recipients": items, "recipient_wallets": finance_recipients.wallet_choices(conn),
+            "recipient_counts": finance_recipients.counts(conn), "recipient_effect": effect,
+            "recipient_unset": sum(1 for i in items if not i["hidden"] and not i["merged_into"] and effect[i["key"]]["how"] == "none"),
+            "bound_wallet": lambda key: finance_recipients.bound_wallet(conn, key), "cash_wallet": finance_recipients.cash_wallet(conn),
+            "can_recipients": current_user()["role"] == "owner" and can_post("finance_recipients_save")}
+
+
 def _back(page: str, form) -> str:
     keep = {k: form.get(k, "") for k in ("from", "to", "a", "r") if form.get(k, "")}
     return page + ("?" + urlencode(keep) if keep else "")
@@ -141,11 +154,7 @@ def register(app) -> None:
         return render_template("finance.html", tab="card", start=start, end=end, today=today, receiver=receiver, rows=rows,
                                totals=finance.totals_by([dict(r, receiver=r["who"]) for r in rows], "receiver"),
                                total=round(sum(r["amount"] for r in rows), 2), staff=_staff(conn, keep=edit["receiver"] if edit else ""),
-                               edit=edit, names=names, recipients=finance_recipients.listing(conn, main),
-                               recipient_wallets=finance_recipients.wallet_choices(conn), recipient_counts=finance_recipients.counts(conn),
-                               bound_wallet=lambda key: finance_recipients.bound_wallet(conn, key),
-                               can_recipients=current_user()["role"] == "owner" and can_post("finance_recipients_save"),
-                               query=query, found=finance.find_orders(conn, query) if query else [],
+                               edit=edit, names=names, query=query, found=finance.find_orders(conn, query) if query else [],
                                chosen=chosen if chosen.isdigit() else "",
                                events=[e for e in finance.list_events(conn) if e["kind"] in ("receipt", "recipient")][:30])
 
@@ -253,8 +262,11 @@ def register(app) -> None:
             abort(403)
 
     def _recipients_done(text):
+        """Back to «ДДС → Кошельки» (the block lives there since 2026-12-14), the period kept."""
         flash(text)
-        return redirect(_back(CARD, request.form) + "#recipients")
+        keep = {k: request.form.get(k, "") for k in ("from", "to", "g") if request.form.get(k, "")}
+        keep["v"] = "opens"
+        return redirect("/finance/dds?" + urlencode(keep) + "#recipients")
 
     @app.route(CARD + "/recipients", methods=["POST"])
     @login_required

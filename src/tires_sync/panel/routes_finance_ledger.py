@@ -10,7 +10,7 @@ from flask import Response, abort, flash, redirect, render_template, request, se
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
 from . import export_view
 from .common import author, current_user, get_conn, login_required
-from .routes_finance import ROLES, _names, _period, _who
+from .routes_finance import ROLES, _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
 PAGE, DDS = "/finance/ledger", "/finance/dds"
@@ -195,7 +195,8 @@ def register(app) -> None:
                                opens=fl.list_open(conn), wallet_label=lambda k: fl.wallet_label(conn, k), payments=payments,
                                ledger=fl.settings(conn), names=_names(conn), view=view, cfg=finance_dds.settings(conn),
                                expected=expected, checks=finance_dds.checks(conn, result, today), b2b_due=_b2b_due(conn) if view == "summary" else None,
-                               events=[e for e in finance.list_events(conn) if e["kind"] == "ledger"][:30])
+                               events=[e for e in finance.list_events(conn) if e["kind"] in (("ledger", "recipient") if view == "opens" else ("ledger",))][:30],
+                               **(recipients_view(conn) if view == "opens" else {}))
 
     def _b2b_due(conn):
         """«Долг B2B-клиентов» of «Ожидается» (the owner 2026-12-10): the sold orders of the B2B clients not paid in full — a line for

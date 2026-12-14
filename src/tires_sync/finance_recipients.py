@@ -18,7 +18,14 @@ one name are both kept, the login added to the name.
 
 The wallet. A receiver of a participant of «Раздел прибыли» is the participant's logins (split_member.logins: one place for «На руках» and
 ДДС, as before); «Общая касса» or «Наличные у точек» is kept here; «не привязан» — the money is «Не указан» in ДДС, as before. A merged
-receiver without a wallet of its own takes its target's (wallet_for); its own binding, if any, stays first — nothing that was counted moves."""
+receiver without a wallet of its own takes its target's (wallet_for); its own binding, if any, stays first — nothing that was counted moves.
+
+The wallet by the kind (the owner 2026-12-14: «кошелёк получателя не должен быть "Не указан"»): a receiver bound by nobody takes the
+wallet its kind says — a point (its manager's login or «point:<id>») and a B2B partner «Пункт выдачи» → the cash wallet of the points as
+ДДС counts the clients' cash (finance_dds «Клиент заплатил на точке — в кошелёк», «Наличные у точек» by default; b2b_cash: the partner's
+cash lies there too). A person not in «Раздел прибыли», an own receiver, a deleted login: no kind wallet — «Не указан», «Выберите кошелёк».
+A binding by hand stays first. Nothing is written: the rows of before are counted by the rule when read; a day of a closed period
+(finance.closed_period) is counted as before (no kind wallet) — finance_ledger.entries."""
 from __future__ import annotations
 
 import json
@@ -29,6 +36,7 @@ from .finance import FinanceError, _event
 
 POINT, OWN = "point:", "r:"
 MAX_NAME = 60
+AUTO_KINDS = ("point", "b2b")                      # the kinds whose money lies in the cash of the points by themselves
 KINDS = {"user": "сотрудник", "point": "точка", "b2b": "B2B-партнёр", "custom": "добавлен вручную", "gone": "удалённый пользователь"}
 ROLE_WORDS = {"owner": "администратор", "partner": "партнёр", "chats": "оператор", "viewer": "наблюдатель", "point": "точка"}
 
@@ -126,8 +134,10 @@ def listing(conn, main_login: str) -> List[dict]:
             seen.add(target)
             target = by_key[target]["merged_into"]
         i["merged_into"] = "" if target in seen else target
+    cash = cash_wallet(conn)
     for i in items:
         i["kind_word"] = KINDS[i["kind"]]
+        i["auto_wallet"] = cash if i["kind"] in AUTO_KINDS else ""
     return sorted(items, key=lambda i: (i["merged_into"] != "", i["kind"] in ("gone",), i["position"], _norm(i["label"])))
 
 
@@ -168,26 +178,39 @@ def group_keys(conn, main_login: str, key: str) -> List[str]:
     return found or [key]
 
 
+def cash_wallet(conn) -> str:
+    """The wallet of the clients' cash at the points as ДДС counts it (finance_dds settings), "" when that is «Не указан»."""
+    from . import finance_dds, finance_ledger as fl
+    wallet = finance_dds.settings(conn)["cash_wallet"]
+    return "" if wallet in ("", fl.NONE) else wallet
+
+
 def own_wallets(conn) -> Dict[str, str]:
     return {k: r["wallet"] for k, r in _rows(conn).items() if r["wallet"]}
 
 
-def wallet_for(key: str, login_owner: Dict[str, int], kept: Dict[str, str], resolved: Dict[str, str]) -> Optional[str]:
-    """Where the money of a receiver lies: "m:<id>" (a participant's own), a wallet kept here, or None (not known: «Не указан»). Its own
-    binding first; a merged receiver without one takes its target's."""
+def wallet_for(key: str, login_owner: Dict[str, int], kept: Dict[str, str], resolved: Dict[str, str],
+               auto: Optional[Dict[str, str]] = None) -> Optional[str]:
+    """Where the money of a receiver lies: "m:<id>" (a participant's own), a wallet kept here, the wallet of its kind (`auto`), or None
+    (not known: «Не указан»). A binding by hand first — its own, then its target's (a merged receiver); then the kind of the receiver
+    its rows count as, then its own kind."""
     from . import finance_ledger as fl
-    for k in dict.fromkeys((key, resolved.get(key, key))):
+    keys = tuple(dict.fromkeys((key, resolved.get(key, key))))
+    for k in keys:
         if k in login_owner:
             return fl.OWN + str(login_owner[k])
         if kept.get(k):
             return kept[k]
+    for k in reversed(keys):
+        if auto and auto.get(k):
+            return auto[k]
     return None
 
 
-def member_of(key: str, login_owner: Dict[str, int], kept: Dict[str, str], resolved: Dict[str, str]):
+def member_of(key: str, login_owner: Dict[str, int], kept: Dict[str, str], resolved: Dict[str, str], auto: Optional[Dict[str, str]] = None):
     """For «На руках» of «Раздел прибыли»: the participant whose hands the money is on; "elsewhere" — the receiver's money is in a wallet
     that is nobody's («Общая касса», «Наличные у точек»); None — not bound."""
-    wallet = wallet_for(key, login_owner, kept, resolved)
+    wallet = wallet_for(key, login_owner, kept, resolved, auto)
     if wallet is None:
         return None
     if wallet.startswith("m:"):
@@ -196,8 +219,10 @@ def member_of(key: str, login_owner: Dict[str, int], kept: Dict[str, str], resol
 
 
 def context(conn, main_login: str = "owner") -> dict:
-    """What ledger and split need to place a receiver's money: {"kept", "resolved"}."""
-    return {"kept": own_wallets(conn), "resolved": resolve_map(conn, main_login)}
+    """What ledger and split need to place a receiver's money: {"kept", "resolved", "auto" (key → the wallet of its kind)}."""
+    items = listing(conn, main_login)
+    return {"kept": own_wallets(conn), "resolved": {i["key"]: (i["merged_into"] or i["key"]) for i in items},
+            "auto": {i["key"]: i["auto_wallet"] for i in items if i["auto_wallet"]}}
 
 
 # ---- the owner's changes ------------------------------------------------------------------------------------------------------------------
@@ -220,8 +245,34 @@ def wallet_choices(conn) -> List[dict]:
     """The wallets a receiver is bound to: a participant's own money, «Общая касса», «Наличные у точек», or none."""
     from . import finance_ledger as fl
     keep = (fl.COMMON, fl.POINTS)
-    return [{"key": "", "name": "Не привязан (в ДДС — «Не указан»)"}] + [
+    return [{"key": "", "name": AUTO_NAME}] + [
         w for w in fl.wallets(conn) if w["key"].startswith(fl.OWN) or w["key"] in keep]
+
+
+AUTO_NAME = "Сам по типу получателя"
+
+
+def effective(conn, main_login: str) -> Dict[str, dict]:
+    """For «Получатели денег»: key → {"wallet" (where its money goes now, "" — «Не указан»), "how": "hand" (bound by hand, its own or its
+    target's) / "kind" (by its kind) / "none"}."""
+    from . import finance_split
+    items = listing(conn, main_login)
+    login_owner: Dict[str, int] = {}
+    for m in finance_split.settings(conn)["members"]:                   # as finance_ledger.entries and the split count it
+        for login in m["logins"]:
+            login_owner.setdefault(login, m["id"])
+    kept = own_wallets(conn)
+    resolved = {i["key"]: (i["merged_into"] or i["key"]) for i in items}
+    auto = {i["key"]: i["auto_wallet"] for i in items if i["auto_wallet"]}
+    out = {}
+    for i in items:
+        hand = wallet_for(i["key"], login_owner, kept, resolved)
+        if hand:
+            out[i["key"]] = {"wallet": hand, "how": "hand"}
+            continue
+        wallet = wallet_for(i["key"], login_owner, kept, resolved, auto)
+        out[i["key"]] = {"wallet": wallet or "", "how": "kind" if wallet else "none"}
+    return out
 
 
 def _members(conn) -> List[tuple]:

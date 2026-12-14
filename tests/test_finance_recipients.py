@@ -158,6 +158,8 @@ def test_the_page_shows_petr_once_and_the_owner_changes_the_list(tmp_path):
     html = client.get("/finance/card").get_data(as_text=True)
     select = html.split('name="receiver"')[1].split("</select>")[0]
     assert select.count(">Пётр<") == 1 and "B2B: Шиномонтаж" in select and "Ольга" in select
+    assert "data-recipients-link" in html                                       # the block lives in «ДДС → Кошельки» (2026-12-14)
+    html = client.get("/finance/dds?v=opens").get_data(as_text=True)
     assert "data-recipients" in html and "Сохранить всё" in html
     r = post(client, "/finance/card/recipients/add", tok, name="Карта Ивана", wallet="")
     assert r.status_code == 302 and "r:1" in {o["login"] for o in fr.choices(conn, MAIN)}
@@ -166,4 +168,4 @@ def test_the_page_shows_petr_once_and_the_owner_changes_the_list(tmp_path):
     with partner.session_transaction() as s:
         s["user"], s["epoch"], s["csrf"] = "partner1", store.get_session_epoch(conn, "partner1"), "tok"
     assert post(partner, "/finance/card/recipients/add", "tok", name="Чужой").status_code == 403   # the partner looks only
-    assert "Менять получателей может администратор" in partner.get("/finance/card").get_data(as_text=True)
+    assert "Менять получателей может администратор" in partner.get("/finance/dds?v=opens").get_data(as_text=True)

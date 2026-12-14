@@ -22,7 +22,7 @@
 <a href="/finance/dds?{{ q }}"{% if view == "summary" %} class="is-active" aria-current="page"{% endif %}>Сводка</a>
 <a href="/finance/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
 <a href="/finance/ledger?from={{ start }}&to={{ end }}">Операции</a>
-<a href="/finance/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Остатки и настройки</a></div>
+<a href="/finance/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <input type="hidden" name="v" value="{{ view if view != 'summary' else '' }}">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
@@ -88,6 +88,7 @@
 {% if r.moves %}<ul class="small">{% for m in r.moves %}<li>{{ m.article }}: {{ m.from }} → {{ m.to }} — {{ m.amount|money }} ({{ m.count }})</li>{% endfor %}</ul>{% else %}<p class="small muted">—</p>{% endif %}</div></details>
 
 {% else %}
+{% include "_recipients.html" %}
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-open><div class="card-head"><h3>Остатки на начало</h3><span class="help-q" tabindex="0" data-tip="Сколько денег было в кошельке на начало дня. Остаток считается от последнего введённого: введённая сумма + все движения с этого дня. Долг поставщику — со знаком «−». Панель ничего не переносит сама: вводите то, что есть на самом деле.">?</span></div><div class="card-body">
 {% if opens %}<ul class="small">{% for o in opens %}<li data-open="{{ o.id }}">{{ o.day|day }} · {{ wallet_label(o.wallet) }} · {{ o.amount|money }}{% if o.comment %} · {{ o.comment }}{% endif %}{% if post_ok %} <form method="post" action="/finance/dds/open/{{ o.id }}/delete" class="inline" data-once>{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">Остатки не введены: кошельки считаются от нуля. Введите, сколько было на {{ cfg.auto_from|day }} в каждом кошельке и сколько должны поставщику.</p>{% endif %}
 {% if post_ok %}<form method="post" action="/finance/dds/open" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}

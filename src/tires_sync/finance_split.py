@@ -1173,6 +1173,8 @@ def compute(conn, start: str, end: str) -> dict:
     rc = finance_recipients.context(conn)
     for login, amount in by_login.items():
         member = finance_recipients.member_of(login, login_owner, rc["kept"], rc["resolved"])
+        if member is None and finance_recipients.member_of(login, login_owner, rc["kept"], rc["resolved"], rc["auto"]) is not None:
+            member = "elsewhere"                             # the wallet by the kind (a point, a B2B partner): never on a participant's hands
         if isinstance(member, int):
             hand[member] = hand.get(member, 0.0) + amount
         elif member is None:
