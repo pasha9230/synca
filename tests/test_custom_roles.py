@@ -112,8 +112,9 @@ def _old_functions(role):
     from tires_sync import functions
     if role == "owner":
         return set(functions.BY_KEY)
-    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (_old_level(role, f.section) >= users.EDIT
-                                                                                  and (f.right is None or _old_right(role, f.right))))}
+    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (f.of_right and _old_right(role, f.of_right))
+                                                                   or (not f.of_right and _old_level(role, f.section) >= users.EDIT
+                                                                       and (f.right is None or _old_right(role, f.right))))}
 
 
 def _outcome(check):
@@ -184,6 +185,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
                     assert common.can(section, need) == old, (login, as_point, section, need)
             for right in users.RIGHTS:
                 assert common.has_right(right) == _old_right(role, right), (login, as_point, right)
+            for kind in ("purchase", "profit", "bonus"):                    # the money on the pages (common.sees, 2026-12-14): as «money»
+                assert common.sees(kind) == (_old_right(role, "money") and role not in ("point", "client")), (login, as_point, kind)
             assert dict(user["perms"]["sections"]) == dict(users.MATRIX[role]["sections"])
             assert set(user["perms"]["rights"]) & set(users.RIGHTS) == set(users.MATRIX[role]["rights"])
             assert set(user["perms"]["rights"]) - set(users.RIGHTS) == _old_functions(role)   # the functions (2026-12-11): as before

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
 {% block title %}Сверка с WebMIM · Заказы · Tires Sync{% endblock %}
-{% macro lonely_table(rows, kind) %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Номер</th><th>Создан</th><th>Статус</th><th>Покупатель</th><th>Внешний номер</th>{% if has_right("money") %}<th class="num">Сумма</th>{% endif %}<th>Что сделать</th></tr></thead><tbody>
+{% macro lonely_table(rows, kind) %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Номер</th><th>Создан</th><th>Статус</th><th>Покупатель</th><th>Внешний номер</th>{% if sees("purchase") %}<th class="num">Сумма</th>{% endif %}<th>Что сделать</th></tr></thead><tbody>
 {% for o in rows %}<tr data-{{ kind }}="{{ o.id }}"><td>№{{ o.number or o.id }}</td><td class="small">{{ o.create_date|dt if o.create_date else "—" }}</td><td class="small">{{ o.status_text or o.status_code or "—" }}</td>
-<td class="small">{{ o.customer_name or "—" }}{% if o.customer_phone_norm %}<div class="muted">{{ o.customer_phone_norm|phone }}</div>{% endif %}</td><td class="small">{{ o.external_number or "—" }}</td>{% if has_right("money") %}<td class="num">{{ o.sum|money if o.sum is not none else "—" }}</td>{% endif %}
+<td class="small">{{ o.customer_name or "—" }}{% if o.customer_phone_norm %}<div class="muted">{{ o.customer_phone_norm|phone }}</div>{% endif %}</td><td class="small">{{ o.external_number or "—" }}</td>{% if sees("purchase") %}<td class="num">{{ o.sum|money if o.sum is not none else "—" }}</td>{% endif %}
 <td class="small">{% if o.customer_phone_norm %}<a class="btn btn--secondary btn--xs" href="/orders?v=list&amp;q={{ o.customer_phone_norm }}">Найти в панели по телефону</a>{% else %}<span class="muted">если это наш заказ — впишите №{{ o.number or o.id }} в его карточку</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="{{ 7 if has_right('money') else 6 }}" class="muted">Таких нет.</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
+{% else %}<tr><td colspan="{{ 7 if sees('purchase') else 6 }}" class="muted">Таких нет.</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
 {% block content %}
 <header class="page-head"><div><div class="crumbs"><a href="/orders">Заказы</a>{{ icon("chev", "i-sm") }}<span>Сверка с WebMIM</span></div><h1>Сверка с WebMIM</h1>
 <p class="sub">{{ r.server }} · {% if r.seen_at %}снимок {{ r.seen_at|short_dt_utc }}{% else %}снимка ещё нет: панель читает заказы WebMIM раз в час{% endif %} · окно {{ r.days }} дн. ·

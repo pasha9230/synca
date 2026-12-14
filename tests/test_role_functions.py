@@ -182,9 +182,13 @@ def test_the_guards_hold_in_the_table(tmp_path):
     perms = roles.role_perms(conn, "partner")
     assert perms["sections"]["users"] == users.VIEW and "connections" not in perms["rights"]
     roles.set_role(conn, "chats", {}, set(roles.role_perms(conn, "chats")["rights"]) | {"price_edit"}, NOW, "owner")
-    assert "price_edit" not in roles.role_perms(conn, "chats")["rights"]           # the price pages show the purchase: money first
+    assert "price_edit" not in roles.role_perms(conn, "chats")["rights"]           # the price pages show the purchase: «Видеть закупку» first
     roles.set_role(conn, "chats", {}, set(roles.role_perms(conn, "chats")["rights"]) | {"price_edit", "money"}, NOW, "owner")
-    assert {"price_edit", "money"} <= roles.role_perms(conn, "chats")["rights"]
+    assert "price_edit" not in roles.role_perms(conn, "chats")["rights"]           # «Правка цен» needs «Видеть закупку», not «деньги»
+    roles.set_role(conn, "chats", {}, set(roles.role_perms(conn, "chats")["rights"]) | {"price_edit", "see_purchase"}, NOW, "owner")
+    assert {"price_edit", "see_purchase"} <= roles.role_perms(conn, "chats")["rights"]
+    roles.set_role(conn, "point", {}, set(roles.role_perms(conn, "point")["rights"]) | {"see_purchase", "see_profit", "see_bonus"}, NOW, "owner")
+    assert not {"see_purchase", "see_profit", "see_bonus"} & roles.role_perms(conn, "point")["rights"]   # never a point
     roles.set_role(conn, "point", {}, set(roles.role_perms(conn, "point")["rights"]) | {"km_mark", "export_shop"}, NOW, "owner")
     assert not {"km_mark", "export_shop"} & roles.role_perms(conn, "point")["rights"]
 
@@ -241,3 +245,53 @@ def test_the_export_window_reads_the_function(tmp_path):
     spec = export_any.Spec("km_queue", "К списанию", [export_any.Field("id", "Заказ", export_any.OFFICE, 8)])
     assert functions.of_spec(spec.section) == "export_km" and functions.of_spec("dash_sales") == "export_dashboard"
     assert functions.of_spec("shop_orders") == "export_shop" and functions.of_spec("fin_journal") == "export_finance"
+
+
+# ---- the money on the pages: three functions instead of one right (common.sees, the owner 2026-12-14) -------------------------------------
+
+
+
+def test_the_three_money_functions_by_default_follow_the_money_right_and_never_a_point(tmp_path):
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    for key in users.ROLES:
+        perms = roles.role_perms(conn, key)
+        money = "money" in perms["rights"] and key not in ("point", "client")
+        assert {"see_purchase", "see_profit", "see_bonus"} <= perms["rights"] if money else not {"see_purchase", "see_profit", "see_bonus"} & perms["rights"], key
+    page = owner_client(app).get("/settings/roles").get_data(as_text=True)
+    assert "Видеть закупку" in page and "Видеть прибыль" in page and "Видеть бонус + ЕЖ" in page
+    assert 'name="m.point.r.see_purchase"' not in page and 'name="m.client.r.see_profit"' not in page
+
+
+def test_the_partner_without_the_profit_keeps_the_purchase_in_the_list_and_the_file(tmp_path):
+    from tires_sync import orders_list
+    assert orders_list.allowed(frozenset({"purchase"})) == tuple(c for c in orders_list.COLUMNS if c not in ("Прибыль %", "Прибыль ₽"))
+    assert orders_list.allowed(True) == orders_list.allowed(frozenset({"purchase", "profit"}))
+    assert orders_list.allowed(False) == orders_list.allowed(frozenset())
+    rows = [{"values": {"Сумма MIM": 10.0, "Сумма продажи": 20.0}}]
+    assert orders_list.totals(rows, frozenset({"purchase"})) == {"Сумма MIM": 10.0, "Сумма продажи": 20.0}
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    partner, _ = person(app, "partner")
+    head = head_of(partner.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
+    assert "Закупка MIM, ₽" in head and "Бонус + ЕЖ, ₽" in head and "Ожидаемая прибыль, ₽" in head
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"see_profit"}, NOW, "owner")
+    head = head_of(partner.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
+    assert "Закупка MIM, ₽" in head and "Бонус + ЕЖ, ₽" in head and "Ожидаемая прибыль, ₽" not in head
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"see_purchase", "see_bonus"}, NOW, "owner")
+    head = head_of(partner.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
+    assert "Закупка MIM, ₽" not in head and "Бонус + ЕЖ, ₽" not in head
+    assert partner.get("/prices/bulk").status_code == 403                    # the price pages show the purchase
+    assert partner.get("/catalog/own-below").status_code == 403
+
+
+def test_the_operator_given_the_purchase_sees_it_and_nothing_else_of_the_money(tmp_path):
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    chats, _ = person(app, "chats")
+    assert chats.get("/catalog/own-below").status_code == 403
+    roles.set_role(conn, "chats", {}, set(roles.role_perms(conn, "chats")["rights"]) | {"see_purchase"}, NOW, "owner")
+    assert chats.get("/catalog/own-below").status_code == 200
+    assert chats.get("/economics").status_code == 403                       # the analytics stay the right «деньги»
+    head = head_of(chats.get("/orders/export.xlsx?xc=cost&xc=bonus&xc=profit&xc=id").get_data())
+    assert "Закупка MIM, ₽" in head and "Бонус + ЕЖ, ₽" not in head and "Ожидаемая прибыль, ₽" not in head

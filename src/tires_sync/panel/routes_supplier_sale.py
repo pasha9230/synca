@@ -9,7 +9,7 @@ from flask import abort, flash, redirect, render_template, request
 
 from .. import km_files, staging, supplier_sale
 from ..config import settings_from_dict
-from .common import author, can_post, get_conn, has_right, login_required, now, now_iso
+from .common import author, can_post, get_conn, has_right, sees, login_required, now, now_iso
 from .routes_main import context
 
 PAGE = "/prices/sale"
@@ -94,7 +94,7 @@ def register(app) -> None:
     @app.route(PAGE)
     @login_required
     def supplier_sale_page():
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         conn = get_conn()
         return render_template("supplier_sale.html", lines=None, bad=[], text="", valid_from=_today(), past=[], until_day="", until_stock=True,
