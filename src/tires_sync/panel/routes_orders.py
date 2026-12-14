@@ -60,8 +60,9 @@ def prepay_new_apply(conn, card_id: int, whole: bool) -> None:
         if said:
             flash(said, "ok")
     except (orders.OrderError, ValueError) as err:
-        conn.rollback()
-        flash("Заказ создан. Предоплата: %s" % err, "error")
+        conn.rollback()                                                   # the guessed sum is no partial prepayment: the tick is taken off
+        orders.update_card(conn, card_id, {"prepay": "", "prepay_amount": "0"}, local_iso(), author())
+        flash("Заказ создан, предоплата не отмечена: %s Отметьте её в карточке." % err, "error")
 
 
 def _float(value) -> float:

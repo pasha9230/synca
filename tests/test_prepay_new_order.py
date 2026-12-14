@@ -139,3 +139,22 @@ def test_older_orders_keep_their_typed_sums(tmp_path):
     assert op.debts(conn, [cid]) == {cid: 17000.0}
     post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"], prepay="1")
     assert orders._row(conn, cid)["prepay_amount"] == 3000.0 and op.debts(conn, [cid]) == {cid: 17000.0}
+
+
+def test_a_refused_first_position_keeps_the_prepayment_tick_in_the_window(tmp_path):
+    app, owner, tok, conn = catalog_setup(tmp_path)
+    cid = made(post(owner, "/orders/blank", tok))
+    page = post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="3000", prepay_opts="1", goods_id="", query="нет такой шины",
+                qty="4", sale_unit="")
+    assert orders.get_card(conn, cid)["items"] == [] and orders._row(conn, cid)["prepay"] == 0
+    assert re.search(r'name="prepay" value="1" checked', page.get_data(as_text=True))
+
+
+def test_a_refused_prepayment_of_a_new_order_leaves_no_partial_one(tmp_path, monkeypatch):
+    app, owner, tok, conn = catalog_setup(tmp_path)
+    def refuse(*args, **kwargs):
+        raise op.PrepayError("нельзя.")
+    monkeypatch.setattr(op, "apply", refuse)
+    cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"],
+                    prepay="1", prepay_amount="3000"))
+    assert orders._row(conn, cid)["prepay"] == 0 and op.debts(conn, [cid]) == {}
