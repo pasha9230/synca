@@ -20,8 +20,20 @@ PREF_KEY = "orders.list.columns"
 PAGE = 50                                                                      # orders on a page of the list
 
 
-def allowed(money: bool, point: bool = False) -> tuple:
-    banned = (frozenset() if money else MONEY) | (SALE | WEBMIM | CHANNEL if point else frozenset())
+KIND_OF = {"Цена MIM": "purchase", "Сумма MIM": "purchase", "Прибыль %": "profit", "Прибыль ₽": "profit"}    # common.sees (2026-12-14)
+
+
+def _money_banned(money) -> frozenset:
+    """`money`: True (every money column), False/None (none) or the kinds the person sees ({"purchase", "profit"}, common.sees)."""
+    if money is True:
+        return frozenset()
+    if not money:
+        return MONEY
+    return frozenset(c for c in MONEY if KIND_OF[c] not in money)
+
+
+def allowed(money, point: bool = False) -> tuple:
+    banned = _money_banned(money) | (SALE | WEBMIM | CHANNEL if point else frozenset())
     return tuple(c for c in COLUMNS if c not in banned)
 
 
@@ -85,12 +97,14 @@ def totals(rows_: List[dict], money: bool) -> Dict[str, Optional[float]]:
     of the positions that have a profit (a sale written; None when none has). Without `money`: nothing (a point sees no totals)."""
     if not money:
         return {}
+    banned = _money_banned(money)
     def total(col):
-        return round(sum(r["values"][col] for r in rows_ if _number(r["values"][col])), 2)
-    out = {c: total(c) for c in ("Сумма MIM", "Сумма продажи", "Прибыль ₽")}
-    counted = [r["values"] for r in rows_ if _number(r["values"]["Прибыль ₽"])]
-    sale = sum(v["Сумма продажи"] for v in counted)
-    out["Прибыль %"] = round(sum(v["Прибыль ₽"] for v in counted) * 100.0 / sale, 1) if sale else None
+        return round(sum(r["values"][col] for r in rows_ if _number(r["values"].get(col))), 2)
+    out = {c: total(c) for c in ("Сумма MIM", "Сумма продажи", "Прибыль ₽") if c not in banned}
+    if "Прибыль ₽" not in banned:
+        counted = [r["values"] for r in rows_ if _number(r["values"].get("Прибыль ₽"))]
+        sale = sum(v["Сумма продажи"] for v in counted)
+        out["Прибыль %"] = round(sum(v["Прибыль ₽"] for v in counted) * 100.0 / sale, 1) if sale else None
     return out
 
 

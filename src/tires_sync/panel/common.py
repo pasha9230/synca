@@ -687,6 +687,17 @@ def has_right(right: str) -> bool:
     return users.has_right(current_user()["perms"], right)
 
 
+MONEY_SEE = {"purchase": "see_purchase", "profit": "see_profit", "bonus": "see_bonus"}
+
+
+def sees(kind: str) -> bool:
+    """The one check of the money on the pages (the owner 2026-12-14): «purchase» (the purchase, MIM's prices and sums), «profit» (the
+    profit, the markup), «bonus» (the supplier's bonus + ЕЖ). Functions of «Роли и права», by default exactly the right «money»; never a
+    point nor a client (nor «Работать как точка»)."""
+    user = current_user()
+    return user["role"] not in ("point", "client") and users.has_right(user["perms"], MONEY_SEE[kind])
+
+
 def can_post(endpoint: str) -> bool:
     """For the templates: the person may send this form (the same tables as check_access for a POST; the server still checks)."""
     role, perms = current_user()["role"], current_user()["perms"]
