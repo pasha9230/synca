@@ -108,6 +108,12 @@ def register(app) -> None:
         return order_prepay.rests(get_conn(), [card_id]).get(int(card_id))
     app.jinja_env.globals["prepay_rest"] = prepay_rest
 
+    def prepay_full(card_id):
+        """Whole («Частичная оплата» not ticked, order_prepay) — for the window of those who do not choose the way (the operator, 2026-12-14)."""
+        from .. import order_prepay
+        return order_prepay.get(get_conn(), int(card_id))["full"]
+    app.jinja_env.globals["prepay_full"] = prepay_full
+
     @app.route(PAGE)
     @login_required
     def finance_page():

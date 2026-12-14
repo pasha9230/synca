@@ -1596,8 +1596,10 @@ def register(app) -> None:
         form = request.form
         given = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
         try:
+            from .. import finance_recipients
             new = order_partial.issue(conn, card_id, given, local_iso(), author(), form.get("name", ""), form.get("phone", ""),
-                                      rest_paid=form.get("rest_paid") == "yes")      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      rest_paid=form.get("rest_paid") == "yes",      # «Частичная оплата»: the rest confirmed (2026-12-14)
+                                      names=finance_recipients.label_fn(conn, app.config["AUTHOR"]))
         except orders.OrderError as err:
             return window(orders.get_card(conn, card_id), form, str(err)), 400
         flash("Выдано частично: заказ на этапе «%s», остаток — заказ №%d на «%s»." % (
@@ -1993,8 +1995,11 @@ def register(app) -> None:
         # A choice in the list fills the text too: a code without the text is what a browser restored after «Назад», not a choice
         typed_row = {"row_" + k: request.form.get(k, "").strip() for k in ("goods_id", "query", "qty", "sale_unit", "sale_auto")}
         typed_row = typed_row if typed_row["row_query"] else {}
-        prepay_whole = (own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1"
-                        and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
+        full_opts = own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1"
+        # the operator (2026-12-14): no way nor receiver to choose, «Частичная оплата» only — whole by default as for everyone; the way and
+        # the receiver stored stay as they are (order_prepay.apply with them, as follow does)
+        part_opts = own_point() is None and not full_opts and request.form.get("prepay_part_opts") == "1" and request.form.get("prepay_opts") != "1"
+        prepay_whole = ((full_opts or part_opts) and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
         prepay_was = (card["prepay"], card["prepay_amount"])              # a refusal of «Предоплата» below gives the old sum back (the review)
         try:
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
@@ -2012,12 +2017,17 @@ def register(app) -> None:
             if "stage_id" in request.form or request.form.get("tab") != "money":
                 return card_page(conn, card, dict(changes, **typed_row))  # the window comes back with what was typed: nothing saved, nothing moved
             return back(card_id, "money")
-        if own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1":   # «Предоплата»: how, who (2026-12-12)
+        if full_opts or (part_opts and orders._row(conn, card_id)["prepay"]):   # «Предоплата»: how, who (2026-12-12); the operator: whole/partial
             from .. import finance_recipients, order_prepay
             main = app.config["AUTHOR"]
+            pp_form, kept = request.form, set()
+            if not full_opts:                                             # the operator never unticks nor changes the way: only whole/partial
+                was = order_prepay.get(conn, card_id)
+                pp_form = {"prepay_way": was["way"], "prepay_receiver": was["receiver"], "prepay_partial": request.form.get("prepay_partial", "")}
+                kept = {was["receiver"]} if was["receiver"] else set()
             try:
-                said = order_prepay.apply(conn, card_id, request.form, local_iso(), author(), local_now().date().isoformat(),
-                                          {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+                said = order_prepay.apply(conn, card_id, pp_form, local_iso(), author(), local_now().date().isoformat(),
+                                          {o["login"] for o in finance_recipients.choices(conn, main)} | kept, finance_recipients.label_fn(conn, main))
                 if said:
                     flash(said, "ok")
             except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person

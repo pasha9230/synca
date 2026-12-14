@@ -147,9 +147,15 @@ def _cards(conn, order_ids, sources: Dict[int, int]) -> Dict[int, dict]:
     cfg_from = settings(conn)["auto_from"]
     from . import order_prepay                         # «Как получена предоплата» of the card (2026-12-12)
     from_balance, in_cash = order_prepay.balance_ids(conn), order_prepay.cash_ids(conn)
+    from . import order_partial                        # a prepayment moved to the rest of a partial issue (2026-12-14) is the first order's
+    first = order_partial.origins(conn)
     out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False, "cash": False} for i in order_ids}
-    for cid, prepay, amount, code, created in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
-                                                           "LEFT JOIN order_stage s ON s.id = c.stage_id"):
+    rows = conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
+                        "LEFT JOIN order_stage s ON s.id = c.stage_id").fetchall()
+    made = {r[0]: r[4] for r in rows} if first else {}
+    for cid, prepay, amount, code, created in rows:
+        if cid in first:
+            created = min(str(created or ""), str(made.get(first[cid]) or created or ""))
         target = sources.get(cid, cid)
         if target not in out:
             continue
