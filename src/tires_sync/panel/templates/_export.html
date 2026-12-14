@@ -11,7 +11,7 @@
 <p class="xport-head"><b>{{ x.title }}</b> <span class="muted small">— выгрузится то, что найдено сейчас</span></p>
 <div class="xport-tools" data-xport-tools hidden><button type="button" class="btn btn--secondary btn--xs" data-xport-all>Все</button><button type="button" class="btn btn--secondary btn--xs" data-xport-none>Ничего</button>{% if x.last %}<button type="button" class="btn btn--secondary btn--xs" data-xport-last>Как в прошлый раз</button>{% endif %}</div>
 <ol class="xport-list" data-xport-list>
-{% for f in x.fields %}<li class="xport-item" data-key="{{ f.key }}"><label class="xport-label"><input type="checkbox" name="xc" value="{{ f.key }}"{% if f.on %} checked{% endif %}> {{ f.label }}{% if f.money %} <span class="badge badge--neutral xs" title="Видно только с правом на деньги">₽</span>{% endif %}</label>
+{% for f in x.fields %}<li class="xport-item" data-key="{{ f.key }}"><label class="xport-label"><input type="checkbox" class="chk-sq" name="xc" value="{{ f.key }}"{% if f.on %} checked{% endif %}> {{ f.label }}{% if f.money %} <span class="badge badge--neutral xs" title="Видно только с правом на деньги">₽</span>{% endif %}</label>
 <label class="xport-pos" data-xport-pos><span class="sr-only">Порядок поля «{{ f.label }}»</span>№ <input class="input input--xs" type="number" name="xo_{{ f.key }}" value="{{ f.pos }}" min="1" max="999" inputmode="numeric"></label>
 <span class="xport-move" data-xport-move hidden><button type="button" class="icon-btn" data-xport-up aria-label="Выше: {{ f.label }}">↑</button><button type="button" class="icon-btn" data-xport-down aria-label="Ниже: {{ f.label }}">↓</button></span></li>
 {% endfor %}</ol>
