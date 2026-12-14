@@ -271,7 +271,7 @@ def search(conn, parsed, ref, query: str, limit: int = FOUND_MAX) -> List[dict]:
     exact, part = [], []
     for offer in pool.offers.values():
         keys = (str(offer.goods_id or "").upper(), str(offer.code or "").upper())
-        if code in keys:
+        if code and code in keys:
             exact.append(offer)
         elif len(code) >= 3 and " " not in code and any(code in k for k in keys if k):
             part.append(offer)

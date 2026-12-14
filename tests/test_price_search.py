@@ -24,6 +24,7 @@ def test_search_by_the_code_a_part_of_it_or_the_name(tmp_path):
     by_name = price_history.search(conn, parsed, {}, "laufenn")
     assert [r["offer"].goods_id for r in by_name] == ["102"] and by_name[0]["how"] == "название"
     assert price_history.search(conn, parsed, {}, "  ") == [] and price_history.search(conn, parsed, {}, "zzzqqq") == []
+    assert all(r["how"] != "код" for r in price_history.search(conn, parsed, {}, "и\\"))   # «И\» alone: no code, not every position without one
 
 
 def test_the_page_lists_the_found_and_opens_the_history_there(tmp_path):
