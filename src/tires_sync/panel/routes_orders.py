@@ -1723,15 +1723,20 @@ def register(app) -> None:
         part = request.args.get("tab") if request.args.get("tab") in ORDER_PARTS else ""
         events = orders.list_events(conn, card_id)
         newest = events[0]["id"] if events else None                     # the journal is read up to its newest record, a hidden one too
-        if own_point() is not None:                                      # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
-            events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
-            events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+        def seen_events(events):
+            if not sees("purchase"):                                     # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
+                events = [e for e in events if e["kind"] != "purchase"]
+            if own_point() is not None:                                  # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
+                events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
+                events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+            return events
+        events = seen_events(events)
         acting = from_panel()                                            # sent from another site: the page only
         if newest is not None and acting:                                # the user has seen the journal up to the newest record
             order_alerts.mark_seen(conn, session["user"], card_id, local_iso(), newest)
             conn.commit()
         if acting and own_point() is None and can("orders", "edit") and manager.take(conn, card_id, "открыл заказ", session["user"], local_iso()):     # «взяли в работу»
-            events = orders.list_events(conn, card_id)
+            events = seen_events(orders.list_events(conn, card_id))     # the same filters again (the purchase never leaks)
         tasks = [t for t in engine.list_tasks(conn, card_id, ("pending", "error", "running")) if t["kind"] != "message"]   # messages: their window
         offer = take_offer(card_id)
         messages = messages_view(conn, card_id, vk_sender(conn, quiet=True) is not None) if own_point() is None else []      # points: none
@@ -1782,6 +1787,7 @@ def register(app) -> None:
             oth_here=order_oth.pieces_here(conn, card) if card["stage"]["code"] in order_oth.RETURNING else {},
             oth_return_seen=",".join("%d:%d" % kv for kv in sorted(order_oth.pieces_here(conn, card).items())) if card["stage"]["code"] in order_oth.RETURNING else "",
             oth_taken={i: dict(t, back=oth_sale.can_untake(conn, card_id, i)) for i, t in oth_sale.taken(conn, card_id).items()},
+            buy_auto={i["id"]: orders.auto_purchase(conn, i["id"]) for i in card["items"] if i.get("purchase_manual")} if sees("purchase") else {},
             oth_invoice=order_sheet.oth_invoice(conn, card) if own_point() is None else [],             # a point: no WebMIM (the owner 2026-10-30)
             oth_title=order_sheet.mim_title(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else "",     # a purchase of WebMIM first (2026-11-06)
             oth_parts=order_sheet.mim_parts(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else None,   # its title and row (2026-11-07)
@@ -2681,13 +2687,55 @@ def register(app) -> None:
             abort(404)
         vk_before = point_before(conn, card_id)
         try:
-            purchase = request.form.get("supplier_price", "").strip() if sees("purchase") else ""     # the purchase is money: only with the right
+            purchase = request.form.get("supplier_price", "").strip() if sees("purchase") and has_right("purchase_edit") else ""     # «Видеть закупку» + «Правка закупки»
             orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None)
             prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
         except orders.OrderError as err:
             flash(str(err))
         return back(card_id, "sale" if own_point() else "items")     # a point: its block «Продажа точки»
+
+    def purchase_answer(card_id, ok: bool, text: str, item_id=None):
+        """The answer of «Закупка» of a position: JSON for the page's script (X-Requested-With: fetch), else the card with the message."""
+        if request.headers.get("X-Requested-With") == "fetch":
+            got = {"ok": ok, "text": text}
+            if ok and item_id is not None:
+                row = get_conn().execute("SELECT supplier_price, qty, purchase_manual FROM order_item WHERE id = ?", (item_id,)).fetchone()
+                got.update(price=float(row[0]), sum=round(float(row[0]) * int(row[1]), 2), hand=bool(row[2]))
+            return got, (200 if ok else 400)
+        flash(text, "ok" if ok else "error")
+        return back(card_id, "items")
+
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/purchase", methods=["POST"])
+    @login_required
+    def order_item_purchase(card_id, item_id):
+        """«Закупка за 1 шт» typed in the card (the owner 2026-12-12): saved as the field is left, marked «вручную»; the right «money» and
+        the function «Правка закупки» of «Роли и права» (owner and partner by default)."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase")                # the purchase is money: «Видеть закупку» too (2026-12-14)
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        try:
+            got = orders.set_purchase(conn, item_id, request.form.get("supplier_price", ""), local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        return purchase_answer(card_id, True, "Сохранено" if got["changed"] else "Без изменений", item_id)
+
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/purchase/reset", methods=["POST"])
+    @login_required
+    def order_item_purchase_reset(card_id, item_id):
+        """«Вернуть автоматическую»: the purchase the hand one replaced, the mark «вручную» off (orders.reset_purchase)."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase")                # the purchase is money: «Видеть закупку» too (2026-12-14)
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        try:
+            orders.reset_purchase(conn, item_id, local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        return purchase_answer(card_id, True, "Вернули автоматическую закупку.", item_id)
 
     @app.route("/orders/<int:card_id>/items/<int:item_id>/delete", methods=["POST"])
     @login_required
