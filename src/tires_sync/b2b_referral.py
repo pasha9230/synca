@@ -105,10 +105,10 @@ def tier_info(s: dict, code: str) -> dict:
 # ---- who may hand over ------------------------------------------------------------------------------------------------------------
 
 def may_hand(conn, login: str) -> bool:
-    """The client may «Передать клиента»: the programs are switched on (the owner 2026-12-09: every client sees it then; the tick
-    «Передаёт» of the card marks the partners in the office's lists)."""
+    """The client may «Передать клиента»: the programs are switched on AND «Передаёт клиентов» is on in its card (the owner 2026-12-10;
+    before, 2026-12-09, every client while the programs were on)."""
     from . import b2b_program
-    return b2b_program.enabled(conn)
+    return b2b_program.enabled(conn) and b2b_program.models(conn, login)["hands"]
 
 
 # ---- the handoffs -------------------------------------------------------------------------------------------------------------------

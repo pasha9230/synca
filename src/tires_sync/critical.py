@@ -98,6 +98,12 @@ def tell(conn, box, logins: Iterable[str], text: str, now: str, vk_http: Transpo
         except Exception as err:                                  # noqa: BLE001 - a busy base: printed, never a new alert
             _rollback(conn)
             print("критичное: колокольчик не записан (%s)" % type(err).__name__, file=sys.stderr)
+    try:                                                          # «Настройки → Уведомления → Каналы» (2026-12-10): never raises
+        from . import notify_channels
+        notify_channels.fanout(conn, box, "critical", text, now, http=vk_http)
+    except Exception as err:                                      # noqa: BLE001
+        _rollback(conn)
+        print("критичное: каналы уведомлений не проверены (%s)" % type(err).__name__, file=sys.stderr)
     if not (VK_ALWAYS or telegram_ok is False):
         return out
     try:

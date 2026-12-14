@@ -39,6 +39,19 @@ def _order_rate_text(d: dict) -> str:
     return "Ставка «%s» с %s: %s → %s %s" % (label, d.get("valid_from", "?"), shown(d.get("from")), shown(d.get("to")), unit)
 
 
+def _own(value) -> str:
+    """An own price as stored ({"price": n} / {"pct": x} / None) in plain words; a text (a press of «Своя цена выбранным») as it is."""
+    if isinstance(value, str) and value:
+        return value
+    if not isinstance(value, dict) or not value:
+        return "по настройкам фида"
+    if "pct" in value:
+        return ("%+g" % float(value["pct"])).replace(".", ",").replace("-", "−") + " % к закупке"
+    if "price" in value:
+        return "цена %s ₽" % "{:,}".format(int(value["price"])).replace(",", " ")
+    return "?"
+
+
 def audit_text(entry: dict) -> str:
     action, d = entry["action"], entry.get("detail") or {}
     if not isinstance(d, dict):                                          # a record is a dict; anything else shows its fields as «?»
@@ -51,8 +64,27 @@ def audit_text(entry: dict) -> str:
         lines = [str(x) for x in d.get("lines") or []]
         more = len(lines) - 5 + int(d.get("more") or 0)
         return "Свои цены, черновик №%s: %s%s" % (d.get("draft", "?"), "; ".join(lines[:5]) or "—", "; ещё %d" % more if more > 0 else "")
+    if action == "own_price_ended":                                    # 2026-12-10: «Своя цена с окончанием»
+        lines = [str(x) for x in d.get("lines") or []]
+        return "Своя цена закончилась: %s%s" % ("; ".join(lines[:5]) or "—", "; ещё %d" % (len(lines) - 5) if len(lines) > 5 else "")
+    if action == "own_price_auto":
+        return "Свои цены изменены без черновика (%s): версия %s" % (d.get("note") or "?", d.get("to", "?"))
+    if action == "supplier_sale_applied":
+        lines = [str(x) for x in d.get("lines") or []]
+        return "Распродажа поставщика с %s: позиций %s, своих цен %s. %s" % (d.get("from") or "?", d.get("positions", "?"), d.get("prices", "?"),
+                                                                           "; ".join(lines[:5]))
     if action == "settings_rollback":
         return "Откат настроек к версии %s" % d.get("to_copy_of", "?")
+    if action == "own_price_rollback":                                 # 2026-12-10: the own prices a rollback changed
+        items = [x for x in d.get("changes") if isinstance(x, dict)] if isinstance(d.get("changes"), list) else []
+        more = len(items) - 5 + (d.get("more") if isinstance(d.get("more"), int) else 0)
+        return "Свои цены при откате к версии %s: %s%s" % (d.get("to_copy_of", "?"), "; ".join(
+            "%s: %s → %s" % (x.get("key", "?"), _own(x.get("was")), _own(x.get("now"))) for x in items[:5]) or "—", "; ещё %d" % more if more > 0 else "")
+    if action == "own_price_draft":                                    # 2026-12-10: who typed an own price into the draft
+        count = d.get("count") if isinstance(d.get("count"), int) else 0
+        goods = [str(g) for g in d.get("goods") or []] if isinstance(d.get("goods"), list) else []
+        return "Своя цена в черновик №%s (%s): %s — %s%s" % (d.get("draft") or "?", d.get("page") or "?", _own(d.get("value")),
+                                                            ", ".join(goods[:5]) or "—", " и ещё %d" % (count - 5) if count > 5 else "")
     if action == "account_created":
         return "Добавлен аккаунт Авито"
     if action == "account_live":
@@ -399,7 +431,8 @@ def _level(value) -> str:
 
 def _rights_change(d: dict) -> str:
     """What a change of the rights did: «Заказы: смотреть → менять; + удалять; − видеть закупку и прибыль» (roles.py)."""
-    from ..users import RIGHTS, SECTIONS
+    from ..roles import LABELS as RIGHTS
+    from ..users import SECTIONS
     parts = []
     name = d.get("name")
     if isinstance(name, list) and len(name) == 2:
@@ -539,6 +572,7 @@ _MORE_TEXTS = {
                                                                "; личные галочки сброшены" if d.get("own_dropped") else ""),
     "role_created": lambda d: "Создана роль «%s» копированием %s" % (_q(d.get("name")), _role(d.get("base"), None) if not d.get("from") else "«%s»" % d.get("from")),
     "role_saved": lambda d: "Роль «%s» изменена: %s" % (_q(d.get("name") if not isinstance(d.get("name"), list) else d["name"][1]), _rights_change(d)),
+    "role_funcs": lambda d: "Права роли «%s»%s: %s" % (_q(d.get("name")), " (%s)" % d["how"] if d.get("how") else "", _rights_change(d)),
     "role_removed": lambda d: "Роль «%s» удалена" % _q(d.get("name")),
     "user_perms": lambda d: "Личные права пользователя %s: %s" % (_q(d.get("login")), _rights_change(d) if (d.get("sections") or d.get("rights_on") or d.get("rights_off")) else "галочки изменены, итог тот же"),
     "user_on": lambda d: "Пользователь %s включён" % _q(d.get("login")),
@@ -613,6 +647,11 @@ _MORE_TEXTS = {
     "b2b_address_changed": lambda d: "Клиент %s: адрес «%s» → «%s»" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_address_removed": lambda d: "Клиент %s: удалён адрес «%s»" % (_q(d.get("login")), _q(d.get("address"))),
     "b2b_address_default": lambda d: "Клиент %s: адрес по умолчанию «%s»" % (_q(d.get("login")), _q(d.get("address"))),
+    "b2b_address_confirmed": lambda d: "Клиент %s: адрес «%s» %s" % (_q(d.get("login")), _q(d.get("address")),
+                                                                    "подтверждён" if d.get("on") else "— подтверждение снято"),
+    "b2b_cash_received": lambda d: "Клиент %s: получены наличные за выдачу %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
+    "b2b_cash_undone": lambda d: "Клиент %s: отменено «Получено» %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
+    "b2b_point_made": lambda d: "Клиент %s: создана точка «Пункт выдачи» №%s" % (_q(d.get("login")), _q(d.get("point"))),
     "b2b_status": lambda d: "Клиент %s: статус %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_contact_added": lambda d: "Клиент %s: добавлен контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),
     "b2b_contact_changed": lambda d: "Клиент %s: контакт %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
@@ -674,6 +713,7 @@ _MORE_TEXTS = {
     "connection_config": lambda d: "Изменены настройки подключения «%s»" % _q(d.get("kind")),
     "market_token": lambda d: "Выпущен новый токен парсера цен (прежний больше не действует)",
     "market_switch": lambda d: "Приём снимков цен конкурентов " + ("остановлен" if d.get("stopped") else "включён"),
+    "notify_channel": lambda d: "Канал уведомлений «%s»: %s, получателей %s%s" % ({"telegram": "Telegram-бот", "vk": "ВКонтакте", "max": "Max", "whatsapp": "WhatsApp"}.get(d.get("channel"), d.get("channel", "—")), "включён" if d.get("on") else "выключен", d.get("recipients", 0), ", новый ключ" if d.get("token") else ""),
     "telegram_news": lambda d: "Telegram «%s»: %s" % ({"handover": "Точка передала клиента", "b2b_order": "Новый B2B-заказ", "km": "Списание КМ"}.get(d.get("kind"), d.get("kind", "—")), "включено" if d.get("on") else "выключено"),
     # the site of the shop (site_api, 2026-12-07)
     "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
@@ -772,6 +812,11 @@ _MORE_TEXTS = {
     "sheet_repair_blank": lambda d: "Google-таблица: строки, стёртые вручную, записаны заново — %s стр. в %s заказ(ах)%s" % (_q(d.get("rows")), _q(d.get("orders")),
         ", из них создано в конце листа (метки не было): %s" % d["remade"] if d.get("remade") else ""),
     "sheet_keep_from": lambda d: "Google-таблица: вести заказы, оформленные с %s (было %s)" % (_q(d.get("to") or "всех"), _q(d.get("from") or "всех")),
+    "tiktak_add": lambda d: "Тик-Так: создано автодействие «%s»%s (выключено)" % (_q(d.get("name")), " — копия №%s" % d["copy_of"] if d.get("copy_of") else ""),
+    "tiktak_update": lambda d: "Тик-Так: изменено автодействие «%s»" % _q(d.get("name")),
+    "tiktak_switch": lambda d: "Тик-Так: автодействие «%s» %s" % (_q(d.get("name")), "включено" if d.get("on") else "выключено"),
+    "tiktak_mail_hours": lambda d: "Тик-Так: часы писем поставщику %s (было %s)" % (_q(d.get("now")), _q(d.get("was"))),
+    "tiktak_delete": lambda d: "Тик-Так: удалено автодействие «%s»" % _q(d.get("name")),
     "unsent_by_hand": lambda d: "Заказ №%s: сообщение клиенту отправлено вручную (не дошло из панели)" % _q(d.get("order")),
     "order_item_mim": lambda d: "Заказ №%s: номера WebMIM для строки с ОТХ — %s" % (_q(d.get("order")), (
         "№ %s, перемещение %s" % (d.get("number") or "—", d.get("transfer") or "—")) if d.get("number") or d.get("transfer") else "как у источника"),

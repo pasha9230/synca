@@ -208,6 +208,16 @@ def _msk_time(moment: str) -> str:
     return t.strftime("%d.%m.%Y %H:%M")
 
 
+EXCL_SEASONS = {"summer": "Лето", "winter": "Зима", "all": "Всесезонные"}     # «Сезонность» of /settings/exclusions, as the catalog's «Сезон»
+EXCL_STUDS = {"studded": "Шипы", "friction": "Без шипов"}
+
+
+def _radius(value):
+    """A radius of the filter «R от … до …»: a whole number 1..99, anything else is no bound."""
+    value = (value or "").strip().upper().lstrip("R")
+    return int(value) if value.isdigit() and 0 < int(value) < 100 else None
+
+
 def register(app) -> None:
     app.jinja_env.globals["plural"] = service.plural
     # the pages whose bar «Не применено: N» applies the working draft in place (the owner 2026-10-29); the other pages keep «Посмотреть и применить»
@@ -219,8 +229,8 @@ def register(app) -> None:
     def brands():
         return redirect("/catalog" + ("?" + request.query_string.decode() if request.query_string else ""))
 
-    def _suppliers_ex(conn):
-        return [{"supplier": sp, "ex": service.exclusions(conn, sp["id"], app.config["UNLOAD_PATH"])}
+    def _suppliers_ex(conn, season=None, studs=None, r_from=None, r_to=None):
+        return [{"supplier": sp, "ex": service.exclusions(conn, sp["id"], app.config["UNLOAD_PATH"], season, studs, r_from, r_to)}
                 for sp in connections.list_suppliers(conn)]
 
     @app.route("/settings")
@@ -320,7 +330,17 @@ def register(app) -> None:
     def settings_exclusions_page():
         conn = get_conn()
         from .routes_catalog import orphan_rules
-        return render_template("settings_exclusions.html", raw=get_active(conn)[1], suppliers_ex=_suppliers_ex(conn), orphans=orphan_rules(app, conn))
+        season = request.args.get("season") if request.args.get("season") in EXCL_SEASONS else None     # the catalog's values (Season)
+        studs = request.args.get("studs") if request.args.get("studs") in EXCL_STUDS else None
+        r_from, r_to = (_radius(request.args.get(k)) for k in ("r_from", "r_to"))
+        if r_from is not None and r_to is not None and r_from > r_to:          # «от» above «до»: swapped (the owner 2026-12-14)
+            r_from, r_to = r_to, r_from
+        shown = _suppliers_ex(conn, season, studs, r_from, r_to)
+        radii = sorted({d for sp in shown for d in sp["ex"]["diameter_choices"]})   # the radii the suppliers really have (not narrowed)
+        return render_template("settings_exclusions.html", raw=get_active(conn)[1], suppliers_ex=shown,
+                               orphans=orphan_rules(app, conn), season=season or "", studs=studs or "",
+                               r_from=r_from, r_to=r_to, radii=radii,
+                               excl_seasons=EXCL_SEASONS, excl_studs=EXCL_STUDS)
 
     @app.route("/settings/draft", methods=["POST"])
     @login_required

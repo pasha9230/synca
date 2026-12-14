@@ -26,11 +26,29 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-top-in{max-width:1240px;margin:0 auto;height:56px;display:flex;align-items:center;gap:24px;padding:0 24px}
 .shop-logo{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;color:var(--cl-text);text-decoration:none;white-space:nowrap}
 .shop-logo-mark{display:inline-flex;color:var(--cl-primary)}
-.shop-nav{display:flex;align-self:stretch;gap:4px}
-.shop-nav a{display:flex;align-items:center;gap:6px;padding:0 12px;color:var(--cl-text-2);text-decoration:none;border-bottom:2px solid transparent;
-  white-space:nowrap;font-weight:400}
-.shop-nav a .i{width:16px;height:16px}
-.shop-nav a.is-active{color:var(--cl-primary);border-bottom-color:var(--cl-primary);font-weight:500}
+/* the sections (the owner 2026-12-10): on the left like a point's (panel.css .sidebar/.sb-link), on a phone the bar at the bottom */
+.shop-app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 56px)}
+.shop .shop-menu{top:56px;height:calc(100vh - 56px);padding:16px 12px}
+.shop-nav{display:flex;flex-direction:column;gap:2px}
+/* the look of a point's menu item (panel.css .sb-link), a class of its own: «sb-link» marks the staff's frame (test_roles) */
+.shop-nav .shop-link{display:flex;align-items:center;gap:var(--s-3);padding:9px var(--s-3);border-radius:var(--r-md);color:var(--gray-700);font-weight:500;position:relative;min-height:40px;text-decoration:none}
+.shop-nav .shop-link svg{color:var(--gray-500)}
+.shop-nav .shop-link:hover{background:var(--gray-50);color:var(--gray-900)}
+.shop-nav .shop-link.is-active{background:var(--primary-50);color:var(--primary-700)}
+.shop-nav .shop-link.is-active svg{color:var(--primary-600)}
+.shop-nav .shop-link:focus-visible{outline:0;box-shadow:var(--ring)}
+.shop-nav .shop-link .i{width:18px;height:18px;flex:none}
+.shop-nav .shop-link .shop-count{margin-left:auto}
+.shop-nav .shop-link .wn-dot{margin-left:auto}
+.shop .shop-top-in{max-width:none}
+/* a tablet (721–1000px): the menu of icons only, like a point's folded one — the catalog keeps its width */
+@media (min-width:721px) and (max-width:1000px){
+  .shop-app{grid-template-columns:72px minmax(0,1fr)}
+  .shop .shop-menu{padding:16px 8px}
+  .shop-nav .shop-link{font-size:0;justify-content:center;padding:10px 0}
+  .shop-nav .shop-link .shop-count{position:absolute;top:2px;right:4px;font-size:10px;line-height:16px;padding:0 5px;margin:0}
+  .shop-nav .shop-link .wn-dot{position:absolute;top:6px;right:10px;margin:0}
+}
 .shop-top-right{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap}
 .shop-top-right form{margin:0}
 .shop-me{color:var(--cl-text-2)}
@@ -146,6 +164,13 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
   .shop .page{padding:12px 12px calc(88px + env(safe-area-inset-bottom));gap:12px}
   .shop-top-in{height:52px;padding:0 12px;gap:12px}
   .shop-me,.shop .tour-again-long{display:none}
+  .shop-app{display:block;min-height:0}
+  .shop .shop-menu{position:static;height:auto;padding:0;border:0;background:none;overflow:visible}
+  .shop-nav [data-side-only]{display:none}
+  .shop .shop-nav .shop-link{border-radius:0;background:none;font-weight:400;color:var(--cl-text-2);min-height:60px;padding:6px 2px;gap:3px}
+  .shop .shop-nav .shop-link.is-active{color:var(--cl-primary);font-weight:500}
+  .shop .shop-nav .shop-link .shop-count,.shop .shop-nav .shop-link .wn-dot{margin-left:0}
+  .shop .shop-nav .shop-link .i{width:22px;height:22px}
   .shop-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--cl-border-2);display:grid;
     grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding-bottom:env(safe-area-inset-bottom)}
   .shop-nav a{flex-direction:column;justify-content:center;gap:3px;min-height:60px;padding:6px 2px;font-size:11px;border:0;position:relative}
@@ -218,7 +243,7 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
    everything under .shop2 — only the new markup has it; the old pages of /shop do not change. The catalog is wider (one screen, no scroll
    sideways), the filters fold to the left, the sizes are chips, the rows carry the photo; no script. */
 body.shop.ui-new .page{max-width:1480px}
-body.shop.ui-new .shop-top-in{max-width:1480px}
+body.shop.ui-new .shop-top-in{max-width:none}
 .shop2 .label,.shop2 legend.label{font-size:13px;font-weight:500;color:var(--cl-text-2);padding:0;margin:0 0 6px}
 .shop2 fieldset{border:0;padding:0;margin:0;min-width:0}
 .shop2-cat{grid-template-columns:248px minmax(0,1fr);gap:20px}
@@ -511,8 +536,6 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 @media (min-width:721px){
   .shop .shop-buy-btn{width:34px;padding:0;justify-content:center}
   .shop .shop-buy-btn .shop-buy-t{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-  .shop .shop-nav a[data-ico]>span{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-  .shop .shop-nav a[data-ico]{position:relative}
 }
 /* the mixed-width sets: «Комплект N» a band over its two rows */
 .shop-kit-head th{background:var(--cl-primary-bg);color:var(--cl-primary);font-weight:600;text-align:left;padding:6px 12px}
@@ -534,7 +557,6 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
   .shop-mixed tr.shop-kit-head th,.shop-mixed tr.shop-kit-none td{display:block}
 }
 
-@media (min-width: 701px) { .shop-nav { flex: 1; } .shop-nav a[href="/shop/cart"] { order: 10; margin-left: auto; } }
 
 .shop-search-top { width:100%; display:flex; gap:8px; }
 .shop-search-top input { flex:1; min-width:0; }
@@ -576,7 +598,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-support{margin:0;font-size:14px;color:var(--cl-text-2);line-height:1.4;overflow-wrap:anywhere}
 .shop-foot{margin-top:8px;padding:12px 0 4px;border-top:1px solid var(--cl-border-2);text-align:center}
 .shop-support-tel{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:600;white-space:nowrap}
-.shop .shop-nav a[href="/shop/profile"]>span{text-align:center}
+@media (max-width:720px){.shop .shop-nav a[href="/shop/profile"]>span{text-align:center}}
 
 /* Шинтека (the owner 2026-12-08): the logo and the font of the site (Golos Text, OFL, our own files: static/fonts/Golos-OFL.txt) */
 @font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-cyrillic.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
@@ -636,10 +658,8 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop-pay-line{margin:4px 0 12px}
 .shop-limit-back{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
 .shop-limit{max-width:480px;width:100%}.shop-limit .btn{min-height:44px}
-@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]>span{font-size:10px;letter-spacing:-.3px}}   /* 6 items of ~62px on a 375px phone: «Калькулятор» in one line */
 /* a 375px phone (checked in a browser 2026-12-09): 6 items of the bar at the bottom do not fit — «Калькулятор» goes to the sections of
    «Личный кабинет» (_shop_cabinet_nav.html) there; «Ваша цена» of a row wraps instead of widening the page */
-@media (max-width:720px){.shop .shop-nav a[href="/shop/calc"]{display:none}}
 .shop .shop-sell{white-space:normal}
 
 /* «Подробнее» of a brand, the card by the brand and the whole name, the buyer's big view and «Хочу эту» (the owner 2026-12-09) */

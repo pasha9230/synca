@@ -145,14 +145,25 @@ def _cards(conn, order_ids, sources: Dict[int, int]) -> Dict[int, dict]:
     from . import order_intercity
     tk = order_intercity.enabled_ids(conn)
     cfg_from = settings(conn)["auto_from"]
-    out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False} for i in order_ids}
-    for cid, prepay, amount, code, created in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
-                                                           "LEFT JOIN order_stage s ON s.id = c.stage_id"):
+    from . import order_prepay                         # «Как получена предоплата» of the card (2026-12-12)
+    from_balance, in_cash = order_prepay.balance_ids(conn), order_prepay.cash_ids(conn)
+    from . import order_partial                        # a prepayment moved to the rest of a partial issue (2026-12-14) is the first order's
+    first = order_partial.origins(conn)
+    out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False, "cash": False} for i in order_ids}
+    rows = conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
+                        "LEFT JOIN order_stage s ON s.id = c.stage_id").fetchall()
+    made = {r[0]: r[4] for r in rows} if first else {}
+    for cid, prepay, amount, code, created in rows:
+        if cid in first:
+            created = min(str(created or ""), str(made.get(first[cid]) or created or ""))
         target = sources.get(cid, cid)
         if target not in out:
             continue
+        if cid in from_balance:                         # a payment from the B2B balance: in b2b_money, never money of its own here
+            continue
         if prepay and float(amount or 0) > 0:
             out[target]["prepay"] += float(amount)
+            out[target]["cash"] = out[target]["cash"] or cid in in_cash
             out[target]["early"] = out[target]["early"] or str(created or "")[:10] < cfg_from
         if cid == target:
             out[target]["tk"] = cid in tk or code == "shipped"
@@ -185,8 +196,9 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
             if prepay >= CENT and card["early"]:
                 early.append({"order_id": order_id, "prepay": prepay})
             elif prepay >= CENT:
-                put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
-                    comment="предоплата по карточке B2B-заказа без записи «Получено на карту»")
+                put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
+                    wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
+                    comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке B2B-заказа без записи «Получено на карту»")
             if cfg["supplier_auto"] and o["cost"] >= CENT:
                 put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
                     comment="закупка проданных шин (долг поставщику)")
@@ -198,8 +210,9 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
         if prepay >= CENT and card["early"]:
             early.append({"order_id": order_id, "prepay": prepay})
         elif prepay >= CENT:
-            put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
-                comment="предоплата по карточке заказа без записи «Получено на карту»")
+            put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
+                wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
+                comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке заказа без записи «Получено на карту»")
         if rest >= CENT:
             if card["tk"]:
                 put(order_id, CASH, day=o["day"], amount=rest, article=ART_TK, wallet_to=cfg["tk_wallet"],
@@ -338,7 +351,7 @@ def checks(conn, result: dict, today: str) -> List[dict]:
     unknown = [r for r in stored(conn, start, end) if r["wallet_to"] == fl.NONE]
     if unknown:
         out.append({"level": "warn", "text": "Не известно, у кого деньги: %d запис(ей) на %s (%s). Внесите «Получено на карту» по заказу "
-                    "или выберите кошелёк в «Остатки и настройки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
+                    "или выберите кошелёк в «Кошельки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
                                                                      ", ".join(sorted({r["article"] for r in unknown}))),
                     "link": "/finance/ledger?from=%s&to=%s&w=none" % (start, end)})
     for o in result.get("auto", {}).get("overpaid", []):

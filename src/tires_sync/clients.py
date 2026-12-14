@@ -536,10 +536,8 @@ def _chat_hits(conn, query: str) -> set:
     return hits
 
 
-def list_page(conn, f: ListFilter) -> dict:
-    """The list of the office: the clients of every filter of `f` and of its search, the newest first, LIST_PAGE a page. {"rows", "total",
-    "page", "pages"}; a page past the last shows the last. The search finds the name, the car, the phones (list_clients), the orders
-    (_order_hits) and the chats (_chat_hits)."""
+def list_ids(conn, f: ListFilter) -> List[int]:
+    """Every client of the filters and the search of `f`, the newest first (list_page shows a page of them; «Выгрузить» all)."""
     where, args = "c.merged_into IS NULL", []
     sql, more = _tag_sql(f.tag)
     where, args = where + sql, args + more
@@ -568,6 +566,14 @@ def list_page(conn, f: ListFilter) -> dict:
         from . import custom_fields
         kept = custom_fields.matching(conn, "client", f.fields)
         ids = [i for i in ids if kept is None or i in kept]
+    return ids
+
+
+def list_page(conn, f: ListFilter) -> dict:
+    """The list of the office: the clients of every filter of `f` and of its search, the newest first, LIST_PAGE a page. {"rows", "total",
+    "page", "pages"}; a page past the last shows the last. The search finds the name, the car, the phones (list_clients), the orders
+    (_order_hits) and the chats (_chat_hits)."""
+    ids = list_ids(conn, f)
     pages = max(1, -(-len(ids) // LIST_PAGE))
     page = min(f.page, pages)
     return {"rows": _describe(conn, ids[(page - 1) * LIST_PAGE:page * LIST_PAGE]), "total": len(ids), "page": page, "pages": pages}

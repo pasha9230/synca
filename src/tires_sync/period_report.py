@@ -633,6 +633,14 @@ def send_cards(conn, box, report_id: int, now: str, author: str, http=None) -> d
     kept = get(conn, report_id)
     if kept is None:
         raise ReportError("Такого отчёта нет.")
+    try:                                              # «Настройки → Уведомления → Каналы» (2026-12-10): a short line, never raises
+        from . import notify_channels, store
+        base = (store.get_state(conn, "public_base") or "").rstrip("/")
+        notify_channels.fanout(conn, box, "report", "Отчёт за период %s–%s%s.%s" % (
+            _ru_day(kept["start"]), _ru_day(kept["end"]), " (закрыт)" if kept["status"] == "closed" else " (черновик)",
+            (" " + base + "/finance/report/%d" % report_id) if base else ""), now, http=http or urllib_transport)
+    except Exception:                                 # noqa: BLE001
+        conn.rollback()
     targets, wrong = chats(conn)
     if not targets:
         return {"sent": 0, "failed": 0, "text": "получатели карточек не заданы — ничего не отправлено"}

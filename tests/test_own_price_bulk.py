@@ -22,7 +22,7 @@ def _owner(app):
 
 def _bulk(client, tok, goods, accounts, **form):
     """The two presses (the owner 2026-11-03): «было → стало» first, then «В черновик» of just what it showed. A refused first press: its answer."""
-    data = dict(dict(side="up", value="5"), **form)
+    data = dict(dict(side="up", value="5", below_ok="1"), **form)        # «Да, ниже закупки» (2026-12-10)
     r = post(client, "/catalog/own-price/bulk", tok, g=list(goods), a=[str(a) for a in accounts], **data)
     if r.status_code != 200:
         return r

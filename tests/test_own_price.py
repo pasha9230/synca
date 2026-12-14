@@ -353,7 +353,7 @@ def test_a_fixed_price_below_the_purchase_or_far_from_the_feed_is_asked_once_mor
     app, conn, (first, _) = _app(tmp_path)
     client = app.test_client()
     tok = login(client)
-    post(client, "/catalog/item/100/own-price", tok, kind="price", value=value, a=[str(first)], action="save")
+    post(client, "/catalog/item/100/own-price", tok, kind="price", value=value, a=[str(first)], action="save", below_ok="1")
     draft_id = staging.summary(conn)["draft_id"]
     page = client.get("/draft/%d" % draft_id).get_data(as_text=True)
     assert ("Подтверждаю значения вне диапазона" in page) == asked

@@ -26,6 +26,7 @@
     out.textContent = (kind === "pct" ? rub(Math.round(value)) : rub(n)) + " → " + rub(final)
       + (form.hasAttribute("data-own-later") ? " при публикации" : " в фиде") + (below ? " — ниже закупки" : "");
     out.classList.toggle("text-err", below);
+    form.setAttribute("data-below-gap", below ? String(Math.round(cost - final)) : "");
     if (each) {                                                        // the cell: what goes into each account's feed (its correction on top)
       var shifts = [];
       try { shifts = JSON.parse(form.getAttribute("data-shifts") || "[]"); } catch (err) { shifts = []; }
@@ -39,6 +40,18 @@
     var form = e.target.closest && e.target.closest("[data-own-price]");
     if (form) show(form);
   }
+  document.addEventListener("submit", function (e) {                 // the owner 2026-12-10: below the purchase — asked before it is saved
+    var form = e.target.closest && e.target.closest("[data-own-price]");
+    if (!form) return;
+    var submitter = e.submitter;
+    if (submitter && submitter.value === "clear") return;
+    show(form);
+    var gap = form.getAttribute("data-below-gap"), box = form.querySelector("[data-below-ok]");
+    if (!gap || !box || box.checked) return;
+    if (window.confirm("Цена ниже закупки на " + rub(gap) + " — уверены?")) { box.checked = true; return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   document.addEventListener("input", onEvent);
   document.addEventListener("change", onEvent);
   document.addEventListener("toggle", function (e) {                  // the cell opened: its price at once, the field ready to type

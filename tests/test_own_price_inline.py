@@ -35,7 +35,7 @@ def _three(tmp_path):
 
 
 def _inline(client, tok, value="", action="save", goods="100", **headers):
-    data = dict(csrf=tok, g=goods, value=value, do=action, next="/catalog?q=Ikon")
+    data = dict(csrf=tok, g=goods, value=value, do=action, next="/catalog?q=Ikon", below_ok="1")    # «Да, ниже закупки» (2026-12-10)
     return client.post("/catalog/own-price/inline", data=data, headers=headers)
 
 

@@ -263,3 +263,21 @@ def test_a_payment_given_back_to_the_balance_is_never_counted_twice(tmp_path):
     assert bm.balance(conn, "buyer") == 1000                                          # the advance once, never 2 000
     a = bm.analytics(conn, "2026-12-01", "2026-12-31")
     assert a["total"]["paid"] == 0
+
+
+def test_the_deposit_form_refuses_a_day_before_dds_and_says_why(tmp_path):
+    """Аудит 14.12: «Зачислить аванс» с датой раньше начала учёта ДДС — отказ в форме, ничего не записано; поле «Дата» с min/max."""
+    import json
+    from tires_sync import finance_dds
+    app, buyer, conn = make(tmp_path)                                          # the panel's clock of these tests: 2026-10-07
+    store.set_state(conn, finance_dds.SETTINGS_KEY, json.dumps({"auto_from": "2026-10-01"}))
+    conn.commit()
+    owner = app.test_client()
+    tok = login(owner)
+    card = page(owner, "/b2b/c/buyer/money")
+    assert re.search(r'name="day" value="[\d-]+" max="[\d-]+" min="2026-10-01"', card)
+    r = post(owner, "/b2b/c/buyer/money/deposit", tok, amount="500", day="2026-09-20")
+    assert r.status_code == 302 and bm.balance(conn, "buyer") == 0
+    assert "раньше 01.10.2026" in page(owner, "/b2b/c/buyer/money")
+    r = post(owner, "/b2b/c/buyer/money/deposit", tok, amount="500", day="2999-01-01")
+    assert r.status_code == 302 and bm.balance(conn, "buyer") == 0

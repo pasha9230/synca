@@ -4,7 +4,7 @@
 {% extends "shop_base.html" %}
 {% block title %}Мои заказы{% endblock %}
 {% block content %}
-<h1 class="shop-h1">Мои заказы</h1>
+<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-2)"><h1 class="shop-h1">Мои заказы</h1>{% if xport and orders_list %}{% from "_export.html" import export_button %}{{ export_button(xport) }}{% endif %}</div>
 {% include "_shop_program.html" %}
 <section class="card">
 {% if orders_list %}<div class="table-wrap"><table class="table shop-orders-table">

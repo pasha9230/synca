@@ -18,4 +18,4 @@
 <label class="field{% if ef == 'inn' %} is-err{% endif %}"><span class="label">ИНН</span><input class="input" name="inn" inputmode="numeric" maxlength="14" placeholder="10 или 12 цифр" value="{{ v.get('inn', '') }}"></label>
 <label class="field"><span class="label">Юр. адрес</span><input class="input" name="legal_address" maxlength="200" value="{{ v.get('legal_address', '') }}"></label>
 </div></details>
-<label class="field"><span class="label">Заметки</span><textarea class="input" name="notes" rows="3" maxlength="2000" placeholder="что важно знать о клиенте">{{ v.get('notes', '') }}</textarea></label>
+<label class="field"><span class="label">Заметки о сотрудничестве</span><textarea class="input" name="notes" rows="3" maxlength="2000" placeholder="как работаем, о чём договорились, что важно знать (изменения — в журнале)">{{ v.get('notes', '') }}</textarea></label>

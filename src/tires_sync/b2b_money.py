@@ -63,10 +63,30 @@ def _amount(value, field: str = "amount") -> float:
     return _round(amount)
 
 
-def _day(value, today: str) -> str:
-    day = str(value or "").strip() or today[:10]
+def dds_from(conn) -> str:
+    """The first day of «Финансы → ДДС» («Считать с» of its settings): a payment dated before it never reaches ДДС (dds_rows)."""
+    from . import finance_dds
+    return str(finance_dds.settings(conn).get("auto_from") or "")
+
+
+def _ru(day: str) -> str:
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4])
+
+
+def _day(value, today: str, conn=None) -> str:
+    """The day of a payment, an advance or a return (the audit 2026-12-14): not after today (Moscow) — a future day would land in a future
+    period — and, when the money goes to ДДС (`conn` given) and ДДС has begun, not before its first day, else it would vanish from ДДС. Old rows
+    are never touched: only what is written now is checked."""
+    today = today[:10]
+    day = str(value or "").strip() or today
     if not _DAY.match(day):
         raise MoneyError("Дата: ГГГГ-ММ-ДД.", "day")
+    if day > today:
+        raise MoneyError("Дата не может быть позже сегодняшней (%s): деньги записываются днём, когда пришли или ушли." % _ru(today), "day")
+    start = dds_from(conn) if conn is not None else ""
+    if start and start <= today and day < start:            # ДДС not started yet: its opening balances hold what came before
+        raise MoneyError("Дата не может быть раньше %s: с этого дня ведётся ДДС, более ранняя оплата в ДДС не попадёт. "
+                         "Поставьте дату с %s или поменяйте начало учёта в «Финансы → ДДС → Остатки и настройки»." % (_ru(start), _ru(start)), "day")
     return day
 
 
@@ -193,8 +213,9 @@ def _outside(conn, ids: List[int], total: float, cancelled: bool) -> float:
                                   % marks, ids).fetchone()[0] or 0)
     if cancelled:
         return _round(receipts)
-    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks,
-                                ids).fetchone()[0] or 0)
+    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s) AND id NOT IN "
+                                "(SELECT order_id FROM order_prepay WHERE way = 'balance')" % marks, ids).fetchone()[0] or 0)
+    # «С баланса B2B-клиента» (order_prepay, 2026-12-12): the card's sum is that payment from the balance, counted in b2b_money already
     return _round(receipts + max(0.0, min(prepay, float(total)) - receipts))
 
 
@@ -255,6 +276,53 @@ def order_pay(conn, order_id) -> Optional[dict]:
 def pay_words(conn, login: str) -> Dict[int, str]:
     """Order → its payment in words, for the client's list of orders (orders before «Считать с»: none)."""
     return {i: o["pay_word"] for o in orders(conn, login) if o["state"] != "cancelled" for i in o["ids"]}
+
+
+# ---- «Ждут оплаты»: the easy mark of a payment (the owner 2026-12-10) --------------------------------------------------------------
+
+def waiting(conn, login: str = "") -> List[dict]:
+    """The sold orders (Выполнено / Отправлен в ТК) not paid in full, of one client or of all, the oldest first: the rows of orders() with
+    the client's login and name. What «Оплачено» pays (mark_paid → pay): the same money as «Оплаты» of the card, never twice."""
+    logins = [users.normalize(login)] if login else [r[0] for r in conn.execute("SELECT DISTINCT login FROM shop_order ORDER BY login")]
+    names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
+    out = []
+    for who in logins:
+        for o in orders(conn, who):
+            if o["state"] == "sold" and o["due"] > CENT:
+                out.append(dict(o, login=who, name=names.get(who, who)))
+    return sorted(out, key=lambda r: (r["created_at"], r["id"]))
+
+
+def login_of_order(conn, order_id) -> str:
+    """The client whose catalog order it is (an order merged into another: the client of either); "" — not a client's order."""
+    order_id = int(order_id)
+    ids = [order_id] + [s for s, t in _targets(conn).items() if t == order_id]
+    row = conn.execute("SELECT login FROM shop_order WHERE order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)), ids).fetchone()
+    return row[0] if row else ""
+
+
+def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author: str, today: str = "") -> dict:
+    """«Оплачено» of one row or «Отметить выбранные оплаченными» (the owner 2026-12-10): each order is a payment «paid apart» (pay, the
+    kind «pay») of the sum typed for it — by default all that is left — into `wallet` (empty: the wallet of the settings), dated today.
+    An order already paid, cancelled or not a client's is told and skipped; the others are paid. {paid: [(id, sum)], failed: [(id, text)]}."""
+    paid, failed = [], []
+    for order_id in dict.fromkeys(int(i) for i in order_ids):
+        who = login_of_order(conn, order_id)
+        if not who:
+            failed.append((order_id, "не заказ клиента"))
+            continue
+        row = _order_of(conn, who, order_id)
+        if row is not None and row["state"] == "open":          # «Ждут оплаты» are the sold ones; a prepayment — «Оплаты» of the card
+            failed.append((order_id, "заказ ещё не выполнен — предоплата вносится в «Оплатах» карточки клиента"))
+            continue
+        try:
+            got = pay(conn, who, order_id, {"amount": str(amounts.get(order_id, "") or "").strip(), "source": "manual", "wallet": wallet,
+                                            "day": today}, now, author, today)
+        except MoneyError as err:
+            failed.append((order_id, str(err)))
+            continue
+        paid.append((order_id, got))
+    return {"paid": paid, "failed": failed}
 
 
 # ---- the balance, the debt, the limit -------------------------------------------------------------------------------------------
@@ -351,7 +419,7 @@ def deposit(conn, login: str, form, now: str, author: str, today: str = "") -> d
     Returns {"id", "amount", "paid": [order ids]}."""
     login = users.normalize(login)
     amount = _amount(form.get("amount"))
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn)
     comment = _comment(form.get("comment"))
     wallet = _wallet(conn, form.get("wallet"))
     entry = _add(conn, login, "deposit", amount, None, day, comment, now, author, wallet)
@@ -371,7 +439,7 @@ def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> 
         raise MoneyError("Напишите причину: она попадёт в журнал.", "comment")
     if amount > balance(conn, login) + CENT:
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn)
     wallet = _wallet(conn, form.get("wallet"))
     _add(conn, login, "withdraw", amount, None, day, comment, now, author, wallet)
     _audit(conn, now, author, "b2b_money", {"login": login, "kind": "withdraw", "amount": amount, "day": day, "comment": comment,
@@ -398,7 +466,7 @@ def pay(conn, login: str, order_id, form, now: str, author: str, today: str = ""
     source = "balance_pay" if form.get("source") == "balance" else "pay"
     if source == "balance_pay" and amount > balance(conn, login) + CENT:
         raise MoneyError("На балансе меньше: %s ₽." % _rub(balance(conn, login)), "amount")
-    day = _day(form.get("day"), today or now)
+    day = _day(form.get("day"), today or now, conn if source == "pay" else None)   # from the balance: no money moves, no ДДС
     comment = _comment(form.get("comment"))
     wallet = _wallet(conn, form.get("wallet")) if source == "pay" else ""
     _add(conn, login, source, amount, int(order_id), day, comment, now, author, wallet)

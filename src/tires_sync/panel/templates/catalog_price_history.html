@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{# «История цены» of a position (routes_catalog.catalog_price_history, price_history.build; the owner 2026-12-10). The right «money» only. #}
+{% block title %}История цены · {{ title }} · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>История цены</h1><p class="sub">{{ title }} · закупка сейчас {{ h.purchase|money }}</p></div></header>
+<nav class="tabs" aria-label="Позиция"><a class="tab" href="{{ item_url }}">Позиция</a><a class="tab is-active" href="{{ item_url }}/price-history" aria-current="page">История цены</a></nav>
+<section class="card"><div class="card-body stack" data-ph-page>
+{% include "_price_history_table.html" %}
+</div></section>
+{% endblock %}

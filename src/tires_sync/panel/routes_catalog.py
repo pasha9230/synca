@@ -13,7 +13,7 @@ from flask import abort, current_app, flash, jsonify, redirect, render_template,
 from werkzeug.exceptions import NotFound
 from werkzeug.datastructures import MultiDict
 
-from .. import catalog_archive, connections, market, own_bulk, order_oth, order_points, order_wait, orders, share_photos, staging, store, tochki_feed, user_prefs, wheel_archive, wheel_manifest
+from .. import catalog_archive, catalog_export, connections, market, own_bulk, own_price_log, price_history, order_oth, order_points, order_wait, orders, share_photos, staging, store, tochki_feed, user_prefs, wheel_archive, wheel_manifest
 from ..config import own_price_value, settings_from_dict
 from ..fetcher import wheel_snapshot_path
 from ..webmim_wheels import parse_unload as parse_wheels
@@ -22,7 +22,8 @@ from ..wheel_pricing import price_for as wheel_price
 from ..pricing import position_price
 from ..suppliers import supplier_of_id
 from ..settings_store import StaleDraftError, get_active
-from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, remember_page, return_page, safe_path
+from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, remember_page, return_page, safe_path
+from . import export_view
 from .routes_design import office_page
 from .data import load_merged, stale_unload
 from ..webmim import ParseResult, brand_key
@@ -316,9 +317,9 @@ def register(app) -> None:
     @login_required
     def purchase_changes_page(alert_id=None):
         """«Закупка изменилась» (purchase_alert, the owner 2026-11-06): the whole list of one alert (the latest without a number); who may see
-        the purchase only (the right «money»). Read-only."""
+        the purchase only («Видеть закупку»). Read-only."""
         from .. import purchase_alert
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         conn = get_conn()
         alert = purchase_alert.get(conn, alert_id)
@@ -344,7 +345,22 @@ def register(app) -> None:
             was = position_price(dataclasses.replace(offer, base_price=float(r["base_price"])), eff) if offer is not None else None
             will = position_price(dataclasses.replace(offer, base_price=r["now"]), eff) if offer is not None else None
             rows.append(dict(r, name=offer.name if offer is not None else r["goods_id"], was=was, will=will))
-        return render_template("price_changes.html", rows=rows, rev=price_guard.rev(conn), waits=price_guard.WAITS)
+        return render_template("price_changes.html", rows=rows, rev=price_guard.rev(conn), waits=price_guard.WAITS,
+                               find=_price_find(conn, parsed, _ref))
+
+    def _price_find(conn, parsed, ref) -> dict:
+        """«Найти позицию» of «Изменения цен» (the owner 2026-12-12): the positions the query names (price_history.search) and, for the one
+        picked (?item=), its «История цены» right there — the very list of the position's page (price_history.build)."""
+        q = " ".join(request.args.get("q", "").split())[:80]
+        found = price_history.search(conn, parsed, ref, q) if q else []
+        picked, data = request.args.get("item", "").strip()[:80], None
+        item = None
+        if picked:
+            item = _bulk_positions(conn, [picked])[0].get(picked)
+            data = price_history.build(conn, item) if item is not None else None
+            if item is None:
+                flash("Позиции с кодом %s панель не знает." % picked, "error")
+        return {"q": q, "rows": found, "max": price_history.FOUND_MAX, "item": item if data else None, "h": data}
 
     @app.route("/prices/changes", methods=["POST"])
     @login_required
@@ -371,7 +387,7 @@ def register(app) -> None:
     from . import routes_catalog_oth                                  # «Товар и фид» → «На ОТХ»
     routes_catalog_oth.register(app)
 
-    def build(args):
+    def build(args, everything=False):
         conn, settings, parsed, ref = context(app)
         _, raw = get_active(conn)
         staged = staging.summary(conn)
@@ -412,6 +428,13 @@ def register(app) -> None:
             keyed = {k.partition(":")[2] for k in set(raw.get("price_overrides") or {}) | set({**raw, **changes}.get("price_overrides") or {})
                      if k.partition(":")[0].isdigit() and int(k.partition(":")[0]) in feed_ids}
             items = [i for i in items if i["goods_id"] in keyed]
+        if args.get("own_below") == "1" and sees("purchase"):      # «Своя цена ниже закупки» (the owner 2026-12-10): applied own prices only
+            below = {r["goods_id"] for r in price_history.below_rows(conn, raw, lambda ids: _bulk_positions(conn, ids)[0])}   # as /catalog/own-below
+            items = [i for i in items if i["goods_id"] in below]
+        from .. import supplier_sale
+        on_sale = supplier_sale.active_ids(conn)                     # «Распродажа поставщика» (2026-12-10): the badge and the filter
+        if args.get("sale") == "1":
+            items = [i for i in items if i["goods_id"] in on_sale]
         market_on = MARKET_SHOWN and has_right("money")               # the competitors' prices: the owner's, as the purchase (market.py)
         snaps = market.latest(conn) if market_on else {}
         market_over = market_on and args.get("mk") == "over"
@@ -426,8 +449,8 @@ def register(app) -> None:
         size = _page_size(args)
         pages = 1 if mixed else max(1, -(-total // size))
         page = min(max(_num(args, "p") or 1, 1), pages)
-        shown = items if mixed else items[(page - 1) * size: page * size]
-        if not has_right("money"):                                    # the supplier's price is a purchase price: not even in the HTML
+        shown = items if mixed or everything else items[(page - 1) * size: page * size]      # «Выгрузить»: every page
+        if not sees("purchase"):                                      # the supplier's price is a purchase price: not even in the HTML
             shown = [dict(i, supplier_price=None, purchase=None) for i in shown]
         accounts = connections.list_feed_accounts(conn)
         if accounts:                                                  # the cell «Наша цена»: the base own price, the first account's (base_own_prices)
@@ -455,7 +478,7 @@ def register(app) -> None:
                                                          for a, shift in service.account_shifts(conn, i.get("brand", ""), accounts)], ensure_ascii=False)
                     i["own_shifts"] = shifts[i.get("brand", "")]
         on_oth = order_oth.goods_on_oth(conn)                        # our own tyres of refused orders: a mark only, the feed is not touched
-        shown = [dict(i, oth=on_oth.get(i["goods_id"])) for i in shown]
+        shown = [dict(i, oth=on_oth.get(i["goods_id"]), on_sale=i["goods_id"] in on_sale) for i in shown]
         if market_on:
             shown = [dict(i, market=_market_cell(i["price"], snaps.get(i["goods_id"]))) for i in shown]
         if mixed:                                                     # the sets of the rows as drawn (each row enriched once)
@@ -564,7 +587,18 @@ def register(app) -> None:
             size_options=options, supplier_tabs=supplier_tabs, wait=wait,
             pick=client_catalog.size_pick("/catalog", here, {k: _nums(args, k) or () for k in ("w", "h", "d")}, options),
             mim=_mim_block(args, here, options, brand_choices, view, b),
-            recent=client_catalog.recent_links("/catalog", _pairs(args, ("wait",)), client_catalog.recent_sizes(conn, current_user()["login"])), **b)
+            recent=client_catalog.recent_links("/catalog", _pairs(args, ("wait",)), client_catalog.recent_sizes(conn, current_user()["login"])), xport=export_view.window(catalog_export.SPEC, "/catalog/export", _pairs(args, ("wait", "p"))), **b)
+
+    @app.route("/catalog/export")
+    @login_required
+    def catalog_export_file():
+        """«Выгрузить» (export_any, the owner 2026-12-10): every position of the filters and the search of «Каталог» (all the pages)."""
+        b = build(MultiDict(_pairs(request.args, ("wait", "p"))), everything=True)
+        try:
+            return export_view.send(catalog_export.SPEC, lambda fields: (catalog_export.row(i) for i in b["items"]))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.", "error")
+            return redirect("/catalog")
 
     def _mim_block(args, here, options, brand_choices, view, b) -> dict:
         """The block of the filters of the office's «Новый вид» as the catalog of MIM (lane office-catalog-mim, the owner 2026-11-11; the
@@ -813,6 +847,7 @@ def register(app) -> None:
                 if 'pct' in value and wheel.price <= 0:
                     raise ValueError('Закупка неизвестна: укажите цену в рублях.')
             staging.set_own_price(conn, 'w-' + gid, [connections.PRIMARY_ACCOUNT], value, now_iso())
+            own_price_log.write_draft_audit(conn, now_iso(), author(), 'каталог дисков', ['w-' + gid], value, [connections.PRIMARY_ACCOUNT])
         except (StaleDraftError, ValueError) as err:
             flash(str(err))
             return redirect(back)
@@ -928,11 +963,11 @@ def register(app) -> None:
         staged = staging.summary(conn)
         effective = _view_settings(conn, raw, {} if staged["stale"] else staged["changes"])
         found = _locate(conn, settings, parsed, goods_id, app.config["UNLOAD_PATH"])
-        data = service.catalog_item_view(conn, effective, found[0], ref, goods_id, now().date(), has_right("money"), can("orders"),
+        data = service.catalog_item_view(conn, effective, found[0], ref, goods_id, now().date(), sees("purchase"), can("orders"),
                                          found[1]) if found else None
         if data is None:
             abort(404)
-        own = _bulk_positions(conn, [goods_id]) if has_right("money") else ({}, {}, {}, [])
+        own = _bulk_positions(conn, [goods_id]) if sees("purchase") else ({}, {}, {}, [])
         if goods_id in own[0]:                                        # the own prices: the owner and the partner see them, the owner sets them;
             general = settings_from_dict({**raw, **({} if staged["stale"] else staged["changes"])}, enforce_pct_limit=False)   # every position the
             offer = own[0][goods_id]                                                    # card is of (the owner 2026-11-09 «пусть работает во всех»)
@@ -940,7 +975,13 @@ def register(app) -> None:
             data["purchase"] = offer.base_price
             data["own_gone"] = own[2].get(goods_id) == "gone"
             data["own_view"] = own[2].get(goods_id) == "view"
-        if has_right("money") and catalog_archive.price_tracked(conn, goods_id):  # the history of the supplier's purchase: who may
+        if sees("purchase"):                                          # «Своя цена с окончанием», «Распродажа поставщика» (2026-12-10)
+            from .. import own_price_end, supplier_sale
+            names = {a["id"]: a["name"] for a in connections.list_accounts(conn)}
+            data["own_ends"] = [dict(e, account=names.get(int(e["key"].partition(":")[0]), e["key"].partition(":")[0]),
+                                     text=own_price_end.end_text(e)) for e in own_price_end.ends_of(conn, goods_id) if not e["ended_at"]]
+            data["supplier_sale"] = next((x for x in supplier_sale.list_sales(conn) if x["goods_id"] == goods_id and not x["ended_day"]), None)
+        if sees("purchase") and catalog_archive.price_tracked(conn, goods_id):  # the history of the supplier's purchase: who may
             data["price_history"], data["price_history_since"] = catalog_archive.price_history(conn, goods_id)   # see the purchase; of every
                                                                       # supplier the cycle saw (4tochki shown for viewing only too)
         if MARKET_SHOWN and has_right("money"):                       # «Конкуренты»: the last snapshot of the competitors' prices (market.py)
@@ -950,6 +991,41 @@ def register(app) -> None:
         if wait is None and request.args.get("wait") and can_post("catalog_wait"):
             wait = _wait_window(conn, goods_id, {}, "", _item_path(goods_id), parsed.offers.get(goods_id))
         return render_template(office_page("catalog_item.html"), entity=data, wait=wait, wait_url=_item_path(goods_id) + "?wait=1")
+
+    @app.route("/catalog/item/<goods_id>/price-history")
+    @login_required
+    def catalog_price_history(goods_id):
+        """«История цены» of a position (the owner 2026-12-10): the purchase, the own prices (who, when, было → стало), the brand's percent and
+        our price in each account and channel at each change. Who sees the purchase («Видеть закупку») only."""
+        if not sees("purchase"):
+            abort(403)
+        conn = get_conn()
+        offer = _bulk_positions(conn, [goods_id])[0].get(goods_id)
+        if offer is None:
+            abort(404)
+        data = price_history.build(conn, offer)
+        return render_template("catalog_price_history.html", offer=offer, h=data, item_url=_item_path(goods_id),
+                               title="%s (%s)" % (offer.name_orig or offer.name, offer.code))
+
+    def _below_list(conn):
+        return price_history.below_rows(conn, get_active(conn)[1], lambda ids: _bulk_positions(conn, ids)[0])
+
+    @app.route("/catalog/own-below")
+    @login_required
+    def catalog_own_below():
+        """«Своя цена ниже закупки» (the owner 2026-12-10): the list with who and when put each own price; Excel below."""
+        if not sees("purchase"):
+            abort(403)
+        return render_template("catalog_own_below.html", rows=_below_list(get_conn()))
+
+    @app.route("/catalog/own-below.xlsx")
+    @login_required
+    def catalog_own_below_export():
+        if not sees("purchase"):
+            abort(403)
+        data = price_history.below_xlsx(_below_list(get_conn()))
+        return send_file(io.BytesIO(data), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", as_attachment=True,
+                         download_name="svoya-cena-nizhe-zakupki.xlsx")
 
     @app.route("/catalog/item/<goods_id>/own-price", methods=["POST"])
     @login_required
@@ -979,7 +1055,25 @@ def register(app) -> None:
                 outside = away.get(goods_id)
                 if outside and "pct" in value and not offers[goods_id].base_price > 0:
                     raise ValueError("Закупка этой позиции неизвестна: процент не от чего считать. Поставьте цену продажи в рублях.")
+                gap = own_price_log.below_gap(offers[goods_id].base_price, [value])
+                if gap and form.get("below_ok") != "1":                             # the owner 2026-12-10: below the purchase — asked first
+                    raise ValueError(own_price_log.below_text(gap))
+            until_day = str(form.get("until_day") or "").strip()
+            if until_day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_day):
+                raise ValueError("Дата окончания: ДД.ММ.ГГГГ.")
+            if until_day and until_day < now().date().isoformat():
+                raise ValueError("Дата окончания уже прошла.")
+            if form.get("until_stock") == "1" and value is not None and outside:
+                raise ValueError("«Пока не закончится остаток поставщика» — только для позиции из выгрузки поставщика: у этой остатка в выгрузке нет.")
             staging.set_own_price(conn, goods_id, accounts, value, now_iso())
+            own_price_log.write_draft_audit(conn, now_iso(), author(), "карточка позиции", [goods_id], value, accounts)
+            if value is not None:                                    # «Своя цена с окончанием» (the owner 2026-12-10): waits for «Применить»
+                from .. import own_price_end
+                kind, number = own_price_value(value)
+                for account in accounts:
+                    own_price_end.set_end(conn, "%d:%s" % (account, goods_id), {kind: number}, until_day, form.get("until_stock") == "1",
+                                          now_iso(), author(), "карточка позиции")
+                conn.commit()
         except (StaleDraftError, ValueError) as err:
             flash(str(err))
             return redirect(_item_path(goods_id))
@@ -1020,10 +1114,15 @@ def register(app) -> None:
                     except ValueError as err:
                         raise ValueError("%s: со своей поправкой выходит %s. %s" % (
                             connections.display_name(conn, account["id"]), service.own_price_text(each[account["id"]]), err))
+                gap = own_price_log.below_gap(offer.base_price, list(each.values()))
+                if gap and form.get("below_ok") != "1":                             # the owner 2026-12-10: below the purchase — asked first
+                    raise ValueError(own_price_log.below_text(gap))
             if value is None:
                 staging.set_own_price(conn, goods_id, [a["id"] for a in accounts], None, now_iso())
             else:
                 staging.set_own_price_each(conn, goods_id, each, now_iso())     # one change: all the accounts or none
+            own_price_log.write_draft_audit(conn, now_iso(), author(), "каталог, ячейка «Наша цена»", [goods_id], value,
+                                            [a["id"] for a in accounts])
         except (StaleDraftError, ValueError) as err:
             if _in_place():
                 return jsonify(ok=False, message=str(err), **_state(conn))
@@ -1094,6 +1193,12 @@ def register(app) -> None:
         amount = ("%+g %%" % op["delta"]).replace(".", ",") if op["unit"] == "pct" else "%+d ₽" % op["delta"]
         return "Своя цена %s %s" % (amount.replace("-", "−"), "от закупки" if op["base"] == "purchase" else "от своей цены")
 
+    def _below_gap(offers, changes) -> int:
+        """The rubles the lowest own price of a press is under today's purchase (own_price_log.below_gap): the preview shows «Да, ниже
+        закупки» and «В черновик» asks it by the same count."""
+        return max([own_price_log.below_gap(offers[k.partition(":")[2]].base_price, [v])
+                    for k, v in changes.items() if v and k.partition(":")[2] in offers] or [0])
+
     @app.route("/catalog/own-price/bulk", methods=["POST"])
     @login_required
     def catalog_own_price_bulk():
@@ -1142,7 +1247,7 @@ def register(app) -> None:
                     rows = own_bulk.rows(conn, general, offers, purchases, result["set"], gone, float(get_active(conn)[1]["pct_limit"]))
                     for r in rows:
                         r["view"] = away.get(r["goods_id"]) == "view"
-                    return render_template("catalog_own_bulk.html", rows=rows, shown=BULK_ROWS_SHOWN, result=result, op_text=_op_text(op),
+                    return render_template("catalog_own_bulk.html", rows=rows, shown=BULK_ROWS_SHOWN, below_any=_below_gap(offers, result["set"]) > 0, result=result, op_text=_op_text(op),
                                            plan=own_bulk.fingerprint(result["set"]), positions=len({r["goods_id"] for r in rows}),
                                            gone=len(gone), view=len(away) - len(gone), other=len(other), skips=own_bulk.SKIPS, back=back, own_price_text=service.own_price_text,
                                            fields=[(k, v) for k, v in form.items(multi=True) if k not in ("csrf", "step", "plan")])
@@ -1155,10 +1260,16 @@ def register(app) -> None:
                     if own_bulk.fingerprint(result["set"]) != form.get("plan", ""):
                         raise staging.DraftChangedError("Цены изменились после просмотра «было → стало» (другая вкладка, другой человек или "
                                                         "новая выгрузка): ничего не записано, посмотрите ещё раз.")
+                    gap = _below_gap(offers, result["set"])
+                    if gap and form.get("below_ok") != "1":                     # the owner 2026-12-10: below the purchase — asked first
+                        raise ValueError(own_price_log.below_text(gap))
                     done.update(result)
                     return result["set"]
 
                 staging.set_own_price_plan(conn, planner, now_iso())
+                if done.get("set"):
+                    own_price_log.write_draft_audit(conn, now_iso(), author(), "каталог, «Своя цена выбранным»",
+                                                    {k.partition(":")[2] for k in done["set"]}, None if op is None else _op_text(op), accounts)
         except (StaleDraftError, ValueError) as err:
             flash(str(err))
             return redirect(back)

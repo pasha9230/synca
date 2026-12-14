@@ -9,7 +9,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from ..secretbox import load_box
-from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, has_right, is_agent_path
+from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, has_right, sees, is_agent_path
 
 REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_PATH")
 
@@ -28,7 +28,7 @@ MOSCOW_AUDIT = frozenset({
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",      # «Изменить цену просмотра» (ads_bid_set): local_iso
-    "alerts_clear_all", "alerts_resolve_done", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
+    "alerts_clear_all", "alerts_resolve_done", "tiktak_add", "tiktak_update", "tiktak_switch", "tiktak_delete", "tiktak_mail_hours", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
     "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "client_share_created", "clients_linked", "critical", "id_scheme",
     "ids_rebound", "inbox_dismiss", "inquiry", "inquiry_failed", "inquiry_merged", "mirror_adopt", "mirror_reissue", "mirror_reissue_own", "mirror_unreissue_own",
@@ -111,7 +111,7 @@ def create_app(config: dict) -> Flask:
     if int(app.config.get("TRUST_PROXY", 0) or 0):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(app.config["TRUST_PROXY"]), x_proto=1)     # nginx says https: links are https
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user)
+    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user, sees=sees)
     from .. import users as _roles
     app.jinja_env.filters["role_label"] = lambda key: _roles.ROLES.get(key, key)
 
@@ -411,7 +411,8 @@ def create_app(config: dict) -> Flask:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                                 "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
-                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc") \
+                                "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
+                                "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (
@@ -420,7 +421,7 @@ def create_app(config: dict) -> Flask:
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 
-    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_client_terms, tour
+    from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_shop_b2b, routes_client_terms, tour
 
     routes.register(app)
     tour.register(app)
@@ -443,6 +444,10 @@ def create_app(config: dict) -> Flask:
     routes_orders.register(app)
     routes_order_cleanup.register(app)
     routes_km.register(app)
+    from . import routes_supplier_sale
+    routes_supplier_sale.register(app)
+    from . import routes_prices_tools
+    routes_prices_tools.register(app)
     routes_supplier_mail.register(app)
     routes_order_bulk.register(app)
     routes_chats.register(app)
@@ -493,6 +498,8 @@ def create_app(config: dict) -> Flask:
     routes_team.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
+    from . import routes_tiktak                                        # «Тик-Так»: own automations (tiktak, 2026-12-08)
+    routes_tiktak.register(app)
     from . import routes_stock                                         # «Остатки по местам», «Модули» (stock_places, 2026-12-02)
     routes_stock.register(app)
     from . import routes_tire_spec                                     # «Вес и объём» of a position (tire_spec, 2026-12-04)
@@ -512,6 +519,7 @@ def create_app(config: dict) -> Flask:
     from . import routes_receipt
     routes_receipt.register(app)
     routes_shop.register(app)
+    routes_shop_b2b.register(app)
     from . import routes_client_share
     routes_client_share.register(app)          # «Поделиться», «Управление ценами», the buyer's page /p/ (2026-12-08)
     routes_client_terms.register(app)

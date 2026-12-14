@@ -987,6 +987,7 @@ def _run_cycle(args) -> int:
         _alert(conn, box, "Tires Sync: поставщик не используется в этом цикле, его объявления удерживаются.\n" + "\n".join(notes))
     _record_probe(conn, parsed, "cycle")
     _record_archive(conn, box, parsed, args.unload)
+    _own_price_ends(conn, parsed)                                        # own prices «до даты / пока есть остаток» that ended: off before the feed
     _site_catalog(conn, parsed, ref)
     with feed_lock(args.feed_root):
         results = run_for_accounts(conn, None, ref, date.today(), args.feed_root, parsed=parsed, input_sha=input_sha, now=moscow_now(), wheel_path=wheel_snapshot_path(args.unload))
@@ -1330,11 +1331,34 @@ def _km_auto(conn, key_file) -> None:
         box = load_box(key_file) if key_file else None
         now = moscow_now().replace(tzinfo=None, microsecond=0)
         stamp = now.isoformat(timespec="seconds")
-        print(km_auto.tick(conn, now, lambda logins, text: order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=stamp,
-                                                                                     kind="km" if telegram_news.is_on(conn, "km") else ""), box))
+        from . import notify_channels
+
+        def tell(logins, text):
+            how = order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=stamp, kind="km" if telegram_news.is_on(conn, "km") else "")
+            notify_channels.fanout(conn, box, "km", text, stamp, http=_http())          # «Уведомления → Каналы» (2026-12-10)
+            return how
+        print(km_auto.tick(conn, now, tell, box))
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: списание КМ по расписанию не проверено (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _own_price_ends(conn, parsed) -> None:
+    """Своя цена с окончанием (own_price_end, the owner 2026-12-10): the ends that came this cycle take their own prices off (a new settings
+    version) and are told in the journal and the owners' bell. A failure is printed; the cycle goes on with the settings as they are."""
+    if parsed is None:
+        return
+    from . import critical, order_alerts, own_price_end
+    now = _now()
+    try:
+        own_price_end.run(conn, parsed.offers, getattr(parsed, "unavailable", ()), now, today=moscow_now().date().isoformat(),
+                          tell=lambda text: critical.note(conn, order_alerts.owner_people(conn), text, now))
+    except Exception as err:                       # noqa: BLE001 — never stop the feed over it
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print("окончание своих цен не проверено: %s: %s" % (type(err).__name__, err), file=sys.stderr)
 
 
 def _brand_plans(conn) -> None:
@@ -3011,6 +3035,39 @@ def _wait_replies(conn, box, now: str) -> None:
         print("предупреждение: ответы на сообщение о наличии не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
+def _tiktak_mail(conn, box, key: str, card: dict, now: str) -> dict:
+    from . import supplier_mail
+    return supplier_mail.send_supplier_mail(conn, box, key, card, now)
+
+
+def _tiktak_tell(conn, box, logins, text: str, now: str) -> str:
+    """A message of «Тик-Так» to the staff: the panel's Telegram as before and the channels of «Уведомления → Каналы» that have
+    «Автодействие Тик-Так» ticked (notify_channels, 2026-12-10; the same text within the hour once)."""
+    from . import notify_channels, order_notify
+    how = order_notify.tell_people(conn, box, logins, text, tg_http=_http(), now=now, kind="tiktak")
+    if notify_channels.fanout(conn, box, "tiktak", text, now, http=_http()):
+        how += "; каналы уведомлений: отправлено"
+    return how
+
+
+def _tiktak(conn, box, now: str) -> None:
+    """«Тик-Так» (tiktak.py): the administrator's own automations switched on, every minute, before the auto messages go (a message to the
+    client it sets goes in the same run). A failure is only a warning."""
+    try:
+        from . import order_notify, tiktak, vk_send
+        if not conn.execute("SELECT 1 FROM tiktak WHERE enabled = 1 AND deleted = 0 LIMIT 1").fetchone() and not conn.execute(
+                "SELECT 1 FROM tiktak_mail WHERE status = 'pending' LIMIT 1").fetchone():
+            return
+        made = tiktak.run(conn, now, vk=vk_send.sender_for(conn, box, http=_http()),
+                          telegram=lambda logins, text: _tiktak_tell(conn, box, logins, text, now),
+                          mail=lambda key, card: _tiktak_mail(conn, box, key, card, now))
+        if made.get("done") or made.get("partial") or made.get("error"):
+            print("Тик-Так: выполнено %(done)d, частично %(partial)d, с ошибкой %(error)d, пропущено %(skipped)d" % made)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: Тик-Так не проверен (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
 def _autosend(conn, box, now: str) -> None:
     """«Автосообщение клиенту» (order_autosend): after the chats are read, what is due goes to the order's Avito chat by the chat's account.
     A failure is only a warning."""
@@ -3075,7 +3132,23 @@ def _cmd_chats_sync(args) -> int:
         result = _chats_sync_locked(conn, box, args, now)
     _google_sheet_retries(conn, box, now)
     _site_tick(conn, box)
+    _bot_tick(conn, box)
     return result
+
+
+def _bot_tick(conn, box) -> None:
+    """Every minute (chats-sync): the buyers of the bot's orders are told in the bot that the order was placed, came to the point, was
+    given (bot_notify.tick). A failure is only a warning."""
+    try:
+        from . import bot_notify
+        if not conn.execute("SELECT 1 FROM bot_order WHERE order_id > 0 AND told < 3 LIMIT 1").fetchone():
+            return
+        done = bot_notify.tick(conn, moscow_now().isoformat(timespec="seconds"), bot_notify.senders(conn, box, _http()))
+        if done["sent"] or done["failed"]:
+            print("сообщения покупателям в бот: доставлено %d, не дошло %d" % (done["sent"], done["failed"]))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: сообщения покупателям в бот не отправлены (%s)" % type(err).__name__, file=sys.stderr)
 
 
 def _site_catalog(conn, parsed, ref) -> None:
@@ -3194,6 +3267,10 @@ def _news_look(conn, box, now: str) -> None:
     passed = telegram_news.tell_new(conn, box, now, tg_http=_http())
     if passed:
         print("Telegram: передач клиентов и B2B-заказов передано: %d" % passed)
+    from . import notify_channels                                       # «Настройки → Уведомления → Каналы» (2026-12-10)
+    passed = notify_channels.look_new(conn, box, now, http=_http())
+    if passed:
+        print("каналы уведомлений: новых заказов и заявок передано: %d" % passed)
 
 
 def _critical_look(conn, box, now: str) -> None:
@@ -3346,6 +3423,7 @@ def _chats_sync_locked(conn, box, args, now) -> int:
         conn.rollback()
         print("предупреждение: чаты по полю «Чат Авито» не привязаны (%s)" % type(err).__name__, file=sys.stderr)
     _wait_replies(conn, box, now)
+    _tiktak(conn, box, now)
     _autosend(conn, box, now)
     _reviews_look(conn, box, now)
     _handoff_look(conn, box, now)

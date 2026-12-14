@@ -81,6 +81,7 @@
 <td>{% if post_ok %}<a class="btn btn--secondary btn--xs" href="/finance/card?from={{ start }}&to={{ end }}&r={{ receiver|urlencode }}&edit={{ r.id }}">Изменить</a>
 <form method="post" action="/finance/card/{{ r.id }}/delete" class="inline" data-once data-confirm-title="Удалить запись?" data-confirm="{{ r.who }}, {{ r.amount|money }}{% if r.order_id %}, заказ №{{ r.order_id }}: сумма предоплаты в карточке пересчитается, «Оплачено» в комментарии останется{% endif %}. Запись останется в журнале." data-confirm-ok="Удалить">{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div></section>{% endif %}
+<p class="small" style="margin-bottom:var(--s-4)" data-recipients-link>Кто есть в списке «Кто получил» и в какой кошелёк ДДС идут его деньги — <a href="/finance/dds?v=opens#recipients">«ДДС → Кошельки → Получатели денег»</a>. Точки и B2B-партнёры попадают в кошелёк наличных у точек сами.</p>
 {% endif %}
 {% if events %}<details class="card" style="margin-bottom:var(--s-4)" data-finance-journal><summary class="card-body">Журнал изменений</summary><div class="card-body"><ul class="small">
 {% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}

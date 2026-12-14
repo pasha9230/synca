@@ -5,6 +5,10 @@
 {% block content %}
 {% include "_b2b_client_head.html" %}
 <section class="card"><div class="card-body stack">
+<nav class="row" style="gap:var(--s-2);flex-wrap:wrap" data-order-groups aria-label="Какие заказы показать">
+<a class="btn btn--sm {{ 'btn--primary' if not group else 'btn--secondary' }}" style="min-height:44px" href="/b2b/c/{{ login }}/orders">Все</a>
+{% for g, label in groups.items() %}<a class="btn btn--sm {{ 'btn--primary' if group == g else 'btn--secondary' }}" style="min-height:44px" href="/b2b/c/{{ login }}/orders?g={{ g }}">{{ label }} · {{ group_counts[g] }}</a>{% endfor %}
+</nav>
 <form method="get" action="/b2b/c/{{ login }}/orders" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ since }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ until }}"></label>
@@ -16,10 +20,12 @@
 <div class="card card-body" style="padding:var(--s-3)"><span class="small muted">Последний заказ</span><br><b>{% if summary.last %}№{{ summary.last.id }} · {{ summary.last.created_at|dt }}{% else %}—{% endif %}</b></div>
 </div>
 <p class="small muted" style="margin:0">Суммы — по ценам клиента в заказах; отменённые, возвращённые и удалённые в сумму не входят. Только просмотр.</p>
-{% if orders_list %}<div class="table-x"><table class="table"><thead><tr><th>№</th><th>Дата</th><th>Этап</th><th>Как получить</th><th class="num">Шин</th><th class="num">Сумма</th></tr></thead><tbody>
+{% if orders_list %}<div class="table-x"><table class="table"><thead><tr><th>№</th><th>Дата</th><th>Этап</th><th>Как получить</th><th class="num">Шин</th><th class="num">Сумма</th><th>Оплата</th></tr></thead><tbody>
 {% for o in orders_list %}<tr data-order="{{ o.id }}"><td>{% if o.exists %}<a href="/orders/{{ o.id }}">№{{ o.id }}</a>{% else %}№{{ o.id }}{% endif %}</td><td class="small" style="white-space:nowrap">{{ o.created_at|dt }}</td>
 <td>{{ o.stage or ("удалён" if not o.exists else "—") }}</td><td class="small">{{ "Самовывоз" if o.way == "point" else "Доставка" }}{% if o.place %}: {{ o.place }}{% endif %}</td>
-<td class="num">{{ o.qty }}</td><td class="num">{{ o.sum|money }}</td></tr>{% endfor %}
+<td class="num">{{ o.qty }}</td><td class="num">{{ o.sum|money }}</td>
+<td class="small" data-pay>{% if o.pay and o.pay.state != "cancelled" %}{{ o.pay.pay_word }}{% if o.group == "waiting" %} · осталось {{ o.pay.due|money }}{% endif %}{% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="muted" style="margin:0">Заказов {{ "за этот период " if since or until }}нет.</p>{% endif %}
 </div></section>
+{% include "_b2b_waiting.html" %}
 {% endblock %}

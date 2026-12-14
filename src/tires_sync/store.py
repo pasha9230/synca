@@ -533,6 +533,12 @@ CREATE TABLE IF NOT EXISTS b2b_address (id INTEGER PRIMARY KEY AUTOINCREMENT, lo
     recipient_phone TEXT NOT NULL DEFAULT '', driver_note TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS b2b_address_login ON b2b_address (login);
+-- «Пункт выдачи» of a B2B client (b2b_methods.py, the owner 2026-12-10): the point of the panel made for the client once, bound to its login
+CREATE TABLE IF NOT EXISTS b2b_point (login TEXT PRIMARY KEY, point_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
+-- «Наличные за выдачу» (b2b_cash.py, the owner 2026-12-10): «Получено» — the partner handed its cash over; `op_id` — its transfer of ДДС
+CREATE TABLE IF NOT EXISTS b2b_cash (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL,
+    wallet TEXT NOT NULL, op_id INTEGER NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS b2b_request (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, login TEXT NOT NULL DEFAULT '',
     payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', result_id INTEGER);
@@ -826,6 +832,20 @@ CREATE TABLE IF NOT EXISTS finance_card_receipt (
 );
 CREATE INDEX IF NOT EXISTS finance_card_receipt_day ON finance_card_receipt (day);
 CREATE INDEX IF NOT EXISTS finance_card_receipt_order ON finance_card_receipt (order_id);
+-- «Предоплата» of the card (order_prepay.py, the owner 2026-12-12): how it was got (card / cash / balance), the receiver of a transfer, our
+-- row of «Получено на карту» or our payment from the B2B balance; full 1 — the whole order, 0 — «Частичная оплата» (2026-12-14); km_auto —
+-- of «Списать КМ при выдаче», removed 2026-12-14: kept, never read nor written
+CREATE TABLE IF NOT EXISTS order_prepay (
+    order_id INTEGER PRIMARY KEY, way TEXT NOT NULL DEFAULT '', receiver TEXT NOT NULL DEFAULT '', receipt_id INTEGER, b2b_entry INTEGER,
+    full INTEGER NOT NULL DEFAULT 0, km_auto INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+);
+-- «Получатели денег» (finance_recipients.py, the owner 2026-12-12): the owner's changes of the list «Кто получил» — a name of its own, hidden,
+-- merged into another receiver, the wallet kept here («Общая касса» / «Наличные у точек»; a participant's — his logins), an own receiver
+CREATE TABLE IF NOT EXISTS money_recipient (
+    key TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', wallet TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0,
+    merged_into TEXT NOT NULL DEFAULT '', custom INTEGER NOT NULL DEFAULT 0, keep_apart INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
@@ -1039,6 +1059,33 @@ CREATE TABLE IF NOT EXISTS task_type (
 -- «Бренды и наценки» with dates (brand_history.py, the owner 2026-12-04): one row per field of a brand's % («BRAND|season»,
 -- pct_small/pct_large): start (the value when the journal began, valid_from ''), done, planned («Действует с» in the future), cancelled.
 -- Only added and moved planned → done/cancelled; the settings stay where they were (settings_version), nothing of them is changed here.
+-- «История цены» (own_price_log.py, the owner 2026-12-10): the changes of the own prices read from settings_version (a new table only;
+-- the settings are not touched). was/now: JSON {"price": n} | {"pct": x} or NULL (none).
+CREATE TABLE IF NOT EXISTS own_price_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, goods_id TEXT NOT NULL, account_id INTEGER NOT NULL, at TEXT NOT NULL,
+    author TEXT NOT NULL, note TEXT NOT NULL, version_id INTEGER NOT NULL, was TEXT, now TEXT
+);
+CREATE INDEX IF NOT EXISTS own_price_hist_goods ON own_price_hist (goods_id, id);
+CREATE INDEX IF NOT EXISTS own_price_hist_key ON own_price_hist (key, id);
+-- «Распродажа поставщика» (supplier_sale.py, the owner 2026-12-10): from valid_from to ended_day (the stock ended; '' — holds) the purchase
+-- of goods_id is sale_price. own_price_end (own_price_end.py): an own price that ends by itself «до даты» / «пока есть остаток поставщика»,
+-- `value` — the own price it belongs to (JSON). New tables only.
+CREATE TABLE IF NOT EXISTS supplier_sale (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, goods_id TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+    list_name TEXT NOT NULL DEFAULT '', discount_pct REAL, base_price REAL, sale_price REAL NOT NULL, mode TEXT NOT NULL,
+    own_price TEXT NOT NULL DEFAULT '{}', valid_from TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL, batch TEXT NOT NULL DEFAULT '',
+    ended_day TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT '', cancelled_at TEXT NOT NULL DEFAULT '',
+    cancelled_by TEXT NOT NULL DEFAULT '', until_day TEXT NOT NULL DEFAULT '', until_stock INTEGER NOT NULL DEFAULT 1,
+    stock_at_start INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS supplier_sale_goods ON supplier_sale (goods_id);
+CREATE TABLE IF NOT EXISTS own_price_end (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, goods_id TEXT NOT NULL, value TEXT NOT NULL, until_day TEXT NOT NULL DEFAULT '',
+    until_stock INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, author TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    ended_at TEXT NOT NULL DEFAULT '', ended_why TEXT NOT NULL DEFAULT '', prev TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS own_price_end_open ON own_price_end (ended_at, key);
+CREATE INDEX IF NOT EXISTS own_price_end_goods ON own_price_end (goods_id);
 CREATE TABLE IF NOT EXISTS brand_pricing_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, pkey TEXT NOT NULL, field TEXT NOT NULL, old_value REAL, new_value REAL,
     valid_from TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
@@ -1160,6 +1207,48 @@ CREATE TABLE IF NOT EXISTS bot_message (
 );
 CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
 CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
+-- bot_order (bot_order.py, the owner 2026-12-10): an order the buyer confirmed in the bot — token: the button «Подтвердить» pressed (one
+-- order a token: a second press finds it), order_id 0 while it is being made; told: the last step the buyer was told in the bot
+-- (bot_notify: 0 принят, 1 оформлен у поставщика, 2 на точке, 3 выдан), tries: the failed tries of the next step. New table only.
+CREATE TABLE IF NOT EXISTS bot_order (
+    token TEXT PRIMARY KEY, dialog_id INTEGER NOT NULL, order_id INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    told INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS bot_order_dialog ON bot_order (dialog_id, created_at);
+CREATE INDEX IF NOT EXISTS bot_order_order ON bot_order (order_id);
+-- «Тик-Так» (tiktak.py, the owner 2026-12-08): the administrator's own automations «Когда → Если → Сделать». trigger/conds/actions: JSON;
+-- enabled_at: since when it is on (what happened before is never acted on); cursor: the last message / journal record looked at;
+-- ran_at: its last run. A new one is off. deleted: put aside (its journal stays). Nothing of before is changed by these tables.
+CREATE TABLE IF NOT EXISTS tiktak (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, trigger TEXT NOT NULL DEFAULT '{}',
+    conds TEXT NOT NULL DEFAULT '[]', actions TEXT NOT NULL DEFAULT '[]', hours_from INTEGER NOT NULL DEFAULT 10, hours_to INTEGER NOT NULL DEFAULT 20,
+    per_order INTEGER NOT NULL DEFAULT 3, per_day INTEGER NOT NULL DEFAULT 100, enabled_at TEXT NOT NULL DEFAULT '',
+    cursor INTEGER NOT NULL DEFAULT 0, ran_at TEXT NOT NULL DEFAULT '', preset TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT ''
+);
+-- one row per firing (an automation, an order, the occasion `okey`: never twice); status running / done / partial / error / skipped
+CREATE TABLE IF NOT EXISTS tiktak_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, okey TEXT NOT NULL, at TEXT NOT NULL,
+    status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', UNIQUE (auto_id, order_id, okey)
+);
+CREATE INDEX IF NOT EXISTS tiktak_log_at ON tiktak_log (at);
+CREATE INDEX IF NOT EXISTS tiktak_log_order ON tiktak_log (order_id, at);
+-- a message to the client an automation set (order_autosend, kind «tiktak»): checked again before it goes (tiktak.send_stop); closed: the
+-- order was closed already when it was set (a thank you on «Выполнено»)
+CREATE TABLE IF NOT EXISTS tiktak_send (
+    autosend_id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, template_id INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
+);
+-- a letter to the supplier of an automation set outside the hours of the letters (tiktak.mail_hours): it goes at their start (run_mail)
+CREATE TABLE IF NOT EXISTS tiktak_mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, log_id INTEGER NOT NULL, auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, mail_key TEXT NOT NULL,
+    due_at TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '',
+    closed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS tiktak_mail_due ON tiktak_mail (status, due_at);
+-- the value an automation «Изменилось поле» / «Оплата» last saw on an order (what a change is measured from)
+CREATE TABLE IF NOT EXISTS tiktak_seen (
+    auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)
+);
 """
 
 
@@ -1294,6 +1383,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "review_ask", "by_user", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "review_ask", "due_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "order_item", "purchase_manual", "INTEGER NOT NULL DEFAULT 0")   # 1: the purchase was typed by hand, WebMIM does not overwrite it
+    _add_column(conn, "order_item", "purchase_auto", "REAL NOT NULL DEFAULT 0")   # the purchase a hand one (purchase_manual 2) replaced: «Вернуть автоматическую»
     _add_column(conn, "account", "chats_enabled", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "account", "feed_enabled", "INTEGER NOT NULL DEFAULT 1")
     _add_column(conn, "avito_chat", "history_tried_at", "TEXT NOT NULL DEFAULT ''")
@@ -1381,6 +1471,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
+    # the switches of «роль × функция» (2026-12-11, roles._switches): '' = as the code (a built-in role) / the functions by default
+    _add_column(conn, "panel_role", "funcs", "TEXT NOT NULL DEFAULT ''")
     # the funnel «B2B» (2026-12-04, order_channel): made once where the base has orders of the clients' catalog; a new base gets it with
     # its first such order
     if conn.execute("SELECT 1 FROM shop_order LIMIT 1").fetchone() and not conn.execute(
@@ -1437,6 +1529,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "b2b_money", "wallet", "TEXT NOT NULL DEFAULT ''")       # the wallet of ДДС the money came into (2026-12-09)
     # «Поставщик включён / выключен» (connections.set_supplier_on, the owner 2026-12-09): 0 = on, as every supplier was before
     _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
+    # «Адреса» of a B2B client (the owner 2026-12-10): «подтверждён» — offered to the client; 1 = as every address was before
+    _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover

@@ -8,8 +8,9 @@ from urllib.parse import quote, urlencode
 from flask import Response, abort, flash, redirect, render_template, request, session
 
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
+from . import export_view
 from .common import author, current_user, get_conn, login_required
-from .routes_finance import ROLES, _names, _period, _who
+from .routes_finance import ROLES, _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
 PAGE, DDS = "/finance/ledger", "/finance/dds"
@@ -82,7 +83,7 @@ def register(app) -> None:
                 edit = None
         data = fs.settings(conn)
         totals = {k: round(sum(r["amount"] for r in rows if r["kind"] == k), 2) for k in fl.KINDS}
-        return render_template("finance_ledger.html", tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
+        return render_template("finance_ledger.html", xport=export_view.window(fl.journal_spec(), PAGE + "/export.xlsx"), tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
                                wallets=fl.wallets(conn), kinds=fl.KINDS, articles=fl.articles(conn), data=data, edit=edit,
                                history=history, history_of=wanted if history or request.args.get("history") else "", names=_names(conn),
                                split_label=fs.split_label, columns=fl.BULK_COLUMNS, bulk=request.args.get("bulk", ""))
@@ -169,7 +170,12 @@ def register(app) -> None:
         conn = get_conn()
         start, end = _period(request.args, local_iso()[:10])
         rows = fl.filtered(fl.entries(conn, start, end), **_filters(request.args))
-        return _xlsx(fl.journal_xlsx(rows, start, end), "zhurnal_%s_%s.xlsx" % (start, end))
+        try:                                                          # «Выгрузить» (export_any, 2026-12-10): the fields chosen, the old file by default
+            return export_view.send(fl.journal_spec(), lambda fields: fl.journal_rows(rows), "zhurnal_%s_%s" % (start, end),
+                                    caption="Журнал операций %s–%s" % (fl._ru_day(start), fl._ru_day(end)), dated=False)
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PAGE)
 
     @app.route(DDS)
     @login_required
@@ -188,8 +194,16 @@ def register(app) -> None:
         return render_template("finance_dds.html", tab="dds", start=start, end=end, today=today, r=result, wallets=fl.wallets(conn),
                                opens=fl.list_open(conn), wallet_label=lambda k: fl.wallet_label(conn, k), payments=payments,
                                ledger=fl.settings(conn), names=_names(conn), view=view, cfg=finance_dds.settings(conn),
-                               expected=expected, checks=finance_dds.checks(conn, result, today),
-                               events=[e for e in finance.list_events(conn) if e["kind"] == "ledger"][:30])
+                               expected=expected, checks=finance_dds.checks(conn, result, today), b2b_due=_b2b_due(conn) if view == "summary" else None,
+                               events=[e for e in finance.list_events(conn) if e["kind"] in (("ledger", "recipient") if view == "opens" else ("ledger",))][:30],
+                               **(recipients_view(conn) if view == "opens" else {}))
+
+    def _b2b_due(conn):
+        """«Долг B2B-клиентов» of «Ожидается» (the owner 2026-12-10): the sold orders of the B2B clients not paid in full — a line for
+        reference with a link to «Ждут оплаты»; never in a sum of ДДС (a B2B payment comes into ДДС the day it is marked)."""
+        from .. import b2b_money
+        rows = b2b_money.waiting(conn)
+        return {"count": len(rows), "sum": round(sum(r["due"] for r in rows), 2)}
 
     @app.route(DDS + "/open", methods=["POST"])
     @login_required

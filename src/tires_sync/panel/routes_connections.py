@@ -121,7 +121,10 @@ def register(app) -> None:
     def connections_excluded_brands_bulk(supplier_id):
         conn = get_conn()
         _supplier_or_404(supplier_id)
-        back = "/settings/exclusions#excluded-%d" % supplier_id
+        from urllib.parse import urlencode
+        view = {k: request.form.get("view_" + k, "") for k in ("season", "studs", "r_from", "r_to")}   # the page's filter stays (2026-12-14)
+        view = urlencode({k: v for k, v in view.items() if re.fullmatch(r"[a-z]{3,8}|\d{1,2}", v)})
+        back = "/settings/exclusions%s#excluded-%d" % ("?" + view if view else "", supplier_id)
         try:
             ticked, listed = set(request.form.getlist("excluded")), set(request.form.getlist("listed"))
             prefix = "S%d:" % supplier_id if supplier_id != 1 else ""

@@ -38,6 +38,7 @@ from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_
 
 OWN, GIVEN = "m:", "a:"
 POINTS, SUPPLIER, NONE = "points", "supplier", "none"
+COMMON = "common"                     # «Общая касса»: the business's own cash, no participant's (the owner 2026-12-10)
 OUTSIDE = ""                                                         # the world outside the wallets: the clients, the services, the points
 KINDS = {"income": "приход", "expense": "расход", "transfer": "перевод"}
 RECEIPT_ARTICLE = "Переводы клиентов на карту"
@@ -81,6 +82,7 @@ def wallets(conn, names: Optional[Dict[int, str]] = None) -> List[dict]:
         out.append({"key": OWN + str(mid), "name": "%s — свои" % name})
         out.append({"key": GIVEN + str(mid), "name": "%s — выданные на расходы" % name})
     out.append({"key": POINTS, "name": "Наличные у точек"})
+    out.append({"key": COMMON, "name": "Общая касса"})
     out.append({"key": SUPPLIER, "name": "Поставщик (депозит / долг)"})
     return out
 
@@ -92,6 +94,8 @@ def wallet_label(conn, key: str, names: Optional[Dict[int, str]] = None) -> str:
         return "Не указан"
     if key == POINTS:
         return "Наличные у точек"
+    if key == COMMON:
+        return "Общая касса"
     if key == SUPPLIER:
         return "Поставщик (депозит / долг)"
     names = _members(conn) if names is None else names
@@ -561,12 +565,19 @@ def entries(conn, start: str, end: str) -> List[dict]:
         elif row["legacy"]:
             row["note"] = "до кошельков: «Кто платил»"
         out.append(row)
+    from . import finance_recipients                        # «Получатели денег»: a merged receiver, a wallet kept there (2026-12-12)
+    rc = finance_recipients.context(conn)
+    closed: Dict[str, bool] = {}
     for r in finance.list_receipts(conn, start, end):
-        owner = login_owner.get(r["receiver"])
+        if r["day"] not in closed:                           # the wallet by the kind (2026-12-14): never on a day of a closed period
+            closed[r["day"]] = finance.closed_period(conn, r["day"]) is not None
+        wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"],
+                                               None if closed[r["day"]] else rc["auto"])
         out.append({"src": "receipt", "id": r["id"], "day": r["day"], "kind": "income", "amount": r["amount"], "article": RECEIPT_ARTICLE,
-                    "account": "", "from": OUTSIDE, "to": OWN + str(owner) if owner else NONE, "order_id": r["order_id"], "comment": r["comment"],
+                    "account": "", "from": OUTSIDE, "to": wallet or NONE, "order_id": r["order_id"], "comment": r["comment"],
                     "file_id": None, "author": r["author"], "in_dds": True, "receiver": r["receiver"],
-                    "note": "" if owner else "пользователь %s не привязан к участнику" % r["receiver"]})
+                    "note": "" if wallet else "получатель %s не привязан к кошельку — выберите кошелёк: «ДДС → Кошельки → Получатели денег»"
+                    % r["receiver"]})
     for a in conn.execute("SELECT id, day, giver, holder, amount, comment, batch_id, author, file_id FROM finance_advance "
                           "WHERE deleted_at = '' AND day BETWEEN ? AND ?", (start, end)):
         row = {"src": "advance", "id": a[0], "day": a[1], "kind": "transfer", "amount": a[4], "article": ADVANCE_ARTICLE, "account": "",
@@ -858,6 +869,31 @@ def _bold(ws, row: int) -> None:
     from openpyxl.styles import Font
     for cell in ws[row]:
         cell.font = Font(bold=True)
+
+
+JOURNAL = None                         # the fields of «Выгрузить» of the journal (journal_spec)
+
+
+def journal_spec():
+    """«Журнал операций» for «Выгрузить» (export_any, the owner 2026-12-10): the columns of the file of before, in its order."""
+    from . import export_any
+    from .export_any import OFFICE, Field
+    global JOURNAL
+    if JOURNAL is None:
+        JOURNAL = export_any.Spec("fin_journal", "Журнал операций", [
+            Field(k, h, OFFICE, w) for k, h, w in (("day", "Дата", 12), ("kind", "Тип", 10), ("article", "Статья", 26), ("amount", "Сумма, ₽", 12),
+                                                  ("from", "Откуда", 28), ("to", "Куда", 28), ("account", "Аккаунт", 18), ("order", "Заказ", 8),
+                                                  ("comment", "Комментарий", 40), ("in_dds", "В ДДС", 7), ("note", "Пометка", 40), ("author", "Кто внёс", 14))],
+            filename="zhurnal")
+    return JOURNAL
+
+
+def journal_rows(rows: List[dict]):
+    """The journal's rows for the file, by day as journal_xlsx wrote them."""
+    for r in sorted(rows, key=lambda x: (x["day"], str(x["src"]), str(x["id"]))):
+        yield {"day": _ru_day(r["day"]), "kind": KINDS[r["kind"]], "article": r["article"], "amount": r["amount"], "from": r["from_name"],
+               "to": r["to_name"], "account": r["account_name"], "order": r["order_id"] or "", "comment": r["comment"],
+               "in_dds": "да" if r["in_dds"] else "нет", "note": r["note"], "author": r["author"]}
 
 
 def journal_xlsx(rows: List[dict], start: str, end: str) -> bytes:

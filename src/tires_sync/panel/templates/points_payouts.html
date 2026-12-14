@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {# «Пункты выдачи» (ТЗ 91, 95; routes_point_payouts): the ledger of the points — the fee of the issued orders, the bonuses, the KPI premiums
    and the corrections — and «Рассчитан» (a payment of the due sum: the whole, a «доплата», or a hold-back of an overpayment), «Отменить
    расчёт», «Корректировка», «Закрыть расчёт по дату». Only an account: no money moves from here.
@@ -8,6 +9,7 @@
 {% set badge = {"unpaid": "badge--warn", "paid": "badge--ok", "extra": "badge--warn", "over": "badge--err", "cash": "badge--neutral"} %}
 <header class="page-head"><div><h1>Пункты выдачи<span class="help-q" tabindex="0" data-tip="Взаиморасчёты с точками: выплаты за выдачу, бонусы (переданные клиенты, продажи с ОТХ), премии KPI и корректировки — по тем же ставкам, что «Отчёт по заказам». «Рассчитан» фиксирует, что точке заплатили (например, вычли с кассы). Если сумма заказа после расчёта выросла — «Доплата», уменьшилась или продажу отменили — «Переплата / к удержанию». Учёт ведётся с {{ ledger_from|short_dt }}.">?</span></h1></div></header>
 {% set ptab = tab %}{% include "_payouts_tabs.html" %}
+{% if xport %}<div class="row" style="justify-content:flex-end;margin-bottom:var(--s-2)" data-payout-export>{{ export_button(xport, label="Выгрузить: " ~ xport.title) }}</div>{% endif %}
 {% set hidden %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="p" value="{{ point_id or '' }}"><input type="hidden" name="pay" value="{{ pay }}"><input type="hidden" name="tab" value="{{ tab }}">{% endset %}
 
 {# ---- the filters: one place, as in «Заказы» ---- #}

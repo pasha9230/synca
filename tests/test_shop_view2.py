@@ -192,7 +192,9 @@ def test_the_icons_of_the_client(tmp_path, state):
     view(conn, "client", state)
     html = page(client)
     head = html[html.index('class="shop-top"'):html.index("</header>")]
-    assert 'data-ico title="Корзина"' in head and 'title="Личный кабинет">' in head and "<span>Личный кабинет</span>" in head and '<span class="sr-only">Выйти</span>' in head
+    assert '<span class="sr-only">Выйти</span>' in head and 'class="shop-inbox"' in head and 'class="shop-nav"' not in head
+    nav = html[html.index('class="shop-nav"'):].split("</nav>")[0]                                 # the menu on the left (2026-12-10)
+    assert "<span>Корзина</span>" in nav and "<span>Личный кабинет</span>" in nav
     rows = results(html)
     assert 'title="Зима, без шипов"' in rows and 'title="Зима, шипы"' in rows and 'class="shop-spike"' in rows and 'title="Лето"' in rows
     assert 'class="btn btn--primary btn--sm shop-buy-btn" title="В корзину"' in rows and '<span class="shop-buy-t">В корзину</span>' in rows
