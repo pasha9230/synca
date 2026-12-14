@@ -34,7 +34,6 @@ RUB_MAX = 100000
 FROM_MAX = 10000
 TAG = "Передал партнёр"
 CENT = 0.005
-_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _NUMBER = re.compile(r"^\d{1,9}(?:[.,]\d{1,2})?$")
 
@@ -351,9 +350,11 @@ def _pay(conn, login: str, month: str, raw: str, form, now: str, author: str, to
         raise ReferralError("За этот месяц выплачивать нечего.", "amount")
     if amount > owed + CENT:
         raise ReferralError("Больше, чем к выплате (за месяц и с учётом прежних переплат): %s ₽." % owed, "amount")
-    day = str(form.get("day") or "").strip() or (today or now)[:10]
-    if not _DAY.match(day):
-        raise ReferralError("Дата: ГГГГ-ММ-ДД.", "day")
+    from . import b2b_money                                     # the audit 2026-12-14 (as #282): not after today (Moscow), not before ДДС
+    try:
+        day = b2b_money._day(form.get("day"), today or now, conn)
+    except b2b_money.MoneyError as err:
+        raise ReferralError(str(err), "day")
     comment = " ".join(str(form.get("comment") or "").split())[:300]
     conn.execute("INSERT INTO b2b_referral_paid (login, month, amount, day, comment, at, author) VALUES (?, ?, ?, ?, ?, ?, ?)",
                  (login, month, amount, day, comment, now, author))
