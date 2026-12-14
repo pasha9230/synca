@@ -833,7 +833,8 @@ CREATE TABLE IF NOT EXISTS finance_card_receipt (
 CREATE INDEX IF NOT EXISTS finance_card_receipt_day ON finance_card_receipt (day);
 CREATE INDEX IF NOT EXISTS finance_card_receipt_order ON finance_card_receipt (order_id);
 -- «Предоплата» of the card (order_prepay.py, the owner 2026-12-12): how it was got (card / cash / balance), the receiver of a transfer, our
--- row of «Получено на карту» or our payment from the B2B balance, «Оплачен полностью», «Списать КМ при выдаче»
+-- row of «Получено на карту» or our payment from the B2B balance; full 1 — the whole order, 0 — «Частичная оплата» (2026-12-14); km_auto —
+-- of «Списать КМ при выдаче», removed 2026-12-14: kept, never read nor written
 CREATE TABLE IF NOT EXISTS order_prepay (
     order_id INTEGER PRIMARY KEY, way TEXT NOT NULL DEFAULT '', receiver TEXT NOT NULL DEFAULT '', receipt_id INTEGER, b2b_entry INTEGER,
     full INTEGER NOT NULL DEFAULT 0, km_auto INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
