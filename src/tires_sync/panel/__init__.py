@@ -9,7 +9,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from ..secretbox import load_box
-from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, has_right, is_agent_path
+from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, has_right, sees, is_agent_path
 
 REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_PATH")
 
@@ -111,7 +111,7 @@ def create_app(config: dict) -> Flask:
     if int(app.config.get("TRUST_PROXY", 0) or 0):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(app.config["TRUST_PROXY"]), x_proto=1)     # nginx says https: links are https
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user)
+    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user, sees=sees)
     from .. import users as _roles
     app.jinja_env.filters["role_label"] = lambda key: _roles.ROLES.get(key, key)
 
