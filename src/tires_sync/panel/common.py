@@ -399,7 +399,7 @@ SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_mov
 SECTION_OF.update(settings_modules_switch="setup")               # «Модули» (modules_hub, 2026-12-12): the switch checks the right of its own form
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(tire_spec_save="orders")                       # «Вес и объём» of the catalog card (tire_spec, 2026-12-04): the office
-SECTION_OF.update(order_partial_issue="orders")                    # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
+SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders")                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_channel_set="orders", orders_bulk_channel="orders", orders_bulk_pipeline="orders")   # «Канал продажи», «B2B» (2026-12-04)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)

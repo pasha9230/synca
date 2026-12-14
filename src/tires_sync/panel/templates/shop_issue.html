@@ -27,7 +27,7 @@
 {% elif tab == "here" %}
 <div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-start">
 <details><summary class="btn btn--primary" style="min-height:44px">Выдал покупателю</summary>
-<form method="post" action="/shop/issue/{{ c.id }}/issued" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="here"><input type="hidden" name="confirm" value="yes">
+<form method="post" action="/shop/issue/{{ c.id }}/issued" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="here"><input type="hidden" name="confirm" value="yes">{% set pr = prepay_rest(c.id) %}{% if pr %}<label class="row" style="gap:8px;align-items:center;min-height:44px" data-shop-rest><input type="checkbox" name="rest_paid" value="yes" required style="width:24px;height:24px"><span>Предоплата {{ pr.prepay|money }}, остаток {{ pr.rest|money }} — остаток получен от клиента</span></label>{% endif %}
 <p class="small" style="margin:0">Проверьте номер заказа, шины и покупателя.</p><button class="btn btn--primary" style="min-height:44px">Да, выдал</button></form></details>
 <details><summary class="btn btn--secondary" style="min-height:44px">Покупатель отказался</summary>
 <form method="post" action="/shop/issue/{{ c.id }}/refuse" class="stack" style="margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ r.token }}"><input type="hidden" name="tab" value="here">

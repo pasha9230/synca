@@ -707,15 +707,17 @@ def _not_bought_oth(conn, card: dict, stage_id: int, reason: str) -> Optional[in
     return _stage_id(conn, "oth", card)
 
 
-def apply(conn, card: dict, stage_id: int, who: str, now: str, deliver: Optional[Deliver], reason: str = "") -> Tuple[str, str]:
-    """Move the order; on the arrival at the point the client is told at once. (outcome for the log, answer for the point)."""
+def apply(conn, card: dict, stage_id: int, who: str, now: str, deliver: Optional[Deliver], reason: str = "",
+          rest_paid: bool = False) -> Tuple[str, str]:
+    """Move the order; on the arrival at the point the client is told at once. (outcome for the log, answer for the point).
+    `rest_paid`: «Выдал» of an order with «Частичная оплата» — the point confirmed the rest got (orders.move_card); a word of VK cannot."""
     try:
         changes = None
         to_oth = _not_bought_oth(conn, card, stage_id, reason)
         stage_id = to_oth or stage_id
         if (to_oth or orders.get_stage(conn, stage_id)["code"] == "cancel") and not str(card.get("cancel_reason") or "").strip():
             changes = {"cancel_reason": reason or "команда точки"}      # a word of the point into «Отмена / невыкуп» (the reason «не выкупил» only
-        moved = orders.move_card(conn, card["id"], stage_id, now, who, changes)   # for a word that led to «Отказ/невыкуп» before the merge)
+        moved = orders.move_card(conn, card["id"], stage_id, now, who, changes, rest_paid=rest_paid)   # for a word that led to «Отказ/невыкуп» before the merge)
     except OrderError as err:
         return "не выполнено: %s" % err, "Не получилось: %s" % err
     stage = orders.get_stage(conn, stage_id)

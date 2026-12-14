@@ -101,6 +101,13 @@ def register(app) -> None:
         return info
     app.jinja_env.globals["prepay_info"] = prepay_info
 
+    def prepay_rest(card_id):
+        """«Частичная оплата» (order_prepay, the owner 2026-12-14): {"prepay", "rest"} while the client owes the rest of an open order, else
+        None. For everyone who sees the order (the point too: it takes the rest at the issue)."""
+        from .. import order_prepay
+        return order_prepay.rests(get_conn(), [card_id]).get(int(card_id))
+    app.jinja_env.globals["prepay_rest"] = prepay_rest
+
     @app.route(PAGE)
     @login_required
     def finance_page():
