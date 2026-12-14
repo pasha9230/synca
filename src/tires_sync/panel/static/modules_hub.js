@@ -65,7 +65,7 @@
       apply();
     });
   });
-  if (box) box.addEventListener("input", apply);
+  if (box) { box.addEventListener("input", apply); if (box.value) apply(); }   // the browser may bring the text back («Назад»)
   // a link to a row (#m-…) without ?tab=: open the tab of that row
   var hash = location.hash && document.getElementById(location.hash.slice(1));
   if (hash) {

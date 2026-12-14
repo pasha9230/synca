@@ -212,10 +212,6 @@ def tab_slug(value) -> str:
     return value if value in dict(TABS) else TABS[0][0]
 
 
-def grouped(rows: List[dict]) -> List[dict]:
-    return [{"name": name, "rows": [r for r in rows if r["group"] == name]} for name in GROUPS if any(r["group"] == name for r in rows)]
-
-
 # ---- the switch: the same function as its own page --------------------------------------------------------------------------------------
 
 def _num(value) -> str:
