@@ -24,6 +24,7 @@
 <nav class="tabs o2-tabs o2-anchors" aria-label="Разделы карточки"><a class="is-active" href="#o2-main">Обзор</a><a href="#o2-orders">Заказы <span class="badge badge--neutral">{{ entity.purchases|length }}</span></a><a href="#o2-chats">Чаты <span class="badge badge--neutral">{{ entity.chats|length }}</span></a><a href="#o2-calls">Звонки <span class="badge badge--neutral">{{ entity.calls|length }}</span></a>{% if not narrow %}<a href="#o2-touch">Обращения</a><a href="#o2-log">События</a>{% endif %}{% if dups or joined or edit %}<a href="#o2-merge">Склейка{% if dups %} <span class="badge badge--warn">{{ dups|length }}</span>{% endif %}</a>{% endif %}</nav>
 <div class="o2-client-cols"><div class="o2-client-side" id="o2-main">
 <section class="card card-body">{{ entity_ui.fields(entity.fields) }}</section>
+{% if debt and debt.total %}{% include "_client_debt.html" %}{% endif %}
 {% if not narrow %}<section class="card card-body">
 {% if edit %}<form method="post" action="/clients/{{ c.id }}/save" class="stack">{{ csrf }}
 <label class="field"><span class="label">Имя</span><input class="input" name="name" value="{{ c.name }}" maxlength="120"></label>

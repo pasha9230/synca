@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{# «Частичная оплата» (order_prepay, the owner 2026-12-14): «Выполнено» of an order whose client owes the rest waits for this answer;
+   «Да, остаток получен» sends the move with rest_paid=yes (routes_orders.order_move), «Отмена» changes nothing. #}
+{% block title %}Остаток получен? · Заказ № {{ label }} · Tires Sync{% endblock %}
+{% block content %}
+<section class="card card-body stack" style="max-width:560px;margin:16px auto" data-rest-confirm="{{ card.id }}">
+<h1 style="font-size:20px;margin:0">Заказ № {{ label }} → «{{ stage.name }}»</h1>
+<p style="font-size:17px;margin:0"><b>Предоплата {{ rest.prepay|money }}, остаток {{ rest.rest|money }}</b> — получили остаток от клиента?</p>
+<p class="small muted" style="margin:0">После подтверждения остаток считается оплаченным при продаже (наличные у точки), долг клиента по заказу — 0.</p>
+<div class="row" style="gap:8px;flex-wrap:wrap">
+<form method="post" action="/orders/{{ card.id }}/move" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ stage.id }}"><input type="hidden" name="rest_paid" value="yes"><button class="btn btn--primary" style="min-height:48px" data-rest-yes>Да, остаток получен</button></form>
+<a class="btn btn--secondary" style="min-height:48px" href="/orders/{{ card.id }}" data-rest-cancel>Отмена</a>
+</div>
+</section>
+{% endblock %}
