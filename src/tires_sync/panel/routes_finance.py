@@ -75,6 +75,19 @@ def register(app) -> None:
         return info
     app.jinja_env.globals["card_receipts"] = card_receipts
 
+    def prepay_info(card_id):
+        """For the order's card: how «Предоплата» was got (order_prepay); the owner and the partner only (the money right)."""
+        if current_user()["role"] not in ROLES:
+            return None
+        from .. import b2b_money, finance_recipients, order_prepay
+        conn = get_conn()
+        info = order_prepay.get(conn, card_id)
+        login = b2b_money.login_of_order(conn, card_id)
+        info.update(ways=order_prepay.WAYS, b2b=bool(login), balance=b2b_money.balance(conn, login) if login else None,
+                    receivers=finance_recipients.choices(conn, current_app.config["AUTHOR"], info["receiver"]))
+        return info
+    app.jinja_env.globals["prepay_info"] = prepay_info
+
     @app.route(PAGE)
     @login_required
     def finance_page():

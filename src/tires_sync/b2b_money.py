@@ -193,8 +193,9 @@ def _outside(conn, ids: List[int], total: float, cancelled: bool) -> float:
                                   % marks, ids).fetchone()[0] or 0)
     if cancelled:
         return _round(receipts)
-    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s)" % marks,
-                                ids).fetchone()[0] or 0)
+    prepay = float(conn.execute("SELECT COALESCE(SUM(prepay_amount), 0) FROM order_card WHERE prepay = 1 AND id IN (%s) AND id NOT IN "
+                                "(SELECT order_id FROM order_prepay WHERE way = 'balance')" % marks, ids).fetchone()[0] or 0)
+    # «С баланса B2B-клиента» (order_prepay, 2026-12-12): the card's sum is that payment from the balance, counted in b2b_money already
     return _round(receipts + max(0.0, min(prepay, float(total)) - receipts))
 
 
