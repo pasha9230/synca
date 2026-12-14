@@ -29,7 +29,7 @@
 <p><a class="shop-buyer-open" href="#ph-{{ loop.index }}">{{ facts(r) }}</a></p>
 <p>{{ r.qty }} шт.{% if r.price is not none %} · <b>{{ r.price|money }}</b> за шт. · {{ (r.price * r.qty)|money }} за {{ r.qty }} шт.{% endif %}</p>
 {% if r.gone %}<p class="badge badge--err">нет в наличии</p>{% elif r.few %}<p class="badge badge--warn" data-few>{{ r.few }}</p>{% endif %}
-{% if not r.gone %}<div class="shop-buyer-want"><label class="shop-check"><input type="checkbox" name="want" value="{{ r.pos }}" form="want-form"{% if one or (r.pos|string) in picked %} checked{% endif %} data-want> Хочу эту</label>
+{% if not r.gone %}<div class="shop-buyer-want"><label class="shop-check"><input type="checkbox" class="chk-sq" name="want" value="{{ r.pos }}" form="want-form"{% if one or (r.pos|string) in picked %} checked{% endif %} data-want> Хочу эту</label>
 <label class="field shop-buyer-qty"><span class="label">Кол-во, шт.</span><input class="input input--num" type="number" name="qty_{{ r.pos }}" form="want-form" min="1" max="100" inputmode="numeric" value="{{ v.get('qty_%s' % r.pos, r.qty) }}"></label></div>{% endif %}
 </div></article>{% endfor %}
 {# the big view of each tyre: the photo, its card, ← → to the next one (:target, no script) #}

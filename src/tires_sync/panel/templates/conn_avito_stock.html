@@ -29,7 +29,7 @@
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="table-x"><table class="table">
 <thead><tr><th><input type="checkbox" checked data-check-all="ad" title="Выбрать все" aria-label="Выбрать все"></th><th>Код</th><th>Id объявления</th><th>На Авито (проверка)</th><th>Отправляли</th><th>Станет</th></tr></thead>
-<tbody>{% for r in p.rows %}<tr><td><input type="checkbox" name="ad" value="{{ r.ad_id }}" checked></td><td>{{ r.code }}</td><td>{{ r.ad_id }}{% if r.no_item %} <span class="small muted">(номер на Авито узнаем при отправке)</span>{% endif %}</td>
+<tbody>{% for r in p.rows %}<tr><td><input type="checkbox" class="chk-sq" name="ad" value="{{ r.ad_id }}" checked></td><td>{{ r.code }}</td><td>{{ r.ad_id }}{% if r.no_item %} <span class="small muted">(номер на Авито узнаем при отправке)</span>{% endif %}</td>
 <td>{% if r.unlimited %}без ограничения{% elif r.avito is not none %}{{ r.avito }}{% else %}—{% endif %}</td><td>{{ r.last if r.last is not none else "—" }}</td><td><b>{{ r.target }}</b>{% if r.gone %} <span class="small muted">(снято из фида)</span>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
 {% if can_send %}<div class="row" style="gap:var(--s-2);margin-top:var(--s-3)"><button class="btn btn--primary"{% if cfg.mode == "off" or p.stale or (job and job.running) %} disabled{% endif %}>Передать выбранные</button><span class="small muted">Уходит только число «в наличии», объявления не меняются. Число берётся на момент отправки.</span></div>{% endif %}
@@ -74,7 +74,7 @@
 <div class="card-head"><h3>Несколько аккаунтов сразу</h3></div>
 <div class="card-body"><div class="table-x"><table class="table">
 <thead><tr><th></th><th>Аккаунт</th><th>Остатки</th><th>Последняя отправка</th></tr></thead>
-<tbody>{% for acc in accounts %}<tr><td><input type="checkbox" name="account" value="{{ acc.id }}"{% if acc.stock.mode != "off" %} checked{% endif %}></td><td><a href="/connections/avito/{{ acc.id }}/stock">{{ acc.label }}</a></td><td>{{ mode_labels[acc.stock.mode] }}{% if not acc.live %} · публикация выключена{% endif %}</td><td>{{ acc.summary.last_at|short_dt if acc.summary.last_at else "—" }}</td></tr>{% endfor %}</tbody>
+<tbody>{% for acc in accounts %}<tr><td><input type="checkbox" class="chk-sq" name="account" value="{{ acc.id }}"{% if acc.stock.mode != "off" %} checked{% endif %}></td><td><a href="/connections/avito/{{ acc.id }}/stock">{{ acc.label }}</a></td><td>{{ mode_labels[acc.stock.mode] }}{% if not acc.live %} · публикация выключена{% endif %}</td><td>{{ acc.summary.last_at|short_dt if acc.summary.last_at else "—" }}</td></tr>{% endfor %}</tbody>
 </table></div></div>
 <div class="card-foot"><button class="btn btn--secondary" name="action" value="check">Проверить выбранные</button><button class="btn btn--primary" name="action" value="push">Передать остатки выбранным</button><span class="small muted">Отправка — только включённым аккаунтам и только изменившиеся числа.</span></div>
 </form>

@@ -15,7 +15,7 @@
 {% if may_group %}<details class="tm-new"><summary class="btn btn--secondary btn--sm">Новая группа</summary>
 <form method="post" action="/team/group" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Название</span><input class="input" name="title" maxlength="60" required></label>
-<fieldset class="tm-people"><legend class="label">Участники</legend>{% for p in people %}<label class="tm-check"><input type="checkbox" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% endfor %}</fieldset>
+<fieldset class="tm-people"><legend class="label">Участники</legend>{% for p in people %}<label class="tm-check"><input type="checkbox" class="chk-sq" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% endfor %}</fieldset>
 <label class="tm-check"><input type="checkbox" name="admins_only" value="1"> Только администраторы пишут (новости)</label>
 <button class="btn btn--primary btn--sm">Создать группу</button></form></details>{% endif %}
 <nav class="tm-chats">{% for c in chats %}<a class="tm-chat{% if opened and opened.id == c.id %} is-active{% endif %}" href="/team/{{ c.id }}" data-chat="{{ c.id }}">
@@ -47,7 +47,7 @@
 {% if opened.kind == "point" %}<p class="muted xs">Участники считаются сами: администраторы и менеджеры точки. Чат не удаляется.</p>{% endif %}
 {% if opened.manage and opened.kind == "group" %}
 <form method="post" action="/team/{{ opened.id }}/members/add" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<fieldset class="tm-people"><legend class="label">Добавить</legend>{% set inside = opened.members|map(attribute="login")|list %}{% for p in people if p.login not in inside %}<label class="tm-check"><input type="checkbox" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% else %}<span class="muted xs">Все уже в группе.</span>{% endfor %}</fieldset>
+<fieldset class="tm-people"><legend class="label">Добавить</legend>{% set inside = opened.members|map(attribute="login")|list %}{% for p in people if p.login not in inside %}<label class="tm-check"><input type="checkbox" class="chk-sq" name="members" value="{{ p.login }}"> {{ p.name }} <span class="muted xs">{{ roles_names.get(p.role, p.role) }}{% if p.point_id and points.get(p.point_id) %} «{{ points[p.point_id] }}»{% endif %}</span></label>{% else %}<span class="muted xs">Все уже в группе.</span>{% endfor %}</fieldset>
 <button class="btn btn--secondary btn--sm">Добавить</button></form>
 <form method="post" action="/team/{{ opened.id }}/settings" class="tm-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Название</span><input class="input" name="title" maxlength="60" value="{{ opened.title }}" required></label>

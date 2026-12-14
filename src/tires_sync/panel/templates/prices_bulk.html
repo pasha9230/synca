@@ -40,7 +40,7 @@
 <label><input type="radio" name="side" value="up" checked> наценка (+)</label><label><input type="radio" name="side" value="down"> уценка (−)</label>
 <label><input type="radio" name="unit" value="pct" checked> в %</label><label><input type="radio" name="unit" value="rub"> в ₽</label>
 <input class="input input--num" name="value" inputmode="decimal" placeholder="5" aria-label="Сколько" style="max-width:90px"></div>
-<div>Аккаунты: {% for a in accounts %}<label><input type="checkbox" name="a" value="{{ a.id }}"{% if loop.first %} checked{% endif %}> {{ a.name }}</label> {% endfor %}</div>
+<div>Аккаунты: {% for a in accounts %}<label><input type="checkbox" class="chk-sq" name="a" value="{{ a.id }}"{% if loop.first %} checked{% endif %}> {{ a.name }}</label> {% endfor %}</div>
 <div class="row" style="gap:var(--s-2)"><button class="btn btn--primary" name="action" value="set">Показать «было → станет»</button><button class="btn btn--secondary" name="action" value="clear">Вернуть цену по настройкам</button></div>
 <p class="muted xs">Дальше — как «Своя цена выбранным» в каталоге: «было → станет», черновик и «Применить» с проверками.</p></form>{% endif %}
 <div class="table-x"><table class="table"><thead><tr><th>Позиция</th><th>Код</th><th class="num">Остаток</th><th class="num">Закупка</th></tr></thead><tbody>

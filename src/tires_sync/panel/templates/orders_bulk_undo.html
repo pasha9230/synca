@@ -11,7 +11,7 @@
 </div></section>
 {% if plan.ok %}<section class="card"><div class="table-wrap"><table class="table">
 <thead><tr><th></th><th>Заказ</th><th>Вернётся на этап</th></tr></thead><tbody>
-{% for line in plan.ok %}<tr><td><input type="checkbox" name="id" value="{{ line.card.id }}"{% if not line.first %} checked{% endif %} aria-label="Заказ №{{ line.card.id }}"></td><td><a href="/orders/{{ line.card.id }}">№{{ line.card.id }}</a> {{ line.card.client_name or (line.card.client_phone|phone) }}</td><td>{{ line.back.name }}</td></tr>{% endfor %}
+{% for line in plan.ok %}<tr><td><input type="checkbox" class="chk-sq" name="id" value="{{ line.card.id }}"{% if not line.first %} checked{% endif %} aria-label="Заказ №{{ line.card.id }}"></td><td><a href="/orders/{{ line.card.id }}">№{{ line.card.id }}</a> {{ line.card.client_name or (line.card.client_phone|phone) }}</td><td>{{ line.back.name }}</td></tr>{% endfor %}
 </tbody></table></div></section>{% endif %}
 </form>{% endif %}
 {% if plan.skip %}<section class="card"><div class="card-body"><h2>Не вернутся</h2></div><div class="table-wrap"><table class="table">
