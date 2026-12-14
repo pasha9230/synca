@@ -101,7 +101,8 @@ def _add_tag(conn, card_id: int) -> None:
         conn.execute("UPDATE order_card SET tags = ? WHERE id = ?", (",".join(tags + [TAG]), card_id))
 
 
-def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None) -> int:
+def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None,
+          rest_paid: bool = False) -> int:
     """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
     `client_phone`: the client of the rest, only when typed in the window (the owner 2026-12-04: none by default; a sale from «На ОТХ»
     needs no buyer's name nor phone, orders.missing_for). A phone typed holds the client's new orders of the point while the rest is open
@@ -170,7 +171,7 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         if card["stage"]["code"] in order_manager.ARRIVE_FROM:       # given straight from the way (as order_manager.apply says)
             orders.add_event(conn, card["id"], now, author, "point", "Заказ выдан, минуя «%s» (был на этапе «%s»)" % (
                 orders.stage_name(conn, "at_point"), card["stage"]["name"]))
-        if not orders.move_card(conn, card["id"], done["id"], now, author, fire_rules=False, commit=False):
+        if not orders.move_card(conn, card["id"], done["id"], now, author, fire_rules=False, commit=False, rest_paid=rest_paid):
             raise PartialError("Заказ только что перенесли: обновите страницу.")
         order_sheet.enroll(conn, new, now)
     except orders.OrderError as err:

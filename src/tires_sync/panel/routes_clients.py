@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from flask import abort, flash, redirect, render_template, request
 
+from .. import order_prepay
 from .. import clients, clients_export, connections, custom_fields, order_manager
 from . import export_view
 from .common import author, can, get_conn, has_right, now_iso, own_point, point_account
@@ -91,6 +92,7 @@ def register(app) -> None:
         return render_template(office_page("client.html"), c=client, entity=clients.card_view(conn, client, accounts, bought, can("chats")),
                                handed_calls=order_manager.handed_calls(conn, [k["id"] for k in client.get("calls") or []]),
                                dups=dups, dup_names=names, joined=clients.merged_from(conn, client_id), PRAGMATIC=clients.PRAGMATIC,
+                               debt=order_prepay.client_debt(conn, client_id),             # «Частичная оплата» (2026-12-14)
                                HANDED=clients.HANDED, GAP=clients.NEW_INQUIRY_GAP_HOURS)
 
     def _back(client_id):

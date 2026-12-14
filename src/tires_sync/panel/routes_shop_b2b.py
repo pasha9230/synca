@@ -182,7 +182,8 @@ def register(app) -> None:
         try:
             from . import routes_vk
             _send, deliver, notify = routes_vk.channel(current_app, conn, now)
-            outcome, answer, ok = mp.act(conn, card, action, author(), now, deliver, notify, mp._tell(conn, now), reason)
+            outcome, answer, ok = mp.act(conn, card, action, author(), now, deliver, notify, mp._tell(conn, now), reason,
+                                         rest_paid=request.form.get("rest_paid") == "yes")     # «Частичная оплата» (2026-12-14)
         except Exception:                                    # noqa: BLE001 - the press must not stay «обрабатывается»
             conn.rollback()
             current_app.logger.exception("«Выдача» of a client: %s of order %s failed", action, card_id)

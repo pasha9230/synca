@@ -484,6 +484,8 @@ def register(app) -> None:
                 order_search.write_notes(conn, chat["order_id"], order_search.notes(found, "item"), stamp, author())
                 conn.commit()
             flash("В заказ №%d добавлено: %s." % (chat["order_id"], args.get("name") or goods_id), "ok")
+            from .routes_orders import prepay_follow                 # a whole prepayment follows the sum (2026-12-14)
+            prepay_follow(conn, chat["order_id"])
             if found is not None and found.how == "base":           # the office's page: the stock of the supplier is to check
                 flash("Позиции «%s» нет в выгрузке поставщика сегодня: проверьте наличие у поставщика перед заказом." % args["name"][:120], "error")
             if found is not None and found.warning():

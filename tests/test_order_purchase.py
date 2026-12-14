@@ -50,8 +50,8 @@ def test_a_hand_purchase_is_saved_by_the_row_button_marked_journaled_and_audited
     r = post(client, "/orders/%d/items/%d/update" % (cid, item["id"]), tok, qty="4", sale_unit="11340", supplier_price="4.750,50")
     assert r.status_code == 302
     item = items(conn, cid)["100"]
-    assert (item["supplier_price"], item["purchase_manual"], item["qty"]) == (4750.5, 1, 4)
-    assert audit(conn)[-1] == {"order": cid, "item": item["id"], "from": UNLOAD_PRICE, "to": 4750.5, "source": "manual"}
+    assert (item["supplier_price"], item["purchase_manual"], item["qty"]) == (4750.5, 2, 4)
+    assert audit(conn)[-1] == {"order": cid, "item": item["id"], "from": UNLOAD_PRICE, "to": 4750.5, "source": "manual", "mark": 0}
     events = [e["text"] for e in orders.list_events(conn, cid)]
     assert any("Закупка" in t and "вручную" in t for t in events) and not any("4750" in t or "4 750" in t for t in events)   # the journal names no money
     assert "вручную" in card_html(client, cid)
@@ -75,7 +75,7 @@ def test_the_webmim_number_refreshes_the_purchase_from_the_unload_but_keeps_the_
     conn.commit()
     post(client, "/orders/%d/save" % cid, tok, webmim_number="5000300")
     got = items(conn, cid)
-    assert (got["100"]["supplier_price"], got["100"]["purchase_manual"]) == (4100.0, 1)                       # the hand price stays
+    assert (got["100"]["supplier_price"], got["100"]["purchase_manual"]) == (4100.0, 2)                       # the hand price stays
     assert (got["101"]["supplier_price"], got["101"]["purchase_manual"]) == (UNLOAD_PRICE, 0)
     assert audit(conn)[-1] == {"order": cid, "item": second["id"], "from": 3900.0, "to": UNLOAD_PRICE, "source": "unload"}
     assert any("WebMIM" in e["text"] and "Закупка" in e["text"] for e in orders.list_events(conn, cid))

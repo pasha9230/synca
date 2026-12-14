@@ -1,0 +1,4 @@
+{# «Долг клиента» of the CRM card (order_prepay.client_debt, the owner 2026-12-14): the rests of his open orders with «Частичная оплата»;
+   the point takes each rest at the issue and confirms it — then the order's debt is 0. #}
+<section class="card card-body" data-client-debt><p style="margin:0"><span class="badge badge--err">Долг клиента по заказам: {{ debt.total|money }}</span>
+<span class="small muted">{% for o in debt.orders %}<a href="/orders/{{ o.id }}">заказ №{{ o.id }}</a> — {{ o.debt|money }}{{ "; " if not loop.last }}{% endfor %}. Остаток получают при выдаче.</span></p></section>

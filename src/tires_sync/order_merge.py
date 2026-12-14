@@ -260,7 +260,7 @@ def _items_in(conn, source: dict, new: int, merge_id: int, now: str, author: str
             "fee_pct, promo_pct, purchase_manual) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (new, item["goods_id"], item["code"], item["name"], item["brand_key"], item["season"], item["diameter"], item["territory"], pieces,
              float(item["supplier_price"]), float(item["sale_unit"]), json.dumps(item["terms"] or {}, ensure_ascii=False), float(item["fee_pct"]),
-             float(item["promo_pct"]), 1 if oth or placed or item["purchase_manual"] else 0))     # not ordered yet: WebMIM gives its purchase
+             float(item["promo_pct"]), max(int(item["purchase_manual"] or 0), 1) if oth or placed or item["purchase_manual"] else 0))     # not ordered yet: WebMIM gives its purchase; a hand one (2) stays hand
         conn.execute("INSERT INTO order_merge_item (item_id, merge_id, from_item, from_order, qty, oth) VALUES (?,?,?,?,?,?)",
                      (cur.lastrowid, merge_id, item["id"], source["id"], pieces, 1 if oth else 0))
         if oth:                                                         # «с ОТХ» as a take: the stock, the chain, «Б» of the table

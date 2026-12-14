@@ -23,6 +23,8 @@
 <p class="sub" style="margin:4px 0 8px">Клиент в заказе с остатком — необязательно (остаток на ОТХ можно продать и без имени и телефона):</p>
 <label class="field"><span class="label">Имя</span><input class="input" name="name" maxlength="200" autocomplete="off" value="{{ name or '' }}"></label>
 <label class="field"><span class="label">Телефон</span><input class="input" type="tel" name="phone" inputmode="tel" autocomplete="off" maxlength="30" value="{{ phone or '' }}"></label>
+{% set pr = prepay_rest(card.id) %}{% if pr %}<div data-partial-rest style="margin:4px 0 10px;padding:10px;border-radius:8px;background:var(--warn-50,#fff7e6)"><p class="sub" style="margin:0 0 6px"><b>Предоплата {{ pr.prepay|money }}, остаток по всему заказу {{ pr.rest|money }}.</b> Получите с клиента сумму выданных шин минус предоплату.</p>
+<label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="rest_paid" value="yes" required style="width:24px;height:24px"><span>Остаток получен от клиента</span></label></div>{% endif %}
 <div class="mp-confirm-acts"><button class="btn btn--primary" data-partial-yes>Выдал часть</button><a class="btn btn--secondary" href="{{ back }}">Отмена</a></div>
 </form>
 </section>
