@@ -275,7 +275,7 @@ def save(conn, rows: List[dict], main_login: str, now: str, author: str) -> int:
             _upsert(conn, key, now, author, name=own)
             texts.append("имя «%s» → «%s»" % (old.get("name") or item["base"], own or item["base"]))
         hidden = bool(r.get("hidden"))
-        if hidden != bool(old.get("hidden")) and (item["active"] or not hidden):
+        if hidden != bool(old.get("hidden")) and item["active"]:            # a switched-off user is hidden anyway
             _upsert(conn, key, now, author, hidden=int(hidden))
             texts.append("скрыт" if hidden else "снова в списке")
         merge = str(r.get("merged_into") or "")
