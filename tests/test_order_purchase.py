@@ -51,7 +51,7 @@ def test_a_hand_purchase_is_saved_by_the_row_button_marked_journaled_and_audited
     assert r.status_code == 302
     item = items(conn, cid)["100"]
     assert (item["supplier_price"], item["purchase_manual"], item["qty"]) == (4750.5, 2, 4)
-    assert audit(conn)[-1] == {"order": cid, "item": item["id"], "from": UNLOAD_PRICE, "to": 4750.5, "source": "manual"}
+    assert audit(conn)[-1] == {"order": cid, "item": item["id"], "from": UNLOAD_PRICE, "to": 4750.5, "source": "manual", "mark": 0}
     events = [e["text"] for e in orders.list_events(conn, cid)]
     assert any("Закупка" in t and "вручную" in t for t in events) and not any("4750" in t or "4 750" in t for t in events)   # the journal names no money
     assert "вручную" in card_html(client, cid)

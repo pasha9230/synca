@@ -70,6 +70,26 @@ def test_set_and_reset_change_the_purchase_mark_it_and_journal_was_and_now(tmp_p
     assert actions == ["manual", "manual", "auto_back"]
 
 
+def test_reset_of_a_position_kept_from_another_order_keeps_it_off_webmim(tmp_path):
+    """Ревью #277: позиция «с ОТХ» / из объединения (пометка 1, закупка из исходного заказа) → закупка вручную → «Вернуть автоматическую»:
+    возвращается прежняя закупка И пометка 1 — WebMIM её снова не переписывает."""
+    conn = order_db(tmp_path)
+    cid = order(conn)
+    item = orders.get_card(conn, cid)["items"][0]
+    conn.execute("UPDATE order_item SET supplier_price = 6500, purchase_manual = 1 WHERE id = ?", (item["id"],))
+    conn.commit()
+    orders.set_purchase(conn, item["id"], "7000", NOW, "owner")
+    orders.set_purchase(conn, item["id"], "7100", NOW, "owner")
+    assert orders.auto_purchase(conn, item["id"]) == 6500.0
+    assert orders.reset_purchase(conn, item["id"], NOW, "owner") == {"price": 6500.0}
+    row = conn.execute("SELECT supplier_price, purchase_manual FROM order_item WHERE id = ?", (item["id"],)).fetchone()
+    assert tuple(row) == (6500.0, 1)
+    assert orders.refresh_purchase(conn, cid, {"G1": 9100.0}, "unload", NOW, "owner") == 0
+    assert orders.get_card(conn, cid)["items"][0]["supplier_price"] == 6500.0
+    orders.set_purchase(conn, item["id"], "7200", NOW, "owner")                  # a second hand run starts from 6 500 again
+    assert orders.auto_purchase(conn, item["id"]) == 6500.0
+
+
 def test_webmim_keeps_off_a_hand_purchase(tmp_path):
     conn = order_db(tmp_path)
     cid = order(conn)
@@ -151,6 +171,10 @@ def test_the_right_is_money_plus_the_function_partner_yes_operator_no_and_the_jo
     r = partner.post("/orders/%d/items/%d/purchase" % (cid, item["id"]), data={"csrf": "tok", "supplier_price": "4200"}, headers=FETCH)
     assert r.status_code == 200 and items(conn, cid)["100"]["supplier_price"] == 4200.0
     chats, _ = person(app, "chats")
+    body = card_html(chats, cid)
+    assert "Закупка «" not in body and "4 200" not in body and "4 100" not in body
+    from tires_sync import order_manager
+    monkeypatch.setattr(order_manager, "take", lambda *a, **k: True)          # «взяли в работу» on opening: the journal read again
     body = card_html(chats, cid)
     assert "Закупка «" not in body and "4 200" not in body and "4 100" not in body
     r = chats.post("/orders/%d/items/%d/purchase" % (cid, item["id"]), data={"csrf": "tok", "supplier_price": "1"}, headers=FETCH)

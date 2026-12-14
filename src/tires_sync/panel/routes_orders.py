@@ -1669,17 +1669,20 @@ def register(app) -> None:
         part = request.args.get("tab") if request.args.get("tab") in ORDER_PARTS else ""
         events = orders.list_events(conn, card_id)
         newest = events[0]["id"] if events else None                     # the journal is read up to its newest record, a hidden one too
-        if not sees("purchase"):                                         # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
-            events = [e for e in events if e["kind"] != "purchase"]
-        if own_point() is not None:                                      # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
-            events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
-            events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+        def seen_events(events):
+            if not sees("purchase"):                                     # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
+                events = [e for e in events if e["kind"] != "purchase"]
+            if own_point() is not None:                                  # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
+                events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
+                events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
+            return events
+        events = seen_events(events)
         acting = from_panel()                                            # sent from another site: the page only
         if newest is not None and acting:                                # the user has seen the journal up to the newest record
             order_alerts.mark_seen(conn, session["user"], card_id, local_iso(), newest)
             conn.commit()
         if acting and own_point() is None and can("orders", "edit") and manager.take(conn, card_id, "открыл заказ", session["user"], local_iso()):     # «взяли в работу»
-            events = orders.list_events(conn, card_id)
+            events = seen_events(orders.list_events(conn, card_id))     # the same filters again (the purchase never leaks)
         tasks = [t for t in engine.list_tasks(conn, card_id, ("pending", "error", "running")) if t["kind"] != "message"]   # messages: their window
         offer = take_offer(card_id)
         messages = messages_view(conn, card_id, vk_sender(conn, quiet=True) is not None) if own_point() is None else []      # points: none
