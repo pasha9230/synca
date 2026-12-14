@@ -117,7 +117,7 @@ def test_the_field_saves_again_what_was_typed_while_saving():
     js = (ROOT / "src/tires_sync/panel/static/app.js").read_text(encoding="utf-8")
     block = js[js.index("// 13c) Позиция заказа"):js.index("// 13d) Возврат")]
     assert "Сохраним после текущего" in block                       # a change while saving is not dropped silently
-    assert "if (now !== sent) save()" in block                       # the latest value is sent once the first answer is in
+    assert "pending = true" in block and "var again = pending && unit.value.trim() !== sent" in block   # only a left field is sent again
     assert "if (!typed) { unit.value = shown" in block               # the answer never overwrites what is being typed
     assert "Сохранено ✓" in block
 

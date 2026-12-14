@@ -1392,6 +1392,7 @@ def reset_purchase(conn, item_id, now: str, author: str, today: Optional[str] = 
 def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: str, author: str) -> int:
     """The purchase of the positions from WebMIM (prices: goods_id → the price of one). Keeps the hand ones, the positions WebMIM does not name and
     an order with a recorded sale (its money is in «Продажи» already). Returns how many positions changed."""
+    conn.execute("UPDATE order_card SET id = id WHERE id = ?", (card_id,))     # the write lock first: a sale of a moment ago is seen (2026-12-14)
     if json.loads(_row(conn, card_id)["sale_ids"] or "[]"):
         return 0
     changed = 0
@@ -1403,9 +1404,6 @@ def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: 
         conn.execute("UPDATE order_item SET supplier_price = ? WHERE id = ?", (float(price), item_id))
         _purchase_audit(conn, now, author, card_id, item_id, float(before), float(price), source)
         changed += 1
-    if changed and json.loads(_row(conn, card_id)["sale_ids"] or "[]"):    # a sale recorded meanwhile: its money stays as written
-        conn.rollback()
-        return 0
     if changed:
         add_event(conn, card_id, now, author, "item", "Закупка обновлена по заказу WebMIM (%s): позиций %d" % (PURCHASE_SOURCES.get(source, source), changed))
     conn.commit()

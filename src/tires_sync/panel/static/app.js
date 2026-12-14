@@ -1474,7 +1474,7 @@
   //      «Сохранено» рядом, ошибка — текстом, значение возвращается; без скрипта — кнопка «Сохранить закупку»
   document.querySelectorAll("[data-buy]").forEach(function (buy) {
     var unit = buy.querySelector("[data-buy-unit]"), qty = document.querySelector('input[name="qty"][form="' + buy.getAttribute("data-buy-qty-form") + '"]');
-    var state = buy.querySelector("[data-buy-state]"), btn = buy.querySelector("[data-buy-btn]"), busy = false;
+    var state = buy.querySelector("[data-buy-state]"), btn = buy.querySelector("[data-buy-btn]"), busy = false, pending = false;
     function recount() {
       var n = qty ? parseInt(qty.value, 10) : NaN, price = unit ? typedAmount(unit.value) : NaN;
       buy.querySelector("[data-buy-qty]").textContent = isFinite(n) && n > 0 ? n : "?";
@@ -1490,19 +1490,19 @@
     function say(text, bad) { if (state) { state.textContent = text; state.style.color = bad ? "var(--danger, #b42318)" : "var(--ok, #067647)"; } }
     function save() {
       var value = unit.value.trim();
-      if (busy) { say("Сохраним после текущего…", false); return; }      // the answer re-sends the latest value (2026-12-14)
+      if (busy) { pending = true; say("Сохраним после текущего…", false); return; }   // a left field: the answer re-sends it (2026-12-14)
       if (value === unit.getAttribute("data-buy-was")) return;
       if (!value) { unit.value = unit.getAttribute("data-buy-was"); recount(); say("Закупку нельзя оставить пустой", true); return; }
       busy = true; say("Сохраняем…", false);
       var sent = value, data = new FormData(form); data.append("supplier_price", value);
-      function done() { busy = false; var now = unit.value.trim(); if (now !== sent) save(); return now !== sent; }    // typed meanwhile: save it too
+      function done() { busy = false; var again = pending && unit.value.trim() !== sent; pending = false; if (again) save(); }    // left meanwhile: save it too
       fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
         .then(function (r) { return r.json(); })
         .then(function (res) {
           var typed = unit.value.trim() !== sent;
           if (!res.ok) {
             if (!typed) { unit.value = unit.getAttribute("data-buy-was"); recount(); }
-            say(res.text || "Не сохранено", true); if (typed) done(); else busy = false; return;
+            say(res.text || "Не сохранено", true); done(); return;
           }
           if (typeof res.price === "number") {
             var shown = String(Math.round(res.price * 100) / 100).replace(".", ",");
