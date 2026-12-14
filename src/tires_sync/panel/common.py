@@ -511,6 +511,9 @@ NEEDS.update(settings_calc_terms_recount="money")
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
                   finance_card_save="orders", finance_card_delete="orders")
 NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")
+# «Получатели денег» (finance_recipients, the owner 2026-12-12): as «Получено на карту»; the views let the administrator only
+SECTION_OF.update(finance_recipients_save="orders", finance_recipients_add="orders", finance_recipients_remove="orders")
+NEEDS.update(finance_recipients_save="money", finance_recipients_add="money", finance_recipients_remove="money")
 SECTION_OF.update(finance_file_page="analytics", finance_file_open="analytics", finance_file_upload="orders", finance_file_calc="orders",
                   finance_file_save="orders", finance_file_delete="orders")             # «Расчёт по файлу»: as the rest of «Финансы»
 NEEDS.update(finance_file_upload="money", finance_file_calc="money", finance_file_save="money", finance_file_delete="money")

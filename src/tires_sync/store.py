@@ -832,6 +832,13 @@ CREATE TABLE IF NOT EXISTS finance_card_receipt (
 );
 CREATE INDEX IF NOT EXISTS finance_card_receipt_day ON finance_card_receipt (day);
 CREATE INDEX IF NOT EXISTS finance_card_receipt_order ON finance_card_receipt (order_id);
+-- «Получатели денег» (finance_recipients.py, the owner 2026-12-12): the owner's changes of the list «Кто получил» — a name of its own, hidden,
+-- merged into another receiver, the wallet kept here («Общая касса» / «Наличные у точек»; a participant's — his logins), an own receiver
+CREATE TABLE IF NOT EXISTS money_recipient (
+    key TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', wallet TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0,
+    merged_into TEXT NOT NULL DEFAULT '', custom INTEGER NOT NULL DEFAULT 0, keep_apart INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
