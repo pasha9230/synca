@@ -120,3 +120,30 @@ def test_avito_stock_turns_on_only_on_its_own_page(tmp_path):
     assert rows(client)["avito_stock-%d" % account] == (True, True)
     post(client, "/settings/modules/switch", tok, key="avito_stock:%d" % account, on="0")
     assert rows(client)["avito_stock-%d" % account][0] is False
+
+
+def test_tabs_by_address_with_counters_and_every_row_in_the_page(tmp_path):
+    """The tabs (the owner 2026-12-14): links ?tab=, the chosen one shown without the script, «вкл N из M», every row still in the page (search)."""
+    from tires_sync.panel import modules_hub
+    app, client, tok, conn = setup(tmp_path)
+    page = client.get("/settings/modules").get_data(as_text=True)
+    for slug, name in modules_hub.TABS:
+        assert 'href="?tab=%s"' % slug in page
+    assert re.search(r'<section class="mh-panel" id="tab-orders" data-mh-panel="orders">', page)        # the first tab by default
+    assert re.search(r'id="tab-messages" data-mh-panel="messages" hidden>', page)
+    page = client.get("/settings/modules?tab=messages").get_data(as_text=True)
+    assert re.search(r'id="tab-messages" data-mh-panel="messages">', page) and 'id="tab-orders" data-mh-panel="orders" hidden>' in page
+    assert client.get("/settings/modules?tab=nothing").status_code == 200
+    panels = dict(re.findall(r'data-mh-panel="(\w+)"[^>]*>(.*?)(?=<section class="mh-panel"|\Z)', page, re.S))
+    assert sum(len(ROW.findall(body)) for body in panels.values()) == len(ROW.findall(page))           # every row lies in a tab
+    for slug, body in panels.items():
+        found = ROW.findall(body)
+        on = sum(1 for _, state, _ in found if state == "true")
+        assert "вкл %d из %d" % (on, len(found)) in body, slug                                           # the counter of the tab
+        assert ('data-mh-tab="%s"' % slug) in page
+    where = {key: slug for slug, body in panels.items() for key, _, _ in ROW.findall(body)}
+    assert where["wait_auto"] == "messages" and where["point_notify-1"] == "messages" and where["daily_summary"] == "messages"
+    assert where["supplier-2"] == "stock" and where["tiktak-1"] == "orders" and where["own_stock"] == "stock"
+    assert "<h4>Клиенту</h4>" in panels["messages"] and "<h4>Поставщики</h4>" in panels["stock"]
+    response = post(client, "/settings/modules/switch", tok, key="own_stock", on="1")
+    assert "/settings/modules?tab=stock#m-own_stock" in response.headers.get("Location", "")
