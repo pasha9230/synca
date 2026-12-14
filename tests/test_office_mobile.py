@@ -110,3 +110,16 @@ def test_the_sign_in_follows_the_phone(world):
     app, people, pages, ids = world
     page = app.test_client().get("/login").get_data(as_text=True)
     assert PHONE in page and re.search(r'<body class="[^"]*\bofc\b', page) and "mnav-btn" not in page
+
+
+def test_badges_and_links_in_text_are_a_finger_big_on_a_phone():
+    """The tail of the phone audit (2026-12-14): a badge that is a link/button and a link inside a cell or a small line have a 44 px hit area, only under 760 px."""
+    css = _css()
+    rules = []
+    for head, body in _top_level(css):
+        if head.startswith("@media") and "760px" in head:
+            rules += _rules(body)
+    badge = [d for s, d in rules if "a.badge" in s and "button.badge" in s]
+    assert badge and "min-height:44px" in re.sub(r"\s", "", badge[-1])
+    text = [d for s, d in rules if "td>a:not(.btn):not(.badge)" in s]
+    assert text and "padding-block:12px" in re.sub(r"\s", "", text[-1]) and "margin-inline-end" in text[-1]
