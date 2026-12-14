@@ -345,7 +345,22 @@ def register(app) -> None:
             was = position_price(dataclasses.replace(offer, base_price=float(r["base_price"])), eff) if offer is not None else None
             will = position_price(dataclasses.replace(offer, base_price=r["now"]), eff) if offer is not None else None
             rows.append(dict(r, name=offer.name if offer is not None else r["goods_id"], was=was, will=will))
-        return render_template("price_changes.html", rows=rows, rev=price_guard.rev(conn), waits=price_guard.WAITS)
+        return render_template("price_changes.html", rows=rows, rev=price_guard.rev(conn), waits=price_guard.WAITS,
+                               find=_price_find(conn, parsed, _ref))
+
+    def _price_find(conn, parsed, ref) -> dict:
+        """«Найти позицию» of «Изменения цен» (the owner 2026-12-12): the positions the query names (price_history.search) and, for the one
+        picked (?item=), its «История цены» right there — the very list of the position's page (price_history.build)."""
+        q = " ".join(request.args.get("q", "").split())[:80]
+        found = price_history.search(conn, parsed, ref, q) if q else []
+        picked, data = request.args.get("item", "").strip()[:80], None
+        item = None
+        if picked:
+            item = _bulk_positions(conn, [picked])[0].get(picked)
+            data = price_history.build(conn, item) if item is not None else None
+            if item is None:
+                flash("Позиции с кодом %s панель не знает." % picked, "error")
+        return {"q": q, "rows": found, "max": price_history.FOUND_MAX, "item": item if data else None, "h": data}
 
     @app.route("/prices/changes", methods=["POST"])
     @login_required
