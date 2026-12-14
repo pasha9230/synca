@@ -2,7 +2,7 @@
 where it lives and changes it by the same function its own page calls (the same journal); the right to change is that of its own form
 (common.can_post of its endpoint and the check its handler makes), else the row is shown switched off. No new setting is made here.
 
-An item: {key, group, title, what, href, on, may, kind}; kind «switch» goes to /settings/modules/switch (switch() below), kind «post» (the
+An item: {key, group (its tab), sub (its subgroup), tab (slug), title, what, href, on, may, kind}; kind «switch» goes to /settings/modules/switch (switch() below), kind «post» (the
 bots: they call Telegram/Max on the way) is a form straight to the endpoint of its own page; `may_on` False: switched on only on its own
 page (a mode must be chosen there)."""
 from __future__ import annotations
@@ -13,7 +13,13 @@ from flask import current_app
 
 from .common import can, can_post, current_user
 
-GROUPS = ("Заказы", "Точки", "B2B и клиенты", "Каналы и Авито", "Сообщения и уведомления", "Финансы", "Склад")
+# the tabs of the page (the owner 2026-12-14: «разбей на вкладки»): slug for ?tab=, the name; a row's `group` is the name of its tab, `sub` the
+# heading of its subgroup inside the tab (in the order the rows are added)
+TABS = (("orders", "Заказы"), ("points", "Точки"), ("b2b", "B2B и клиенты"), ("channels", "Каналы и Авито"),
+        ("messages", "Сообщения и уведомления"), ("finance", "Финансы"), ("stock", "Склад"))
+GROUPS = tuple(name for _, name in TABS)
+TAB_OF = {name: slug for slug, name in TABS}
+TEXT_SUBS = {"client": "Клиенту", "point": "Точкам", "manager": "Менеджеру"}      # message_texts.TO → the subgroup of «Сообщения»
 
 
 class HubError(ValueError):
@@ -66,19 +72,17 @@ def _accounts(conn) -> List[dict]:
 
 
 def items(conn) -> List[dict]:
-    """Every switch with its state now and whether the person may change it; in the order of GROUPS."""
+    """Every switch with its state now and whether the person may change it; in the order of TABS, then of SUBS inside a tab."""
     from .. import (avito_reviews, avito_stock, addr_split, b2b_money, b2b_program, bot_max, bot_telegram, channels, connections,
-                    daily_summary, finance_dds, km_auto, notify_channels as nc, order_points, order_report, order_sheet, order_wait,
-                    point_notify as pn, point_summary as ps, review_ask, site_api, stock_places as sp, supplier_mail, telegram_news, tiktak)
+                    daily_summary, finance_dds, km_auto, message_texts, notify_channels as nc, order_points, order_report, order_sheet,
+                    order_wait, point_notify as pn, point_summary as ps, review_ask, site_api, stock_places as sp, supplier_mail,
+                    telegram_news, tiktak)
     rows: List[dict] = []
     # Заказы
     g = "Заказы"
-    _row(rows, "wait_auto", g, "Автоотправка предложений из листа ожидания", "появилась позиция или аналог — клиенту в чат уходит "
-         "предложение само; выключено — менеджеру задача с готовым текстом", "/orders/templates#wait-auto", order_wait.auto_on(conn),
-         "orders_wait_autosend", _owner)
     for a in tiktak.listing(conn):
         _row(rows, "tiktak:%d" % a["id"], g, "Тик-Так: %s" % a["name"], "своё автодействие по заказам", "/orders/settings/tiktak/%d" % a["id"],
-             a["enabled"], "tiktak_switch", _owner)
+             a["enabled"], "tiktak_switch", _owner, sub="Тик-Так: автодействия")
     s = km_auto.settings(conn)
     for k, title, what in (("send_file", "Списание КМ: прислать файл", "по расписанию — задача и Telegram администратору с файлом на списание"),
                            ("mail_auto", "Списание КМ: отправлять файл письмом сам", "файл по расписанию уходит письмом поставщику и "
@@ -86,100 +90,126 @@ def items(conn) -> List[dict]:
                            ("remind_unsent", "Списание КМ: напомнить, что файл не отправлен", "напоминание, если файл на списание не отправлен"),
                            ("remind_answer", "Списание КМ: напомнить, что нет ответа MIM", "напоминание, если нет ответа на файл MIM"),
                            ("remind_old", "Списание КМ: напомнить, что заказы ждут списания", "напоминание о заказах, которые давно ждут списания")):
-        _row(rows, "km:" + k, g, title, what, "/orders/km?tab=schedule", s[k], "orders_km_settings")
+        _row(rows, "km:" + k, g, title, what, "/orders/km?tab=schedule", s[k], "orders_km_settings", sub="Списание КМ")
     for sch in km_auto.schedules(conn):
         _row(rows, "km_schedule:%d" % sch["id"], g, "Списание КМ: расписание %s, %s" % (sch["day_name"], sch["at"]),
-             "в этот день и час панель сама собирает файл на списание", "/orders/km?tab=schedule", sch["active"], "orders_km_schedule_toggle")
+             "в этот день и час панель сама собирает файл на списание", "/orders/km?tab=schedule", sch["active"], "orders_km_schedule_toggle",
+             sub="Списание КМ")
     sh = order_sheet.settings(conn)
     _row(rows, "sheet", g, "Google-таблица заказов", "панель сама записывает заказы в Google-таблицу", "/connections/sheet",
-         sh["enabled"], "connections_sheet")
+         sh["enabled"], "connections_sheet", sub="Google-таблица")
     # Точки
     g = "Точки"
     _row(rows, "point_income", g, "Страница «Доход» у точек", "точки видят свой доход, бонусы и KPI", "/settings/notify#points-notify",
-         order_report.income_shown(conn), "points_notify", _points_switch)
+         order_report.income_shown(conn), "points_notify", _points_switch, sub="Что видят точки")
     _row(rows, "point_compare", g, "Вкладка «Другие точки» у точек", "в «Сводках» точки видят итоги других точек",
-         "/settings/notify#points-notify", ps.compare_shown(conn), "points_notify", _points_switch)
-    for p in order_points.list_points(conn):
-        _row(rows, "point_notify:%d" % p["id"], g, "Уведомления точки «%s»" % p["name"], "всплывающие уведомления на «Рабочем месте» точки",
-             "/settings/notify#points-notify", pn.state(conn, p["id"])["enabled"], "points_notify", _office)
+         "/settings/notify#points-notify", ps.compare_shown(conn), "points_notify", _points_switch, sub="Что видят точки")
     # B2B и клиенты
     g = "B2B и клиенты"
     _row(rows, "b2b_program", g, "B2B: программы и уровни", "скидка клиента «Продаёт» по уровню за заказы и шины месяца", "/b2b/programs",
-         b2b_program.enabled(conn), "b2b_programs_save")
+         b2b_program.enabled(conn), "b2b_programs_save", sub="B2B-клиенты")
     _row(rows, "b2b_credit", g, "B2B: лимит долга", "клиент не оформит заказ, пока долг больше лимита его уровня", "/b2b/settings#credit",
-         b2b_money.settings(conn)["on"], "b2b_credit_save")
+         b2b_money.settings(conn)["on"], "b2b_credit_save", sub="B2B-клиенты")
     _row(rows, "review_auto", g, "Автозапрос отзывов", "просьба оставить отзыв уходит клиенту сама; выключено — задача менеджеру",
-         "/reviews?tab=settings#ask", review_ask.auto_on(conn), "reviews_ask_auto", _owner)
+         "/reviews?tab=settings#ask", review_ask.auto_on(conn), "reviews_ask_auto", _owner, sub="Отзывы")
     for a in _accounts(conn):
         flags = avito_reviews.account_flags(conn, a["id"])
         for k, name in avito_reviews.FLAGS.items():
             _row(rows, "review:%d:%s" % (a["id"], k), g, "Отзывы, %s: %s" % (a["label"], name), "отзывы этого аккаунта Авито",
-                 "/reviews?tab=settings#acc-%d" % a["id"], flags[k], "reviews_account_save", _review_editor)
+                 "/reviews?tab=settings#acc-%d" % a["id"], flags[k], "reviews_account_save", _review_editor, sub="Отзывы")
     # Каналы и Авито
     g = "Каналы и Авито"
-    from .. import tochki_feed
-    tochki_id = tochki_feed.config(conn)["supplier_id"]
-    for sup in connections.list_suppliers(conn):
-        if sup["id"] == 1:                                         # the main supplier is never off (connections.set_supplier_on)
-            continue
-        _row(rows, "supplier:%d" % sup["id"], g, "Поставщик «%s»" % sup["name"], "выключенный нигде не виден и не используется, загрузка "
-             "не идёт", "/connections/tochki" if sup["id"] == tochki_id else "/connections/webmim/%d" % sup["id"], connections.supplier_on(conn, sup["id"]), "connections_supplier_switch", _owner)
     for a in _accounts(conn):
+        sub = "Авито: %s" % a["label"]
         mode = avito_stock.config(conn, a["id"])["mode"]
         _row(rows, "avito_stock:%d" % a["id"], g, "Остатки на Авито, %s" % a["label"], "остаток объявлений уходит на Авито ступенями; "
              "сейчас: %s" % avito_stock.MODE_LABELS[mode], "/connections/avito/%d#stock" % a["id"], mode != "off", "connections_account_stock",
-             may_on=False)
+             may_on=False, sub=sub)
         _row(rows, "addr_split:%d" % a["id"], g, "Не повторять адрес, %s" % a["label"], "одна позиция на разных аккаунтах — на разных точках",
-             "/connections/avito/%d#tab-addr" % a["id"], addr_split.enabled(conn, a["id"]), "addresses_split")
+             "/connections/avito/%d#tab-addr" % a["id"], addr_split.enabled(conn, a["id"]), "addresses_split", sub=sub)
         _row(rows, "own_photos:%d" % a["id"], g, "Свои фото шин, %s" % a["label"], "в объявлениях аккаунта — свои фото из библиотеки",
-             "/connections/avito/%d" % a["id"], connections.account_own_photos(conn, a["id"]), "connections_account_own_photos")
+             "/connections/avito/%d" % a["id"], connections.account_own_photos(conn, a["id"]), "connections_account_own_photos", sub=sub)
+    from .routes_photos import SWITCH_KEY
+    from .. import photo_library, store
+    _row(rows, "photos_feed", g, "Свои фото шин в фиде", "в объявлениях — свои фото из библиотеки вместо фото поставщика", "/photos/review",
+         store.get_state(conn, SWITCH_KEY) == "1", "photos_switch", sub="Фото шин")
+    _row(rows, "photos_queue", g, "Очередь генерации фото", "новые фото шин ставятся в очередь и генерируются", "/photos/review?tab=queue",
+         not photo_library.queue_stopped(conn), "photos_queue_switch", sub="Фото шин")
+    _row(rows, "site_callbacks", g, "Сайт: приём заявок «Перезвоните»", "заявки с сайта становятся задачами «Перезвонить»",
+         "/connections/site", site_api.callbacks_on(conn), "connections_site", sub="Сайт")
     for ch in channels.list_extra(conn):
         if ch["kind"] == channels.BOT:                             # the bot's channel: on/off with the bot (routes_channels)
             continue
         _row(rows, "channel:%d" % ch["id"], g, "Канал продаж «%s»" % ch["name"], "файл канала отдаётся по ссылке",
-             "/settings/channels/ch-%d?tab=feed" % ch["id"], ch["enabled"], "settings_channel_switch")
+             "/settings/channels/ch-%d?tab=feed" % ch["id"], ch["enabled"], "settings_channel_switch", sub="Свои каналы продаж")
     for name, title, mod, path in (("telegram", "Бот-продавец в Telegram", bot_telegram, "/connections/bots/telegram"),
                                    ("max", "Бот-продавец в Max", bot_max, "/connections/bots/max")):
         on = mod.is_on(conn)
         endpoint = "connections_bots_%s_%s" % ("tg" if name == "telegram" else "max", "off" if on else "on")
         _row(rows, "bot:" + name, g, title, "покупатели подбирают шины и оформляют заказ в чате", "/connections/bots#" +
-             ("tg" if name == "telegram" else "max"), on, endpoint, kind="post", action=path + ("/off" if on else "/on"))
-    from .routes_photos import SWITCH_KEY
-    from .. import photo_library, store
-    _row(rows, "photos_feed", g, "Свои фото шин в фиде", "в объявлениях — свои фото из библиотеки вместо фото поставщика", "/photos/review",
-         store.get_state(conn, SWITCH_KEY) == "1", "photos_switch")
-    _row(rows, "photos_queue", g, "Очередь генерации фото", "новые фото шин ставятся в очередь и генерируются", "/photos/review?tab=queue",
-         not photo_library.queue_stopped(conn), "photos_queue_switch")
-    _row(rows, "site_callbacks", g, "Сайт: приём заявок «Перезвоните»", "заявки с сайта становятся задачами «Перезвонить»",
-         "/connections/site", site_api.callbacks_on(conn), "connections_site")
-    # Сообщения и уведомления
+             ("tg" if name == "telegram" else "max"), on, endpoint, kind="post", action=path + ("/off" if on else "/on"), sub="Боты-продавцы")
+    # Сообщения и уведомления: to the client, to the points, to the managers, to the supplier, the panel's own news
     g = "Сообщения и уведомления"
-    for name, title in nc.CHANNELS.items():
-        _row(rows, "notify:" + name, g, "Уведомления в канал «%s»" % title, "новости панели уходят получателям этого канала",
-             "/settings/notify/channels#ch-" + name, nc.get(conn, name)["on"], "settings_notify_channel_save", _owner)
-    for n in telegram_news.switches(conn):
-        _row(rows, "tg_news:" + n["kind"], g, "Telegram: %s" % n["name"], "сообщение в Telegram %s" % n["who"], "/settings/notify",
-             n["on"], "telegram_news_toggle")
-    _row(rows, "daily_summary", g, "Утренняя сводка", "сводка за вчера приходит после 9:00 МСК", "/settings/notify", daily_summary.is_on(conn),
-         "summary_toggle")
+    _row(rows, "wait_auto", g, "Автоотправка предложений из листа ожидания", "появилась позиция или аналог — клиенту в чат уходит "
+         "предложение само; выключено — менеджеру задача с готовым текстом", "/orders/templates#wait-auto", order_wait.auto_on(conn),
+         "orders_wait_autosend", _owner, sub="Клиенту")
+    for p in order_points.list_points(conn):
+        _row(rows, "point_notify:%d" % p["id"], g, "Уведомления точки «%s»" % p["name"], "всплывающие уведомления на «Рабочем месте» точки",
+             "/settings/notify#points-notify", pn.state(conn, p["id"])["enabled"], "points_notify", _office, sub="Точкам")
+    for t in message_texts.listing(conn):
+        _row(rows, "text:" + t["key"], g, "Сообщение: %s" % t["name"], "выключено — это сообщение никому не уходит", "/orders/templates#t-" +
+             t["key"], t["enabled"], "orders_text_switch", sub=TEXT_SUBS.get(t["to"], "Менеджеру"))
     for t in supplier_mail.listing(conn):
         if t["km"]:
             continue
         _row(rows, "smail:" + t["key"], g, "Письмо поставщику: %s" % t["name"], "выключено — такие письма не отправляются",
-             "/orders/templates/supplier#m-" + t["key"], t["enabled"], "supplier_mail_template_switch")
-    from .. import message_texts
-    for t in message_texts.listing(conn):
-        _row(rows, "text:" + t["key"], g, "Сообщение: %s" % t["name"], "выключено — это сообщение никому не уходит", "/orders/templates#t-" +
-             t["key"], t["enabled"], "orders_text_switch")
+             "/orders/templates/supplier#m-" + t["key"], t["enabled"], "supplier_mail_template_switch", sub="Поставщику")
+    for name, title in nc.CHANNELS.items():
+        _row(rows, "notify:" + name, g, "Уведомления в канал «%s»" % title, "новости панели уходят получателям этого канала",
+             "/settings/notify/channels#ch-" + name, nc.get(conn, name)["on"], "settings_notify_channel_save", _owner, sub="Команде")
+    for n in telegram_news.switches(conn):
+        _row(rows, "tg_news:" + n["kind"], g, "Telegram: %s" % n["name"], "сообщение в Telegram %s" % n["who"], "/settings/notify",
+             n["on"], "telegram_news_toggle", sub="Команде")
+    _row(rows, "daily_summary", g, "Утренняя сводка", "сводка за вчера приходит после 9:00 МСК", "/settings/notify", daily_summary.is_on(conn),
+         "summary_toggle", sub="Команде")
     # Финансы
     _row(rows, "dds_supplier", "Финансы", "ДДС: закупка у поставщика", "закупка проданных заказов сама считается долгом поставщику",
-         "/finance/dds?v=opens", finance_dds.settings(conn)["supplier_auto"], "finance_dds_settings", _finance_role)
-    # Склад
+         "/finance/dds?v=opens", finance_dds.settings(conn)["supplier_auto"], "finance_dds_settings", _finance_role, sub="ДДС")
+    # Склад: own places and where the goods come from
     _row(rows, "own_stock", "Склад", "Модуль: Свой склад", "места хранения своих шин: приход, расход, перемещение, инвентаризация",
-         "/stock#own", sp.own_on(conn), "settings_modules_page", lambda: can("setup", "edit"))
+         "/stock#own", sp.own_on(conn), "settings_modules_page", lambda: can("setup", "edit"), sub="Свой склад")
+    from .. import tochki_feed
+    tochki_id = tochki_feed.config(conn)["supplier_id"]
+    for sup in connections.list_suppliers(conn):
+        if sup["id"] == 1:                                         # the main supplier is never off (connections.set_supplier_on)
+            continue
+        _row(rows, "supplier:%d" % sup["id"], "Склад", "Поставщик «%s»" % sup["name"], "выключенный нигде не виден и не используется, загрузка "
+             "не идёт", "/connections/tochki" if sup["id"] == tochki_id else "/connections/webmim/%d" % sup["id"],
+             connections.supplier_on(conn, sup["id"]), "connections_supplier_switch", _owner, sub="Поставщики")
     order = {name: i for i, name in enumerate(GROUPS)}
-    rows.sort(key=lambda r: order[r["group"]])
+    for r in rows:
+        r["tab"] = TAB_OF[r["group"]]
+    rows.sort(key=lambda r: order[r["group"]])                     # stable: the subgroups keep the order they were added in
     return rows
+
+
+def tabs(rows: List[dict]) -> List[dict]:
+    """The tabs with their subgroups: {slug, name, rows, on, total, subs: [{name, rows}]}; an empty tab is still shown (0 из 0)."""
+    out = []
+    for slug, name in TABS:
+        mine = [r for r in rows if r["group"] == name]
+        subs: Dict[str, list] = {}
+        for r in mine:
+            subs.setdefault(r.get("sub") or name, []).append(r)
+        out.append({"slug": slug, "name": name, "rows": mine, "on": sum(1 for r in mine if r["on"]), "total": len(mine),
+                    "subs": [{"name": k, "rows": v} for k, v in subs.items()]})
+    return out
+
+
+def tab_slug(value) -> str:
+    """?tab= of the page: a known slug, else the first tab."""
+    value = str(value or "")
+    return value if value in dict(TABS) else TABS[0][0]
 
 
 def grouped(rows: List[dict]) -> List[dict]:

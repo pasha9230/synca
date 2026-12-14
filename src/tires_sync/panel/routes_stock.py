@@ -111,11 +111,11 @@ def register(app) -> None:
                 abort(403)
             if sp.set_own_on(conn, request.form.get("own") == "1", now_iso(), author()):
                 flash("«Свой склад» %s." % ("включён" if sp.own_on(conn) else "выключен"), "ok")
-            return redirect("/settings/modules")
+            return redirect("/settings/modules?tab=stock")
         from . import modules_hub
         rows = modules_hub.items(conn)
-        return render_template("settings_modules.html", own=sp.own_on(conn), can_edit=can("setup", "edit"), groups=modules_hub.grouped(rows),
-                               total=len(rows))
+        return render_template("settings_modules.html", own=sp.own_on(conn), can_edit=can("setup", "edit"), tabs=modules_hub.tabs(rows),
+                               active=modules_hub.tab_slug(request.args.get("tab")), total=len(rows))
 
     @app.route("/settings/modules/switch", methods=["POST"])
     @login_required
@@ -139,4 +139,4 @@ def register(app) -> None:
             conn.rollback()
             flash(str(err), "error")
         anchor = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "-" for ch in key)
-        return redirect("/settings/modules#m-" + anchor)
+        return redirect("/settings/modules?tab=%s#m-%s" % (row["tab"], anchor))      # back to the tab of the switch
