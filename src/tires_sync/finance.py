@@ -372,7 +372,7 @@ def sync_order(conn, order_id: int, now: str, author: str, add_paid: bool = True
     return {"changed": changed, "own": not ours and total > 0 and abs(had - total) >= CENT, "full": full}
 
 
-def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: str, staff: set, names) -> dict:
+def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: str, staff: set, names, add_paid: bool = True) -> dict:
     """A row of «Получено на карту»; with an order, its card follows (sync_order). `staff`: the logins that may be named as receiver;
     `names(login)`: how a person is shown. Saved by the caller."""
     receiver = str(receiver or "").strip()
@@ -388,7 +388,7 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
     if row["order_id"]:
         orders.add_event(conn, row["order_id"], now, author, "field", "Получено на карту: %s (%s, %s), запись №%d в «Финансах»" % (
             _money(row["amount"]), names(receiver), _ru_day(row["day"]), cur.lastrowid))
-        result.update({k: v for k, v in sync_order(conn, row["order_id"], now, author).items() if k in ("own", "full")})
+        result.update({k: v for k, v in sync_order(conn, row["order_id"], now, author, add_paid=add_paid).items() if k in ("own", "full")})
     return result
 
 
