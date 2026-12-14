@@ -1394,6 +1394,7 @@ def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: 
     an order with a recorded sale (its money is in «Продажи» already). Returns how many positions changed."""
     conn.execute("UPDATE order_card SET id = id WHERE id = ?", (card_id,))     # the write lock first: a sale of a moment ago is seen (2026-12-14)
     if json.loads(_row(conn, card_id)["sale_ids"] or "[]"):
+        conn.commit()                                                            # the lock is not held to the end of the request
         return 0
     changed = 0
     for item_id, goods_id, before in conn.execute("SELECT id, goods_id, supplier_price FROM order_item WHERE order_id = ? AND purchase_manual = 0 ORDER BY id",
