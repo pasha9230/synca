@@ -180,3 +180,28 @@ def test_a_vk_word_cannot_issue_an_order_with_a_debt(tmp_path):
     outcome, answer = mgr.apply(conn, orders.get_card(conn, cid), stage(conn, "done"), "менеджер Альфа", NOW, None)
     assert outcome.startswith("не выполнено") and "остаток" in answer
     assert orders.get_card(conn, cid)["stage"]["code"] == "at_point"
+
+
+def test_a_b2b_catalog_order_owes_by_its_balance_not_cash_at_the_issue(tmp_path, monkeypatch):
+    """Заказ каталога B2B-клиента: остаток — долг «Ждут оплаты» (баланс), а не наличные на выдаче: нет «долга клиента», нет вопроса."""
+    from test_finance_dds import base
+    from test_order_prepay import b2b_order
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    oid = b2b_order(conn)                                                   # 10 000, предоплата 3 000
+    assert op.debts(conn, [oid]) == {}
+
+
+def test_a_refused_prepayment_gives_the_old_sum_back(tmp_path, monkeypatch):
+    """Карточка: была частичная 5 000 наличными; «Частичная оплата» сняли, но финансы отказали — сумма остаётся 5 000 (ДДС не видит
+    денег, которых не было)."""
+    app = make_app(tmp_path, NOW=lambda: datetime(2026, 12, 10, 12, 0, 0))
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, "2026-11-28T12:00:00")
+    pid = points.save_point(conn, {"name": "Альфа", "channel": ""})
+    cid = point_card(conn, pid)
+    prepaid(conn, cid, 5000)
+    office = app.test_client()
+    tok = login(office)
+    monkeypatch.setattr(finance, "add_receipt", lambda *a, **k: (_ for _ in ()).throw(finance.FinanceError("период закрыт")))
+    post(office, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="5000", prepay_opts="1", prepay_way="card", prepay_receiver="owner")
+    assert orders._row(conn, cid)["prepay_amount"] == 5000.0 and op.get(conn, cid)["way"] == "cash"

@@ -235,7 +235,8 @@ def follow(conn, order_id: int, now: str, author: str, today: str, receivers: se
 
 def debts(conn, ids=None) -> dict:
     """Order → the client's debt of it, ₽ (only > 0): «Частичная оплата» (or a typed sum of the orders before 2026-12-14) below the sum of
-    the order, the order open (not issued, not on ОТХ, not returned, not cancelled; deleted orders are not in order_card)."""
+    the order, the order open (not issued, not on ОТХ, not returned, not cancelled; deleted orders are not in order_card).
+    B2B orders of the catalog are not here: their debt is b2b_money's."""
     where, args = "", []
     if ids is not None:
         ids = [int(i) for i in ids]
@@ -247,8 +248,12 @@ def debts(conn, ids=None) -> dict:
         "FROM order_card c JOIN order_stage s ON s.id = c.stage_id LEFT JOIN order_prepay p ON p.order_id = c.id "
         "WHERE c.prepay = 1 AND COALESCE(p.full, 0) = 0 AND COALESCE(s.role, '') NOT IN (%s)%s"
         % (",".join("?" * len(CLOSED_ROLES)), where), list(CLOSED_ROLES) + args).fetchall()
+    from . import b2b_money                          # a B2B order of the catalog: its rest is a debt of «Ждут оплаты» (b2b_money), paid by
+    b2b = b2b_money.counted_orders(conn) if rows else set()   # the balance, never cash taken at the issue (ДДС takes no cash of its sale)
     out = {}
     for order_id, paid, total in rows:
+        if order_id in b2b:
+            continue
         rest = round(float(total or 0) - float(paid or 0), 2)
         if rest >= CENT:
             out[order_id] = rest
@@ -283,5 +288,6 @@ def rests(conn, ids) -> dict:
 def rest_text(conn, order_id: int, rest: float) -> str:
     """Why «Выполнено» waits: the rest is to be confirmed as got from the client."""
     paid = conn.execute("SELECT prepay_amount FROM order_card WHERE id = ?", (int(order_id),)).fetchone()
-    return ("Предоплата %s ₽, остаток %s ₽ — подтвердите, что получили остаток от клиента (галочка «Остаток получен» и выдача ещё раз)."
+    return ("Предоплата %s ₽, остаток %s ₽ — подтвердите в окне выдачи, что получили остаток от клиента (в карточке заказа или на «Рабочем "
+            "месте»)."
             % (rub(paid[0] if paid else 0), rub(rest)))

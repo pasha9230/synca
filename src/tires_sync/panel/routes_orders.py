@@ -1989,6 +1989,7 @@ def register(app) -> None:
         typed_row = typed_row if typed_row["row_query"] else {}
         prepay_whole = (own_point() is None and has_right("money") and request.form.get("prepay_opts") == "1"
                         and request.form.get("prepay") == "1" and request.form.get("prepay_partial") != "1")
+        prepay_was = (card["prepay"], card["prepay_amount"])              # a refusal of «Предоплата» below gives the old sum back (the review)
         try:
             check_responsible(app, conn, changes.get("responsible"), card["responsible"])
             if prepay_whole:                                              # a whole prepayment (2026-12-14): its sum is the order's, by itself
@@ -2015,6 +2016,9 @@ def register(app) -> None:
                     flash(said, "ok")
             except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
                 conn.rollback()
+                if prepay_whole and prepay_was[0] and float(orders._row(conn, card_id)["prepay_amount"] or 0) != float(prepay_was[1] or 0):
+                    # the whole sum was written before the refusal: the old one comes back, so its receipt / payment still match it
+                    orders.update_card(conn, card_id, {"prepay_amount": "%.2f" % float(prepay_was[1] or 0)}, local_iso(), author())
                 flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money
             try:
