@@ -245,3 +245,48 @@ def _cell(text) -> str:
     """A text cell of Excel never read as a formula («=…», «+…», «-…», «@…»)."""
     text = str(text or "")
     return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
+# --- «Найти позицию» of «Изменения цен» (the owner 2026-12-12) ---------------------------------------------------------------------------
+
+FOUND_MAX = 30     # positions listed for one query
+
+
+def _code(text: str) -> str:
+    """A code as typed: «И\TS77956» of a file of MIM → «TS77956» (km_files.code_of), the case aside."""
+    return str(text or "").rsplit("\\", 1)[-1].strip().upper()
+
+
+def search(conn, parsed, ref, query: str, limit: int = FOUND_MAX) -> List[dict]:
+    """The positions a query names, for «Найти позицию»: the code of the position (RN, the id of the unload) or the supplier's code (TS…,
+    «Код производителя») exactly first, then a part of a code (from 3 signs), then the name as the order's search finds it (order_search:
+    any case, Russian or Latin, a usual misspelling). Every position the panel knows: today's unload, with a stock or not, and the base of
+    those the supplier took away. [{"offer", "how": "код" / "часть кода" / "название", "gone": not in today's unload}]. Reading only."""
+    from . import order_search
+    text = " ".join(str(query or "").split())[:80]
+    if not text:
+        return []
+    pool = order_search.every_offer(conn, parsed)
+    code = _code(text)
+    exact, part = [], []
+    for offer in pool.offers.values():
+        keys = (str(offer.goods_id or "").upper(), str(offer.code or "").upper())
+        if code and code in keys:
+            exact.append(offer)
+        elif len(code) >= 3 and " " not in code and any(code in k for k in keys if k):
+            part.append(offer)
+    out, seen = [], set()
+
+    def put(offer, how):
+        if offer.goods_id not in seen and len(out) < limit:
+            seen.add(offer.goods_id)
+            out.append({"offer": offer, "how": how, "gone": offer.goods_id not in parsed.offers})
+
+    for offer in sorted(exact, key=lambda o: (o.goods_id not in parsed.offers, -int(o.stock or 0))):
+        put(offer, "код")
+    for offer in sorted(part, key=lambda o: (o.goods_id not in parsed.offers, -int(o.stock or 0), o.name_orig or o.name)):
+        put(offer, "часть кода")
+    if not exact:
+        for offer in order_search.find(conn, pool, ref, text, every=True):
+            put(offer, "название")
+    return out
