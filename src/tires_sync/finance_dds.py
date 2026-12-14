@@ -145,14 +145,19 @@ def _cards(conn, order_ids, sources: Dict[int, int]) -> Dict[int, dict]:
     from . import order_intercity
     tk = order_intercity.enabled_ids(conn)
     cfg_from = settings(conn)["auto_from"]
-    out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False} for i in order_ids}
+    from . import order_prepay                         # «Как получена предоплата» of the card (2026-12-12)
+    from_balance, in_cash = order_prepay.balance_ids(conn), order_prepay.cash_ids(conn)
+    out: Dict[int, dict] = {i: {"prepay": 0.0, "early": False, "tk": False, "cash": False} for i in order_ids}
     for cid, prepay, amount, code, created in conn.execute("SELECT c.id, c.prepay, c.prepay_amount, s.code, c.created_at FROM order_card c "
                                                            "LEFT JOIN order_stage s ON s.id = c.stage_id"):
         target = sources.get(cid, cid)
         if target not in out:
             continue
+        if cid in from_balance:                         # a payment from the B2B balance: in b2b_money, never money of its own here
+            continue
         if prepay and float(amount or 0) > 0:
             out[target]["prepay"] += float(amount)
+            out[target]["cash"] = out[target]["cash"] or cid in in_cash
             out[target]["early"] = out[target]["early"] or str(created or "")[:10] < cfg_from
         if cid == target:
             out[target]["tk"] = cid in tk or code == "shipped"
@@ -185,8 +190,9 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
             if prepay >= CENT and card["early"]:
                 early.append({"order_id": order_id, "prepay": prepay})
             elif prepay >= CENT:
-                put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
-                    comment="предоплата по карточке B2B-заказа без записи «Получено на карту»")
+                put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
+                    wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
+                    comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке B2B-заказа без записи «Получено на карту»")
             if cfg["supplier_auto"] and o["cost"] >= CENT:
                 put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
                     comment="закупка проданных шин (долг поставщику)")
@@ -198,8 +204,9 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
         if prepay >= CENT and card["early"]:
             early.append({"order_id": order_id, "prepay": prepay})
         elif prepay >= CENT:
-            put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY, wallet_to=cfg["prepay_wallet"],
-                comment="предоплата по карточке заказа без записи «Получено на карту»")
+            put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
+                wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
+                comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке заказа без записи «Получено на карту»")
         if rest >= CENT:
             if card["tk"]:
                 put(order_id, CASH, day=o["day"], amount=rest, article=ART_TK, wallet_to=cfg["tk_wallet"],

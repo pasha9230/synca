@@ -156,5 +156,5 @@ def test_the_right_is_money_plus_the_function_partner_yes_operator_no_and_the_jo
     r = chats.post("/orders/%d/items/%d/purchase" % (cid, item["id"]), data={"csrf": "tok", "supplier_price": "1"}, headers=FETCH)
     assert r.status_code == 403 and items(conn, cid)["100"]["supplier_price"] == 4200.0
     fn = functions.BY_KEY["purchase_edit"]
-    assert fn.requires == "money" and fn.group == "Деньги"
+    assert fn.requires == ("money", "see_purchase") and fn.group == "Деньги"
     assert set(fn.endpoints) == {"order_item_purchase", "order_item_purchase_reset"}

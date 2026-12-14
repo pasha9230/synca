@@ -133,7 +133,7 @@ ROLES = {"owner": "Администратор", "partner": "Партнёр", "ch
 SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "CRM", "alerts": "Уведомления", "catalog": "Товар и фид",
             "analytics": "Аналитика (деньги)", "setup": "Настройка", "users": "Пользователи", "self": "Свой пароль",
             "mypoint": "Рабочее место", "shop": "Каталог для клиента", "team": "Сообщения"}
-RIGHTS = {"money": "видеть закупку и прибыль", "delete": "удалять", "bulk": "массово закрывать", "publish": "публиковать и обновлять фид",
+RIGHTS = {"money": "деньги: аналитика, финансы, расчёты", "delete": "удалять", "bulk": "массово закрывать", "publish": "публиковать и обновлять фид",
           "send": "отправлять клиенту", "connections": "менять подключения и ключи", "supplier": "оформлять заказ у поставщика",
           "listen": "слушать записи звонков", "oth_return": "согласовывать возврат поставщику",
           "team": "создавать группы и вести чаты команды"}
@@ -171,7 +171,10 @@ def _perms(role) -> dict:
     """`role`: a built-in key (its row of MATRIX) or the rights of a person as roles.effective() gives them (an own role, own ticks)."""
     if isinstance(role, dict):
         return role
-    return MATRIX.get(role, {"sections": {}, "rights": set()})
+    if role in MATRIX:
+        from . import roles                        # a built-in key: its row with the functions by default (roles.py, 2026-12-11)
+        return roles._builtin(role)
+    return {"sections": {}, "rights": set()}
 
 
 def level(role, section: str) -> int:
@@ -562,6 +565,7 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("callback_task", "done_by"),                                                  # «Выполнил» (the owner 2026-11-05)
                  ("chat_handover", "taken_by"),                                                 # order_points.office_taken
                  ("finance_card_receipt", "receiver"),                                          # «Получено на карту»: who got it (finance.py)
+                 ("money_recipient", "key"), ("money_recipient", "merged_into"),               # «Получатели денег» (finance_recipients.py)
                  ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
                  ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
                  ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"))

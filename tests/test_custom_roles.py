@@ -78,7 +78,9 @@ def _old_check_access():
                 or (request.method == "POST" and "chat_row" in args and common.chat_of_other_point(args["chat_row"])) \
                 or (endpoint in common.POINT_SALE_PAGES and not common._own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
-    if _old_level(role, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in common.VIEW_POSTS) else users.VIEW):
+    # «Модули» (2026-12-12): its switch is sent with «смотреть» of «Настройка» and checks the right of the switch's own form itself
+    if _old_level(role, section) < (users.EDIT if request.method == "POST" and not (role == "point" and endpoint in common.VIEW_POSTS)
+                                    and endpoint not in common.HUB_POSTS else users.VIEW):
         abort(403)
     if section == "analytics" and not _old_right(role, "money"):
         abort(403)
@@ -95,7 +97,8 @@ def _old_can_post(endpoint):
         return True
     if endpoint in common.AS_POINT_PAGES:
         return common.current_user()["real_role"] in common.AS_POINT_ROLES
-    if section is None or _old_level(role, section) < (users.VIEW if role == "point" and endpoint in common.VIEW_POSTS else users.EDIT):
+    if section is None or _old_level(role, section) < (users.VIEW if (role == "point" and endpoint in common.VIEW_POSTS) or endpoint in common.HUB_POSTS
+                                                       else users.EDIT):   # «Модули» (2026-12-12): see check_access below
         return False
     if role == "point" and endpoint not in common.POINT_PAGES:
         return False
@@ -112,8 +115,9 @@ def _old_functions(role):
     from tires_sync import functions
     if role == "owner":
         return set(functions.BY_KEY)
-    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (_old_level(role, f.section) >= users.EDIT
-                                                                                  and (f.right is None or _old_right(role, f.right))))}
+    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (f.of_right and _old_right(role, f.of_right))
+                                                                   or (not f.of_right and _old_level(role, f.section) >= users.EDIT
+                                                                       and (f.right is None or _old_right(role, f.right))))}
 
 
 def _outcome(check):
@@ -184,6 +188,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
                     assert common.can(section, need) == old, (login, as_point, section, need)
             for right in users.RIGHTS:
                 assert common.has_right(right) == _old_right(role, right), (login, as_point, right)
+            for kind in ("purchase", "profit", "bonus"):                    # the money on the pages (common.sees, 2026-12-14): as «money»
+                assert common.sees(kind) == (_old_right(role, "money") and role not in ("point", "client")), (login, as_point, kind)
             assert dict(user["perms"]["sections"]) == dict(users.MATRIX[role]["sections"])
             assert set(user["perms"]["rights"]) & set(users.RIGHTS) == set(users.MATRIX[role]["rights"])
             assert set(user["perms"]["rights"]) - set(users.RIGHTS) == _old_functions(role)   # the functions (2026-12-11): as before
@@ -320,7 +326,7 @@ def test_own_ticks_over_a_built_in_role_and_a_new_role_drops_them(tmp_path):
     assert roles.perms_of(conn, "olga")["rights"] & set(users.RIGHTS) == frozenset()
     texts = [audit_text(a) for a in roles.journal(conn)]
     assert any("личные галочки сброшены" in t for t in texts)
-    assert any(t.startswith("Личные права пользователя olga:") and "Товар и фид: смотреть → нет" in t and "+ видеть закупку и прибыль" in t
+    assert any(t.startswith("Личные права пользователя olga:") and "Товар и фид: смотреть → нет" in t and "+ деньги: аналитика, финансы, расчёты" in t
                and "− отправлять клиенту" in t for t in texts), texts
 
 

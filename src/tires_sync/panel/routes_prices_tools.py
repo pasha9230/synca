@@ -9,7 +9,7 @@ from flask import Response, abort, flash, redirect, render_template, request
 from .. import connections, price_tools, staging
 from ..config import settings_from_dict
 from . import export_view
-from .common import author, can_post, get_conn, has_right, login_required, now, now_iso
+from .common import author, can_post, get_conn, has_right, sees, login_required, now, now_iso
 from .routes_main import context
 
 BULK, EXPORT = "/prices/bulk", "/prices/export"
@@ -50,7 +50,7 @@ def register(app) -> None:
     @app.route(BULK)
     @login_required
     def prices_bulk_page():
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         return _page()
 
@@ -110,7 +110,7 @@ def register(app) -> None:
     @app.route(EXPORT)
     @login_required
     def prices_export_page():
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         conn, settings, parsed, _ref = context(app)
         cols = price_tools.columns(conn, settings)

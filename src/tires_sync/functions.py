@@ -26,8 +26,9 @@ class Fn:
     right: Optional[str] = None          # the right of its endpoints (common.NEEDS), for the default of an action
     endpoints: Tuple[str, ...] = ()      # the POST forms it opens (an action)
     always: bool = False                 # on by default for everybody who sees the page («Выгрузить», a column)
+    of_right: Optional[str] = None       # on by default exactly for the roles holding this right (the money split of 2026-12-14)
     bases: Tuple[str, ...] = OFFICE_BASES
-    requires: Optional[str] = None
+    requires: object = None              # a right (str) or several (a tuple): all must be held
     hint: str = ""
 
 
@@ -45,16 +46,19 @@ def _export(key, group, what, bases=OFFICE_BASES):
 
 
 FUNCS = (
+    Fn("see_purchase", "Деньги", "Видеть закупку (цена и сумма MIM, закупка в карточке, каталоге, ценах)", of_right="money"),
+    Fn("see_profit", "Деньги", "Видеть прибыль и наценку (список заказов, карточка, файлы)", of_right="money"),
+    Fn("see_bonus", "Деньги", "Видеть бонус + ЕЖ поставщика и «Доходность по условиям»", of_right="money"),
     Fn("km_mark", "Заказы", "Списание КМ: «Отметить списание КМ», убрать из очереди, снять отметку", "orders", "supplier", _KM_MARK),
     Fn("km_files", "Заказы", "Списание КМ: файлы на списание, ответ MIM, расписание, письма", "orders", "supplier", _KM_FILES),
     Fn("km_bonus", "Заказы", "Списание КМ: видеть «Ожидаемый бонус ₽» (на странице и в «Выгрузить»)", always=True),
     Fn("purchase_edit", "Деньги", "Правка закупки в карточке заказа: своя закупка позиции, «Вернуть автоматическую»", "orders", "money",
-       ("order_item_purchase", "order_item_purchase_reset"), requires="money",
-       hint="только вместе с правом «видеть закупку и прибыль»"),
+       ("order_item_purchase", "order_item_purchase_reset"), requires=("money", "see_purchase"),
+       hint="только вместе с правом на деньги и «Видеть закупку»"),
     _export("export_orders", "Заказы", "заказы", OFFICE_BASES + ("point",)),
     _export("export_km", "Заказы", "Списание КМ"),
     Fn("price_edit", "Товар и фид", "Правка цен: своя цена, «Массовая правка цен», распродажа поставщика", "catalog", "money", _PRICES,
-       requires="money", hint="только вместе с правом «видеть закупку и прибыль»: на этих страницах видна закупка"),
+       requires="see_purchase", hint="только вместе с «Видеть закупку»: на этих страницах видна закупка"),
     _export("export_catalog", "Товар и фид", "каталог и сопоставления"),
     _export("export_prices", "Товар и фид", "цены («Изменения цен → Выгрузка», «Своя ниже»)"),
     _export("export_stock", "Товар и фид", "остатки по местам"),
@@ -118,9 +122,12 @@ def default(fn: Fn, base: str, sections: dict, rights) -> bool:
         return False
     if fn.always:
         return True
+    if fn.of_right:
+        return fn.of_right in rights
     return sections.get(fn.section, users.NONE) >= users.EDIT and (fn.right is None or fn.right in rights)
 
 
 def allowed(fn: Fn, base: str, rights) -> bool:
     """A function may be on for this основа with these rights (the guards of roles.cap)."""
-    return applies(fn, base) and (fn.requires is None or fn.requires in rights)
+    need = (fn.requires,) if isinstance(fn.requires, str) else (fn.requires or ())
+    return applies(fn, base) and all(r in rights for r in need)

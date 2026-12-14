@@ -45,13 +45,13 @@ def scope_for(role: str, point_id: Optional[int] = None, point_account: Optional
     rights = perms if perms is not None else role
     groups = {g for g in GROUPS if users.level(rights, SECTION[g]) >= users.VIEW}
     if role != "point":
-        return Scope(frozenset(groups), money=users.has_right(rights, "money"))
+        return Scope(frozenset(groups), money=users.has_right(rights, "see_purchase"))
     groups &= {"orders", "chats", "clients"}
     if not point_id:
         groups = set()
     if point_account is None:
         groups.discard("chats")
-    return Scope(frozenset(groups), point=point_id or None, account=point_account, money=users.has_right(rights, "money"))
+    return Scope(frozenset(groups), point=point_id or None, account=point_account, money=users.has_right(rights, "see_purchase"))
 
 
 def parse(q) -> dict:

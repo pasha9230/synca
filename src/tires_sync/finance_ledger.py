@@ -565,12 +565,14 @@ def entries(conn, start: str, end: str) -> List[dict]:
         elif row["legacy"]:
             row["note"] = "до кошельков: «Кто платил»"
         out.append(row)
+    from . import finance_recipients                        # «Получатели денег»: a merged receiver, a wallet kept there (2026-12-12)
+    rc = finance_recipients.context(conn)
     for r in finance.list_receipts(conn, start, end):
-        owner = login_owner.get(r["receiver"])
+        wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"])
         out.append({"src": "receipt", "id": r["id"], "day": r["day"], "kind": "income", "amount": r["amount"], "article": RECEIPT_ARTICLE,
-                    "account": "", "from": OUTSIDE, "to": OWN + str(owner) if owner else NONE, "order_id": r["order_id"], "comment": r["comment"],
+                    "account": "", "from": OUTSIDE, "to": wallet or NONE, "order_id": r["order_id"], "comment": r["comment"],
                     "file_id": None, "author": r["author"], "in_dds": True, "receiver": r["receiver"],
-                    "note": "" if owner else "пользователь %s не привязан к участнику" % r["receiver"]})
+                    "note": "" if wallet else "получатель %s не привязан к кошельку" % r["receiver"]})
     for a in conn.execute("SELECT id, day, giver, holder, amount, comment, batch_id, author, file_id FROM finance_advance "
                           "WHERE deleted_at = '' AND day BETWEEN ? AND ?", (start, end)):
         row = {"src": "advance", "id": a[0], "day": a[1], "kind": "transfer", "amount": a[4], "article": ADVANCE_ARTICLE, "account": "",
