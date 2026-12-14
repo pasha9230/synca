@@ -832,14 +832,14 @@ CREATE TABLE IF NOT EXISTS finance_card_receipt (
 );
 CREATE INDEX IF NOT EXISTS finance_card_receipt_day ON finance_card_receipt (day);
 CREATE INDEX IF NOT EXISTS finance_card_receipt_order ON finance_card_receipt (order_id);
--- «Получатели денег» (finance_recipients.py, the owner 2026-12-12): the owner's changes of the list «Кто получил» — a name of its own, hidden,
--- merged into another receiver, the wallet kept here («Общая касса» / «Наличные у точек»; a participant's — his logins), an own receiver
 -- «Предоплата» of the card (order_prepay.py, the owner 2026-12-12): how it was got (card / cash / balance), the receiver of a transfer, our
 -- row of «Получено на карту» or our payment from the B2B balance, «Оплачен полностью», «Списать КМ при выдаче»
 CREATE TABLE IF NOT EXISTS order_prepay (
     order_id INTEGER PRIMARY KEY, way TEXT NOT NULL DEFAULT '', receiver TEXT NOT NULL DEFAULT '', receipt_id INTEGER, b2b_entry INTEGER,
     full INTEGER NOT NULL DEFAULT 0, km_auto INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
 );
+-- «Получатели денег» (finance_recipients.py, the owner 2026-12-12): the owner's changes of the list «Кто получил» — a name of its own, hidden,
+-- merged into another receiver, the wallet kept here («Общая касса» / «Наличные у точек»; a participant's — his logins), an own receiver
 CREATE TABLE IF NOT EXISTS money_recipient (
     key TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', wallet TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0,
     merged_into TEXT NOT NULL DEFAULT '', custom INTEGER NOT NULL DEFAULT 0, keep_apart INTEGER NOT NULL DEFAULT 0,
