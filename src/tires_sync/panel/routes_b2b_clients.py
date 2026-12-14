@@ -556,7 +556,7 @@ def register(app) -> None:
         from .. import b2b_cash as _cash
         return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
                                entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
-                               wallets=money.wallets(conn), wallet0=money.default_wallet(conn),
+                               wallets=money.wallets(conn), wallet0=money.default_wallet(conn), dds_from=money.dds_from(conn),
                                today=local_iso()[:10], names=_names(conn), waiting=money.waiting(conn, login), pay_back="/b2b/c/%s/money#waiting" % login, pay_one=True,
                                cash_due=_cash.due(conn, login), cash_received=_cash.received(conn, login), cash_wallets=_cash.wallets(conn),
                                **card_values(conn, login, "money"))
