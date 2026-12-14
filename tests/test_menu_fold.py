@@ -66,3 +66,26 @@ def test_folding_menu_leaves_the_page_variables_alone(tmp_path):
     assert 'aria-label="Выбрать TS1"' in page(tmp_path, "/catalog", client)   # a product row of the table
     shared = client.post("/shares/new", data={"csrf": "tok", "g": "TS1"})   # not in this unload: its own `items` is empty, no card of items
     assert shared.status_code == 200 and "Позиции в ссылке:" not in shared.get_data(as_text=True)
+
+
+NAVSCROLL = NAVFOLD.with_name("navscroll.js")
+
+
+def test_menu_scroll_is_put_back_right_after_the_menu_before_the_page(tmp_path):
+    """The menu keeps its scroll between sections (the owner 2026-12-14): a static script (CSP: no inline) right after </aside>,
+    not deferred, so the scroll is set before the page below is parsed and painted."""
+    html = page(tmp_path, "/feeds")
+    at = html.index("</aside>")
+    tag = '<script src="/static/navscroll.js"></script>'
+    assert html.index(tag) == html.index("\n", at) + 1 and html.index(tag) < html.index('<main class="main">')
+    assert html.count("navscroll.js") == 1
+
+
+def test_navscroll_uses_session_storage_inside_try_and_restores_the_collapsed_menu_early():
+    text = NAVSCROLL.read_text(encoding="utf-8")
+    assert "sessionStorage" in text and "localStorage" in text
+    for line in text.splitlines():
+        if "Storage." in line:
+            assert "try {" in line, line
+    assert '"ts-sb-collapsed"' in text           # the key of app.js «Свернуть меню»: the same, set before the first paint
+    assert "pagehide" in text and ".sb-link.is-active" in text
