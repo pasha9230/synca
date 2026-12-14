@@ -22,7 +22,7 @@ from ..wheel_pricing import price_for as wheel_price
 from ..pricing import position_price
 from ..suppliers import supplier_of_id
 from ..settings_store import StaleDraftError, get_active
-from .common import author, can, can_post, current_user, get_conn, has_right, login_required, now, now_iso, remember_page, return_page, safe_path
+from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, remember_page, return_page, safe_path
 from . import export_view
 from .routes_design import office_page
 from .data import load_merged, stale_unload
@@ -317,9 +317,9 @@ def register(app) -> None:
     @login_required
     def purchase_changes_page(alert_id=None):
         """«Закупка изменилась» (purchase_alert, the owner 2026-11-06): the whole list of one alert (the latest without a number); who may see
-        the purchase only (the right «money»). Read-only."""
+        the purchase only («Видеть закупку»). Read-only."""
         from .. import purchase_alert
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         conn = get_conn()
         alert = purchase_alert.get(conn, alert_id)
@@ -428,7 +428,7 @@ def register(app) -> None:
             keyed = {k.partition(":")[2] for k in set(raw.get("price_overrides") or {}) | set({**raw, **changes}.get("price_overrides") or {})
                      if k.partition(":")[0].isdigit() and int(k.partition(":")[0]) in feed_ids}
             items = [i for i in items if i["goods_id"] in keyed]
-        if args.get("own_below") == "1" and has_right("money"):      # «Своя цена ниже закупки» (the owner 2026-12-10): applied own prices only
+        if args.get("own_below") == "1" and sees("purchase"):      # «Своя цена ниже закупки» (the owner 2026-12-10): applied own prices only
             below = {r["goods_id"] for r in price_history.below_rows(conn, raw, lambda ids: _bulk_positions(conn, ids)[0])}   # as /catalog/own-below
             items = [i for i in items if i["goods_id"] in below]
         from .. import supplier_sale
@@ -450,7 +450,7 @@ def register(app) -> None:
         pages = 1 if mixed else max(1, -(-total // size))
         page = min(max(_num(args, "p") or 1, 1), pages)
         shown = items if mixed or everything else items[(page - 1) * size: page * size]      # «Выгрузить»: every page
-        if not has_right("money"):                                    # the supplier's price is a purchase price: not even in the HTML
+        if not sees("purchase"):                                      # the supplier's price is a purchase price: not even in the HTML
             shown = [dict(i, supplier_price=None, purchase=None) for i in shown]
         accounts = connections.list_feed_accounts(conn)
         if accounts:                                                  # the cell «Наша цена»: the base own price, the first account's (base_own_prices)
@@ -963,11 +963,11 @@ def register(app) -> None:
         staged = staging.summary(conn)
         effective = _view_settings(conn, raw, {} if staged["stale"] else staged["changes"])
         found = _locate(conn, settings, parsed, goods_id, app.config["UNLOAD_PATH"])
-        data = service.catalog_item_view(conn, effective, found[0], ref, goods_id, now().date(), has_right("money"), can("orders"),
+        data = service.catalog_item_view(conn, effective, found[0], ref, goods_id, now().date(), sees("purchase"), can("orders"),
                                          found[1]) if found else None
         if data is None:
             abort(404)
-        own = _bulk_positions(conn, [goods_id]) if has_right("money") else ({}, {}, {}, [])
+        own = _bulk_positions(conn, [goods_id]) if sees("purchase") else ({}, {}, {}, [])
         if goods_id in own[0]:                                        # the own prices: the owner and the partner see them, the owner sets them;
             general = settings_from_dict({**raw, **({} if staged["stale"] else staged["changes"])}, enforce_pct_limit=False)   # every position the
             offer = own[0][goods_id]                                                    # card is of (the owner 2026-11-09 «пусть работает во всех»)
@@ -975,13 +975,13 @@ def register(app) -> None:
             data["purchase"] = offer.base_price
             data["own_gone"] = own[2].get(goods_id) == "gone"
             data["own_view"] = own[2].get(goods_id) == "view"
-        if has_right("money"):                                        # «Своя цена с окончанием», «Распродажа поставщика» (2026-12-10)
+        if sees("purchase"):                                          # «Своя цена с окончанием», «Распродажа поставщика» (2026-12-10)
             from .. import own_price_end, supplier_sale
             names = {a["id"]: a["name"] for a in connections.list_accounts(conn)}
             data["own_ends"] = [dict(e, account=names.get(int(e["key"].partition(":")[0]), e["key"].partition(":")[0]),
                                      text=own_price_end.end_text(e)) for e in own_price_end.ends_of(conn, goods_id) if not e["ended_at"]]
             data["supplier_sale"] = next((x for x in supplier_sale.list_sales(conn) if x["goods_id"] == goods_id and not x["ended_day"]), None)
-        if has_right("money") and catalog_archive.price_tracked(conn, goods_id):  # the history of the supplier's purchase: who may
+        if sees("purchase") and catalog_archive.price_tracked(conn, goods_id):  # the history of the supplier's purchase: who may
             data["price_history"], data["price_history_since"] = catalog_archive.price_history(conn, goods_id)   # see the purchase; of every
                                                                       # supplier the cycle saw (4tochki shown for viewing only too)
         if MARKET_SHOWN and has_right("money"):                       # «Конкуренты»: the last snapshot of the competitors' prices (market.py)
@@ -996,8 +996,8 @@ def register(app) -> None:
     @login_required
     def catalog_price_history(goods_id):
         """«История цены» of a position (the owner 2026-12-10): the purchase, the own prices (who, when, было → стало), the brand's percent and
-        our price in each account and channel at each change. Who sees the purchase (the right «money») only."""
-        if not has_right("money"):
+        our price in each account and channel at each change. Who sees the purchase («Видеть закупку») only."""
+        if not sees("purchase"):
             abort(403)
         conn = get_conn()
         offer = _bulk_positions(conn, [goods_id])[0].get(goods_id)
@@ -1014,14 +1014,14 @@ def register(app) -> None:
     @login_required
     def catalog_own_below():
         """«Своя цена ниже закупки» (the owner 2026-12-10): the list with who and when put each own price; Excel below."""
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         return render_template("catalog_own_below.html", rows=_below_list(get_conn()))
 
     @app.route("/catalog/own-below.xlsx")
     @login_required
     def catalog_own_below_export():
-        if not has_right("money"):
+        if not sees("purchase"):
             abort(403)
         data = price_history.below_xlsx(_below_list(get_conn()))
         return send_file(io.BytesIO(data), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", as_attachment=True,

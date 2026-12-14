@@ -1169,10 +1169,13 @@ def compute(conn, start: str, end: str) -> dict:
         for login in m["logins"]:
             login_owner.setdefault(login, m["id"])
     unowned = 0.0
+    from . import finance_recipients                        # «Получатели денег»: a merged receiver, a wallet kept there (2026-12-12)
+    rc = finance_recipients.context(conn)
     for login, amount in by_login.items():
-        if login in login_owner:
-            hand[login_owner[login]] += amount
-        else:
+        member = finance_recipients.member_of(login, login_owner, rc["kept"], rc["resolved"])
+        if isinstance(member, int):
+            hand[member] = hand.get(member, 0.0) + amount
+        elif member is None:
             unowned += amount
     if unowned >= CENT:
         notes.append("«Получено на карту» пользователями, не привязанными к участникам: %s — не учтено в «На руках»." % _money(unowned))

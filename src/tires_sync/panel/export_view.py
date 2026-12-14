@@ -12,7 +12,7 @@ import hashlib
 
 from flask import session
 
-from .common import csrf_token, current_user, get_conn, has_right, local_today, now_iso
+from .common import csrf_token, current_user, get_conn, has_right, local_today, now_iso, sees
 
 NEVER = ("point", "client")              # a point and a client never see our purchase, profit, bonus, ЕЖ — nor the office's fields
 
@@ -27,6 +27,9 @@ def money() -> bool:
 
 # a column switched per role in «Роли и права» (functions.py): (the section of the Spec, the field) → the function
 FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus"}
+# the money columns of the pages that are not the analytics' (2026-12-14): each by its own «Видеть …» (common.sees), not the right «money»
+FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("orders", "profit"): "profit",
+              ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase"}
 
 
 def allowed(spec: export_any.Spec) -> bool:
@@ -38,7 +41,19 @@ def allowed(spec: export_any.Spec) -> bool:
 def _visible(spec: export_any.Spec) -> export_any.Spec:
     """The spec without the columns a function of the role hides."""
     hidden = {k for (section, k), fn in FIELD_FN.items() if section == spec.section and not has_right(fn)}
-    return dataclasses.replace(spec, fields=[f for f in spec.fields if f.key not in hidden]) if hidden else spec
+    kinds = {k: kind for (section, k), kind in FIELD_KIND.items() if section == spec.section}
+    if not hidden and not kinds:
+        return spec
+    fields = []
+    for f in spec.fields:
+        if f.key in hidden:
+            continue
+        if f.key in kinds:
+            if not sees(kinds[f.key]):
+                continue
+            f = dataclasses.replace(f, who=export_any.OFFICE)          # seen by its own function (never a point nor a client: sees)
+        fields.append(f)
+    return dataclasses.replace(spec, fields=fields)
 
 
 def mark() -> str:
