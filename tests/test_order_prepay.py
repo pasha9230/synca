@@ -153,3 +153,45 @@ def test_the_card_shows_the_choice_to_the_owner(tmp_path):
     assert r.status_code == 302
     assert op.get(conn, cid)["way"] == "card" and op.get(conn, cid)["km_auto"]
     assert [x["amount"] for x in finance.list_receipts(conn, "2026-12-01", "2026-12-31")] == [1500.0]
+
+
+def test_a_transfer_needs_its_receiver(tmp_path, monkeypatch):
+    import pytest
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 1, sale=10000, prepay=4000)
+    with pytest.raises(op.PrepayError, match="кто получил"):
+        apply(conn, 1, prepay_way="card", prepay_receiver="")
+    assert finance.list_receipts(conn, "2026-12-01", "2026-12-31") == []
+
+
+def test_a_balance_payment_undone_in_the_client_card_is_never_made_again_by_itself(tmp_path, monkeypatch):
+    import pytest
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    oid = b2b_order(conn)
+    bm.deposit(conn, "buyer", {"amount": "10000", "wallet": "m:%d" % a}, NOW, "owner", NOW[:10])
+    apply(conn, oid, prepay_way="balance")
+    bm.undo(conn, "buyer", op.get(conn, oid)["b2b_entry"], "ошибка", NOW, "owner")
+    assert bm.balance(conn, "buyer") == 10000
+    with pytest.raises(op.PrepayError, match="отменили"):
+        apply(conn, oid, prepay_way="balance")
+    assert bm.balance(conn, "buyer") == 10000 and op.get(conn, oid)["way"] == ""
+    with pytest.raises(op.PrepayError, match="меньше"):                            # the balance is checked before anything is undone
+        conn.execute("UPDATE order_card SET prepay_amount = 20000 WHERE id = ?", (oid,))
+        conn.commit()
+        apply(conn, oid, prepay_way="balance")
+
+
+def test_a_refusal_of_finance_on_the_page_is_a_message_not_an_error(tmp_path, monkeypatch):
+    from datetime import datetime
+    from panel_helpers import login, make_app, post
+    app = make_app(tmp_path, NOW=lambda: datetime(2026, 12, 12, 9, 0, 0))
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, NOW)
+    cid = orders.create_card(conn, {"client_name": "Иван", "client_phone": "+7 900 000-00-02"}, NOW, "o")
+    client = app.test_client()
+    tok = login(client)
+    monkeypatch.setattr(finance, "add_receipt", lambda *a, **k: (_ for _ in ()).throw(finance.FinanceError("период закрыт")))
+    r = post(client, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="1500", prepay_opts="1", prepay_way="card",
+             prepay_receiver="owner")
+    assert r.status_code == 302
+    assert "период закрыт" in client.get(r.headers["Location"]).get_data(as_text=True)

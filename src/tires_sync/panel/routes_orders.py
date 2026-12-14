@@ -1952,7 +1952,7 @@ def register(app) -> None:
                                           {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
                 if said:
                     flash(said, "ok")
-            except orders.OrderError as err:
+            except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
                 conn.rollback()
                 flash("Поля заказа сохранены. Предоплата: %s" % err, "error")
         if own_point() is None and has_right("money") and "source_point" in request.form:   # «Откуда клиент» = a point (ТЗ 92): money

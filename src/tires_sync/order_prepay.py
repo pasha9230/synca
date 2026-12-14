@@ -76,9 +76,14 @@ def _drop_receipt(conn, order_id: int, was: dict, now: str, author: str, names) 
     if not was["receipt_id"]:
         return
     try:
-        finance.delete_receipt(conn, was["receipt_id"], now, author, names)
+        finance.get_receipt(conn, was["receipt_id"])
     except finance.FinanceError:                                    # deleted in «Финансах» already: nothing to undo
-        pass
+        _put(conn, order_id, now, author, receipt_id=None)
+        return
+    try:
+        finance.delete_receipt(conn, was["receipt_id"], now, author, names)
+    except finance.FinanceError as err:                             # a closed period: the row stays, so does the way
+        raise PrepayError("Запись «Получено на карту» не удалить: %s" % err)
     _put(conn, order_id, now, author, receipt_id=None)
 
 
@@ -106,6 +111,14 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
     full = str(form.get("prepay_full") or "") == "1"
     km_auto = str(form.get("prepay_km") or "") == "1"
     login = b2b_money.login_of_order(conn, order_id)
+    if was["way"] == "balance" and was["b2b_entry"] and b2b_entry_amount(conn, was) < 0:
+        # the payment from the balance was undone in the client's card: never paid again by itself — a person chooses anew
+        _put(conn, order_id, now, author, way="", b2b_entry=None)
+        orders.add_event(conn, order_id, now, author, "field", "Оплату предоплаты с баланса отменили в карточке B2B-клиента: способ снят")
+        conn.commit()
+        if way == "balance":
+            raise PrepayError("Оплату с баланса отменили в карточке B2B-клиента. Выберите способ заново и сохраните.")
+        was = get(conn, order_id)
     if way not in WAYS and way:
         raise PrepayError("Как получена предоплата: выберите из списка.")
     if way == "balance" and not login:
@@ -129,6 +142,12 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
             text = "Сумма предоплаты = сумма заказа: %s ₽." % ("%.2f" % total).rstrip("0").rstrip(".")
             card = orders._row(conn, order_id)
     amount = round(float(card["prepay_amount"] or 0), 2)
+    if way == "card" and not receiver:
+        raise PrepayError("«Перевод на карту»: выберите, кто получил.")
+    if way == "balance":                                            # checked before anything of the old way is undone
+        ours = max(0.0, b2b_entry_amount(conn, was))
+        if amount > b2b_money.balance(conn, login) + ours + CENT:
+            raise PrepayError("На балансе клиента меньше: %s ₽." % ("%.2f" % b2b_money.balance(conn, login)).rstrip("0").rstrip("."))
     if was["way"] == "card" and way != "card":
         _drop_receipt(conn, order_id, was, now, author, names)
     if was["way"] == "balance" and (way != "balance" or b2b_entry_amount(conn, was) != amount):
