@@ -565,6 +565,7 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("callback_task", "done_by"),                                                  # «Выполнил» (the owner 2026-11-05)
                  ("chat_handover", "taken_by"),                                                 # order_points.office_taken
                  ("finance_card_receipt", "receiver"),                                          # «Получено на карту»: who got it (finance.py)
+                 ("money_recipient", "key"), ("money_recipient", "merged_into"),               # «Получатели денег» (finance_recipients.py)
                  ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
                  ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
                  ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"))

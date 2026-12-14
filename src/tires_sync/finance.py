@@ -377,7 +377,7 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
     `names(login)`: how a person is shown. Saved by the caller."""
     receiver = str(receiver or "").strip()
     if receiver not in staff:
-        raise FinanceError("Кто получил: выберите из списка пользователей.")
+        raise FinanceError("Кто получил: выберите из списка получателей.")
     row = {"day": check_day(day), "receiver": receiver, "amount": check_amount(amount), "order_id": check_order(conn, order),
            "comment": check_comment(comment)}
     check_open(conn, row["day"])
@@ -396,7 +396,7 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
     old = _receipt(conn, row_id)
     receiver = str(receiver or "").strip()
     if receiver not in staff | {old["receiver"]}:
-        raise FinanceError("Кто получил: выберите из списка пользователей.")
+        raise FinanceError("Кто получил: выберите из списка получателей.")
     new = {"day": check_day(day), "receiver": receiver, "amount": check_amount(amount), "order_id": check_order(conn, order),
            "comment": check_comment(comment)}
     if all(old[k] == v for k, v in new.items()):
@@ -430,9 +430,10 @@ def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
 def list_receipts(conn, start: str, end: str, receiver: str = "") -> List[dict]:
     query = "SELECT %s FROM finance_card_receipt WHERE deleted_at = '' AND day BETWEEN ? AND ?" % ", ".join(RECEIPT_FIELDS)
     args = [start, end]
-    if receiver:
-        query += " AND receiver = ?"
-        args.append(receiver)
+    if receiver:                                                        # one key or several (a receiver and those merged into it)
+        keys = [receiver] if isinstance(receiver, str) else list(receiver)
+        query += " AND receiver IN (%s)" % ", ".join("?" * len(keys))
+        args.extend(keys)
     rows = [dict(zip(RECEIPT_FIELDS, r)) for r in conn.execute(query + " ORDER BY day DESC, id DESC", args)]
     cards = {}
     ids = sorted({r["order_id"] for r in rows if r["order_id"]})
