@@ -114,7 +114,7 @@ def _close_left(conn, now: str) -> int:
     for task_id, order_id, entered in conn.execute(
             "SELECT t.id, t.order_id, t.entered_at FROM order_task t WHERE t.rule_id = ? AND t.status IN ('pending', 'error')", (REVIEW_RULE,)).fetchall():
         row = conn.execute("SELECT c.entered_at, s.role FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
-        if row is not None and row[1] == "done" and row[0] == entered:
+        if row is not None and row[1] in LIST_ROLES and row[0] == entered:     # «Отправлен в ТК»: a press of a person (2026-12-15)
             continue
         conn.execute("UPDATE order_task SET status = 'skipped', result = ?, done_at = ? WHERE id = ?", ("заказ ушёл из «Выполнено»", now, task_id))
         if row is not None:
@@ -286,7 +286,8 @@ def candidates(conn) -> List[dict]:
     for order_id, row_id, account_id, enabled, send, item_id, peer in conn.execute(
             "SELECT c.order_id, c.id, c.account_id, a.chats_enabled, a.chats_send, c.item_id, c.peer_name FROM avito_chat c "
             "LEFT JOIN account a ON a.id = c.account_id WHERE c.order_id > 0 ORDER BY c.last_at DESC, c.id DESC"):
-        bound.setdefault(order_id, []).append({"id": row_id, "account_id": account_id, "may": bool(enabled and send)})
+        bound.setdefault(order_id, []).append({"id": row_id, "account_id": account_id, "may": bool(enabled and send), "item_id": item_id,
+                                               "peer_name": peer})
     names = _accounts(conn)
     found = []
     for order_id, client, phone, mim, entered, field in conn.execute(
@@ -296,16 +297,18 @@ def candidates(conn) -> List[dict]:
         own = key(order_id)
         if own in reviewed or own in asked_keys:
             continue
-        chats_ = bound.get(order_id)
+        chats_, no_chat = bound.get(order_id), "нет чата Авито"
         if chats_ is None and (order_id in made_from or str(field or "").strip()):     # the chat of the order it was added to, or of the field
-            chats_ = engine.client_chats(conn, order_id)[0] or None
+            chats_, why_ = engine.client_chats(conn, order_id)
+            if not chats_ and why_ and why_ != engine.NO_CHAT_WHY:
+                no_chat = why_[:1].lower() + why_[1:].rstrip(".")
         chats_ = chats_ or []
         may = [c for c in chats_ if c["may"]]
         pick = may[0] if may else (chats_[0] if chats_ else None)
         item = {"order_id": order_id, "client": client or "", "phone": phone or "", "mim": mim or "", "done_at": entered or "",
                 "account_id": None, "account": "", "chat_row": None, "can": False, "why": "", "asked_at": ""}
         if pick is not None:
-            chat = _chat(conn, pick["id"])
+            chat = pick if "item_id" in pick else _chat(conn, pick["id"])
             if chat["item_id"] and (chat["account_id"], str(chat["item_id"]), avito_reviews._norm(chat["peer_name"])) in by_name \
                     and avito_reviews._norm(chat["peer_name"]):
                 continue                                           # a review of the chat's ad by the client's name: left already
@@ -320,7 +323,7 @@ def candidates(conn) -> List[dict]:
             else:
                 item["can"] = True
         else:
-            item["why"] = "нет чата Авито"
+            item["why"] = no_chat
         found.append(item)
     return found
 

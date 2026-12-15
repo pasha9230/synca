@@ -445,3 +445,19 @@ def test_the_queue_keeps_the_limit_waits_for_an_unread_client_and_a_failure_is_a
 def orders_tasks(conn, card):
     from tires_sync import order_engine as engine
     return [t for t in engine.list_tasks(conn, card) if t["rule_id"] == engine.REVIEW_RULE]
+
+
+def test_a_task_of_a_queued_request_of_a_shipped_order_stays(env):
+    """The review of PR #293: «Отправлен в ТК» may be asked by a person; its task (a queued request that did not go) is not closed as «left»."""
+    conn, _account = env
+    card = _closed(conn, "shipped", "2026-12-01T19:00:00", "Иногородний", "c1")
+    _queue(conn, card)
+
+    def broken(row, text, token):
+        raise chats.ChatError("Авито не принял")
+    review_ask.tick(conn, "2026-12-02T10:00:00", broken)
+    assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (card,)).fetchone()[0] == "task"
+    review_ask.tick(conn, "2026-12-02T10:01:00", broken)
+    assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (card,)).fetchone()[0] == "task"
+    assert [t for t in orders_tasks(conn, card) if t["status"] == "pending"]
+    assert card not in {w["order_id"] for w in review_ask.candidates(conn)}
