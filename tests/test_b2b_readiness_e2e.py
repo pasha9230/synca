@@ -96,7 +96,7 @@ def test_access_first_login_and_catalog_of_a_new_client(tmp_path):
     form = text(anon.get("/reset/" + token))
     ctok = re.search(r'name="csrf" value="([^"]+)"', form).group(1)
     r = anon.post("/reset/" + token, data={"csrf": ctok, "password": "новый-пароль-альфа-1", "password2": "новый-пароль-альфа-1", "login": ""})
-    assert r.status_code in (200, 302)
+    assert r.status_code == 302
     sign_in(app, "alfa", "новый-пароль-альфа-1")
 
 
@@ -144,7 +144,7 @@ def test_buyer_full_path_and_isolation(tmp_path):
         conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (st["id"], oid))
         conn.commit()
         page_ = text(a.get("/shop/orders/%d" % oid))
-        assert a.get("/shop/orders/%d" % oid).status_code == 200
+        assert {"placed": "Оформлен", "done": "Выполнен"}[role] in page_, role
     # долг: выполненный неоплаченный заказ
     sm = bm.summary(conn, "alfa", "2026-12")
     assert sm["debt"] > 0
@@ -256,6 +256,10 @@ def test_two_pickup_points_never_press_each_others_orders(tmp_path):
     assert "Татьяна" in text(b.get("/shop/issue?tab=moving")) and "Татьяна" not in text(a.get("/shop/issue?tab=moving"))
     r = post(a, "/shop/issue/%d/arrived" % card_b, "tok", token="a" * 24, tab="moving")
     assert r.status_code == 404 and orders.get_card(conn, card_b)["stage"]["code"] == "moving"
+    card_a = _card(conn, bmeth.point_of(conn, "alfa"), code="moving")                   # свой заказ Альфа отмечает
+    tok = re.search(r'action="/shop/issue/%d/arrived".*?name="token" value="([0-9a-f]{24})"' % card_a, text(a.get("/shop/issue?tab=moving")), re.S).group(1)
+    assert post(a, "/shop/issue/%d/arrived" % card_a, "tok", token=tok, tab="moving").status_code == 302
+    assert orders.get_card(conn, card_a)["stage"]["code"] == "at_point"
 
 
 def test_paused_client_browses_but_never_orders_and_off_client_is_out(tmp_path):
