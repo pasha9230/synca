@@ -228,6 +228,8 @@ def tick(conn, now: str, deliver=None, max_sends: int = MAX_SENDS) -> Dict[str, 
 ACTIVE = ("sent", "task", "unknown", "queued", "sending")          # a request of the chain or the chat that stands: never a second one
 MAX_MANUAL = 50                                       # orders per press «Попросить выбранных»
 LIST_ROLES = ("done", "shipped")                      # «Не оставили»: the closed orders — «Выполнено» and «Отправлен в ТК» (the owner 2026-12-15)
+CALL_TITLE = "Попросить клиента оставить отзыв"       # the task «Позвонить» of an order without a chat (one open at a time, 2026-12-15)
+CALL_NOTE = "Позвонить и попросить оставить отзыв (у заказа нет чата Авито)"
 WAIT_DAYS = 7                                         # «Запрошено»: after 7 days without a review — «нет отзыва N дней»
 HOW = {"auto": "авто", "manual": "вручную", "task": "задача менеджеру"}
 
@@ -289,6 +291,7 @@ def candidates(conn) -> List[dict]:
         bound.setdefault(order_id, []).append({"id": row_id, "account_id": account_id, "may": bool(enabled and send), "item_id": item_id,
                                                "peer_name": peer})
     names = _accounts(conn)
+    calls = open_calls(conn)
     found = []
     for order_id, client, phone, mim, entered, field in conn.execute(
             "SELECT c.id, c.client_name, c.client_phone, c.webmim_number, c.entered_at, c.avito_chat FROM order_card c "
@@ -306,7 +309,7 @@ def candidates(conn) -> List[dict]:
         may = [c for c in chats_ if c["may"]]
         pick = may[0] if may else (chats_[0] if chats_ else None)
         item = {"order_id": order_id, "client": client or "", "phone": phone or "", "mim": mim or "", "done_at": entered or "",
-                "account_id": None, "account": "", "chat_row": None, "can": False, "why": "", "asked_at": ""}
+                "account_id": None, "account": "", "chat_row": None, "can": False, "why": "", "asked_at": "", "call_at": calls.get(order_id, "")}
         if pick is not None:
             chat = pick if "item_id" in pick else _chat(conn, pick["id"])
             if chat["item_id"] and (chat["account_id"], str(chat["item_id"]), avito_reviews._norm(chat["peer_name"])) in by_name \
@@ -326,6 +329,27 @@ def candidates(conn) -> List[dict]:
             item["why"] = no_chat
         found.append(item)
     return found
+
+
+def open_calls(conn) -> Dict[int, str]:
+    """{order: when its open task «Попросить клиента оставить отзыв» was set} (not done, not cancelled)."""
+    return {r[0]: r[1] or "" for r in conn.execute("SELECT order_id, MIN(created_at) FROM callback_task WHERE title = ? AND order_id IS NOT NULL "
+                                                   "AND done_at IS NULL AND cancelled_at IS NULL GROUP BY order_id", (CALL_TITLE,))}
+
+
+def call_task(conn, order_id: int, now: str, author: str, owner_login: str, journal_author: str = "") -> int:
+    """«Задача «Позвонить»» of an order without a chat: a task «Перезвонить» with CALL_TITLE; none while one is open (ReviewError)."""
+    from . import tasks
+    if int(order_id) in open_calls(conn):
+        raise avito_reviews.ReviewError("Задача «Позвонить» по заказу №%d уже поставлена и ещё не закрыта." % int(order_id))
+    try:
+        start = _at(now)                                           # the kind's own term, else an hour from now
+        due = (start + timedelta(hours=tasks.default_hours(conn, "callback") or 1)).strftime("%Y-%m-%dT%H:%M") if start else ""
+        return tasks.add(conn, kind="callback", title=CALL_TITLE, due_at=due, note=CALL_NOTE, now=now, author=author, owner_login=owner_login,
+                         order_id=int(order_id), journal_author=journal_author or author)
+    except tasks.TaskError as err:
+        conn.rollback()
+        raise avito_reviews.ReviewError(str(err)) from None
 
 
 def not_asked(conn, now: str = "") -> List[dict]:

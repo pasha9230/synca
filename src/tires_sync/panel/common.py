@@ -479,7 +479,7 @@ NEEDS.update(reviews_refresh="supplier", reviews_account_save="supplier", review
              reviews_ask_auto="supplier")
 # the mock-up 2026-12-03: «Верно»/«Не тот», the reviews of Yandex Maps, «Попросить» by a person — the same rights as the other writes
 _REVIEW_WRITES = ("reviews_links", "reviews_yandex_add", "reviews_yandex_edit", "reviews_yandex_delete", "reviews_yandex_answer",
-                  "reviews_yandex_link", "reviews_ask_send")
+                  "reviews_yandex_link", "reviews_ask_send", "reviews_ask_call")
 SECTION_OF.update({name: "orders" for name in _REVIEW_WRITES})
 NEEDS.update({name: "supplier" for name in _REVIEW_WRITES})
 SECTION_OF.update(feed_update_now="orders")
