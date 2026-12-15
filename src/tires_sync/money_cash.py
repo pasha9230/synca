@@ -204,38 +204,103 @@ def _received(conn, keys: set, since: str, end: str) -> List[dict]:
     return [dict(zip(("id", "day", "receiver", "amount", "order_id", "comment"), r)) for r in rows]
 
 
+def card_expenses(conn, member_ids, since: str, end: str) -> List[dict]:
+    """The expenses a participant (not the holder of the assets) paid from his own wallet («m:<id>»: the money he took on his card) —
+    the owner 2026-12-16: they lessen his debt to Касса. From `since` (the start of the counting) to `end`; an imported row, a row of a
+    closed period (closed_covers counts it), a row «Выплата точкам» the points' accrual replaces (finance_split.period_expenses) are left
+    out — the same rows finance_split.compute takes."""
+    from . import finance_ledger as fl, finance_split, point_payouts
+    ids = sorted({int(m) for m in member_ids if m is not None})
+    if not ids:
+        return []
+    wallets = [fl.OWN + str(m) for m in ids]
+    rows = conn.execute("SELECT id, day, article, amount, comment, wallet FROM finance_expense WHERE deleted_at = '' AND batch_id IS NULL "
+                        "AND day BETWEEN ? AND ? AND wallet IN (%s) ORDER BY day, id" % ",".join("?" * len(wallets)),
+                        (since, end) + tuple(wallets))
+    out = []
+    for r in rows:
+        e = dict(zip(("id", "day", "article", "amount", "comment", "wallet"), r))
+        if finance.closed_period(conn, e["day"]):
+            continue
+        if e["article"] == finance_split.POINTS_ARTICLE and e["day"] >= point_payouts.LEDGER_FROM:
+            continue
+        e["member"] = fl.member_of(e["wallet"])
+        out.append(e)
+    return out
+
+
+def closed_covers(conn, member_ids, since: str, end: str) -> List[dict]:
+    """What the closed periods of «Деление прибыли» took of the hands for these expenses (its result «card_cover», 2026-12-16): one row
+    a period and participant, on the period's last day. A period closed before the rule has none — its expenses went to «вернуть
+    расходы» there, the debt is not lessened by them."""
+    ids = {int(m) for m in member_ids if m is not None}
+    out = []
+    if not ids:
+        return out
+    for pid, first, last, raw in conn.execute("SELECT id, start_day, end_day, result_json FROM finance_period WHERE end_day BETWEEN ? AND ? "
+                                              "ORDER BY end_day, id", (since, end)):
+        try:
+            cover = (json.loads(raw) or {}).get("card_cover") or {}
+        except (ValueError, AttributeError):
+            cover = {}
+        for member, amount in sorted(cover.items()):
+            if str(member).isdigit() and int(member) in ids and abs(float(amount)) >= CENT:
+                out.append({"id": pid, "day": last, "member": int(member), "amount": round(float(amount), 2),
+                            "article": "зачтены в делении прибыли %s–%s" % (_ru_day(first), _ru_day(last)), "comment": ""})
+    return out
+
+
 def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str = "") -> List[dict]:
     """Who owes Касса what he took on his card (the points and the people; B2B partners — b2b_cash): [{key, label, kind ("point" /
-    "person"), received, handed, owed (on `end`), before (owed on the day before `start`), ops: [{day, what, order_id, amount (+ took,
-    − handed), id, src}] of `start`..`end`}], the biggest debt first; everybody who had anything."""
+    "person"), received, handed, spent (the expenses paid from his card money: card_expenses), owed (on `end`; below 0 — Касса owes him:
+    «вернуть расходы»), before (owed on the day before `start`), ops: [{day, what, order_id, amount (+ took, − handed, − spent), id,
+    src}] of `start`..`end`}], the biggest debt first; everybody who had anything. A participant's expenses go to one of his rows (the
+    one that took the most on the card)."""
     cfg = settings(conn)
     found = roles(conn, main_login)
+    holder_ids = {m["id"] for m in holders(conn)}
     groups: Dict[str, dict] = {}
     for key, role in found.items():
         if role["kind"] in ("point", "person"):
-            g = groups.setdefault(role["key"], {"key": role["key"], "label": role["label"], "kind": role["kind"], "keys": set(), "first": None})
+            g = groups.setdefault(role["key"], {"key": role["key"], "label": role["label"], "kind": role["kind"], "keys": set(), "first": None,
+                                                "members": set()})
             g["keys"].add(key)
             g["first"] = _first_day(conn, role, cfg)
+            if role["kind"] == "person" and role["member"] is not None and role["member"] not in holder_ids:
+                g["members"].add(role["member"])
     known = set(found)
     for (key,) in conn.execute("SELECT DISTINCT receiver FROM money_handover WHERE deleted_at = ''"):
         if key not in known:                                     # a hand-over of a receiver the list lost: still his
-            groups.setdefault(key, {"key": key, "label": key, "kind": "person", "keys": {key}, "first": cfg["start"]})
+            groups.setdefault(key, {"key": key, "label": key, "kind": "person", "keys": {key}, "first": cfg["start"], "members": set()})
+    took_of = {k: _received(conn, g["keys"], g["first"], end) for k, g in groups.items()}
+    spent_of: Dict[str, List[dict]] = {}
+    members = {m for g in groups.values() for m in g["members"]}
+    for e in card_expenses(conn, members, cfg["start"], end) + closed_covers(conn, members, cfg["start"], end):
+        mine = [k for k, g in groups.items() if e["member"] in g["members"]]
+        if mine:                                                 # one row per participant: the one that took the most on the card
+            best = max(sorted(mine), key=lambda k: sum(float(r["amount"]) for r in took_of[k]))
+            spent_of.setdefault(best, []).append(e)
     out = []
-    for g in groups.values():
-        took = _received(conn, g["keys"], g["first"], end)
+    for gk, g in groups.items():
+        took = took_of[gk]
         gave = [h for h in handovers(conn, cfg["start"], end) if h["receiver"] in g["keys"] or h["receiver"] == g["key"]]
+        used = spent_of.get(gk, [])
         received = round(sum(float(r["amount"]) for r in took), 2)
         handed = round(sum(float(h["amount"]) for h in gave), 2)
-        if not took and not gave:
+        spent = round(sum(float(e["amount"]) for e in used), 2)
+        if not took and not gave and not used:
             continue
         ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
                 "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
         ops += [{"day": h["day"], "what": HANDOVER_ARTICLE + ((" · " + h["comment"]) if h["comment"] else ""), "order_id": None,
                  "amount": -round(float(h["amount"]), 2), "id": h["id"], "src": "handover", "author": h["author"]} for h in gave]
+        ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
+                                                         (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
+                 "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
         before = round(sum(o["amount"] for o in ops if start and o["day"] < start), 2)
         shown = sorted((o for o in ops if not start or o["day"] >= start), key=lambda o: (o["day"], o["src"] != "receipt", o["id"]))
-        out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed,
-                    "owed": round(received - handed, 2), "before": before, "ops": shown,
+        out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed, "spent": spent,
+                    "owed": round(received - handed - spent, 2), "before": before, "ops": shown,
                     "took_period": round(sum(o["amount"] for o in shown if o["amount"] > 0), 2),
                     "gave_period": round(-sum(o["amount"] for o in shown if o["amount"] < 0), 2)})
     return sorted(out, key=lambda d: (d["kind"] != "point", -d["owed"], d["label"]))
