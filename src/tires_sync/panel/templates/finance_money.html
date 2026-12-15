@@ -20,13 +20,13 @@
 <section class="card card-body stack" data-money-kassa>
 <h2>В кассе: <b data-kassa-after>{{ kassa.after|money }}</b></h2>
 <p class="small muted">На {{ start|day }} было {{ kassa.before|money }}{% if kassa.card %} · из пришедшего на карту держателю кассы {{ kassa.card|money }}{% endif %}. Учёт с {{ cfg.start|day }} (остаток на старт {{ cfg.start_balance|money }}).</p>
-<table class="table"><tbody>{% for l in kassa.lines if l.amount %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td></tr>{% endfor %}</tbody></table>
+<div class="table-x"><table class="table"><tbody>{% for l in kassa.lines if l.amount %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td></tr>{% endfor %}</tbody></table></div>
 </section>
 <section class="card card-body stack" data-money-debts>
 <h2>Должны кассе: {{ owed_total|money }}</h2>
 <p class="small muted">Приняли переводы на свою карту и ещё не сдали в кассу. Сдали — «Сдал в кассу», долг уменьшится.</p>
 {% for d in debts %}<details data-debt="{{ d.key }}"><summary>{{ d.label }} · {{ "точка" if d.kind == "point" else "человек" }} — принял {{ d.received|money }}, сдал {{ d.handed|money }} · <b>должен {{ d.owed|money }}</b></summary>
-<table class="table"><tbody>{% for o in d.ops %}<tr><td>{{ o.day|day }}</td><td>{{ o.what }}{% if o.order_id %} · <a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">{{ o.amount|money }}</td><td>{% if o.src == "handover" and can_hand %}<form method="post" action="/finance/money/handover/{{ o.id }}/cancel">{{ keep }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<div class="table-x"><table class="table"><tbody>{% for o in d.ops %}<tr><td>{{ o.day|day }}</td><td>{{ o.what }}{% if o.order_id %} · <a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">{{ o.amount|money }}</td><td>{% if o.src == "handover" and can_hand %}<form method="post" action="/finance/money/handover/{{ o.id }}/cancel">{{ keep }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% if can_hand and d.owed > 0 %}<form method="post" action="/finance/money/handover" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-handover-form>{{ keep }}<input type="hidden" name="receiver" value="{{ d.key }}"><label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(d.owed) }}" inputmode="decimal"></label><label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}"></label><label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label><button class="btn btn--primary" style="min-height:44px">Сдал в кассу</button></form>{% endif %}
 </details>{% else %}<p class="muted">Никто не должен.</p>{% endfor %}
 </section>
