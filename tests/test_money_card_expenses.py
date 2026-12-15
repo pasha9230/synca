@@ -92,6 +92,32 @@ def test_a_closed_period_is_not_touched(world, monkeypatch):
     assert person(conn, petr, "2026-12-08", DEC[1])["back"] == 700        # в открытом периоде нет принятого на карту — вернуть
 
 
+def test_a_period_closed_by_the_rule_keeps_the_debt_lessened(world):
+    """Период 01–07.12 закрыт уже по правилу: «на руках» в акте 2 100 (3 000 − 500 − 400) — долг кассе тоже 2 100, а не снова 3 000:
+    закрытый период хранит, сколько его расходы зачли из «на руках» (строка «Расходы из денег на карте» в раскрытии)."""
+    conn, ids, petr, boss, keys = world
+    receipt(conn, "petr", 3000, day="2026-12-02")
+    expense(conn, petr, 500, day="2026-12-03")
+    expense(conn, petr, 400, day="2026-12-05")
+    assert debt(conn, "petr") == 2100
+    pid = fs.close_period(conn, "2026-12-01", "2026-12-07", NOW, "t")
+    conn.commit()
+    p = {x["id"]: x for x in fs.get_period(conn, pid)["result"]["people"]}[petr]
+    assert (p["hand"], p["back"]) == (2100, 0)
+    assert debt(conn, "petr") == 2100
+    row = next(d for d in mc.debtors(conn) if d["key"] == "petr")
+    assert [o["amount"] for o in row["ops"] if o["src"] == "split"] == [-900]
+
+
+def test_a_points_payout_the_accrual_replaces_is_not_counted(world, monkeypatch):
+    """«Выплата точкам» из своих в днях, где начисление точкам считается само, в делении прибыли не учитывается — и долг не уменьшает."""
+    conn, ids, petr, boss, keys = world
+    receipt(conn, "petr", 3000)
+    expense(conn, petr, 600, article=fs.POINTS_ARTICLE)
+    assert debt(conn, "petr") == 3000
+    assert person(conn, petr)["hand"] == was(monkeypatch, conn, lambda: person(conn, petr))["hand"] == 3000
+
+
 def test_the_page_shows_the_expense_in_the_debt(tmp_path):
     from panel_helpers import login
     from test_finance import app_of

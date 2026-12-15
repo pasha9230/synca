@@ -1198,9 +1198,11 @@ def compute(conn, start: str, end: str) -> dict:
             unowned += amount
     if unowned >= CENT:
         notes.append("«Получено на карту» пользователями, не привязанными к участникам: %s — не учтено в «На руках»." % _money(unowned))
+    card_cover: Dict[str, float] = {}                        # kept in a closed period: what of the hands its expenses took (money_cash)
     for who, spent in card_spent.items():                    # his expenses from the card money: «на руках» first, the rest «вернуть»
         covered = min(spent, max(hand.get(who, 0.0), 0.0))
         if covered >= CENT:
+            card_cover[str(who)] = round(covered, 2)
             hand[who] = hand.get(who, 0.0) - covered
             back[who] = back.get(who, 0.0) - covered
             notes.append("%s: расходы из денег, принятых на карту, %s — уменьшили «на руках» на %s%s." % (
@@ -1247,7 +1249,7 @@ def compute(conn, start: str, end: str) -> dict:
             "batches": [{"id": b["id"], "start": b["start"], "end": b["end"], "verified": b["verified"], "title": b["title"]} for b in batches],
             "replaced": [{"day": e["day"], "article": e["article"], "amount": e["amount"]} for e in replaced],
             "points_auto": taken["auto_total"],
-            "panel_points": panel["points"], "notes": notes, "problems": problems, "no_shares": no_shares,
+            "panel_points": panel["points"], "notes": notes, "problems": problems, "no_shares": no_shares, "card_cover": card_cover,
             "check": round(sum(p["share"] for p in people) - total["net"], 2) if not problems else None}
 
 
