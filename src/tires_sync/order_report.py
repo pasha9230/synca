@@ -272,8 +272,9 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
     if handed_slice in ("only", "none"):
         rows = [r for r in rows if kept_order(_order_id(r["note"]) if r["source"] == "order" else None)]
     grouped: Dict[tuple, List[dict]] = {}
+    silent = point_arrival.late_sales(conn)                                             # 27–30.11 written later: not the points' (the owner 2026-12-15)
     for r in rows:
-        if r["source"] == "order":
+        if r["source"] == "order" and r["id"] not in silent:
             key = _point_key(r)
             names[key] = names.get(key) or r["point"] or NO_POINT                       # rows come latest first: the name now, else the latest one written
             grouped.setdefault(key, []).append(r)
@@ -431,6 +432,8 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
                     "premiums": kpi, "progress": progress},                     # point → its premiums of the period; point → month → the count
             "payouts": {key: sorted(found.values(), key=lambda e: (e["day"], e["order"] or 0)) for key, found in payouts.items()},
             "adjust": adjust}                                                   # point → the corrections of the period, the sums set by the office
+
+
 
 
 def issue_fee(rates: List[dict], by_point: Dict[int, List[dict]], key, day: str, pieces: int) -> tuple:
@@ -609,9 +612,10 @@ def _kpi(conn, handed: dict, rates: List[dict], by_point: Dict[int, List[dict]],
     in the first one only, with every tyre sold up to `end`."""
     closed: Dict[tuple, List[dict]] = {}                                        # point → [{order, day, tyres}]
     month_start = start[:8] + "01" if start else ""
+    silent = point_arrival.late_sales(conn)                                     # 27–30.11 written later: not the points'
     for note, first, tyres in conn.execute(
             "SELECT note, MIN(day), SUM(CASE WHEN day <= ? THEN pieces ELSE 0 END) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
-            "GROUP BY note", (end or "9999-12-31",)):
+            "%s GROUP BY note" % point_arrival._not_in(silent), (end or "9999-12-31", *sorted(silent))):
         order_id = _order_id(note)
         to = handed.get(order_id)
         if to is None or (end and first > end) or (month_start and first < month_start):

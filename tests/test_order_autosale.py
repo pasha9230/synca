@@ -8,7 +8,7 @@ from tires_sync import (finance_dash, finance_dds, finance_split, order_autosale
                         order_report, orders, sales, store)
 
 NOW = "2026-12-02T12:00:00"
-NOV = "2026-11-28T12:00:00"
+NOV = "2026-11-26T12:00:00"                                              # before order_autosale.START (27.11)
 
 
 def db(tmp_path):
@@ -185,7 +185,7 @@ def test_a_november_sale_is_still_reversed_only_by_hand_before_the_move(tmp_path
     conn = db(tmp_path)
     cid = order(conn, now=NOV)
     orders.move_card(conn, cid, stage(conn, "done"), NOV, "owner")
-    orders.record_sales(conn, cid, "2026-11-28", NOV, "owner", "2026-11-28")        # the button in November
+    orders.record_sales(conn, cid, NOV[:10], NOV, "owner", NOV[:10])                 # the button in November
     with pytest.raises(orders.OrderError, match="сторнируйте"):
         orders.move_card(conn, cid, stage(conn, "at_point"), NOW, "owner")
     assert len(live(conn, cid)) == 1 and orders.get_card(conn, cid)["stage"]["code"] == "done"
@@ -201,3 +201,108 @@ def test_a_sale_of_a_closed_period_is_not_reversed_by_a_move(tmp_path):
     with pytest.raises(orders.OrderError, match="закрыт: сторно продажи"):     # the closed period named (2026-12-04), not «сторнируйте»
         orders.move_card(conn, cid, stage(conn, "at_point"), "2026-12-03T10:00:00", "owner")
     assert len(live(conn, cid)) == 1
+
+
+def _done_on(conn, cid, moment):
+    """The order on «Выполнено» since `moment`, entered before this version: no move marked the stay (sweep takes it)."""
+    conn.execute("UPDATE order_card SET stage_id = ?, entered_at = ? WHERE id = ?", (stage(conn, "done"), moment, cid))
+    conn.commit()
+
+
+def _point_of(conn, cid):
+    return orders.get_card(conn, cid)["point_id"]
+
+
+def test_a_sale_written_by_a_person_on_a_closed_day_pays_as_before(tmp_path):
+    """Only the sales written by themselves are left unpaid: «Записать продажу» by a person on 28.11 pays the point as it always did."""
+    import json
+    conn = db(tmp_path)
+    cid = order(conn, now="2026-11-28T09:00:00")
+    orders.move_card(conn, cid, stage(conn, "done"), "2026-11-28T10:00:00", "owner")
+    conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
+                 ("2026-11-30", _point_of(conn, cid), "2026-12-05T10:00:00", "owner", 0.0, 0, json.dumps({"points": {}, "ids": []})))
+    conn.commit()
+    rows = live(conn, cid)
+    assert [r["author"] for r in rows] == ["owner"]                                # the move on 28.11 wrote it (by the person)
+    assert [e[2:] for e in _issue(conn) if e[1] == cid] == [(300.0, 4, "2026-11-28")]
+
+
+def test_the_orders_done_from_27_11_get_their_sale_and_the_closed_points_stay_as_they_were(tmp_path):
+    """The owner 2026-12-15: the money is counted from 27.11 included — the orders done 27–30.11 get their sale by themselves (sweep);
+    the points are paid from 01.12: for a point closed up to 30.11 those sales are not seen (point_arrival.late_sales) — its fees and
+    account stay as they were; a point not closed is paid as always; the sales from 01.12 and their fees are as before; 26.11 untouched;
+    no sale twice; ДДС gets the money of 27–30.11."""
+    import json
+    conn = db(tmp_path)
+    before_start = order(conn, now=NOV)
+    _done_on(conn, before_start, "2026-11-26T18:00:00")                            # 26.11: shared already, untouched
+    closed_a = order(conn, now="2026-11-27T09:00:00")
+    _done_on(conn, closed_a, "2026-11-27T00:30:00")                                # 27.11 included
+    closed_b = order(conn, now="2026-11-30T09:00:00")
+    _done_on(conn, closed_b, "2026-11-30T23:30:00")
+    open_point = order(conn, now="2026-11-29T09:00:00")
+    _done_on(conn, open_point, "2026-11-29T12:00:00")                              # its point not closed: paid as always
+    december = order(conn)
+    orders.move_card(conn, december, stage(conn, "done"), "2026-12-01T10:00:00", "owner")    # sold by the move, as before
+    closed = {str(_point_of(conn, c)): {"count": 0, "amount": 0.0} for c in (before_start, closed_a, closed_b, december)}
+    conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
+                 ("2026-11-30", None, "2026-12-05T10:00:00", "owner", 0.0, 0, json.dumps({"points": closed, "ids": []})))
+    conn.commit()
+    dec_sales = [(r["id"], r["day"], r["pieces"], r["sale_total"], r["margin_total"]) for r in live(conn) if r["day"] >= "2026-12-01"]
+    fees_before = _issue(conn)
+    assert len(dec_sales) == 1 and [e for e in fees_before if e[1] == december] == [(_point_of(conn, december), december, 300.0, 4,
+                                                                                         "2026-12-01")]
+    done = order_autosale.sweep(conn, NOW)
+    assert sorted(d["order"] for d in done) == sorted([closed_a, closed_b, open_point]) and {d["done"] for d in done} == {"sold"}
+    assert [r["day"] for r in live(conn, closed_a)] == ["2026-11-27"] and [r["day"] for r in live(conn, closed_b)] == ["2026-11-30"]
+    assert live(conn, before_start) == []
+    assert [r["author"] for r in live(conn, closed_a)] == [order_autosale.AUTHOR]
+    assert [(r["id"], r["day"], r["pieces"], r["sale_total"], r["margin_total"]) for r in live(conn)
+            if r["day"] >= "2026-12-01"] == dec_sales                               # the sales from 01.12: before = after
+    fees_after = _issue(conn)
+    assert [e for e in fees_after if e[1] != open_point] == fees_before             # the closed points: nothing new, nothing gone
+    assert [e[2:] for e in fees_after if e[1] == open_point] == [(300.0, 4, "2026-11-29")]   # a point not closed: as always
+    assert order_autosale.sweep(conn, NOW) == [] and len(live(conn)) == 4          # once only
+    finance_dds.refresh(conn, NOW)                                                 # the money of 27–30.11 is in ДДС («Считать с» 27.11)
+    days = {r[0] for r in conn.execute("SELECT day FROM finance_auto")}
+    assert {"2026-11-27", "2026-11-30"} <= days and "2026-11-26" not in days
+
+
+def _point_items(conn):
+    from tires_sync import point_payouts
+    return {e["item"]: (e["total"], e["due"], e["status"]) for e in point_payouts.items(conn, "2026-10-23", "2026-12-15")}
+
+
+def _close_all(conn, point_id):
+    """«Закрыть расчёт по 30.11»: every item owed «Рассчитан», then the closing."""
+    import json
+    for item, (total, due, _) in _point_items(conn).items():
+        if total:
+            conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?,?,?,?,?,?)",
+                         (point_id, item, total, "2026-11-30", "2026-12-05T10:00:00", "owner"))
+    conn.execute("INSERT INTO point_close (upto, point_id, at, author, amount, count, detail) VALUES (?,?,?,?,?,?,?)",
+                 ("2026-11-30", point_id, "2026-12-05T10:00:00", "owner", 0.0, 0, json.dumps({"points": {}, "ids": []})))
+    conn.commit()
+
+
+def test_a_closed_point_paid_by_the_arrival_keeps_it_when_the_late_sale_comes(tmp_path, monkeypatch):
+    """The review 2026-12-15: the orders done 27–30.11 were paid by their arrival (no sale then) and settled by the closing; their late
+    sale changes nothing for the point — also when the tyres were taken from «На ОТХ» of another order (no «переплата»)."""
+    from test_point_income_rules import _take_from, card, go, order_db, point
+    monkeypatch.setattr(order_autosale, "on_enter", lambda *a, **k: None)          # as on the server before START moved: no sale then
+    conn = order_db(tmp_path)
+    a = point(conn, "Альфа")
+    plain = card(conn, a, phone="+7 900 000 00 21")
+    go(conn, plain, "placed", "moving", "at_point", "done", when="2026-11-28T10:00:00")
+    first = card(conn, a, phone="+7 900 000 00 22")
+    go(conn, first, "placed", "moving", "at_point", "cancel", when="2026-11-27T10:00:00")
+    taker = card(conn, a, phone="+7 900 000 00 23")
+    _take_from(conn, taker, first, 4)
+    go(conn, taker, "placed", "moving", "at_point", "done", when="2026-11-29T10:00:00")
+    monkeypatch.undo()
+    _close_all(conn, a)
+    settled = _point_items(conn)
+    assert settled and all(due == 0 for _, due, _ in settled.values())
+    order_autosale.sweep(conn, NOW)
+    assert {r["note"] for r in live(conn)} >= {"Заказ №%d" % plain, "Заказ №%d" % taker}   # the sales are written
+    assert _point_items(conn) == settled                                            # the point: before = after, nothing owed
