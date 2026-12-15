@@ -45,11 +45,12 @@ def test_the_operators_prepayment_is_whole_by_default(tmp_path):
     cid = point_card(conn, pid)                                                     # 4 × 5 000 = 20 000
     masha = operator(app, conn)
     html = masha.get("/orders/%d" % cid).get_data(as_text=True)
-    assert 'name="prepay_part_opts"' in html and 'name="prepay_way"' not in html     # no way nor receiver to choose, the partial tick yes
-    assert post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_amount="", prepay_part_opts="1").status_code == 302
+    # the partial tick and, since 2026-12-15, the way and the receiver (obligatory: money without a receiver is not counted)
+    assert 'name="prepay_part_opts"' in html and 'name="prepay_way"' in html and 'name="prepay_receiver"' in html
+    assert post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="", prepay_part_opts="1").status_code == 302
     assert orders._row(conn, cid)["prepay_amount"] == 20000.0 and op.get(conn, cid)["full"] and op.debts(conn, [cid]) == {}
     other = point_card(conn, pid, name="Пётр", phone="+7 900 000 00 02")
-    post(masha, "/orders/%d/save" % other, "tok", prepay="1", prepay_amount="6000", prepay_part_opts="1", prepay_partial="1")
+    post(masha, "/orders/%d/save" % other, "tok", prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="6000", prepay_part_opts="1", prepay_partial="1")
     assert orders._row(conn, other)["prepay_amount"] == 6000.0 and op.debts(conn, [other]) == {other: 14000.0}
 
 
@@ -61,7 +62,10 @@ def test_the_operator_keeps_the_way_the_owner_chose(tmp_path):
     assert [r["amount"] for r in finance.list_receipts(conn, "2026-12-01", "2026-12-31")] == [20000.0]
     masha = operator(app, conn)
     assert not re.search(r'name="prepay_partial" value="1" checked', masha.get("/orders/%d" % cid).get_data(as_text=True))
-    post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_amount="20000", prepay_part_opts="1", comment="позвонить")
+    html = masha.get("/orders/%d" % cid).get_data(as_text=True)                   # the window shows the owner's choice: it is sent back
+    assert '<option value="card" selected>' in html and '<option value="anna" selected>' in html
+    post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_way="card", prepay_receiver="anna", prepay_how="1", prepay_amount="20000",
+         prepay_part_opts="1", comment="позвонить")
     got = op.get(conn, cid)
     assert (got["way"], got["receiver"], got["full"]) == ("card", "anna", True)
     assert [r["amount"] for r in finance.list_receipts(conn, "2026-12-01", "2026-12-31")] == [20000.0]
@@ -78,7 +82,7 @@ def test_old_operator_orders_keep_their_sums(tmp_path):
     masha = operator(app, conn)
     html = masha.get("/orders/%d" % cid).get_data(as_text=True)
     assert re.search(r'name="prepay_partial" value="1" checked', html)
-    post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_amount="3000", prepay_part_opts="1", prepay_partial="1")
+    post(masha, "/orders/%d/save" % cid, "tok", prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000", prepay_part_opts="1", prepay_partial="1")
     assert orders._row(conn, cid)["prepay_amount"] == 3000.0 and op.debts(conn, [cid]) == debts == {cid: 17000.0}
 
 

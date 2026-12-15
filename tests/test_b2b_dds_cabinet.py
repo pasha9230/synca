@@ -222,6 +222,7 @@ def test_a_payment_date_is_not_before_dds_nor_in_the_future_old_rows_untouched(t
     Было: 25.11 записывалось и пропадало из ДДС, 20.12 уходило в будущий период. Стало: отказ с понятным текстом в поле «Дата»;
     оплата с баланса деньги не двигает — ей начало ДДС не мешает; старая запись 25.11 остаётся как была."""
     conn, a, b, v = base(tmp_path, monkeypatch)
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('finance_dds_settings', '{\"auto_from\": \"2026-12-01\"}')")   # «Считать с» 01.12
     order(conn, 1, sale=10000, cost=7000)
     shop(conn, 1)
     wallet_a = "m:%d" % a

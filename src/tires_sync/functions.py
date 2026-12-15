@@ -30,6 +30,7 @@ class Fn:
     bases: Tuple[str, ...] = OFFICE_BASES
     requires: object = None              # a right (str) or several (a tuple): all must be held
     hint: str = ""
+    owner_only: bool = False             # off by default for every role but the administrator (he gives it in «Роли и права»)
 
 
 _KM_MARK = ("orders_km_mark_run", "orders_km_mark_ids", "orders_km_skip", "orders_km_unskip", "orders_km_unmark")
@@ -55,6 +56,9 @@ FUNCS = (
     Fn("purchase_edit", "Деньги", "Правка закупки в карточке заказа: своя закупка позиции, «Вернуть автоматическую»", "orders", "money",
        ("order_item_purchase", "order_item_purchase_reset"), requires=("money", "see_purchase"),
        hint="только вместе с правом на деньги и «Видеть закупку»"),
+    Fn("cash_handover", "Деньги", "Деньги: «Сдал в кассу» — отметить, что человек или точка сдали деньги в кассу, и отменить отметку",
+       "analytics", "money", ("money_handover_add", "money_handover_cancel"), owner_only=True,
+       hint="по умолчанию только администратор"),
     _export("export_orders", "Заказы", "заказы", OFFICE_BASES + ("point",)),
     _export("export_km", "Заказы", "Списание КМ"),
     Fn("price_edit", "Товар и фид", "Правка цен: своя цена, «Массовая правка цен», распродажа поставщика", "catalog", "money", _PRICES,
@@ -119,6 +123,8 @@ def default(fn: Fn, base: str, sections: dict, rights) -> bool:
     if base == "owner":
         return True
     if not applies(fn, base):
+        return False
+    if fn.owner_only:
         return False
     if fn.always:
         return True

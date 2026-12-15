@@ -1,0 +1,463 @@
+"""«Финансы → Деньги»: one Касса and who owes it (the owner 2026-12-15, plans/2026-12-15-dds-simple-model.md, memory/decisions.md 15.12).
+
+The model, in the owner's words:
+- «Касса» is the money at the holder of the assets (the participant «держатель активов» of «Раздел прибыли»): the cash the clients pay at our points (in
+  Касса at once — nobody marks a hand-over), the transfers on the holder's own card («на карте»), «Общая касса». In the wallets of ДДС
+  (finance_ledger) it is «Общая касса» + the cash wallet of the points (ДДС settings, «Наличные у точек» by default) + the holder's own
+  money («m:<id>»). Nothing of ДДС is moved to count it: the rows are read and sorted (`lines`).
+- A transfer on the card of anybody else — a point, a partner, an operator, a new person — is a debt of that person to Касса until he
+  hands it over in cash: «Сдал в кассу» (table money_handover, only the administrator by default — the function «cash_handover» of «Роли и
+  права»). A point's transfers lie in the cash wallet of the points in ДДС (#284): in Касса's wallets but owed, so they are left out of
+  Касса until handed over; a person's lie in his own wallet («m:<id>») or «Не указан»: his hand-over is a transfer of ДДС into «Общая
+  касса» (finance_ledger.entries, src «handover»).
+- A B2B partner «Пункт выдачи» owes the cash of its hand-outs (b2b_cash, «Получено» there): the same left out of Касса until received.
+- «На руках» of «Деление прибыли» (finance_split.compute) = taken on the card − handed over; the holder's card is Касса, never on his hands.
+- The counting starts on «Считать с» of ДДС (finance_dds AUTO_FROM, 27.11.2026 inclusive: up to 26.11 all is closed and shared; the
+  sales of 27–30.11 are Касса as any); the payouts to the points from `points_from` (01.12.2026: settled before — a payout dated before
+  is not Касса's). The balance of Касса on the start is `start_balance` (0 by default; the
+  administrator types it, the journal keeps it).
+- The supplier (MIM): the debt for the tyres sold from «ОТХ» is apart (paid by «Оплата поставщику за ОТХ»); the prepayment (deposit) is
+  counted only when `supplier_prepay` is on (off by default, the owner 2026-12-15: «пока не считаем»).
+- «Расчётный счёт» (`bank`): a wallet for the payments by invoice / QR / on the site — off by default, a place kept for the future.
+
+A row of a closed period (finance.check_open) is never added nor cancelled. Nothing written before is rewritten."""
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from typing import Dict, List, Optional
+
+from . import finance
+from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_comment, check_day
+
+SETTINGS_KEY = "money_cash_settings"
+POINTS_FROM = "2026-12-01"
+DEFAULTS = {"points_from": POINTS_FROM, "start_balance": 0.0, "bank": False, "supplier_prepay": False}
+HANDOVER_ARTICLE = "Сдал в кассу"
+OTH_PAY_ARTICLE = "Оплата поставщику за ОТХ"
+BANK, BANK_NAME = "bank", "Расчётный счёт"
+CENT = 0.005
+MAX_BALANCE = 100_000_000
+
+# the lines of Касса (the order of the screen)
+IN_CASH, IN_CARD, IN_HANDED, IN_B2B, IN_OTHER = "cash", "card", "handed", "b2b", "other_in"
+OUT_SUPPLIER, OUT_EXPENSE, OUT_POINTS, OUT_OTHER = "supplier", "expense", "points", "other_out"
+LINES = ((IN_CASH, "Наличные на наших точках", 1), (IN_CARD, "Переводы на карту держателю кассы", 1),
+         (IN_HANDED, "Сдали в кассу (точки, люди, пункты выдачи)", 1), (IN_B2B, "B2B-клиенты оплатили", 1),
+         (IN_OTHER, "Другой приход (отправка ТК, предоплата, прочее)", 1),
+         (OUT_SUPPLIER, "Оплата поставщику MIM", -1), (OUT_EXPENSE, "Расходы из кассы", -1),
+         (OUT_POINTS, "Выплаты точкам (взяли из кассы)", -1), (OUT_OTHER, "Другой уход (выдано участникам, прочее)", -1))
+
+
+class CashError(FinanceError):
+    """A refused action; the text is for the person."""
+
+
+# ---- the settings -------------------------------------------------------------------------------------------------------------------------
+
+def settings(conn) -> dict:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        data = json.loads(row[0]) if row else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    out = dict(DEFAULTS)
+    out.update({k: v for k, v in data.items() if k in DEFAULTS})
+    out["bank"], out["supplier_prepay"] = bool(out["bank"]), bool(out["supplier_prepay"])
+    try:
+        out["start_balance"] = round(float(out["start_balance"]), 2)
+    except (TypeError, ValueError):
+        out["start_balance"] = 0.0
+    from . import finance_dds
+    out["start"] = finance_dds.settings(conn)["auto_from"]         # «Считать с»: one day for ДДС and Касса
+    return out
+
+
+def save_settings(conn, form: dict, now: str, author: str) -> bool:
+    """The administrator: the balance of Касса on the start, the day the points are counted from, «Расчётный счёт» and the prepayment
+    to the supplier on/off. The journal names each change."""
+    from .amounts import parse_amount
+    old = settings(conn)
+    raw = str(form.get("start_balance", "")).strip()
+    try:
+        balance = round(parse_amount(raw), 2) if raw else old["start_balance"]
+    except ValueError:
+        raise CashError("Остаток кассы на старт: нужно число.") from None
+    if abs(balance) > MAX_BALANCE:
+        raise CashError("Остаток кассы на старт: не больше 100 000 000 ₽.")
+    points_from = check_day(form.get("points_from") or old["points_from"])
+    new = {"points_from": points_from, "start_balance": balance,
+           "bank": str(form.get("bank", "")) in ("1", "on", "true"),
+           "supplier_prepay": str(form.get("supplier_prepay", "")) in ("1", "on", "true")}
+    was = {k: old[k] for k in DEFAULTS}
+    if new == was:
+        return False
+    texts = []
+    if new["start_balance"] != was["start_balance"]:
+        texts.append("остаток кассы на %s: %s → %s" % (_ru_day(old["start"]), _signed(was["start_balance"]), _signed(new["start_balance"])))
+    if new["points_from"] != was["points_from"]:
+        texts.append("точки считаются с %s (было с %s)" % (_ru_day(new["points_from"]), _ru_day(was["points_from"])))
+    if new["bank"] != was["bank"]:
+        texts.append("«%s» %s" % (BANK_NAME, "включён" if new["bank"] else "выключен"))
+    if new["supplier_prepay"] != was["supplier_prepay"]:
+        texts.append("предоплата поставщику %s" % ("считается" if new["supplier_prepay"] else "не считается"))
+    conn.execute("INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (SETTINGS_KEY, json.dumps(new)))
+    _event(conn, now, author, "money", 0, "settings", "Деньги: " + "; ".join(texts))
+    return True
+
+
+def _signed(value: float) -> str:
+    return ("−" + _money(-value)) if value < 0 else _money(value)
+
+
+def bank_on(conn) -> bool:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        return bool(json.loads(row[0]).get("bank")) if row else False
+    except (ValueError, AttributeError):
+        return False
+
+
+# ---- who is who: Касса, the debtors -------------------------------------------------------------------------------------------------------
+
+def holders(conn) -> List[dict]:
+    """The participants «держатель активов»: their own money is Касса."""
+    from . import finance_split
+    return [m for m in finance_split.settings(conn)["members"] if m["role"] == "holder"]
+
+
+def kassa_wallets(conn) -> set:
+    """The wallets of ДДС that are Касса: «Общая касса», the cash of the points (and the cash wallet of the settings), the holders' own."""
+    from . import finance_dds, finance_ledger as fl
+    keys = {fl.COMMON, fl.POINTS, finance_dds.settings(conn)["cash_wallet"]} - {fl.NONE, fl.SUPPLIER}
+    return keys | {fl.OWN + str(m["id"]) for m in holders(conn)}
+
+
+def _context(conn, main_login: str) -> dict:
+    from . import finance_recipients, finance_split
+    login_owner: Dict[str, int] = {}
+    for m in finance_split.settings(conn)["members"]:
+        for login in m["logins"]:
+            login_owner.setdefault(login, m["id"])
+    items = finance_recipients.listing(conn, main_login)
+    rc = finance_recipients.context(conn, main_login)
+    return {"items": {i["key"]: i for i in items}, "login_owner": login_owner, "rc": rc}
+
+
+def roles(conn, main_login: str = "owner") -> Dict[str, dict]:
+    """Every receiver of «Получатели денег» (its group: a merged one counts as its target) → {"key" (the group), "label", "kind": "kassa"
+    (its card is Касса: the holder, a card bound to «Общая касса») / "b2b" (a B2B partner: b2b_cash) / "point" / "person" (owes Касса),
+    "wallet" (where ДДС puts its money now, "" — «Не указан»), "member" (a participant id or None)}."""
+    from . import finance_ledger as fl, finance_recipients
+    ctx = _context(conn, main_login)
+    items, rc, login_owner = ctx["items"], ctx["rc"], ctx["login_owner"]
+    kassa = kassa_wallets(conn)
+    holder_ids = {m["id"] for m in holders(conn)}
+    out = {}
+    for key, i in items.items():
+        group = i["merged_into"] or key
+        head = items.get(group, i)
+        wallet = finance_recipients.wallet_for(key, login_owner, rc["kept"], rc["resolved"], rc["auto"]) or ""
+        member = fl.member_of(wallet) if wallet.startswith(fl.OWN) else None
+        if head["kind"] == "b2b":
+            kind = "b2b"
+        elif head["kind"] == "point" and not (wallet == fl.COMMON and finance_recipients.wallet_for(
+                key, login_owner, rc["kept"], rc["resolved"]) == fl.COMMON):
+            kind = "point"                                     # a point owes Касса what it took on its card (a binding by hand to «Общая касса»: Касса)
+        elif (member is not None and member in holder_ids) or (wallet in kassa and member is None):
+            kind = "kassa"
+        else:
+            kind = "person"
+        out[key] = {"key": group, "label": head["label"], "kind": kind, "wallet": wallet, "member": member, "point_kind": head["kind"] == "point"}
+    return out
+
+
+def _receiver_role(found: Dict[str, dict], key: str) -> dict:
+    """A receiver the list no longer has (a login removed): a person who owes."""
+    return found.get(key) or {"key": key, "label": key, "kind": "person", "wallet": "", "member": None, "point_kind": False}
+
+
+# ---- «Сдал в кассу» -----------------------------------------------------------------------------------------------------------------------
+
+HANDOVER_FIELDS = ("id", "day", "receiver", "amount", "comment", "author", "created_at", "deleted_at", "deleted_by")
+
+
+def handovers(conn, start: str = "2000-01-01", end: str = "2100-01-01", with_deleted: bool = False) -> List[dict]:
+    rows = conn.execute("SELECT %s FROM money_handover WHERE day BETWEEN ? AND ?%s ORDER BY day, id" % (
+        ", ".join(HANDOVER_FIELDS), "" if with_deleted else " AND deleted_at = ''"), (start, end))
+    return [dict(zip(HANDOVER_FIELDS, r)) for r in rows]
+
+
+def _first_day(conn, role: dict, cfg: dict) -> str:
+    """A point and a person owe from the start of the counting alike (the owner 2026-12-15: «точки с 01.12» is about the payouts only)."""
+    return cfg["start"]
+
+
+def _received(conn, keys: set, since: str, end: str) -> List[dict]:
+    if not keys:
+        return []
+    marks = ",".join("?" * len(keys))
+    rows = conn.execute("SELECT id, day, receiver, amount, order_id, comment FROM finance_card_receipt WHERE deleted_at = '' AND day BETWEEN ? AND ? "
+                        "AND receiver IN (%s) ORDER BY day, id" % marks, (since, end) + tuple(sorted(keys)))
+    return [dict(zip(("id", "day", "receiver", "amount", "order_id", "comment"), r)) for r in rows]
+
+
+def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str = "") -> List[dict]:
+    """Who owes Касса what he took on his card (the points and the people; B2B partners — b2b_cash): [{key, label, kind ("point" /
+    "person"), received, handed, owed (on `end`), before (owed on the day before `start`), ops: [{day, what, order_id, amount (+ took,
+    − handed), id, src}] of `start`..`end`}], the biggest debt first; everybody who had anything."""
+    cfg = settings(conn)
+    found = roles(conn, main_login)
+    groups: Dict[str, dict] = {}
+    for key, role in found.items():
+        if role["kind"] in ("point", "person"):
+            g = groups.setdefault(role["key"], {"key": role["key"], "label": role["label"], "kind": role["kind"], "keys": set(), "first": None})
+            g["keys"].add(key)
+            g["first"] = _first_day(conn, role, cfg)
+    known = set(found)
+    for (key,) in conn.execute("SELECT DISTINCT receiver FROM money_handover WHERE deleted_at = ''"):
+        if key not in known:                                     # a hand-over of a receiver the list lost: still his
+            groups.setdefault(key, {"key": key, "label": key, "kind": "person", "keys": {key}, "first": cfg["start"]})
+    out = []
+    for g in groups.values():
+        took = _received(conn, g["keys"], g["first"], end)
+        gave = [h for h in handovers(conn, cfg["start"], end) if h["receiver"] in g["keys"] or h["receiver"] == g["key"]]
+        received = round(sum(float(r["amount"]) for r in took), 2)
+        handed = round(sum(float(h["amount"]) for h in gave), 2)
+        if not took and not gave:
+            continue
+        ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
+                "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
+        ops += [{"day": h["day"], "what": HANDOVER_ARTICLE + ((" · " + h["comment"]) if h["comment"] else ""), "order_id": None,
+                 "amount": -round(float(h["amount"]), 2), "id": h["id"], "src": "handover", "author": h["author"]} for h in gave]
+        before = round(sum(o["amount"] for o in ops if start and o["day"] < start), 2)
+        shown = sorted((o for o in ops if not start or o["day"] >= start), key=lambda o: (o["day"], o["src"] != "receipt", o["id"]))
+        out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed,
+                    "owed": round(received - handed, 2), "before": before, "ops": shown,
+                    "took_period": round(sum(o["amount"] for o in shown if o["amount"] > 0), 2),
+                    "gave_period": round(-sum(o["amount"] for o in shown if o["amount"] < 0), 2)})
+    return sorted(out, key=lambda d: (d["kind"] != "point", -d["owed"], d["label"]))
+
+
+def owed_of(conn, key: str, end: str = "2100-01-01", main_login: str = "owner") -> float:
+    found = next((d for d in debtors(conn, end, main_login) if d["key"] == key), None)
+    return found["owed"] if found else 0.0
+
+
+def add_handover(conn, receiver, day, amount, comment, now: str, author: str, today: str, main_login: str = "owner") -> int:
+    """«Сдал в кассу»: the person (a point) handed over in cash what he took on his card. Never more than he owes on that day, never a
+    day before the counting starts, in the future or in a closed period. Not committed: the caller commits."""
+    cfg = settings(conn)
+    found = roles(conn, main_login)
+    key = str(receiver or "").strip()
+    role = found.get(key)
+    if role is None or role["kind"] not in ("point", "person"):
+        if role is not None and role["kind"] == "b2b":
+            raise CashError("B2B-партнёр сдаёт наличные кнопкой «Получено» в его карточке («B2B → Клиенты»).")
+        raise CashError("Кто сдал: выберите из списка тех, кто должен кассе.")
+    key = role["key"]
+    day = check_day(day)
+    if day > today[:10]:
+        raise CashError("Дата: не позже сегодняшнего дня.")
+    if day < cfg["start"]:
+        raise CashError("Дата: учёт денег начинается с %s." % _ru_day(cfg["start"]))
+    finance.check_open(conn, day)
+    value = check_amount(amount)
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the row written under one lock: a double press never twice
+    try:
+        return _add_handover(conn, role, key, day, value, comment, now, author, main_login)
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _add_handover(conn, role, key, day, value, comment, now, author, main_login) -> int:
+    # never more than he owes on that day (taken by then − handed by then) nor than he owes now (handed later counted too)
+    owed = min(owed_of(conn, key, day, main_login), owed_of(conn, key, "2100-01-01", main_login))
+    if value > owed + CENT:
+        raise CashError("Больше, чем должен кассе: %s." % _money(max(owed, 0.0)) if owed > CENT else "%s ничего не должен кассе." % role["label"])
+    note = check_comment(comment)
+    cur = conn.execute("INSERT INTO money_handover (day, receiver, amount, comment, author, created_at) VALUES (?,?,?,?,?,?)",
+                       (day, key, value, note, author, now))
+    _event(conn, now, author, "money", cur.lastrowid, "handover", "Сдал в кассу: %s — %s, %s%s" % (
+        role["label"], _money(value), _ru_day(day), (" · " + note) if note else ""))
+    return int(cur.lastrowid)
+
+
+def cancel_handover(conn, row_id, now: str, author: str) -> dict:
+    """«Отменить»: the hand-over is undone (kept, marked); a closed period refuses. Not committed."""
+    row = conn.execute("SELECT %s FROM money_handover WHERE id = ?" % ", ".join(HANDOVER_FIELDS), (row_id,)).fetchone()
+    if row is None or row[7]:
+        raise CashError("Этой отметки нет или она уже отменена.")
+    r = dict(zip(HANDOVER_FIELDS, row))
+    finance.check_open(conn, r["day"])
+    conn.execute("UPDATE money_handover SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, r["id"]))
+    _event(conn, now, author, "money", r["id"], "handover_undo", "Отменено «Сдал в кассу»: %s — %s, %s" % (
+        r["receiver"], _money(r["amount"]), _ru_day(r["day"])))
+    return r
+
+
+def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[dict]:
+    """The hand-overs as transfers of ДДС: from where the person's card money lies (his own wallet, «Не указан», the cash of the points
+    for a point) into «Общая касса» (finance_ledger.entries)."""
+    from . import finance_ledger as fl, finance_recipients
+    rows = handovers(conn, start, end)
+    if not rows:
+        return []
+    ctx = _context(conn, main_login)
+    rc, login_owner = ctx["rc"], ctx["login_owner"]
+    out = []
+    for h in rows:
+        auto = None if finance_recipients.closed_before_auto(conn, h["day"]) else rc["auto"]
+        wallet = finance_recipients.wallet_for(h["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
+        out.append({"src": "handover", "id": h["id"], "day": h["day"], "kind": "transfer", "amount": round(float(h["amount"]), 2),
+                    "article": HANDOVER_ARTICLE, "account": "", "from": wallet, "to": fl.COMMON, "order_id": None,
+                    "comment": h["comment"], "file_id": None, "author": h["author"], "in_dds": True, "note": "«Сдал в кассу»",
+                    "receiver": h["receiver"]})
+    return out
+
+
+def handed_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
+    """For «На руках» of «Деление прибыли»: what each receiver handed over in the period (the days `skip` says are not counted)."""
+    out: Dict[str, float] = {}
+    for h in handovers(conn, start, end):
+        if not skip(h["day"]):
+            out[h["receiver"]] = out.get(h["receiver"], 0.0) + float(h["amount"])
+    return out
+
+
+# ---- Касса ------------------------------------------------------------------------------------------------------------------------------
+
+def _b2b(conn) -> dict:
+    """What of the cash wallet is a B2B partner's (left out of Касса until «Получено»): its points, the operations of its «Получено»."""
+    points = {int(r[0]) for r in conn.execute("SELECT point_id FROM b2b_point")}
+    ops = {int(r[0]) for r in conn.execute("SELECT op_id FROM b2b_cash WHERE op_id IS NOT NULL")}
+    where = {}
+    if points:
+        where = {int(o): int(p) for o, p in conn.execute("SELECT id, point_id FROM order_card WHERE point_id IN (%s)" % ",".join("?" * len(points)),
+                                                         sorted(points))}
+    return {"points": points, "ops": ops, "order_point": where}
+
+
+def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
+    """Each row of ДДС that moves Касса → {"line", "amount" (signed), "row"}; the rest is not Касса's (a row inside it, a debtor's money)."""
+    from . import finance_dds, finance_ledger as fl
+    cfg = settings(conn)
+    kassa = kassa_wallets(conn)
+    found = roles(conn, main_login)
+    b2b = _b2b(conn)
+    out = []
+    for r in rows:
+        if not r.get("in_dds", True):
+            continue
+        into, out_of = r["to"] in kassa, r["from"] in kassa
+        line = None
+        if r["src"] == "receipt":
+            role = _receiver_role(found, r.get("receiver") or "")
+            owed = role["kind"] in ("b2b", "point")
+            if into and not owed:
+                line = IN_CARD
+        elif r["src"] == "handover":
+            line = IN_HANDED                                       # a point (inside Касса but owed) or a person (from his wallet)
+        elif r["src"] == "auto":
+            if r["from"] == fl.SUPPLIER:
+                line = None
+            elif str(r["id"]).startswith("b:"):                     # a B2B client's advance / payment / money given back (b2b_money)
+                line = IN_B2B if into else (OUT_OTHER if out_of else None)
+            elif not into:
+                line = None
+            elif b2b["order_point"].get(int(r["order_id"] or 0)) in b2b["points"]:
+                line = None                                        # the cash at a B2B partner: its debt until «Получено»
+            elif r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH) or (
+                    r["article"] == finance_dds.ART_PREPAY and r["comment"] == finance_dds.PREPAY_CASH_NOTE):
+                line = IN_CASH
+            else:
+                line = IN_OTHER
+        elif r["src"] == "point":
+            if out_of and r.get("point_id") not in b2b["points"] and r["day"] >= cfg["points_from"]:
+                line = OUT_POINTS                                  # a partner's reward kept from its cash: its debt, never Касса
+        elif r["src"] == "op" and int(r["id"]) in b2b["ops"]:
+            line = IN_HANDED if into else None                   # «Получено» of a partner: into Касса only (a wallet of the kassa)
+        elif into and not out_of:
+            line = IN_OTHER
+        elif out_of and not into:
+            if r["to"] == fl.SUPPLIER:
+                line = OUT_SUPPLIER
+            elif r["src"] == "expense":
+                line = OUT_EXPENSE
+            else:
+                line = OUT_OTHER
+        if line is None:
+            continue
+        sign = dict((k, s) for k, _n, s in LINES)[line]
+        out.append({"line": line, "amount": round(sign * float(r["amount"]), 2), "row": r})
+    return out
+
+
+def kassa(conn, start: str, end: str, now: str = "", main_login: str = "owner") -> dict:
+    """Касса of the period: {"start_day", "before" (on `start`), "after" (at the end of `end`), "lines": [{key, name, amount}],
+    "card": what of it came on the holder's card in the period, "rows" (classified rows of the period)}. The rows the panel counts (finance_dds)
+    are made anew first (not committed)."""
+    from . import finance_dds, finance_ledger as fl
+    cfg = settings(conn)
+    finance_dds.refresh(conn, now)
+    first = cfg["start"]
+    rows = [r for r in fl.entries(conn, first, end) if r["day"] >= first]
+    sorted_rows = classify(conn, rows, main_login)
+    before = cfg["start_balance"] + sum(x["amount"] for x in sorted_rows if x["row"]["day"] < start)
+    period = [x for x in sorted_rows if x["row"]["day"] >= start]
+    lines = []
+    for key, name, _sign in LINES:
+        total = round(sum(x["amount"] for x in period if x["line"] == key), 2)
+        lines.append({"key": key, "name": name, "amount": total})
+    after = round(before + sum(x["amount"] for x in period), 2)
+    holder_wallets = {fl.OWN + str(m["id"]) for m in holders(conn)}
+    card = round(sum(x["amount"] for x in period if x["line"] == IN_CARD and x["row"]["to"] in holder_wallets), 2)
+    return {"start_day": first, "start_balance": cfg["start_balance"], "before": round(before, 2), "after": after, "lines": lines,
+            "card": card, "rows": period}
+
+
+# ---- the supplier -----------------------------------------------------------------------------------------------------------------------
+
+def supplier(conn, end: str = "2100-01-01") -> dict:
+    """The supplier MIM from the start: {"oth": the debt for the tyres sold from ОТХ (their purchase − «Оплата поставщику за ОТХ»),
+    "oth_rows": [{order_id, day, cost, point}], "oth_paid", "prepay_on", "prepay": the deposit when counted (paid ahead − the purchase of
+    the other sold orders + the returns), "paid", "spent"}."""
+    from . import finance_dds, finance_ledger as fl
+    cfg = settings(conn)
+    sold = finance_dds._orders(conn, dict(finance_dds.settings(conn), auto_from=cfg["start"]))
+    oth_rows, spent = [], 0.0
+    for order_id, o in sorted(sold.items(), key=lambda kv: (kv[1]["day"], kv[0])):
+        if o["day"] > end:
+            continue
+        if o["oth"]:
+            oth_rows.append({"order_id": order_id, "day": o["day"], "cost": round(o["cost"], 2), "point": o["point"]})
+        else:
+            spent += o["cost"]
+    paid = oth_paid = back = 0.0
+    for r in fl.entries(conn, cfg["start"], end):
+        if r["to"] == fl.SUPPLIER and fl.is_money(r["from"]):
+            if r["article"] == OTH_PAY_ARTICLE:
+                oth_paid += float(r["amount"])
+            else:
+                paid += float(r["amount"])
+        elif r["from"] == fl.SUPPLIER and fl.is_money(r["to"]):
+            back += float(r["amount"])
+    oth = round(sum(r["cost"] for r in oth_rows) - oth_paid, 2)
+    return {"oth": oth, "oth_rows": oth_rows, "oth_cost": round(sum(r["cost"] for r in oth_rows), 2), "oth_paid": round(oth_paid, 2),
+            "prepay_on": cfg["supplier_prepay"], "paid": round(paid, 2), "spent": round(spent, 2), "back": round(back, 2),
+            "prepay": round(paid - spent - back, 2) if cfg["supplier_prepay"] else None}
+
+
+# ---- the days ---------------------------------------------------------------------------------------------------------------------------
+
+def default_period(today: str) -> tuple:
+    d = date.fromisoformat(today)
+    if d.day == 1:
+        last = d - timedelta(days=1)
+        return last.replace(day=1).isoformat(), last.isoformat()
+    return d.replace(day=1).isoformat(), today

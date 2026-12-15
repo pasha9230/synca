@@ -846,6 +846,12 @@ CREATE TABLE IF NOT EXISTS money_recipient (
     merged_into TEXT NOT NULL DEFAULT '', custom INTEGER NOT NULL DEFAULT 0, keep_apart INTEGER NOT NULL DEFAULT 0,
     position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
 );
+-- «Сдал в кассу» (money_cash.py, the owner 2026-12-15): a person or a point handed over in cash what it took on its card; cancelled softly
+CREATE TABLE IF NOT EXISTS money_handover (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, receiver TEXT NOT NULL, amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS money_handover_day ON money_handover (day);
 CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''

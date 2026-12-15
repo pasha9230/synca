@@ -1164,6 +1164,12 @@ def compute(conn, start: str, end: str) -> dict:
                 back[holder] = back.get(holder, 0.0) - part
     hand = {m["id"]: 0.0 for m in data["members"]}
     by_login = _receipts_by_login(conn, start, end, lambda day: inside(day) is not None)
+    # «на руках» = taken on the card − handed over to Касса («Сдал в кассу», the owner 2026-12-15: no double count); the card of the
+    # holder of the assets is Касса itself, never on his hands (a closed period keeps its count: finance_period)
+    from . import money_cash
+    for login, amount in money_cash.handed_by_login(conn, start, end, lambda day: inside(day) is not None).items():
+        by_login[login] = by_login.get(login, 0.0) - amount
+    holders = {m["id"] for m in data["members"] if m["role"] == "holder"}
     login_owner = {}
     for m in data["members"]:
         for login in m["logins"]:
@@ -1175,6 +1181,8 @@ def compute(conn, start: str, end: str) -> dict:
         member = finance_recipients.member_of(login, login_owner, rc["kept"], rc["resolved"])
         if member is None and finance_recipients.member_of(login, login_owner, rc["kept"], rc["resolved"], rc["auto"]) is not None:
             member = "elsewhere"                             # the wallet by the kind (a point, a B2B partner): never on a participant's hands
+        if isinstance(member, int) and member in holders:
+            continue                                         # the holder's card is Касса
         if isinstance(member, int):
             hand[member] = hand.get(member, 0.0) + amount
         elif member is None:

@@ -480,6 +480,8 @@ def create_app(config: dict) -> Flask:
     routes_finance_split.register(app)
     from . import routes_finance_ledger                                # «Финансы → Журнал операций, ДДС» (2026-11-30)
     routes_finance_ledger.register(app)
+    from . import routes_money                                         # «Финансы → Деньги»: Касса, кто должен кассе (2026-12-15)
+    routes_money.register(app)
     from . import routes_finance_dash                                  # «Аналитика → Дашборд» (2026-11-30)
     routes_finance_dash.register(app)
     from . import routes_period_report                                 # «Финансы → Отчёт за период» (2026-12-01)

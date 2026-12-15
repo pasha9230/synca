@@ -100,9 +100,10 @@ def test_the_prepayment_and_a_carrier_go_to_the_wallets_of_the_settings(tmp_path
 
 
 def test_old_sales_and_reversed_ones_bring_nothing(tmp_path, monkeypatch):
-    """Продажа 30.11 (до 01.12) не попадает: с 01.12 всё считается заново. Сторно продажи в открытом периоде убирает её строки."""
+    """Продажа 26.11 (до 27.11 — «Считать с» по умолчанию с 15.12, было 01.12) не попадает: с 27.11 всё считается заново. Сторно продажи
+    в открытом периоде убирает её строки."""
     conn, a, b, v = base(tmp_path, monkeypatch)
-    order(conn, 1, sale=5000, day="2026-11-30")
+    order(conn, 1, sale=5000, day="2026-11-26")
     order(conn, 2, sale=6000)
     fl.dds(conn, *DEC)
     assert {r["key"] for r in fd.stored(conn)} == {"o:2:cash", "o:2:buy"}

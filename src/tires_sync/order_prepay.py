@@ -108,9 +108,14 @@ def _drop_balance(conn, order_id: int, was: dict, login: str, now: str, author: 
     _put(conn, order_id, now, author, b2b_entry=None)
 
 
-def apply(conn, order_id: int, form, now: str, author: str, today: str, receivers: set, names) -> Optional[str]:
+NO_WAY = ("Как получена предоплата: выберите «Перевод на карту» и кто получил, или «Наличные — оставил на точке». Деньги без получателя "
+          "не считаются.")
+
+
+def apply(conn, order_id: int, form, now: str, author: str, today: str, receivers: set, names, require_way: bool = False) -> Optional[str]:
     """After the card's fields are saved (committed): the way, the receiver, full or partial of `form` (prepay_way, prepay_receiver,
-    prepay_partial — «1»: «Частичная оплата», else the whole order). Commits. Returns a text for the person or None; a refusal raises PrepayError (nothing of it is kept)."""
+    prepay_partial — «1»: «Частичная оплата», else the whole order). `require_way` (the forms of the office since 2026-12-15): a prepayment
+    without the way is refused (NO_WAY). Commits. Returns a text for the person or None; a refusal raises PrepayError (nothing of it is kept)."""
     from . import b2b_money, finance
     card = orders._row(conn, order_id)
     was = get(conn, order_id)
@@ -139,6 +144,8 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
             _put(conn, order_id, now, author, way="", receiver="", full=0)
             conn.commit()
         return None
+    if require_way and not way:                                     # the owner 2026-12-15: money without a receiver is not counted
+        raise PrepayError(NO_WAY)
     text = None
     if full:
         total = order_sum(conn, order_id)

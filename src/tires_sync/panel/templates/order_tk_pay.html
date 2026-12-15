@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{# «Отправлен в ТК» (the owner 2026-12-15): money without a receiver is not counted — who got the payment and how much (a row of «Получено
+   на карту» for the order), then the move (routes_orders.order_move with tk_receiver). «Отмена» changes nothing. #}
+{% block title %}Кто получил оплату? · Заказ № {{ label }} · Tires Sync{% endblock %}
+{% block content %}
+<section class="card card-body stack" style="max-width:560px;margin:16px auto" data-tk-pay="{{ card.id }}">
+<h1 style="font-size:20px;margin:0">Заказ № {{ label }} → «{{ stage.name }}»</h1>
+<p style="font-size:17px;margin:0">Кто получил оплату за заказ? Не оплачено по заказу: <b>{{ rest|money }}</b>.</p>
+<form method="post" action="/orders/{{ card.id }}/move" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ stage.id }}">
+<label class="field"><span class="label">Кто получил перевод на карту</span><select class="select" name="tk_receiver" required><option value="">— выберите —</option>{% for o in receivers %}<option value="{{ o.login }}">{{ o.label }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сумма, ₽</span><input class="input" name="tk_amount" value="{{ ('%.2f'|format(rest)).rstrip('0').rstrip('.') }}" inputmode="decimal" required></label>
+<p class="small muted" style="margin:0">Запишется в «Финансы → Получено на карту» по этому заказу. Если получил не держатель кассы — он должен сдать деньги в кассу.</p>
+<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn--primary" style="min-height:48px" data-tk-yes>Записать и перенести</button>
+<a class="btn btn--secondary" style="min-height:48px" href="/orders/{{ card.id }}" data-tk-cancel>Отмена</a></div>
+</form>
+</section>
+{% endblock %}

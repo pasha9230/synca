@@ -45,7 +45,7 @@ RECEIPT_ARTICLE = "Переводы клиентов на карту"
 ADVANCE_ARTICLE = "Выдано на расходы"
 POINT_PAID_ARTICLE = "Выплаты точкам"
 INCOME_ARTICLES = ("Наличные на точке", "Предоплата", "Отправка ТК", "Прочий приход")
-TRANSFER_ARTICLES = ("Оплата поставщику", "Возврат от поставщика", ADVANCE_ARTICLE, "Сдача наличных с точки", "Выплата участнику",
+TRANSFER_ARTICLES = ("Оплата поставщику", "Оплата поставщику за ОТХ", "Возврат от поставщика", ADVANCE_ARTICLE, "Сдача наличных с точки", "Выплата участнику",
                      "Перевод между участниками")
 SETTINGS_KEY = "finance_ledger_settings"
 FILE_MAX = 5 * 1024 * 1024
@@ -83,6 +83,9 @@ def wallets(conn, names: Optional[Dict[int, str]] = None) -> List[dict]:
         out.append({"key": GIVEN + str(mid), "name": "%s — выданные на расходы" % name})
     out.append({"key": POINTS, "name": "Наличные у точек"})
     out.append({"key": COMMON, "name": "Общая касса"})
+    from . import money_cash                  # «Расчётный счёт» (the owner 2026-12-15): a place for the future, off by default
+    if money_cash.bank_on(conn):
+        out.append({"key": money_cash.BANK, "name": money_cash.BANK_NAME})
     out.append({"key": SUPPLIER, "name": "Поставщик (депозит / долг)"})
     return out
 
@@ -96,6 +99,8 @@ def wallet_label(conn, key: str, names: Optional[Dict[int, str]] = None) -> str:
         return "Наличные у точек"
     if key == COMMON:
         return "Общая касса"
+    if key == "bank":
+        return "Расчётный счёт"
     if key == SUPPLIER:
         return "Поставщик (депозит / долг)"
     names = _members(conn) if names is None else names
@@ -602,6 +607,8 @@ def entries(conn, start: str, end: str) -> List[dict]:
         out.append({"src": "op", "id": r["id"], "day": r["day"], "kind": r["kind"], "amount": r["amount"], "article": r["article"],
                     "account": r["account"], "from": r["wallet_from"], "to": r["wallet_to"], "order_id": r["order_id"], "comment": r["comment"],
                     "file_id": r["file_id"], "author": r["author"], "in_dds": True, "note": ""})
+    from . import money_cash                                 # «Сдал в кассу» (the owner 2026-12-15): into «Общая касса»
+    out.extend(money_cash.ledger_rows(conn, start, end))
     from . import finance_dds
     for a in finance_dds.stored(conn, start, end):
         out.append({"src": "auto", "id": a["key"], "day": a["day"], "kind": a["kind"], "amount": a["amount"], "article": a["article"],
