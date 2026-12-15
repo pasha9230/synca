@@ -21,7 +21,9 @@ from . import orders
 
 log = logging.getLogger("tires_sync.orders")
 
-START = "2026-12-01"                    # the owner 2026-12-01: from this day; November's orders are not touched
+START = "2026-11-27"                    # the owner 2026-12-15: the money is counted from 27.11 (included): the orders done 27–30.11 get
+                                        # their sale too (sweep, on the day of the stay); earlier orders are not touched. The points are
+                                        # not paid anew for those days (order_report.late_unpaid): their account is closed up to 30.11
 ROLES = ("done", "shipped")             # «Выполнено», «Отправлен в ТК»
 KEY = "auto_sale:%d:%s"                 # the stay of an order on such a stage: its moment of entering
 AUTHOR = "система"
