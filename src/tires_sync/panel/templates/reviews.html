@@ -96,7 +96,7 @@
 
 <nav class="tabs rv-tabs" data-review-tabs>
 <a href="/reviews" data-rtab="reviews"{% if tab == "reviews" %} class="is-active" aria-current="page"{% endif %}>Отзывы{% if unanswered %} <span class="rv-cnt" title="без ответа">{{ unanswered }}</span>{% endif %}</a>
-<a href="/reviews?tab=ask" data-rtab="ask"{% if tab == "ask" %} class="is-active" aria-current="page"{% endif %}>Попросить отзыв{% if waiting %} <span class="rv-cnt">{{ waiting|length }}</span>{% endif %}</a>
+<a href="/reviews?tab=ask" data-rtab="ask"{% if tab == "ask" %} class="is-active" aria-current="page"{% endif %}>Попросить отзыв{% if waiting_total %} <span class="rv-cnt">{{ waiting_total }}</span>{% endif %}</a>
 <a href="/reviews?tab=settings" data-rtab="settings"{% if tab == "settings" %} class="is-active" aria-current="page"{% endif %}>Настройки</a>
 </nav>
 
@@ -136,21 +136,36 @@
 
 {# ============================================== ПОПРОСИТЬ ОТЗЫВ ============================================== #}
 {% elif tab == "ask" %}
-<nav class="tabs2" data-ask-lists><a href="/reviews?tab=ask"{% if ask_list == "not" %} class="is-active" aria-current="page"{% endif %}>Не оставили <small>{{ waiting|length }}</small></a><a href="/reviews?tab=ask&list=done"{% if ask_list == "done" %} class="is-active" aria-current="page"{% endif %}>Запрошено <small>{{ asked|length }}</small></a></nav>
+<nav class="tabs2" data-ask-lists><a href="/reviews?tab=ask"{% if ask_list == "not" %} class="is-active" aria-current="page"{% endif %}>Не оставили <small>{{ waiting_total }}</small></a><a href="/reviews?tab=ask&list=done"{% if ask_list == "done" %} class="is-active" aria-current="page"{% endif %}>Запрошено <small>{{ asked|length }}</small></a></nav>
 <section class="card">
 <div class="rv-info"><span>Автозапрос: {% if ask_auto %}<span class="badge badge--ok">включён</span>{% else %}<span class="badge badge--neutral">выключен</span>{% endif %}</span><span>Окно: <b>{{ "%02d"|format(ask.start) }}:00–{{ "%02d"|format(ask.end) }}:00 МСК</b></span><span>Авто — через <b>{{ ask.hours }} ч</b> после «Выполнено»</span><span>Текст: «Клиенту: просьба оставить отзыв» <a href="/orders/templates">изменить</a></span></div>
 {% if ask_list == "not" %}
-{% if not waiting %}{{ empty("check-circle", "Просить некого", "Здесь выполненные за 30 дней заказы с чатом Авито, по которым нет отзыва и ещё не просили. Список только для аккаунтов с «Просить отзыв».") }}
+<nav class="tabs2 rv-src" data-ask-sources>
+<a href="{{ ask_link(asrc='') }}"{% if not ask_src %} class="is-active" aria-current="page"{% endif %}>Все <small>{{ ask_counts.all }}</small></a>
+{% for a in accounts %}<a href="{{ ask_link(asrc='a%d'|format(a.id)) }}"{% if ask_src == "a%d"|format(a.id) %} class="is-active" aria-current="page"{% endif %} data-src="a{{ a.id }}"><span class="rv-logo rv-logo--avito">A</span>Авито: {{ a.name }} <small>{{ ask_counts.get(a.id, 0) }}</small></a>{% endfor %}
+<a href="{{ ask_link(asrc='nochat') }}"{% if ask_src == "nochat" %} class="is-active" aria-current="page"{% endif %} data-src="nochat">Без чата Авито <small>{{ ask_counts.nochat }}</small></a>
+</nav>
+<form method="get" action="/reviews" class="rv-bar rv-bar--ask" data-ask-period><input type="hidden" name="tab" value="ask">{% if ask_src %}<input type="hidden" name="asrc" value="{{ ask_src }}">{% endif %}
+<label class="field"><span class="label">Выдан с</span><input class="input input--sm" type="date" name="from" value="{{ ask_from }}"></label>
+<label class="field"><span class="label">по</span><input class="input input--sm" type="date" name="to" value="{{ ask_to }}"></label>
+<button class="btn btn--secondary btn--sm">Показать</button>{% if ask_from or ask_to %}<a class="btn btn--link-gray btn--sm" href="{{ ask_link(**{'from': '', 'to': ''}) }}">Весь период</a>{% else %}<span class="small muted">весь период</span>{% endif %}
+<span class="small muted" data-found="{{ shown_total }}">{{ shown_total }} {{ plural(shown_total, "заказ", "заказа", "заказов") }}{% if pages > 1 %} · стр. {{ page }} из {{ pages }}{% endif %}</span></form>
+{% if ask_src[:1] == "a" %}{% set acc = accounts|selectattr("id", "equalto", ask_src[1:]|int)|first %}{% if acc and not acc.flags.load_on %}<p class="rv-warn" data-no-load>У аккаунта выключено «Загружать отзывы»: панель не видит его отзывы, в списке могут быть клиенты, которые уже оставили отзыв.</p>{% endif %}{% endif %}
+{% if not waiting %}{{ empty("check-circle", "Просить некого", "Здесь все выданные заказы («Выполнено», «Отправлен в ТК») за весь период, по которым клиент не оставил отзыв и его ещё не просили.") }}
 {% else %}
-<form method="get" action="/reviews" id="ask-pick"><input type="hidden" name="tab" value="ask"><input type="hidden" name="confirm" value="1"></form>
+<form method="get" action="/reviews" id="ask-pick"><input type="hidden" name="tab" value="ask"><input type="hidden" name="confirm" value="1">{% if ask_src %}<input type="hidden" name="asrc" value="{{ ask_src }}">{% endif %}{% if ask_from %}<input type="hidden" name="from" value="{{ ask_from }}">{% endif %}{% if ask_to %}<input type="hidden" name="to" value="{{ ask_to }}">{% endif %}{% if page > 1 %}<input type="hidden" name="page" value="{{ page }}">{% endif %}</form>
 <div class="rv-bulk" data-bulk="ask-pick"><span>Отмечено: <b data-picked>0</b></span><button class="btn btn--primary btn--sm" form="ask-pick" data-ask-many>Попросить выбранных</button><span class="small muted">не больше {{ max_manual }} за раз</span></div>
 <div class="table-x"><table class="table rv-table" data-not-asked>
-<thead><tr><th class="rv-w-chk"><label class="check"><input type="checkbox" data-pick-all="ask-pick"><span class="sr-only">Все</span></label></th><th>Заказ</th><th>Клиент</th><th>Выдан</th><th>Аккаунт</th><th>Канал</th><th></th></tr></thead>
-<tbody>{% for w in waiting %}<tr data-order="{{ w.order_id }}">
-<td><label class="check"><input type="checkbox" class="chk-sq" name="o" value="{{ w.order_id }}" form="ask-pick"><span class="sr-only">Выбрать заказ №{{ w.order_id }}</span></label></td>
+<thead><tr><th class="rv-w-chk"><label class="check"><input type="checkbox" data-pick-all="ask-pick"><span class="sr-only">Все</span></label></th><th>Заказ</th><th>Клиент</th><th>Выдан</th><th>Аккаунт</th><th>Чат</th><th></th></tr></thead>
+<tbody>{% for w in waiting %}<tr data-order="{{ w.order_id }}"{% if not w.can %} data-cannot{% endif %}>
+<td>{% if w.can %}<label class="check"><input type="checkbox" class="chk-sq" name="o" value="{{ w.order_id }}" form="ask-pick"><span class="sr-only">Выбрать заказ №{{ w.order_id }}</span></label>{% endif %}</td>
 <td><a href="/orders/{{ w.order_id }}">№{{ w.order_id }}</a>{% if w.mim %} <span class="small muted">MIM {{ w.mim }}</span>{% endif %}</td>
-<td>{{ w.client or "—" }}</td><td>{{ w.day }}</td><td>{{ w.account }}</td><td><span class="rv-chan"><span class="rv-logo rv-logo--avito">A</span>Чат Авито</span></td>
-<td><a class="btn btn--secondary btn--xs" href="/reviews?tab=ask&confirm=1&o={{ w.order_id }}">Попросить</a></td></tr>{% endfor %}</tbody></table></div>
+<td>{% if w.client_id %}<a href="/clients/{{ w.client_id }}" title="Профиль клиента">{{ w.client or "без имени" }}</a>{% else %}{{ w.client or "—" }}{% endif %}{% if w.phone %}<br><a class="small" href="tel:{{ w.phone }}">{{ w.phone }}</a>{% endif %}</td>
+<td>{{ w.day }}</td><td>{{ w.account or "—" }}</td>
+<td>{% if w.chat_row %}<a class="rv-chan" href="/chats/{{ w.chat_row }}"><span class="rv-logo rv-logo--avito">A</span>Чат</a>{% else %}<span class="badge badge--neutral" data-nochat>нет чата</span>{% endif %}{% if w.why and w.chat_row %}<br><span class="small muted" data-why>{{ w.why }}</span>{% endif %}</td>
+<td>{% if w.can %}<a class="btn btn--secondary btn--xs" href="{{ ask_link(confirm=1, o=w.order_id, page=page if page > 1 else '') }}">Попросить</a>
+{% elif not w.chat_row and may_task %}<form method="post" action="/tasks/new" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="kind" value="callback"><input type="hidden" name="order_id" value="{{ w.order_id }}"><input type="hidden" name="title" value="Попросить клиента оставить отзыв"><input type="hidden" name="note" value="Позвонить и попросить оставить отзыв (у заказа нет чата Авито)"><button class="btn btn--secondary btn--xs" data-ask-task>Задача «Позвонить»</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% if pages > 1 %}<nav class="pager" aria-label="Страницы">{% if page > 1 %}<a href="{{ ask_link(page=page - 1) }}">← Назад</a>{% endif %}{% for n in range(1, pages + 1) %}{% if n == 1 or n == pages or (n - page)|abs <= 2 %}<a href="{{ ask_link(page=n if n > 1 else '') }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% elif (n - page)|abs == 3 %}<span class="muted">…</span>{% endif %}{% endfor %}{% if page < pages %}<a href="{{ ask_link(page=page + 1) }}">Дальше →</a>{% endif %}</nav>{% endif %}
 {% endif %}
 {% else %}
 <div class="tiles tiles--row rv-tiles rv-tiles--in">
@@ -170,7 +185,7 @@
 
 {% if confirm is defined %}
 <div class="modal-backdrop is-open" data-ask-confirm><div class="modal rv-modal" role="dialog" aria-modal="true" aria-labelledby="ask-title">
-{% if confirm %}<form method="post" action="/reviews/ask/send" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% if confirm %}<form method="post" action="/reviews/ask/send" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ confirm_back }}">
 {% for w in confirm %}<input type="hidden" name="o" value="{{ w.order_id }}">{% endfor %}
 <div class="modal-head"><div><h3 id="ask-title">Попросить отзыв у {{ confirm|length }} {{ plural(confirm|length, "клиента", "клиентов", "клиентов") }}?</h3>
 <p class="small muted" style="margin:4px 0 0">{% for w in confirm[:6] %}№{{ w.order_id }}{% if w.client %} {{ w.client }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if confirm|length > 6 %} и ещё {{ confirm|length - 6 }}{% endif %} · чат Авито</p></div></div>
@@ -180,11 +195,11 @@
 {% if confirm_dropped %}<p class="small rv-err" style="margin:0">{{ confirm_dropped }} из отмеченных просить нельзя (уже просили, есть отзыв или больше {{ max_manual }} за раз) — их пропустим.</p>{% endif %}
 {% if not window_open %}<p class="rv-warn" style="margin:0" data-outside>Сейчас вне окна {{ "%02d"|format(ask.start) }}:00–{{ "%02d"|format(ask.end) }}:00. Можно отправить сейчас или поставить в очередь — уйдёт {{ next_window[8:10] }}.{{ next_window[5:7] }} в {{ next_window[11:16] }}.</p>{% endif %}
 </div>
-<div class="modal-foot"><a class="btn btn--link-gray btn--sm" href="/reviews?tab=ask">Отмена</a>
+<div class="modal-foot"><a class="btn btn--link-gray btn--sm" href="{{ confirm_back }}">Отмена</a>
 {% if not window_open %}<button class="btn btn--secondary btn--sm" name="mode" value="queue">В очередь до {{ next_window[11:16] }}</button>{% endif %}
 <button class="btn btn--primary btn--sm" name="mode" value="now">{% if not window_open %}Отправить сейчас{% else %}Отправить клиентам: {{ confirm|length }}{% endif %}</button></div>
 </form>
-{% else %}<div class="modal-head"><h3 id="ask-title">Просить некого</h3></div><div class="modal-body"><p style="margin:0">У отмеченных заказов уже просили отзыв или он уже есть.</p></div><div class="modal-foot"><a class="btn btn--secondary btn--sm" href="/reviews?tab=ask">Закрыть</a></div>{% endif %}
+{% else %}<div class="modal-head"><h3 id="ask-title">Просить некого</h3></div><div class="modal-body"><p style="margin:0">У отмеченных заказов уже просили отзыв или он уже есть.</p></div><div class="modal-foot"><a class="btn btn--secondary btn--sm" href="{{ confirm_back }}">Закрыть</a></div>{% endif %}
 </div></div>
 {% endif %}
 

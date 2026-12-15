@@ -295,7 +295,7 @@ def _queue(conn, card, by="owner"):
     assert review_ask.ask(conn, [card], None, late, by, queue=True)["queued"] == 1
 
 
-@pytest.mark.parametrize("change", ["left", "review", "ask_off"])
+@pytest.mark.parametrize("change", ["left", "review"])
 def test_a_queued_request_does_not_go_when_it_is_no_longer_due(env, change):
     conn, account = env
     card = done_order(conn, entered="2026-12-01T19:00:00")
@@ -304,10 +304,8 @@ def test_a_queued_request_does_not_go_when_it_is_no_longer_due(env, change):
         stage = next(s["id"] for s in orders.list_stages(conn) if s["code"] != "done")
         conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage, card))
         conn.commit()
-    elif change == "review":
-        reviews.sync_account(conn, FakeRatings([raw(9, item=111, name="Татьяна")]), account, "2026-12-02T08:00:00")
     else:
-        reviews.set_account_flags(conn, account, True, False, False, "2026-12-02T08:00:00", "owner")
+        reviews.sync_account(conn, FakeRatings([raw(9, item=111, name="Татьяна")]), account, "2026-12-02T08:00:00")
     sender = Sender()
     made = review_ask.tick(conn, "2026-12-02T10:00:00", _deliver(conn, sender, "2026-12-02T10:00:00"))
     assert made["queued"] == 0 and sender.sent == []
@@ -315,13 +313,96 @@ def test_a_queued_request_does_not_go_when_it_is_no_longer_due(env, change):
     assert any("из очереди не отправлена" in t for t in _events(conn, card))
 
 
-def test_a_press_is_refused_when_the_account_does_not_ask(env):
+def test_a_press_and_the_queue_do_not_need_the_switch_of_the_account(env):
+    """The owner 2026-12-15: «Просить» of the account and «Автозапрос» are of the automatic; a person asks any closed order with a chat."""
     conn, account = env
     card = done_order(conn)
-    reviews.set_account_flags(conn, account, True, False, False, ON, "owner")
+    late = done_order(conn, "c2", entered="2026-12-01T19:00:00")
+    reviews.set_account_flags(conn, account, False, False, False, ON, "owner")
+    assert {w["order_id"] for w in review_ask.not_asked(conn)} == {card, late}
+    assert review_ask.tick(conn, "2026-12-01T15:00:00", None)["task"] == 0                    # the automatic stays off
     sender = Sender()
     made = review_ask.ask(conn, [card], _deliver(conn, sender, "2026-12-01T12:00:00"), "2026-12-01T12:00:00", "owner")
-    assert made["skipped"] == 1 and sender.sent == [] and review_ask.not_asked(conn, "2026-12-01T12:00:00") == []
+    assert made["sent"] == 1 and len(sender.sent) == 1
+    _queue(conn, late)
+    assert review_ask.tick(conn, "2026-12-02T10:00:00", _deliver(conn, sender, "2026-12-02T10:00:00"))["queued"] == 1 and len(sender.sent) == 2
+
+
+def _closed(conn, code="done", entered="2026-09-01T10:00:00", name="Клиент", chat_id=None, phone=""):
+    card = orders.create_card(conn, {"client_name": name, "client_phone": phone}, entered, "w")
+    stage = next(s["id"] for s in orders.list_stages(conn) if s["code"] == code)
+    conn.execute("UPDATE order_card SET stage_id = ?, entered_at = ? WHERE id = ?", (stage, entered, card))
+    if chat_id:
+        conn.execute("UPDATE avito_chat SET order_id = ? WHERE chat_id = ?", (card, chat_id))
+    conn.commit()
+    return card
+
+
+def test_not_left_shows_every_closed_order_of_the_whole_period(env):
+    conn, account = env
+    old = _closed(conn, "done", "2026-03-01T10:00:00", "Давний", "c1")                       # long ago: still shown
+    shipped = _closed(conn, "shipped", "2026-11-20T10:00:00", "Иногородний", "c2")
+    no_chat = _closed(conn, "done", "2026-11-25T10:00:00", "Без чата", phone="+79990000000")
+    _closed(conn, "placed", "2026-11-25T10:00:00", "Открытый")                                 # not closed: not shown
+    found = {w["order_id"]: w for w in review_ask.candidates(conn)}
+    assert set(found) == {old, shipped, no_chat}
+    assert found[old]["can"] and found[shipped]["can"] and found[old]["account_id"] == account
+    assert not found[no_chat]["can"] and found[no_chat]["why"] == "нет чата Авито" and found[no_chat]["chat_row"] is None
+    assert [w["order_id"] for w in review_ask.candidates(conn)] == [no_chat, shipped, old]          # newest first
+    # a review tied to the chain: gone; a request: gone (it is in «Запрошено»); a chat asked by another order: shown, no press
+    reviews.sync_account(conn, FakeRatings([raw(9, item=222, name="Иногородний")]), account, "2026-12-02T08:00:00")
+    conn.execute("UPDATE avito_chat SET peer_name = 'Иногородний' WHERE chat_id = 'c2'")
+    conn.commit()
+    assert shipped not in {w["order_id"] for w in review_ask.candidates(conn)}
+    assert review_ask.ask(conn, [old], _deliver(conn, Sender(), NOW), NOW, "owner")["sent"] == 1
+    again = _closed(conn, "done", "2026-11-30T10:00:00", "Давний")
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE chat_id = 'c1'", (again,))
+    conn.commit()
+    found = {w["order_id"]: w for w in review_ask.candidates(conn)}
+    assert old not in found and not found[again]["can"] and found[again]["why"].startswith("в этом чате уже просили")
+    assert review_ask.ask(conn, [again], _deliver(conn, Sender(), NOW), NOW, "owner")["skipped"] == 1
+
+
+def test_the_list_is_quick_on_a_big_base(env):
+    import time
+    conn, _account = env
+    stage = next(s["id"] for s in orders.list_stages(conn) if s["code"] == "done")
+    for i in range(4000):
+        conn.execute("INSERT INTO order_card (stage_id, client_name, avito_chat, created_at, created_by, entered_at, updated_at) "
+                     "VALUES (?,?,?,?,?,?,?)", (stage, "К%d" % i, "Ч-%d" % i if i % 3 == 0 else "", NOW, "w", "2026-%02d-10T10:00:00" % (i % 11 + 1), NOW))
+    conn.commit()
+    started = time.perf_counter()
+    found = review_ask.candidates(conn)
+    assert len(found) == 4000 and time.perf_counter() - started < 5
+
+
+def test_the_ask_tab_has_the_accounts_the_period_the_pages_and_the_task_without_a_chat(tmp_path, monkeypatch):
+    app, conn, http, account = setup(tmp_path)
+    orders.ensure_pipeline(conn, ON)
+    conn.execute("UPDATE account SET chats_enabled = 1, chats_send = 1 WHERE id = ?", (account,))
+    conn.commit()
+    chats.sync_account(conn, FakeClient([[chat("c1", item=111)]], {"c1": [msg("m1", "Здравствуйте", read=1)]}), account, ON)
+    with_chat = _closed(conn, "done", "2026-11-10T10:00:00", "Чатный", "c1")
+    stage = next(s["id"] for s in orders.list_stages(conn) if s["code"] == "done")
+    for i in range(60):
+        conn.execute("INSERT INTO order_card (stage_id, client_name, created_at, created_by, entered_at, updated_at) VALUES (?,?,?,?,?,?)",
+                     (stage, "Звонок %d" % i, NOW, "w", "2026-06-%02dT10:00:00" % (i % 28 + 1), NOW))
+    conn.commit()
+    monkeypatch.setattr(routes_reviews, "local_iso", lambda: NOW)
+    owner = app.test_client()
+    login(owner)
+    page = owner.get("/reviews?tab=ask").get_data(as_text=True)                               # the auto request is off: the list is full
+    assert "data-ask-sources" in page and page.count('<tr data-order=') == 50 and "стр. 1 из 2" in page and "61 заказ" in page
+    mine = owner.get("/reviews?tab=ask&asrc=a%d" % account).get_data(as_text=True)
+    assert mine.count('<tr data-order=') == 1 and "/chats/" in mine and "/orders/%d" % with_chat in mine and "data-no-load" in mine
+    none = owner.get("/reviews?tab=ask&asrc=nochat&page=2").get_data(as_text=True)
+    assert none.count('<tr data-order=') == 10 and "data-nochat" in none and "data-ask-task" in none and 'name="o"' not in none
+    period = owner.get("/reviews?tab=ask&from=2026-11-01&to=2026-11-30").get_data(as_text=True)
+    assert period.count('<tr data-order=') == 1
+    confirm = owner.get("/reviews?tab=ask&asrc=a%d&confirm=1&o=%d" % (account, with_chat)).get_data(as_text=True)
+    assert "Попросить отзыв у 1 клиента" in confirm and 'name="back" value="/reviews?tab=ask&amp;asrc=a%d"' % account in confirm
+    answer = owner.post("/reviews/ask/send", data={"csrf": "tok", "o": [str(with_chat)], "mode": "queue", "back": "/reviews?tab=ask&asrc=a%d" % account})
+    assert answer.status_code == 302 and answer.headers["Location"].endswith("/reviews?tab=ask&asrc=a%d" % account)
 
 
 def test_two_windows_pressing_at_once_send_one_message(env):

@@ -108,3 +108,8 @@
   .rv-ask .field{flex:1 1 28%;width:auto}
   .rv-tpl{flex-direction:column;align-items:stretch}
 }
+/* «Попросить отзыв → Не оставили» (2026-12-15): the period, the sub-tabs of the accounts, a row a press may not ask */
+.rv-bar--ask{align-items:flex-end}
+.rv-bar--ask .field{margin:0}
+.rv-table tr[data-cannot] td{color:var(--gray-600)}
+@media (max-width:760px){.rv-table [data-ask-task],.rv-table .btn--xs{min-height:44px}}
