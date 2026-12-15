@@ -489,9 +489,12 @@ def list_open(conn) -> List[dict]:
 def point_payments(conn, until: str) -> List[dict]:
     """One press of «Рассчитан» = one payment: the rows of point_paid of a point written at one moment, not cancelled; the day is the
     day of the press. A hold-back (an overpayment taken back) is a payment below 0: money back into the wallet. «Сняли с кассы» of a point
-    (point_cash, item «cash:<id>», the day the point typed) is paid from «наличные у точек» (the owner 2026-12-09) unless a wallet is chosen
+    (point_cash, item «cash:<id>», the day the point typed) is paid from the cash wallet of ДДС («Наличные у точек» by default; the owner 2026-12-09; a closed period: «наличные у точек») unless a wallet is chosen
     for it: `cash` — its comment, `author` — who wrote it."""
     default = settings(conn)["points_wallet"]
+    from . import finance_dds                     # the till of a point is the cash wallet of ДДС (where its clients' cash came in)
+    till = finance_dds.settings(conn)["cash_wallet"]
+    shut: Dict[str, bool] = {}
     chosen = {r[0]: r[1] for r in conn.execute("SELECT pay_key, wallet FROM finance_point_paid_wallet")}
     names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     groups: Dict[str, dict] = {}
@@ -501,9 +504,11 @@ def point_payments(conn, until: str) -> List[dict]:
             (until,)):
         key = "%d|%s" % (point_id, paid_at)
         cash = row_id in notes
+        if cash and paid_at[:10] not in shut:           # a closed period keeps its rows as they were (the till was «points» then)
+            shut[paid_at[:10]] = finance.closed_period(conn, paid_at[:10]) is not None
         got = groups.setdefault(key, {"key": key, "point_id": point_id, "point": names.get(point_id) or "точка №%d" % point_id,
                                       "day": paid_at[:10], "amount": 0.0, "items": [], "author": author, "cash": notes[row_id] if cash else None,
-                                      "wallet": chosen.get(key, POINTS if cash else default)})
+                                      "wallet": chosen.get(key, (POINTS if shut[paid_at[:10]] else till) if cash else default)})
         got["amount"] = round(got["amount"] + float(amount), 2)
         got["items"].append(item)
     return [g for g in groups.values() if abs(g["amount"]) >= CENT]
@@ -569,8 +574,8 @@ def entries(conn, start: str, end: str) -> List[dict]:
     rc = finance_recipients.context(conn)
     closed: Dict[str, bool] = {}
     for r in finance.list_receipts(conn, start, end):
-        if r["day"] not in closed:                           # the wallet by the kind (2026-12-14): never on a day of a closed period
-            closed[r["day"]] = finance.closed_period(conn, r["day"]) is not None
+        if r["day"] not in closed:                           # the wallet by the kind (2026-12-14): not on a day of a period closed before it
+            closed[r["day"]] = finance_recipients.closed_before_auto(conn, r["day"])
         wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"],
                                                None if closed[r["day"]] else rc["auto"])
         out.append({"src": "receipt", "id": r["id"], "day": r["day"], "kind": "income", "amount": r["amount"], "article": RECEIPT_ARTICLE,
