@@ -227,3 +227,29 @@ def test_the_staff_and_the_points_never_use_the_clients_pages(tmp_path):
     login(owner)
     for url in ("/shop/shares", "/shop/prices", "/shop/requests"):
         assert owner.get(url).status_code == 403, url
+
+
+def test_a_switched_off_client_s_links_are_gone_and_come_back_when_on(tmp_path):
+    """2026-12-15: «B2B → Выключен» — его подборки не показывают покупателю цены и телефон и не принимают заявки; включили — снова живы."""
+    app, client, conn, tg, pid = shop(tmp_path)
+    _share(client, keys(page(client))[:1])
+    token = _token(client)
+    buyer = app.test_client()
+    assert buyer.get("/p/" + token).status_code == 200
+    users.set_active(conn, "buyer", False, NOW, "owner")
+    r = buyer.get("/p/" + token)
+    assert r.status_code == 404 and "Срок ссылки истёк" in r.get_data(as_text=True)
+    r = buyer.post("/p/%s/want" % token, data={"name": "Юра", "phone": "+7 900 555-66-77", "want": ["0"]})
+    assert r.status_code == 404 and client_share.requests(conn, "buyer") == []
+    users.set_active(conn, "buyer", True, NOW, "owner")
+    assert buyer.get("/p/" + token).status_code == 200
+
+
+def test_a_removed_client_s_links_are_gone(tmp_path):
+    app, client, conn, tg, pid = shop(tmp_path)
+    _share(client, keys(page(client))[:1])
+    token = _token(client)
+    users.remove_user(conn, "buyer", NOW)
+    conn.commit()
+    r = app.test_client().get("/p/" + token)
+    assert r.status_code == 404 and "Срок ссылки истёк" in r.get_data(as_text=True)
