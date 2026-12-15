@@ -82,15 +82,19 @@ def create(conn, secret, login: str, title, show_price: bool, lines: List[dict],
 
 def find(conn, token: str, now: datetime) -> Optional[dict]:
     """The link of a token: {"id", "login", "title", "show_price", "live", …}; None for no such token. An expired or switched off link
-    is found with live False (its page says so)."""
+    is found with live False (its page says so); so is every link of a client switched off («B2B → Выключен»): its buyers never see
+    its prices nor its phone, and send it no requests (2026-12-15)."""
     if not token or len(token) > 64:
         return None
     row = conn.execute("SELECT id, login, title, show_price, created_at, expires_at, revoked_at FROM client_share WHERE token_hash = ?",
                        (_hash(token),)).fetchone()
     if row is None:
         return None
+    from . import users
+    who = conn.execute("SELECT role, active FROM panel_user_role WHERE login = ?", (users.normalize(row[1]),)).fetchone()
+    client_on = who is not None and who[0] == "client" and bool(who[1])          # switched off or removed: its links are gone
     return {"id": row[0], "login": row[1], "title": row[2], "show_price": bool(row[3]), "created_at": row[4], "expires_at": row[5],
-            "live": not row[6] and row[5] > _iso(now)}
+            "live": not row[6] and row[5] > _iso(now) and client_on}
 
 
 def items(conn, share_id: int) -> List[dict]:
