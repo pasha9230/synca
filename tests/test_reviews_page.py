@@ -392,13 +392,13 @@ def test_the_ask_tab_has_the_accounts_the_period_the_pages_and_the_task_without_
     owner = app.test_client()
     login(owner)
     page = owner.get("/reviews?tab=ask").get_data(as_text=True)                               # the auto request is off: the list is full
-    assert "data-ask-sources" in page and page.count('<tr data-order=') == 50 and "стр. 1 из 2" in page and "61 заказ" in page
+    assert "data-ask-sources" in page and page.count('data-order=') == 50 and "стр. 1 из 2" in page and "61 заказ" in page
     mine = owner.get("/reviews?tab=ask&asrc=a%d" % account).get_data(as_text=True)
-    assert mine.count('<tr data-order=') == 1 and "/chats/" in mine and "/orders/%d" % with_chat in mine and "data-no-load" in mine
+    assert mine.count('data-order=') == 1 and "/chats/" in mine and "/orders/%d" % with_chat in mine and "data-no-load" in mine
     none = owner.get("/reviews?tab=ask&asrc=nochat&page=2").get_data(as_text=True)
-    assert none.count('<tr data-order=') == 10 and "data-nochat" in none and "data-ask-task" in none and 'name="o"' not in none
+    assert none.count('data-order=') == 10 and "data-nochat" in none and "data-ask-task" in none and 'name="o"' not in none
     period = owner.get("/reviews?tab=ask&from=2026-11-01&to=2026-11-30").get_data(as_text=True)
-    assert period.count('<tr data-order=') == 1
+    assert period.count('data-order=') == 1
     confirm = owner.get("/reviews?tab=ask&asrc=a%d&confirm=1&o=%d" % (account, with_chat)).get_data(as_text=True)
     assert "Попросить отзыв у 1 клиента" in confirm and 'name="back" value="/reviews?tab=ask&amp;asrc=a%d"' % account in confirm
     answer = owner.post("/reviews/ask/send", data={"csrf": "tok", "o": [str(with_chat)], "mode": "queue", "back": "/reviews?tab=ask&asrc=a%d" % account})
@@ -461,3 +461,27 @@ def test_a_task_of_a_queued_request_of_a_shipped_order_stays(env):
     assert conn.execute("SELECT status FROM review_ask WHERE order_id = ?", (card,)).fetchone()[0] == "task"
     assert [t for t in orders_tasks(conn, card) if t["status"] == "pending"]
     assert card not in {w["order_id"] for w in review_ask.candidates(conn)}
+
+
+def test_the_call_task_of_an_order_without_a_chat_is_one_while_open(tmp_path, monkeypatch):
+    app, conn, http, account = setup(tmp_path)
+    orders.ensure_pipeline(conn, ON)
+    card = _closed(conn, "done", "2026-11-10T10:00:00", "Без чата", phone="+70000000001")
+    monkeypatch.setattr(routes_reviews, "local_iso", lambda: NOW)
+    owner = app.test_client()
+    login(owner)
+    page = owner.get("/reviews?tab=ask&asrc=nochat").get_data(as_text=True)
+    assert "/reviews/ask/call/%d" % card in page and "data-call-set" not in page
+    back = "/reviews?tab=ask&asrc=nochat"
+    answer = owner.post("/reviews/ask/call/%d" % card, data={"csrf": "tok", "back": back})
+    assert answer.status_code == 302 and answer.headers["Location"].endswith(back + "#ask-%d" % card)
+    page = owner.get(back).get_data(as_text=True)
+    assert "Задача поставлена 01.12" in page and "/reviews/ask/call/%d" % card not in page
+    owner.post("/reviews/ask/call/%d" % card, data={"csrf": "tok", "back": back})           # a second press: no second task
+    rows = conn.execute("SELECT id FROM callback_task WHERE order_id = ? AND title = ?", (card, review_ask.CALL_TITLE)).fetchall()
+    assert len(rows) == 1
+    conn.execute("UPDATE callback_task SET done_at = ? WHERE id = ?", (NOW, rows[0][0]))
+    conn.commit()
+    assert "/reviews/ask/call/%d" % card in owner.get(back).get_data(as_text=True)              # closed: may be set again
+    viewer = as_user(app, conn, "uviewer", "viewer")
+    assert viewer.post("/reviews/ask/call/%d" % card, data={"csrf": "tok"}).status_code == 403
