@@ -8,6 +8,7 @@ numbers, the filters, pages of 30, «Верно»/«Не тот» one by one and
 the tab, filter and page it was made on (the form's «back»)."""
 from __future__ import annotations
 
+import re
 from urllib.parse import urlencode
 
 from flask import abort, current_app, flash, redirect, render_template, request
@@ -19,13 +20,14 @@ from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .. import reviews_export
 from . import export_view
-from .common import author, current_user, get_conn, login_required
+from .common import author, can, current_user, get_conn, login_required
 from .routes_orders import local_iso
 
 BACK = "/reviews"
 UNKNOWN = "Не удалось проверить, дошёл ли ответ до Авито (нет связи или ключи не читаются): нажмите «Обновить» и посмотрите отзыв, прежде чем отвечать снова."
 TABS = ("reviews", "ask", "settings")
 PER_PAGE = 30
+ASK_PER_PAGE = 50                                     # «Не оставили»: a page holds a full press (review_ask.MAX_MANUAL)
 VIEWS = ("noans", "bad")
 LINKS = ("confirmed", "possible", "none")
 
@@ -83,9 +85,15 @@ def _day(value) -> str:
     return "%s.%s.%s" % (text[8:10], text[5:7], text[:4]) if len(text) >= 10 and text[4] == "-" else text
 
 
-def _pages(total: int, page: int):
-    pages = max(1, -(-total // PER_PAGE))
+def _pages(total: int, page: int, per_page: int = PER_PAGE):
+    pages = max(1, -(-total // per_page))
     return pages, min(page, pages)
+
+
+def _date(value) -> str:
+    """A day of a filter «YYYY-MM-DD», else ''."""
+    text = str(value or "").strip()[:10]
+    return text if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else ""
 
 
 def _ids(name: str = "ids") -> list:
@@ -187,25 +195,53 @@ def register(app):
             values.update(found=found, total=total, page=page, pages=pages)
         elif tab == "ask":
             values["ask_list"] = "done" if args.get("list") == "done" else "not"
-            waiting = review_ask.not_asked(conn, now)
             asked = review_ask.requested(conn, now)
-            for item in waiting:
-                item["day"] = _day(item["done_at"])
             for item in asked:
                 item["day"] = item["at"][8:10] + "." + item["at"][5:7] + " " + item["at"][11:16] if item["at"] else ""
-            values.update(waiting=waiting, asked=asked, window_open=review_ask.window_open(conn, now),
+            every = review_ask.candidates(conn)                        # the whole base, whatever the switches (the owner 2026-12-15)
+            since, until = _date(args.get("from")), _date(args.get("to"))
+            period = [w for w in every if (not since or w["done_at"][:10] >= since) and (not until or w["done_at"][:10] <= until)]
+            counts = {"all": len(period), "nochat": sum(1 for w in period if w["chat_row"] is None)}
+            for w in period:
+                if w["account_id"] is not None:
+                    counts[w["account_id"]] = counts.get(w["account_id"], 0) + 1
+            ask_src = str(args.get("asrc") or "")
+            if ask_src[:1] == "a" and ask_src[1:].isdigit() and int(ask_src[1:]) in by_id:
+                shown = [w for w in period if w["account_id"] == int(ask_src[1:])]
+            elif ask_src == "nochat":
+                shown = [w for w in period if w["chat_row"] is None]
+            else:
+                ask_src, shown = "", period
+            ask_keep = {k: v for k, v in (("tab", "ask"), ("asrc", ask_src), ("from", since), ("to", until)) if v}
+            pages, page = _pages(len(shown), page, ASK_PER_PAGE)
+            waiting = shown[(page - 1) * ASK_PER_PAGE:page * ASK_PER_PAGE]
+            people = {}
+            if waiting:                                                    # «Профиль»: the client's card in CRM
+                ids_ = [w["order_id"] for w in waiting]
+                people = {r[0]: r[1] for r in conn.execute("SELECT order_id, client_id FROM client_order WHERE order_id IN (%s)"
+                                                           % ",".join("?" * len(ids_)), ids_)}
+            for item in waiting:
+                item["day"] = _day(item["done_at"])
+                item["client_id"] = people.get(item["order_id"])
+            values.update(waiting=waiting, waiting_total=len(every), shown_total=len(shown), ask_counts=counts, ask_src=ask_src,
+                          ask_from=since, ask_to=until, page=page, pages=pages, asked=asked,
+                          ask_link=lambda **change: BACK + "?" + urlencode({k: v for k, v in dict(ask_keep, **change).items() if v}),
+                          window_open=review_ask.window_open(conn, now), may_task=can("orders", "edit"),
                           next_window=review_ask.next_window(conn, now), max_manual=review_ask.MAX_MANUAL,
                           asked_counts={"got": sum(1 for a in asked if a["kind"] == "ok"),
                                         "wait": sum(1 for a in asked if a["state"].startswith("ждём")),
                                         "none": sum(1 for a in asked if a["state"].startswith("нет отзыва"))})
             chosen = [o for o in (_int(v) for v in args.getlist("o")) if o is not None]
             if args.get("confirm") and chosen:
-                pick = [w for w in waiting if w["order_id"] in chosen][:review_ask.MAX_MANUAL]
+                chosen_set = set(chosen)
+                pick = [w for w in every if w["can"] and w["order_id"] in chosen_set][:review_ask.MAX_MANUAL]
                 sample = ""
                 if pick:
                     sample = order_templates.render(conn, orders.get_card(conn, pick[0]["order_id"]),
                                                     message_texts.body(conn, message_texts.REVIEW_ASK), now)[0]
-                values.update(confirm=pick, confirm_text=sample, confirm_dropped=len(chosen) - len(pick))
+                back_args = {k: v for k, v in args.items(multi=False) if k in ("asrc", "from", "to", "page") and v}
+                values.update(confirm=pick, confirm_text=sample, confirm_dropped=len(set(chosen)) - len(pick),
+                              confirm_back=BACK + "?" + urlencode(dict(tab="ask", **back_args)))
         ids = sorted({r["order_id"] for r in values.get("found", []) if r.get("order_id")})
         info = {}
         if ids:                                                            # «Похоже: заказ №N (имя, выдан ДД.ММ)»
@@ -502,8 +538,9 @@ def register(app):
                 message_texts.REVIEW_ASK)["name"], "error")
             return redirect(BACK + "?tab=ask")
         made = review_ask.ask(conn, ids, _deliver(conn, now), now, author(), queue=request.form.get("mode") == "queue")
+        back = _back(BACK + "?tab=ask")
         parts = [("отправлено", made["sent"]), ("в очереди до начала окна", made["queued"]), ("не отправлено", made["failed"]),
                  ("неизвестно, ушло ли", made["unknown"]), ("пропущено (уже просили или есть отзыв)", made["skipped"])]
         line = ", ".join("%s: %d" % (word, n) for word, n in parts if n)
         flash("Просьба об отзыве — %s." % (line or "нечего отправлять"), "error" if made["failed"] or made["unknown"] else "ok")
-        return redirect(BACK + "?tab=ask&list=done" if made["sent"] or made["queued"] else BACK + "?tab=ask")
+        return redirect(back)

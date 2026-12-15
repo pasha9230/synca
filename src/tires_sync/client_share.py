@@ -91,8 +91,10 @@ def find(conn, token: str, now: datetime) -> Optional[dict]:
     if row is None:
         return None
     from . import users
+    who = conn.execute("SELECT role, active FROM panel_user_role WHERE login = ?", (users.normalize(row[1]),)).fetchone()
+    client_on = who is not None and who[0] == "client" and bool(who[1])          # switched off or removed: its links are gone
     return {"id": row[0], "login": row[1], "title": row[2], "show_price": bool(row[3]), "created_at": row[4], "expires_at": row[5],
-            "live": not row[6] and row[5] > _iso(now) and users.is_active(conn, row[1])}
+            "live": not row[6] and row[5] > _iso(now) and client_on}
 
 
 def items(conn, share_id: int) -> List[dict]:
