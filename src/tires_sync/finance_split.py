@@ -1105,8 +1105,16 @@ def compute(conn, start: str, end: str) -> dict:
     # A row without a wallet (before the wallets) is counted as it always was: «Кто платил» is paid back, and what its payer paid is
     # what he spent of the money he gave (the old rule of «Выдано на расходы»).
     from . import finance_ledger
+    # The owner 2026-12-16: a participant (not the holder) who paid an expense from his own wallet paid it from the money he took on the
+    # card — it lessens his «на руках» first; only what is above them is «вернуть расходы» (the same as money_cash.debtors: from the start
+    # of the counting, never a row of an import or a closed period). The result is the same number: share + back − hand.
+    from . import money_cash
+    cash_start = money_cash.settings(conn)["start"]
+    holder_ids = {m["id"] for m in data["members"] if m["role"] == "holder"}
+    card_ids = {e["id"] for e in money_cash.card_expenses(conn, {m["id"] for m in data["members"]} - holder_ids, max(start, cash_start), end)}
     paid = {m["id"]: 0.0 for m in data["members"]}
     own: Dict[int, float] = {}
+    card_spent: Dict[int, float] = {}
     adv_spent: Dict[int, float] = {}
     for line in lines:
         wallet = line["wallet"]
@@ -1116,6 +1124,8 @@ def compute(conn, start: str, end: str) -> dict:
         elif wallet.startswith(finance_ledger.OWN):
             who = finance_ledger.member_of(wallet)
             own[who] = own.get(who, 0.0) + line["amount"]
+            if line["id"] in card_ids and not line["batch_id"] and inside(line["day"]) is None:
+                card_spent[who] = card_spent.get(who, 0.0) + line["amount"]
         elif wallet.startswith(finance_ledger.GIVEN):
             who = finance_ledger.member_of(wallet)
             adv_spent[who] = adv_spent.get(who, 0.0) + line["amount"]
@@ -1166,7 +1176,6 @@ def compute(conn, start: str, end: str) -> dict:
     by_login = _receipts_by_login(conn, start, end, lambda day: inside(day) is not None)
     # «на руках» = taken on the card − handed over to Касса («Сдал в кассу», the owner 2026-12-15: no double count); the card of the
     # holder of the assets is Касса itself, never on his hands (a closed period keeps its count: finance_period)
-    from . import money_cash
     for login, amount in money_cash.handed_by_login(conn, start, end, lambda day: inside(day) is not None).items():
         by_login[login] = by_login.get(login, 0.0) - amount
     holders = {m["id"] for m in data["members"] if m["role"] == "holder"}
@@ -1189,6 +1198,14 @@ def compute(conn, start: str, end: str) -> dict:
             unowned += amount
     if unowned >= CENT:
         notes.append("«Получено на карту» пользователями, не привязанными к участникам: %s — не учтено в «На руках»." % _money(unowned))
+    for who, spent in card_spent.items():                    # his expenses from the card money: «на руках» first, the rest «вернуть»
+        covered = min(spent, max(hand.get(who, 0.0), 0.0))
+        if covered >= CENT:
+            hand[who] = hand.get(who, 0.0) - covered
+            back[who] = back.get(who, 0.0) - covered
+            notes.append("%s: расходы из денег, принятых на карту, %s — уменьшили «на руках» на %s%s." % (
+                _member_label(names, who), _money(spent), _money(covered),
+                (", остальное %s — в «вернуть расходы»" % _money(spent - covered)) if spent - covered >= CENT else ""))
     for b in batches:
         for member_id, amount in b["hand"].items():
             hand[member_id] = hand.get(member_id, 0.0) + float(amount)
