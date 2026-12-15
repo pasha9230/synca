@@ -5,7 +5,7 @@ at once (order_autosale), ДДС puts the cash of the order into the cash wallet
 «Продажа с ОТХ» of the order, its point is the partner's) — the money is ours, it lies at the partner. Nothing new is written to ДДС for
 the sale.
 
-What the partner owes in cash = the cash of its point's sold orders (those rows of ДДС) + the transfers the clients made to the partner's
+What the partner owes in cash = the cash of its point's sold orders (those rows of ДДС, a prepayment left in cash there with them) + the transfers the clients made to the partner's
 card («Получено на карту» whose receiver is the partner — «point:<id>» or its login — lying, as ДДС counts it, in the same cash wallet of the
 points; the owner 2026-12-14: «как наличные») − what it handed over («Получено») − the reward it kept («Сняли с кассы»: point_cash, the
 partner's fee taken from the till; it is a payment to the point, as for our points).
@@ -46,9 +46,11 @@ def _cash_of_points(conn, point_ids) -> Dict[int, List[dict]]:
     if not point_ids:
         return {}
     cfg = finance_dds.settings(conn)
-    rows = [r for r in finance_dds.wanted(conn, cfg)["rows"].values()
-            if r["key"].endswith(":" + finance_dds.CASH) and r["wallet_to"] == cfg["cash_wallet"]
-            and r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH)]
+    # the cash of the sale and a prepayment the buyer left in cash at the partner («Наличные — оставил на точке»; the review 2026-12-15:
+    # it lies at the partner as well)
+    rows = [r for r in finance_dds.wanted(conn, cfg)["rows"].values() if r["wallet_to"] == cfg["cash_wallet"] and (
+        (r["key"].endswith(":" + finance_dds.CASH) and r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH))
+        or (r["key"].endswith(":" + finance_dds.PREPAY) and r["comment"] == finance_dds.PREPAY_CASH_NOTE))]
     where = {int(o): p for o, p in conn.execute("SELECT id, point_id FROM order_card WHERE point_id IN (%s)" % ",".join("?" * len(point_ids)),
                                                 list(point_ids))}
     out: Dict[int, List[dict]] = {}

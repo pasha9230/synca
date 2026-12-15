@@ -185,6 +185,17 @@ def cash_wallet(conn) -> str:
     return "" if wallet in ("", fl.NONE) else wallet
 
 
+# The wallet by the kind came on 2026-12-14 (#284). A period closed before that was closed with the receipts of points in «Не указан»: it
+# stays so. A period closed later was closed with them in the cash of the points: the close never moves them (the review 2026-12-15).
+AUTO_CLOSED_BEFORE = "2026-12-14T18:00:00"
+
+
+def closed_before_auto(conn, day: str) -> bool:
+    """The day lies in a period closed before the wallet by the kind existed (its receipts of the points stay «Не указан»)."""
+    return conn.execute("SELECT 1 FROM finance_period WHERE start_day <= ? AND end_day >= ? AND closed_at < ? LIMIT 1",
+                        (day, day, AUTO_CLOSED_BEFORE)).fetchone() is not None
+
+
 def own_wallets(conn) -> Dict[str, str]:
     return {k: r["wallet"] for k, r in _rows(conn).items() if r["wallet"]}
 
