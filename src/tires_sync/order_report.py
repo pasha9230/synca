@@ -43,9 +43,6 @@ POINT_FEE_PER_TYRE_FROM = "2026-10-23"
 # limited: max(orders // kpi_orders, tyres // kpi_tyres) (one order of 45 tyres → 1, 9 toward the next; 72 tyres → 2). The rates of a
 # month are those in force on its first day. The premium is the point's on the day of the order that closes it.
 KPI_ORDERS, KPI_TYRES, KPI_BONUS = 10, 36, 1500.0
-LATE_SALE_AUTHOR = "система"         # order_autosale.AUTHOR: the sale written by itself
-LATE_SALE_BEFORE = BONUS_FROM        # the owner 2026-12-15: the sales of 27–30.11 written later by themselves (order_autosale.START)
-                                     # do not pay a point whose account is closed up to their day («точкам — с 01.12»)
 KPI_FROM = BONUS_FROM                # the first whole month: no premium of a month before, whatever rate is saved
 DEFAULTS = {"point_fee": POINT_FEE, "owner_share": OWNER_SHARE, "handoff_fee": HANDOFF_FEE, "oth_sale_fee": OTH_SALE_FEE,
             "kpi_orders": KPI_ORDERS, "kpi_tyres": KPI_TYRES, "kpi_bonus": KPI_BONUS}
@@ -275,8 +272,9 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
     if handed_slice in ("only", "none"):
         rows = [r for r in rows if kept_order(_order_id(r["note"]) if r["source"] == "order" else None)]
     grouped: Dict[tuple, List[dict]] = {}
+    silent = point_arrival.late_sales(conn)                                             # 27–30.11 written later: not the points' (the owner 2026-12-15)
     for r in rows:
-        if r["source"] == "order":
+        if r["source"] == "order" and r["id"] not in silent:
             key = _point_key(r)
             names[key] = names.get(key) or r["point"] or NO_POINT                       # rows come latest first: the name now, else the latest one written
             grouped.setdefault(key, []).append(r)
@@ -289,7 +287,6 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
     oth_sold = oth_sold_orders(conn, sold_ids)
     whole, taken = oth_pieces(conn, sold_ids)                                           # the tyres of a sale from «На ОТХ», by its point
     fixed = fixes(conn)
-    closed_upto = points_closed_upto(conn)                                              # {point: day}, its paid orders under "paid"
     point_names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     issues: Dict[tuple, List[tuple]] = {}                                               # point → (share, sum) of its fees for the issue
     adjs: Dict[tuple, List[tuple]] = {}                                                 # point → (share, sum) of the office's corrections
@@ -305,8 +302,6 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
             pieces = sum(r["pieces"] for r in parts)
             got = fee_parts(rates, by_point, key, day, pieces, order_id in handed, handed.get(order_id), order_id in oth_sold,
                             from_oth(order_id, key, pieces, whole, taken))
-            if late_unpaid(key, day, parts, closed_upto, order_id):               # the sale of 27–30.11 written by itself later: no new fee
-                got["issue"], got["issue_pieces"] = 0.0, 0
             mine = _payout(payouts, key, note, day)
             mine["issue"], mine["issue_pieces"], mine["oth"], mine["oth_pieces"] = got["issue"], got["issue_pieces"], got["oth"], got["oth_pieces"]
             mine["oth_sold"] = order_id in oth_sold
@@ -440,37 +435,6 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
 
 
 
-def points_closed_upto(conn) -> Dict:
-    """Point → the last day its account is closed up to («Закрыть расчёт по дату», point_close not cancelled; a closing of all points
-    names them in its detail); under "paid" — the (point, «order:N») with a «Рассчитан» not cancelled (point_paid)."""
-    out: Dict = {}
-    try:
-        found = conn.execute("SELECT point_id, upto, detail FROM point_close WHERE cancelled_at IS NULL").fetchall()
-    except Exception:                                                   # noqa: BLE001 - a base without point_close: nothing is closed
-        return out
-    for point_id, upto, detail in found:
-        try:
-            ids = [int(point_id)] if point_id else [int(k) for k in (json.loads(detail or "{}").get("points") or {})]
-        except (TypeError, ValueError):
-            ids = []
-        for pid in ids:
-            out[pid] = max(out.get(pid, ""), str(upto or ""))
-    if out:
-        out["paid"] = {(int(r[0]), str(r[1])) for r in conn.execute("SELECT point_id, item FROM point_paid WHERE cancelled_at IS NULL")}
-    return out
-
-
-def late_unpaid(key: tuple, day: str, parts: List[dict], closed_upto: Dict, order_id) -> bool:
-    """The sale of an order written by itself (order_autosale) for a day before LATE_SALE_BEFORE that the point's account is closed up to
-    already, the point never paid for that order: it pays the point nothing new (the owner 2026-12-15: the money of 27–30.11 is counted,
-    the points are paid from 01.12; their account up to 30.11 is closed). An order the point was paid for already (its fee came by the
-    arrival, settled by the closing) keeps that fee — the same sum, now by the sale. A sale written by a person, a point not closed, a day
-    from LATE_SALE_BEFORE on — as always."""
-    if key[0] != "id" or order_id is None or day >= LATE_SALE_BEFORE or day > closed_upto.get(int(key[1]), ""):
-        return False
-    if (int(key[1]), "order:%d" % int(order_id)) in closed_upto.get("paid", set()):
-        return False
-    return all(r.get("author") == LATE_SALE_AUTHOR for r in parts)
 
 def issue_fee(rates: List[dict], by_point: Dict[int, List[dict]], key, day: str, pieces: int) -> tuple:
     """(the fee, the tyres it is paid for) of an order the point `key` issued (or gave back) on `day` with `pieces` tyres: point_fee a tyre
@@ -648,9 +612,10 @@ def _kpi(conn, handed: dict, rates: List[dict], by_point: Dict[int, List[dict]],
     in the first one only, with every tyre sold up to `end`."""
     closed: Dict[tuple, List[dict]] = {}                                        # point → [{order, day, tyres}]
     month_start = start[:8] + "01" if start else ""
+    silent = point_arrival.late_sales(conn)                                     # 27–30.11 written later: not the points'
     for note, first, tyres in conn.execute(
             "SELECT note, MIN(day), SUM(CASE WHEN day <= ? THEN pieces ELSE 0 END) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
-            "GROUP BY note", (end or "9999-12-31",)):
+            "%s GROUP BY note" % point_arrival._not_in(silent), (end or "9999-12-31", *sorted(silent))):
         order_id = _order_id(note)
         to = handed.get(order_id)
         if to is None or (end and first > end) or (month_start and first < month_start):

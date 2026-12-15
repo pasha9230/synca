@@ -36,6 +36,41 @@ NONE_BACK = "Отметка «шины не приезжали» снята: н�
 FIELDS = "arrived_at, undone_at, none_at, point_id, pieces, left_at"
 
 
+
+LATE_AUTHOR = "система"                 # order_autosale.AUTHOR: the sale written by itself
+LATE_BEFORE = "2026-12-01"              # the points are paid from this day on (the owner 2026-12-15)
+
+
+def late_sales(conn) -> set:
+    """The sales the points never see (the owner 2026-12-15: the money is counted from 27.11, the points are paid from 01.12, their
+    account closed up to 30.11): a sale of an order written by itself (order_autosale, after its START moved to 27.11) for a day before
+    LATE_BEFORE that its point's account is closed up to already («Закрыть расчёт по дату», point_close not cancelled). For the points
+    such an order stays as it was before its sale: the fee of the arrival, «К начислению», the chains of «На ОТХ» — the same. A sale
+    written by a person, a point not closed up to the day, a day from LATE_BEFORE on — counted as always. The ids of `sale`."""
+    import json
+    try:
+        closes = conn.execute("SELECT point_id, upto, detail FROM point_close WHERE cancelled_at IS NULL").fetchall()
+    except Exception:                                                   # noqa: BLE001 - a base without point_close: nothing is closed
+        return set()
+    upto: Dict[int, str] = {}
+    for point_id, day, detail in closes:
+        try:
+            ids = [int(point_id)] if point_id else [int(k) for k in (json.loads(detail or "{}").get("points") or {})]
+        except (TypeError, ValueError):
+            ids = []
+        for pid in ids:
+            upto[pid] = max(upto.get(pid, ""), str(day or ""))
+    if not upto:
+        return set()
+    return {int(sid) for sid, pid, day in conn.execute(
+        "SELECT id, point_id, day FROM sale WHERE source = 'order' AND author = ? AND day < ? AND point_id IS NOT NULL",
+        (LATE_AUTHOR, LATE_BEFORE)) if day <= upto.get(int(pid), "")}
+
+
+def _not_in(ids: set) -> str:
+    """The SQL clause that leaves `ids` of `sale` out (its arguments: sorted(ids))."""
+    return "AND id NOT IN (%s)" % ",".join("?" * len(ids)) if ids else ""
+
 def _row(conn, order_id: int) -> Optional[dict]:
     row = conn.execute("SELECT %s FROM order_arrival WHERE order_id = ?" % FIELDS, (int(order_id),)).fetchone()
     return dict(zip([f.strip() for f in FIELDS.split(",")], row)) if row else None
@@ -238,6 +273,7 @@ def _chain_days(conn, order_id: int) -> set:
     import json
     sold = [int(i) for (ids,) in conn.execute("SELECT sale_ids FROM order_card WHERE id IN (%s)" % marks, sorted(chain))
             for i in (json.loads(ids or "[]") or []) if str(i).isdigit()]
+    sold = [i for i in sold if i not in late_sales(conn)]
     if sold:                                                            # a sale written on a day of its own («Записать продажу»)
         days |= {str(r[0])[:10] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s)" % ",".join("?" * len(sold)), sold) if r[0]}
     return days
@@ -578,8 +614,9 @@ def _chains(conn) -> List[tuple]:
     for order_id, d in gone.items():                                      # deleted after the tyres came: frozen on its stage (the owner
         stages.setdefault(order_id, (d["code"], d["kind"]))               # 2026-11-28), its chain goes on through its record of storage
     sold: Dict[int, tuple] = {}                                           # order → (tyres, the day of its first sale)
+    silent = late_sales(conn)
     for note, pieces, day in conn.execute("SELECT note, SUM(pieces), MIN(day) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
-                                          "AND note LIKE 'Заказ №%' GROUP BY note"):
+                                          "AND note LIKE 'Заказ №%%' %s GROUP BY note" % _not_in(silent), sorted(silent)):
         digits = str(note)[len("Заказ №"):]
         if digits.isdigit():
             sold[int(digits)] = (int(pieces), str(day))
