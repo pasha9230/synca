@@ -164,7 +164,7 @@
 <td>{{ w.day }}</td><td>{{ w.account or "—" }}</td>
 <td>{% if w.chat_row %}<a class="rv-chan" href="/chats/{{ w.chat_row }}"><span class="rv-logo rv-logo--avito">A</span>Чат</a>{% else %}<span class="badge badge--neutral" data-nochat>нет чата</span>{% endif %}{% if w.why and (w.chat_row or w.why != "нет чата Авито") %}<br><span class="small muted" data-why>{{ w.why }}</span>{% endif %}</td>
 <td>{% if w.can %}<a class="btn btn--secondary btn--xs" href="{{ ask_link(confirm=1, o=w.order_id, page=page if page > 1 else '') }}">Попросить</a>
-{% elif not w.chat_row and w.call_at %}<span class="badge badge--pend-soft" data-call-set>Задача поставлена {{ w.call_at[8:10] }}.{{ w.call_at[5:7] }}</span>
+{% elif not w.chat_row and w.call_at %}<span class="badge badge--pend-soft" data-call-set>Задача поставлена {{ w.call_day }}</span>
 {% elif not w.chat_row and may_task and can_post("reviews_ask_call") %}<form method="post" action="/reviews/ask/call/{{ w.order_id }}" class="inline" data-once>{{ hidden() }}<button class="btn btn--secondary btn--xs" data-ask-task>Задача «Позвонить»</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% if pages > 1 %}<nav class="pager" aria-label="Страницы">{% if page > 1 %}<a href="{{ ask_link(page=page - 1) }}">← Назад</a>{% endif %}{% for n in range(1, pages + 1) %}{% if n == 1 or n == pages or (n - page)|abs <= 2 %}<a href="{{ ask_link(page=n if n > 1 else '') }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% elif (n - page)|abs == 3 %}<span class="muted">…</span>{% endif %}{% endfor %}{% if page < pages %}<a href="{{ ask_link(page=page + 1) }}">Дальше →</a>{% endif %}</nav>{% endif %}
 {% endif %}

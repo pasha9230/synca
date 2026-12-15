@@ -222,6 +222,7 @@ def register(app):
                                                            % ",".join("?" * len(ids_)), ids_)}
             for item in waiting:
                 item["day"] = _day(item["done_at"])
+                item["call_day"] = _day(item["call_at"])[:5]
                 item["client_id"] = people.get(item["order_id"])
             values.update(waiting=waiting, waiting_total=len(every), shown_total=len(shown), ask_counts=counts, ask_src=ask_src,
                           ask_from=since, ask_to=until, page=page, pages=pages, asked=asked,
