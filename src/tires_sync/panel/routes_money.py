@@ -48,7 +48,8 @@ def _split_now(conn, start: str, end: str):
     """«Если делить прибыль сейчас»: the people of «Деление прибыли» for the period (its own logic), None when it cannot be counted."""
     from .. import finance_split
     try:
-        return finance_split.compute(conn, start, end)["people"]
+        found = finance_split.compute(conn, start, end)
+        return {"people": found["people"], "problems": found.get("problems") or []}
     except (finance.FinanceError, ValueError):
         return None
 
@@ -64,11 +65,12 @@ def page_data(conn, start: str, end: str, step: str = "week") -> dict:
     owed = {"point": round(sum(max(d["owed"], 0.0) for d in debts if d["kind"] == "point"), 2),
             "person": round(sum(max(d["owed"], 0.0) for d in debts if d["kind"] == "person"), 2),
             "b2b": round(sum(c["due"] for c in clients) + sum(max(p["due"], 0.0) for p in partners), 2)}
-    people = _split_now(conn, start, end)
+    split = _split_now(conn, start, end)
+    people = split["people"] if split else None
     back = [p for p in (people or []) if p["back"] >= 0.01]
     return {"kassa": k, "debts": debts, "owed": owed, "owed_total": round(sum(owed.values()), 2), "b2b_clients": clients, "b2b_partners": partners,
             "supplier": money_cash.supplier(conn, end), "cfg": money_cash.settings(conn), "points": money_cash.by_points(conn, start, end, step),
-            "payouts": money_cash.payouts(k), "people": people, "back": back, "back_total": round(sum(p["back"] for p in back), 2),
+            "payouts": money_cash.payouts(conn, k), "people": people, "back": back, "back_total": round(sum(p["back"] for p in back), 2), "split_problems": split["problems"] if split else [],
             "steps": money_cash.STEPS}
 
 

@@ -3,6 +3,8 @@
 period presets; it reads only. The names and the sums are made up."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tires_sync import money_cash as mc, users
@@ -55,3 +57,22 @@ def test_the_page_the_tabs_and_the_moved_addresses(tmp_path):
     assert owner.get("/finance/money/dds").status_code == 200 and owner.get("/finance/money/card").status_code == 200
     assert owner.get("/finance/money/recipients").headers["Location"].endswith("/finance/money/dds?v=opens#recipients")
     assert 'data-recipients' in owner.get("/finance/money/dds?v=opens").get_data(as_text=True)
+
+
+def test_review_a_prepayment_not_on_a_card_is_not_cash_of_the_point(world):
+    """Ревью PR2: предоплата без записи «Получено на карту» — не наличные точки (ДДС кладёт её в кошелёк предоплат)."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, sale=10000, day="2026-12-05", point="Юнона", prepay=3000)
+    row = mc.by_points(conn, "2026-12-01", "2026-12-31")["rows"][0]
+    assert (row["cash"], row["card"], row["other"]) == (7000, 0, 3000) and row["orders"][0]["word"] == "предоплата"
+
+
+def test_review_the_export_of_dds_opens_from_its_page(tmp_path):
+    from test_finance import app_of
+    from panel_helpers import login
+    app, conn = app_of(tmp_path)
+    owner = app.test_client()
+    login(owner)
+    page = owner.get("/finance/money/dds").get_data(as_text=True)
+    link = re.search(r'href="(/finance[^"]*export\.xlsx[^"]*)"', page).group(1).replace("&amp;", "&")
+    assert owner.get(link).status_code == 200

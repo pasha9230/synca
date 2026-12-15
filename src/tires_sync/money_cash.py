@@ -484,13 +484,17 @@ def _bucket(day: str, step: str) -> tuple:
 def by_points(conn, start: str, end: str, step: str = "week") -> dict:
     """The sold orders of our points in the period (the sales ДДС counts, by the day and the point of the first sale; B2B partners' points
     left out — their cash is theirs until «Получено»): {"step", "cols": [{key, label}], "rows": [{point, cells {key: sum}, total, count,
-    cash, card, orders: [{day, order_id, amount, card, cash}]}], "total": {cells, total, count}}. «На карту» — the transfers tied to the
-    order (of anyone); «наличные» — the rest. Reads only."""
+    cash, card, other, orders: [{day, order_id, amount, card, cash, other, word}]}], "total": {cells, total, count}}. «На карту» — the
+    transfers tied to the order (of anyone); «other» — a B2B client's order, sent by a carrier, a prepayment not on a card (ДДС puts them
+    elsewhere); «наличные» — the rest (in Касса). Reads only."""
     from . import finance_dds
     step = step if step in STEPS else "week"
     cfg = finance_dds.settings(conn)
     sold = finance_dds._orders(conn, cfg)
-    cards = finance_dds._receipts(conn, set(sold))
+    sources = finance_dds._sources(conn)
+    cards = finance_dds._receipts(conn, set(sold), sources)
+    how = finance_dds._cards(conn, set(sold), sources)               # the prepayment, a carrier, «наличные на точке» — as ДДС sees them
+    from . import b2b_money
     b2b_names = {r[0] for r in conn.execute("SELECT p.name FROM point p JOIN b2b_point b ON b.point_id = p.id")}
     cols: Dict[str, str] = {}
     rows: Dict[str, dict] = {}
@@ -501,25 +505,38 @@ def by_points(conn, start: str, end: str, step: str = "week") -> dict:
         cols.setdefault(key, label)
         amount = round(o["revenue"], 2)
         card = round(min(cards.get(order_id, 0.0), amount), 2)
-        row = rows.setdefault(o["point"], {"point": o["point"], "cells": {}, "total": 0.0, "count": 0, "cash": 0.0, "card": 0.0, "orders": []})
+        rest = round(amount - card, 2)
+        h = how.get(order_id, {})
+        other, word = 0.0, ""
+        if b2b_money.login_of_order(conn, order_id):                  # a B2B client's order: paid by the client (b2b_money), not cash
+            other, word = rest, "B2B-клиент"
+        elif h.get("tk"):                                             # sent by a carrier: the wallet of ТК, not the point's cash
+            other, word = rest, "ТК"
+        elif h.get("prepay") and not h.get("cash"):                   # a prepayment not on a card of the list: the wallet of prepayments
+            other, word = round(min(rest, max(h["prepay"] - card, 0.0)), 2), "предоплата"
+        cash = round(rest - other, 2)
+        row = rows.setdefault(o["point"], {"point": o["point"], "cells": {}, "total": 0.0, "count": 0, "cash": 0.0, "card": 0.0, "other": 0.0,
+                                           "orders": []})
         row["cells"][key] = round(row["cells"].get(key, 0.0) + amount, 2)
         row["total"] = round(row["total"] + amount, 2)
         row["count"] += 1
         row["card"] = round(row["card"] + card, 2)
-        row["cash"] = round(row["cash"] + amount - card, 2)
-        row["orders"].append({"day": o["day"], "order_id": order_id, "amount": amount, "card": card, "cash": round(amount - card, 2)})
+        row["cash"] = round(row["cash"] + cash, 2)
+        row["other"] = round(row["other"] + other, 2)
+        row["orders"].append({"day": o["day"], "order_id": order_id, "amount": amount, "card": card, "cash": cash, "other": other, "word": word})
     ordered = sorted(rows.values(), key=lambda r: (-r["total"], r["point"]))
     total_cells = {k: round(sum(r["cells"].get(k, 0.0) for r in ordered), 2) for k in cols}
     return {"step": step, "cols": [{"key": k, "label": cols[k]} for k in sorted(cols)], "rows": ordered,
             "total": {"cells": total_cells, "total": round(sum(r["total"] for r in ordered), 2), "count": sum(r["count"] for r in ordered)}}
 
 
-def payouts(kassa_result: dict) -> List[dict]:
+def payouts(conn, kassa_result: dict) -> List[dict]:
     """«Выплаты точкам — кто сколько взял» of the period: the rows of Касса on the line of the points' payouts."""
+    names = {int(r[0]): r[1] for r in conn.execute("SELECT id, name FROM point")}
     out = []
     for x in kassa_result["rows"]:
         if x["line"] == OUT_POINTS:
             r = x["row"]
             how = "сняла с кассы сама" if "сняли с кассы" in (r.get("comment") or "") else "рассчитал офис"
-            out.append({"day": r["day"], "point": r.get("comment") or "", "how": how, "amount": -x["amount"]})
+            out.append({"day": r["day"], "point": names.get(r.get("point_id") or 0, r.get("comment") or ""), "how": how, "amount": -x["amount"]})
     return out
