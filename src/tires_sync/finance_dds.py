@@ -10,7 +10,7 @@ The supplier. The purchase of an order sold (the sales' purchase as the analytic
 a row «Закупка у поставщика» from the wallet «Поставщик» outward; the payments to the supplier are transfers typed by hand into it. Its balance
 above 0 is a deposit, below 0 a debt. The supplier is not money of the business: it is out of «Деньги» (finance_ledger.dds).
 
-Only the sales from the day of the settings («Считать с», by default 01.12.2026: all is counted anew from then, nothing of before is
+Only the sales from the day of the settings («Считать с», by default 27.11.2026 since 2026-12-15, 01.12.2026 before: all is counted anew from then, nothing of before is
 changed; a prepayment of an order made before then is taken as in the balances typed for that day). The transfers and the prepayment of
 the orders merged into the sold one count with it. The rows live in finance_auto: recounted on every look (refresh) while their day lies in
 an open period; a row of a closed period is never changed — what changed after is a correction row on the first open day (refresh)."""
@@ -24,7 +24,7 @@ from . import finance
 from .finance import FinanceError, _event, _money, _ru_day, check_day
 
 SETTINGS_KEY = "finance_dds_settings"
-AUTO_FROM = "2026-12-01"
+AUTO_FROM = "2026-11-27"            # «Считать с» (the owner 2026-12-15: up to 26.11 all is closed and shared)
 DEFAULTS = {"auto_from": AUTO_FROM, "cash_wallet": "points", "tk_wallet": "none", "prepay_wallet": "none", "supplier_auto": True,
             "cash_days": 7}
 CASH, PREPAY, BUY = "cash", "prepay", "buy"

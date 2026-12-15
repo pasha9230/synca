@@ -101,6 +101,19 @@ def register(app) -> None:
         return info
     app.jinja_env.globals["prepay_info"] = prepay_info
 
+    def prepay_how(card_id=None):
+        """«Как получена предоплата» and «Кто получил» for the office who has no money right (the operator) and for a new order (the owner
+        2026-12-15: money without a receiver is not counted — the choice is obligatory): {way, receiver, ways, receivers}; None for a point,
+        a client."""
+        if current_user()["role"] in ("point", "client"):
+            return None
+        from .. import finance_recipients, order_prepay
+        conn = get_conn()
+        info = order_prepay.get(conn, int(card_id)) if card_id else {"way": "", "receiver": ""}
+        return {"way": info["way"], "receiver": info["receiver"], "ways": {k: v for k, v in order_prepay.WAYS.items() if k != "balance"},
+                "receivers": finance_recipients.choices(conn, current_app.config["AUTHOR"], info["receiver"])}
+    app.jinja_env.globals["prepay_how"] = prepay_how
+
     def prepay_rest(card_id):
         """«Частичная оплата» (order_prepay, the owner 2026-12-14): {"prepay", "rest"} while the client owes the rest of an open order, else
         None. For everyone who sees the order (the point too: it takes the rest at the issue)."""

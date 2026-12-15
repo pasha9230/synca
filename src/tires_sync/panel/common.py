@@ -400,7 +400,7 @@ SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_mov
 SECTION_OF.update(settings_modules_switch="setup")               # «Модули» (modules_hub, 2026-12-12): the switch checks the right of its own form
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(tire_spec_save="orders")                       # «Вес и объём» of the catalog card (tire_spec, 2026-12-04): the office
-SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders")                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
+SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders", order_tk_pay="orders")                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_channel_set="orders", orders_bulk_channel="orders", orders_bulk_pipeline="orders")   # «Канал продажи», «B2B» (2026-12-04)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)
@@ -534,6 +534,11 @@ SECTION_OF.update(finance_ledger_page="analytics", finance_ledger_file="analytic
                   finance_ledger_delete="orders", finance_dds_open="orders", finance_dds_open_delete="orders", finance_dds_settings="orders")
 NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_ledger_delete="money", finance_dds_open="money",
              finance_dds_open_delete="money", finance_dds_settings="money")
+# «Финансы → Деньги» (routes_money, the owner 2026-12-15): the page as the rest of «Финансы»; «Сдал в кассу» — the function «cash_handover»
+# (the administrator by default); the settings of the money — the administrator (the view checks the role)
+SECTION_OF.update(finance_money_page="analytics", money_handover_add="analytics", money_handover_cancel="analytics",
+                  money_settings_save="orders")
+NEEDS.update(money_settings_save="money", money_handover_add="money", money_handover_cancel="money")
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
 SECTION_OF.update(finance_dash_page="analytics", finance_dash_settings="orders")
 NEEDS.update(finance_dash_settings="money")

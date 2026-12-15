@@ -48,15 +48,18 @@ def local_iso() -> str:
     return local_now().isoformat(timespec="seconds")
 
 
-def prepay_new_apply(conn, card_id: int, whole: bool) -> None:
+def prepay_new_apply(conn, card_id: int, whole: bool, way: str = "", receiver: str = "") -> None:
     """A new order made with «Предоплата» ticked (the owner 2026-12-14: a prepayment is whole unless «Частичная оплата» is ticked): whole —
-    the sum = the sum of the order, kept following it; partial — the typed sum stays. The way is not chosen in the new order's window."""
+    the sum = the sum of the order, kept following it; partial — the typed sum stays. The way and the receiver are chosen in the new
+    order's window (obligatory since 2026-12-15)."""
     from flask import current_app
     from .. import finance_recipients, order_prepay
     try:
         main = current_app.config["AUTHOR"]
-        said = order_prepay.apply(conn, card_id, {"prepay_partial": "" if whole else "1"}, local_iso(), author(), local_now().date().isoformat(),
-                                  {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main))
+        said = order_prepay.apply(conn, card_id, {"prepay_partial": "" if whole else "1", "prepay_way": way, "prepay_receiver": receiver},
+                                  local_iso(), author(), local_now().date().isoformat(),
+                                  {o["login"] for o in finance_recipients.choices(conn, main)}, finance_recipients.label_fn(conn, main),
+                                  require_way=True)
         if said:
             flash(said, "ok")
     except (orders.OrderError, ValueError) as err:
@@ -572,6 +575,52 @@ def rest_ask(conn, card_id: int, stage_id):
     if request.headers.get("X-Requested-With") == "fetch":
         return jsonify(ok=False, message=order_prepay.rest_text(conn, card_id, rest), go=where)
     return redirect(where)
+
+
+def tk_rest(conn, card_id: int) -> float:
+    """What of an order sent by a carrier nobody is named to have got (the owner 2026-12-15: money without a receiver is not counted, it
+    is usually a transfer on a card): the sum of the order − the transfers on a card tied to it − a prepayment left in cash / paid from
+    the B2B balance. A B2B client's order: 0 (its money comes by its payments)."""
+    from .. import b2b_money, finance_dds, order_prepay
+    if b2b_money.login_of_order(conn, card_id):
+        return 0.0
+    total = order_prepay.order_sum(conn, card_id)
+    got = finance_dds._receipts(conn, {card_id}).get(card_id, 0.0)
+    card, pp = orders._row(conn, card_id), order_prepay.get(conn, card_id)
+    prepay = float(card["prepay_amount"] or 0) if card["prepay"] and pp["way"] in ("cash", "balance") else 0.0
+    return round(max(0.0, total - got - prepay), 2)
+
+
+def tk_ask(conn, card_id: int, stage_id):
+    """«Отправлен в ТК» by the office with money nobody is named to have got: «Кто получил оплату?» first (the window /tk-pay); None —
+    nothing to ask. A point moves as before."""
+    if stage_id is None or own_point() is not None or (request.form.get("tk_receiver") and request.path.endswith("/move")):
+        return None                                                   # the answer comes to /move only (order_move writes it)
+    target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+    card = orders._row(conn, card_id)
+    if target is None or (target.get("role") or target["code"]) != orders.SHIPPED or card["stage_id"] == stage_id:
+        return None
+    if tk_rest(conn, card_id) < 0.005:
+        return None
+    where = "/orders/%d/tk-pay?stage_id=%d" % (card_id, stage_id)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=False, message="Отправка ТК: укажите, кто получил оплату.", go=where)
+    return redirect(where)
+
+
+def tk_pay(conn, card_id: int) -> None:
+    """The answer of /tk-pay: a row of «Получено на карту» for the order (who got it, the sum). Refuses with an OrderError."""
+    from flask import current_app
+    from .. import finance, finance_recipients
+    main = current_app.config["AUTHOR"]
+    staff = {o["login"] for o in finance_recipients.choices(conn, main)}
+    try:
+        finance.add_receipt(conn, local_now().date().isoformat(), request.form.get("tk_receiver", ""), request.form.get("tk_amount", ""),
+                            str(card_id), "оплата заказа с отправкой ТК", local_iso(), author(), staff, finance_recipients.label_fn(conn, main))
+    except finance.FinanceError as err:
+        conn.rollback()
+        raise orders.OrderError(str(err)) from None
+    conn.commit()
 
 
 def _day(value) -> str:
@@ -1304,6 +1353,12 @@ def register(app) -> None:
             stage, events = wait_stage(conn, fields) if request.form.get("wait_on") == "1" else (None, ())
             prepay_new = own_point() is None and request.form.get("prepay") == "1"     # the office: whole or «Частичная оплата» (2026-12-14)
             prepay_whole = prepay_new and request.form.get("prepay_partial") != "1"
+            if prepay_new:                                                # money without a receiver is not counted (the owner 2026-12-15)
+                from .. import order_prepay
+                if request.form.get("prepay_way") not in ("card", "cash"):
+                    raise orders.OrderError(order_prepay.NO_WAY)
+                if request.form.get("prepay_way") == "card" and not request.form.get("prepay_receiver"):
+                    raise orders.OrderError("«Перевод на карту»: выберите, кто получил.")
             if prepay_whole:                                              # a whole prepayment: its sum is the order's, whatever was typed
                 from .. import order_prepay
                 guess = round(sum(_float(i.get("sale_unit")) * _float(i.get("qty")) for i in items), 2)
@@ -1314,7 +1369,7 @@ def register(app) -> None:
             card_id = orders.create_card_with_items(conn, fields, items, stamp, author(), require_contact=not items, scope_point=own_point(),
                                                     stage=stage, events=events)
             if prepay_new:
-                prepay_new_apply(conn, card_id, prepay_whole)
+                prepay_new_apply(conn, card_id, prepay_whole, request.form.get("prepay_way", ""), request.form.get("prepay_receiver", ""))
             if records:                                                   # where a position came from (the base of positions, a moved code)
                 order_search.write_notes(conn, card_id, records, stamp, author())
                 conn.commit()
@@ -1351,6 +1406,21 @@ def register(app) -> None:
             return redirect("/orders/%d" % card_id)
         return render_template("order_rest_confirm.html", card=card, rest=rest, stage=target, label=manager.label(card))
 
+    @app.route("/orders/<int:card_id>/tk-pay")
+    @login_required
+    def order_tk_pay(card_id):
+        """«Отправлен в ТК»: «Кто получил оплату?» (the owner 2026-12-15) — the receiver and the sum, then the move (routes_orders.order_move)."""
+        from .. import finance_recipients
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        stage_id = _int(request.args.get("stage_id"))
+        target = next((s for s in orders.all_stages(conn) if s["id"] == stage_id), None)
+        rest = tk_rest(conn, card_id)
+        if target is None or own_point() is not None or rest < 0.005:
+            return redirect("/orders/%d" % card_id)
+        return render_template("order_tk_pay.html", card=card, rest=rest, stage=target, label=manager.label(card),
+                               receivers=finance_recipients.choices(conn, app.config["AUTHOR"]))
+
     @app.route("/orders/<int:card_id>/move", methods=["POST"])
     @login_required
     def order_move(card_id):
@@ -1379,6 +1449,11 @@ def register(app) -> None:
         asked_rest = rest_ask(conn, card_id, stage_id)                     # «Частичная оплата»: «Остаток получен?» first (2026-12-14)
         if asked_rest is not None:
             return asked_rest
+        asked_tk = tk_ask(conn, card_id, stage_id)                         # «Отправлен в ТК»: «Кто получил оплату?» first (2026-12-15)
+        if asked_tk is not None:
+            return asked_tk
+        tk_pending = bool(request.form.get("tk_receiver") and own_point() is None and target is not None
+                          and (target.get("role") or target["code"]) == orders.SHIPPED)
         if request.form.get("oth_answer") in ("yes", "no"):                # the answer to the question: its reason goes with the move, for a point too
             session.pop("oth_offer", None)
             if reason is None and request.form.get("cancel_reason"):
@@ -1397,6 +1472,12 @@ def register(app) -> None:
             moved = orders.move_card(conn, card_id, stage_id, stamp, author(), changes, return_exception=exception,
                                      rest_paid=request.form.get("rest_paid") == "yes")
             message, ok = ("Заказ перенесён." if moved else "Заказ уже на этом этапе."), True
+            if moved and tk_pending:                                      # «Кто получил оплату?» answered: the row once the move is made
+                try:
+                    tk_pay(conn, card_id)
+                    message += " Оплата записана в «Получено на карту»."
+                except orders.OrderError as err:
+                    message += " Оплата НЕ записана: %s Внесите её в «Финансы → Получено на карту»." % err
             if moved and no_arrival:
                 marked = True
                 try:
@@ -2084,13 +2165,20 @@ def register(app) -> None:
             from .. import finance_recipients, order_prepay
             main = app.config["AUTHOR"]
             pp_form, kept = request.form, set()
-            if not full_opts:                                             # the operator never unticks nor changes the way: only whole/partial
+            if not full_opts:                                             # the operator never unticks; the way — his choice since 2026-12-15
                 was = order_prepay.get(conn, card_id)
-                pp_form = {"prepay_way": was["way"], "prepay_receiver": was["receiver"], "prepay_partial": request.form.get("prepay_partial", "")}
+                how = request.form.get("prepay_how") == "1" and was["way"] != "balance"
+                pp_form = {"prepay_way": request.form.get("prepay_way", "") if how else was["way"],
+                           "prepay_receiver": request.form.get("prepay_receiver", "") if how else was["receiver"],
+                           "prepay_partial": request.form.get("prepay_partial", "")}
                 kept = {was["receiver"]} if was["receiver"] else set()
+            # money without a receiver is not counted (the owner 2026-12-15): the way is obligatory while the order is open
+            open_order = orders._row(conn, card_id)["stage_id"] not in {s["id"] for s in orders.all_stages(conn)
+                                                                         if (s.get("role") or s["code"]) in order_prepay.CLOSED_ROLES}
             try:
                 said = order_prepay.apply(conn, card_id, pp_form, local_iso(), author(), local_now().date().isoformat(),
-                                          {o["login"] for o in finance_recipients.choices(conn, main)} | kept, finance_recipients.label_fn(conn, main))
+                                          {o["login"] for o in finance_recipients.choices(conn, main)} | kept, finance_recipients.label_fn(conn, main),
+                                          require_way=open_order)
                 if said:
                     flash(said, "ok")
             except (orders.OrderError, ValueError) as err:            # finance.FinanceError, b2b_money.MoneyError: a text for the person
@@ -2191,6 +2279,11 @@ def register(app) -> None:
                 if typed_number:
                     cabinet_after_save(conn, card_id, number_before)
                 return asked_rest
+            asked_tk = tk_ask(conn, card_id, _int(request.form.get("stage_id")))
+            if asked_tk is not None:                                      # the fields are saved; «Кто получил оплату?» asks first (2026-12-15)
+                if typed_number:
+                    cabinet_after_save(conn, card_id, number_before)
+                return asked_tk
             try:
                 stage_id = _int(request.form.get("stage_id"))
                 if stage_id is None:

@@ -48,7 +48,7 @@ def test_the_new_order_window_offers_the_partial_tick(tmp_path):
 def test_a_new_order_with_a_typed_sum_and_no_partial_tick_is_whole(tmp_path):
     app, owner, tok, conn = catalog_setup(tmp_path)
     cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"],
-                    prepay="1", prepay_amount="3000"))
+                    prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000"))
     assert whole(conn, cid)
     assert any("полная (= сумма заказа)" in e["text"] for e in orders.list_events(conn, cid))
 
@@ -56,7 +56,7 @@ def test_a_new_order_with_a_typed_sum_and_no_partial_tick_is_whole(tmp_path):
 def test_a_new_order_with_the_partial_tick_keeps_the_typed_sum(tmp_path):
     app, owner, tok, conn = catalog_setup(tmp_path)
     cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"],
-                    prepay="1", prepay_amount="3000", prepay_partial="1"))
+                    prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000", prepay_partial="1"))
     total = op.order_sum(conn, cid)
     assert orders._row(conn, cid)["prepay_amount"] == 3000.0 and not op.get(conn, cid)["full"]
     assert op.debts(conn, [cid]) == {cid: round(total - 3000, 2)}
@@ -66,17 +66,17 @@ def test_the_operators_new_order_is_whole_too(tmp_path):
     app, owner, tok, conn = catalog_setup(tmp_path)
     masha = as_role(app, conn, "chats")
     cid = made(post(masha, "/orders/new", "tok", client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"],
-                    prepay="1", prepay_amount="3000"))
+                    prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000"))
     assert whole(conn, cid)
 
 
 def test_a_whole_prepayment_without_positions_is_refused_and_no_order_is_made(tmp_path):
     app, owner, tok, conn = catalog_setup(tmp_path)
     before = conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0]
-    reply = post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", prepay="1", prepay_amount="3000")
+    reply = post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000")
     assert reply.status_code == 200 and "сумма заказа 0" in reply.get_data(as_text=True)
     assert conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == before
-    cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", prepay="1", prepay_amount="3000",
+    cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000",
                     prepay_partial="1"))                                         # partial without positions: the typed sum, as before
     assert orders._row(conn, cid)["prepay_amount"] == 3000.0 and not op.get(conn, cid)["full"]
 
@@ -92,7 +92,7 @@ def test_a_new_order_without_prepayment_is_as_before(tmp_path):
 
 def first_save_is_whole(client, tok, conn, cid):
     add_tyres(conn, cid)
-    post(client, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="3000", prepay_opts="1")
+    post(client, "/orders/%d/save" % cid, tok, prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000", prepay_opts="1")
     assert whole(conn, cid) and orders._row(conn, cid)["prepay_amount"] == 20000.0
 
 
@@ -105,7 +105,7 @@ def test_the_blank_order_with_its_first_position_typed_in_the_same_press(tmp_pat
     """The empty order: the first position typed in the row and «Предоплата» ticked, one «Сохранить» — whole, not refused for the sum 0."""
     app, owner, tok, conn = catalog_setup(tmp_path)
     cid = made(post(owner, "/orders/blank", tok))
-    post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="3000", prepay_opts="1", goods_id="1", query="C1", qty="4",
+    post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000", prepay_opts="1", goods_id="1", query="C1", qty="4",
          sale_unit="5000")
     assert len(orders.get_card(conn, cid)["items"]) == 1 and whole(conn, cid) and orders._row(conn, cid)["prepay_amount"] == 20000.0
 
@@ -144,7 +144,7 @@ def test_older_orders_keep_their_typed_sums(tmp_path):
 def test_a_refused_first_position_keeps_the_prepayment_tick_in_the_window(tmp_path):
     app, owner, tok, conn = catalog_setup(tmp_path)
     cid = made(post(owner, "/orders/blank", tok))
-    page = post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_amount="3000", prepay_opts="1", goods_id="", query="нет такой шины",
+    page = post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000", prepay_opts="1", goods_id="", query="нет такой шины",
                 qty="4", sale_unit="")
     assert orders.get_card(conn, cid)["items"] == [] and orders._row(conn, cid)["prepay"] == 0
     assert re.search(r'name="prepay" value="1" checked', page.get_data(as_text=True))
@@ -156,5 +156,5 @@ def test_a_refused_prepayment_of_a_new_order_leaves_no_partial_one(tmp_path, mon
         raise op.PrepayError("нельзя.")
     monkeypatch.setattr(op, "apply", refuse)
     cid = made(post(owner, "/orders/new", tok, client_name="Иван", client_phone="89001112233", item_goods_id=["1"], item_qty=["4"],
-                    prepay="1", prepay_amount="3000"))
+                    prepay="1", prepay_way="cash", prepay_how="1", prepay_amount="3000"))
     assert orders._row(conn, cid)["prepay"] == 0 and op.debts(conn, [cid]) == {}

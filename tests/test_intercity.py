@@ -423,7 +423,10 @@ def test_the_office_moving_it_to_shipped_does_what_the_point_does(tmp_path, tg):
     city(conn, card)
     orders.move_card(conn, card, _stage(conn, "at_point"), NOW, "o")
     r = post(client, "/orders/%d/move" % card, tok, stage_id=str(_stage(conn, "shipped")))
+    assert "/tk-pay" in r.headers["Location"] and code(conn, card) == "at_point"       # «Кто получил оплату?» first (2026-12-15)
+    r = post(client, "/orders/%d/move" % card, tok, stage_id=str(_stage(conn, "shipped")), tk_receiver="owner", tk_amount="100")
     assert r.status_code == 302
+    assert conn.execute("SELECT receiver, amount FROM finance_card_receipt WHERE order_id = ?", (card,)).fetchall() == [("owner", 100)]
     assert code(conn, card) == "done" and intercity.was_shipped(conn, orders.get_card(conn, card))
     assert to_client(app) == ["Заказ 5000100 отправлен в город Псков транспортной компанией ПЭК.\n\nСпасибо за покупку!"]
     assert tg and tg[0][0] == ["owner"] and "Офис" in tg[0][1] # the order's responsible only (the owner 2026-11-03)
@@ -449,6 +452,8 @@ def test_the_office_moving_it_from_the_chat_or_the_window_does_it_too(tmp_path, 
             post(client, "/chats/%d/stage" % row, tok, stage_id=str(_stage(conn, "shipped")))
         else:
             post(client, "/orders/%d/save" % card, tok, stage_id=str(_stage(conn, "shipped")))
+            assert code(conn, card) == "at_point", how                                # «Кто получил оплату?» first (2026-12-15)
+            post(client, "/orders/%d/move" % card, tok, stage_id=str(_stage(conn, "shipped")), tk_receiver="owner", tk_amount="100")
         assert code(conn, card) == "done" and len(to_client(app)) == 1, how
 
 

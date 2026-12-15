@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{# «Финансы → Деньги» (the owner 2026-12-15; routes_money, money_cash): Касса, who owes it, «Сдал в кассу», the supplier, the settings. #}
+{% block title %}Деньги · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Финансы</h1></div></header>
+<nav class="tabs" data-finance-tabs>
+<a href="/finance/money" class="is-active" aria-current="page">Деньги</a>
+<a href="/finance">Расходы</a>
+<a href="/finance/card">Получено на карту</a>
+<a href="/finance/ledger">Журнал операций</a>
+<a href="/finance/dds">ДДС</a>
+<a href="/finance/split">Раздел прибыли</a>
+<a href="/finance/report">Отчёт за период</a>
+</nav>
+{% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% endset %}
+<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
+<button class="btn btn--secondary">Показать</button></form>
+<section class="card card-body stack" data-money-kassa>
+<h2>В кассе: <b data-kassa-after>{{ kassa.after|money }}</b></h2>
+<p class="small muted">На {{ start|day }} было {{ kassa.before|money }}{% if kassa.card %} · из пришедшего на карту держателю кассы {{ kassa.card|money }}{% endif %}. Учёт с {{ cfg.start|day }} (остаток на старт {{ cfg.start_balance|money }}).</p>
+<table class="table"><tbody>{% for l in kassa.lines if l.amount %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td></tr>{% endfor %}</tbody></table>
+</section>
+<section class="card card-body stack" data-money-debts>
+<h2>Должны кассе: {{ owed_total|money }}</h2>
+<p class="small muted">Приняли переводы на свою карту и ещё не сдали в кассу. Сдали — «Сдал в кассу», долг уменьшится.</p>
+{% for d in debts %}<details data-debt="{{ d.key }}"><summary>{{ d.label }} · {{ "точка" if d.kind == "point" else "человек" }} — принял {{ d.received|money }}, сдал {{ d.handed|money }} · <b>должен {{ d.owed|money }}</b></summary>
+<table class="table"><tbody>{% for o in d.ops %}<tr><td>{{ o.day|day }}</td><td>{{ o.what }}{% if o.order_id %} · <a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">{{ o.amount|money }}</td><td>{% if o.src == "handover" and can_hand %}<form method="post" action="/finance/money/handover/{{ o.id }}/cancel">{{ keep }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if can_hand and d.owed > 0 %}<form method="post" action="/finance/money/handover" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-handover-form>{{ keep }}<input type="hidden" name="receiver" value="{{ d.key }}"><label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(d.owed) }}" inputmode="decimal"></label><label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}"></label><label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label><button class="btn btn--primary" style="min-height:44px">Сдал в кассу</button></form>{% endif %}
+</details>{% else %}<p class="muted">Никто не должен.</p>{% endfor %}
+</section>
+<section class="card card-body stack" data-money-supplier>
+<h2>Поставщик</h2>
+<p>Долг за ОТХ: <b>{{ supplier.oth|money }}</b> (продали шины с ОТХ на {{ supplier.oth_cost|money }}, оплачено «{{ "Оплата поставщику за ОТХ" }}» {{ supplier.oth_paid|money }})</p>
+{% if supplier.prepay_on %}<p>Предоплата у поставщика: <b>{{ supplier.prepay|money }}</b></p>{% else %}<p class="small muted">Предоплата поставщику не считается (включается в настройках).</p>{% endif %}
+</section>
+{% if can_settings %}<details class="card card-body" data-money-settings><summary>Настройки денег</summary>
+<form method="post" action="/finance/money/settings" class="stack">{{ keep }}
+<label class="field"><span class="label">Остаток кассы на {{ cfg.start|day }}, ₽</span><input class="input" name="start_balance" value="{{ cfg.start_balance }}" inputmode="decimal"></label>
+<label class="field"><span class="label">Точки считаются с</span><input class="input" type="date" name="points_from" value="{{ cfg.points_from }}"></label>
+<label class="row"><input type="checkbox" name="supplier_prepay" value="1"{% if cfg.supplier_prepay %} checked{% endif %}><span>Считать предоплату поставщику</span></label>
+<label class="row"><input type="checkbox" name="bank" value="1"{% if cfg.bank %} checked{% endif %}><span>Расчётный счёт (оплата по счёту, QR, на сайте)</span></label>
+<button class="btn btn--primary" style="min-height:44px">Сохранить</button></form></details>{% endif %}
+{% endblock %}
