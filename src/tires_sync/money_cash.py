@@ -496,6 +496,7 @@ def by_points(conn, start: str, end: str, step: str = "week") -> dict:
     how = finance_dds._cards(conn, set(sold), sources)               # the prepayment, a carrier, «наличные на точке» — as ДДС sees them
     from . import b2b_money
     b2b_names = {r[0] for r in conn.execute("SELECT p.name FROM point p JOIN b2b_point b ON b.point_id = p.id")}
+    b2b_orders = b2b_money.counted_orders(conn)                       # the same set ДДС takes from b2b_money (from «Считать с»)
     cols: Dict[str, str] = {}
     rows: Dict[str, dict] = {}
     for order_id, o in sorted(sold.items(), key=lambda x: (x[1]["day"], x[0])):
@@ -508,7 +509,7 @@ def by_points(conn, start: str, end: str, step: str = "week") -> dict:
         rest = round(amount - card, 2)
         h = how.get(order_id, {})
         other, word = 0.0, ""
-        if b2b_money.login_of_order(conn, order_id):                  # a B2B client's order: paid by the client (b2b_money), not cash
+        if order_id in b2b_orders:                  # a B2B client's order: paid by the client (b2b_money), not cash
             other, word = rest, "B2B-клиент"
         elif h.get("tk"):                                             # sent by a carrier: the wallet of ТК, not the point's cash
             other, word = rest, "ТК"
