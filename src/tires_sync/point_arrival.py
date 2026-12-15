@@ -273,7 +273,8 @@ def _chain_days(conn, order_id: int) -> set:
     import json
     sold = [int(i) for (ids,) in conn.execute("SELECT sale_ids FROM order_card WHERE id IN (%s)" % marks, sorted(chain))
             for i in (json.loads(ids or "[]") or []) if str(i).isdigit()]
-    sold = [i for i in sold if i not in late_sales(conn)]
+    silent = late_sales(conn) if sold else set()
+    sold = [i for i in sold if i not in silent]
     if sold:                                                            # a sale written on a day of its own («Записать продажу»)
         days |= {str(r[0])[:10] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s)" % ",".join("?" * len(sold)), sold) if r[0]}
     return days
