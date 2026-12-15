@@ -188,6 +188,7 @@ def test_the_payout_day_is_not_in_the_future_nor_before_dds_old_rows_untouched(t
     """Аудит 14.12 (как #282): дата выплаты бонуса за переданных клиентов — не позже сегодня (МСК) и не раньше начала учёта ДДС (01.12).
     Было: 20.12 и 25.11 записывались. Стало: отказ в поле «Дата»; старая выплата 25.11 остаётся как была."""
     app, buyer, conn = ready(tmp_path)
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('finance_dds_settings', '{\"auto_from\": \"2026-12-01\"}')")   # «Считать с» 01.12
     o = br.make_order(conn, handed(conn), "owner", NOW)
     sell(conn, o, 4, "2026-12-05")
     done(conn, o)
