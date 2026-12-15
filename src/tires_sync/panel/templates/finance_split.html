@@ -6,17 +6,7 @@
 {% block title %}Раздел прибыли · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Раздел прибыли за период: прибыль каналов продаж, все расходы до раздела, доли участников, возмещение расходов и деньги на руках. Видят только администратор и партнёр.">?</span></h1></div></header>
-<nav class="tabs" data-finance-tabs>
-<a href="/finance/money">Деньги</a>
-<a href="/finance">Расходы</a>
-<a href="/finance/card">Получено на карту</a>
-<a href="/finance/ledger">Журнал операций</a>
-<a href="/finance/dds">ДДС</a>
-<a href="/finance/file">Расчёт по файлу</a>
-<a href="/finance/split" class="is-active" aria-current="page">Раздел прибыли</a>
-<a href="/finance/report">Отчёт за период</a>
-<a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>
-</nav>
+{% set ftab = "split" %}{% include "_finance_tabs.html" %}
 <nav class="tabs" data-split-tabs>
 <a href="/finance/split?from={{ start }}&to={{ end }}" class="is-active" aria-current="page">Расчёт</a>
 <a href="/finance/split/settings">Настройки</a>

@@ -6,16 +6,7 @@
 {% macro rub(v) %}{% if v is none %}—{% else %}{{ v|money }}{% endif %}{% endmacro %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Расчёт по выгрузке Google-таблицы «Заказы» (.xlsx): выберите строки, посчитайте оборот, прибыль, выплаты точкам и итог. Файл не сохраняется; в заказы и в таблицу ничего не пишется. Сохранённый расчёт — снимок на момент сохранения.">?</span></h1></div></header>
-<nav class="tabs" data-finance-tabs>
-<a href="/finance/money">Деньги</a>
-<a href="/finance">Расходы</a>
-<a href="/finance/card">Получено на карту</a>
-<a href="/finance/ledger">Журнал операций</a>
-<a href="/finance/dds">ДДС</a>
-<a href="/finance/file" class="is-active" aria-current="page">Расчёт по файлу</a>
-<a href="/finance/split">Раздел прибыли</a>
-<a href="/finance/report">Отчёт за период</a>
-</nav>
+{% set ftab = "file" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_file_calc") %}
 {% if opened %}
 <section class="card" style="margin-bottom:var(--s-4)" data-file-opened><div class="card-body">

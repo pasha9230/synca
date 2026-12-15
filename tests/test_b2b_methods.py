@@ -95,7 +95,7 @@ def test_the_pages_show_waiting_and_mark_it(tmp_path):
         assert "Ждут оплаты" in html and 'data-waiting="%d"' % o in html and "/b2b/paid" in html, url
     assert "Оплаченные" in page(owner, "/b2b/c/buyer/orders?g=waiting")
     assert 'data-waiting="%d"' % o in page(owner, "/orders?b2bdue=1")
-    assert "Долг B2B-клиентов" in page(owner, "/finance/dds")
+    assert "Долг B2B-клиентов" in page(owner, "/finance/money/dds")
     r = post(owner, "/b2b/paid", tok, one=str(o), **{"amount_%d" % o: "10000", "back": "/b2b/c/buyer/money"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/b2b/c/buyer/money")
     assert bm.order_pay(conn, o)["pay"] == "paid" and bm.waiting(conn) == []

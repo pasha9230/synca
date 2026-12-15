@@ -1,0 +1,14 @@
+{# The six tabs of «Финансы» (the owner 2026-12-15): ftab — the active one; «Деньги» holds Касса, ДДС, «Получено на карту», «Получатели денег». #}
+<nav class="tabs" data-finance-tabs>
+{% for key, href, name in [("money", "/finance/money", "Деньги"), ("ops", "/finance/ledger", "Операции"), ("expenses", "/finance", "Расходы"),
+  ("split", "/finance/split", "Деление прибыли"), ("report", "/finance/report", "Отчёт за период"), ("file", "/finance/file", "Расчёт по файлу")] %}
+<a href="{{ href }}"{% if ftab == key %} class="is-active" aria-current="page"{% endif %}>{{ name }}</a>
+{% endfor %}
+<a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>{# the one table of the terms, «Настройки» (the owner 2026-11-30) #}
+</nav>
+{% if ftab == "money" %}<nav class="tabs tabs--sub" data-money-tabs>
+{% for key, href, name in [("kassa", "/finance/money", "Касса и долги"), ("dds", "/finance/money/dds", "Движение денег (ДДС)"),
+  ("card", "/finance/money/card", "Получено на карту"), ("recipients", "/finance/money/dds?v=opens#recipients", "Получатели денег")] %}
+<a href="{{ href }}"{% if mtab == key %} class="is-active" aria-current="page"{% endif %}>{{ name }}</a>
+{% endfor %}
+</nav>{% endif %}

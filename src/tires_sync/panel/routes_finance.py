@@ -15,6 +15,7 @@ from .routes_orders import _responsible_options, local_iso
 
 ROLES = frozenset({"owner", "partner"})
 PAGE, CARD = "/finance", "/finance/card"
+CARD_NOW = "/finance/money/card"                     # the page lives inside «Деньги» since 2026-12-15 (routes_money)
 
 
 def _who() -> None:
@@ -258,12 +259,12 @@ def register(app) -> None:
         except (finance.FinanceError, orders.OrderError) as err:
             conn.rollback()
             flash(str(err))
-            return redirect(_again(CARD, form, row_id))
+            return redirect(_again(CARD_NOW, form, row_id))
         if got.get("own"):
             text += " В карточке заказа своя «Сумма предоплаты» — она не изменена, расхождение видно в карточке и здесь."
         if got.get("full"):
             text += " «Оплачено» не дописано: комментарий заказа заполнен до предела."
-        return _done(CARD, text)
+        return _done(CARD_NOW, text)
 
     @app.route(CARD + "/<int:row_id>/delete", methods=["POST"])
     @login_required
@@ -277,8 +278,8 @@ def register(app) -> None:
         except (finance.FinanceError, orders.OrderError) as err:
             conn.rollback()
             flash(str(err))
-            return redirect(_back(CARD, request.form))
-        return _done(CARD, "Запись удалена (видна в журнале).")
+            return redirect(_back(CARD_NOW, request.form))
+        return _done(CARD_NOW, "Запись удалена (видна в журнале).")
 
     # ---- «Получатели денег» (finance_recipients, the owner 2026-12-12): the administrator changes, the partner looks ----------------
 
@@ -292,7 +293,7 @@ def register(app) -> None:
         flash(text)
         keep = {k: request.form.get(k, "") for k in ("from", "to", "g") if request.form.get(k, "")}
         keep["v"] = "opens"
-        return redirect("/finance/dds?" + urlencode(keep) + "#recipients")
+        return redirect("/finance/money/dds?" + urlencode(keep) + "#recipients")
 
     @app.route(CARD + "/recipients", methods=["POST"])
     @login_required

@@ -147,9 +147,9 @@ def test_the_block_lives_in_the_wallets_of_dds(tmp_path):
     _ids, _mid, keys = setup(conn)
     client = app.test_client()
     tok = login(client)
-    card = client.get("/finance/card").get_data(as_text=True)
+    card = client.get("/finance/money/card").get_data(as_text=True)
     assert "data-recipients-link" in card and "data-recipient-rows" not in card
-    html = client.get("/finance/dds?v=opens").get_data(as_text=True)
+    html = client.get("/finance/money/dds?v=opens").get_data(as_text=True)
     assert ">Кошельки</a>" in html and "data-recipient-rows" in html
     row = html.split('data-recipient="%s"' % keys["yanino"])[1].split("</tr>")[0]
     assert "Сам по типу: Наличные у точек" in row and "data-recipient-unset" not in row
@@ -157,4 +157,4 @@ def test_the_block_lives_in_the_wallets_of_dds(tmp_path):
     assert "Выберите кошелёк" in anna and "— выберите кошелёк —" in anna
     assert "data-recipient-unset-count" in html
     r = post(client, "/finance/card/recipients/add", tok, name="Карта Ивана", wallet="", v="opens")
-    assert r.status_code == 302 and "/finance/dds?" in r.headers["Location"] and "v=opens" in r.headers["Location"]
+    assert r.status_code == 302 and "/finance/money/dds?" in r.headers["Location"] and "v=opens" in r.headers["Location"]
