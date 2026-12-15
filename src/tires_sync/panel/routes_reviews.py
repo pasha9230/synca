@@ -520,6 +520,22 @@ def register(app):
             flash(str(err), "error")
         return redirect(_back(BACK + "?src=yandex", "#y-%d" % review_id))
 
+    @app.route("/reviews/ask/call/<int:order_id>", methods=["POST"])
+    @login_required
+    def reviews_ask_call(order_id):
+        """«Задача «Позвонить»» of an order without a chat (2026-12-15): one open task at a time; the row then says «Задача поставлена ДД.ММ»."""
+        _who()
+        if not can("orders", "edit"):
+            abort(403)
+        from .. import order_notify
+        conn = get_conn()
+        try:
+            review_ask.call_task(conn, order_id, local_iso(), current_user()["login"], order_notify.get_owner_login(conn), author())
+            flash("Задача «Позвонить» по заказу №%d поставлена." % order_id, "ok")
+        except reviews.ReviewError as err:
+            flash(str(err), "error")
+        return redirect(_back(BACK + "?tab=ask", "#ask-%d" % order_id))
+
     @app.route("/reviews/ask/send", methods=["POST"])
     @login_required
     def reviews_ask_send():
