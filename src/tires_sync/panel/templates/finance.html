@@ -4,17 +4,7 @@
 {% block title %}Финансы · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Фактические расходы, внесённые вручную, и деньги, полученные на карту. Видят только администратор и партнёр. Запись можно изменить или удалить — всё остаётся в журнале внизу страницы.">?</span></h1></div></header>
-<nav class="tabs" data-finance-tabs>
-<a href="/finance/money">Деньги</a>
-<a href="/finance"{% if tab == "expenses" %} class="is-active" aria-current="page"{% endif %}>Расходы</a>
-<a href="/finance/card"{% if tab == "card" %} class="is-active" aria-current="page"{% endif %}>Получено на карту</a>
-<a href="/finance/ledger">Журнал операций</a>
-<a href="/finance/dds">ДДС</a>
-<a href="/finance/file">Расчёт по файлу</a>
-<a href="/finance/split">Раздел прибыли</a>
-<a href="/finance/report">Отчёт за период</a>
-<a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>{# the one table of the terms, «Настройки» (the owner 2026-11-30) #}
-</nav>
+{% set ftab = "money" if tab == "card" else "expenses" %}{% set mtab = "card" %}{% include "_finance_tabs.html" %}
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if tab == "expenses" %}<input type="hidden" name="a" value="{{ article }}">{% else %}<input type="hidden" name="r" value="{{ receiver }}">{% endif %}{% endset %}
 {% if tab == "expenses" %}
 {% set post_ok = can_post("finance_expense_save") %}
@@ -56,7 +46,7 @@
 {% set post_ok = can_post("finance_card_save") %}
 {% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-card-form><div class="card-body"><h3>{% if edit %}Изменить запись №{{ edit.id }}{% else %}Получено на карту{% endif %}</h3>
 <p class="sub">Если указан заказ: в комментарий заказа дописывается «Оплачено», в карточке ставится «Предоплата» и «Сумма предоплаты» = всё полученное на карту по заказу. Если в карточке уже своя сумма предоплаты, она не меняется — расхождение видно в карточке. Отметка «Предоплата» в карточке сама запись здесь не создаёт.</p>
-<form method="get" action="/finance/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-order-find><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if edit %}<input type="hidden" name="edit" value="{{ edit.id }}">{% endif %}
+<form method="get" action="/finance/money/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-order-find><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if edit %}<input type="hidden" name="edit" value="{{ edit.id }}">{% endif %}
 <label class="field"><span class="label">Найти заказ: номер, номер WebMIM, имя или телефон клиента</span><input class="input" name="q" value="{{ query }}" maxlength="60"></label><button class="btn btn--secondary">Найти</button></form>
 {% if query %}{% if found %}<ul class="small" data-order-found>{% for o in found %}<li><a href="/finance/card?from={{ start }}&to={{ end }}{% if edit %}&edit={{ edit.id }}{% endif %}&order={{ o.id }}">Выбрать №{{ o.id }}</a>{% if o.number %} · WebMIM {{ o.number }}{% endif %} · {{ o.client or "без имени" }}{% if o.prepay_amount %} · предоплата {{ o.prepay_amount|money }}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">Заказ не найден.</p>{% endif %}{% endif %}
 <form method="post" action="/finance/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
@@ -82,7 +72,7 @@
 <td>{% if post_ok %}<a class="btn btn--secondary btn--xs" href="/finance/card?from={{ start }}&to={{ end }}&r={{ receiver|urlencode }}&edit={{ r.id }}">Изменить</a>
 <form method="post" action="/finance/card/{{ r.id }}/delete" class="inline" data-once data-confirm-title="Удалить запись?" data-confirm="{{ r.who }}, {{ r.amount|money }}{% if r.order_id %}, заказ №{{ r.order_id }}: сумма предоплаты в карточке пересчитается, «Оплачено» в комментарии останется{% endif %}. Запись останется в журнале." data-confirm-ok="Удалить">{{ keep }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div></section>{% endif %}
-<p class="small" style="margin-bottom:var(--s-4)" data-recipients-link>Кто есть в списке «Кто получил» и в какой кошелёк ДДС идут его деньги — <a href="/finance/dds?v=opens#recipients">«ДДС → Кошельки → Получатели денег»</a>. Точки и B2B-партнёры попадают в кошелёк наличных у точек сами.</p>
+<p class="small" style="margin-bottom:var(--s-4)" data-recipients-link>Кто есть в списке «Кто получил» и в какой кошелёк ДДС идут его деньги — <a href="/finance/money/dds?v=opens#recipients">«ДДС → Кошельки → Получатели денег»</a>. Точки и B2B-партнёры попадают в кошелёк наличных у точек сами.</p>
 {% endif %}
 {% if events %}<details class="card" style="margin-bottom:var(--s-4)" data-finance-journal><summary class="card-body">Журнал изменений</summary><div class="card-body"><ul class="small">
 {% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}

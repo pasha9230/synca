@@ -294,7 +294,7 @@ def test_the_pages_write_show_and_export(tmp_path):
     page = client.get("/finance/ledger?from=2026-11-01&to=2026-11-30").get_data(as_text=True)
     assert "data-ledger-rows" in page and "Наличные у точек" in page and "владел" not in page.lower()
     assert "Партнёр А — свои" in client.get("/finance/ledger?from=2026-11-01&to=2026-11-30&edit=expense:%d" % e["id"]).get_data(as_text=True)
-    dds = client.get("/finance/dds?from=2026-11-01&to=2026-11-30&g=month").get_data(as_text=True)
+    dds = client.get("/finance/money/dds?from=2026-11-01&to=2026-11-30&g=month").get_data(as_text=True)
     assert "data-dds-wallets" in dds and "data-dds-match" in dds and "владел" not in dds.lower()
     assert post(client, "/finance/dds/open", "tok", wallet="supplier", day="2026-11-01", amount="-500", comment="").status_code == 302
     assert fl.list_open(conn)[0]["amount"] == -500
@@ -315,7 +315,7 @@ def test_the_pages_write_show_and_export(tmp_path):
 def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
     app, conn = app_of(tmp_path)
     partner = as_user(app, conn, "partner1", "partner")
-    assert partner.get("/finance/ledger").status_code == 200 and partner.get("/finance/dds").status_code == 200
+    assert partner.get("/finance/ledger").status_code == 200 and partner.get("/finance/money/dds").status_code == 200
     assert post(partner, "/finance/ledger/bulk", "tok", rows="").status_code == 302
     conn.execute("INSERT INTO point (name) VALUES ('Т1')")
     conn.commit()

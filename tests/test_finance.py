@@ -221,7 +221,7 @@ def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
     owner = app.test_client()
     login(owner)
     assert 'href="/finance"' in owner.get("/orders").get_data(as_text=True)
-    assert owner.get("/finance").status_code == 200 and owner.get("/finance/card").status_code == 200
+    assert owner.get("/finance").status_code == 200 and owner.get("/finance/money/card").status_code == 200
     partner = as_user(app, conn, "partner1", "partner")
     assert 'href="/finance"' in partner.get("/orders").get_data(as_text=True)
     r = post(partner, "/finance/expense", "tok", day="2026-11-30", article="Домен", amount="300", comment="")
@@ -231,7 +231,7 @@ def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
     point_id = conn.execute("SELECT id FROM point").fetchone()[0]
     for login_name, role, pid in (("chats1", "chats", None), ("viewer1", "viewer", None), ("point1", "point", point_id)):
         other = as_user(app, conn, login_name, role, pid)
-        assert other.get("/finance").status_code == 403 and other.get("/finance/card").status_code == 403
+        assert other.get("/finance").status_code == 403 and other.get("/finance/money/card").status_code == 403
         assert post(other, "/finance/expense", "tok", day="2026-11-30", article="Домен", amount="1").status_code == 403
         assert post(other, "/finance/card", "tok", day="2026-11-30", receiver="owner", amount="1").status_code == 403
         assert post(other, "/finance/expense/1/delete", "tok").status_code == 403
@@ -254,15 +254,15 @@ def test_the_pages_write_and_the_card_shows_the_receipt(tmp_path):
     assert finance.get_expense(conn, eid)["amount"] == 260.0
     post(client, "/finance/expense/%d/delete" % eid, tok)
     assert finance.list_expenses(conn, "2026-11-01", "2026-11-30") == []
-    found = client.get("/finance/card?q=Иван").get_data(as_text=True)
+    found = client.get("/finance/money/card?q=Иван").get_data(as_text=True)
     assert "order=%d" % cid in found
-    assert 'value="%d"' % cid in client.get("/finance/card?order=%d" % cid).get_data(as_text=True)
+    assert 'value="%d"' % cid in client.get("/finance/money/card?order=%d" % cid).get_data(as_text=True)
     r = post(client, "/finance/card", tok, day="2026-11-30", receiver="owner", amount="4000", order=str(cid), comment="")
     assert r.status_code == 302
     c = card(conn, cid)
     assert (c["prepay"], c["prepay_amount"], c["comment"]) == (1, 4000.0, "Оплачено")
     page = client.get("/orders/%d?tab=main" % cid).get_data(as_text=True)
     assert "data-card-receipts" in page and "/finance/card?" in page and "data-card-mismatch" not in page
-    assert "Получено на карту" in client.get("/finance/card").get_data(as_text=True)
+    assert "Получено на карту" in client.get("/finance/money/card").get_data(as_text=True)
     bad = post(client, "/finance/card", tok, day="2026-11-30", receiver="nobody", amount="1", order="", comment="")
     assert bad.status_code == 302 and "Кто получил" in client.get(bad.headers["Location"]).get_data(as_text=True)

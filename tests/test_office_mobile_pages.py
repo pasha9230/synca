@@ -11,7 +11,7 @@ from test_buttons_by_rights import cheap_hashes, world  # noqa: F401  (fixtures)
 STATIC = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static"
 PHONE = '<meta name="viewport" content="width=device-width, initial-scale=1">'
 PAGES = ("/", "/orders", "/orders?view=list", "/chats", "/clients", "/tasks", "/oth", "/points/payouts", "/points/payouts/analytics",
-         "/finance", "/finance/ledger", "/finance/dds", "/finance/split", "/finance/file", "/dashboard", "/analytics",
+         "/finance", "/finance/money", "/finance/money/dds", "/finance/money/card", "/finance/ledger", "/finance/split", "/finance/file", "/dashboard", "/analytics",
          "/settings", "/settings/notify", "/settings/calc-terms", "/history", "/history/points", "/catalog")
 
 

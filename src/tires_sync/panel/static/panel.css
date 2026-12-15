@@ -983,3 +983,20 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
     &:indeterminate::after{transform:translateX(10px)}}
 }
 @media (max-width:760px){.check{align-items:center}}
+/* «Финансы → Деньги» (2026-12-15): the sub-tabs of «Деньги», the tiles, the rows that open (details) — works without JS */
+.tabs--sub{gap:var(--s-4);margin:var(--s-2) 0 var(--s-4);font-size:14px}
+.money-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s-3);margin-bottom:var(--s-4)}
+.money-tile{background:#fff;border:1px solid var(--gray-200);border-radius:12px;padding:14px 16px}
+.money-tile .v{font-size:24px;font-weight:700;margin:2px 0}
+.money-tile.is-main{border-color:var(--primary-200);background:var(--primary-50)}
+.money-tile.is-debt .v{color:var(--warning-700,#B54708)}
+.money-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:var(--s-4);align-items:start}
+.money-row>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;min-height:44px}
+.money-row>summary::-webkit-details-marker{display:none}
+.money-row>summary::before{content:"›";color:var(--gray-500);width:10px}
+.money-row[open]>summary::before{transform:rotate(90deg)}
+.money-row>summary .who{flex:1}.money-row>summary .amt{font-weight:600;white-space:nowrap}
+.money-row{border-top:1px solid var(--gray-100)}.money-row .money-body{padding:4px 16px 14px 36px}
+.money-grp{padding:8px 16px 2px;color:var(--gray-500);font-size:12px;text-transform:uppercase}
+@media (max-width:900px){.money-tiles{grid-template-columns:1fr 1fr}.money-grid{grid-template-columns:1fr}}
+@media (max-width:480px){.money-tiles{grid-template-columns:1fr}.money-row .money-body{padding-left:16px;overflow-x:auto}.money-row button,.money-row .btn{min-height:44px}}

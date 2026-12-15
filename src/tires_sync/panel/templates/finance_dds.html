@@ -5,32 +5,22 @@
 {% block title %}ДДС · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="ДДС — движение денег: сколько было, сколько пришло и ушло, сколько стало. Деньги клиентов и закупку у поставщика панель считает сама по продажам заказов («авто»); остальное — из «Журнала операций»; выплаты точкам — из «Пунктов выдачи». Поставщик — не наши деньги, а расчёт: долг или депозит. Видят только администратор и партнёр.">?</span></h1></div></header>
-<nav class="tabs" data-finance-tabs>
-<a href="/finance/money">Деньги</a>
-<a href="/finance">Расходы</a>
-<a href="/finance/card">Получено на карту</a>
-<a href="/finance/ledger">Журнал операций</a>
-<a href="/finance/dds" class="is-active" aria-current="page">ДДС</a>
-<a href="/finance/file">Расчёт по файлу</a>
-<a href="/finance/split">Раздел прибыли</a>
-<a href="/finance/report">Отчёт за период</a>
-<a href="/settings/calc-terms" data-calc-terms-link>Условия расчёта ↗</a>
-</nav>
+{% set ftab, mtab = "money", "dds" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_dds_open") %}
 {% set q = "from=" ~ start ~ "&to=" ~ end ~ "&g=" ~ r.group %}
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="g" value="{{ r.group }}"><input type="hidden" name="v" value="{{ view }}">{% endset %}
 <div class="seg" style="margin-bottom:var(--s-3);flex-wrap:wrap" data-dds-views>
-<a href="/finance/dds?{{ q }}"{% if view == "summary" %} class="is-active" aria-current="page"{% endif %}>Сводка</a>
-<a href="/finance/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
+<a href="/finance/money/dds?{{ q }}"{% if view == "summary" %} class="is-active" aria-current="page"{% endif %}>Сводка</a>
+<a href="/finance/money/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
 <a href="/finance/ledger?from={{ start }}&to={{ end }}">Операции</a>
-<a href="/finance/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
+<a href="/finance/money/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <input type="hidden" name="v" value="{{ view if view != 'summary' else '' }}">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <label class="field"><span class="label">Срез</span><select class="select" name="g">{% for k, name in (("day", "по дням"), ("week", "по неделям"), ("month", "по месяцам")) %}<option value="{{ k }}"{% if r.group == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary">Показать</button>
-{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a>{% endif %}</form>
+{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/money/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% if start < cfg.auto_from %}<p class="small muted" style="margin-bottom:var(--s-3)" data-dds-before>Деньги клиентов и закупку панель считает с {{ cfg.auto_from|day }}; до этой даты — только внесённое вручную.</p>{% endif %}
 
 {% if view == "summary" %}

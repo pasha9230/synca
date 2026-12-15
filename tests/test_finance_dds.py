@@ -268,13 +268,13 @@ def test_the_pages_show_the_views_and_save_the_settings(tmp_path):
     fd.save_settings(conn, {"auto_from": "2026-11-01", "cash_wallet": "points", "tk_wallet": "none", "prepay_wallet": "none",
                             "supplier_auto": "1", "cash_days": "7"}, NOW, "owner")
     conn.commit()
-    page = client.get("/finance/dds").get_data(as_text=True)                 # today 30.11: this month
+    page = client.get("/finance/money/dds").get_data(as_text=True)                 # today 30.11: this month
     for mark in ("data-dds-tiles", "data-dds-wallets", "data-dds-supplier", "data-dds-expected", "data-dds-match"):
         assert mark in page, mark
     assert "владел" not in page.lower()
-    report = client.get("/finance/dds?from=2026-11-01&to=2026-11-30&g=week&v=report").get_data(as_text=True)
+    report = client.get("/finance/money/dds?from=2026-11-01&to=2026-11-30&g=week&v=report").get_data(as_text=True)
     assert "data-dds-report" in report and "Наличные на точке" in report and "Деньги на конец" in report
-    opens = client.get("/finance/dds?v=opens").get_data(as_text=True)
+    opens = client.get("/finance/money/dds?v=opens").get_data(as_text=True)
     assert "data-dds-settings" in opens and "data-dds-open" in opens
     r = post(client, "/finance/dds/settings", "tok", auto="1", auto_from="2026-11-01", cash_wallet="m:%d" % a, tk_wallet="none",
              prepay_wallet="none", supplier_auto="1", cash_days="5", v="opens")

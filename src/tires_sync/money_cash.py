@@ -461,3 +461,65 @@ def default_period(today: str) -> tuple:
         last = d - timedelta(days=1)
         return last.replace(day=1).isoformat(), last.isoformat()
     return d.replace(day=1).isoformat(), today
+
+
+# ---- «Зачислено за точками» (the screen «Финансы → Деньги», 2026-12-15) -------------------------------------------------------------------
+
+STEPS = {"day": "По дням", "week": "По неделям", "month": "По месяцам"}
+
+
+def _bucket(day: str, step: str) -> tuple:
+    """(key, label) of the column a day falls in: the day, its week (Mon–Sun) or its month."""
+    from datetime import date, timedelta
+    d = date.fromisoformat(day)
+    if step == "day":
+        return day, d.strftime("%d.%m")
+    if step == "month":
+        return day[:7], d.strftime("%m.%Y")
+    monday = d - timedelta(days=d.weekday())
+    sunday = monday + timedelta(days=6)
+    return monday.isoformat(), "%s–%s" % (monday.strftime("%d.%m"), sunday.strftime("%d.%m"))
+
+
+def by_points(conn, start: str, end: str, step: str = "week") -> dict:
+    """The sold orders of our points in the period (the sales ДДС counts, by the day and the point of the first sale; B2B partners' points
+    left out — their cash is theirs until «Получено»): {"step", "cols": [{key, label}], "rows": [{point, cells {key: sum}, total, count,
+    cash, card, orders: [{day, order_id, amount, card, cash}]}], "total": {cells, total, count}}. «На карту» — the transfers tied to the
+    order (of anyone); «наличные» — the rest. Reads only."""
+    from . import finance_dds
+    step = step if step in STEPS else "week"
+    cfg = finance_dds.settings(conn)
+    sold = finance_dds._orders(conn, cfg)
+    cards = finance_dds._receipts(conn, set(sold))
+    b2b_names = {r[0] for r in conn.execute("SELECT p.name FROM point p JOIN b2b_point b ON b.point_id = p.id")}
+    cols: Dict[str, str] = {}
+    rows: Dict[str, dict] = {}
+    for order_id, o in sorted(sold.items(), key=lambda x: (x[1]["day"], x[0])):
+        if not (start <= o["day"] <= end) or not o["point"] or o["point"] in b2b_names:
+            continue
+        key, label = _bucket(o["day"], step)
+        cols.setdefault(key, label)
+        amount = round(o["revenue"], 2)
+        card = round(min(cards.get(order_id, 0.0), amount), 2)
+        row = rows.setdefault(o["point"], {"point": o["point"], "cells": {}, "total": 0.0, "count": 0, "cash": 0.0, "card": 0.0, "orders": []})
+        row["cells"][key] = round(row["cells"].get(key, 0.0) + amount, 2)
+        row["total"] = round(row["total"] + amount, 2)
+        row["count"] += 1
+        row["card"] = round(row["card"] + card, 2)
+        row["cash"] = round(row["cash"] + amount - card, 2)
+        row["orders"].append({"day": o["day"], "order_id": order_id, "amount": amount, "card": card, "cash": round(amount - card, 2)})
+    ordered = sorted(rows.values(), key=lambda r: (-r["total"], r["point"]))
+    total_cells = {k: round(sum(r["cells"].get(k, 0.0) for r in ordered), 2) for k in cols}
+    return {"step": step, "cols": [{"key": k, "label": cols[k]} for k in sorted(cols)], "rows": ordered,
+            "total": {"cells": total_cells, "total": round(sum(r["total"] for r in ordered), 2), "count": sum(r["count"] for r in ordered)}}
+
+
+def payouts(kassa_result: dict) -> List[dict]:
+    """«Выплаты точкам — кто сколько взял» of the period: the rows of Касса on the line of the points' payouts."""
+    out = []
+    for x in kassa_result["rows"]:
+        if x["line"] == OUT_POINTS:
+            r = x["row"]
+            how = "сняла с кассы сама" if "сняли с кассы" in (r.get("comment") or "") else "рассчитал офис"
+            out.append({"day": r["day"], "point": r.get("comment") or "", "how": how, "amount": -x["amount"]})
+    return out

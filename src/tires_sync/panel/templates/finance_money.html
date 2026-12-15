@@ -1,44 +1,111 @@
 {% extends "base.html" %}
-{# «Финансы → Деньги» (the owner 2026-12-15; routes_money, money_cash): Касса, who owes it, «Сдал в кассу», the supplier, the settings. #}
+{# «Финансы → Деньги» (the owner 2026-12-15, the mockup plans/2026-12-15-dds-simple-mockup.html; routes_money, money_cash): Касса, who
+   owes it (points, people, B2B clients, B2B pick-up points), «Зачислено за точками», the supplier, «Вернуть расходы», the settings.
+   Every row opens with <details>: no script needed. #}
 {% block title %}Деньги · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы</h1></div></header>
-<nav class="tabs" data-finance-tabs>
-<a href="/finance/money" class="is-active" aria-current="page">Деньги</a>
-<a href="/finance">Расходы</a>
-<a href="/finance/card">Получено на карту</a>
-<a href="/finance/ledger">Журнал операций</a>
-<a href="/finance/dds">ДДС</a>
-<a href="/finance/split">Раздел прибыли</a>
-<a href="/finance/report">Отчёт за период</a>
-</nav>
-{% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% endset %}
-<form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
+{% set ftab, mtab = "money", "kassa" %}{% include "_finance_tabs.html" %}
+{% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="step" value="{{ points.step }}">{% endset %}
+{% set back_here %}/finance/money?from={{ start }}&to={{ end }}&step={{ points.step }}{% endset %}
+<form method="get" class="row" style="gap:var(--s-2);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-money-period>
+{% for name, a, b in presets %}<a class="btn btn--secondary{% if a == start and b == end %} is-active{% endif %}" style="min-height:44px" href="/finance/money?from={{ a }}&to={{ b }}&step={{ points.step }}">{{ name }}</a>{% endfor %}
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
-<button class="btn btn--secondary">Показать</button></form>
-<section class="card card-body stack" data-money-kassa>
-<h2>В кассе: <b data-kassa-after>{{ kassa.after|money }}</b></h2>
-<p class="small muted">На {{ start|day }} было {{ kassa.before|money }}{% if kassa.card %} · из пришедшего на карту держателю кассы {{ kassa.card|money }}{% endif %}. Учёт с {{ cfg.start|day }} (остаток на старт {{ cfg.start_balance|money }}).</p>
-<table class="table"><tbody>{% for l in kassa.lines if l.amount %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td></tr>{% endfor %}</tbody></table>
-</section>
-<section class="card card-body stack" data-money-debts>
-<h2>Должны кассе: {{ owed_total|money }}</h2>
-<p class="small muted">Приняли переводы на свою карту и ещё не сдали в кассу. Сдали — «Сдал в кассу», долг уменьшится.</p>
-{% for d in debts %}<details data-debt="{{ d.key }}"><summary>{{ d.label }} · {{ "точка" if d.kind == "point" else "человек" }} — принял {{ d.received|money }}, сдал {{ d.handed|money }} · <b>должен {{ d.owed|money }}</b></summary>
-<table class="table"><tbody>{% for o in d.ops %}<tr><td>{{ o.day|day }}</td><td>{{ o.what }}{% if o.order_id %} · <a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">{{ o.amount|money }}</td><td>{% if o.src == "handover" and can_hand %}<form method="post" action="/finance/money/handover/{{ o.id }}/cancel">{{ keep }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<input type="hidden" name="step" value="{{ points.step }}">
+<button class="btn btn--secondary" style="min-height:44px">Показать</button></form>
+
+<div class="money-tiles" data-money-tiles>
+<div class="money-tile is-main"><div class="small muted">В кассе</div><div class="v" data-kassa-after>{{ kassa.after|money }}</div><div class="small muted">{% if kassa.card %}из них на карте держателя {{ kassa.card|money }} · {% endif %}на {{ start|day }} было {{ kassa.before|money }}</div></div>
+<div class="money-tile is-debt"><div class="small muted">Должны кассе</div><div class="v" data-owed-total>{{ owed_total|money }}</div><div class="small muted">точки {{ owed.point|money }} · люди {{ owed.person|money }} · B2B {{ owed.b2b|money }}</div></div>
+<div class="money-tile"><div class="small muted">Поставщик</div><div class="v">{% if supplier.prepay_on %}{{ supplier.prepay|money }}{% else %}−{{ supplier.oth|money }}{% endif %}</div><div class="small muted">{% if supplier.prepay_on %}предоплата у поставщика · {% endif %}долг за ОТХ {{ supplier.oth|money }}</div></div>
+<div class="money-tile"><div class="small muted">Вернуть расходы</div><div class="v">{{ back_total|money }}</div><div class="small muted">{% if back %}платили из своих: {% for p in back %}{{ p.name }} {{ p.back|money }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}никто не платил из своих{% endif %}</div></div>
+</div>
+
+<div class="money-grid">
+<div>
+<section class="card" data-money-debts>
+<div class="card-body row" style="justify-content:space-between"><h2>Должны кассе</h2><b>{{ owed_total|money }}</b></div>
+<p class="small muted" style="padding:0 16px">Приняли деньги на карту или наличными и ещё не сдали в кассу. Сдали — кнопка «Сдал в кассу», долг уменьшится.</p>
+{% for kind, title in [("point", "Точки — переводы клиентов на карту точки"), ("person", "Люди — приняли на свою карту")] %}
+<div class="money-grp">{{ title }}</div>
+{% for d in debts if d.kind == kind %}<details class="money-row" data-debt="{{ d.key }}"><summary><span class="who">{{ d.label }}<small class="muted" style="display:block">принял на карту {{ d.received|money }} · сдал {{ d.handed|money }}</small></span><span class="amt">{{ d.owed|money }}</span></summary>
+<div class="money-body"><div class="table-x"><table class="table"><thead><tr><th>Дата</th><th>Что</th><th>Заказ</th><th class="num">Сумма</th><th></th></tr></thead><tbody>
+{% if d.before %}<tr><td>до {{ start|day }}</td><td>Долг на начало периода</td><td></td><td class="num">{{ d.before|money }}</td><td></td></tr>{% endif %}
+{% for o in d.ops %}<tr><td>{{ o.day|day }}</td><td>{{ o.what }}</td><td>{% if o.order_id %}<a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">{{ "+" if o.amount > 0 }}{{ o.amount|money }}</td><td>{% if o.src == "handover" and can_hand %}<form method="post" action="/finance/money/handover/{{ o.id }}/cancel">{{ keep }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="5" class="muted">Нет операций за период.</td></tr>{% endfor %}
+<tr><td colspan="3"><b>Должен</b></td><td class="num"><b>{{ d.owed|money }}</b></td><td></td></tr></tbody></table></div>
+{% if kind == "person" and d.owed > 0 %}<p class="small muted">Если не сдаст до деления прибыли — зачтётся там: «на руках» вычтут из его доли.</p>{% endif %}
 {% if can_hand and d.owed > 0 %}<form method="post" action="/finance/money/handover" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-handover-form>{{ keep }}<input type="hidden" name="receiver" value="{{ d.key }}"><label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(d.owed) }}" inputmode="decimal"></label><label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}"></label><label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label><button class="btn btn--primary" style="min-height:44px">Сдал в кассу</button></form>{% endif %}
-</details>{% else %}<p class="muted">Никто не должен.</p>{% endfor %}
+</div></details>{% else %}<p class="small muted" style="padding:4px 16px">Никого.</p>{% endfor %}
+{% endfor %}
+<div class="money-grp">B2B-клиенты — за шины, не оплачено</div>
+{% for c in b2b_clients %}<details class="money-row" data-b2b-client="{{ c.login }}"><summary><span class="who">{{ c.name }}<small class="muted" style="display:block">заказов не оплачено: {{ c.orders|length }}</small></span><span class="amt">{{ c.due|money }}</span></summary>
+<div class="money-body"><div class="table-x"><table class="table"><thead><tr><th>Заказ</th><th>Шт</th><th class="num">Должен</th><th></th></tr></thead><tbody>
+{% for o in c.orders %}<tr><td><a href="/orders/{{ o.id }}">№{{ o.id }}</a></td><td>{{ o.pieces }}</td><td class="num">{{ o.due|money }}</td><td>{% if can_b2b_paid %}<form method="post" action="/b2b/paid"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="one" value="{{ o.id }}"><input type="hidden" name="back" value="{{ back_here }}"><button class="btn btn--secondary btn--xs">Оплатил</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><a class="small" href="/b2b/c/{{ c.login }}">Карточка клиента ↗</a></div></details>{% else %}<p class="small muted" style="padding:4px 16px">Никто.</p>{% endfor %}
+<div class="money-grp">B2B-пункты выдачи — наличные покупателей у партнёра</div>
+{% for p in b2b_partners %}<details class="money-row" data-b2b-partner="{{ p.login }}"><summary><span class="who">{{ p.name }}<small class="muted" style="display:block">получил {{ (p.cash + p.card)|money }} · сдал {{ p.received|money }}{% if p.kept %} · оставил себе {{ p.kept|money }}{% endif %}</small></span><span class="amt">{{ p.due|money }}</span></summary>
+<div class="money-body"><div class="table-x"><table class="table"><tbody>
+{% for o in p.orders %}<tr><td>{{ o.day|day }}</td><td>Выдал заказ, наличные</td><td><a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a></td><td class="num">+{{ o.amount|money }}</td></tr>{% endfor %}
+{% for o in p.cards %}<tr><td>{{ o.day|day }}</td><td>Перевод на карту партнёра</td><td>{% if o.order_id %}<a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a>{% endif %}</td><td class="num">+{{ o.amount|money }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if can_b2b_cash and p.due > 0 %}<form method="post" action="/b2b/cash/received" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-b2b-received><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ p.login }}"><input type="hidden" name="back" value="{{ back_here }}"><input type="hidden" name="wallet" value="common"><label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(p.due) }}" inputmode="decimal"></label><button class="btn btn--primary" style="min-height:44px">Сдал в кассу (Получено)</button></form>{% endif %}
+<a class="small" href="/b2b/c/{{ p.login }}">Карточка партнёра ↗</a></div></details>{% else %}<p class="small muted" style="padding:4px 16px">Никто.</p>{% endfor %}
 </section>
-<section class="card card-body stack" data-money-supplier>
-<h2>Поставщик</h2>
-<p>Долг за ОТХ: <b>{{ supplier.oth|money }}</b> (продали шины с ОТХ на {{ supplier.oth_cost|money }}, оплачено «{{ "Оплата поставщику за ОТХ" }}» {{ supplier.oth_paid|money }})</p>
-{% if supplier.prepay_on %}<p>Предоплата у поставщика: <b>{{ supplier.prepay|money }}</b></p>{% else %}<p class="small muted">Предоплата поставщику не считается (включается в настройках).</p>{% endif %}
+
+<section class="card" data-money-points>
+<div class="card-body row" style="justify-content:space-between;flex-wrap:wrap"><h2>Зачислено за точками</h2><b>{{ points.total.total|money }}</b></div>
+<p class="small muted" style="padding:0 16px">Выполненные заказы, выданные на точке. Наличные точек уже в кассе — сдавать их не нужно. Нажмите на точку — список заказов.</p>
+<div class="row" style="gap:var(--s-2);padding:8px 16px;flex-wrap:wrap">{% for key, name in steps.items() %}<a class="btn btn--secondary btn--xs{% if points.step == key %} is-active{% endif %}" style="min-height:44px" href="/finance/money?from={{ start }}&to={{ end }}&step={{ key }}">{{ name }}</a>{% endfor %}</div>
+<div class="table-x"><table class="table"><thead><tr><th>Точка</th>{% for c in points.cols %}<th class="num">{{ c.label }}</th>{% endfor %}<th class="num">Всего</th><th class="num">Заказов</th></tr></thead><tbody>
+{% for r in points.rows %}<tr><td>{{ r.point }}</td>{% for c in points.cols %}<td class="num">{{ r.cells.get(c.key, 0)|money }}</td>{% endfor %}<td class="num"><b>{{ r.total|money }}</b></td><td class="num">{{ r.count }}</td></tr>{% else %}<tr><td colspan="{{ points.cols|length + 3 }}" class="muted">Нет выполненных заказов за период.</td></tr>{% endfor %}
+{% if points.rows %}<tr><td><b>Все точки</b></td>{% for c in points.cols %}<td class="num"><b>{{ points.total.cells.get(c.key, 0)|money }}</b></td>{% endfor %}<td class="num"><b>{{ points.total.total|money }}</b></td><td class="num"><b>{{ points.total.count }}</b></td></tr>{% endif %}
+</tbody></table></div>
+{% for r in points.rows %}<details class="money-row" data-point-orders="{{ r.point }}"><summary><span class="who">{{ r.point }} — заказы за период<small class="muted" style="display:block">наличными {{ r.cash|money }} · на карту {{ r.card|money }}</small></span><span class="amt">{{ r.total|money }}</span></summary>
+<div class="money-body"><div class="table-x"><table class="table"><thead><tr><th>Выполнен</th><th>Заказ</th><th>Как заплатил</th><th class="num">Сумма</th></tr></thead><tbody>
+{% for o in r.orders %}<tr><td>{{ o.day|day }}</td><td><a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a></td><td>{% if o.card and o.cash %}на карту {{ o.card|money }} + наличные{% elif o.card %}на карту{% else %}наличные{% endif %}</td><td class="num">{{ o.amount|money }}</td></tr>{% endfor %}
+</tbody></table></div></div></details>{% endfor %}
 </section>
-{% if can_settings %}<details class="card card-body" data-money-settings><summary>Настройки денег</summary>
+</div>
+
+<div>
+<section class="card" data-money-kassa>
+<div class="card-body row" style="justify-content:space-between"><h2>Касса за период</h2><b>{{ kassa.after|money }}</b></div>
+<div class="card-body" style="padding-top:0"><div class="table-x"><table class="table"><tbody>
+<tr><td>Было на {{ start|day }}</td><td class="num">{{ kassa.before|money }}</td></tr>
+{% for l in kassa.lines if l.amount %}<tr><td>{{ "+" if l.amount > 0 else "−" }} {{ l.name }}</td><td class="num">{{ (l.amount if l.amount > 0 else -l.amount)|money }}</td></tr>{% endfor %}
+<tr><td><b>Стало на {{ end|day }}</b></td><td class="num"><b>{{ kassa.after|money }}</b></td></tr>
+</tbody></table></div>
+<p class="small muted">Учёт с {{ cfg.start|day }} (остаток на старт {{ cfg.start_balance|money }}). Все операции по дням — вкладка <a href="/finance/ledger?from={{ start }}&to={{ end }}">«Операции»</a>.{% if cfg.bank %} Расчётный счёт — отдельный кошелёк в «Движении денег».{% endif %}</p></div>
+</section>
+
+<section class="card" data-money-payouts>
+<div class="card-body row" style="justify-content:space-between"><h2>Выплаты точкам — кто сколько взял</h2><b>{{ payouts|sum(attribute="amount")|money }}</b></div>
+<div class="card-body" style="padding-top:0"><div class="table-x"><table class="table"><tbody>
+{% for p in payouts %}<tr><td>{{ p.day|day }}</td><td>{{ p.point }}</td><td>{{ p.how }}</td><td class="num">{{ p.amount|money }}</td></tr>{% else %}<tr><td class="muted">Выплат за период не было.</td></tr>{% endfor %}
+</tbody></table></div><p class="small muted">Сколько точке положено — в «Пункты выдачи» (ставки, бонусы, KPI).</p></div>
+</section>
+
+<section class="card" data-money-supplier>
+<div class="card-body"><h2>Поставщик</h2>
+<p>Долг за ОТХ: <b>{{ supplier.oth|money }}</b> — продали шины с ОТХ на {{ supplier.oth_cost|money }}, оплатили («Оплата поставщику за ОТХ») {{ supplier.oth_paid|money }}.</p>
+{% if supplier.prepay_on %}<p>Предоплата у поставщика: <b>{{ supplier.prepay|money }}</b>. Сверяйте с остатком в кабинете поставщика.</p>{% else %}<p class="small muted">Предоплата поставщику не считается (включается в настройках денег ниже).</p>{% endif %}
+</div></section>
+
+<section class="card" data-money-back>
+<div class="card-body row" style="justify-content:space-between;flex-wrap:wrap"><h2>Если делить прибыль сейчас</h2><a href="/finance/split?from={{ start }}&to={{ end }}">Деление прибыли ↗</a></div>
+<div class="card-body" style="padding-top:0">{% if people %}<div class="table-x"><table class="table"><thead><tr><th>Кто</th><th class="num">Доля</th><th class="num">+ вернуть</th><th class="num">− на руках</th><th class="num">Итог</th></tr></thead><tbody>
+{% for p in people %}<tr><td>{{ p.name }}</td><td class="num">{{ p.share|money }}</td><td class="num">{{ p.back|money }}</td><td class="num">{{ p.hand|money }}</td><td class="num">{{ p.result|money }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted">Деление прибыли за этот период не посчитать — откройте «Деление прибыли».</p>{% endif %}
+<p class="small muted">Доли считает «Деление прибыли» как сейчас. Здесь — только чем рассчитаются: принятое на карту и не сданное зачитывается, расходы из своих — возвращаются.</p></div>
+</section>
+</div>
+</div>
+
+{% if can_settings %}<details class="card card-body" data-money-settings><summary style="min-height:44px">Настройки денег</summary>
 <form method="post" action="/finance/money/settings" class="stack">{{ keep }}
-<label class="field"><span class="label">Остаток кассы на {{ cfg.start|day }}, ₽</span><input class="input" name="start_balance" value="{{ cfg.start_balance }}" inputmode="decimal"></label>
-<label class="field"><span class="label">Точки считаются с</span><input class="input" type="date" name="points_from" value="{{ cfg.points_from }}"></label>
+<label class="field"><span class="label">Остаток кассы на начало {{ cfg.start|day }}, ₽</span><input class="input" name="start_balance" value="{{ cfg.start_balance }}" inputmode="decimal"></label>
+<label class="field"><span class="label">Выплаты точкам считаются с</span><input class="input" type="date" name="points_from" value="{{ cfg.points_from }}"></label>
 <label class="row"><input type="checkbox" name="supplier_prepay" value="1"{% if cfg.supplier_prepay %} checked{% endif %}><span>Считать предоплату поставщику</span></label>
 <label class="row"><input type="checkbox" name="bank" value="1"{% if cfg.bank %} checked{% endif %}><span>Расчётный счёт (оплата по счёту, QR, на сайте)</span></label>
 <button class="btn btn--primary" style="min-height:44px">Сохранить</button></form></details>{% endif %}

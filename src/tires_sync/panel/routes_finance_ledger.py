@@ -14,6 +14,7 @@ from .routes_finance import ROLES, _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
 PAGE, DDS = "/finance/ledger", "/finance/dds"
+DDS_NOW = "/finance/money/dds"                       # the page lives inside «Деньги» since 2026-12-15 (routes_money)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FILTERS = ("from", "to", "k", "a", "w", "acc", "o")
 
@@ -219,7 +220,7 @@ def register(app) -> None:
             flash(str(err))
         else:
             flash("Остаток записан.")
-        return redirect(_back(DDS, form))
+        return redirect(_back(DDS_NOW, form))
 
     @app.route(DDS + "/open/<int:row_id>/delete", methods=["POST"])
     @login_required
@@ -234,7 +235,7 @@ def register(app) -> None:
             flash(str(err))
         else:
             flash("Остаток удалён (виден в журнале).")
-        return redirect(_back(DDS, request.form))
+        return redirect(_back(DDS_NOW, request.form))
 
     @app.route(DDS + "/settings", methods=["POST"])
     @login_required
@@ -255,7 +256,7 @@ def register(app) -> None:
             flash(str(err))
         else:
             flash("Сохранено.")
-        return redirect(_back(DDS, form))
+        return redirect(_back(DDS_NOW, form))
 
     @app.route(DDS + "/export.xlsx")
     @login_required

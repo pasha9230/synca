@@ -536,7 +536,7 @@ NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_l
              finance_dds_open_delete="money", finance_dds_settings="money")
 # «Финансы → Деньги» (routes_money, the owner 2026-12-15): the page as the rest of «Финансы»; «Сдал в кассу» — the function «cash_handover»
 # (the administrator by default); the settings of the money — the administrator (the view checks the role)
-SECTION_OF.update(finance_money_page="analytics", money_handover_add="analytics", money_handover_cancel="analytics",
+SECTION_OF.update(finance_money_recipients="analytics", finance_money_page="analytics", money_handover_add="analytics", money_handover_cancel="analytics",
                   money_settings_save="orders")
 NEEDS.update(money_settings_save="money", money_handover_add="money", money_handover_cancel="money")
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
