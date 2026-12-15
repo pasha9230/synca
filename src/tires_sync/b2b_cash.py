@@ -50,7 +50,7 @@ def _cash_of_points(conn, point_ids) -> Dict[int, List[dict]]:
     # it lies at the partner as well)
     rows = [r for r in finance_dds.wanted(conn, cfg)["rows"].values() if r["wallet_to"] == cfg["cash_wallet"] and (
         (r["key"].endswith(":" + finance_dds.CASH) and r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH))
-        or (r["key"].endswith(":" + finance_dds.PREPAY) and r["comment"].startswith("предоплата наличными")))]
+        or (r["key"].endswith(":" + finance_dds.PREPAY) and r["comment"] == finance_dds.PREPAY_CASH_NOTE))]
     where = {int(o): p for o, p in conn.execute("SELECT id, point_id FROM order_card WHERE point_id IN (%s)" % ",".join("?" * len(point_ids)),
                                                 list(point_ids))}
     out: Dict[int, List[dict]] = {}

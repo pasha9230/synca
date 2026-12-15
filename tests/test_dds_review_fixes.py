@@ -84,3 +84,18 @@ def test_a_cash_prepayment_left_at_the_partner_is_in_its_debt(tmp_path, monkeypa
     assert sorted(r["amount"] for r in rows) == [5000, 15000]
     due = b2b_cash.owed_of(conn, "buyer")
     assert (due["cash"], due["due"]) == (20000, 20000)
+
+
+def test_closing_a_period_keeps_a_withdrawal_in_the_cash_wallet_of_the_settings(tmp_path, monkeypatch):
+    conn, *_ = base(tmp_path, monkeypatch)
+    conn.execute("INSERT INTO point (name) VALUES ('Точка-1')")
+    pid = conn.execute("SELECT id FROM point WHERE name = 'Точка-1'").fetchone()[0]
+    conn.commit()
+    fd.save_settings(conn, {"auto_from": "2026-12-01", "cash_wallet": fl.COMMON, "tk_wallet": "none", "prepay_wallet": "none",
+                            "cash_days": "7", "supplier_auto": "1"}, NOW, "t")
+    order(conn, 1, sale=10000)
+    point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
+    conn.commit()
+    _close(conn, "2026-12-20T10:00:00")
+    w = {w["key"]: w["end"] for w in fl.dds(conn, *DEC)["wallets"]}
+    assert (w["common"], w["points"]) == (9700, 0)

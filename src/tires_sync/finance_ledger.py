@@ -486,6 +486,10 @@ def list_open(conn) -> List[dict]:
 
 # ---- the payments to the points («Пункты выдачи» → «Рассчитан») --------------------------------------------------------------------------
 
+# «Сняли с кассы» from the cash wallet of ДДС came on 2026-12-15 (the review): a period closed before keeps «points» (the close never moves it)
+TILL_CLOSED_BEFORE = "2026-12-16T00:00:00"
+
+
 def point_payments(conn, until: str) -> List[dict]:
     """One press of «Рассчитан» = one payment: the rows of point_paid of a point written at one moment, not cancelled; the day is the
     day of the press. A hold-back (an overpayment taken back) is a payment below 0: money back into the wallet. «Сняли с кассы» of a point
@@ -504,8 +508,9 @@ def point_payments(conn, until: str) -> List[dict]:
             (until,)):
         key = "%d|%s" % (point_id, paid_at)
         cash = row_id in notes
-        if cash and paid_at[:10] not in shut:           # a closed period keeps its rows as they were (the till was «points» then)
-            shut[paid_at[:10]] = finance.closed_period(conn, paid_at[:10]) is not None
+        if cash and paid_at[:10] not in shut:           # a period closed before this rule keeps its rows (the till was «points» then)
+            shut[paid_at[:10]] = conn.execute("SELECT 1 FROM finance_period WHERE start_day <= ? AND end_day >= ? AND closed_at < ? LIMIT 1",
+                                              (paid_at[:10], paid_at[:10], TILL_CLOSED_BEFORE)).fetchone() is not None
         got = groups.setdefault(key, {"key": key, "point_id": point_id, "point": names.get(point_id) or "точка №%d" % point_id,
                                       "day": paid_at[:10], "amount": 0.0, "items": [], "author": author, "cash": notes[row_id] if cash else None,
                                       "wallet": chosen.get(key, (POINTS if shut[paid_at[:10]] else till) if cash else default)})

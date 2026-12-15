@@ -31,6 +31,7 @@ CASH, PREPAY, BUY = "cash", "prepay", "buy"
 ART_CASH, ART_OTH, ART_TK, ART_PREPAY = "Наличные на точке", "Продажа с ОТХ", "Отправка ТК", "Предоплата"
 ART_BUY = "Закупка у поставщика"
 CENT = 0.005
+PREPAY_CASH_NOTE = "предоплата наличными на точке"       # the comment of a prepayment left in cash at the point (b2b_cash reads it)
 FIELDS = ("key", "day", "kind", "amount", "article", "wallet_from", "wallet_to", "order_id", "comment")
 
 
@@ -198,7 +199,7 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
             elif prepay >= CENT:
                 put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
                     wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
-                    comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке B2B-заказа без записи «Получено на карту»")
+                    comment=PREPAY_CASH_NOTE if card["cash"] else "предоплата по карточке B2B-заказа без записи «Получено на карту»")
             if cfg["supplier_auto"] and o["cost"] >= CENT:
                 put(order_id, BUY, day=o["day"], amount=round(o["cost"], 2), article=ART_BUY, kind="expense", wallet_from=fl.SUPPLIER,
                     comment="закупка проданных шин (долг поставщику)")
@@ -212,7 +213,7 @@ def wanted(conn, cfg: Optional[dict] = None) -> dict:
         elif prepay >= CENT:
             put(order_id, PREPAY, day=o["day"], amount=prepay, article=ART_PREPAY,
                 wallet_to=cfg["cash_wallet"] if card["cash"] else cfg["prepay_wallet"],
-                comment="предоплата наличными на точке" if card["cash"] else "предоплата по карточке заказа без записи «Получено на карту»")
+                comment=PREPAY_CASH_NOTE if card["cash"] else "предоплата по карточке заказа без записи «Получено на карту»")
         if rest >= CENT:
             if card["tk"]:
                 put(order_id, CASH, day=o["day"], amount=rest, article=ART_TK, wallet_to=cfg["tk_wallet"],
