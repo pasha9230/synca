@@ -197,3 +197,28 @@ def test_the_page_and_the_function(tmp_path):
     assert "data-handover-form" in page
     post(owner, "/finance/money/handover", tok, receiver="anna", amount="500", day="2026-11-29")
     assert debt(conn, "anna") == 0
+
+
+def test_review_296_a_hand_over_before_the_transfer_and_a_repeated_press_are_refused(world):
+    """Ревью #296: «Сдал» датой раньше перевода — отказ; повторное нажатие сверх долга — отказ, записано одно «Сдал»."""
+    conn, ids, petr, boss, keys = world
+    receipt(conn, "petr", 1000, day="2026-12-05")
+    with pytest.raises(finance.FinanceError, match="ничего не должен"):
+        mc.add_handover(conn, "petr", "2026-12-04", "1000", "", NOW, "t", TODAY)
+    hand(conn, "petr", 1000)
+    with pytest.raises(finance.FinanceError, match="ничего не должен"):
+        hand(conn, "petr", 1000)
+    assert len(mc.handovers(conn)) == 1 and debt(conn, "petr") == 0
+
+
+def test_review_296_a_b2b_receipt_into_a_wallet_out_of_the_kassa_is_not_kassa(world):
+    """Ревью #296: «Получено» от B2B-партнёра в кошелёк участника не держателя — не приход кассы; в «Общую кассу» — приход."""
+    from tires_sync import b2b_cash
+    conn, ids, petr, boss, keys = world
+    start, end = "2026-12-01", "2026-12-31"
+    receipt(conn, keys["b2b"], 1000)                                              # a transfer on the partner's card: its debt, not Касса
+    before = mc.kassa(conn, start, end, NOW, "owner")["after"]
+    b2b_cash.receive(conn, "shop1", "700", "m:%d" % petr, "2026-12-06", "", NOW, "t")
+    assert mc.kassa(conn, start, end, NOW, "owner")["after"] == before          # into the partner Пётр's wallet: never Касса
+    b2b_cash.receive(conn, "shop1", "300", fl.COMMON, "2026-12-06", "", NOW, "t")
+    assert mc.kassa(conn, start, end, NOW, "owner")["after"] == before + 300

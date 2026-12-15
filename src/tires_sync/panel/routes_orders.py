@@ -2172,9 +2172,10 @@ def register(app) -> None:
                            "prepay_receiver": request.form.get("prepay_receiver", "") if how else was["receiver"],
                            "prepay_partial": request.form.get("prepay_partial", "")}
                 kept = {was["receiver"]} if was["receiver"] else set()
-            # money without a receiver is not counted (the owner 2026-12-15): the way is obligatory while the order is open
-            open_order = orders._row(conn, card_id)["stage_id"] not in {s["id"] for s in orders.all_stages(conn)
-                                                                         if (s.get("role") or s["code"]) in order_prepay.CLOSED_ROLES}
+            # money without a receiver is not counted (the owner 2026-12-15): the way is obligatory when «Предоплата» is ticked anew in an open
+            # order; an old ticked one without the way is never refused (its whole sum keeps following the order — the review of #296)
+            open_order = not prepay_was[0] and orders._row(conn, card_id)["stage_id"] not in {
+                s["id"] for s in orders.all_stages(conn) if (s.get("role") or s["code"]) in order_prepay.CLOSED_ROLES}
             try:
                 said = order_prepay.apply(conn, card_id, pp_form, local_iso(), author(), local_now().date().isoformat(),
                                           {o["login"] for o in finance_recipients.choices(conn, main)} | kept, finance_recipients.label_fn(conn, main),

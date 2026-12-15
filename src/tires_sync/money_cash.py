@@ -265,7 +265,19 @@ def add_handover(conn, receiver, day, amount, comment, now: str, author: str, to
         raise CashError("Дата: учёт денег начинается с %s." % _ru_day(cfg["start"]))
     finance.check_open(conn, day)
     value = check_amount(amount)
-    owed = owed_of(conn, key, "2100-01-01", main_login)
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the row written under one lock: a double press never twice
+    try:
+        return _add_handover(conn, role, key, day, value, comment, now, author, main_login)
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _add_handover(conn, role, key, day, value, comment, now, author, main_login) -> int:
+    # never more than he owes on that day (taken by then − handed by then) nor than he owes now (handed later counted too)
+    owed = min(owed_of(conn, key, day, main_login), owed_of(conn, key, "2100-01-01", main_login))
     if value > owed + CENT:
         raise CashError("Больше, чем должен кассе: %s." % _money(max(owed, 0.0)) if owed > CENT else "%s ничего не должен кассе." % role["label"])
     note = check_comment(comment)
@@ -369,7 +381,7 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
             if out_of and r.get("point_id") not in b2b["points"] and r["day"] >= cfg["points_from"]:
                 line = OUT_POINTS                                  # a partner's reward kept from its cash: its debt, never Касса
         elif r["src"] == "op" and int(r["id"]) in b2b["ops"]:
-            line = IN_HANDED if (into or out_of) else None         # «Получено» of a partner: its cash comes into Касса
+            line = IN_HANDED if into else None                   # «Получено» of a partner: into Касса only (a wallet of the kassa)
         elif into and not out_of:
             line = IN_OTHER
         elif out_of and not into:

@@ -104,3 +104,19 @@ def test_sent_by_a_carrier_paid_already_asks_nothing(tmp_path):
     cid = int(re.search(r"/orders/(\d+)$", new_order(owner, tok, prepay="1", prepay_way="card", prepay_receiver="owner").headers["Location"]).group(1))
     reply = post(owner, "/orders/%d/move" % cid, tok, stage_id=str(_shipped(conn)))
     assert "/tk-pay" not in reply.headers.get("Location", "")
+
+
+def test_review_296_an_old_whole_prepayment_without_the_way_still_follows_the_order(tmp_path):
+    """Ревью #296: старый заказ с полной предоплатой без способа — сохранение карточки не отказывает, сумма следует за заказом."""
+    app, owner, tok, conn = catalog_setup(tmp_path)
+    cid = int(re.search(r"/orders/(\d+)$", new_order(owner, tok).headers["Location"]).group(1))
+    total = op.order_sum(conn, cid)
+    conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = ? WHERE id = ?", (total, cid))
+    conn.execute("INSERT INTO order_prepay (order_id, way, receiver, full, updated_at, updated_by) VALUES (?, '', '', 1, ?, 'o')", (cid, NOW))
+    conn.commit()
+    item = conn.execute("SELECT id FROM order_item WHERE order_id = ?", (cid,)).fetchone()[0]
+    conn.execute("UPDATE order_item SET qty = 2 WHERE id = ?", (item,))
+    conn.commit()
+    post(owner, "/orders/%d/save" % cid, tok, prepay="1", prepay_opts="1", prepay_way="")
+    assert not any("Как получена" in m for m in _flashes(owner))
+    assert orders._row(conn, cid)["prepay_amount"] == op.order_sum(conn, cid) == total / 2
