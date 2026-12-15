@@ -986,10 +986,10 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
 /* «Финансы → Деньги» (2026-12-15): the sub-tabs of «Деньги», the tiles, the rows that open (details) — works without JS */
 .tabs--sub{gap:var(--s-4);margin:var(--s-2) 0 var(--s-4);font-size:14px}
 .money-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s-3);margin-bottom:var(--s-4)}
-.money-tile{background:#fff;border:1px solid var(--gray-200);border-radius:12px;padding:14px 16px}
+.money-tile{background:var(--gray-0);border:1px solid var(--gray-200);border-radius:12px;padding:14px 16px}
 .money-tile .v{font-size:24px;font-weight:700;margin:2px 0}
 .money-tile.is-main{border-color:var(--primary-200);background:var(--primary-50)}
-.money-tile.is-debt .v{color:var(--warning-700,#B54708)}
+.money-tile.is-debt .v{color:var(--warn-700)}
 .money-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:var(--s-4);align-items:start}
 .money-row>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;min-height:44px}
 .money-row>summary::-webkit-details-marker{display:none}
