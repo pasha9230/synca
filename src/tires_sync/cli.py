@@ -1311,6 +1311,7 @@ def _cmd_orders_tick(args) -> int:
     _brand_plans(conn)
     _call_tasks(conn)
     _auto_sales(conn)
+    _refund_tasks(conn)
     _b2b_levels(conn)
     _b2b_settle(conn)
     _reserve_alerts(conn, args.key_file)
@@ -1321,6 +1322,18 @@ def _cmd_orders_tick(args) -> int:
     _google_sheet(conn, args.key_file)
     _km_auto(conn, args.key_file)
     return 0
+
+
+def _refund_tasks(conn) -> None:
+    """«Вернуть клиенту» (refund_remind, the owner 2026-12-16): the tasks of the orders whose client paid and that left work, every order.
+    A failure is only a warning."""
+    try:
+        from . import refund_remind
+        got = refund_remind.sync(conn, moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds"))
+        print("«Вернуть клиенту»: новых задач %(made)d, закрыто %(closed)d" % got)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: задачи «Вернуть клиенту» не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _km_auto(conn, key_file) -> None:

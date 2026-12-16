@@ -95,6 +95,18 @@ def register(app) -> None:
         return info
     app.jinja_env.globals["card_receipts"] = card_receipts
 
+    def refund_due(card_id):
+        """For the order's card: the plaque «Клиент платил N ₽ — не возвращено M ₽» (money_refund.open_sums of the order); the money roles."""
+        if current_user()["role"] not in ROLES:
+            return None
+        from .. import money_refund
+        items = money_refund.open_sums(get_conn(), current_app.config["AUTHOR"], order_id=card_id)
+        if not items:
+            return None
+        left = round(min(items[0]["left"], sum(x["available"] for x in items)), 2)
+        return {"took": round(sum(x["took"] for x in items), 2), "left": left, "why": items[0]["why"]}
+    app.jinja_env.globals["refund_due"] = refund_due
+
     def prepay_info(card_id):
         """For the order's card: how «Предоплата» was got (order_prepay); the owner and the partner only (the money right)."""
         if current_user()["role"] not in ROLES:

@@ -10,11 +10,12 @@ client.
   are counted less what was given back (finance_dds._receipts): an order sold later is not taken as paid by money given back.
 - How much: the transfers of the order (from «Считать с» of ДДС; those of the orders merged into it with it) − what its live sales took (the
   sum of the sales, at most the transfers) − what was given back already; of one receiver — never more than he took less what he gave back.
-  An order still in work gives nothing back here.
+  An order still in work gives nothing back here; «На ОТХ», «Согласование возврата», «На возврат» are not in work (the owner 2026-12-16).
 - The day: not after today, not before «Считать с», not in a closed period (finance.check_open). «Отменить» while the period is open.
 The function «cash_refund» of «Роли и права» (the administrator by default), as «Сдал в кассу». Nothing written before is rewritten."""
 from __future__ import annotations
 
+import json
 from typing import Dict, List, Optional
 
 from . import finance
@@ -22,8 +23,11 @@ from .finance import _event, _money, _ru_day, check_amount, check_comment, check
 from .money_cash import CENT, CashError
 
 ARTICLE = "Вернули клиенту"
-FIELDS = ("id", "day", "order_id", "receiver", "from_kassa", "amount", "comment", "author", "created_at", "deleted_at", "deleted_by")
-STAGES = {"cancel": "отменён", "return": "вернули поставщику"}
+FIELDS = ("id", "day", "order_id", "receiver", "from_kassa", "amount", "comment", "author", "created_at", "deleted_at", "deleted_by", "prepay_was")
+# the stages whose client's money may be given back; «На ОТХ», «Согласование возврата», «На возврат» — until «Вернули поставщику» too, when
+# the client paid (the owner 2026-12-16)
+STAGES = {"cancel": "отменён", "return": "вернули поставщику", "oth": "на ОТХ", "return_agree": "на согласовании возврата",
+          "return_given": "на возврате"}
 
 
 def refunds(conn, start: str = "2000-01-01", end: str = "2100-01-01", with_deleted: bool = False) -> List[dict]:
@@ -87,7 +91,7 @@ def open_sums(conn, main_login: str = "owner", order_id: Optional[int] = None, g
     from . import order_partial
     rests = order_partial.origins(conn)                          # a rest of a partial issue → its first order
     rest_stage = _stage_of(conn, set(rests))
-    busy = {first for rest, first in rests.items() if rest in rest_stage and rest_stage[rest] not in ("cancel", "return", "done", "shipped")}
+    busy = {first for rest, first in rests.items() if rest in rest_stage and rest_stage[rest] not in ("done", "shipped", *STAGES)}
     stages = _stage_of(conn, set(took))
     out = []
     for target, per in sorted(took.items()):
@@ -198,8 +202,10 @@ def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: 
         if value > item["available"] + CENT:
             raise CashError("Больше, чем можно вернуть: %s." % _money(item["available"]))
         kassa_side = bool(from_kassa) or item["kind"] == "kassa"
-        cur = conn.execute("INSERT INTO money_refund (day, order_id, receiver, from_kassa, amount, comment, author, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                           (day, oid, key, 1 if kassa_side else 0, value, note, author, now))
+        was = _prepay_take(conn, oid, value, now, author)
+        cur = conn.execute("INSERT INTO money_refund (day, order_id, receiver, from_kassa, amount, comment, author, created_at, prepay_was) "
+                           "VALUES (?,?,?,?,?,?,?,?,?)", (day, oid, key, 1 if kassa_side else 0, value, note, author, now,
+                                                          json.dumps(was, ensure_ascii=False) if was else ""))
         text = "Вернули клиенту: заказ №%d — %s, %s, %s%s" % (oid, _money(value), _ru_day(day), "из кассы" if kassa_side else "вернул(а) " + item["label"],
                                                              (" · " + note) if note else "")
         _event(conn, now, author, "money", cur.lastrowid, "refund", text)
@@ -220,6 +226,7 @@ def cancel_refund(conn, row_id, now: str, author: str) -> dict:
     r = dict(zip(FIELDS, row))
     finance.check_open(conn, r["day"])
     conn.execute("UPDATE money_refund SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, r["id"]))
+    _prepay_back(conn, r, now, author)
     text = "Отменено «Вернули клиенту»: заказ №%d — %s, %s" % (r["order_id"], _money(r["amount"]), _ru_day(r["day"]))
     _event(conn, now, author, "money", r["id"], "refund_undo", text)
     if conn.execute("SELECT 1 FROM order_card WHERE id = ?", (r["order_id"],)).fetchone():
@@ -262,3 +269,95 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
                     "file_id": None, "author": r["author"], "in_dds": True, "note": "«Вернули клиенту»" + (" из кассы" if r["from_kassa"] else ""),
                     "receiver": r["receiver"], "from_kassa": bool(r["from_kassa"])})
     return out
+
+
+# ---- «Предоплата» of the card (the owner 2026-12-16): a prepayment given back is no longer the order's prepayment -------------------------
+
+PREPAY_WAYS = ("card", "")              # a transfer on a card (ours or typed in «Финансах»); the cash at the point / the B2B balance are no card money
+
+
+def _group(conn, order_id: int) -> List[int]:
+    """The order (as stored in money_refund: the one the transfers count with) first, then the orders merged into it."""
+    from . import finance_dds
+    sources = finance_dds._sources(conn)
+    return [int(order_id)] + sorted(o for o, t in sources.items() if t == int(order_id) and o != int(order_id))
+
+
+def refunded_of(conn, order_id: int, receiver: Optional[str] = None) -> float:
+    """What was given back (live) of the transfers of this order's group (the order it counts with and the orders merged into it)."""
+    from . import finance_dds
+    sources = finance_dds._sources(conn)
+    target = sources.get(int(order_id), int(order_id))
+    ids = [o for o, t in sources.items() if t == target] + [target]
+    sql = "SELECT COALESCE(SUM(amount), 0) FROM money_refund WHERE deleted_at = '' AND order_id IN (%s)" % ",".join("?" * len(ids))
+    args: list = list(ids)
+    if receiver is not None:
+        sql += " AND receiver = ?"
+        args.append(receiver)
+    return round(float(conn.execute(sql, args).fetchone()[0]), 2)
+
+
+def _prepay_take(conn, order_id: int, value: float, now: str, author: str) -> Dict[str, dict]:
+    """The refund of `value`: «Сумма предоплаты» of the cards of the group (a prepayment by a card or not said) lessens by it; at 0 the tick
+    «Предоплата» is taken off (the receipt of «Получено на карту» stays, no longer bound to the prepayment: given back is not deleted). So a
+    cancelled order back in work never makes ДДС take the prepayment again. Returns what each card was ({id: {...}}) for «Отменить»."""
+    from . import order_prepay, orders
+    left, out = round(float(value), 2), {}
+    for cid in _group(conn, order_id):
+        if left < CENT:
+            break
+        row = conn.execute("SELECT prepay, prepay_amount FROM order_card WHERE id = ?", (cid,)).fetchone()
+        if row is None or not row[0] or float(row[1] or 0) < CENT:
+            continue
+        way = order_prepay.get(conn, cid)
+        if way["way"] not in PREPAY_WAYS:
+            continue
+        amount = round(float(row[1]), 2)
+        take = round(min(amount, left), 2)
+        rest = round(amount - take, 2)
+        left = round(left - take, 2)
+        mark = finance._mark(conn, cid)                  # the sum the transfers wrote (finance.sync_order): it follows the money left
+        out[str(cid)] = {"prepay": 1, "amount": amount, "way": way["way"], "receiver": way["receiver"], "receipt_id": way["receipt_id"],
+                         "full": int(way["full"]), "now": rest, "mark": mark}
+        if mark is not None and abs(float(mark.get("amount") or 0) - amount) < CENT:
+            finance._set_mark(conn, cid, dict(mark, amount=rest) if rest >= CENT else None)
+        if rest < CENT:
+            conn.execute("UPDATE order_card SET prepay = 0, prepay_amount = 0, updated_at = ? WHERE id = ?", (now, cid))
+            conn.execute("UPDATE order_prepay SET way = '', receiver = '', receipt_id = NULL, full = 0, updated_at = ?, updated_by = ? "
+                         "WHERE order_id = ?", (now, author, cid))
+            text = "Предоплата снята: %s вернули клиенту" % _money(amount)
+        else:
+            conn.execute("UPDATE order_card SET prepay_amount = ?, updated_at = ? WHERE id = ?", (rest, now, cid))
+            conn.execute("UPDATE order_prepay SET full = 0, updated_at = ?, updated_by = ? WHERE order_id = ?", (now, author, cid))
+            text = "Сумма предоплаты: %s → %s (%s вернули клиенту), частичная оплата" % (_money(amount), _money(rest), _money(take))
+        orders.add_event(conn, cid, now, author, "field", text)
+    return out
+
+
+def _prepay_back(conn, r: dict, now: str, author: str) -> None:
+    """«Отменить» of a refund: the cards it changed get «Предоплата» back as it was — unless a person changed it since (then left, said in
+    the order's journal)."""
+    from . import orders
+    try:
+        was = json.loads(r.get("prepay_was") or "{}")
+    except ValueError:
+        return
+    for cid, old in sorted(was.items()):
+        cid = int(cid)
+        row = conn.execute("SELECT prepay, prepay_amount FROM order_card WHERE id = ?", (cid,)).fetchone()
+        if row is None:
+            continue
+        now_on = old["now"] >= CENT
+        if bool(row[0]) != now_on or (now_on and abs(float(row[1] or 0) - old["now"]) >= CENT):
+            orders.add_event(conn, cid, now, author, "field", "Предоплату не вернули как была (%s): её уже изменили в карточке" % _money(old["amount"]))
+            continue
+        receipt = old.get("receipt_id")
+        if receipt and not conn.execute("SELECT 1 FROM finance_card_receipt WHERE id = ? AND deleted_at = ''", (receipt,)).fetchone():
+            receipt = None
+        conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = ?, updated_at = ? WHERE id = ?", (old["amount"], now, cid))
+        if "mark" in old:
+            finance._set_mark(conn, cid, old["mark"])
+        conn.execute("INSERT INTO order_prepay (order_id, updated_at, updated_by) VALUES (?,?,?) ON CONFLICT(order_id) DO NOTHING", (cid, now, author))
+        conn.execute("UPDATE order_prepay SET way = ?, receiver = ?, receipt_id = ?, full = ?, updated_at = ?, updated_by = ? WHERE order_id = ?",
+                     (old["way"] if receipt or old["way"] != "card" else "", old["receiver"] if receipt else "", receipt, old["full"], now, author, cid))
+        orders.add_event(conn, cid, now, author, "field", "Предоплата возвращена как была: %s (отменили «Вернули клиенту»)" % _money(old["amount"]))

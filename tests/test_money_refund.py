@@ -221,7 +221,7 @@ def test_review_305_a_partial_issue_with_its_rest_in_work_and_the_preview_limit(
     суммой больше доступной — отказ сразу."""
     conn, ids, petr, boss, keys = world
     order(conn, 1, sale=6000)
-    order(conn, 2, code="oth")
+    order(conn, 2, code="at_point")                                   # остаток в работе («На ОТХ» — уже не в работе, 2026-12-16)
     receipt(conn, "petr", 10000, order_id=1)
     conn.execute("INSERT INTO app_state (key, value) VALUES ('partial_rest:2', '{\"from\": 1}')")
     conn.commit()

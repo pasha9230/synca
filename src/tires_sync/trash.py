@@ -130,10 +130,12 @@ def delete_order(conn, card_id, now: str, author: str, only_if=None, role: Optio
             _audit(conn, now, author, "order_delete_arrived", {"order": card_id, "record": cur.lastrowid, "point": came["point"],
                                                                "pieces": came["pieces"]})
         conn.commit()
-        return cur.lastrowid
     except BaseException:
         conn.rollback()
         raise
+    from . import refund_remind                   # the client paid for the deleted order: «Вернуть клиенту» (the owner 2026-12-16)
+    refund_remind.after(conn, [int(card_id)], now)
+    return cur.lastrowid
 
 
 def restore_order(conn, record_id, now: str, author: str) -> int:
@@ -182,10 +184,12 @@ def restore_order(conn, record_id, now: str, author: str) -> int:
         conn.execute("UPDATE deleted_record SET restored_at = ?, restored_by = ? WHERE id = ?", (now, author, record_id))
         _audit(conn, now, author, "order_restore", {"order": card["id"], "record": record_id, "chats": relinked})
         conn.commit()
-        return card["id"]
     except BaseException:
         conn.rollback()
         raise
+    from . import refund_remind                   # «Вернуть клиенту» follows the order back (the owner 2026-12-16)
+    refund_remind.after(conn, [int(card["id"])], now)
+    return card["id"]
 
 
 def is_deleted_chat(conn, account_id: int, chat_id: str) -> bool:
