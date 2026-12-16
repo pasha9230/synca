@@ -437,6 +437,8 @@ def effective_settings(conn, account_id: int, settings, account_brands: bool = T
         if narrowed is not settings:
             changes["excluded_brands"] = narrowed.excluded_brands
             changes["channel_off"] = narrowed.channel_off
+            if narrowed.enabled != settings.enabled:    # «Сезоны → Своё» of the channel (2026-12-16): its added seasons
+                changes["enabled"] = narrowed.enabled
     prefix = "%d:" % account_id
     own = {key[len(prefix):]: value for key, value in settings.price_overrides.items() if key.startswith(prefix)}
     if own or settings.own_prices:                                 # only this account's own prices, never another's
