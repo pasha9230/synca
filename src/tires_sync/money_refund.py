@@ -84,6 +84,10 @@ def open_sums(conn, main_login: str = "owner", order_id: Optional[int] = None, g
         back.setdefault(target, {})
         back[target][r["receiver"]] = back[target].get(r["receiver"], 0.0) + float(r["amount"])
     sold = finance_dds._orders(conn, dict(finance_dds.settings(conn), auto_from="2000-01-01"))
+    from . import order_partial
+    rests = order_partial.origins(conn)                          # a rest of a partial issue → its first order
+    rest_stage = _stage_of(conn, set(rests))
+    busy = {first for rest, first in rests.items() if rest in rest_stage and rest_stage[rest] not in ("cancel", "return", "done", "shipped")}
     stages = _stage_of(conn, set(took))
     out = []
     for target, per in sorted(took.items()):
@@ -92,7 +96,7 @@ def open_sums(conn, main_login: str = "owner", order_id: Optional[int] = None, g
             why = "заказ удалён"
         elif stages[target] in STAGES:
             why = "заказ " + STAGES[stages[target]]
-        elif revenue >= CENT:
+        elif revenue >= CENT and target not in busy:            # a rest of its partial issue in work: the excess may be its prepayment
             why = "продано на %s" % _money(revenue)
         else:
             continue                                             # an order in work: its money is still its prepayment
@@ -115,6 +119,25 @@ def open_sums(conn, main_login: str = "owner", order_id: Optional[int] = None, g
     return sorted(out, key=lambda x: (-x["available"], x["order_id"]))
 
 
+def check_covered(conn, order_id, receiver: str) -> None:
+    """After a transfer of «Получено на карту» is changed or deleted (finance.update_receipt / delete_receipt): what the receiver still has
+    on the card for the order (and the orders merged into it, from «Считать с») is never below what he gave back — else refused."""
+    from . import finance_dds, money_cash
+    sources = finance_dds._sources(conn)
+    target = sources.get(int(order_id), int(order_id))
+    ids = [o for o, t in sources.items() if t == target] + [target]
+    marks = ",".join("?" * len(ids))
+    back = float(conn.execute("SELECT COALESCE(SUM(amount), 0) FROM money_refund WHERE deleted_at = '' AND receiver = ? AND order_id IN (%s)"
+                              % marks, [receiver] + ids).fetchone()[0])
+    if back < CENT:
+        return
+    took = float(conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND receiver = ? AND day >= ? "
+                              "AND order_id IN (%s)" % marks, [receiver, money_cash.settings(conn)["start"]] + ids).fetchone()[0])
+    if took < back - CENT:
+        raise CashError("По заказу №%d отмечено «Вернули клиенту» %s: на карте останется меньше. Сначала отмените «Вернули клиенту» "
+                        "(«Финансы → Деньги»)." % (target, _money(back)))
+
+
 def available(conn, order_id: int, receiver: str, main_login: str = "owner") -> Optional[dict]:
     return next((x for x in open_sums(conn, main_login, order_id=int(order_id)) if x["receiver"] == receiver), None)
 
@@ -126,6 +149,8 @@ def preview(conn, order_id, receiver, amount, from_kassa, main_login: str = "own
     if item is None:
         raise CashError("По этому заказу нечего возвращать: деньги уже засчитаны в продажу или возвращены.")
     value = check_amount(amount)
+    if value > item["available"] + CENT:
+        raise CashError("Больше, чем можно вернуть: %s." % _money(item["available"]))
     kassa_side = bool(from_kassa) or item["kind"] == "kassa"
     if kassa_side:
         k = money_cash.settings(conn)
@@ -165,6 +190,7 @@ def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: 
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                       # counted and written under one lock: a double press never twice
     try:
+        check_refund_day(conn, day, today, cfg)           # again under the lock: a period closed meanwhile refuses
         item = available(conn, oid, key, main_login)
         if item is None:
             raise CashError("По заказу №%d нечего возвращать от этого получателя: деньги засчитаны в продажу, уже возвращены или заказ ещё в работе."
@@ -217,9 +243,17 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
     ctx = money_cash._context(conn, main_login)
     rc, login_owner = ctx["rc"], ctx["login_owner"]
     found = money_cash.roles(conn, main_login)
+    from . import finance_dds
+    sources = finance_dds._sources(conn)
+    first: Dict[tuple, str] = {}
+    for oid, receiver, day in conn.execute("SELECT order_id, receiver, MIN(day) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NOT NULL "
+                                           "GROUP BY order_id, receiver"):
+        k = (sources.get(int(oid), int(oid)), receiver)
+        first[k] = min(first.get(k, day), day)
     out = []
     for r in rows:
-        auto = None if finance_recipients.closed_before_auto(conn, r["day"]) else rc["auto"]
+        took_day = first.get((sources.get(int(r["order_id"]), int(r["order_id"])), r["receiver"]), r["day"])
+        auto = None if finance_recipients.closed_before_auto(conn, took_day) else rc["auto"]
         wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
         if r["from_kassa"] and money_cash._receiver_role(found, r["receiver"])["kind"] != "kassa":
             wallet = fl.COMMON                                   # a debtor's money given back by Касса: out of «Общая касса»

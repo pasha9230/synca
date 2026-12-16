@@ -195,3 +195,39 @@ def test_the_page_the_confirmation_and_the_function(tmp_path):
          back_order="5")
     assert debt(conn, "anna") == 300
     assert "data-card-refunds" in owner.get("/orders/5").get_data(as_text=True)
+
+
+def test_review_305_a_transfer_is_never_cut_below_what_was_given_back(world):
+    """Ревью #305: перевод, по которому вернули клиенту, нельзя удалить или уменьшить ниже возвращённого — сначала «Отменить»."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    receipt(conn, "petr", 5000, order_id=1)
+    rid = finance.list_receipts(conn, "2026-12-01", "2026-12-31")[0]["id"]
+    names = lambda key: key                                                  # noqa: E731
+    refund(conn, 1, "petr", 4000)
+    with pytest.raises(finance.FinanceError, match="Сначала отмените"):
+        finance.delete_receipt(conn, rid, NOW, "t", names)
+    conn.rollback()
+    with pytest.raises(finance.FinanceError, match="Сначала отмените"):
+        finance.update_receipt(conn, rid, "2026-12-05", "petr", "3000", "1", "", NOW, "t", {"petr"}, names)
+    conn.rollback()
+    finance.update_receipt(conn, rid, "2026-12-05", "petr", "4000", "1", "", NOW, "t", {"petr"}, names)    # не ниже возвращённого — можно
+    conn.commit()
+    assert debt(conn, "petr") == 0
+
+
+def test_review_305_a_partial_issue_with_its_rest_in_work_and_the_preview_limit(world):
+    """Ревью #305: у заказа частичной выдачи остаток ещё в работе — лишнее на карте = предоплата остатка, вернуть нельзя; «Дальше» с
+    суммой больше доступной — отказ сразу."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, sale=6000)
+    order(conn, 2, code="oth")
+    receipt(conn, "petr", 10000, order_id=1)
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('partial_rest:2', '{\"from\": 1}')")
+    conn.commit()
+    assert mr.open_sums(conn) == []
+    conn.execute("UPDATE order_card SET stage_id = (SELECT stage_id FROM order_card WHERE id = 1) WHERE id = 2")
+    conn.commit()
+    assert mr.open_sums(conn)[0]["available"] == 4000
+    with pytest.raises(finance.FinanceError, match="Больше, чем можно вернуть"):
+        mr.preview(conn, 1, "petr", "4500", False)

@@ -515,6 +515,9 @@ def why_not_unmerge(conn, into_order) -> Optional[str]:
             (into_order,) + orders.OTH_MARKS + (found["at"],)).fetchone() or conn.execute(
             "SELECT 1 FROM oth_return WHERE order_id = ? AND qty > 0", (into_order,)).fetchone():
         return "Заказ после объединения был на «На ОТХ»: его шины стали складом ОТХ, разъединить нельзя."
+    mine = [int(into_order)] + [r[0] for r in conn.execute("SELECT order_id FROM order_merge_source WHERE merge_id = ?", (found["id"],))]
+    if conn.execute("SELECT 1 FROM money_refund WHERE deleted_at = '' AND order_id IN (%s) LIMIT 1" % ",".join("?" * len(mine)), mine).fetchone():
+        return "По заказу отмечено «Вернули клиенту»: сначала отмените эту отметку («Финансы → Деньги»), потом разъединяйте."
     state = conn.execute("SELECT state FROM webmim_create WHERE order_id = ?", (into_order,)).fetchone()
     if _placed(conn, into_order) or (state and state[0] != "refused"):
         return "Заказ уже оформлен в WebMIM или 4 Точках после объединения: разъединить нельзя."
