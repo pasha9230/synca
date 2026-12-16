@@ -417,6 +417,8 @@ def register(app):
                 handoff = handoff_of(row)
                 if handoff is None:
                     skip("это не переданный клиент")
+                elif handoff["id"] not in shown:                        # a handoff come after the page was opened: never by the tick
+                    skip("пришло после открытия страницы")
                 elif mgr.take(conn, handoff["order_id"], "вручную (массово)", login, now):
                     done += 1
                 else:
