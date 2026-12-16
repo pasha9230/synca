@@ -289,9 +289,11 @@ def check_order(conn, value) -> Optional[int]:
 
 
 def order_total(conn, order_id) -> float:
-    """What was got on cards for the order (the rows not deleted)."""
+    """What was got on cards for the order (the rows not deleted), less what was given back to the client of it («Вернули клиенту»,
+    2026-12-16: no longer the order's money)."""
     row = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (order_id,)).fetchone()
-    return round(row[0] or 0.0, 2)
+    back = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM money_refund WHERE order_id = ? AND deleted_at = ''", (order_id,)).fetchone()
+    return round(max(0.0, (row[0] or 0.0) - (back[0] or 0.0)), 2)
 
 
 def _receipt_text(conn, r: dict, names) -> str:
@@ -464,7 +466,7 @@ def card_info(conn, order_id) -> Optional[dict]:
     total = round(sum(r["amount"] for r in rows), 2)
     row = conn.execute("SELECT prepay_amount FROM order_card WHERE id = ?", (order_id,)).fetchone()
     prepay = float(row[0] or 0) if row else 0.0
-    return {"total": total, "rows": rows, "prepay": prepay, "mismatch": abs(prepay - total) >= CENT}
+    return {"total": total, "rows": rows, "prepay": prepay, "mismatch": abs(prepay - order_total(conn, order_id)) >= CENT}   # less «Вернули клиенту»
 
 
 def find_orders(conn, text: str, limit: int = 10) -> List[dict]:

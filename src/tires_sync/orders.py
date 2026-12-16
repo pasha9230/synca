@@ -1814,6 +1814,8 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
         order_autosale.on_enter(conn, card_id, now, author)
     from . import order_call                     # an order without an Avito chat: «Позвонить…» to its responsible (the owner 2026-11-12)
     order_call.moved(conn, card_id, card["stage"].get("code"), stage["code"], now, make=fire_rules)
+    from . import refund_remind                  # the client paid and the order left work / came back (the owner 2026-12-16)
+    refund_remind.after(conn, [card_id], now)
     if fire_rules and stored is not None:
         _fire_rules(conn, stored, now, ())      # the rules of «На ОТХ» are the record's; none of «Отмена»: the client is written nothing
     elif fire_rules:

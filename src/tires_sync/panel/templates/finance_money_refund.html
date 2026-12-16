@@ -7,7 +7,7 @@
 <header class="page-head"><div><h1>Вернули клиенту</h1></div></header>
 {% set ftab, mtab = "money", "kassa" %}{% include "_finance_tabs.html" %}
 {% set back_fields %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back_order" value="{{ order_id if order_id is not none else '' }}"><input type="hidden" name="back_receiver" value="{{ group }}">{% endset %}
-<p class="small muted">{% if order_id is not none %}Заказ <a href="/orders/{{ order_id }}">№{{ order_id }}</a>. {% elif group %}{{ label }}. {% endif %}Деньги, которые клиент перевёл на карту по заказу, а заказ отменили, удалили или вернули поставщику (или продали дешевле, чем перевели). Вернул тот, кто принял, — его долг кассе уменьшится. Вернули из кассы — касса уменьшится, долг принявшего останется. В прибыль и деление прибыли возврат не идёт. <a href="/finance/money">← Деньги</a></p>
+<p class="small muted">{% if order_id is not none %}Заказ <a href="/orders/{{ order_id }}">№{{ order_id }}</a>. {% elif group %}{{ label }}. {% endif %}Деньги, которые клиент перевёл на карту по заказу, а заказ отменили, удалили, перевели на ОТХ или на возврат поставщику (или продали дешевле, чем перевели). Если клиент платил предоплату — галочка «Предоплата» в заказе снимается. Вернул тот, кто принял, — его долг кассе уменьшится. Вернули из кассы — касса уменьшится, долг принявшего останется. В прибыль и деление прибыли возврат не идёт. <a href="/finance/money">← Деньги</a></p>
 
 {% if confirm %}<section class="card card-body" data-refund-confirm>
 <h2>Проверьте</h2>

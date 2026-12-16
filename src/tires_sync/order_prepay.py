@@ -171,9 +171,10 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
     if way == "card":
         if receiver not in receivers and receiver != was["receiver"]:
             raise PrepayError("Кто получил: выберите из списка получателей.")
-        others = conn.execute("SELECT COUNT(*) FROM finance_card_receipt WHERE order_id = ? AND deleted_at = '' AND id != ?",
+        from . import money_refund                                  # given back to the client (2026-12-16): no longer the order's money
+        others = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE order_id = ? AND deleted_at = '' AND id != ?",
                               (order_id, was["receipt_id"] or 0)).fetchone()[0]
-        if others:
+        if float(others) - money_refund.refunded_of(conn, order_id) >= CENT:
             raise PrepayError("По заказу уже есть «Получено на карту» в «Финансах»: кто получил — указан там.")
         mine = None
         if was["receipt_id"]:
@@ -185,9 +186,12 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
             got = finance.add_receipt(conn, today, receiver, "%.2f" % amount, str(order_id), RECEIPT_COMMENT, now, author,
                                       receivers | {receiver}, names, add_paid=full)
             _put(conn, order_id, now, author, receipt_id=got["id"])
-        elif mine["receiver"] != receiver or abs(mine["amount"] - amount) >= CENT:
-            finance.update_receipt(conn, mine["id"], mine["day"], receiver, "%.2f" % amount, str(order_id), mine["comment"], now, author,
-                                   receivers | {receiver}, names)
+        else:
+            # a part given back to the client («Вернули клиенту», 2026-12-16) stays on the transfer: the card's sum is what is left of it
+            back = money_refund.refunded_of(conn, order_id, mine["receiver"])
+            if mine["receiver"] != receiver or abs(mine["amount"] - amount - back) >= CENT:
+                finance.update_receipt(conn, mine["id"], mine["day"], receiver, "%.2f" % (amount + back), str(order_id), mine["comment"], now,
+                                       author, receivers | {receiver}, names)
     elif receiver and way != "card":
         receiver = ""
     _put(conn, order_id, now, author, way=way, receiver=receiver if way == "card" else "", full=int(full))

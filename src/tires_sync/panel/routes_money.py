@@ -205,6 +205,8 @@ def register(app) -> None:
             conn.rollback()
             flash(str(err), "error")
             return _refund_page(conn, order_id, group, status=400)
+        from .. import refund_remind                                 # the task «Вернуть клиенту» follows (closes when nothing is left)
+        refund_remind.after(conn, [int(str(args[0]).strip().lstrip("№"))], local_iso(), main)
         flash("Записано: вернули клиенту.", "ok")
         return redirect(_refund_back(order_id, group))
 
@@ -221,8 +223,10 @@ def register(app) -> None:
         conn = get_conn()
         order_id, group = _refund_target({"order": request.form.get("back_order", ""), "receiver": request.form.get("back_receiver", "")})
         try:
-            money_refund.cancel_refund(conn, row_id, local_iso(), author())
+            undone = money_refund.cancel_refund(conn, row_id, local_iso(), author())
             conn.commit()
+            from .. import refund_remind
+            refund_remind.after(conn, [undone["order_id"]], local_iso(), current_app.config["AUTHOR"])
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err), "error")
