@@ -86,6 +86,12 @@ def register(app) -> None:
             names = _names(get_conn())
             for r in info["rows"]:
                 r["who"] = names(r["receiver"])
+            from .. import money_refund                          # «Вернули клиенту» (2026-12-16): what was given back, what may be
+            info["refunds"] = money_refund.of_order(get_conn(), card_id)
+            for r in info["refunds"]:
+                r["who"] = "из кассы" if r["from_kassa"] else names(r["receiver"])
+            info["refund_open"] = round(sum(x["available"] for x in money_refund.open_sums(get_conn(), current_app.config["AUTHOR"],
+                                                                                           order_id=card_id)), 2)
         return info
     app.jinja_env.globals["card_receipts"] = card_receipts
 
