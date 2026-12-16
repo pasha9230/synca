@@ -290,10 +290,11 @@ def check_order(conn, value) -> Optional[int]:
 
 def order_total(conn, order_id) -> float:
     """What was got on cards for the order (the rows not deleted), less what was given back to the client of it («Вернули клиенту»,
-    2026-12-16: no longer the order's money)."""
+    2026-12-16: no longer the order's money) — of merged orders, its part of the group's refunds (money_refund.allocated, variant «а»)."""
     row = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (order_id,)).fetchone()
-    back = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM money_refund WHERE order_id = ? AND deleted_at = ''", (order_id,)).fetchone()
-    return round(max(0.0, (row[0] or 0.0) - (back[0] or 0.0)), 2)
+    from . import money_refund
+    back = sum(money_refund.allocated(conn, int(order_id)).values()) if order_id not in (None, "") else 0.0
+    return round(max(0.0, (row[0] or 0.0) - back), 2)
 
 
 def _receipt_text(conn, r: dict, names) -> str:

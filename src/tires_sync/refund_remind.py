@@ -1,5 +1,5 @@
 """«Вернуть клиенту» by itself (the owner 2026-12-16: «уменьши ручной труд и человеческий фактор»): an order whose client paid (a transfer on
-a card — the payment at «Выполнено», more rarely a prepayment) went to «Отмена», was deleted, went to «На ОТХ», «Согласование возврата»,
+a card — the payment at «Выполнено», more rarely a prepayment; or a prepayment left in cash at the point, 2026-12-16) went to «Отмена», was deleted, went to «На ОТХ», «Согласование возврата»,
 «На возврат», «Вернули поставщику», or its sale was reversed — and what may be given back (money_refund.open_sums) is above 0: ONE task
 «Вернуть клиенту N ₽» to the order's responsible of the office (else the owner) with the link to «Вернули клиенту», and a row of that
 person's bell. One per order (app_state KEY → the task); its sum follows what is left. Closed by itself («система», done) once nothing is
@@ -38,10 +38,17 @@ def due(conn, main_login: str, targets: Optional[Iterable[int]] = None) -> Dict[
                                                   (order_prepay.RECEIPT_COMMENT,))}
     out: Dict[int, dict] = {}
     for x in items:
-        got = out.setdefault(x["order_id"], {"amount": 0.0, "left": x["left"], "why": x["why"], "who": []})
-        got["amount"] = round(min(got["left"], got["amount"] + x["available"]), 2)
-        way = "предоплата переводом на карту" if (x["order_id"], x["receiver"]) in prepaid else "перевод на карту"
+        got = out.setdefault(x["order_id"], {"amount": 0.0, "why": x["why"], "who": [], "ways": {}})
+        part = got["ways"].setdefault(x.get("way", ""), {"left": x["left"], "sum": 0.0})     # a transfer / the cash: each its own «left»
+        part["sum"] = round(min(part["left"], part["sum"] + x["available"]), 2)
+        got["amount"] = round(sum(p["sum"] for p in got["ways"].values()), 2)
+        if x.get("way") == money_refund.CASH:
+            way = "предоплата наличными, оставлена на точке"
+        else:
+            way = "предоплата переводом на карту" if (x["order_id"], x["receiver"]) in prepaid else "перевод на карту"
         got["who"].append((x["label"], x["available"], way))
+    for v in out.values():
+        v.pop("ways")
     return {k: v for k, v in out.items() if v["amount"] >= CENT}
 
 
@@ -106,15 +113,19 @@ def _close(conn, task_id: int, now: str, why: str) -> None:
 
 
 def _targets(conn, order_ids: Iterable[int]) -> set:
-    """The orders the transfers of these count with; only those with a transfer on a card or an open task of ours (else nothing to do)."""
+    """The orders the transfers of these count with; only those with a transfer on a card, a prepayment left in cash at the point (or its
+    refund) or an open task of ours (else nothing to do)."""
     from . import finance_dds
     sources = finance_dds._sources(conn)
     out = set()
     for oid in order_ids:
         target = sources.get(int(oid), int(oid))
         ids = [o for o, t in sources.items() if t == target] + [target]
-        if conn.execute("SELECT 1 FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s) LIMIT 1" % ",".join("?" * len(ids)),
-                        ids).fetchone() or open_task(conn, target):
+        marks = ",".join("?" * len(ids))
+        if conn.execute("SELECT 1 FROM finance_card_receipt WHERE deleted_at = '' AND order_id IN (%s) LIMIT 1" % marks, ids).fetchone() \
+                or conn.execute("SELECT 1 FROM order_prepay WHERE way = 'cash' AND order_id IN (%s) LIMIT 1" % marks, ids).fetchone() \
+                or conn.execute("SELECT 1 FROM money_refund WHERE way = 'cash' AND deleted_at = '' AND order_id IN (%s) LIMIT 1" % marks,
+                                ids).fetchone() or open_task(conn, target):
             out.add(target)
         if target != int(oid) and open_task(conn, int(oid)):        # merged since: its task closes, the merged order gets one
             out.add(int(oid))

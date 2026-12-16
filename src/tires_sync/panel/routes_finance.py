@@ -103,7 +103,10 @@ def register(app) -> None:
         items = money_refund.open_sums(get_conn(), current_app.config["AUTHOR"], order_id=card_id)
         if not items:
             return None
-        left = round(min(items[0]["left"], sum(x["available"] for x in items)), 2)
+        ways: dict = {}                                                   # a transfer / the cash at the point: each its own «left»
+        for x in items:
+            ways.setdefault(x["way"], {"left": x["left"], "sum": 0.0})["sum"] += x["available"]
+        left = round(sum(min(w["left"], w["sum"]) for w in ways.values()), 2)
         return {"took": round(sum(x["took"] for x in items), 2), "left": left, "why": items[0]["why"]}
     app.jinja_env.globals["refund_due"] = refund_due
 
