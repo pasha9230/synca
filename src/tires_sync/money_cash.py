@@ -315,7 +315,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
-        ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — вернуть клиенту" % (c["order_id"], c["why"]),
+        ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — %s" % (
+                     c["order_id"], c["why"], "клиенту вернула касса" if c.get("by_kassa", 0) >= c["amount"] - CENT else "вернуть клиенту"),
                  "order_id": c["order_id"], "amount": round(c["amount"], 2), "id": c["order_id"], "src": "cash_prepay", "cash": True} for c in kept]
         ops += [{"day": r["day"], "what": "Вернули клиенту%s: заказ №%d, %s%s" % (" наличные предоплаты" if r["way"] == money_refund.CASH else "",
                                                                              r["order_id"], _money(r["amount"]),
@@ -464,7 +465,9 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
                 line = IN_CARD
         elif r["src"] == "refund":
             # «Вернули клиенту» (2026-12-16): from Касса — Касса lessens; given back by the one who took it — his debt lessens, not Касса
-            if r.get("from_kassa") and into:
+            if r.get("from_kassa") and r.get("cash"):              # the point's cash given back by Касса (2026-12-17): a transfer out of it
+                out.append({"line": OUT_REFUND, "amount": -round(float(r["amount"]), 2), "row": r})
+            elif r.get("from_kassa") and into:
                 out.append({"line": OUT_REFUND, "amount": round(float(r["amount"]), 2), "row": r})     # «приход» below 0: already signed
             continue
         elif r["src"] == "handover":

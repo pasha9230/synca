@@ -14,7 +14,10 @@ client.
 - The day: not after today, not before «Считать с», not in a closed period (finance.check_open). «Отменить» while the period is open.
 - A prepayment left in CASH at the point (order_prepay «cash», the owner 2026-12-16) of such an order: the same — the task, the plaque, the
   button. The point keeps the client's cash (ДДС takes it only with a sale): until given back it is the point's debt to Касса (cash_debts
-  → money_cash.debtors), given back by the point from it — the debt lessens; never a row of ДДС, never Касса, never the split.
+  → money_cash.debtors), given back by the point from it — the debt lessens; never a row of ДДС, never Касса, never the split. Or (the
+  owner 2026-12-17) the point handed that cash over to Касса («Сдал в кассу») and Касса gave it back: «Кто вернул: Касса» — the point's
+  debt for it stays as it was (its hand-over pays it), Касса lessens (a transfer of ДДС «Общая касса» → the point's wallet: the cash
+  leaves Касса, no income nor expense), «Касса должна точке» never comes; the split — the same.
 - The orders merged (the owner 2026-12-16, variant «а»): the refunds count for the whole group (allocated): a transfer of a merged order
   changed after a refund never brings «Предоплата» back nor a second income into ДДС.
 The function «cash_refund» of «Роли и права» (the administrator by default), as «Сдал в кассу». Nothing written before is rewritten."""
@@ -251,18 +254,25 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
     """For «Должны кассе» (money_cash.debtors): the client's cash a point keeps for an order no longer in work (the owner 2026-12-16: given
     back, it lessens the point's debt — so it is the point's debt until then). [{receiver (the point), order_id, day, amount, why}]: while
     the order is not in work — what the client left there less what the sale took (at least what was given back); back in work — only what
-    was given back (its refunds then make 0). The refunds themselves are money_cash's rows «Вернули клиенту». Of the days up to `end`."""
+    was given back (its refunds then make 0). The refunds themselves are money_cash's rows «Вернули клиенту» — those by Касса (2026-12-17)
+    never lessen the point's debt (its hand-over «Сдал в кассу» pays it; `by_kassa`: what Касса gave back). Of the days up to `end`."""
     if not _any_cash(conn):
         return []                                                # no cash prepayment at all (most bases): nothing is counted
     from . import money_cash
     cfg = money_cash.settings(conn)
     first_back: Dict[tuple, str] = {}
+    by_kassa: Dict[tuple, float] = {}
     for r in refunds(conn, way=CASH):
         k = (int(r["order_id"]), r["receiver"])
         first_back[k] = min(first_back.get(k, r["day"]), r["day"])
+        if r["from_kassa"]:
+            by_kassa[k] = by_kassa.get(k, 0.0) + float(r["amount"])
     from . import finance_dds
     sources = finance_dds._sources(conn)
     first = {(sources.get(o, o), rec): d for (o, rec), d in first_back.items()}
+    kassa_back: Dict[tuple, float] = {}
+    for (o, rec), v in by_kassa.items():
+        kassa_back[(sources.get(o, o), rec)] = kassa_back.get((sources.get(o, o), rec), 0.0) + v
     out = []
     for s in _state(conn, main_login):
         if not s["cash"]:
@@ -280,7 +290,7 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
             if day > end:
                 continue
             out.append({"receiver": receiver, "order_id": s["order_id"], "day": day, "amount": owed,
-                        "why": s["why"] or "заказ снова в работе"})
+                        "why": s["why"] or "заказ снова в работе", "by_kassa": round(kassa_back.get((s["order_id"], receiver), 0.0), 2)})
     return out
 
 
@@ -322,7 +332,7 @@ def preview(conn, order_id, receiver, amount, from_kassa, main_login: str = "own
     value = check_amount(amount)
     if value > item["available"] + CENT:
         raise CashError("Больше, чем можно вернуть: %s." % _money(item["available"]))
-    kassa_side = item["way"] != CASH and (bool(from_kassa) or item["kind"] == "kassa")
+    kassa_side = bool(from_kassa) or (item["way"] != CASH and item["kind"] == "kassa")
     if kassa_side:
         k = money_cash.settings(conn)
         now = money_cash.kassa(conn, k["start"], "2100-01-01", "", main_login)["after"]
@@ -348,8 +358,8 @@ def check_refund_day(conn, day, today: str, cfg: Optional[dict] = None) -> str:
 def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: str, author: str, today: str, main_login: str = "owner",
                way: str = "") -> int:
     """«Вернули клиенту»: never more than may be given back (open_sums), never a day after today, before the counting starts or in a
-    closed period. `way` CASH: the prepayment left in cash at the point, given back by the point (never from Касса). Not committed: the
-    caller commits."""
+    closed period. `way` CASH: the prepayment left in cash at the point, given back by the point (`from_kassa`: by Касса, the point having
+    handed it over — 2026-12-17). Not committed: the caller commits."""
     from . import money_cash
     cfg = money_cash.settings(conn)
     try:
@@ -372,12 +382,12 @@ def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: 
                             % oid)
         if value > item["available"] + CENT:
             raise CashError("Больше, чем можно вернуть: %s." % _money(item["available"]))
-        kassa_side = way != CASH and (bool(from_kassa) or item["kind"] == "kassa")
+        kassa_side = bool(from_kassa) or (way != CASH and item["kind"] == "kassa")
         was = _prepay_take(conn, oid, value, now, author, way, point_key=key if way == CASH else None)
         cur = conn.execute("INSERT INTO money_refund (day, order_id, receiver, from_kassa, amount, comment, author, created_at, prepay_was, way) "
                            "VALUES (?,?,?,?,?,?,?,?,?,?)", (day, oid, key, 1 if kassa_side else 0, value, note, author, now,
                                                             json.dumps(was, ensure_ascii=False) if was else "", way))
-        whom = "из кассы" if kassa_side else ("вернула точка %s из наличных предоплаты" % item["label"] if way == CASH else "вернул(а) " + item["label"])
+        whom = ("из кассы (наличные предоплаты точки %s, сданные в кассу)" % item["label"] if way == CASH else "из кассы") if kassa_side else ("вернула точка %s из наличных предоплаты" % item["label"] if way == CASH else "вернул(а) " + item["label"])
         text = "Вернули клиенту: заказ №%d — %s, %s, %s%s" % (oid, _money(value), _ru_day(day), whom, (" · " + note) if note else "")
         _event(conn, now, author, "money", cur.lastrowid, "refund", text)
         if conn.execute("SELECT 1 FROM order_card WHERE id = ?", (oid,)).fetchone():
@@ -414,9 +424,10 @@ def of_order(conn, order_id: int) -> List[dict]:
 def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[dict]:
     """The refunds as rows of ДДС (finance_ledger.entries): «приход» below 0 — out of the wallet the transfer lies in (given back by the
     receiver) or of «Общая касса» (from Касса; the holder's own card — his wallet). The cash left at the point never came into ДДС (it
-    comes with the sale only): its refunds are no rows."""
+    comes with the sale only): its refunds by the point are no rows; given back by Касса (2026-12-17) — a transfer «Общая касса» → the
+    wallet of the point (where its hand-over came from): no income, Касса lessens."""
     from . import finance_ledger as fl, finance_recipients, money_cash
-    rows = refunds(conn, start, end, way="")
+    rows = refunds(conn, start, end, way="") + [r for r in refunds(conn, start, end, way=CASH) if r["from_kassa"]]
     if not rows:
         return []
     ctx = money_cash._context(conn, main_login)
@@ -431,6 +442,14 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
         first[k] = min(first.get(k, day), day)
     out = []
     for r in rows:
+        if r["way"] == CASH:                                     # the point's cash given back by Касса (2026-12-17): it leaves Касса
+            auto = None if finance_recipients.closed_before_auto(conn, r["day"]) else rc["auto"]
+            wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
+            out.append({"src": "refund", "id": r["id"], "day": r["day"], "kind": "transfer", "amount": round(float(r["amount"]), 2),
+                        "article": ARTICLE, "account": "", "from": fl.COMMON, "to": wallet, "order_id": r["order_id"], "comment": r["comment"],
+                        "file_id": None, "author": r["author"], "in_dds": True, "note": "«Вернули клиенту» из кассы: наличные предоплаты точки",
+                        "receiver": r["receiver"], "from_kassa": True, "cash": True})
+            continue
         took_day = first.get((sources.get(int(r["order_id"]), int(r["order_id"])), r["receiver"]), r["day"])
         auto = None if finance_recipients.closed_before_auto(conn, took_day) else rc["auto"]
         wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
