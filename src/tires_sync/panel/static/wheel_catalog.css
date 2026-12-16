@@ -21,3 +21,4 @@
 .wheel-columns-form label { display: block; padding: 5px 0; white-space: nowrap; font-weight: normal; }
 @media(max-width:400px){.wheel-parameters{grid-template-columns:minmax(0,1fr)}}
 .wheel-actions{gap:6px;align-items:stretch}.wheel-actions .btn{justify-content:center;width:172px;margin-left:auto}
+.wheel-more summary{width:fit-content;margin-inline:auto}   /* «Все фильтры» only as wide as its words: «Подбор по авто» and «Сбросить фильтры» beside it, not over it (2026-12-16) */

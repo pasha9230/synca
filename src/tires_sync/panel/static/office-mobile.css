@@ -115,6 +115,7 @@
   body.ofc .table-wrap{border-top:0}
   body.ofc table.m-cards,body.ofc table.m-cards>tbody,body.ofc table.m-cards>tfoot,body.ofc table.m-cards>tbody>tr,body.ofc table.m-cards>tfoot>tr{display:block;width:100%}
   body.ofc table.m-cards{font-size:var(--fs-md)}
+  body.ofc .pt-scroll:has(>table.m-cards){overflow:visible}
   body.ofc table.m-cards>thead{display:block}
   body.ofc table.m-cards>thead>tr{display:flex;flex-wrap:wrap;gap:var(--s-2)}
   body.ofc table.m-cards>thead>tr:not(:last-child){display:none}
