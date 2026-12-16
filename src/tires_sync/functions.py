@@ -71,6 +71,7 @@ FUNCS = (
                                                                                                   "b2b_cash_undo")),
     _export("export_b2b", "B2B", "B2B-клиенты и «Ждут оплаты»"),
     _export("export_finance", "Финансы и аналитика", "финансы (журнал, ДДС, раздел прибыли, продажи, отчёт)"),
+    _export("export_analytics", "Финансы и аналитика", "«Продажи и воронка» и «Юнит-экономика» (таблицы)"),
     _export("export_dashboard", "Финансы и аналитика", "графики Дашборда"),
     _export("export_payouts", "Финансы и аналитика", "«Пункты выдачи»"),
     _export("export_ads", "Финансы и аналитика", "«Аналитика рекламы»"),
@@ -90,12 +91,14 @@ EXPORT_ENDPOINT: Dict[str, str] = {
     "b2b_export_file": "export_b2b", "b2b_waiting_export": "export_b2b", "finance_ledger_export": "export_finance",
     "finance_dds_export": "export_finance", "finance_split_export": "export_finance", "economics_sales_export": "export_finance",
     "orders_report_export": "export_finance", "finance_dash_export": "export_dashboard", "points_payouts_export": "export_payouts",
+    "points_analytics_export": "export_payouts", "analytics_export": "export_analytics", "economics_export": "export_analytics",
+    "economics_funnel_export": "export_analytics",
     "ads_analytics_export": "export_ads", "reviews_export_file": "export_reviews", "shop_export_file": "export_shop",
     "shop_orders_export": "export_shop"}
 
 # the window «Выгрузить» of a page (export_view.window): the section of its export_any.Spec → the function (the first prefix that fits; none overlap)
 SPEC_FN = (("orders", "export_orders"), ("km_", "export_km"), ("catalog", "export_catalog"), ("prices", "export_prices"),
-           ("stock", "export_stock"), ("clients", "export_clients"), ("b2b_", "export_b2b"), ("fin_", "export_finance"),
+           ("stock", "export_stock"), ("clients", "export_clients"), ("b2b_", "export_b2b"), ("fin_", "export_finance"), ("anl_", "export_analytics"),
            ("dash_", "export_dashboard"), ("payouts", "export_payouts"), ("ads", "export_ads"), ("reviews", "export_reviews"),
            ("shop_", "export_shop"))
 

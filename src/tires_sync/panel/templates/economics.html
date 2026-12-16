@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% from "_ui.html" import icon %}
 {% block title %}Юнит-экономика · Tires Sync{% endblock %}
 {% block content %}
@@ -36,6 +37,7 @@
 
 <section class="card">
 <div class="card-head"><h3>По брендам</h3><span class="sub">нажмите на бренд, чтобы увидеть его позиции</span></div>
+{% if xport %}<div class="row" style="justify-content:flex-end;padding:0 var(--s-5) var(--s-2)">{{ export_button(xport, cls="btn btn--secondary btn--sm") }}</div>{% endif %}
 <div class="table-wrap"><table class="table table--plain table--econ">
 <thead><tr><th>Бренд</th><th class="num">Объявлений</th><th class="num">Остаток, шт.</th><th class="num">Выручка на остатках</th><th class="num">Прибыль на остатках</th><th class="num">Маржа от прайса</th><th class="num">Продано за 30 дней</th><th class="num">Прибыль по факту</th><th class="num">Без условий</th></tr></thead>
 <tbody>{% for b in brands %}<tr{% if not b.in_feed %} class="muted"{% endif %}><td class="strong"><a href="/economics/brand?brand={{ b.brand|urlencode }}{% if query %}&{{ query }}{% endif %}">{{ brand_label(b.brand) }}</a>{% if not b.in_feed %} <span class="badge badge--neutral">не публикуется</span>{% endif %}</td>

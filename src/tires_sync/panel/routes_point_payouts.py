@@ -143,23 +143,23 @@ def register(app) -> None:
         found = point_payouts.items(conn, start, end, point_id, report)
         return today, names, point_id, default_from, start, end, pay, tab, report, found
 
-    EXPORTS = ("due", "adjust", "cash", "history")
+    EXPORTS = ("due", "waiting", "adjust", "cash", "history")
 
     def _xport(tab, start, end, point_id, pay, cs):
-        """The window «Выгрузить» of the tab shown (none on «К начислению»): its period, point and filter go along."""
+        """The window «Выгрузить» of the tab shown: its period, point and filter go along."""
         if tab not in EXPORTS:
             return None
-        from .. import payouts_export as px
+        from .. import analytics_export, payouts_export as px
         from . import export_view
-        spec = {"due": px.ITEMS, "adjust": px.ADJUST, "cash": px.CASH, "history": px.HISTORY}[tab]
+        spec = {"due": px.ITEMS, "waiting": analytics_export.WAITING, "adjust": px.ADJUST, "cash": px.CASH, "history": px.HISTORY}[tab]
         pairs = [("tab", tab), ("from", start), ("to", end)] + ([("p", point_id)] if point_id else []) + [("pay", pay)] + ([("cs", cs)] if tab == "cash" else [])
         return export_view.window(spec, PAGE + "/export", pairs)
 
     @app.route(PAGE + "/export")
     @login_required
     def points_payouts_export():
-        """«Выгрузить» (export_any, the owner 2026-12-10): the rows of a tab (`tab`: due, adjust, cash, history) as the page lists them."""
-        from .. import payouts_export as px
+        """«Выгрузить» (export_any, the owner 2026-12-10): the rows of a tab (`tab`: due, waiting, adjust, cash, history) as the page lists them."""
+        from .. import analytics_export, payouts_export as px
         from . import export_view
         conn = get_conn()
         today, names, point_id, default_from, start, end, pay, tab, report, found = _base(conn)
@@ -170,6 +170,10 @@ def register(app) -> None:
                 shown, cards = _shown(found, pay), {}
                 _cards(conn, {e["order"] for e in shown if e["order"]}, cards)
                 return export_view.send(px.ITEMS, lambda fields: px.item_rows(shown, cards))
+            if tab == "waiting":                                          # as the page: the chains with no end yet, of the points listed
+                waiting, cards = [w for w in order_report.waiting(conn, today, point_id) if w["point_id"] in names], {}
+                _cards(conn, {w["order"] for w in waiting}, cards)
+                return export_view.send(analytics_export.WAITING, lambda fields: analytics_export.waiting_rows(waiting, names, cards))
             if tab == "adjust":
                 shown = [e for e in found if e["kind"] == "adj"]
                 return export_view.send(px.ADJUST, lambda fields: px.adjust_rows(shown, point_payouts.CANCELLED))
@@ -309,23 +313,44 @@ def register(app) -> None:
             flash(str(err))
         return _done()
 
-    @app.route(PAGE + "/analytics")
-    @login_required
-    def points_analytics_page():
-        """«Пункты выдачи → Аналитика точек» (the owner 2026-11-26): per point and in all, for the period — order → arrived, arrived → the
-        end at the point (median, mean), the shares of not bought / cancelled / returned, the hand-outs, the arrivals, the clients handed over
-        (point_metrics). Section «analytics» (the money right): the owner and the partner; no purchase nor price in it."""
+    def _metrics(conn):
         from .. import point_metrics
-        conn = get_conn()
         today = local_iso()[:10]
         start, end = _period({"from": request.args.get("from") or (date.fromisoformat(today) - timedelta(days=29)).isoformat(),
                               "to": request.args.get("to", "")}, today)
         names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point ORDER BY name")}
         chosen = request.args.get("p", "").strip()
         point_id = int(chosen) if (chosen.isascii() and chosen.isdigit()) and int(chosen) in names else None
-        found = point_metrics.report(conn, start, end, point_id)
+        return start, end, names, point_id, point_metrics.report(conn, start, end, point_id)
+
+    @app.route(PAGE + "/analytics/export")
+    @login_required
+    def points_analytics_export():
+        """«Выгрузить» of «Аналитика точек» (export_any, 2026-12-16): the rows of the page (and «Все точки» when no point is chosen)."""
+        from .. import analytics_export
+        from . import export_view
+        start, end, names, point_id, found = _metrics(get_conn())
+        rows = found["rows"] + ([found["total"]] if not point_id and found["rows"] else [])
+        try:
+            return export_view.send(analytics_export.POINT_STATS, lambda fields: analytics_export.point_stats_rows(rows))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect(PAGE + "/analytics")
+
+    @app.route(PAGE + "/analytics")
+    @login_required
+    def points_analytics_page():
+        """«Пункты выдачи → Аналитика точек» (the owner 2026-11-26): per point and in all, for the period — order → arrived, arrived → the
+        end at the point (median, mean), the shares of not bought / cancelled / returned, the hand-outs, the arrivals, the clients handed over
+        (point_metrics). Section «analytics» (the money right): the owner and the partner; no purchase nor price in it."""
+        from .. import analytics_export, point_metrics
+        from . import export_view
+        conn = get_conn()
+        start, end, names, point_id, found = _metrics(conn)
         return render_template("points_analytics.html", start=start, end=end, names=names, point_id=point_id, rows=found["rows"],
                                total=found["total"], outcome_names=point_metrics.OUTCOME_NAMES,
+                               xport=export_view.window(analytics_export.POINT_STATS, PAGE + "/analytics/export",
+                                                        [("from", start), ("to", end)] + ([("p", point_id)] if point_id else [])),
                                cash_waiting=sum(point_cash.waiting_count(conn).values()))
 
     @app.route(PAGE + "/settle", methods=["POST"])
