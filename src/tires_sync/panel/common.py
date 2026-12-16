@@ -541,6 +541,9 @@ NEEDS.update(finance_ledger_save="money", finance_ledger_bulk="money", finance_l
 SECTION_OF.update(finance_money_recipients="analytics", finance_money_page="analytics", money_handover_add="analytics", money_handover_cancel="analytics",
                   money_settings_save="orders")
 NEEDS.update(money_settings_save="money", money_handover_add="money", money_handover_cancel="money")
+# «Вернули клиенту» (money_refund, the owner 2026-12-16): the function «cash_refund» (the administrator by default); the page — as «Деньги»
+SECTION_OF.update(money_refund_page="analytics", money_refund_add="analytics", money_refund_cancel="analytics")
+NEEDS.update(money_refund_add="money", money_refund_cancel="money")
 # «Аналитика → Дашборд» (routes_finance_dash, the owner 2026-11-30): as the rest of «Финансы»
 SECTION_OF.update(finance_dash_page="analytics", finance_dash_settings="orders")
 NEEDS.update(finance_dash_settings="money")

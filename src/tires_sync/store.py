@@ -852,6 +852,15 @@ CREATE TABLE IF NOT EXISTS money_handover (
     author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS money_handover_day ON money_handover (day);
+-- «Вернули клиенту» (money_refund.py, the owner 2026-12-16): the client's money taken on a card for an order cancelled, deleted, returned to
+-- the supplier (or more than sold) given back; `receiver` — who took it on the card (a key of «Получено на карту»), `from_kassa` 1 —
+-- given back from Касса (his debt stays), 0 — by him (his debt to Касса lessens); cancelled softly
+CREATE TABLE IF NOT EXISTS money_refund (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, order_id INTEGER NOT NULL, receiver TEXT NOT NULL, from_kassa INTEGER NOT NULL DEFAULT 0,
+    amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS money_refund_order ON money_refund (order_id);
 CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''

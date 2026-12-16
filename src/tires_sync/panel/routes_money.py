@@ -68,10 +68,16 @@ def page_data(conn, start: str, end: str, step: str = "week") -> dict:
     split = _split_now(conn, start, end)
     people = split["people"] if split else None
     back = [p for p in (people or []) if p["back"] >= 0.01]
+    from .. import money_refund                                    # «Вернули клиенту»: the open sums of each row of «Должны кассе»
+    refund_open: dict = {}
+    for x in money_refund.open_sums(conn, main):
+        got = refund_open.setdefault(x["group"], {"count": 0, "sum": 0.0})
+        got["count"] += 1
+        got["sum"] = round(got["sum"] + x["available"], 2)
     return {"kassa": k, "debts": debts, "owed": owed, "owed_total": round(sum(owed.values()), 2), "b2b_clients": clients, "b2b_partners": partners,
             "supplier": money_cash.supplier(conn, end), "cfg": money_cash.settings(conn), "points": money_cash.by_points(conn, start, end, step),
             "payouts": money_cash.payouts(conn, k), "people": people, "back": back, "back_total": round(sum(p["back"] for p in back), 2), "split_problems": split["problems"] if split else [],
-            "steps": money_cash.STEPS}
+            "steps": money_cash.STEPS, "refund_open": refund_open}
 
 
 def register(app) -> None:
@@ -106,7 +112,7 @@ def register(app) -> None:
         data = page_data(conn, start, end, step)
         return render_template("finance_money.html", tab="money", start=start, end=end, today=today, presets=presets(today), **data,
                                can_b2b_paid=can_post("b2b_paid_mark"), can_b2b_cash=can_post("b2b_cash_received"),
-                               can_hand=can_post("money_handover_add"), can_settings=current_user()["role"] == "owner"
+                               can_hand=can_post("money_handover_add"), can_refund=can_post("money_refund_add"), can_settings=current_user()["role"] == "owner"
                                and can_post("money_settings_save"))
 
     @app.route(PAGE + "/handover", methods=["POST"])
@@ -140,6 +146,91 @@ def register(app) -> None:
         else:
             flash("Отметка «Сдал в кассу» отменена.", "ok")
         return redirect(_back(request.form))
+
+    # ---- «Вернули клиенту» (money_refund, the owner 2026-12-16) ------------------------------------------------------------------------
+    def _refund_page(conn, order_id, group, confirm=None, status=200):
+        from .. import money_refund
+        main = current_app.config["AUTHOR"]
+        items = money_refund.open_sums(conn, main, order_id=order_id, group=group)
+        done = []
+        if order_id is not None:
+            done = money_refund.of_order(conn, order_id)
+        elif group:
+            keys = {k for k, r in money_cash.roles(conn, main).items() if r["key"] == group} | {group}
+            done = [r for r in money_refund.refunds(conn) if r["receiver"] in keys]
+        names = {k: r["label"] for k, r in money_cash.roles(conn, main).items()}
+        label = names.get(group, group) if group else ""
+        return render_template("finance_money_refund.html", tab="money", items=items, done=done, names=names, order_id=order_id, group=group,
+                               label=label, today=local_iso()[:10], confirm=confirm, can_refund=can_post("money_refund_add")), status
+
+    def _refund_target(args):
+        raw = str(args.get("order", "")).strip().lstrip("№")
+        order_id = int(raw) if raw.isascii() and raw.isdigit() else None
+        return order_id, str(args.get("receiver", "")).strip()
+
+    @app.route(PAGE + "/refund")
+    @login_required
+    def money_refund_page():
+        _who()
+        order_id, group = _refund_target(request.args)
+        return _refund_page(get_conn(), order_id, group)
+
+    @app.route(PAGE + "/refund", methods=["POST"])
+    @login_required
+    def money_refund_add():
+        """Two steps: «Дальше» shows «было → станет», «Подтвердить» (confirm=1) writes."""
+        from .. import money_refund
+        _who()
+        conn = get_conn()
+        form = request.form
+        order_id, group = _refund_target({"order": form.get("back_order", ""), "receiver": form.get("back_receiver", "")})
+        args = (form.get("order_id"), form.get("receiver"), form.get("day") or local_iso()[:10], form.get("amount"), form.get("from_kassa") == "1",
+                form.get("comment"))
+        main = current_app.config["AUTHOR"]
+        if form.get("confirm") != "1":
+            try:
+                money_refund.check_refund_day(conn, args[2], local_iso()[:10])
+                shown = money_refund.preview(conn, args[0], args[1], args[3], args[4], main)
+                conn.commit()                                            # the rows the panel counts (finance_dds.refresh of Касса)
+            except finance.FinanceError as err:
+                conn.rollback()
+                flash(str(err), "error")
+                return _refund_page(conn, order_id, group, status=400)
+            shown.update(order_id=args[0], receiver=args[1], day=args[2], amount=finance.check_amount(args[3]), comment=args[5] or "")
+            return _refund_page(conn, order_id, group, confirm=shown)
+        try:
+            money_refund.add_refund(conn, args[0], args[1], args[2], args[3], args[4], args[5], local_iso(), author(), local_iso()[:10], main)
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err), "error")
+            return _refund_page(conn, order_id, group, status=400)
+        flash("Записано: вернули клиенту.", "ok")
+        return redirect(_refund_back(order_id, group))
+
+    def _refund_back(order_id, group) -> str:
+        if order_id is not None:
+            return PAGE + "/refund?" + urlencode({"order": order_id})
+        return PAGE + "/refund?" + urlencode({"receiver": group}) if group else PAGE
+
+    @app.route(PAGE + "/refund/<int:row_id>/cancel", methods=["POST"])
+    @login_required
+    def money_refund_cancel(row_id):
+        from .. import money_refund
+        _who()
+        conn = get_conn()
+        order_id, group = _refund_target({"order": request.form.get("back_order", ""), "receiver": request.form.get("back_receiver", "")})
+        try:
+            money_refund.cancel_refund(conn, row_id, local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        else:
+            flash("Отметка «Вернули клиенту» отменена.", "ok")
+        if request.form.get("back") == "money":
+            return redirect(_back(request.form))
+        return redirect(_refund_back(order_id, group))
 
     @app.route(PAGE + "/settings", methods=["POST"])
     @login_required

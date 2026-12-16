@@ -41,12 +41,13 @@ MAX_BALANCE = 100_000_000
 
 # the lines of Касса (the order of the screen)
 IN_CASH, IN_CARD, IN_HANDED, IN_B2B, IN_OTHER = "cash", "card", "handed", "b2b", "other_in"
-OUT_SUPPLIER, OUT_EXPENSE, OUT_POINTS, OUT_OTHER = "supplier", "expense", "points", "other_out"
+OUT_SUPPLIER, OUT_EXPENSE, OUT_POINTS, OUT_OTHER, OUT_REFUND = "supplier", "expense", "points", "other_out", "refund"
 LINES = ((IN_CASH, "Наличные на наших точках", 1), (IN_CARD, "Переводы на карту держателю кассы", 1),
          (IN_HANDED, "Сдали в кассу (точки, люди, пункты выдачи)", 1), (IN_B2B, "B2B-клиенты оплатили", 1),
          (IN_OTHER, "Другой приход (отправка ТК, предоплата, прочее)", 1),
          (OUT_SUPPLIER, "Оплата поставщику MIM", -1), (OUT_EXPENSE, "Расходы из кассы", -1),
-         (OUT_POINTS, "Выплаты точкам (взяли из кассы)", -1), (OUT_OTHER, "Другой уход (выдано участникам, прочее)", -1))
+         (OUT_POINTS, "Выплаты точкам (взяли из кассы)", -1), (OUT_REFUND, "Вернули клиентам (из кассы)", -1),
+         (OUT_OTHER, "Другой уход (выдано участникам, прочее)", -1))
 
 
 class CashError(FinanceError):
@@ -252,7 +253,8 @@ def closed_covers(conn, member_ids, since: str, end: str) -> List[dict]:
 
 def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str = "") -> List[dict]:
     """Who owes Касса what he took on his card (the points and the people; B2B partners — b2b_cash): [{key, label, kind ("point" /
-    "person"), received, handed, spent (the expenses paid from his card money: card_expenses), owed (on `end`; below 0 — Касса owes him:
+    "person"), received, handed, spent (the expenses paid from his card money: card_expenses), refunded (given back to the
+    clients by himself: money_refund), owed (on `end`; below 0 — Касса owes him:
     «вернуть расходы»), before (owed on the day before `start`), ops: [{day, what, order_id, amount (+ took, − handed, − spent), id,
     src}] of `start`..`end`}], the biggest debt first; everybody who had anything. A participant's expenses go to one of his rows (the
     one that took the most on the card).
@@ -281,6 +283,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         if key not in known:                                     # a hand-over of a receiver the list lost: still his
             groups.setdefault(key, {"key": key, "label": key, "kind": "person", "keys": {key}, "first": cfg["start"], "members": set()})
     took_of = {k: _received(conn, g["keys"], g["first"], end) for k, g in groups.items()}
+    from . import money_refund                                   # «Вернули клиенту» by himself (2026-12-16): his debt lessens
+    given_back = [r for r in money_refund.refunds(conn, cfg["start"], end) if not r["from_kassa"]]
     spent_of: Dict[str, List[dict]] = {}
     members = {m for g in groups.values() for m in g["members"]}
     for e in card_expenses(conn, members, cfg["start"], end) + closed_covers(conn, members, cfg["start"], end):
@@ -295,10 +299,12 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         took = took_of[gk]
         gave = [h for h in handovers(conn, cfg["start"], end) if h["receiver"] in g["keys"] or h["receiver"] == g["key"]]
         used = spent_of.get(gk, [])
+        back = [r for r in given_back if r["receiver"] in g["keys"] or r["receiver"] == g["key"]]
         received = round(sum(float(r["amount"]) for r in took), 2)
         handed = round(sum(float(h["amount"]) for h in gave), 2)
         spent = round(sum(float(e["amount"]) for e in used), 2)
-        if not took and not gave and not used:
+        refunded = round(sum(float(r["amount"]) for r in back), 2)
+        if not took and not gave and not used and not back:
             continue
         ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
                 "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
@@ -307,6 +313,10 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
+        ops += [{"day": r["day"], "what": "Вернули клиенту: заказ №%d, %s%s" % (r["order_id"], _money(r["amount"]),
+                                                                           (" · " + r["comment"]) if r["comment"] else ""),
+                 "order_id": r["order_id"], "amount": -round(float(r["amount"]), 2), "id": r["id"], "src": "refund", "author": r["author"]}
+                for r in back]
         cleared = 0.0
         if g.get("split"):
             for p in closed:                                     # the days of a closed «Деление прибыли»: paid off there
@@ -321,7 +331,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         shown = sorted((o for o in ops if not start or o["day"] >= start),
                        key=lambda o: (o["day"], o["src"] == "split_close", o["src"] != "receipt", o["id"]))
         out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed, "spent": spent,
-                    "cleared": cleared, "owed": round(received - handed - spent - cleared, 2), "before": before, "ops": shown,
+                    "refunded": refunded, "cleared": cleared, "owed": round(received - handed - spent - refunded - cleared, 2), "before": before, "ops": shown,
                     "took_period": round(sum(o["amount"] for o in shown if o["amount"] > 0), 2),
                     "gave_period": round(-sum(o["amount"] for o in shown if o["amount"] < 0), 2)})
     return sorted(out, key=lambda d: (d["kind"] != "point", -d["owed"], d["label"]))
@@ -447,6 +457,11 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
             owed = role["kind"] in ("b2b", "point")
             if into and not owed:
                 line = IN_CARD
+        elif r["src"] == "refund":
+            # «Вернули клиенту» (2026-12-16): from Касса — Касса lessens; given back by the one who took it — his debt lessens, not Касса
+            if r.get("from_kassa") and into:
+                out.append({"line": OUT_REFUND, "amount": round(float(r["amount"]), 2), "row": r})     # «приход» below 0: already signed
+            continue
         elif r["src"] == "handover":
             line = IN_HANDED                                       # a point (inside Касса but owed) or a person (from his wallet)
         elif r["src"] == "auto":

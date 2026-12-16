@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{# «Вернули клиенту» (the owner 2026-12-16; routes_money, money_refund): the client's money on a card for an order cancelled, deleted, returned
+   to the supplier (or more than sold) given back. Of one order (?order=) or of one receiver of «Должны кассе» (?receiver=). Two steps:
+   «Дальше» shows «было → станет», «Подтвердить» writes. No script needed. #}
+{% block title %}Вернули клиенту · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Вернули клиенту</h1></div></header>
+{% set ftab, mtab = "money", "kassa" %}{% include "_finance_tabs.html" %}
+{% set back_fields %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back_order" value="{{ order_id if order_id is not none else '' }}"><input type="hidden" name="back_receiver" value="{{ group }}">{% endset %}
+<p class="small muted">{% if order_id is not none %}Заказ <a href="/orders/{{ order_id }}">№{{ order_id }}</a>. {% elif group %}{{ label }}. {% endif %}Деньги, которые клиент перевёл на карту по заказу, а заказ отменили, удалили или вернули поставщику (или продали дешевле, чем перевели). Вернул тот, кто принял, — его долг кассе уменьшится. Вернули из кассы — касса уменьшится, долг принявшего останется. В прибыль и деление прибыли возврат не идёт. <a href="/finance/money">← Деньги</a></p>
+
+{% if confirm %}<section class="card card-body" data-refund-confirm>
+<h2>Проверьте</h2>
+<p>Заказ №{{ confirm.order_id }} · вернули клиенту <b>{{ confirm.amount|money }}</b> · {{ confirm.day|day }} · {{ "из кассы" if confirm.from_kassa else "вернул(а) " ~ confirm.item.label }}</p>
+<p data-refund-change>{{ confirm.who }}, {{ confirm.what }}: <b>{{ confirm.was|money }} → {{ confirm.will|money }}</b></p>
+<form method="post" action="/finance/money/refund" class="row" style="gap:var(--s-2);flex-wrap:wrap">{{ back_fields }}<input type="hidden" name="confirm" value="1">
+<input type="hidden" name="order_id" value="{{ confirm.order_id }}"><input type="hidden" name="receiver" value="{{ confirm.receiver }}"><input type="hidden" name="day" value="{{ confirm.day }}"><input type="hidden" name="amount" value="{{ '%.2f'|format(confirm.amount) }}"><input type="hidden" name="from_kassa" value="{{ '1' if confirm.from_kassa else '0' }}"><input type="hidden" name="comment" value="{{ confirm.comment }}">
+<button class="btn btn--primary" style="min-height:44px">Подтвердить</button>
+<a class="btn btn--secondary" style="min-height:44px" href="/finance/money/refund?{{ 'order=' ~ order_id if order_id is not none else 'receiver=' ~ (group|urlencode) }}">Отмена</a></form>
+</section>{% endif %}
+
+<section class="card" data-refund-open>
+<div class="card-body"><h2>Можно вернуть</h2></div>
+{% for x in items %}<div class="card-body" style="border-top:1px solid var(--gray-200)" data-refund-item="{{ x.order_id }}:{{ x.receiver }}">
+<p><a href="/orders/{{ x.order_id }}">Заказ №{{ x.order_id }}</a> · {{ x.why }} · принял(а) на карту <b>{{ x.label }}</b> {{ x.took|money }}{% if x.sold %} · засчитано в продажу {{ x.sold|money }}{% endif %}{% if x.refunded %} · уже вернули {{ x.refunded|money }}{% endif %} · <b>можно вернуть {{ x.available|money }}</b></p>
+{% if can_refund %}<form method="post" action="/finance/money/refund" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-refund-form>{{ back_fields }}<input type="hidden" name="order_id" value="{{ x.order_id }}"><input type="hidden" name="receiver" value="{{ x.receiver }}">
+<label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(x.available) }}" inputmode="decimal"></label>
+{% if x.kind == "kassa" %}<input type="hidden" name="from_kassa" value="1"><span class="small muted">Принял держатель кассы — возврат из кассы.</span>{% else %}<label class="field"><span class="label">Кто вернул</span><select class="select" name="from_kassa"><option value="0">{{ x.label }} (принял на карту)</option><option value="1">Касса</option></select></label>{% endif %}
+<label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}" max="{{ today }}"></label>
+<label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="500"></label>
+<button class="btn btn--primary" style="min-height:44px">Дальше</button></form>{% endif %}
+</div>{% else %}<p class="card-body muted">Нечего возвращать: деньги на карте засчитаны в продажу, уже возвращены или заказ ещё в работе.</p>{% endfor %}
+</section>
+
+{% if done %}<section class="card" data-refund-done>
+<div class="card-body"><h2>Уже вернули</h2></div>
+<div class="table-x"><table class="table"><thead><tr><th>Дата</th><th>Заказ</th><th>Кто вернул</th><th class="num">Сумма</th><th>Комментарий</th><th></th></tr></thead><tbody>
+{% for r in done %}<tr><td>{{ r.day|day }}</td><td><a href="/orders/{{ r.order_id }}">№{{ r.order_id }}</a></td><td>{{ "Касса" if r.from_kassa else names.get(r.receiver, r.receiver) }}</td><td class="num">{{ r.amount|money }}</td><td>{{ r.comment }}</td><td>{% if can_refund %}<form method="post" action="/finance/money/refund/{{ r.id }}/cancel">{{ back_fields }}<button class="btn btn--secondary btn--xs" style="min-height:44px">Отменить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endblock %}

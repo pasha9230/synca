@@ -82,6 +82,8 @@ def _prepay_why(conn, card: dict) -> Optional[str]:
     if was["way"] == "balance" or card["id"] in b2b_money.counted_orders(conn):
         return "Предоплата с баланса B2B-клиента: частичную выдачу отметит офис вручную."
     rows = conn.execute("SELECT id, day, amount FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (card["id"],)).fetchall()
+    if conn.execute("SELECT 1 FROM money_refund WHERE order_id = ? AND deleted_at = ''", (card["id"],)).fetchone():
+        return "По заказу отмечено «Вернули клиенту»: частичную выдачу отметит офис вручную."
     if any(r[0] != was["receipt_id"] for r in rows) or (rows and was["way"] != "card"):
         return "По заказу есть записи «Получено на карту» в «Финансах»: частичную выдачу отметит офис вручную."
     if rows and finance.closed_period(conn, rows[0][1]):

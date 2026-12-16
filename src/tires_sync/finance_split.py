@@ -1178,6 +1178,9 @@ def compute(conn, start: str, end: str) -> dict:
     # holder of the assets is Касса itself, never on his hands (a closed period keeps its count: finance_period)
     for login, amount in money_cash.handed_by_login(conn, start, end, lambda day: inside(day) is not None).items():
         by_login[login] = by_login.get(login, 0.0) - amount
+    from . import money_refund                               # «Вернули клиенту» by himself (2026-12-16): no longer on his hands
+    for login, amount in money_refund.by_receiver(conn, start, end, lambda day: inside(day) is not None).items():
+        by_login[login] = by_login.get(login, 0.0) - amount
     holders = {m["id"] for m in data["members"] if m["role"] == "holder"}
     login_owner = {}
     for m in data["members"]:
