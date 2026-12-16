@@ -1010,7 +1010,7 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
 .bulk-all{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
 .bulk-tick{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;cursor:pointer}
 .bulk-result{width:200px}
-tr.is-selected td,article.is-selected{background:var(--brand-50, rgba(37,99,235,.06))}
+article.is-selected{background:var(--primary-25)}
 @media (max-width:760px){
   .bulk-all,.bulk-tick,.bulk-bar .btn,.bulk-go{min-height:44px;min-width:44px}
   .bulk-acts{width:100%}
