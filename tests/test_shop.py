@@ -555,7 +555,7 @@ def test_the_frame_of_the_client_is_for_a_phone_too_and_the_staff_css_is_untouch
     selectors = [sel.strip() for block in re.findall(r"([^{}]+)\{[^{}]*\}", re.sub(r"@media[^{]*\{", "", bare)) for sel in block.split(",")]
     ok = r"(body)?\.shop|@font-face$"                       # the font of the site (2026-12-08): shop.css is on the client's pages only
     assert selectors and all(re.match(ok, sel) for sel in selectors), [s for s in selectors if not re.match(ok, s)]
-    assert "min-width:1280px" in (static / "panel.css").read_text(encoding="utf-8")       # the staff pages stay as they are
+    assert "min-width:1024px" in (static / "panel.css").read_text(encoding="utf-8")       # the staff pages stay as they are (1024 since 2026-12-16: no sideways scroll at 1024-1279)
     assert client.get("/static/shop.css").status_code == 200
     assert "Зима · шип" in html                                               # 4tochki T1: winter, studded
     assert "Ikon Tyres Test Model 205/55 R16" not in html                     # the supplier's name is not repeated

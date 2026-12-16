@@ -84,7 +84,7 @@ body.ui-new h1{font-size:22px;line-height:30px}
 /* ============ БАЗА ============ */
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{font:400 var(--fs-md)/var(--lh) var(--font);color:var(--gray-700);background:var(--gray-50);-webkit-font-smoothing:antialiased;min-width:1280px}
+body{font:400 var(--fs-md)/var(--lh) var(--font);color:var(--gray-700);background:var(--gray-50);-webkit-font-smoothing:antialiased;min-width:1024px}   /* 1024-1279: the computer layout fits the window, no sideways scroll (2026-12-16) */
 h1,h2,h3,h4{font-family:var(--font-head);color:var(--gray-900);margin:0;line-height:var(--lh-tight);font-weight:600}
 h1{font-size:var(--fs-3xl)} h2{font-size:var(--fs-xl)} h3{font-size:var(--fs-lg)} h4{font-size:var(--fs-md)}
 p{margin:0;text-wrap:pretty}
@@ -167,7 +167,7 @@ svg.sb-chev{width:14px;height:14px;margin-right:var(--s-3);color:var(--gray-400)
 
 /* ============ КАРТОЧКИ И ПЛИТКИ ============ */
 .card{background:var(--gray-0);border:1px solid var(--gray-200);border-radius:var(--r-xl);box-shadow:var(--sh-xs)}
-.card-head{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-4) var(--s-5);border-bottom:1px solid var(--gray-200)}
+.card-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);padding:var(--s-4) var(--s-5);border-bottom:1px solid var(--gray-200)}
 .card-head .sub{color:var(--gray-500);font-size:var(--fs-sm)}
 .card-body{padding:var(--s-5)}
 .card-foot{padding:var(--s-3) var(--s-5);border-top:1px solid var(--gray-200);display:flex;gap:var(--s-3);align-items:center}
@@ -312,7 +312,7 @@ a.tile:hover{border-color:var(--primary-300);text-decoration:none;box-shadow:var
 .toggle input:checked::after{transform:translateX(16px)}
 
 /* ============ ВКЛАДКИ ============ */
-.tabs{display:flex;gap:var(--s-5);border-bottom:1px solid var(--gray-200)}
+.tabs{display:flex;flex-wrap:wrap;gap:0 var(--s-5);border-bottom:1px solid var(--gray-200)}   /* many tabs: a second line, never past the window */
 .tabs a{display:inline-flex;align-items:center;gap:var(--s-2);padding:0 2px 11px;color:var(--gray-500);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px;text-decoration:none!important}
 .tabs a:hover{color:var(--gray-700)}
 .tabs a.is-active{color:var(--primary-700);border-bottom-color:var(--primary-600)}
@@ -327,7 +327,7 @@ a.tile:hover{border-color:var(--primary-300);text-decoration:none;box-shadow:var
 .table-wrap{overflow-x:auto;border-top:1px solid var(--gray-200);position:relative}   /* an absolute .sr-only label inside stays in the box (it widened the page: «На ОТХ» on 768) */
 .table{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .table th{position:sticky;top:0;z-index:2;background:var(--gray-50);color:var(--gray-600);font-weight:500;font-size:var(--fs-xs);text-align:left;padding:0 12px;height:36px;border-bottom:1px solid var(--gray-200);white-space:nowrap}
-.table-x{overflow-x:auto;max-width:100%;position:relative}   /* one scroll (2026-11-28): a wide table scrolls sideways in its own box, never the whole window */
+.table-x,.pt-scroll{overflow-x:auto;max-width:100%;position:relative}   /* one scroll (2026-11-28): a wide table scrolls sideways in its own box, never the whole window */
 .table-x>.table:not(.table--plain)>thead{position:relative;z-index:3}   /* app.js (15) moves it down, as in .table-wrap */
 .table-wrap>.table:not(.table--plain)>thead{position:relative;z-index:3}   /* app.js (15) сдвигает её вниз при прокрутке страницы: поверх строк */
 .table th .sort{display:inline-flex;align-items:center;gap:3px}
@@ -721,7 +721,8 @@ button.owin-stage:focus-visible{outline:0;box-shadow:var(--ring)}
 .owin-body .input:focus,.owin-body .select:focus,.owin-body .textarea:focus{background-color:var(--gray-0);border-color:var(--primary-300);box-shadow:var(--ring)}
 .owin-body .textarea{min-height:0}
 .owin-sec{font-family:var(--font-head);font-size:var(--fs-md);font-weight:500;color:var(--gray-900);margin:var(--s-6) 0 var(--s-3);padding-top:var(--s-4);border-top:1px solid var(--gray-200)}
-.owin-add{display:flex;gap:var(--s-2);align-items:flex-end}
+.owin-add{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:flex-end}
+.owin-add>.grow{flex:1 1 12rem;min-width:0}   /* a narrow column: «Код или модель» on its own line, «Шт.» and the price under it (not over it) */
 .owin-qty{width:72px;flex:none}
 .owin-price{width:120px;flex:none}
 .owin-plus{flex:none;width:40px;padding:0;justify-content:center}
@@ -740,7 +741,7 @@ button.owin-stage:focus-visible{outline:0;box-shadow:var(--ring)}
 .owin-extra>.owin-grid{margin-top:var(--s-3)}
 .owin-check{gap:var(--s-2);color:var(--gray-700);align-self:end;min-height:40px}
 .owin-check input{width:16px;height:16px;accent-color:var(--primary-600)}
-.owin-foot{display:flex;justify-content:flex-end;gap:var(--s-2);margin-top:var(--s-6)}
+.owin-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-2);margin-top:var(--s-6)}
 .ocard-part>summary{cursor:pointer;list-style:none}
 .ocard-part>summary::-webkit-details-marker{display:none}
 .ocard-part>summary svg.i{color:var(--gray-500);transition:transform .12s}
@@ -773,7 +774,8 @@ button.owin-stage:focus-visible{outline:0;box-shadow:var(--ring)}
 .entity-eyebrow{display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;font-size:var(--fs-sm);color:var(--gray-500)}
 .entity-kind{font-weight:500}
 .entity-title{margin:2px 0 0;font-family:var(--font-head);font-size:var(--fs-3xl);font-weight:600;line-height:var(--lh-tight);color:var(--gray-900);overflow-wrap:anywhere}
-.entity-actions{display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;margin-left:auto}
+.entity-actions{display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;margin-left:auto;max-width:100%}
+.entity-actions .btn{max-width:100%;white-space:normal;height:auto;min-height:40px;line-height:1.2;text-align:center}   /* a long label in a narrow column: two lines, not past the card */
 .owin-head .entity-eyebrow{color:var(--gray-400)}
 .owin-head .entity-title{font-size:var(--fs-xl);color:var(--gray-0)}
 .entity-under{margin-top:2px;font-size:var(--fs-sm);color:var(--gray-500);font-variant-numeric:tabular-nums}
@@ -965,7 +967,7 @@ tr.is-b2b-new>td:first-child{box-shadow:inset 4px 0 0 var(--pend-500)}
    Квадратными остаются галочки выбора строк (массовые действия, «Выбрать все», «Поделиться» в каталоге): data-атрибуты
    выбора (data-check-all, select-all/select-row, sel, pick-all/share-tick/act-order/close-point-box/km-edited-order), скрытые переключатели панелей (.o2-toggle, .shop-ff-toggle), класс .chk-sq (проставлен у галочек выбора строк в шаблонах) (для новых мест).
    Уже готовые тумблеры (.toggle, .oc-brand-switch, .wheel-precise) не трогаем. Цвета — токены панели (светлая/тёмная тема). */
-html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle input,.oc-brand-switch input,.wheel-precise input,
+html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle input,.oc-brand-switch input,.wheel-precise input,.oc-filter-option input,.seg input,
   .o2-toggle,.shop-ff-toggle,[data-pick-all],[data-pick],[data-close-point-box],[data-km-edited-order],[data-check-all],[data-select-all],[data-select-row],[data-sel-all],[data-sel],[data-share-tick],[data-act-order])){
   appearance:none;-webkit-appearance:none;flex:none;box-sizing:border-box;position:relative;display:inline-block;vertical-align:middle;
   width:36px!important;height:20px!important;margin:1px 0 0;padding:0;border:0;border-radius:var(--r-full);background:var(--gray-300);
