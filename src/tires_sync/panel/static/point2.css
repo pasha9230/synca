@@ -315,3 +315,12 @@ a.p2-line:hover{border-color:var(--p2-primary)}
 .p2w .mp-tabs--income .mp-tab:hover{border-color:var(--p2-primary);color:var(--p2-primary)}
 .p2w .mp-tabs--income .mp-tab.is-active{border-color:var(--p2-primary);background:var(--p2-primary);color:var(--gray-0);font-weight:700}
 .inc-changes{font-size:16px}
+/* the head of a point on a phone (2026-12-16): «Сводки» with «Есть возвраты!» and «Уведомления: вкл» did not fit 375px — the buttons go
+   under the name instead of past the screen's edge */
+@media (max-width:760px){
+  .p2-head{flex-wrap:wrap}
+  .p2-head .p2-title{flex:1 1 120px}
+  .p2-head-acts{flex-wrap:wrap;max-width:100%;min-width:0;gap:4px}
+  .p2-head-acts .p2-ico{padding:0 6px}
+  .p2-head-acts .notify-switch>summary{font-size:12px;padding:0 6px}
+}
