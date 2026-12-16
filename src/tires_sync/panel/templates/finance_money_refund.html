@@ -21,7 +21,7 @@
 
 <section class="card" data-refund-open>
 <div class="card-body"><h2>Можно вернуть</h2></div>
-{% for x in items %}<div class="card-body" style="border-top:1px solid var(--line, #EAECF0)" data-refund-item="{{ x.order_id }}:{{ x.receiver }}">
+{% for x in items %}<div class="card-body" style="border-top:1px solid var(--gray-200)" data-refund-item="{{ x.order_id }}:{{ x.receiver }}">
 <p><a href="/orders/{{ x.order_id }}">Заказ №{{ x.order_id }}</a> · {{ x.why }} · принял(а) на карту <b>{{ x.label }}</b> {{ x.took|money }}{% if x.sold %} · засчитано в продажу {{ x.sold|money }}{% endif %}{% if x.refunded %} · уже вернули {{ x.refunded|money }}{% endif %} · <b>можно вернуть {{ x.available|money }}</b></p>
 {% if can_refund %}<form method="post" action="/finance/money/refund" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end" data-refund-form>{{ back_fields }}<input type="hidden" name="order_id" value="{{ x.order_id }}"><input type="hidden" name="receiver" value="{{ x.receiver }}">
 <label class="field"><span class="label">Сумма</span><input class="input" name="amount" value="{{ '%.2f'|format(x.available) }}" inputmode="decimal"></label>
