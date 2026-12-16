@@ -854,11 +854,13 @@ CREATE TABLE IF NOT EXISTS money_handover (
 CREATE INDEX IF NOT EXISTS money_handover_day ON money_handover (day);
 -- «Вернули клиенту» (money_refund.py, the owner 2026-12-16): the client's money taken on a card for an order cancelled, deleted, returned to
 -- the supplier (or more than sold) given back; `receiver` — who took it on the card (a key of «Получено на карту»), `from_kassa` 1 —
--- given back from Касса (his debt stays), 0 — by him (his debt to Касса lessens); cancelled softly
+-- given back from Касса (his debt stays), 0 — by him (his debt to Касса lessens); cancelled softly; `way` '' — a transfer on a card, «cash» — a
+-- prepayment left in cash at the point (the point gives it back from that cash, 2026-12-16; receiver — the point)
 CREATE TABLE IF NOT EXISTS money_refund (
     id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, order_id INTEGER NOT NULL, receiver TEXT NOT NULL, from_kassa INTEGER NOT NULL DEFAULT 0,
     amount REAL NOT NULL, comment TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
-    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '', prepay_was TEXT NOT NULL DEFAULT ''
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '', prepay_was TEXT NOT NULL DEFAULT '',
+    way TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS money_refund_order ON money_refund (order_id);
 CREATE TABLE IF NOT EXISTS finance_event (
@@ -1548,6 +1550,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
     # «Вернули клиенту» of a prepayment (money_refund, the owner 2026-12-16): what «Предоплата» of the cards was before (JSON), for «Отменить»
     _add_column(conn, "money_refund", "prepay_was", "TEXT NOT NULL DEFAULT ''")
+    # «Вернули клиенту» of a prepayment left in cash at the point (the owner 2026-12-16): '' — a transfer on a card (every row before), «cash»
+    _add_column(conn, "money_refund", "way", "TEXT NOT NULL DEFAULT ''")
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover

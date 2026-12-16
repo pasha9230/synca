@@ -174,7 +174,7 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
         from . import money_refund                                  # given back to the client (2026-12-16): no longer the order's money
         others = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE order_id = ? AND deleted_at = '' AND id != ?",
                               (order_id, was["receipt_id"] or 0)).fetchone()[0]
-        if float(others) - money_refund.refunded_of(conn, order_id) >= CENT:
+        if float(others) - sum(money_refund.allocated(conn, order_id).values()) >= CENT:
             raise PrepayError("По заказу уже есть «Получено на карту» в «Финансах»: кто получил — указан там.")
         mine = None
         if was["receipt_id"]:
@@ -188,7 +188,7 @@ def apply(conn, order_id: int, form, now: str, author: str, today: str, receiver
             _put(conn, order_id, now, author, receipt_id=got["id"])
         else:
             # a part given back to the client («Вернули клиенту», 2026-12-16) stays on the transfer: the card's sum is what is left of it
-            back = money_refund.refunded_of(conn, order_id, mine["receiver"])
+            back = money_refund.allocated(conn, order_id).get(mine["receiver"], 0.0)     # of merged orders: its part (variant «а»)
             if mine["receiver"] != receiver or abs(mine["amount"] - amount - back) >= CENT:
                 finance.update_receipt(conn, mine["id"], mine["day"], receiver, "%.2f" % (amount + back), str(order_id), mine["comment"], now,
                                        author, receivers | {receiver}, names)

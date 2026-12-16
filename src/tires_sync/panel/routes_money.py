@@ -190,7 +190,7 @@ def register(app) -> None:
         if form.get("confirm") != "1":
             try:
                 money_refund.check_refund_day(conn, args[2], local_iso()[:10])
-                shown = money_refund.preview(conn, args[0], args[1], args[3], args[4], main)
+                shown = money_refund.preview(conn, args[0], args[1], args[3], args[4], main, way=form.get("way", ""))
                 conn.commit()                                            # the rows the panel counts (finance_dds.refresh of Касса)
             except finance.FinanceError as err:
                 conn.rollback()
@@ -199,7 +199,8 @@ def register(app) -> None:
             shown.update(order_id=args[0], receiver=args[1], day=args[2], amount=finance.check_amount(args[3]), comment=args[5] or "")
             return _refund_page(conn, order_id, group, confirm=shown)
         try:
-            money_refund.add_refund(conn, args[0], args[1], args[2], args[3], args[4], args[5], local_iso(), author(), local_iso()[:10], main)
+            money_refund.add_refund(conn, args[0], args[1], args[2], args[3], args[4], args[5], local_iso(), author(), local_iso()[:10], main,
+                                    way=form.get("way", ""))
             conn.commit()
         except finance.FinanceError as err:
             conn.rollback()

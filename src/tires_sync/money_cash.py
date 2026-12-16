@@ -285,6 +285,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     took_of = {k: _received(conn, g["keys"], g["first"], end) for k, g in groups.items()}
     from . import money_refund                                   # «Вернули клиенту» by himself (2026-12-16): his debt lessens
     given_back = [r for r in money_refund.refunds(conn, cfg["start"], end) if not r["from_kassa"]]
+    held = money_refund.cash_debts(conn, main_login, end)        # the client's cash a point keeps for an order not in work (2026-12-16)
     spent_of: Dict[str, List[dict]] = {}
     members = {m for g in groups.values() for m in g["members"]}
     for e in card_expenses(conn, members, cfg["start"], end) + closed_covers(conn, members, cfg["start"], end):
@@ -300,11 +301,12 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         gave = [h for h in handovers(conn, cfg["start"], end) if h["receiver"] in g["keys"] or h["receiver"] == g["key"]]
         used = spent_of.get(gk, [])
         back = [r for r in given_back if r["receiver"] in g["keys"] or r["receiver"] == g["key"]]
-        received = round(sum(float(r["amount"]) for r in took), 2)
+        kept = [c for c in held if c["receiver"] in g["keys"] or c["receiver"] == g["key"]]
+        received = round(sum(float(r["amount"]) for r in took) + sum(c["amount"] for c in kept), 2)
         handed = round(sum(float(h["amount"]) for h in gave), 2)
         spent = round(sum(float(e["amount"]) for e in used), 2)
         refunded = round(sum(float(r["amount"]) for r in back), 2)
-        if not took and not gave and not used and not back:
+        if not took and not gave and not used and not back and not kept:
             continue
         ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
                 "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
@@ -313,14 +315,17 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
-        ops += [{"day": r["day"], "what": "Вернули клиенту: заказ №%d, %s%s" % (r["order_id"], _money(r["amount"]),
-                                                                           (" · " + r["comment"]) if r["comment"] else ""),
-                 "order_id": r["order_id"], "amount": -round(float(r["amount"]), 2), "id": r["id"], "src": "refund", "author": r["author"]}
-                for r in back]
+        ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — клиенту или в кассу" % (c["order_id"], c["why"]),
+                 "order_id": c["order_id"], "amount": round(c["amount"], 2), "id": c["order_id"], "src": "cash_prepay", "cash": True} for c in kept]
+        ops += [{"day": r["day"], "what": "Вернули клиенту%s: заказ №%d, %s%s" % (" наличные предоплаты" if r["way"] == money_refund.CASH else "",
+                                                                             r["order_id"], _money(r["amount"]),
+                                                                             (" · " + r["comment"]) if r["comment"] else ""),
+                 "order_id": r["order_id"], "amount": -round(float(r["amount"]), 2), "id": r["id"], "src": "refund", "author": r["author"],
+                 "cash": r["way"] == money_refund.CASH} for r in back]
         cleared = 0.0
         if g.get("split"):
             for p in closed:                                     # the days of a closed «Деление прибыли»: paid off there
-                inside = sum(o["amount"] for o in ops if p["start"] <= o["day"] <= p["end"])
+                inside = sum(o["amount"] for o in ops if p["start"] <= o["day"] <= p["end"] and not o.get("cash"))   # the point's cash: not split
                 if abs(inside) >= CENT:
                     cleared += inside
                     ops.append({"day": min(p["end"], end), "what": "Погашено делением прибыли за %s–%s: %s" % (
@@ -329,7 +334,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         cleared = round(cleared, 2)
         before = round(sum(o["amount"] for o in ops if start and o["day"] < start), 2)
         shown = sorted((o for o in ops if not start or o["day"] >= start),
-                       key=lambda o: (o["day"], o["src"] == "split_close", o["src"] != "receipt", o["id"]))
+                       key=lambda o: (o["day"], o["src"] == "split_close", o["src"] not in ("receipt", "cash_prepay"), o["id"]))
         out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed, "spent": spent,
                     "refunded": refunded, "cleared": cleared, "owed": round(received - handed - spent - refunded - cleared, 2), "before": before, "ops": shown,
                     "took_period": round(sum(o["amount"] for o in shown if o["amount"] > 0), 2),
