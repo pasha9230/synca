@@ -15,7 +15,9 @@
   body.ofc .page{max-width:none;min-width:0}
   body.ofc .page>*{min-width:0}   /* a wide table scrolls in its own box, never widens the page (the design review 2026-11-12) */
   /* the menu: off the screen on the left, slides in over the page; the shade behind it closes it */
-  body.ofc .sidebar{position:fixed;top:0;bottom:0;left:0;height:auto;z-index:60;width:min(300px,86vw);transform:translateX(-102%);transition:transform .2s ease;
+  /* align-self:stretch (2026-12-16): the computer's «align-self:start» (panel.css) made the fixed menu as tall as its links in new Chrome —
+     the lower sections were past the screen and could not be scrolled to */
+  body.ofc .sidebar{position:fixed;top:0;bottom:0;left:0;height:auto;align-self:stretch;z-index:60;width:min(300px,86vw);transform:translateX(-102%);transition:transform .2s ease;
     box-shadow:var(--sh-xl);overscroll-behavior:contain;padding-bottom:calc(var(--s-5) + env(safe-area-inset-bottom))}
   body.ofc .app.is-nav-open .sidebar{transform:none}
   body.ofc .app.is-collapsed .sidebar{padding-left:var(--s-3);padding-right:var(--s-3)}
@@ -368,4 +370,19 @@
   body.ofc .small a:not(.btn):not(.badge),body.ofc p>a:not(.btn):not(.badge),body.ofc .muted a:not(.btn):not(.badge),
   body.ofc .page-head .sub a:not(.btn):not(.badge){display:inline;padding-block:12px}
   body.ofc table.m-cards>tbody>tr>td>a.badge{margin-block:2px}
+}
+
+/* ---- pages of 14–16.12 on a phone (2026-12-16): only ≤760px, the computer sees nothing new ---- */
+@media (max-width:760px){
+  /* «Настройки → Исключения»: the filter — a label beside its list, one per line, the button the whole width */
+  body.ofc form[data-excl-season]{display:grid!important;grid-template-columns:auto minmax(0,1fr);align-items:center}
+  body.ofc form[data-excl-season] .select{max-width:none!important;width:100%}
+  body.ofc form[data-excl-season]>.btn,body.ofc form[data-excl-season]>.small.muted{grid-column:1 / -1}
+  /* its summary «В выгрузке / Исключены»: the words, then the two numbers each under its own heading */
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--s-3);align-items:end}
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td{display:block;text-align:right;line-height:1.5}
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td::before{display:block;flex:none;text-align:right}
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td.small{text-align:left}
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td.small::before{content:none}
+  body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td:empty{display:none}
 }
