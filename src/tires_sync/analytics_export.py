@@ -145,8 +145,6 @@ def ads_funnel_rows(rows: List[dict]) -> Iterable[dict]:
                "advice": r.get("advice") or ""}
 
 
-ECONOMICS = {"brands": BRANDS, "items": ITEMS, "funnel": ADS_FUNNEL}
-
 
 # ---- «Продажи» (the CSV of before: the same columns by default) ------------------------------------------------------------
 SALES = export_any.Spec("fin_sales", "Продажи", [
