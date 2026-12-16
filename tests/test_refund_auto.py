@@ -261,3 +261,16 @@ def test_a_deleted_order_gets_a_task_without_the_order(world):
     assert len(got) == 1 and got[0]["order_id"] is None and "(удалён)" in got[0]["title"]
     rr.sync(conn, NOW)
     assert len(tasks_of(conn)) == 1
+
+
+def test_a_task_closed_by_hand_is_not_set_again_for_the_same_sum(world):
+    """Ревью #307: закрыли задачу вручную, не вернув деньги, — orders-tick не ставит её снова, пока сумма та же; вернули часть — новая."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    receipt(conn, "petr", 3000, order_id=1)
+    rr.sync(conn, NOW)
+    conn.execute("UPDATE callback_task SET done_at = ?, done_by = 'anna'", (NOW,))
+    conn.commit()
+    assert rr.sync(conn, LATER)["made"] == 0 and len(tasks_of(conn)) == 1
+    refund(conn, 1, "petr", 1000)
+    assert rr.sync(conn, LATER)["made"] == 1 and "2 000" in tasks_of(conn)[-1]["title"].replace("\xa0", " ")

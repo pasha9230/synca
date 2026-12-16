@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Iterable, Optional
 
 KEY = "refund_task:%d"                  # app_state: the open task of the order (as money_refund stores it: the one its transfers count with)
+SUM_KEY = "refund_task_sum:%d"          # app_state: the sum the task was set with (a task a person closed is not set again for the same sum)
 TITLE = "Вернуть клиенту"
 AUTHOR = "система"
 DUE_HOURS = 4
@@ -74,6 +75,30 @@ def _texts(conn, order_id: int, item: dict):
     return title, note, card is not None
 
 
+def _closed_by_hand(conn, order_id: int, amount: float) -> bool:
+    """Our last task of the order was closed or cancelled by a person (not by us) and the sum left is the one it was set with."""
+    from . import store
+    raw, was = store.get_state(conn, KEY % order_id), store.get_state(conn, SUM_KEY % order_id)
+    if not (raw and str(raw).isdigit() and was):
+        return False
+    row = conn.execute("SELECT done_at, done_by, cancelled_at FROM callback_task WHERE id = ?", (int(raw),)).fetchone()
+    if row is None or not (row[2] or (row[0] and row[1] != AUTHOR)):
+        return False
+    try:
+        return abs(float(was) - amount) < CENT
+    except ValueError:
+        return False
+
+
+def _may_refund(conn, login: str, main_login: str) -> bool:
+    """The person has «Вернули клиенту» (the function cash_refund of «Роли и права»)."""
+    from . import roles, users
+    try:
+        return users.has_right(roles.perms_of(conn, login, main_login), "cash_refund")
+    except Exception:                                                     # noqa: BLE001 - unknown: the administrator gets it
+        return False
+
+
 def _close(conn, task_id: int, now: str, why: str) -> None:
     conn.execute("UPDATE callback_task SET done_at = ?, done_by = ? WHERE id = ? AND done_at IS NULL AND cancelled_at IS NULL", (now, AUTHOR, task_id))
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
@@ -120,7 +145,7 @@ def sync(conn, now: str, order_ids: Optional[Iterable[int]] = None, main_login: 
             if found:
                 _close(conn, found["id"], now, "деньги клиенту вернули или снова засчитаны в продажу")
                 closed += 1
-            conn.execute("DELETE FROM app_state WHERE key = ?", (KEY % oid,))
+            conn.execute("DELETE FROM app_state WHERE key IN (?, ?)", (KEY % oid, SUM_KEY % oid))
             continue
         title, note, exists = _texts(conn, oid, item)
         if found:
@@ -134,13 +159,18 @@ def sync(conn, now: str, order_ids: Optional[Iterable[int]] = None, main_login: 
                 changed += 1
             conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (KEY % oid, str(found["id"])))
             continue
+        if _closed_by_hand(conn, oid, item["amount"]):                  # a person closed it: not again while the sum is the same
+            continue
         owner = order_notify.get_owner_login(conn)
         whom = order_oth.office_assignee(conn, oid) if exists else owner
+        if whom != owner and not _may_refund(conn, whom, main_login):     # the button is not theirs (review #307): the administrator
+            whom = owner
         stamp = (datetime.fromisoformat(now[:16]) + timedelta(hours=DUE_HOURS)).strftime("%Y-%m-%dT%H:%M")
         task_id = tasks.add(conn, kind="other", title=title, due_at=stamp, note=note, now=now, author=AUTHOR, owner_login=owner,
                             assignee=whom, order_id=oid if exists else None, commit=False, journal=False)
         conn.execute("UPDATE callback_task SET note = ? WHERE id = ?", (note, task_id))      # the whole text (tasks cuts to its length)
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (KEY % oid, str(task_id)))
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (SUM_KEY % oid, "%.2f" % item["amount"]))
         if exists:
             from . import orders
             orders.add_event(conn, oid, now, AUTHOR, "field", "Задача: %s" % title)
