@@ -78,23 +78,25 @@ def test_other_expenses_and_the_holder_do_not_change(world, monkeypatch):
 
 
 def test_a_closed_period_is_not_touched(world, monkeypatch):
-    """Период 01–07.12 закрыт до правила: его расход 500 там уже «вернуть расходы» — долг им не уменьшается, закрытые цифры те же."""
+    """Период 01–07.12 закрыт до правила #300: его расход 500 там уже «вернуть расходы», принятое 3 000 — «на руках». Закрытые цифры те
+    же. С 16.12 закрытие гасит долг: было — должен 3 000 (и снова 3 000 «на руках» уже вычтено в делении — двойной счёт), стало — 0."""
     conn, ids, petr, boss, keys = world
     receipt(conn, "petr", 3000, day="2026-12-02")
     expense(conn, petr, 500, day="2026-12-03")
     pid = was(monkeypatch, conn, lambda: fs.close_period(conn, "2026-12-01", "2026-12-07", NOW, "t"))
     conn.commit()
     stored = fs.get_period(conn, pid)["result"]
-    assert debt(conn, "petr") == 3000
+    assert {p["id"]: p for p in stored["people"]}[petr]["hand"] == 3000
+    assert debt(conn, "petr") == 0
     assert fs.get_period(conn, pid)["result"] == stored
     expense(conn, petr, 700, day="2026-12-09")
-    assert debt(conn, "petr") == 2300
+    assert debt(conn, "petr") == -700                                     # было 2 300; стало: касса должна ему 700
     assert person(conn, petr, "2026-12-08", DEC[1])["back"] == 700        # в открытом периоде нет принятого на карту — вернуть
 
 
 def test_a_period_closed_by_the_rule_keeps_the_debt_lessened(world):
-    """Период 01–07.12 закрыт уже по правилу: «на руках» в акте 2 100 (3 000 − 500 − 400) — долг кассе тоже 2 100, а не снова 3 000:
-    закрытый период хранит, сколько его расходы зачли из «на руках» (строка «Расходы из денег на карте» в раскрытии)."""
+    """Период 01–07.12 закрыт уже по правилу #300: «на руках» в акте 2 100 (3 000 − 500 − 400). Было: долг 2 100 после закрытия; стало:
+    закрытие гасит его — 0, в раскрытии «Расходы из денег на карте» −900 и «Погашено делением прибыли за 01.12.2026–07.12.2026» −2 100."""
     conn, ids, petr, boss, keys = world
     receipt(conn, "petr", 3000, day="2026-12-02")
     expense(conn, petr, 500, day="2026-12-03")
@@ -104,9 +106,11 @@ def test_a_period_closed_by_the_rule_keeps_the_debt_lessened(world):
     conn.commit()
     p = {x["id"]: x for x in fs.get_period(conn, pid)["result"]["people"]}[petr]
     assert (p["hand"], p["back"]) == (2100, 0)
-    assert debt(conn, "petr") == 2100
+    assert debt(conn, "petr") == 0
     row = next(d for d in mc.debtors(conn) if d["key"] == "petr")
     assert [o["amount"] for o in row["ops"] if o["src"] == "split"] == [-900]
+    assert [(o["amount"], o["day"]) for o in row["ops"] if o["src"] == "split_close"] == [(-2100, "2026-12-07")]
+    assert row["cleared"] == p["hand"] == 2100
 
 
 def test_a_points_payout_the_accrual_replaces_is_not_counted(world, monkeypatch):

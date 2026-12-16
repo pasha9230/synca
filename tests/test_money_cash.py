@@ -139,6 +139,10 @@ def test_the_refusals(world):
     hid = mc.handovers(conn)[0]["id"]
     with pytest.raises(finance.FinanceError, match="закрыт"):
         mc.cancel_handover(conn, hid, NOW, "t")
+    assert debt(conn, "petr") == 0                    # 16.12: закрытый период погасил долг 600 (он в «на руках» деления прибыли)
+    with pytest.raises(finance.FinanceError, match="ничего не должен"):
+        mc.add_handover(conn, "petr", "2026-12-09", "600", "", NOW, "t", TODAY)
+    receipt(conn, "petr", 600, day="2026-12-08")
     mc.add_handover(conn, "petr", "2026-12-09", "600", "", NOW, "t", TODAY)
     assert debt(conn, "petr") == 0
 
