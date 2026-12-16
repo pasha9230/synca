@@ -103,12 +103,17 @@ def _orders(conn, cfg: dict) -> Dict[int, dict]:
     from . import oth_sale, order_report, sales as sales_store
     rows = [r for r in sales_store.list_sales(conn, cfg["auto_from"], "") if r["source"] == "order"]
     from_oth = oth_sale.sale_ids(conn)
+    counted = sorted(order_report._counted(conn, rows), key=lambda x: (x["day"], x["id"]))
+    # an order sold from «На ОТХ» itself («Продать» of the order or of its record of storage, by the point or the office): all its tyres
+    # came from ОТХ, as a take does (the audit 2026-12-16: the record's sale was counted as an ordinary one, the debt for ОТХ missed it)
+    from . import point_arrival
+    sold_oth = point_arrival.sold_from_oth(conn, {order_report._order_id(r["note"]) for r in counted} - {None, 0})
     out: Dict[int, dict] = {}
-    for r in sorted(order_report._counted(conn, rows), key=lambda x: (x["day"], x["id"])):
+    for r in counted:
         order_id = order_report._order_id(r["note"])
         if not order_id:
             continue
-        got = out.setdefault(order_id, {"day": r["day"], "revenue": 0.0, "cost": 0.0, "point": r.get("point") or "", "oth": False})
+        got = out.setdefault(order_id, {"day": r["day"], "revenue": 0.0, "cost": 0.0, "point": r.get("point") or "", "oth": order_id in sold_oth})
         got["revenue"] += float(r["sale_total"])
         got["cost"] += float(r["cost_total"])
         got["oth"] = got["oth"] or r["id"] in from_oth
