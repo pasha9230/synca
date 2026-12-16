@@ -609,6 +609,8 @@ def entries(conn, start: str, end: str) -> List[dict]:
                     "file_id": r["file_id"], "author": r["author"], "in_dds": True, "note": ""})
     from . import money_cash                                 # «Сдал в кассу» (the owner 2026-12-15): into «Общая касса»
     out.extend(money_cash.ledger_rows(conn, start, end))
+    from . import money_refund                               # «Вернули клиенту» (the owner 2026-12-16): «приход» below 0
+    out.extend(money_refund.ledger_rows(conn, start, end))
     from . import finance_dds
     for a in finance_dds.stored(conn, start, end):
         out.append({"src": "auto", "id": a["key"], "day": a["day"], "kind": a["kind"], "amount": a["amount"], "article": a["article"],

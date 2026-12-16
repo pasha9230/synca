@@ -139,13 +139,19 @@ def _sources(conn) -> Dict[int, int]:
 
 
 def _receipts(conn, order_ids, sources: Optional[Dict[int, int]] = None) -> Dict[int, float]:
-    """The transfers on a card tied to each order, those of the orders merged into it counted with it (a merge moves no transfer)."""
+    """The transfers on a card tied to each order, those of the orders merged into it counted with it (a merge moves no transfer), less
+    what was given back to the client («Вернули клиенту», money_refund)."""
     sources = _sources(conn) if sources is None else sources
     out: Dict[int, float] = {}
     for order_id, amount in conn.execute("SELECT order_id, amount FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NOT NULL"):
         target = sources.get(order_id, order_id)
         if target in order_ids:
             out[target] = out.get(target, 0.0) + float(amount)
+    from . import money_refund                     # «Вернули клиенту» (2026-12-16): the money given back is no longer the client's payment
+    for order_id, amount in money_refund.by_order(conn).items():
+        target = sources.get(order_id, order_id)
+        if target in out:
+            out[target] = round(out[target] - amount, 2)
     return out
 
 

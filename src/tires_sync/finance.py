@@ -405,6 +405,9 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
     touched = [o for o in dict.fromkeys((old["order_id"], new["order_id"])) if o]
     conn.execute("UPDATE finance_card_receipt SET day = ?, receiver = ?, amount = ?, order_id = ?, comment = ?, updated_at = ? WHERE id = ?",
                  (new["day"], receiver, new["amount"], new["order_id"], new["comment"], now, row_id))
+    if old["order_id"]:
+        from . import money_refund                       # «Вернули клиенту» (2026-12-16): never less on the card than given back
+        money_refund.check_covered(conn, old["order_id"], old["receiver"])
     _event(conn, now, author, "receipt", row_id, "edit", "Запись «на карту» изменена: было %s → стало %s" % (
         _receipt_text(conn, old, names), _receipt_text(conn, new, names)))
     result = {"changed": True, "own": False, "full": False}
@@ -421,6 +424,9 @@ def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     old = _receipt(conn, row_id)
     check_open(conn, old["day"])
     conn.execute("UPDATE finance_card_receipt SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    if old["order_id"]:
+        from . import money_refund                       # «Вернули клиенту» (2026-12-16): never less on the card than given back
+        money_refund.check_covered(conn, old["order_id"], old["receiver"])
     _event(conn, now, author, "receipt", row_id, "delete", "Запись «на карту» удалена: " + _receipt_text(conn, old, names))
     if old["order_id"]:
         orders.add_event(conn, old["order_id"], now, author, "field", "Запись №%d «Получено на карту» удалена (%s)" % (row_id, _money(old["amount"])))
