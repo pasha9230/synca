@@ -978,6 +978,8 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
   &:focus-visible{outline:0;box-shadow:var(--ring)}
   &:disabled{opacity:.45;cursor:not-allowed}
   @media (max-width:760px){width:48px!important;height:28px!important;margin:8px 0 8px;
+    /* a finger's 44px (2026-12-16): an invisible ring over the margins takes the tap; the switch looks the same */
+    &::before{content:"";position:absolute;inset:-8px -4px}
     &::after{width:22px;height:22px}
     &:checked::after{transform:translateX(20px)}
     &:indeterminate::after{transform:translateX(10px)}}
