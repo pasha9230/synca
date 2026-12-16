@@ -259,8 +259,9 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     The owner 2026-12-16: a closed period of «Деление прибыли» pays a participant's debt off — what he took on the card, handed over and
     spent inside it is counted there («на руках», «вернуть расходы»), so the ops of its days leave the debt: one row «Погашено делением
     прибыли за …» on its last day (`cleared`: what all the closed periods paid off). Any closed period alike (before this rule too: its
-    days are counted there as well); a period no longer closed gives the debt back by itself. A point, a person who is no participant
-    (his card is not on anybody's hands there), the holder — never paid off so."""
+    days are counted there as well); a period no longer closed gives the debt back by itself. Only a receiver whose wallet is a
+    participant's (not the holder's): a person, a point bound by hand to his wallet (finance_split counts its card on his hands). A point
+    on its own wallet, a person who is no participant (his card is on nobody's hands there), the holder — never paid off so."""
     cfg = settings(conn)
     found = roles(conn, main_login)
     holder_ids = {m["id"] for m in holders(conn)}
@@ -273,6 +274,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
             g["first"] = _first_day(conn, role, cfg)
             if role["kind"] == "person" and role["member"] is not None and role["member"] not in holder_ids:
                 g["members"].add(role["member"])
+            if role["member"] is not None and role["member"] not in holder_ids:
+                g["split"] = True                                # its card is on a participant's hands in «Деление прибыли» (a point bound by hand too)
     known = set(found)
     for (key,) in conn.execute("SELECT DISTINCT receiver FROM money_handover WHERE deleted_at = ''"):
         if key not in known:                                     # a hand-over of a receiver the list lost: still his
@@ -305,7 +308,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
         cleared = 0.0
-        if g["kind"] == "person" and g["members"]:
+        if g.get("split"):
             for p in closed:                                     # the days of a closed «Деление прибыли»: paid off there
                 inside = sum(o["amount"] for o in ops if p["start"] <= o["day"] <= p["end"])
                 if abs(inside) >= CENT:

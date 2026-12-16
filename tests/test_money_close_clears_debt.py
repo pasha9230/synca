@@ -90,6 +90,19 @@ def test_points_non_participants_and_the_holder_are_not_paid_off(world):
     assert "boss" not in got
 
 
+def test_a_point_bound_to_a_participant_is_paid_off(world):
+    """Юнона вручную привязана к кошельку Петра (#284): её 5 000 на карту в делении — «на руках» Петра; закрытие гасит и её долг (ревью)."""
+    from tires_sync import finance_recipients as fr
+    conn, ids, petr, boss, keys = world
+    fr.save(conn, [{"key": "yunona", "wallet": "m:%d" % petr}], "owner", NOW, "t")
+    conn.commit()
+    receipt(conn, "yunona", 5000, day="2026-12-02")
+    assert debt(conn, "yunona") == 5000
+    pid = close(conn, "2026-12-01", "2026-12-07")
+    assert {p["id"]: p for p in fs.get_period(conn, pid)["result"]["people"]}[petr]["hand"] == 5000
+    assert debt(conn, "yunona") == 0
+
+
 def test_the_page_shows_the_paid_off_line(tmp_path, monkeypatch):
     from panel_helpers import login
     from test_finance import app_of
