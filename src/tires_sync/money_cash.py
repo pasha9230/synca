@@ -232,7 +232,7 @@ def card_expenses(conn, member_ids, since: str, end: str) -> List[dict]:
 def closed_covers(conn, member_ids, since: str, end: str) -> List[dict]:
     """What the closed periods of «Деление прибыли» took of the hands for these expenses (its result «card_cover», 2026-12-16): one row
     a period and participant, on the period's last day. A period closed before the rule has none — its expenses went to «вернуть
-    расходы» there, the debt is not lessened by them."""
+    расходы» there. The rows lie inside the period: debtors pays the period off as a whole (its «на руках»), they only show why."""
     ids = {int(m) for m in member_ids if m is not None}
     out = []
     if not ids:
@@ -255,7 +255,13 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     "person"), received, handed, spent (the expenses paid from his card money: card_expenses), owed (on `end`; below 0 — Касса owes him:
     «вернуть расходы»), before (owed on the day before `start`), ops: [{day, what, order_id, amount (+ took, − handed, − spent), id,
     src}] of `start`..`end`}], the biggest debt first; everybody who had anything. A participant's expenses go to one of his rows (the
-    one that took the most on the card)."""
+    one that took the most on the card).
+    The owner 2026-12-16: a closed period of «Деление прибыли» pays a participant's debt off — what he took on the card, handed over and
+    spent inside it is counted there («на руках», «вернуть расходы»), so the ops of its days leave the debt: one row «Погашено делением
+    прибыли за …» on its last day (`cleared`: what all the closed periods paid off). Any closed period alike (before this rule too: its
+    days are counted there as well); a period no longer closed gives the debt back by itself. Only a receiver whose wallet is a
+    participant's (not the holder's): a person, a point bound by hand to his wallet (finance_split counts its card on his hands). A point
+    on its own wallet, a person who is no participant (his card is on nobody's hands there), the holder — never paid off so."""
     cfg = settings(conn)
     found = roles(conn, main_login)
     holder_ids = {m["id"] for m in holders(conn)}
@@ -268,6 +274,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
             g["first"] = _first_day(conn, role, cfg)
             if role["kind"] == "person" and role["member"] is not None and role["member"] not in holder_ids:
                 g["members"].add(role["member"])
+            if role["member"] is not None and role["member"] not in holder_ids:
+                g["split"] = True                                # its card is on a participant's hands in «Деление прибыли» (a point bound by hand too)
     known = set(found)
     for (key,) in conn.execute("SELECT DISTINCT receiver FROM money_handover WHERE deleted_at = ''"):
         if key not in known:                                     # a hand-over of a receiver the list lost: still his
@@ -280,6 +288,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         if mine:                                                 # one row per participant: the one that took the most on the card
             best = max(sorted(mine), key=lambda k: sum(float(r["amount"]) for r in took_of[k]))
             spent_of.setdefault(best, []).append(e)
+    closed = [{"id": r[0], "start": r[1], "end": r[2]} for r in conn.execute(
+        "SELECT id, start_day, end_day FROM finance_period WHERE end_day >= ? AND start_day <= ? ORDER BY start_day, id", (cfg["start"], end))]
     out = []
     for gk, g in groups.items():
         took = took_of[gk]
@@ -297,10 +307,21 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
+        cleared = 0.0
+        if g.get("split"):
+            for p in closed:                                     # the days of a closed «Деление прибыли»: paid off there
+                inside = sum(o["amount"] for o in ops if p["start"] <= o["day"] <= p["end"])
+                if abs(inside) >= CENT:
+                    cleared += inside
+                    ops.append({"day": min(p["end"], end), "what": "Погашено делением прибыли за %s–%s: %s" % (
+                        _ru_day(p["start"]), _ru_day(p["end"]), _signed(round(inside, 2))), "order_id": None,
+                        "amount": -round(inside, 2), "id": p["id"], "src": "split_close"})
+        cleared = round(cleared, 2)
         before = round(sum(o["amount"] for o in ops if start and o["day"] < start), 2)
-        shown = sorted((o for o in ops if not start or o["day"] >= start), key=lambda o: (o["day"], o["src"] != "receipt", o["id"]))
+        shown = sorted((o for o in ops if not start or o["day"] >= start),
+                       key=lambda o: (o["day"], o["src"] == "split_close", o["src"] != "receipt", o["id"]))
         out.append({"key": g["key"], "label": g["label"], "kind": g["kind"], "received": received, "handed": handed, "spent": spent,
-                    "owed": round(received - handed - spent, 2), "before": before, "ops": shown,
+                    "cleared": cleared, "owed": round(received - handed - spent - cleared, 2), "before": before, "ops": shown,
                     "took_period": round(sum(o["amount"] for o in shown if o["amount"] > 0), 2),
                     "gave_period": round(-sum(o["amount"] for o in shown if o["amount"] < 0), 2)})
     return sorted(out, key=lambda d: (d["kind"] != "point", -d["owed"], d["label"]))
