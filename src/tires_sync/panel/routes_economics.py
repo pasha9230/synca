@@ -7,13 +7,13 @@ from urllib.parse import urlencode
 
 import secrets
 
-from flask import Response, abort, flash, redirect, render_template, request, session
+from flask import abort, current_app, flash, redirect, render_template, request, session
 
-from .. import connections, economics, sales as sales_store, terms as terms_store
+from .. import analytics_export, connections, economics, sales as sales_store, terms as terms_store
 from ..settings_store import get_active
 from .common import author, get_conn, local_today, login_required, now_iso, safe_path
 from .routes_main import context
-from . import economics_view, service
+from . import economics_view, export_view, service
 
 SEASON_FILTERS = ("winter", "summer", "all")
 PAGE_SIZE = 100
@@ -102,7 +102,55 @@ def register(app) -> None:
             chart_profit=economics_view.chart(series, "profit"), chart_ads=economics_view.chart(series, "ads"),
             chart_margin=economics_view.chart(series, "margin_pct"), has_terms=bool(terms_store.list_terms(conn)),
             first_account=connections.display_name(conn, accounts[0]["id"]) if accounts else "", many_accounts=len(accounts) > 1,
+            xport=export_view.window(analytics_export.BRANDS, "/economics/export", [("tb", "brands")] + list(keep(request.args).items())),
             fact_from=(today - timedelta(days=29)).isoformat(), fact_to=today.isoformat())
+
+    def brand_fact(conn, brand, today):
+        """The sales of the brand in 30 days and per position: {goods_id: {pieces, margin}}."""
+        fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat(), brand)
+        fact = {}
+        for sale in fact_rows:
+            item = fact.setdefault(sale["goods_id"], {"pieces": 0, "margin": 0.0})
+            item["pieces"] += sale["pieces"]
+            item["margin"] = round(item["margin"] + sale["margin_total"], 2)
+        return fact_rows, fact
+
+    def brand_order(rows, order):
+        far = float("inf")
+        keys = {"profit": lambda r: -(r["unit"]["margin"] * r["stock"]) if r["unit"] else far,
+                "margin": lambda r: -(r["unit"]["margin"]) if r["unit"] else far,
+                "pct": lambda r: -(r["unit"]["margin_pct_price"]) if r["unit"] else far,
+                "stock": lambda r: -r["stock"], "name": lambda r: r["name"].lower()}
+        order = order if order in keys else "profit"
+        rows.sort(key=lambda r: (r["state"] != "feed", keys[order](r), r["name"].lower()))
+        return order
+
+    @app.route("/economics/export")
+    @login_required
+    def economics_export():
+        """«Выгрузить» (export_any, 2026-12-16): `tb=brands` — the table «По брендам»; `tb=items` — every position of the brand `brand`
+        (all the pages of the list, in its order), with the filters of the page."""
+        key = request.args.get("tb", "")
+        if key not in ("brands", "items"):
+            abort(404)
+        conn, rows, params, flt = rows_for(request.args)
+        today = local_today()
+        try:
+            if key == "brands":
+                fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat())
+                fact_by_brand = {r["key"]: r for r in sales_store.breakdown(fact_rows, "brand")}
+                return export_view.send(analytics_export.BRANDS,
+                                        lambda fields: analytics_export.brand_rows(economics_view.by_brand(rows), fact_by_brand))
+            brand = request.args.get("brand", "")
+            mine = [r for r in rows if r["brand"] == brand]
+            if not mine:
+                abort(404)
+            brand_order(mine, request.args.get("o", "profit"))
+            _rows, fact = brand_fact(conn, brand, today)
+            return export_view.send(analytics_export.ITEMS, lambda fields: analytics_export.item_rows(mine, fact))
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/economics")
 
     # ---- one brand ------------------------------------------------------------------------------------------------------
     @app.route("/economics/brand")
@@ -113,31 +161,20 @@ def register(app) -> None:
         mine = [r for r in rows if r["brand"] == brand]
         if not mine:
             abort(404)
-        order = request.args.get("o", "profit")
-        far = float("inf")
-        keys = {"profit": lambda r: -(r["unit"]["margin"] * r["stock"]) if r["unit"] else far,
-                "margin": lambda r: -(r["unit"]["margin"]) if r["unit"] else far,
-                "pct": lambda r: -(r["unit"]["margin_pct_price"]) if r["unit"] else far,
-                "stock": lambda r: -r["stock"], "name": lambda r: r["name"].lower()}
-        order = order if order in keys else "profit"
-        mine.sort(key=lambda r: (r["state"] != "feed", keys[order](r), r["name"].lower()))
+        order = brand_order(mine, request.args.get("o", "profit"))
         total_rows = len(mine)
         pages = max(1, -(-total_rows // PAGE_SIZE))
         page = min(max(_int(request.args.get("p")) or 1, 1), pages)
         today = local_today()
-        fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat(), brand)
-        fact = {}
-        for sale in fact_rows:
-            item = fact.setdefault(sale["goods_id"], {"pieces": 0, "margin": 0.0})
-            item["pieces"] += sale["pieces"]
-            item["margin"] = round(item["margin"] + sale["margin_total"], 2)
+        fact_rows, fact = brand_fact(conn, brand, today)
         base = {k: v for k, v in request.args.items() if k not in ("p",) and v}
         pager = {n: "/economics/brand?" + urlencode(dict(base, p=n)) for n in range(1, pages + 1)} if pages > 1 else {}
         return render_template(
             "economics_brand.html", brand=brand, rows=mine[(page - 1) * PAGE_SIZE: page * PAGE_SIZE], total=economics_view.summarize(mine),
             potential=economics_view.if_enabled(mine), params=params, flt=flt, sizes=sorted({r["diameter"] for r in mine}), order=order,
             query=urlencode(keep(request.args)), fact=fact, fact_total=sales_store.summarize(fact_rows), pager=pager, page=page, pages=pages,
-            total_rows=total_rows)
+            total_rows=total_rows, xport=export_view.window(analytics_export.ITEMS, "/economics/export",
+                                                          [("tb", "items"), ("brand", brand), ("o", order)] + list(keep(request.args).items())))
 
     # ---- supplier terms -------------------------------------------------------------------------------------------------
     @app.route("/economics/terms")
@@ -195,16 +232,29 @@ def register(app) -> None:
             chart_margin=economics_view.chart([{"day": p["key"], "m": p["margin"]} for p in series], "m"),
             chart_pieces=economics_view.chart([{"day": p["key"], "m": p["pieces"]} for p in series], "m"),
             breakdowns=breakdowns, accounts=accounts, points=points, brands=brands, start=start, end=end, days=days, periods=PERIODS,
-            args=request.args, query=urlencode(keep_query), rest=urlencode(rest), show_reversed=show_reversed)
+            args=request.args, query=urlencode(keep_query), rest=urlencode(rest), show_reversed=show_reversed,
+            xport=export_view.window(analytics_export.SALES, "/economics/sales/export.csv",
+                                     [(k, v) for k, v in keep_query.items() if k != "rev"]))
 
     @app.route("/economics/sales/export.csv")
     @login_required
     def economics_sales_export():
+        """«Выгрузить» of «Список продаж» (export_any, 2026-12-16; the reversed never go in, as before). An old address (no `xf`): the CSV
+        of before (sales.export_csv), the same file as ever."""
         conn = get_conn()
         rows, _, _, _ = filtered(conn, request.args)
         accounts, _ = _names(conn)
-        return Response(sales_store.export_csv(rows, accounts), mimetype="text/csv",
-                        headers={"Content-Disposition": "attachment; filename=sales.csv"})
+        if not request.args.get("xf"):                                   # an old link: byte for byte the file of before
+            if not export_view.allowed(analytics_export.SALES):
+                abort(403)
+            resp = current_app.response_class(sales_store.export_csv(rows, accounts), mimetype="text/csv")
+            resp.headers["Content-Disposition"] = "attachment; filename=sales.csv"
+            return resp
+        try:
+            return export_view.send(analytics_export.SALES, lambda fields: analytics_export.sales_rows(rows, accounts), name="sales")
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/economics/sales")
 
     def one_position(conn, settings, parsed, ref, offer):
         """The money of a single position, without building the whole catalog."""

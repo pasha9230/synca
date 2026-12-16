@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% block title %}Аналитика · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Аналитика<span class="help-q" tabindex="0" data-tip="Продажи и прибыль, воронка «чат → заказ → выдан», время на этапах. Период: с {{ start }} по {{ end }} включительно (Москва).">?</span></h1></div></header>
@@ -7,7 +8,7 @@
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <label class="field"><span class="label">Воронка</span><select class="select" name="by">{% for key, label in slices.items() %}<option value="{{ key }}"{% if key == by %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary">Показать</button></form>
-{% if money is not none %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Продажи и прибыль</h3><span class="sub">по дню продажи; как в отчёте по заказам</span><a class="btn btn--link small ml-auto" href="/orders/report?from={{ start }}&to={{ end }}">Отчёт по точкам</a></div>
+{% if money is not none %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Продажи и прибыль</h3><span class="sub">по дню продажи; как в отчёте по заказам</span>{% if xport.points %}<span class="ml-auto">{{ export_button(xport.points, cls="btn btn--secondary btn--sm") }}</span>{% endif %}<a class="btn btn--link small{% if not xport.points %} ml-auto{% endif %}" href="/orders/report?from={{ start }}&to={{ end }}">Отчёт по точкам</a></div>
 {% if money.has_data %}<div class="card-body tiles tiles--row">
 <div class="tile"><span class="tile-label">Выручка</span><span class="tile-value">{{ money.revenue|money }}</span><span class="tile-sub">{{ money.orders }} заказ(ов), {{ money.pieces }} шин</span></div>
 <div class="tile"><span class="tile-label">Прибыль</span><span class="tile-value">{{ money.profit|money }}</span><span class="tile-sub">до выплат точкам</span></div>
@@ -22,19 +23,19 @@
 <tr class="strong"><td>Итого</td><td>{{ money.orders }}</td><td>{{ money.issue_fees|money }}</td><td>{{ money.bonus_fees|money }}</td><td>{{ money.point_fees|money }}</td></tr>
 </tbody></table><p class="small muted">Бонусы: переданные клиенты {{ money.handoff_fees|money }}, продажи с ОТХ {{ money.oth_fees|money }} ({{ money.oth_pieces }} шт.).</p></div>{% endif %}
 {% else %}<div class="card-body muted">За период продаж нет.</div>{% endif %}</section>{% endif %}
-<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Воронка «чат → заказ → выдан»</h3><span class="sub">заказы, созданные в периоде, по их этапу сейчас</span></div>
+<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Воронка «чат → заказ → выдан»</h3><span class="sub">заказы, созданные в периоде, по их этапу сейчас</span>{% if xport.funnel %}<span class="ml-auto">{{ export_button(xport.funnel, cls="btn btn--secondary btn--sm") }}</span>{% endif %}</div>
 <div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>{{ slices[by] if by else "" }}</th><th>Чатов</th><th>С заказом</th><th>Чат → заказ</th><th>Заказов</th><th>Выдано</th><th>Отказ</th><th>Возврат</th><th>В работе</th><th>Заказ → выдан</th></tr></thead><tbody>
 {% for r in (funnel.rows|rejectattr("key", "equalto", "all")|list) + [funnel.total] %}{# «Все» = «Итого»: one line (п. 16) #}<tr{% if loop.last %} class="strong"{% endif %}><td>{{ r.label if not loop.last else "Итого" }}</td><td>{{ r.chats if r.chats is not none else "—" }}</td><td>{{ r.chats_with_order if r.chats is not none else "—" }}</td>
 <td>{{ (r.chat_to_order * 100)|pct(0) ~ " %" if r.chat_to_order is not none else "—" }}</td><td>{{ r.orders }}</td><td>{{ r.issued }}</td><td>{{ r.cancelled }}</td><td>{{ r.returned }}</td><td>{{ r.open }}</td>
 <td>{{ (r.order_to_issued * 100)|pct(0) ~ " %" if r.order_to_issued is not none else "—" }}</td></tr>{% endfor %}
 </tbody></table>{% if funnel.chats_undated %}<p class="small muted">Чатов без даты начала от Авито: {{ funnel.chats_undated }} (в периоды не входят).</p>{% endif %}</div></section>
-<section class="card" style="margin-bottom:var(--s-4)" data-handed-funnel><div class="card-head"><h3>Переданные точкой</h3><span class="sub">клиенты, которых точки передали в периоде (и «Откуда клиент» = точка), по этапу сейчас</span>{% if has_right("money") %}<a class="btn btn--link small ml-auto" href="/points/payouts?from={{ start }}&to={{ end }}">Пункты выдачи</a>{% endif %}</div>
+<section class="card" style="margin-bottom:var(--s-4)" data-handed-funnel><div class="card-head"><h3>Переданные точкой</h3><span class="sub">клиенты, которых точки передали в периоде (и «Откуда клиент» = точка), по этапу сейчас</span>{% if xport.handed %}<span class="ml-auto">{{ export_button(xport.handed, cls="btn btn--secondary btn--sm") }}</span>{% endif %}{% if has_right("money") %}<a class="btn btn--link small{% if not xport.handed %} ml-auto{% endif %}" href="/points/payouts?from={{ start }}&to={{ end }}">Пункты выдачи</a>{% endif %}</div>
 {% if handed.rows %}<div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Точка</th><th>Передан</th><th>В работе</th><th>Выполнен</th><th>Не состоялось</th><th>Шин выдано</th><th>Передан → выполнен</th></tr></thead><tbody>
 {% for r in handed.rows + [dict(handed.total, point="Итого", point_id="")] %}<tr{% if loop.last %} class="strong"{% endif %} data-handed-point="{{ r.point_id }}"><td>{{ r.point }}</td><td>{{ r.handed }}</td><td>{{ r.work }}</td><td>{{ r.done }}</td><td>{{ r.lost }}</td><td>{{ r.tyres }}</td>
 <td>{% if r.rate is not none %}<progress max="100" value="{{ (r.rate * 100)|round|int }}" style="width:6rem;vertical-align:middle"></progress> {{ (r.rate * 100)|pct(0) }} %{% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% if money and money.bonus_fees %}<p class="small muted">Бонусы точкам за период: переданные клиенты {{ money.handoff_fees|money }}, продажи с ОТХ {{ money.oth_fees|money }}, KPI {{ money.kpi_fees|money }}.</p>{% endif %}</div>
 {% else %}<div class="card-body muted">За период точки никого не передавали.</div>{% endif %}</section>
-<section class="card"><div class="card-head"><h3>Время на этапах</h3><span class="sub">пребывания, закончившиеся в периоде; «зависли» — сейчас дольше срока этапа</span></div>
+<section class="card"><div class="card-head"><h3>Время на этапах</h3><span class="sub">пребывания, закончившиеся в периоде; «зависли» — сейчас дольше срока этапа</span>{% if xport.times %}<span class="ml-auto">{{ export_button(xport.times, cls="btn btn--secondary btn--sm") }}</span>{% endif %}</div>
 <div class="card-body" style="overflow-x:auto"><table class="table"><thead><tr><th>Этап</th><th>Пребываний</th><th>В среднем, ч</th><th>Медиана, ч</th><th>Зависли сейчас</th></tr></thead><tbody>
 {% set stuck = {} %}{% for s in times.stuck %}{% set _ = stuck.update({s.name: s}) %}{% endfor %}
 {% for s in times.stays %}<tr><td>{{ s.name }}</td><td>{{ s.count }}</td><td>{{ s.mean_hours|pct(1) if s.mean_hours is not none else "—" }}</td><td>{{ s.median_hours|pct(1) if s.median_hours is not none else "—" }}</td>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_export.html" import export_button %}
 {% from "_ui.html" import icon, season %}
 {% block title %}{{ brand_label(brand) }} · Юнит-экономика · Tires Sync{% endblock %}
 {% block content %}
@@ -15,6 +16,7 @@
 </div>
 {% if potential.positions and total.in_feed < potential.positions %}<p class="small muted" style="padding:0 var(--s-5) var(--s-3)">Если опубликовать весь бренд (все сезоны с процентами): {{ potential.positions }} {{ plural(potential.positions, "позиция", "позиции", "позиций") }}, прибыль на остатках {{ potential.profit|money }}, маржа {{ potential.margin_pct_price|pct }} % от цены поставщика.</p>{% endif %}
 <div class="toolbar"><span class="small muted">Сортировка:</span><div class="sortbar">{% for key, label in (("profit", "Прибыль на остатках"), ("margin", "Прибыль за шину"), ("pct", "Маржа %"), ("stock", "Остаток"), ("name", "Название")) %}<a href="/economics/brand?brand={{ brand|urlencode }}&o={{ key }}{% if query %}&{{ query }}{% endif %}"{% if order == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</div></div>
+{% if xport %}<div class="row" style="justify-content:flex-end;padding:0 var(--s-5) var(--s-2)">{{ export_button(xport, cls="btn btn--secondary btn--sm") }}</div>{% endif %}
 <div class="table-wrap"><table class="table table--plain table--econ">
 <thead><tr><th>Позиция</th><th>Сезон</th><th class="num">Остаток</th><th class="num">Цена поставщика</th><th class="num">Цена продажи</th><th class="num">Закупка</th><th class="num">Бонус + ЕЖ</th><th class="num">Комиссия + реклама</th><th class="num">Прибыль за шину</th><th class="num">Прибыль за комплект ×4</th><th class="num">Маржа от прайса</th><th class="num">Продано за 30 дней</th><th>Статус</th><th></th></tr></thead>
 <tbody>{% for r in rows %}<tr{% if r.state != "feed" %} class="muted"{% endif %}>
