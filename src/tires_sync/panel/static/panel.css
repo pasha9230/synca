@@ -1002,3 +1002,18 @@ html input[type=checkbox]:not(:is(.chk-sq,.w-check input,.rv-pick input,.toggle 
 .money-grp{padding:8px 16px 2px;color:var(--gray-500);font-size:12px;text-transform:uppercase}
 @media (max-width:900px){.money-tiles{grid-template-columns:1fr 1fr}.money-grid{grid-template-columns:1fr}}
 @media (max-width:480px){.money-tiles{grid-template-columns:1fr}.money-row .money-body{padding-left:16px;overflow-x:auto}.money-row button,.money-row .btn{min-height:44px}}
+
+/* «bulk» (templates/_bulk.html, 2026-12-16): the bar of the ticks of «Задачи» and «Уведомления» */
+.bulk-bar{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-2) var(--s-3);margin:var(--s-3) 0}
+.bulk-pick,.bulk-acts{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.bulk-acts[hidden]{display:none}
+.bulk-all{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+.bulk-tick{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;cursor:pointer}
+.bulk-result{width:200px}
+tr.is-selected td,article.is-selected{background:var(--brand-50, rgba(37,99,235,.06))}
+@media (max-width:760px){
+  .bulk-all,.bulk-tick,.bulk-bar .btn,.bulk-go{min-height:44px;min-width:44px}
+  .bulk-acts{width:100%}
+  .bulk-result{width:100%}
+  .bulk-go{flex:1 1 auto;justify-content:center}
+}

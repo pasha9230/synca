@@ -1977,3 +1977,56 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(go, 0); });
   else setTimeout(go, 0);
 })();
+
+(function () {
+  // «bulk» (the owner 2026-12-16: «Задачи», «Уведомления»; templates/_bulk.html): the ticks of the rows tied to a form[data-bulk-bar] by
+  // `form=`; «Выбрать все» ticks the rows of the page, «Выбрано: N», «Снять выбор»; the buttons show once something is ticked (or «ко всем
+  // по фильтру»). A button with data-bulk-confirm asks in the panel's window (5b) with the number; another button sends without asking.
+  document.querySelectorAll("form[data-bulk-bar]").forEach(function (form) {
+    var id = form.id, acts = form.querySelector("[data-bulk-acts]"), all = form.querySelector("[data-bulk-all]");
+    var count = form.querySelector("[data-bulk-count]"), scope = form.querySelector("[data-bulk-scope]");
+    function rows() { return document.querySelectorAll('input[data-bulk-row][form="' + id + '"]'); }
+    function picked() {
+      if (scope && scope.checked) return Number(form.getAttribute("data-bulk-total")) || 0;
+      var n = 0;
+      rows().forEach(function (b) { if (b.checked) n += 1; });
+      return n;
+    }
+    function sync() {
+      var n = picked(), boxes = rows(), ticked = 0;
+      boxes.forEach(function (b) {
+        if (b.checked) ticked += 1;
+        var row = b.closest("tr, article");
+        if (row) row.classList.toggle("is-selected", b.checked);
+      });
+      if (count) count.textContent = n;
+      if (acts) acts.hidden = n === 0;
+      if (all) { all.checked = ticked > 0 && ticked === boxes.length; all.indeterminate = ticked > 0 && ticked < boxes.length; }
+    }
+    document.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t === all) rows().forEach(function (b) { b.checked = all.checked; });
+      if (t === all || t === scope || (t.matches && t.matches("input[data-bulk-row]") && t.getAttribute("form") === id)) sync();
+    });
+    var clear = form.querySelector("[data-bulk-clear]");
+    if (clear) clear.addEventListener("click", function () {
+      rows().forEach(function (b) { b.checked = false; });
+      if (scope) scope.checked = false;
+      sync();
+    });
+    form.addEventListener("click", function (e) {             // before the submit (5b listens to it): the window only for its own button
+      var b = e.target.closest && e.target.closest("button[name=how]");
+      if (!b) return;
+      var ask = b.getAttribute("data-bulk-confirm");
+      if (ask) {
+        form.setAttribute("data-confirm", ask.replace("{n}", String(picked())));
+        form.setAttribute("data-confirm-title", "Подтвердите действие");
+        form.setAttribute("data-confirm-ok", b.getAttribute("data-bulk-confirm-ok") || b.textContent);
+        form.setAttribute("data-confirm-danger", "");
+      } else {
+        ["data-confirm", "data-confirm-title", "data-confirm-ok", "data-confirm-danger"].forEach(function (a) { form.removeAttribute(a); });
+      }
+    });
+    sync();
+  });
+})();

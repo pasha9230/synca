@@ -1469,8 +1469,9 @@ def can_extend(conn, task: dict) -> bool:
     return bool(row) and row[0] in RETURNING and not (return_plan(conn, task["order_id"]) or {}).get("signed_at")
 
 
-def extend_task(conn, task_id, now: str, who: str) -> str:
-    """The task of the return gets EXTEND_DAYS working days more, from its due date or from now when it is late. Returns the new due date."""
+def extend_task(conn, task_id, now: str, who: str, mass: bool = False) -> str:
+    """The task of the return gets EXTEND_DAYS working days more, from its due date or from now when it is late. Returns the new due date.
+    `mass`: a press of the ticks of «Задачи» (2026-12-16), its lines marked «(массово)»."""
     from . import tasks
     task = tasks.get(conn, task_id)
     if not can_extend(conn, task):
@@ -1481,9 +1482,12 @@ def extend_task(conn, task_id, now: str, who: str) -> str:
                     (due, task_id, task["due_at"])).rowcount != 1:
         conn.rollback()
         raise OthError("Задачу только что изменили: обновите страницу.")
-    orders.add_event(conn, task["order_id"], now, who, "task", "Задача продлена: %s — до %s.%s %s (точка ещё не отдала шины водителю)" % (
-        tasks._what(task["kind"], task["title"]), due[8:10], due[5:7], due[11:16]), level="grey")
-    _audit(conn, now, who, "callback_extend", {"task": int(task_id), "from": task["due_at"], "to": due})
+    orders.add_event(conn, task["order_id"], now, who, "task", "Задача продлена%s: %s — до %s.%s %s (точка ещё не отдала шины водителю)" % (
+        tasks.MASS if mass else "", tasks._what(task["kind"], task["title"]), due[8:10], due[5:7], due[11:16]), level="grey")
+    detail = {"task": int(task_id), "from": task["due_at"], "to": due}
+    if mass:
+        detail["mass"] = 1
+    _audit(conn, now, who, "callback_extend", detail)
     conn.commit()
     return due
 

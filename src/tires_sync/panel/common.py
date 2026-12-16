@@ -270,7 +270,7 @@ for _section, _endpoints in {
     "chats": ("chats_page", "chat_assign", "chat_items_add", "chat_create_deal", "chat_delete", "chat_link", "chat_send", "chat_send_image", "chat_stage", "chat_status",
               "chat_unlink", "chat_wait", "chat_handoff", "chat_take", "chats_merge", "chats_refresh", "share_create", "share_list", "share_price", "share_revoke",
               "share_created", "share_new"),
-    "alerts": ("alerts_page", "alerts_ack", "alerts_order_ack", "alerts_purchase_ack", "alerts_critical_ack", "alerts_feed", "alerts_go", "alerts_take", "alerts_accept_all"),
+    "alerts": ("alerts_page", "alerts_ack", "alerts_order_ack", "alerts_purchase_ack", "alerts_critical_ack", "alerts_feed", "alerts_go", "alerts_take", "alerts_accept_all", "alerts_bulk"),
     "calls": ("calls_page", "call_record", "call_create_order", "call_handoff"),
     "clients": ("clients_page", "client_page", "client_save", "client_merge", "client_split_order", "client_split_chat",
                 "clients_duplicates", "client_tag", "client_unmerge", "client_skip"),
@@ -362,7 +362,7 @@ for _section, _endpoints in {
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
-SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders")
+SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders", tasks_bulk="orders")
 SECTION_OF.update(handovers_page="chats", handover_take="chats", handover_order="chats", handover_nothing="chats")   # «Переданные точками» (2026-12-05)      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
 SECTION_OF.update(orders_km_page="orders", orders_km_export="orders", orders_km_mark_ids="orders", orders_km_skip="orders", orders_km_unskip="orders")   # «Списание КМ» (routes_km, 2026-12-07)
 SECTION_OF.update(orders_km_file_make="orders", orders_km_answer_upload="orders", orders_km_file_page="orders", orders_km_file_layout="orders",
@@ -572,11 +572,11 @@ POINT_SALE_PAGES = frozenset({"order_point_sale", "order_item_add", "order_item_
 POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told", "orders_export_file", "order_move", "order_note", "orders_list_columns", "orders_hint_fold", "account_password_page",
                          "account_password", "tour_done", "tour_again", "mypoint_page", "mypoint_handed", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel", "mypoint_handover_cancel",
                          "search", "search_json",   # the search: the point's own (search.scope_for)
-                         "chats_page", "chats_refresh", "alerts_page", "alerts_feed", "alerts_ack", "alerts_accept_all",       # the chats of the point's account, its alerts
+                         "chats_page", "chats_refresh", "alerts_page", "alerts_feed", "alerts_ack", "alerts_accept_all", "alerts_bulk",       # the chats of the point's account, its alerts
                          "chat_send", "chat_send_image", "chat_status", "chat_assign", "chat_create_deal", "chat_link", "chat_unlink",
                          "chat_stage", "chat_handoff", "alerts_go",   # positions of an order (items, «клиент ждёт»): not the point's (the owner did not say)
                          "calls_page", "call_record", "call_create_order", "call_handoff",            # the calls of the point's account (own_call)
-                         "tasks_page", "task_new", "task_close",      # «Задачи»: its own only, to itself only (routes_tasks checks it)
+                         "tasks_page", "task_new", "task_close", "tasks_bulk",      # «Задачи»: its own only, to itself only (routes_tasks checks it)
                          "calendar_page",                              # «Календарь»: its own point's orders and own tasks (due_calendar.Scope)
                          "order_unsent_by_hand",                       # «Отправил вручную» by its own orders (card_id of the address)
                          "mypoint_return_act",                         # «Скачать акт» of a return of its own point (2026-11-12)

@@ -172,9 +172,13 @@ def add(conn, *, kind: str, title: str, due_at: str, note: str, now: str, author
     return task_id
 
 
-def close(conn, task_id, how: str, now: str, who: str, result: str = "", journal_author: Optional[str] = None) -> dict:
+MASS = " (массово)"                       # the mark of a line written by a press of the ticks (2026-12-16)
+
+
+def close(conn, task_id, how: str, now: str, who: str, result: str = "", journal_author: Optional[str] = None, mass: bool = False) -> dict:
     """«Выполнено» (how = "done", with what came of it) or «Отменить» (how = "cancel"); a closed task stays closed. The rights are the
-    caller's (routes_tasks: a point only its own). `journal_author` as in add."""
+    caller's (routes_tasks: a point only its own). `journal_author` as in add. `mass`: a press of the ticks of «Задачи» (2026-12-16) —
+    the same close, its lines marked «(массово)»."""
     if how not in ("done", "cancel"):
         raise TaskError("Неизвестное действие.")
     task = get(conn, task_id)
@@ -186,10 +190,14 @@ def close(conn, task_id, how: str, now: str, who: str, result: str = "", journal
         raise TaskError("Задача уже закрыта.")
     result = _one_line(result, RESULT_MAX)
     if task["order_id"]:
-        _journal(conn, task["order_id"], now, journal_author or who, "Задача %s: %s%s" % ("выполнена" if how == "done" else "отменена",
+        _journal(conn, task["order_id"], now, journal_author or who, "Задача %s%s: %s%s" % ("выполнена" if how == "done" else "отменена",
+                                                                       MASS if mass else "",
                                                                        _what(task["kind"], task["title"], task.get("type_name") or ""),
                                                                        (" — " + result) if result else ""))
-    store.write_audit(conn, now, journal_author or who, "callback_" + how, {"task": int(task_id), "result": result} if result else {"task": int(task_id)})
+    detail = {"task": int(task_id), "result": result} if result else {"task": int(task_id)}
+    if mass:
+        detail["mass"] = 1
+    store.write_audit(conn, now, journal_author or who, "callback_" + how, detail)
     from . import chat_handover                                            # «Взять клиента» of a chat a point handed over (2026-11-02)
     try:                                                                   # the task is closed already: its light never spoils that
         chat_handover.task_closed(conn, task, who, now)
