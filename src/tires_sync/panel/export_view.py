@@ -29,7 +29,16 @@ def money() -> bool:
 FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus"}
 # the money columns of the pages that are not the analytics' (2026-12-14): each by its own «Видеть …» (common.sees), not the right «money»
 FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("orders", "profit"): "profit",
-              ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase"}
+              ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase",
+              # «Аналитика» (analytics_export, 2026-12-16): the page is the money right's, the purchase / the profit / the bonus each by its own
+              ("anl_econ_brands", "profit"): "profit", ("anl_econ_brands", "margin_pct"): "profit", ("anl_econ_brands", "sold_profit"): "profit",
+              ("anl_econ_items", "supplier_price"): "purchase", ("anl_econ_items", "cost"): "purchase", ("anl_econ_items", "bonus"): "bonus",
+              ("anl_econ_items", "margin"): "profit", ("anl_econ_items", "set4"): "profit", ("anl_econ_items", "margin_pct"): "profit",
+              ("anl_econ_items", "sold_profit"): "profit", ("anl_econ_funnel", "margin"): "profit",
+              ("fin_sales", "price"): "purchase", ("fin_sales", "cost"): "purchase", ("fin_sales", "bonus"): "bonus",
+              ("fin_sales", "monthly"): "bonus", ("fin_sales", "margin"): "profit",
+              ("fin_report", "cost"): "purchase", ("fin_report", "margin"): "profit", ("fin_report", "net"): "profit",
+              ("fin_report", "owner"): "profit", ("fin_report", "partner"): "profit"}
 
 
 def allowed(spec: export_any.Spec) -> bool:

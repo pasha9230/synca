@@ -68,7 +68,7 @@ def test_payouts_the_withdrawals_adjustments_and_payments(tmp_path):
     assert got[0] == ["Сумма, ₽", "Комментарий", "Статус"] and got[1:] == [[2000, "аванс", "Ждёт подтверждения"]]
     for tab, first in (("due", "Точка"), ("adjust", "Точка"), ("history", "Когда")):
         assert rows_of(owner.get("/points/payouts/export?tab=%s" % tab).get_data())[0][0] == first, tab
-    assert owner.get("/points/payouts/export?tab=waiting").status_code == 404
+    assert owner.get("/points/payouts/export?tab=nothing").status_code == 200        # an unknown tab is «К выплате», as the page
     assert 'action="/points/payouts/export"' in owner.get("/points/payouts?tab=cash").get_data(as_text=True)
     assert manager(app, conn, a, "gamma9").get("/points/payouts/export?tab=cash").status_code in (302, 403)
     assert point_cash.listing(conn, "2000-01-01", "2100-01-01", None, "all")                       # read only: the row is there as it was

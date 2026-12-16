@@ -1151,7 +1151,15 @@ def register(app) -> None:
         return render_template("orders_report.html", report=report, start=start, end=end, point=point, point_names=names,
                                fee=order_report.rate_on(rates, "point_fee", today), owner_share=order_report.rate_on(rates, "owner_share", today),
                                labels=order_report.share_labels(conn), handed_slices=order_report.HANDED_SLICES, hs=hs, hp=hp,
-                               all_points=points.list_points(conn))
+                               all_points=points.list_points(conn),
+                               xport=_report_xport(conn, start, end, point, hs, hp))
+
+    def _report_xport(conn, start, end, point, hs, hp):
+        """«Выгрузить» of the report (export_any, 2026-12-16): it replaces «Скачать CSV»; its period, point and «переданные» go along."""
+        from .. import analytics_export
+        from . import export_view
+        return export_view.window(analytics_export.report_spec(order_report.share_labels(conn)), "/orders/report/export.csv",
+                                  [("from", start), ("to", end), ("pt", point or ""), ("hs", hs or ""), ("hp", hp or "")])
 
     @app.route("/orders/settings/money")
     @login_required
@@ -1243,11 +1251,24 @@ def register(app) -> None:
         start, end, point = _report_args()
         conn = get_conn()
         hs, hp = _handed_args()
-        resp = app.response_class(order_report.export_csv(order_report.build(conn, start, end, point, hs, hp), order_report.share_labels(conn)),
-                                  mimetype="text/csv")
-        resp.headers["Content-Disposition"] = 'attachment; filename="orders-report-%s_%s.csv"' % (start, end)
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
+        from .. import analytics_export
+        from . import export_view
+        report = order_report.build(conn, start, end, point, hs, hp)
+        labels = order_report.share_labels(conn)
+        spec = analytics_export.report_spec(labels)
+        if not request.args.get("xf"):                                   # an old address «Скачать CSV»: byte for byte the CSV of before
+            if not export_view.allowed(spec):
+                abort(403)
+            resp = app.response_class(order_report.export_csv(report, labels), mimetype="text/csv")
+            resp.headers["Content-Disposition"] = 'attachment; filename="orders-report-%s_%s.csv"' % (start, end)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        try:
+            return export_view.send(spec, lambda fields: analytics_export.report_rows(report, order_report.MANUAL),
+                                    name="orders-report-%s_%s" % (start, end), dated=False)
+        except ImportError:
+            flash("Выгрузка в Excel недоступна: на сервере не установлена библиотека openpyxl. Выберите формат CSV.")
+            return redirect("/orders/report")
 
     def new_page(conn, values: dict, rows: list, status: int = 200, busy=None):
         """The window of a new order: what was typed (or the defaults) and the positions chosen so far. `busy`: the client's open order
