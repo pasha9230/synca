@@ -29,11 +29,14 @@ from . import store
 SITE = "site"
 BLOCKS = ("brands", "seasons", "studs", "radii", "cars", "suppliers")
 BLOCK_NAMES = {"brands": "Бренды", "seasons": "Сезоны", "studs": "Шипы", "radii": "Радиусы", "cars": "Тип авто", "suppliers": "Поставщики",
-               "sections": "Разделы", "brands_on": "Бренды без условия"}
+               "sections": "Разделы", "brands_on": "Бренды без условия", "seasons_on": "Сезоны, добавленные в канал"}
 # 2026-12-08 (the owner: one section «Каналы продаж», «Бренды и условия» in every channel): two more blocks of channel_off, kept apart from
 # BLOCKS (the blocks of «Что выгружать»): «sections» — a section of the supplier a channel does not carry («tires»); «brands_on» — the
 # panel of the client only: a brand with no condition switched on (it goes at the supplier's price; none: hidden, as before).
-EXTRA_BLOCKS = ("sections", "brands_on")
+# 2026-12-16 (the owner: «на сайт добавлял летние шины, а не выгружаются»): «seasons_on» — the seasons a channel carries by its own
+# choice («Своё», ticked): every brand of the channel with a general % of that season goes, even when the general «Бренды и наценки» do
+# not publish that season (summer on the site while Avito stays winter). Nothing saved here: the channel as before (it may only narrow).
+EXTRA_BLOCKS = ("sections", "brands_on", "seasons_on")
 SECTIONS = {"tires": "Шины", "wheels": "Диски"}
 B2B = "b2b"                                  # «Панель клиента (B2B)»: the catalog of the clients (panel/client_catalog.py)
 B2B_BASE_KEY = "b2b_price_base"              # "general" (default: as before) | "avito:<id>": the conditions of an Avito account
@@ -100,12 +103,22 @@ def set_offs(conn, channel: str, new: Dict[str, Iterable[str]], now: str, author
             for value in came:
                 conn.execute("DELETE FROM channel_off WHERE channel = ? AND block = ? AND value = ?", (channel, block, value))
             store.write_audit(conn, now, author, "channel_export", {"channel": channel, "block": block, "off": gone, "on": came})
-        said.append("%s: %s%s" % (BLOCK_NAMES[block].lower(), ("не выгружать " + ", ".join(gone[:15])) if gone else "",
-                                  ((" · " if gone else "") + "вернуть " + ", ".join(came[:15])) if came else ""))
+        said.append(export_words(block, gone, came))
     if channel == SITE:
         store.set_state(conn, SITE_MOVED_KEY, "1")
         conn.commit()
     return said
+
+
+def export_words(block: str, off_list, on_list) -> str:
+    """One change of «Что выгружать» in words (the flash and «История»); «seasons_on» stores the seasons added, so its words turn."""
+    def names(values):
+        return ", ".join((SEASONS.get(v, v) if block in ("seasons", "seasons_on") else v) for v in list(values)[:15])
+    if block == "seasons_on":
+        return "сезоны: %s%s" % (("добавить в канал " + names(off_list)) if off_list else "",
+                                 ((" · " if off_list else "") + "не добавлять " + names(on_list)) if on_list else "")
+    return "%s: %s%s" % (BLOCK_NAMES.get(block, block).lower(), ("не выгружать " + names(off_list)) if off_list else "",
+                         ((" · " if off_list else "") + "вернуть " + names(on_list)) if on_list else "")
 
 
 def tokens(off: Dict[str, Set[str]]) -> frozenset:
@@ -135,10 +148,34 @@ def blocked(offer, marks: frozenset) -> bool:
     return "suppliers|%d" % supplier_of_id(offer.goods_id) in marks
 
 
+def added_pairs(settings, off: Dict[str, Set[str]]) -> Set[tuple]:
+    """(brand, Season) the channel adds by its «seasons_on»: a brand the general «Бренды» publish (some season on, not excluded), not
+    switched off in the channel, with a general % of that season, the season not switched off in the channel and not published yet."""
+    from .models import Season
+    seasons = set(off.get("seasons_on", ())) - set(off.get("seasons", ())) - {"unknown"}
+    if not seasons:
+        return set()
+    brands = ({b for b, _s in settings.enabled} - set(settings.excluded_brands)) - set(off.get("brands", ()))
+    out = set()
+    for brand in brands:
+        for season in seasons:
+            try:
+                pair = (brand, Season(season))
+            except ValueError:
+                continue
+            if pair in settings.pricing and pair not in settings.enabled:
+                out.add(pair)
+    return out
+
+
 def narrowed(settings, off: Dict[str, Set[str]]):
-    """The settings with this channel's «Что выгружать»: its brands join the excluded ones, its other blocks go to channel_off. Nothing
-    switched off: the very same object (the feed as before)."""
+    """The settings with this channel's «Что выгружать»: its brands join the excluded ones, its other blocks go to channel_off, its
+    «seasons_on» switch on the seasons of its brands the general settings price but do not publish (added_pairs). Nothing chosen: the
+    very same object (the feed as before)."""
     changes = {}
+    plus = added_pairs(settings, off)
+    if plus:
+        changes["enabled"] = frozenset(set(settings.enabled) | plus)
     brands = set(off.get("brands", ()))
     if brands - set(settings.excluded_brands):
         changes["excluded_brands"] = frozenset(set(settings.excluded_brands) | brands)
@@ -150,7 +187,11 @@ def narrowed(settings, off: Dict[str, Set[str]]):
 
 def summary(off: Dict[str, Set[str]]) -> Dict[str, str]:
     """{block: «как общие» | «− 2»} for the list of channels."""
-    return {b: ("как общие" if not off.get(b) else "− %d" % len(off[b])) for b in BLOCKS}
+    out = {b: ("как общие" if not off.get(b) else "− %d" % len(off[b])) for b in BLOCKS}
+    plus = sorted(set(off.get("seasons_on", ())) - set(off.get("seasons", ())), key=list(SEASONS).index)
+    if plus:
+        out["seasons"] = "своё: " + ", ".join(SEASONS.get(v, v) for v in plus)
+    return out
 
 
 # --- «Цены и наценки» ---------------------------------------------------------------------------------------------------------------

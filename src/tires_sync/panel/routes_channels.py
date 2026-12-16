@@ -111,7 +111,18 @@ def register(app) -> None:
             "cars": list(channels.CARS.items()),
             "suppliers": [(str(s["id"]), s["name"] + ("" if s["on"] else " (поставщик выключен)"))      # off: nothing of it anywhere
                           for s in connections.list_suppliers(conn)]}
-        return {b: [{"value": v, "label": l, "count": count[b].get(v, 0)} for v, l in values[b]] for b in channels.BLOCKS}
+        out = {b: [{"value": v, "label": l, "count": count[b].get(v, 0)} for v, l in values[b]] for b in channels.BLOCKS}
+        # 2026-12-16: a season the general «Бренды и наценки» do not publish was shown ticked («Как общие») and nothing went. Each season
+        # says how many positions the general settings publish and which brands «Своё» would add (their general % of the season).
+        published = Counter(o.season.value for o in offers
+                            if (o.brand_key, o.season) in settings.enabled and o.brand_key not in set(settings.excluded_brands))
+        suppliers = {s["id"]: s["name"] for s in connections.list_suppliers(conn)}
+        for u in out["seasons"]:
+            plus = channels.added_pairs(settings, {"seasons_on": {u["value"]}, "brands": off.get("brands", set())})
+            u["published"] = published.get(u["value"], 0)
+            u["plus"] = sorted(account_brands.label(b, suppliers) for b, _s in plus)
+            u["added"] = u["value"] in off.get("seasons_on", set()) and bool(plus)
+        return out
 
     def _form_offs(universe, old):
         new = {b: set(v) for b, v in old.items()}            # the blocks apart from «Что выгружать» (sections…) as they are
@@ -121,9 +132,31 @@ def register(app) -> None:
                 continue
             if request.form.get("m_" + block) != "own":
                 new[block] = set()
+                if block == "seasons":
+                    new["seasons_on"] = set()
                 continue
             listed = {u["value"] for u in universe[block]}
             ticked = set(request.form.getlist("v_" + block))
+            if block == "seasons":
+                # «Своё»: a ticked season the general ones do not publish for some brand of the channel is added (seasons_on, only where
+                # it adds a brand: a season the general ones publish keeps following them); a season published nowhere and not ticked
+                # is not written as «не выгружать» (nothing of it goes anyway; publishing it later in the general ones still reaches here)
+                silent = {u["value"] for u in universe[block] if not u.get("published") and u["value"] not in old[block]}
+                new[block] = (old[block] - listed) | {v for v in listed if v not in ticked and v not in silent}
+                on = set()
+                for u in universe[block]:
+                    v = u["value"]
+                    if v not in ticked or not u.get("plus"):
+                        continue
+                    if not u.get("published"):                # published nowhere: the tick itself says «add»
+                        on.add(v)
+                    elif ("add_list_" + v) in request.form:   # published for some brands: only its own tick «добавить бренды …»
+                        if request.form.get("add_" + v) == "1":
+                            on.add(v)
+                    elif v in old.get("seasons_on", set()):
+                        on.add(v)
+                new["seasons_on"] = on
+                continue
             new[block] = (old[block] - listed) | {v for v in listed if v not in ticked}
         return new
 
@@ -543,9 +576,8 @@ def register(app) -> None:
                 if action == "account_brands" and channels.avito(d.get("account_id", 0)) == channel:
                     what = "Бренд %s: %s" % (d.get("brand"), "выгружается" if d.get("on") else "не выгружается")
                 elif action == "channel_export" and d.get("channel") == channel:
-                    what = "%s: %s%s" % (channels.BLOCK_NAMES.get(d.get("block"), d.get("block")),
-                                         ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "",
-                                         ((" · " if d.get("off") else "") + "вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else "")
+                    what = channels.export_words(d.get("block"), d.get("off") or [], d.get("on") or [])
+                    what = what[:1].upper() + what[1:]
                 elif action == "b2b_price_base" and channel == channels.B2B:
                     what = "Основа цены панели клиента: %s → %s" % (d.get("was_name") or channels.base_label(conn, d.get("was") or ""),
                                                                    d.get("mode_name") or channels.base_label(conn, d.get("mode") or ""))
