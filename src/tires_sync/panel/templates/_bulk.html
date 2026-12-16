@@ -1,0 +1,16 @@
+{# The ticks of a list and their actions (the owner 2026-12-16: «Задачи», «Уведомления»): a tick of a row is tied to the form by `form=`,
+   so the rows keep their own forms. The bar: «Выбрать все» (the rows of the page), «Выбрано: N», «Снять выбор», the buttons of the actions
+   (shown once something is ticked; app.js «bulk»). Without the script the bar is all there and the ticks still go. A button with `confirm`
+   asks in the panel's window first (the number in it); the server asks on a page when the window did not. #}
+{% macro bar(id, action, buttons, back, total=0, fields={}, result=false, filter=false, name="ids") %}
+<form method="post" action="{{ action }}" id="{{ id }}" class="bulk-bar card" data-bulk-bar data-bulk-name="{{ name }}" data-bulk-total="{{ total }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="confirm" value="" data-confirm-field>
+{% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<div class="bulk-pick"><label class="bulk-all"><input type="checkbox" class="chk-sq" data-bulk-all aria-label="Выбрать все на странице"> Выбрать все</label>
+<span class="bulk-count">Выбрано: <b data-bulk-count>0</b></span>
+<button type="button" class="btn btn--link btn--sm" data-bulk-clear>Снять выбор</button>
+{% if filter and total %}<label class="bulk-all bulk-scope"><input type="checkbox" class="chk-sq" name="scope" value="filter" data-bulk-scope> Ко всем по фильтру ({{ total }})</label>{% endif %}</div>
+<div class="bulk-acts" data-bulk-acts>{% if result %}<input class="input input--sm bulk-result" name="result" maxlength="300" placeholder="Результат (для «Выполнено»)" aria-label="Результат для «Выполнено»">{% endif %}
+{% for b in buttons %}<button class="btn {{ b.cls or 'btn--secondary' }} btn--sm bulk-go" name="how" value="{{ b.how }}"{% if b.confirm %} data-bulk-confirm="{{ b.confirm }}" data-bulk-confirm-ok="{{ b.ok or b.label }}"{% endif %}>{{ b.label }}</button>{% endfor %}</div>
+</form>
+{% endmacro %}
+{% macro tick(id, value, name="ids") %}<label class="bulk-tick"><input type="checkbox" class="chk-sq" name="{{ name }}" value="{{ value }}" form="{{ id }}" data-bulk-row aria-label="Выбрать"></label>{% endmacro %}

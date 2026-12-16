@@ -64,6 +64,60 @@ def _mine_as_point(conn, to_set: bool = False) -> list:
     return tasks.point_managers(conn, user["as_point"], active_only=to_set)
 
 
+def _filters(conn, args) -> tuple:
+    """«Мне / Поставил я / Все», «Кому», «Срок», «Тип» of the page (and of «ко всем по фильтру» of its ticks), each checked."""
+    tab = args.get("tab", "mine")
+    if tab not in TABS or (tab == "all" and not may_take()):
+        tab = "mine"
+    to = str(args.get("to", ""))[:40] if not is_point() else ""
+    due = args.get("due", "")
+    due = due if due in DUES else ""
+    kind = args.get("kind", "")
+    kind = kind if tasks.known_kind(conn, kind) else ""
+    return tab, to, due, kind
+
+
+def _open_rows(conn, me: str, tab: str, to: str, due: str, kind: str) -> list:
+    return tasks.listing(conn, tab=tab, login=me, owner_login=_owner(conn), now=local_iso(), point=is_point(), to=to, due=due, kind=kind,
+                         as_point=current_user()["as_point"])
+
+
+def refusal(conn, task: dict) -> str:
+    """Why this person may not close (or extend) the task, else "": one rule for a press on a row and for the ticks (2026-12-16)."""
+    if is_point() and task["assignee"] not in _mine_as_point(conn):     # a point closes only its own (as a point: its managers'):
+        return "чужая задача"                                           # another's is refused, never even looked at
+    from .. import order_autosend
+    if is_point() and order_autosend.is_task(task):                  # «Автосообщение клиенту не ушло»: the office's, even if given to a point
+        return "задача офиса"
+    if not is_point() and not may_take():
+        return "нет прав"
+    return ""
+
+
+BULK_MAX = 500                                     # rows at most by one press of the ticks (2026-12-16)
+BULK_HOW = {"done": "Выполнено", "cancel": "Отменить", "extend": "Продлить на 2 рабочих дня"}
+
+
+def _ids(values) -> list:
+    found = []
+    for value in values:
+        try:
+            i = int(value)
+        except (TypeError, ValueError):
+            continue
+        if i > 0 and i not in found:
+            found.append(i)
+    return found
+
+
+def tally(done: int, skipped: dict) -> str:
+    """«Применено N, пропущено M (причина: K; …)» of a press of the ticks."""
+    text = "Применено: %d." % done
+    if skipped:
+        text += " Пропущено: %d (%s)." % (sum(skipped.values()), "; ".join("%s — %d" % (why, n) for why, n in skipped.items()))
+    return text
+
+
 def register(app) -> None:
     def tasks_for(client_id=None, order_id=None, chat_row=None) -> list:
         """The open tasks of the place for the one who looks: a point only its own; late ones known, the names of the assignees."""
@@ -115,14 +169,7 @@ def register(app) -> None:
         me = order_notify.task_login(conn, me, _main(app))       # the shared password: the owner's tasks (2026-12-05)
         point = is_point()
         office = may_take()
-        tab = request.args.get("tab", "mine")
-        if tab not in TABS or (tab == "all" and not office):
-            tab = "mine"
-        to = request.args.get("to", "")[:40] if not point else ""
-        due = request.args.get("due", "")
-        due = due if due in DUES else ""
-        kind = request.args.get("kind", "")
-        kind = kind if tasks.known_kind(conn, kind) else ""
+        tab, to, due, kind = _filters(conn, request.args)
         view = "done" if request.args.get("view") == "done" else ""
         done = None
         if view:
@@ -131,8 +178,7 @@ def register(app) -> None:
                                       as_point=current_user()["as_point"], page=request.args.get("page", 1, type=int))
             rows = done["rows"]
         else:
-            rows = tasks.listing(conn, tab=tab, login=me, owner_login=_owner(conn), now=local_iso(), point=point, to=to, due=due, kind=kind,
-                                 as_point=current_user()["as_point"])
+            rows = _open_rows(conn, me, tab, to, due, kind)
             from .. import inquiry
             from .. import order_oth
             for t in rows:                                # whom to call: the name and the phone, as the reminder had them
@@ -205,12 +251,7 @@ def register(app) -> None:
             task = tasks.get(conn, task_id)
         except tasks.TaskError:
             abort(404)
-        if is_point() and task["assignee"] not in _mine_as_point(conn):     # a point closes only its own (as a point: its managers'):
-            abort(403)                                                  # another's is refused, never even looked at
-        from .. import order_autosend
-        if is_point() and order_autosend.is_task(task):                  # «Автосообщение клиенту не ушло»: the office's, even if given to a point
-            abort(403)
-        if not is_point() and not may_take():
+        if refusal(conn, task):
             abort(403)
         try:
             if how == "extend":                                            # «Продлить на 2 рабочих дня»: the task of the return (2026-11-07)
@@ -224,4 +265,66 @@ def register(app) -> None:
             flash(str(err), "error")
         except ValueError as err:                                          # order_oth.OthError
             flash(str(err), "error")
+        return redirect(_back())
+
+    @app.route("/tasks/bulk", methods=["POST"])
+    @login_required
+    def tasks_bulk():
+        """The ticks of «Задачи» (the owner 2026-12-16): «Выполнено», «Отменить», «Продлить на 2 рабочих дня» of the ticked tasks, or of all
+        the open tasks of the filter (`scope` = "filter": the tab, «Кому», «Срок», «Тип» of the page, read again now). Each task as a press on
+        its own row: the same rights (refusal), the same close (tasks.close / order_oth.extend_task), its journal line marked «(массово)»;
+        a task that may not be pressed is left with its reason. At most BULK_MAX at a time; «Отменить» asks first (the field `confirm`)."""
+        if not may_set():
+            abort(403)
+        conn, me = get_conn(), current_user()["login"]
+        f = request.form
+        how = f.get("how", "")
+        if how not in BULK_HOW:
+            flash("Выберите действие.", "error")
+            return redirect(_back())
+        if f.get("scope") == "filter":
+            tab, to, due, kind = _filters(conn, f)
+            ids = [t["id"] for t in _open_rows(conn, order_notify.task_login(conn, me, _main(app)), tab, to, due, kind)]
+            rest = max(0, len(ids) - BULK_MAX)
+            ids = ids[:BULK_MAX]
+        else:
+            ids, rest = _ids(f.getlist("ids")), 0
+            if len(ids) > BULK_MAX:
+                flash("За один раз — не больше %d задач, выбрано %d." % (BULK_MAX, len(ids)), "error")
+                return redirect(_back())
+        if not ids:
+            flash("Не выбрано ни одной задачи.", "error")
+            return redirect(_back())
+        if how == "cancel" and f.get("confirm") != "yes":            # without the script: the page asks once more, with the number
+            return render_template("tasks_bulk_confirm.html", ids=ids, how=how, label=BULK_HOW[how], n=len(ids), back=_back(),
+                                   result=f.get("result", ""))
+        from .. import order_oth
+        now, result, done, skipped = local_iso(), f.get("result", ""), 0, {}
+        for task_id in ids:
+            try:
+                task = tasks.get(conn, task_id)
+            except tasks.TaskError:
+                skipped["задачи уже нет"] = skipped.get("задачи уже нет", 0) + 1
+                continue
+            why = refusal(conn, task)
+            if not why and (task["done_at"] or task["cancelled_at"]):
+                why = "уже закрыта"
+            if not why and how == "extend" and not order_oth.can_extend(conn, task):
+                why = "продлить нельзя (это не задача возврата или шины уже у водителя)"
+            if why:
+                skipped[why] = skipped.get(why, 0) + 1
+                continue
+            try:
+                if how == "extend":
+                    order_oth.extend_task(conn, task_id, now, author(), mass=True)
+                else:
+                    tasks.close(conn, task_id, how, now, me, result, journal_author=author(), mass=True)
+                done += 1
+            except (tasks.TaskError, ValueError) as err:                 # order_oth.OthError is a ValueError
+                conn.rollback()
+                skipped[str(err).rstrip(".")] = skipped.get(str(err).rstrip("."), 0) + 1
+        text = tally(done, skipped)
+        if rest:
+            text += " Ещё %d по фильтру — нажмите ещё раз (за один раз не больше %d)." % (rest, BULK_MAX)
+        flash(text, "info" if done else "error")
         return redirect(_back())

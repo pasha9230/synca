@@ -170,6 +170,50 @@ def href(row: dict) -> str:
     return "/alerts/%d/go" % handoff["id"] if handoff else "/orders/%d" % row["order_id"]
 
 
+def accept(conn, login: str, rows_now: list, wanted: set, now: str, who: str) -> set:
+    """«Принять» of the records `wanted` that are still rows of the person's page (`rows_now` = grouped now): red = «Разобрался»
+    (order_alerts.ack, as a single press; `who` its author), yellow and green = seen up to that record (as opening the order). The rows
+    taken, as (order_id, row id): a row counts when a record of it is taken. «Принять все» and the ticks (2026-12-16) alike."""
+    accepted, done_rows = {}, set()
+    row_of = {id(m): (r.get("order_id"), r["id"]) for r in rows_now for m in members(r)}
+    for row in acceptable(rows_now):
+        if row["id"] not in wanted:
+            continue
+        if row["level"] == "red":
+            try:
+                order_alerts.ack(conn, row["id"], login, now, who)
+            except order_alerts.AlertError:
+                continue
+            done_rows.add(row_of[id(row)])
+        else:
+            accepted.setdefault(row["order_id"], []).append(row)
+    for order_id, taken_rows in accepted.items():
+        ids = [r["id"] for r in taken_rows]
+        # «seen» is a mark up to a record: an open handed-over client of the order (its button «Взять в работу» is its own) must not fall
+        # under it, so the mark stops below the first one (what is above it stays). The point never sees these rows: no block for it.
+        blocks = [] if own_point() is not None else [e["id"] for e in order_alerts.open_alerts(conn, login, order_id)
+                                                     if is_handoff(e) and e["id"] not in ids]
+        top = [i for i in ids if not blocks or i < min(blocks)]
+        if top:
+            order_alerts.mark_seen(conn, login, order_id, now, max(top))
+            done_rows.update(row_of[id(r)] for r in taken_rows if r["id"] in top)
+    return done_rows
+
+
+def row_key(row: dict) -> str:
+    """The key of a row of the page for its tick: the order of a group row (one per order), else the row's own id."""
+    return "o%d" % row["order_id"] if "rows" in row and row.get("order_id") is not None else "r%s" % row["id"]
+
+
+def pick_value(row: dict) -> str:
+    """The value of a row's tick: its key and the records the page showed (a record come after loading is never taken)."""
+    return "%s|%s" % (row_key(row), ",".join(str(m["id"]) for m in members(row) if isinstance(m["id"], int)))
+
+
+BULK_MAX = 500
+SINGLE_ONLY = "только своей кнопкой (вопрос точки, чат или клиент «в работу»)"
+
+
 def register(app):
     @app.route("/alerts")
     @login_required
@@ -177,7 +221,7 @@ def register(app):
         conn = get_conn()
         names = alert_view.people_names(conn)
         rows = [dict(r, href=href(r), handoff=handoff_of(r)) for r in with_orders(conn, grouped(conn, session["user"]))]
-        rows = [dict(r, view=alert_view.view(r, names)) for r in rows]
+        rows = [dict(r, view=alert_view.view(r, names), pick=pick_value(r)) for r in rows]
         take = acceptable(rows)
         shown = sum(1 for r in rows if any(m in take for m in members(r)))             # «Принять N»: the rows of the page, not the records
         return render_template("alerts.html", rows=rows, staff=may_take(), acceptable=take, accept_rows=shown, office=_office(),
@@ -318,32 +362,93 @@ def register(app):
             except ValueError:
                 pass
         now, login = local_iso(), session["user"]
-        taken, accepted, done_rows = 0, {}, set()
-        rows_now = grouped(conn, login)
-        row_of = {id(m): (r.get("order_id"), r["id"]) for r in rows_now for m in members(r)}
-        for row in acceptable(rows_now):
-            if row["id"] not in wanted:
-                continue
-            if row["level"] == "red":
-                try:
-                    order_alerts.ack(conn, row["id"], login, now, author())
-                except order_alerts.AlertError:
-                    continue
-                taken += 1
-                done_rows.add(row_of[id(row)])
-            else:
-                accepted.setdefault(row["order_id"], []).append(row)
-        for order_id, taken_rows in accepted.items():
-            ids = [r["id"] for r in taken_rows]
-            # «seen» is a mark up to a record: an open handed-over client of the order (its button «Взять в работу» is its own) must not fall
-            # under it, so the mark stops below the first one (what is above it stays). The point never sees these rows: no block for it.
-            blocks = [] if own_point() is not None else [e["id"] for e in order_alerts.open_alerts(conn, login, order_id)
-                                                         if is_handoff(e) and e["id"] not in ids]
-            top = [i for i in ids if not blocks or i < min(blocks)]
-            if top:
-                order_alerts.mark_seen(conn, login, order_id, now, max(top))
-                taken += len(top)
-                done_rows.update(row_of[id(r)] for r in taken_rows if r["id"] in top)    # a row counts when a record of it is taken
+        done_rows = accept(conn, login, grouped(conn, login), wanted, now, author())
         conn.commit()
         flash("Принято уведомлений: %d." % len(done_rows), "ok")         # the rows of the page, as its button counts (п. 31)
+        return redirect("/alerts")
+
+    @app.route("/alerts/bulk", methods=["POST"])
+    @login_required
+    def alerts_bulk():
+        """The ticks of «Уведомления» (the owner 2026-12-16): «Принять» (red = «Разобрался», others = seen, as «Принять все» but only the
+        ticked rows; «Критичное», «Закупка изменилась» = their own «Разобрался») and «Взять в работу» (the staff; the rows of a handed-over
+        client). Each row as a press on it: only the person's own rows of now, only the records the page showed; the rest left with a
+        reason. The marks of the ticks carry «(массово)». At most BULK_MAX rows."""
+        from .. import critical, purchase_alert
+        from .routes_tasks import tally
+        conn, login, now = get_conn(), session["user"], local_iso()
+        how = request.form.get("how", "")
+        if how not in ("accept", "take"):
+            flash("Выберите действие.", "error")
+            return redirect("/alerts")
+        if how == "take" and not may_take():
+            abort(403)
+        picks = {}
+        for value in request.form.getlist("picks"):
+            key, _, ids = str(value).partition("|")
+            shown = set()
+            for i in ids.split(","):
+                try:
+                    shown.add(int(i))
+                except ValueError:
+                    pass
+            if key:
+                picks[key[:40]] = shown
+        if not picks:
+            flash("Не выбрано ни одного уведомления.", "error")
+            return redirect("/alerts")
+        if len(picks) > BULK_MAX:
+            flash("За один раз — не больше %d уведомлений, выбрано %d." % (BULK_MAX, len(picks)), "error")
+            return redirect("/alerts")
+        who = author() + " (массово)"
+        rows_now = grouped(conn, login)
+        index = {row_key(r): r for r in rows_now}
+        done, skipped, wanted, asked = 0, {}, set(), []
+
+        def skip(why):
+            skipped[why] = skipped.get(why, 0) + 1
+
+        for key, shown in picks.items():
+            row = index.get(key)
+            if row is None:
+                skip("уже нет в уведомлениях")
+                continue
+            if how == "take":
+                handoff = handoff_of(row)
+                if handoff is None:
+                    skip("это не переданный клиент")
+                elif handoff["id"] not in shown:                        # a handoff come after the page was opened: never by the tick
+                    skip("пришло после открытия страницы")
+                elif mgr.take(conn, handoff["order_id"], "вручную (массово)", login, now):
+                    done += 1
+                else:
+                    skip("клиент уже в работе")
+                continue
+            ack_href = str(row.get("ack_href") or "")
+            if row.get("order_id") is None and row.get("level") == "red" and ack_href.startswith(("/alerts/critical/", "/alerts/purchase/")):
+                row_id = int(ack_href.split("/")[3])
+                if ack_href.startswith("/alerts/critical/"):
+                    critical.ack(conn, row_id, login)
+                elif purchase_alert.may_see(conn, login) and purchase_alert.get(conn, row_id) is not None:
+                    purchase_alert.ack(conn, row_id, login)
+                else:
+                    skip("нет прав")
+                    continue
+                done += 1
+                continue
+            mine = {m["id"] for m in acceptable([row])} & shown
+            if not mine:
+                skip(SINGLE_ONLY)
+                continue
+            wanted |= mine
+            asked.append((row.get("order_id"), row["id"]))
+        if wanted:
+            taken = accept(conn, login, rows_now, wanted, now, who)
+            for item in asked:
+                if item in taken:
+                    done += 1
+                else:
+                    skip("уже принято")
+        conn.commit()
+        flash(tally(done, skipped), "ok" if done else "error")
         return redirect("/alerts")
