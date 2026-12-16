@@ -77,9 +77,15 @@ def test_the_site_catalog_gives_the_added_summer_in_changes(tmp_path, monkeypatc
     assert [t["id"] for t in changed] == ["2"] and changed[0]["season"] == "summer"
 
 
+def summer_priced(conn):
+    from tires_sync.settings_store import confirm_draft, create_draft
+    confirm_draft(conn, create_draft(conn, {"pricing": PRICED}, NOW), NOW, "owner")
+
+
 def test_the_page_saves_summer_for_the_site_and_says_what_goes(panel, monkeypatch):  # noqa: F811
     app, client, tok, conn = panel
     monkeypatch.setattr(oth_stock, "by_point", lambda conn: {})
+    summer_priced(conn)
     html = client.get("/settings/channels/site?tab=export").get_data(as_text=True)
     assert "data-season-info" in html and "в «Общих настройках» публикуется" in html
     form = dict(m_seasons="own", v_seasons=["winter", "summer", "all"])
@@ -87,7 +93,7 @@ def test_the_page_saves_summer_for_the_site_and_says_what_goes(panel, monkeypatc
     seen = re.search(r'name="seen" value="([0-9a-f]+)"', r.get_data(as_text=True)).group(1)
     r = post(client, "/settings/channels/site/export", tok, do="save", seen=seen, **form)
     assert r.status_code == 302
-    assert channels.offs(conn, "site")["seasons_on"] == {"winter", "summer", "all"} and channels.offs(conn, "site")["seasons"] == set()
+    assert channels.offs(conn, "site")["seasons_on"] == {"summer"} and channels.offs(conn, "site")["seasons"] == set()   # only what it adds
     html = client.get("/settings/channels/site?tab=export").get_data(as_text=True)
     assert 'name="m_seasons" value="own" checked' in html
     hist = client.get("/settings/channels/site?tab=history").get_data(as_text=True)
@@ -97,3 +103,21 @@ def test_the_page_saves_summer_for_the_site_and_says_what_goes(panel, monkeypatc
     post(client, "/settings/channels/site/export", tok, do="save", seen=seen, ack="1", m_seasons="general")
     assert channels.offs(conn, "site")["seasons_on"] == set()
     assert store.get_state(conn, channels.SITE_MOVED_KEY)
+
+
+def test_saving_another_block_never_adds_a_season_by_itself(panel, monkeypatch):  # noqa: F811
+    """A channel already «Своё» in «Сезоны» (all-season off): a season published nowhere is shown without a tick, and saving the radii
+    as the page shows them adds nothing (review 2026-12-16)."""
+    app, client, tok, conn = panel
+    monkeypatch.setattr(oth_stock, "by_point", lambda conn: {})
+    summer_priced(conn)
+    channels.set_offs(conn, "site", {"seasons": {"all"}}, NOW, "owner")
+    html = client.get("/settings/channels/site?tab=export").get_data(as_text=True)
+    assert 'name="v_seasons" value="summer">' in html                        # no tick: nothing of summer goes now
+    form = dict(m_seasons="own", v_seasons=["winter"], m_radii="own")
+    r = post(client, "/settings/channels/site/export", tok, do="preview", **form)
+    assert r.status_code == 200, (r.status_code, r.headers.get("Location"))
+    seen = re.search(r'name="seen" value="([0-9a-f]+)"', r.get_data(as_text=True)).group(1)
+    post(client, "/settings/channels/site/export", tok, do="save", seen=seen, ack="1", **form)
+    off = channels.offs(conn, "site")
+    assert off["seasons_on"] == set() and off["seasons"] == {"all"} and off["radii"] == {"16"}

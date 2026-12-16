@@ -137,9 +137,15 @@ def register(app) -> None:
                 continue
             listed = {u["value"] for u in universe[block]}
             ticked = set(request.form.getlist("v_" + block))
+            if block == "seasons":
+                # «Своё»: a ticked season the general ones do not publish for some brand of the channel is added (seasons_on, only where
+                # it adds a brand: a season the general ones publish keeps following them); a season published nowhere and not ticked
+                # is not written as «не выгружать» (nothing of it goes anyway; publishing it later in the general ones still reaches here)
+                silent = {u["value"] for u in universe[block] if not u.get("published") and u["value"] not in old[block]}
+                new[block] = (old[block] - listed) | {v for v in listed if v not in ticked and v not in silent}
+                new["seasons_on"] = {u["value"] for u in universe[block] if u["value"] in ticked and u.get("plus")}
+                continue
             new[block] = (old[block] - listed) | {v for v in listed if v not in ticked}
-            if block == "seasons":                            # «Своё»: a ticked season goes even if the general ones do not publish it
-                new["seasons_on"] = {v for v in listed if v in ticked}
         return new
 
     # --- «Цены и наценки» ------------------------------------------------------------------------------------------------------------
