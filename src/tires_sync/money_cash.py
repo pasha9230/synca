@@ -315,7 +315,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
-        ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — клиенту или в кассу" % (c["order_id"], c["why"]),
+        ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — вернуть клиенту" % (c["order_id"], c["why"]),
                  "order_id": c["order_id"], "amount": round(c["amount"], 2), "id": c["order_id"], "src": "cash_prepay", "cash": True} for c in kept]
         ops += [{"day": r["day"], "what": "Вернули клиенту%s: заказ №%d, %s%s" % (" наличные предоплаты" if r["way"] == money_refund.CASH else "",
                                                                              r["order_id"], _money(r["amount"]),

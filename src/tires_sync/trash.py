@@ -250,8 +250,6 @@ def restore_chat(conn, record_id, now: str, author: str) -> int:
             if cur.rowcount:
                 orders.add_event(conn, card_id, now, author, "chat", "Чат Ч-%d восстановлен" % chat["id"])
         conn.execute("UPDATE deleted_record SET restored_at = ?, restored_by = ? WHERE id = ?", (now, author, record_id))
-        from . import money_refund                # given back to the client while deleted: «Предоплата» lessens now (2026-12-16)
-        money_refund.after_restore(conn, int(card["id"]), now, author)
         _audit(conn, now, author, "chat_restore", {"chat": chat["id"], "record": record_id})
         conn.commit()
         return chat["id"]

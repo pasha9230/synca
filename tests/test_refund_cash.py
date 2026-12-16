@@ -237,3 +237,16 @@ def test_cash_prepay_and_card_of_a_merged_group(world):
     cash_refund(conn, 2, "yunona", 2000)
     assert prepay_of(conn, 1)[:2] == (0, 0) and debt(conn, "yunona") == 0
     assert order_prepay.get(conn, 1)["way"] == ""
+
+
+def test_review_the_cash_of_the_point_that_gives_it_back(world):
+    """Ревью: объединены заказы с наличными на Юноне (1) и на Янино (2); вернуло Янино — снимается предоплата заказа 2, не 1."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    order(conn, 2, code="cancel")
+    cash_prepay(conn, 1, 2000, ids["Юнона"])
+    cash_prepay(conn, 2, 1000, ids["Янино"])
+    merge(conn, 1, 2)
+    cash_refund(conn, 2, keys["yanino"], 1000)
+    assert prepay_of(conn, 1)[:2] == (1, 2000) and prepay_of(conn, 2)[:2] == (0, 0)
+    assert debt(conn, "yunona") == 2000 and debt(conn, keys["yanino"]) == 0

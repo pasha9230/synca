@@ -101,7 +101,7 @@ def _was(r: dict) -> dict:
 
 def _cash_cards(conn, start: str) -> Dict[int, dict]:
     """The cards whose client left a prepayment in cash at the point (order_prepay «cash»), live or in «Удалённые»: card → {"amount" (what
-    the client left: the sum now + what «Вернули клиенту» took off it), "point_id", "day" (the day its stage began / it was deleted)}. A card
+    the client left: the sum now + what «Вернули клиенту» took off it), "point_id", "day" (the day the order was made: the client's cash came then — a day that never moves)}. A card
     made before the counting began is left out (its money is in the balances typed for that day, as finance_dds)."""
     taken: Dict[int, float] = {}
     point_of: Dict[int, Optional[int]] = {}
@@ -122,7 +122,7 @@ def _cash_cards(conn, start: str) -> Dict[int, dict]:
         live.add(int(cid))
         now = float(amount or 0) if prepay and way == CASH else 0.0
         out[int(cid)] = {"amount": round(now + taken.get(int(cid), 0.0), 2), "point_id": pid if pid is not None else point_of.get(int(cid)),
-                         "day": str(entered or "")[:10], "created": str(created or "")}
+                         "day": str(created or "")[:10], "created": str(created or "")}
     gone = sorted(ids - live)
     if gone:
         ways = {int(r[0]): r[1] for r in conn.execute("SELECT order_id, way FROM order_prepay WHERE order_id IN (%s)" % ",".join("?" * len(gone)), gone)}
@@ -135,8 +135,13 @@ def _cash_cards(conn, start: str) -> Dict[int, dict]:
             now = float(card.get("prepay_amount") or 0) if card.get("prepay") and ways.get(int(rid)) == CASH else 0.0
             pid = card.get("point_id")
             out[int(rid)] = {"amount": round(now + taken.get(int(rid), 0.0), 2), "point_id": pid if pid is not None else point_of.get(int(rid)),
-                             "day": str(deleted or "")[:10], "created": str(card.get("created_at") or "")}
+                             "day": str(card.get("created_at") or "")[:10], "created": str(card.get("created_at") or "")}
     return {cid: c for cid, c in out.items() if c["amount"] >= CENT and c["point_id"] is not None and c["created"][:10] >= start}
+
+
+def _any_cash(conn) -> bool:
+    return bool(conn.execute("SELECT 1 FROM order_prepay WHERE way = ? LIMIT 1", (CASH,)).fetchone()
+                or conn.execute("SELECT 1 FROM money_refund WHERE way = ? LIMIT 1", (CASH,)).fetchone())
 
 
 def _state(conn, main_login: str, order_id: Optional[int] = None) -> List[dict]:
@@ -157,7 +162,7 @@ def _state(conn, main_login: str, order_id: Optional[int] = None) -> List[dict]:
     cash: Dict[int, Dict[str, float]] = {}
     days: Dict[int, str] = {}
     keys = None
-    for cid, c in sorted(_cash_cards(conn, cfg["start"]).items()):
+    for cid, c in sorted((_cash_cards(conn, cfg["start"]) if _any_cash(conn) else {}).items()):
         target = sources.get(cid, cid)
         if order_id is not None and target != int(order_id):
             continue
@@ -231,8 +236,8 @@ def open_sums(conn, main_login: str = "owner", order_id: Optional[int] = None, g
                 continue
             for receiver, amount in sorted(per.items()):
                 role = money_cash._receiver_role(found, receiver)
-                if role["kind"] == "b2b" or (group and role["key"] != group and receiver != group):
-                    continue
+                if role["kind"] == "b2b" or (way == CASH and role["kind"] == "kassa") or (group and role["key"] != group and receiver != group):
+                    continue                                     # a point bound to «Общая касса» by hand: its cash is Касса's, no debt to lessen
                 mine = round(min(amount - given.get(receiver, 0.0), left), 2)
                 if mine < CENT:
                     continue
@@ -247,6 +252,8 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
     back, it lessens the point's debt — so it is the point's debt until then). [{receiver (the point), order_id, day, amount, why}]: while
     the order is not in work — what the client left there less what the sale took (at least what was given back); back in work — only what
     was given back (its refunds then make 0). The refunds themselves are money_cash's rows «Вернули клиенту». Of the days up to `end`."""
+    if not _any_cash(conn):
+        return []                                                # no cash prepayment at all (most bases): nothing is counted
     from . import money_cash
     cfg = money_cash.settings(conn)
     first_back: Dict[tuple, str] = {}
@@ -366,7 +373,7 @@ def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: 
         if value > item["available"] + CENT:
             raise CashError("Больше, чем можно вернуть: %s." % _money(item["available"]))
         kassa_side = way != CASH and (bool(from_kassa) or item["kind"] == "kassa")
-        was = _prepay_take(conn, oid, value, now, author, way)
+        was = _prepay_take(conn, oid, value, now, author, way, point_key=key if way == CASH else None)
         cur = conn.execute("INSERT INTO money_refund (day, order_id, receiver, from_kassa, amount, comment, author, created_at, prepay_was, way) "
                            "VALUES (?,?,?,?,?,?,?,?,?,?)", (day, oid, key, 1 if kassa_side else 0, value, note, author, now,
                                                             json.dumps(was, ensure_ascii=False) if was else "", way))
@@ -495,14 +502,17 @@ def allocated(conn, order_id: int) -> Dict[str, float]:
     return out
 
 
-def _prepay_take(conn, order_id: int, value: float, now: str, author: str, way: str = "", only=None) -> Dict[str, dict]:
+def _prepay_take(conn, order_id: int, value: float, now: str, author: str, way: str = "", only=None,
+                 point_key: Optional[str] = None) -> Dict[str, dict]:
     """The refund of `value`: «Сумма предоплаты» of the cards of the group lessens by it — for a transfer (`way` "") the cards of a
     prepayment by a card or not said (those with transfers first), for the cash left at the point (CASH) the cards of «Наличные — оставил на
     точке»; at 0 the tick «Предоплата» is taken off (the receipt of «Получено на карту» stays, no longer bound to the prepayment: given back
     is not deleted). So a cancelled order back in work never makes ДДС take the prepayment again. `only`: these cards only (a deleted order
-    restored). Returns what each card was ({id: {...}}) for «Отменить»."""
+    restored); `point_key`: the cash of the cards of this point only (the point that gives it back). Returns what each card was ({id: {...}})
+    for «Отменить»."""
     from . import order_prepay, orders
     ways = (CASH,) if way == CASH else PREPAY_WAYS
+    keys = _point_keys(conn) if point_key else {}
     left, out = round(float(value), 2), {}
     group = _group(conn, order_id)
     if way != CASH:                                     # the cards with transfers first: the refund lies on them (allocated)
@@ -518,7 +528,7 @@ def _prepay_take(conn, order_id: int, value: float, now: str, author: str, way: 
         if row is None or not row[0] or float(row[1] or 0) < CENT:
             continue
         got = order_prepay.get(conn, cid)
-        if got["way"] not in ways:
+        if got["way"] not in ways or (point_key and keys.get(row[2]) != point_key):
             continue
         amount = round(float(row[1]), 2)
         take = round(min(amount, left), 2)
@@ -556,7 +566,8 @@ def after_restore(conn, order_id: int, now: str, author: str) -> None:
         rest = round(float(r["amount"]) - done, 2)
         if rest < CENT or str(oid) in was:
             continue
-        more = _prepay_take(conn, int(r["order_id"]), rest, now, author, r["way"], only={oid})
+        more = _prepay_take(conn, int(r["order_id"]), rest, now, author, r["way"], only={oid},
+                            point_key=r["receiver"] if r["way"] == CASH else None)
         if more:
             was.update(more)
             conn.execute("UPDATE money_refund SET prepay_was = ? WHERE id = ?", (json.dumps(was, ensure_ascii=False), r["id"]))
