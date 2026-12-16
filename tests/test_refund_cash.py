@@ -9,7 +9,7 @@ import pytest
 from tires_sync import finance, finance_dds as fd, finance_ledger as fl, money_cash as mc, money_refund as mr, order_prepay, \
     refund_remind as rr, trash
 from test_finance_dds import order, stage
-from test_money_cash import DEC, NOW, TODAY, cheap_hashes, debt, receipt, world  # noqa: F401  (fixtures)
+from test_money_cash import DEC, NOW, TODAY, cheap_hashes, debt, hand, receipt, wallets, world  # noqa: F401  (fixtures)
 from test_money_refund import hand_of, kassa_after, money_total
 from test_refund_auto import card_prepay, prepay_of, sell, tasks_of
 
@@ -73,7 +73,7 @@ def test_cash_prepay_of_a_cancelled_order_is_the_points_debt_until_given_back(wo
     assert len(task) == 1 and "наличными" in task[0]["note"] and "4 000" in task[0]["title"].replace("\xa0", " ")
     bell = [json.loads(x)["text"] for (x,) in conn.execute("SELECT detail FROM audit WHERE action = 'staff_note'")]
     assert any("заказ №1" in t for t in bell)
-    shown = mr.preview(conn, 1, "yunona", "4000", True, way="cash")             # «из кассы» для наличных не бывает
+    shown = mr.preview(conn, 1, "yunona", "4000", False, way="cash")            # по умолчанию — вернула точка
     assert (shown["from_kassa"], shown["was"], shown["will"]) == (False, base[0] + 4000, base[0])
     rid = cash_refund(conn, 1, "yunona", 4000)
     rr.after(conn, [1], LATER)
@@ -169,12 +169,15 @@ def test_the_page_offers_the_cash_and_writes_it(tmp_path):
     owner = app.test_client()
     tok = login(owner)
     page = owner.get("/finance/money/refund?order=5").get_data(as_text=True)
-    assert "предоплата наличными у точки" in page and 'name="way" value="cash"' in page and "<option value=\"1\">Касса" not in page
+    assert "предоплата наличными у точки" in page and 'name="way" value="cash"' in page and "<option value=\"1\">Касса (точка сдала наличные в кассу)" in page
     card = owner.get("/orders/5").get_data(as_text=True)
     assert "data-refund-due" in card
     shown = owner.post("/finance/money/refund", data={"csrf": tok, "order_id": "5", "receiver": "yunona", "amount": "2000",
                                                       "day": "2026-11-29", "from_kassa": "0", "way": "cash", "back_order": "5"}).get_data(as_text=True)
     assert "data-refund-confirm" in shown and "наличными предоплаты" in shown
+    kassa = owner.post("/finance/money/refund", data={"csrf": tok, "order_id": "5", "receiver": "yunona", "amount": "2000",
+                                                      "day": "2026-11-29", "from_kassa": "1", "way": "cash", "back_order": "5"}).get_data(as_text=True)
+    assert "data-refund-confirm" in kassa and "из кассы" in kassa and 'name="from_kassa" value="1"' in kassa
     post(owner, "/finance/money/refund", tok, order_id="5", receiver="yunona", amount="2000", day="2026-11-29", from_kassa="0", way="cash",
          confirm="1", back_order="5")
     got = mr.refunds(conn)
@@ -250,3 +253,68 @@ def test_review_the_cash_of_the_point_that_gives_it_back(world):
     cash_refund(conn, 2, keys["yanino"], 1000)
     assert prepay_of(conn, 1)[:2] == (1, 2000) and prepay_of(conn, 2)[:2] == (0, 0)
     assert debt(conn, "yunona") == 2000 and debt(conn, keys["yanino"]) == 0
+
+
+# ---- 3. наличную предоплату точка сдала в кассу, вернула касса (владелец 2026-12-17) -------------------------------------------------------
+
+def test_cash_prepay_handed_over_and_given_back_by_kassa(world):
+    """Клиент оставил 4 000 наличными на Юноне, заказ отменили, точка сдала 4 000 в кассу. Вернула КАССА: долг Юноны 0 (а не «касса должна
+    ей» −4 000), касса −4 000 (с той сдачей — как было до неё), в ДДС — перевод «Общая касса» → наличные точек (итог денег тот же),
+    «на руках» те же, предоплата снята. «Отменить» — всё как было."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    cash_prepay(conn, 1, 4000, ids["Юнона"])
+    hand(conn, "yunona", 4000, day="2026-12-07")
+    assert debt(conn, "yunona") == 0
+    before = (debt(conn, "yunona"), kassa_after(conn), money_total(conn), hand_of(conn, petr), wallets(conn))
+    shown = mr.preview(conn, 1, "yunona", "4000", True, way="cash")
+    assert (shown["from_kassa"], shown["who"], round(shown["was"] - shown["will"], 2)) == (True, "Касса", 4000)
+    rid = mr.add_refund(conn, 1, "yunona", "2026-12-08", "4000", True, "", NOW, "t", TODAY, way="cash")
+    conn.commit()
+    assert [(r["way"], r["from_kassa"], r["amount"]) for r in mr.refunds(conn)] == [("cash", 1, 4000)]
+    assert debt(conn, "yunona") == 0                                            # не −4 000: «касса должна точке» нет
+    assert kassa_after(conn) == round(before[1] - 4000, 2)
+    assert money_total(conn) == before[2] and hand_of(conn, petr) == before[3]
+    rows = [r for r in fl.entries(conn, *DEC) if r["src"] == "refund"]
+    assert [(r["kind"], r["from"], r["amount"]) for r in rows] == [("transfer", fl.COMMON, 4000)]
+    w = wallets(conn)
+    assert w[fl.COMMON] == round(before[4][fl.COMMON] - 4000, 2) and w[rows[0]["to"]] == round(before[4].get(rows[0]["to"], 0) + 4000, 2)
+    assert prepay_of(conn, 1)[:2] == (0, 0) and mr.open_sums(conn) == []
+    d = next(d for d in mc.debtors(conn) if d["key"] == "yunona")
+    assert any(o["src"] == "cash_prepay" and "клиенту вернула касса" in o["what"] for o in d["ops"])
+    assert not any(o["src"] == "refund" for o in d["ops"])
+    mr.cancel_refund(conn, rid, NOW, "t")
+    conn.commit()
+    assert (debt(conn, "yunona"), kassa_after(conn), money_total(conn), hand_of(conn, petr), wallets(conn)) == before
+    assert prepay_of(conn, 1)[:2] == (1, 4000) and [r for r in fl.entries(conn, *DEC) if r["src"] == "refund"] == []
+
+
+def test_kassa_gives_back_cash_the_point_did_not_hand_over(world):
+    """Точка НЕ сдала наличные, а вернула касса: касса −4 000, долг точки 4 000 остаётся (наличные клиента у неё) — счёт верный."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    cash_prepay(conn, 1, 4000, ids["Юнона"])
+    k = kassa_after(conn)
+    mr.add_refund(conn, 1, "yunona", "2026-12-08", "4000", True, "", NOW, "t", TODAY, way="cash")
+    conn.commit()
+    assert debt(conn, "yunona") == 4000 and kassa_after(conn) == round(k - 4000, 2)
+
+
+def test_point_refund_unchanged_and_kassa_refund_in_a_closed_period_refused(world):
+    """«До = после»: возврат точкой как раньше (from_kassa 0, ДДС без строк). Касса — в закрытом периоде отказ, ничего не записано."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    order(conn, 2, code="cancel")
+    cash_prepay(conn, 1, 4000, ids["Юнона"])
+    cash_prepay(conn, 2, 1000, ids["Юнона"])
+    hand(conn, "yunona", 4000, day="2026-12-07")
+    cash_refund(conn, 1, "yunona", 4000)
+    assert debt(conn, "yunona") == -3000                                        # как было: возврат точкой уменьшает её долг
+    assert [r for r in fl.entries(conn, *DEC) if r["src"] == "refund"] == []
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES "
+                 "('2026-12-01', '2026-12-08', '{}', ?, 'owner')", (NOW,))
+    conn.commit()
+    with pytest.raises(finance.FinanceError, match="закрыт"):
+        mr.add_refund(conn, 2, "yunona", "2026-12-08", "1000", True, "", NOW, "t", TODAY, way="cash")
+    conn.rollback()
+    assert prepay_of(conn, 2)[:2] == (1, 1000) and len(mr.refunds(conn)) == 1
