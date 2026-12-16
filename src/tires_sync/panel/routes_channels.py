@@ -143,7 +143,19 @@ def register(app) -> None:
                 # is not written as «не выгружать» (nothing of it goes anyway; publishing it later in the general ones still reaches here)
                 silent = {u["value"] for u in universe[block] if not u.get("published") and u["value"] not in old[block]}
                 new[block] = (old[block] - listed) | {v for v in listed if v not in ticked and v not in silent}
-                new["seasons_on"] = {u["value"] for u in universe[block] if u["value"] in ticked and u.get("plus")}
+                on = set()
+                for u in universe[block]:
+                    v = u["value"]
+                    if v not in ticked or not u.get("plus"):
+                        continue
+                    if not u.get("published"):                # published nowhere: the tick itself says «add»
+                        on.add(v)
+                    elif ("add_list_" + v) in request.form:   # published for some brands: only its own tick «добавить бренды …»
+                        if request.form.get("add_" + v) == "1":
+                            on.add(v)
+                    elif v in old.get("seasons_on", set()):
+                        on.add(v)
+                new["seasons_on"] = on
                 continue
             new[block] = (old[block] - listed) | {v for v in listed if v not in ticked}
         return new

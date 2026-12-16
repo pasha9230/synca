@@ -121,3 +121,28 @@ def test_saving_another_block_never_adds_a_season_by_itself(panel, monkeypatch):
     post(client, "/settings/channels/site/export", tok, do="save", seen=seen, ack="1", **form)
     off = channels.offs(conn, "site")
     assert off["seasons_on"] == set() and off["seasons"] == {"all"} and off["radii"] == {"16"}
+
+
+def test_a_season_published_for_some_brands_adds_the_others_only_by_its_own_tick(panel, monkeypatch):  # noqa: F811
+    """Winter goes for IKON in the general ones; PIRELLI has a winter % but publishes summer only. Saving another block with winter
+    ticked adds nothing; only «добавить в этот канал ещё: …» adds PIRELLI winter (review 2026-12-16)."""
+    from tires_sync.settings_store import confirm_draft, create_draft
+    app, client, tok, conn = panel
+    monkeypatch.setattr(oth_stock, "by_point", lambda conn: {})
+    pr = {"IKON TYRES|winter": {"pct_small": -3.82, "pct_large": -4.28}, "PIRELLI|winter": {"pct_small": -5.85, "pct_large": -6.2},
+          "PIRELLI|summer": {"pct_small": 1.0, "pct_large": 1.0}}
+    confirm_draft(conn, create_draft(conn, {"pricing": pr, "enabled": [["IKON TYRES", "winter"], ["PIRELLI", "summer"]]}, NOW), NOW, "owner")
+    channels.set_offs(conn, "site", {"seasons": {"all"}}, NOW, "owner")
+    html = client.get("/settings/channels/site?tab=export").get_data(as_text=True)
+    assert 'name="add_winter" value="1">' in html                             # its own tick, not ticked
+
+    def save(**form):
+        r = post(client, "/settings/channels/site/export", tok, do="preview", **form)
+        seen = re.search(r'name="seen" value="([0-9a-f]+)"', r.get_data(as_text=True)).group(1)
+        post(client, "/settings/channels/site/export", tok, do="save", seen=seen, ack="1", **form)
+
+    save(m_seasons="own", v_seasons=["winter", "summer"], add_list_winter="1", m_radii="own")
+    assert channels.offs(conn, "site")["seasons_on"] == set()
+    save(m_seasons="own", v_seasons=["winter", "summer"], add_list_winter="1", add_winter="1", m_radii="own", v_radii=["16"])
+    assert channels.offs(conn, "site")["seasons_on"] == {"winter"}
+    assert 'name="add_winter" value="1" checked>' in client.get("/settings/channels/site?tab=export").get_data(as_text=True)
