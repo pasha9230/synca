@@ -98,7 +98,7 @@ def revenue(conn):
 
 
 def places(conn, end="2100-01-01"):
-    """Where the clients' money lies now: {"kassa": what came into Касса from the clients, "people": what each one took on his card
+    """Where the clients' money lies now (ДДС made anew first; Касса's expenses and payouts are not the clients' money: left out): {"kassa": what came into Касса from the clients, "people": what each one took on his card
     (owed + handed), "partners": the B2B partners' cash + card, "nowhere": the rows of ДДС in «Не указан»}."""
     k = mc.kassa(conn, SPAN[0], SPAN[1], NOW)
     conn.commit()
@@ -305,4 +305,39 @@ def test_the_days_27_30_11_are_kassa_and_the_points_payouts_count_from_01_12(wor
     k = mc.kassa(conn, *DEC, NOW)
     assert k["before"] == 16000 and lines(k)[mc.OUT_POINTS] == -1500 and k["after"] == 14500
     assert debts(conn) == {"alfa": 4000}
+    assert once(conn) == 20000
+
+
+def test_a_sale_from_oth_in_a_closed_period_keeps_its_row_and_brings_no_correction(world):
+    """Строка продажи с ОТХ, записанная в закрытом периоде ещё как «Наличные на точке» (до правки 16.12): после закрытия она не
+    меняется, поправок нет — сумма та же; касса за период та же."""
+    conn, pid, ids = world
+    a = card(conn, pid)
+    assert orders.move_card(conn, a, stage(conn, "oth"), "2026-12-03T10:00:00", "o")
+    conn.commit()
+    rec = conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code = 'oth'").fetchone()[0]
+    assert order_oth.sell(conn, orders.get_card(conn, rec), "Ольга", "2026-12-03T15:00:00")[2]
+    fd.refresh(conn, NOW)
+    conn.execute("UPDATE finance_auto SET article = ? WHERE key = ?", (fd.ART_CASH, "o:%d:cash" % rec))    # as written before the fix
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES "
+                 "('2026-12-01', '2026-12-07', '{}', ?, 'owner')", (NOW,))
+    conn.commit()
+    got = fd.refresh(conn, NOW)
+    assert got["fixes"] == []
+    assert [(r["article"], r["amount"]) for r in fd.stored(conn) if r["order_id"] == rec and r["kind"] == "income"] == [(fd.ART_CASH, 20000)]
+    assert mc.kassa(conn, "2026-12-01", "2026-12-07", NOW)["after"] == 20000
+
+
+def test_a_new_client_of_all_the_tyres_on_oth_is_a_sale_from_oth(world):
+    """«Новый клиент» на все шины заказа с «На ОТХ», затем «Выполнено»: продажа с ОТХ (как выплаты точкам, order_report.oth_pieces) —
+    долг поставщику за ОТХ 16 000, касса 20 000."""
+    from tires_sync import oth_sale
+    conn, pid, ids = world
+    a = card(conn, pid)
+    assert orders.move_card(conn, a, stage(conn, "oth"), NOW, "o", oth_split=False)
+    conn.commit()
+    new = oth_sale.to_new_client(conn, a, "Олег", "+7 900 000 00 05", NOW, "o")
+    done(conn, new)
+    s = mc.supplier(conn)
+    assert (s["oth"], s["spent"]) == (16000, 0) and lines(mc.kassa(conn, *SPAN, NOW))[mc.IN_CASH] == 20000
     assert once(conn) == 20000

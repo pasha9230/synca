@@ -104,10 +104,14 @@ def _orders(conn, cfg: dict) -> Dict[int, dict]:
     rows = [r for r in sales_store.list_sales(conn, cfg["auto_from"], "") if r["source"] == "order"]
     from_oth = oth_sale.sale_ids(conn)
     counted = sorted(order_report._counted(conn, rows), key=lambda x: (x["day"], x["id"]))
-    # an order sold from «На ОТХ» itself («Продать» of the order or of its record of storage, by the point or the office): all its tyres
-    # came from ОТХ, as a take does (the audit 2026-12-16: the record's sale was counted as an ordinary one, the debt for ОТХ missed it)
+    # an order sold from «На ОТХ» whole («Продать» of the order or of its record of storage, by the point or the office; «Новый клиент» of
+    # all its tyres): they came from ОТХ, as a take does — the same orders order_report.oth_pieces pays the points for (the audit
+    # 2026-12-16: such a sale was counted as an ordinary one, the debt for ОТХ missed it). Marked by the journal: a sale written again
+    # after a reversal of such an order still counts as from ОТХ (rare).
     from . import point_arrival
-    sold_oth = point_arrival.sold_from_oth(conn, {order_report._order_id(r["note"]) for r in counted} - {None, 0})
+    from .oth_swap import swaps
+    ids = {order_report._order_id(r["note"]) for r in counted} - {None, 0}
+    sold_oth = point_arrival.sold_from_oth(conn, ids) | (set(swaps(conn)) & ids)
     out: Dict[int, dict] = {}
     for r in counted:
         order_id = order_report._order_id(r["note"])
