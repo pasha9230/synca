@@ -83,6 +83,6 @@ def cached(conn, row: dict, settings, load) -> Tuple[bytes, int]:
 def store_version(conn) -> int:
     """Changes of the channel's settings show at once: the last line of the journal of «Каналы продаж» or of the settings."""
     row = conn.execute("SELECT MAX(id) FROM audit WHERE action IN ('channel_export', 'channel_markup', 'channel_markup_cancel', "
-                       "'channel_brand', 'sales_channel')").fetchone()
+                       "'channel_brand', 'sales_channel', 'product_category')").fetchone()
     active = conn.execute("SELECT version_id FROM settings_active WHERE id = 1").fetchone()
     return hash(((row[0] if row else 0) or 0, active[0] if active else 0))

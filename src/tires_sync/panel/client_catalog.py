@@ -188,6 +188,8 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
         brand = bare_brand(offer.brand_key)
         if offer.stock < least or not brand:                               # a tyre with no brand: never a tick without a name
             continue
+        if channel.hides(offer):                                            # «Категории товаров» (2026-12-17): its category is off
+            continue
         warehouse = 2 if tochki_sid and supplier_of_id(offer.goods_id) == tochki_sid else 1
         if warehouse not in shown:
             continue
