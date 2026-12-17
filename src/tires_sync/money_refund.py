@@ -441,12 +441,17 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
         k = (sources.get(int(oid), int(oid)), receiver)
         first[k] = min(first.get(k, day), day)
     out = []
+    handed = None
     for r in rows:
         if r["way"] == CASH:                                     # the point's cash given back by Касса (2026-12-17): it leaves Касса
-            # into the wallet its hand-over came from: the wallet of the day of its last hand-over by then (else the refund's day)
+            # into the wallet its hand-over of the cash came from: the wallet of the day of its last such hand-over by then (else the refund's day)
+            if handed is None:
+                parts = money_cash.point_cash_parts(conn, main_login, found=found)
+                handed = [(money_cash._receiver_role(found, h["receiver"])["key"], h["day"]) for h in money_cash.handovers(conn)
+                          if parts.get(h["id"], 0.0) >= CENT]
             group = money_cash._receiver_role(found, r["receiver"])["key"]
-            handed = [h["day"] for h in money_cash.handovers(conn, "2000-01-01", r["day"]) if h["receiver"] in (group, r["receiver"])]
-            day = max(handed) if handed else r["day"]
+            days = [d for g, d in handed if g == group and d <= r["day"]]
+            day = max(days) if days else r["day"]
             auto = None if finance_recipients.closed_before_auto(conn, day) else rc["auto"]
             wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
             out.append({"src": "refund", "id": r["id"], "day": r["day"], "kind": "transfer", "amount": round(float(r["amount"]), 2),
