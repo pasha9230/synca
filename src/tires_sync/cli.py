@@ -1321,6 +1321,7 @@ def _cmd_orders_tick(args) -> int:
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
     _km_auto(conn, args.key_file)
+    _messenger_clean(conn)
     return 0
 
 
@@ -3146,7 +3147,33 @@ def _cmd_chats_sync(args) -> int:
     _google_sheet_retries(conn, box, now)
     _site_tick(conn, box)
     _bot_tick(conn, box)
+    _messenger_wait(conn)
     return result
+
+
+def _messenger_wait(conn) -> None:
+    """Every minute (chats-sync): «Ответить» to the responsible of a dialog of a point / a B2B client unanswered for 15 working minutes
+    (messenger.wait_tick). A failure is only a warning."""
+    try:
+        from . import messenger
+        made = messenger.wait_tick(conn, moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds"))
+        if made:
+            print("чаты точек и клиентов: задач «Ответить» %d" % made)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: ожидание ответа в чатах точек не проверено (%s)" % type(err).__name__, file=sys.stderr)
+
+
+def _messenger_clean(conn) -> None:
+    """Hourly (orders-tick): the keeping of the dialogs of the points and the clients — files 14 days, text 90 (messenger.clean)."""
+    try:
+        from . import messenger
+        got = messenger.clean(conn, moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds"))
+        if got["files"] or got["messages"]:
+            print("чаты точек и клиентов: файлов удалено по сроку %(files)d, сообщений %(messages)d" % got)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: хранение чатов точек не проверено (%s)" % type(err).__name__, file=sys.stderr)
 
 
 def _bot_tick(conn, box) -> None:

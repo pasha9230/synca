@@ -1,0 +1,53 @@
+{# «Чаты → Точки / Клиенты B2B / Все» (routes_messenger, макет 4): the dialogs of the office with the points and the B2B clients #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block body_class %}mg-page{% if opened %} mg-has-chat{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='messenger.css') }}">{% endblock %}
+{% block title %}{% if opened %}{{ opened.name }} · {% endif %}Чаты · Tires Sync{% endblock %}
+{% block content %}
+{% set chats_tab = tab %}
+<header class="page-head"><div><h1>Чаты</h1><p class="sub">Одно окно для всех разговоров. Точки и B2B-клиенты пишут из значка слева внизу своей панели.</p></div></header>
+{% include "_chats_tabs.html" %}
+<div class="mg-layout">
+<aside class="mg-list card" aria-label="Диалоги">
+<form method="get" class="mg-filter"><input class="input" name="q" value="{{ q }}" placeholder="Поиск по имени" aria-label="Поиск по имени">
+<div class="mg-show">{% for key, label in (("", "Все"), ("unread", "Непрочитанные"), ("wait", "Ждут ответа")) %}<button class="btn btn--sm {{ 'btn--primary' if show == key else 'btn--secondary' }}" name="show" value="{{ key }}">{{ label }}</button>{% endfor %}</div></form>
+<nav class="mg-chats">{% for c in rows %}<a class="mg-chat{% if opened and opened.id == c.id %} is-active{% endif %}" href="/chats/m/{{ c.id }}{% if tab == 'all' %}?tab=all{% endif %}" data-chat="{{ c.id }}">
+<span class="mg-chat-name">{{ c.name }}{% for m in c.methods %} <span class="badge badge--neutral">{{ m }}</span>{% endfor %}</span>
+<span class="mg-chat-last muted xs">{% if c.last %}{{ c.last.at|short_dt }} · {{ c.last.text }}{% else %}{{ "Точка" if c.kind == "point" else "Клиент B2B" }} · сообщений нет{% endif %}</span>
+{% if c.wait_since %}<span class="badge badge--warn mg-wait" title="Ждёт ответа офиса с {{ c.wait_since|short_dt }}">ждёт ответа</span>{% endif %}
+<span class="sb-count sb-count--red mg-unread" data-unread{% if not c.unread %} hidden{% endif %}>{{ c.unread }}</span></a>
+{% else %}<p class="muted small">{% if q or show %}Ничего не найдено.{% else %}Диалогов пока нет.{% endif %}</p>{% endfor %}</nav>
+</aside>
+<section class="mg-box card"{% if opened %} data-msgr="/chats/m/{{ opened.id }}" data-last="{{ opened.last }}" data-every="{{ every }}"{% endif %}>
+{% if opened %}
+<div class="mg-head"><a class="mg-back" href="/chats/{{ 'points' if opened.kind == 'point' else 'clients' }}">&lsaquo; Диалоги</a>
+<h2>{{ opened.name }}{% for m in opened.methods %} <span class="badge badge--neutral">{{ m }}</span>{% endfor %}</h2>
+<span class="muted small">{{ "Точка" if opened.kind == "point" else "Клиент B2B" }} · с доступом: {{ opened.people }}</span></div>
+<div class="mg-msgs" data-msgs>{% with rows = opened.rows, file_base = "/chats/m/file" %}{% include "_msgr_messages.html" %}{% endwith %}{% if not opened.rows %}<p class="muted small" data-no-msgs>Сообщений пока нет. Напишите первым.</p>{% endif %}</div>
+{% if opened.write %}
+<form method="post" action="/chats/m/{{ opened.id }}/send" class="mg-send" enctype="multipart/form-data" data-msgr-send><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="mg-quick">{% for t in quick %}<button class="btn btn--secondary btn--sm" name="quick" value="{{ t }}" data-quick>{{ t }}</button>{% endfor %}</div>
+<textarea class="input" name="body" rows="2" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea>
+<div class="mg-send-row"><label class="mg-order-in"><span class="sr-only">Номер заказа</span><input class="input input--sm" name="order" maxlength="20" placeholder="№ заказа" aria-label="Номер заказа — карточка в сообщении"></label>
+<label class="btn btn--secondary btn--sm mg-attach">📎 Файл<input type="file" name="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden data-msgr-file></label><span class="muted xs" data-file-name></span>
+<button class="btn btn--primary">Отправить</button></div>
+<p class="muted xs">Фото или PDF до 5 МБ. «№ заказа» — карточка заказа этой {{ "точки" if opened.kind == "point" else "компании" }} (без цен). Ctrl+Enter — отправить.</p>
+<p class="text-err small" data-send-error hidden></p></form>
+{% else %}<p class="muted small">Только чтение.</p>{% endif %}
+<details class="mg-side" open><summary>О диалоге</summary>
+{% if opened.write %}<form method="post" action="/chats/m/{{ opened.id }}/responsible" class="mg-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Ответственный</span><select class="select" name="login">{% if not opened.responsible %}<option value="">По умолчанию — {{ opened.default_name }}</option>{% endif %}
+{% for login, name in opened.staff %}<option value="{{ login }}"{% if opened.responsible == login %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<button class="btn btn--secondary btn--sm">Сохранить</button></form>
+<form method="post" action="/chats/m/{{ opened.id }}/task" class="mg-form"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="msg" value="{{ opened.rows|selectattr('mine', 'equalto', false)|map(attribute='id')|list|last or 0 }}">
+<button class="btn btn--secondary btn--sm">Создать задачу из последнего сообщения</button></form>{% endif %}
+{% if opened.wait_since %}<p class="small">Ждёт ответа с {{ opened.wait_since|short_dt }}. Нет ответа 15 минут в рабочее время (9:00–21:00) — задача «Ответить» ответственному.</p>{% endif %}
+{% if opened.orders %}<h3 class="small">Последние заказы</h3><ul class="mg-orders small">{% for o in opened.orders %}<li><a href="{{ o.href }}">№{{ o.label }}</a> · {{ o.stage }}</li>{% endfor %}</ul>{% endif %}
+<p class="muted xs">Хранение: текст — 90 дней, файлы — 14 дней. Сообщение с заказом живёт, пока жив заказ.</p>
+</details>
+{% else %}<p class="muted mg-pick">Выберите диалог слева.</p>{% endif %}
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='messenger.js') }}"></script>{% endblock %}

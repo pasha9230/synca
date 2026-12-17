@@ -160,6 +160,8 @@ def register(app) -> None:
         from .routes_team import feed_items, unread_total
         who, conn = current_user()["login"], get_conn()
         items = office_notify.calls(conn, who, local_iso()) + feed_items(conn, who)      # + the new messages of «Сообщения» (№82)
+        from .routes_messenger import feed_office
+        items += feed_office(conn, who)                                                  # + the points and the B2B clients (2026-12-17)
         return jsonify({"who": who, "items": items, "team": unread_total()})
 
     @app.route("/tasks")

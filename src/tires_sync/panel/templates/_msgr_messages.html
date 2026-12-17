@@ -1,0 +1,9 @@
+{# The messages of a dialog of «Чаты → Точки / Клиенты B2B» and of the window (routes_messenger): the page and messenger.js draw them the same way #}
+{% for m in rows %}<div class="mg-msg{% if m.mine %} is-mine{% endif %}" id="m{{ m.id }}" data-msg="{{ m.id }}">
+<div class="mg-meta"><b>{{ m.who }}</b> <span class="muted">{{ m.at|short_dt }}</span>{% if m.read %} <span class="mg-read" title="Прочитано">✓✓</span>{% endif %}</div>
+{% if m.body %}<div class="mg-text">{{ m.html }}</div>{% endif %}
+{% if m.order %}<div class="mg-order">📦 {% if m.order.href %}<a href="{{ m.order.href }}">Заказ №{{ m.order.label }}</a>{% else %}Заказ №{{ m.order.label }}{% endif %}{% if m.order.tyres %} · {{ m.order.tyres }}{% endif %}{% if m.order.stage %} · <b>{{ m.order.stage }}</b>{% endif %}</div>{% endif %}
+{% if m.file_id %}{% if m.file_gone %}<div class="mg-file muted small">📎 {{ m.file_name }} — файл удалён по сроку (14 дней)</div>
+{% elif m.file_mime and m.file_mime.startswith("image/") %}<a class="mg-file" href="{{ file_base }}/{{ m.file_id }}" target="_blank" rel="noopener"><img src="{{ file_base }}/{{ m.file_id }}" alt="{{ m.file_name }}" loading="lazy"></a>
+{% else %}<a class="mg-file mg-file--doc" href="{{ file_base }}/{{ m.file_id }}" target="_blank" rel="noopener">📎 {{ m.file_name }}</a>{% endif %}{% endif %}
+</div>{% endfor %}

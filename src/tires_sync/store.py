@@ -1563,6 +1563,22 @@ def _migrate(conn) -> None:
     _add_column(conn, "money_refund", "prepay_was", "TEXT NOT NULL DEFAULT ''")
     # «Вернули клиенту» of a prepayment left in cash at the point (the owner 2026-12-16): '' — a transfer on a card (every row before), «cash»
     _add_column(conn, "money_refund", "way", "TEXT NOT NULL DEFAULT ''")
+    # «Чаты → Точки / Клиенты B2B» (messenger.py, the owner 2026-12-17): the dialogs of the office with the points and the B2B clients in the
+    # tables of «Команда»: the client of a dialog, its responsible, the wait of an answer and its task; the side and the order of a message;
+    # a file emptied by the keeping (14 days)
+    _add_column(conn, "team_chat", "client_login", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "team_chat", "responsible", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "team_chat", "wait_since", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "team_chat", "wait_task", "INTEGER")
+    _add_column(conn, "team_message", "side", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "team_message", "order_id", "INTEGER")
+    _add_column(conn, "team_file", "expired_at", "TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS team_chat_client ON team_chat (client_login) WHERE kind = 'client'")   # one dialog a client
+    if conn.execute("SELECT 1 FROM team_message m JOIN team_chat c ON c.id = m.chat_id WHERE m.side = '' AND c.kind = 'point' LIMIT 1").fetchone():
+        # the old messages of «Администраторы ↔ точка»: written by a point's manager — the point's side, else the office's (once)
+        conn.execute("UPDATE team_message SET side = CASE WHEN author IN (SELECT login FROM panel_user_role WHERE role = 'point') "
+                     "THEN 'them' ELSE 'office' END WHERE side = '' AND chat_id IN (SELECT id FROM team_chat WHERE kind = 'point')")
+        conn.commit()
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
     from . import chat_handover
