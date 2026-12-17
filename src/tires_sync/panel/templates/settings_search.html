@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Поиск по настройкам — Tires Sync{% endblock %}
+{% block content %}
+{% include "_settings_head.html" %}
+{% if not q %}<p class="muted">Введите слово: название настройки, раздела или переключателя.</p>
+{% elif not found %}<p class="muted">По запросу «{{ q }}» ничего не нашлось. Попробуйте другое слово.</p>
+{% else %}<p class="small muted">Найдено: {{ found|length }}</p>
+<div class="card"><div class="card-body st-found">{% for row in found %}<a class="st-hit" href="{{ row.href }}"><b>{{ row.title }}</b><small>{{ row.where }}</small></a>{% endfor %}</div></div>{% endif %}
+{% endblock %}

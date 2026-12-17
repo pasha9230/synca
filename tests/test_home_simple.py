@@ -227,7 +227,7 @@ def test_last_publication_and_the_journal_of_changes_open_the_history_page_and_l
     assert "Фид Авито · ID 777 · Основной: 2 объявления в фиде, обновлён 07.10 23:40 МСК" in block
     assert "254" not in block and "16:36" not in block and "Шины" not in block           # the publish by hand of before is not shown
     assert 'href="/feeds">Фиды<' in block
-    assert 'class="tabs"' in page and page.index('class="tabs"') < page.index("Последняя публикация</h3>")
+    assert 'data-history-tabs' in page and page.index('data-history-tabs') < page.index("Последняя публикация</h3>")
     assert "Фид Авито · ID 777 · Основной" in client.get("/history?f=system").get_data(as_text=True)
 
 

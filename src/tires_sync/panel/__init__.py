@@ -427,6 +427,8 @@ def create_app(config: dict) -> Flask:
     routes.register(app)
     tour.register(app)
     routes_main.register(app)
+    from . import settings_hub
+    settings_hub.register(app)                                         # «Настройки»: the menu inside, the search (2026-12-17)
     routes_mappings.register(app)
     routes_connections.register(app)
     routes_channels.register(app)
