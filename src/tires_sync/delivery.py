@@ -190,10 +190,11 @@ def assign(conn, order_ids, driver: str, day, now: str, author: str, today: str)
     last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM delivery WHERE driver = ? AND day = ? AND removed_at = ''", (driver, day)).fetchone()[0]
     name = _names(conn).get(driver, driver)
     made = []
-    stale = conn.execute("SELECT id FROM delivery WHERE removed_at = '' AND day < ? AND status IN (%s) AND order_id IN (%s)"
+    stale = conn.execute("SELECT id, order_id, day FROM delivery WHERE removed_at = '' AND day < ? AND status IN (%s) AND order_id IN (%s)"
                          % (",".join("?" * len(OPEN)), ",".join("?" * len(wanted))), (today,) + OPEN + tuple(wanted)).fetchall()
-    for (old,) in stale:                                               # a run of a past day not delivered: the new run replaces it
+    for old, old_order, old_day in stale:                              # a run of a past day not delivered: the new run replaces it
         conn.execute("UPDATE delivery SET removed_at = ?, removed_by = ? WHERE id = ?", (now, author, old))
+        orders.add_event(conn, old_order, now, author, "field", "Доставка: убран из рейса %s (новый рейс)" % _ru(old_day))
     for n, order_id in enumerate(wanted, start=1):
         made.append(conn.execute("INSERT INTO delivery (day, driver, order_id, position, status, created_at, created_by) VALUES (?,?,?,?,?,?,?)",
                                  (day, driver, order_id, last + n, "planned", now, author)).lastrowid)
