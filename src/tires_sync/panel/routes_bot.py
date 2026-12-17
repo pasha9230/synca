@@ -272,6 +272,9 @@ def register(app) -> None:
             if not tok:
                 return
             link = http()
+            from .. import messenger_tg                       # the same token as the notifications: the answers to the chats of the points first
+            if messenger_tg.same_bot(c, box) and messenger_tg.take(c, box, update, local_iso(), link):
+                return
             bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
                               answer=lambda q: bot_telegram.answer_button(link, tok, q))
         found = bot_telegram.event_of(update)

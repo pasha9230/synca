@@ -3020,7 +3020,8 @@ def _cmd_telegram_inbox(args) -> int:
     if not chat_id or not token:
         raise ValueError("Telegram не настроен: нужны токен бота и chat_id в «Подключения»")
     try:
-        got = notify.read_inbox(token, chat_id, http=_http(), download_to=args.save_to or None)
+        from . import messenger_tg                                 # the owner's messages the minute of the chats read (messenger_tg)
+        got = notify.read_inbox(token, chat_id, http=_http(), download_to=args.save_to or None, kept=messenger_tg.take_kept(conn))
     except notify.NotifyError as err:
         raise ValueError(str(err)) from None
     print("сообщений от вас: %d, чужих проигнорировано: %d" % (len(got["messages"]), got["ignored"]))
@@ -3148,6 +3149,7 @@ def _cmd_chats_sync(args) -> int:
     _site_tick(conn, box)
     _bot_tick(conn, box)
     _messenger_wait(conn)
+    _messenger_tg(conn, box)
     return result
 
 
@@ -3162,6 +3164,17 @@ def _messenger_wait(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: ожидание ответа в чатах точек не проверено (%s)" % type(err).__name__, file=sys.stderr)
+
+
+def _messenger_tg(conn, box) -> None:
+    """Every minute (chats-sync): the new messages of the points and the clients to their responsible in Telegram, the answers from there
+    back into the dialogs (messenger_tg). Never raises."""
+    from . import messenger_tg
+    now = moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds")
+    taken = messenger_tg.poll_tick(conn, box, now, _http())
+    sent = messenger_tg.notify_tick(conn, box, now, _http())
+    if taken or sent:
+        print("чаты точек и клиентов в Telegram: уведомлений %d, ответов %d" % (sent, taken))
 
 
 def _messenger_clean(conn) -> None:

@@ -100,7 +100,7 @@ def test_point_feed_and_bell(tmp_path):
 def test_client_dialog_isolated(tmp_path):
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
     s1, s2 = as_user(app, conn, "shop1"), as_user(app, conn, "shop2")
-    assert 'class="mg-dock" href="/shop/messenger"' in s1.get("/shop").get_data(as_text=True)      # a plain link: no script on the catalog
+    assert 'class="mg-dock" href="/shop?chat=1#mg-chat"' in s1.get("/shop").get_data(as_text=True)    # a plain link: no script on the catalog
     resp = s1.post("/shop/messenger/send", data={"csrf": "tok", "body": "Счёт готов?", "file": (io.BytesIO(PNG), "фото.png")},
                    content_type="multipart/form-data")
     assert resp.status_code == 302
@@ -149,10 +149,13 @@ def test_order_card_only_own_no_price(tmp_path):
 
 
 def test_answer_due_working_time():
+    # the hours of the answers: 10–18 by default (the owner 2026-12-17)
     assert ms.answer_due("2026-12-17T10:00:00") == datetime(2026, 12, 17, 10, 15)
-    assert ms.answer_due("2026-12-17T07:30:00") == datetime(2026, 12, 17, 9, 15)
-    assert ms.answer_due("2026-12-17T20:55:00") == datetime(2026, 12, 18, 9, 10)
-    assert ms.answer_due("2026-12-17T22:00:00") == datetime(2026, 12, 18, 9, 15)
+    assert ms.answer_due("2026-12-17T07:30:00") == datetime(2026, 12, 17, 10, 15)
+    assert ms.answer_due("2026-12-17T17:55:00") == datetime(2026, 12, 18, 10, 10)
+    assert ms.answer_due("2026-12-17T19:00:00") == datetime(2026, 12, 18, 10, 15)
+    assert ms.answer_due("2026-12-17T08:00:00", 9, 21) == datetime(2026, 12, 17, 9, 15)
+    assert ms.answer_due("2026-12-17T23:50:00", 0, 24) == datetime(2026, 12, 18, 0, 5)
 
 
 def test_wait_task_and_close(tmp_path):
@@ -220,7 +223,7 @@ def test_client_window_scripts_allowed(tmp_path):
     csp = s1.get("/shop/messenger").headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp and "default-src 'none'" in csp
     shop = s1.get("/shop").get_data(as_text=True)                # the catalog: the icon is a plain link, never our script
-    assert "messenger.js" not in shop and "data-msgr-dock" not in shop and 'href="/shop/messenger"' in shop
+    assert "messenger.js" not in shop and "data-msgr-dock" not in shop and 'href="/shop?chat=1#mg-chat"' in shop
     assert "messenger.js" in s1.get("/shop/messenger").get_data(as_text=True)
 
 

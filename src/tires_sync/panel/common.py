@@ -384,7 +384,7 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 MSGR_POINT_PAGES = frozenset({"mypoint_msgr", "mypoint_msgr_messages", "mypoint_msgr_send", "mypoint_msgr_file"})
 MSGR_CLIENT_PAGES = frozenset({"shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file"})
 SECTION_OF.update({name: "chats" for name in ("msgr_points", "msgr_clients", "msgr_all", "msgr_chat", "msgr_messages", "msgr_send",
-                                              "msgr_responsible", "msgr_task", "msgr_file")})
+                                              "msgr_responsible", "msgr_task", "msgr_file", "msgr_settings_save")})
 SECTION_OF.update({name: "mypoint" for name in MSGR_POINT_PAGES})
 SECTION_OF.update({name: "shop" for name in MSGR_CLIENT_PAGES})
 # «Поля и задачи» (routes_fields, the owner 2026-12-02): the settings are «Настройка» (the admin changes, the partner looks); the values
