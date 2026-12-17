@@ -345,7 +345,8 @@ for _section, _endpoints in {
              "tour_done", "tour_again",                 # «Обзор» (panel/tour.py): one's own mark «пройден», every role
              "whatsnew_page",                           # «Что нового» (routes_whatsnew): every role, its own items
              "tasks_feed",                              # the sound of one's own tasks «Позвонить…» (order_call.sounds): read-only
-             "settings_notify_mine"),                   # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
+             "settings_notify_mine",                    # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
+             "settings_search", "settings_search_json"),   # the search of «Настройки» (settings_hub): only what the person may open; a point and a client — 403
     "mypoint": ("mypoint_page", "mypoint_handed", "mypoint_income", "mypoint_income_request", "mypoint_income_cash", "mypoint_action", "mypoint_feed", "mypoint_handoff_cancel",
                 "mypoint_handover_cancel",              # «Отменить передачу» of a request (chat_handover, 2026-12-05)
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
