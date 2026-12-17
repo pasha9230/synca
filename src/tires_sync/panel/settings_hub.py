@@ -93,7 +93,9 @@ ITEMS = (
      "витрина остатки рекомендованная цена страна производства лимит долга панель клиента телефон"),
 )
 
-# what the search finds inside a page (the item's own check applies): the parent item, the title, the address, the words
+# what the search finds inside a page (the item's own check applies): the parent item, the title, the address, the words; OWNER_ONLY:
+# the blocks only the administrator sees on their page
+OWNER_ONLY = frozenset({"Ответственный за заказы клиентов", "Имя основного входа", "Лист ожидания: предложения клиентам"})
 INSIDE = (
     ("users", "Ответственный за заказы клиентов", "/users", "b2b заказы клиентов ответственный"),
     ("users", "Пригласить пользователя", "/users", "приглашение ссылка новый сотрудник"),
@@ -116,7 +118,6 @@ INSIDE = (
     ("b2b_settings", "Страна производства", "/b2b/settings#made", "страна"),
     ("connections", "Авито: аккаунты", "/connections/avito", "авито ключи аккаунт"),
     ("connections", "WebMIM (поставщик)", "/connections/webmim", "mim пароль api"),
-    ("connections", "Поставщики", "/connections/suppliers", "4 точки поставщик выключить"),
     ("connections", "Почта (письма поставщику)", "/connections/mail", "gmail пароль приложения"),
     ("connections", "Боты Telegram и Max", "/connections/bots", "бот ответственный за заказы бота"),
     ("connections", "Сайт", "/connections/site", "ключ сайта"),
@@ -154,6 +155,21 @@ def opens(path: str) -> bool:
     return True
 
 
+def allowed(href: str) -> bool:
+    """opens() and, when an item of the menu covers the address, the check of that item (the route's own: «Роли и права», «Письма
+    поставщику», «Расчёты»…): what the search may lead to."""
+    if not opens(href):
+        return False
+    path = href.split("#")[0].split("?")[0]
+    best, extra = 0, None
+    for item in ITEMS:
+        for pattern in item[5]:
+            score = _matches(path, pattern)
+            if score > best:
+                best, extra = score, item[6]
+    return extra is None or bool(extra())
+
+
 def _href(item) -> str:
     return item[4]() if callable(item[4]) else item[4]
 
@@ -175,8 +191,16 @@ def _matches(path: str, pattern: str) -> int:
 
 
 def hub() -> dict:
-    """What base.html draws: {active (the item of this page or None), direction, directions [{key, title, href, on}], groups of the
+    """Once a request (g: the menu of base.html and the head of the page). What base.html draws: {active (the item of this page or None), direction, directions [{key, title, href, on}], groups of the
     direction [(heading, [items])], first (where «Настройки» of the menu leads; "" — nothing to open)}."""
+    cached = getattr(g, "_hub", None)
+    if cached is not None:
+        return cached
+    g._hub = _hub()
+    return g._hub
+
+
+def _hub() -> dict:
     if not current_user() or _role() in ("point", "client"):
         return {"active": None, "first": ""}
     rows = _visible()
@@ -217,13 +241,15 @@ def index() -> List[dict]:
         out.append({"title": row["title"], "where": _where(row), "href": row["href"], "words": row["words"]})
     for parent, title, href, words in INSIDE:
         own = by_key.get(parent)
-        if own is None or (href.split("#")[0] != own["href"] and not opens(href)):
+        if own is None or not allowed(href) or (title in OWNER_ONLY and not _owner()):
             continue
         out.append({"title": title, "where": _where(own) + " → " + own["title"], "href": href, "words": words})
     if "modules" in by_key:
         from .common import get_conn
         from . import modules_hub
         for row in modules_hub.items(get_conn()):
+            if row["href"] and not allowed(row["href"]):         # a switch whose own page the person may not open: not found
+                continue
             out.append({"title": row["title"], "where": "Компания и система → Модули → " + row["group"], "href": row["href"] or "/settings/modules",
                         "words": row.get("what") or ""})
     return out

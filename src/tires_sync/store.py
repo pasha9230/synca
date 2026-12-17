@@ -876,6 +876,13 @@ CREATE TABLE IF NOT EXISTS money_refund (
     way TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS money_refund_order ON money_refund (order_id);
+-- What a «Сдал в кассу» of a point paid of the client's cash prepayment it kept for an order not in work (money_cash._store_cash_split,
+-- the owner 2026-12-17 «деньги у точки — это уже касса»): written once with the hand-over, so the order back in work or sold later never
+-- makes «Касса должна точке» nor counts that cash in Касса a second time; `order_id` — as the transfers count (merged: the order it lives in)
+CREATE TABLE IF NOT EXISTS money_handover_cash (
+    handover_id INTEGER NOT NULL, order_id INTEGER NOT NULL, receiver TEXT NOT NULL, amount REAL NOT NULL,
+    PRIMARY KEY (handover_id, order_id, receiver)
+);
 CREATE TABLE IF NOT EXISTS finance_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, row_id INTEGER NOT NULL,
     action TEXT NOT NULL, text TEXT NOT NULL DEFAULT ''
