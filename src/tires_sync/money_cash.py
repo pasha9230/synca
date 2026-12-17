@@ -286,6 +286,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     from . import money_refund                                   # «Вернули клиенту» by himself (2026-12-16): his debt lessens
     given_back = [r for r in money_refund.refunds(conn, cfg["start"], end) if not r["from_kassa"]]
     held = money_refund.cash_debts(conn, main_login, end)        # the client's cash a point keeps for an order not in work (2026-12-16)
+    cash_parts = point_cash_parts(conn, main_login, end, held, found) if held else {}
     spent_of: Dict[str, List[dict]] = {}
     members = {m for g in groups.values() for m in g["members"]}
     for e in card_expenses(conn, members, cfg["start"], end) + closed_covers(conn, members, cfg["start"], end):
@@ -311,7 +312,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
                 "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
         ops += [{"day": h["day"], "what": HANDOVER_ARTICLE + ((" · " + h["comment"]) if h["comment"] else ""), "order_id": None,
-                 "amount": -round(float(h["amount"]), 2), "id": h["id"], "src": "handover", "author": h["author"]} for h in gave]
+                 "amount": -round(float(h["amount"]), 2), "id": h["id"], "src": "handover", "author": h["author"],
+                 "cash_part": -cash_parts.get(h["id"], 0.0)} for h in gave]
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
@@ -326,7 +328,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         cleared = 0.0
         if g.get("split"):
             for p in closed:                                     # the days of a closed «Деление прибыли»: paid off there
-                inside = sum(o["amount"] for o in ops if p["start"] <= o["day"] <= p["end"] and not o.get("cash"))   # the point's cash: not split
+                # the point's cash (the client's prepayment it kept, its hand-over to Касса, its refund) is not split: not paid off there
+                inside = sum(o["amount"] - o.get("cash_part", 0.0) for o in ops if p["start"] <= o["day"] <= p["end"] and not o.get("cash"))
                 if abs(inside) >= CENT:
                     cleared += inside
                     ops.append({"day": min(p["end"], end), "what": "Погашено делением прибыли за %s–%s: %s" % (
@@ -423,12 +426,52 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
     return out
 
 
-def handed_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
-    """For «На руках» of «Деление прибыли»: what each receiver handed over in the period (the days `skip` says are not counted)."""
+def point_cash_parts(conn, main_login: str = "owner", end: str = "2100-01-01", held: Optional[List[dict]] = None,
+                     found: Optional[Dict[str, dict]] = None) -> Dict[int, float]:
+    """What of each hand-over («Сдал в кассу») of a point paid the client's cash prepayment it kept (money_refund.cash_debts, 2026-12-16)
+    rather than the money taken on its card: hand-over id → sum (2026-12-17, the review of #311). That cash is on nobody's hands in
+    «Деление прибыли» — so its hand-over never lessens a participant's «на руках» (a point bound by hand to his wallet) nor is paid off by
+    a closed period. One rule, by the days: a hand-over pays first the point's cash still kept on its day (kept − given back by the point
+    itself − the hand-overs before it; given back by Касса lessens nothing: the hand-over paid it), the rest is its card money."""
+    from . import money_refund
+    held = money_refund.cash_debts(conn, main_login, end) if held is None else held
+    if not held:
+        return {}
+    found = roles(conn, main_login) if found is None else found
+    group = lambda key: _receiver_role(found, key)["key"]        # noqa: E731
+    events: Dict[str, list] = {}
+    for c in held:
+        events.setdefault(group(c["receiver"]), []).append((c["day"], 0, 0, float(c["amount"])))
+    for r in money_refund.refunds(conn, "2000-01-01", end, way=money_refund.CASH):
+        if not r["from_kassa"] and group(r["receiver"]) in events:
+            events[group(r["receiver"])].append((r["day"], 1, int(r["id"]), -float(r["amount"])))
+    for h in handovers(conn, "2000-01-01", end):
+        if group(h["receiver"]) in events:
+            events[group(h["receiver"])].append((h["day"], 2, int(h["id"]), float(h["amount"])))
+    out: Dict[int, float] = {}
+    for evs in events.values():
+        left = 0.0
+        for _day, kind, row_id, amount in sorted(evs, key=lambda e: e[:3]):
+            if kind < 2:
+                left += amount
+                continue
+            part = round(min(amount, max(left, 0.0)), 2)
+            if part >= CENT:
+                out[row_id] = part
+                left -= part
+    return out
+
+
+def handed_by_login(conn, start: str, end: str, skip, main_login: str = "owner") -> Dict[str, float]:
+    """For «На руках» of «Деление прибыли»: what each receiver handed over in the period (the days `skip` says are not counted) of the
+    money taken on the card — a point's hand-over of the client's cash it kept is not (point_cash_parts)."""
+    rows = [h for h in handovers(conn, start, end) if not skip(h["day"])]
+    parts = point_cash_parts(conn, main_login) if rows else {}
     out: Dict[str, float] = {}
-    for h in handovers(conn, start, end):
-        if not skip(h["day"]):
-            out[h["receiver"]] = out.get(h["receiver"], 0.0) + float(h["amount"])
+    for h in rows:
+        value = float(h["amount"]) - parts.get(h["id"], 0.0)
+        if value >= CENT:
+            out[h["receiver"]] = out.get(h["receiver"], 0.0) + value
     return out
 
 
