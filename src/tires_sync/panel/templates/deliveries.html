@@ -1,0 +1,49 @@
+{# «Продажи → Доставки» (routes_delivery, the owner 2026-12-17, the mockup 5): the drivers' runs of a day, «Нужно отвезти», the alerts. No price of the supplier here. #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Доставки · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Доставки<span class="help-q" tabindex="0" data-tip="Рейсы водителей. Заказы «Заказ оформлен» и «Едет на точку», которые едут на точку или на адрес B2B-клиента, ждут в «Нужно отвезти». Отметьте галочками, выберите водителя и день — «В рейс водителю». Порядок остановок — стрелками. Водитель видит только свой рейс в своей панели: «Забрал» → заказ «Едет на точку», «Доставил» → «На точке» (точка) или «Выполнено» (адрес клиента), «Получил деньги» → долг клиента меньше, деньги у водителя до «Сдал в кассу» в «Финансы → Деньги».">?</span></h1></div></header>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)" data-delivery-day>
+<a class="btn btn--secondary btn--sm" href="/deliveries?day={{ prev }}">‹ Назад</a>
+<form method="get" action="/deliveries" class="row" style="gap:var(--s-2)"><input class="input" type="date" name="day" value="{{ day }}" aria-label="День"><button class="btn btn--secondary btn--sm">Показать</button></form>
+<a class="btn btn--secondary btn--sm" href="/deliveries?day={{ next }}">Вперёд ›</a>
+{% if day != today %}<a class="btn btn--link-gray btn--sm" href="/deliveries">Сегодня</a>{% endif %}
+<strong>{{ day_ru }}</strong></div>
+
+{% if alerts %}<section class="card card-body" data-delivery-alerts style="margin-bottom:var(--s-3)"><h2>Тревоги</h2>
+<ul class="plain">{% for a in alerts %}<li data-alert="{{ a.kind }}"><span class="badge badge--warn">{{ a.title }}</span> {{ a.text }} · <a href="/orders/{{ a.order_id }}">заказ №{{ a.order_id }}</a>
+{% if editing %}<form method="post" action="/deliveries/{{ a.id }}/seen" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ day }}"><button class="btn btn--secondary btn--xs">Разобрался</button></form>
+{% if a.kind != "money" %}<form method="post" action="/deliveries/{{ a.id }}/remove" class="inline" data-confirm-title="Убрать из рейса?" data-confirm="Заказ снова попадёт в «Нужно отвезти», его можно поставить в другой рейс." data-confirm-ok="Убрать"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ day }}"><button class="btn btn--secondary btn--xs">Убрать из рейса</button></form>{% endif %}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+
+<section class="card" data-delivery-runs><div class="card-body"><h2>Рейсы на {{ day_ru }}</h2>
+{% if not drivers %}<p class="muted">Водителей пока нет: пригласите человека с ролью «Водитель» в «Настройки → Пользователи → Приглашения».</p>{% endif %}
+{% for run in runs %}<div class="delivery-run" data-run="{{ run.driver }}" style="margin-top:var(--s-3)">
+<h3>{{ run.name }} · остановок {{ run.stops|length }}, доставлено {{ run.done }} · шин {{ run.pieces }}{% if (run.collect or run.got) and has_right("money") %} · собрать {{ run.collect|money }}, собрано {{ run.got|money }}{% endif %}</h3>
+<div class="table-x"><table class="table"><thead><tr><th>Ост.</th><th>Заказ</th><th>Куда</th><th>Что везём</th><th>Этап</th><th>Отметка водителя</th>{% if editing %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in run.rows %}<tr data-delivery="{{ r.id }}"><td>{{ r.stop }}</td><td><a href="/orders/{{ r.order_id }}">№{{ r.label }}</a></td>
+<td>{{ r.title }}<div class="xs muted">{{ r.kind_word }}{% if r.address %} · {{ r.address }}{% endif %}</div></td>
+<td class="small">{% for i in r["items"] %}{{ i.name }} — {{ i.qty }} шт{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td>{{ r.stage }}</td>
+<td><span class="badge {{ 'badge--ok' if r.status == 'delivered' else ('badge--warn' if r.status == 'partial' else 'badge--neutral') }}">{{ r.status_word }}</span>{% if r.note %}<div class="xs muted">{{ r.note }}</div>{% endif %}{% if r.money_note %}<div class="xs muted">Деньги: {{ r.money_note }}</div>{% endif %}</td>
+{% if editing %}<td class="t-actions nowrap">{% set hid %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ day }}">{% endset %}
+<form method="post" action="/deliveries/{{ r.id }}/shift" class="inline">{{ hid }}<input type="hidden" name="dir" value="up"><button class="btn btn--secondary btn--xs" title="Выше" aria-label="Выше">↑</button></form>
+<form method="post" action="/deliveries/{{ r.id }}/shift" class="inline">{{ hid }}<input type="hidden" name="dir" value="down"><button class="btn btn--secondary btn--xs" title="Ниже" aria-label="Ниже">↓</button></form>
+{% if r.status != "delivered" %}<form method="post" action="/deliveries/{{ r.id }}/remove" class="inline" data-confirm-title="Убрать из рейса?" data-confirm="Заказ снова попадёт в «Нужно отвезти»." data-confirm-ok="Убрать">{{ hid }}<button class="btn btn--secondary btn--xs">Убрать</button></form>{% endif %}</td>{% endif %}
+</tr>{% endfor %}</tbody></table></div></div>
+{% else %}<p class="muted">На этот день рейсов нет.</p>{% endfor %}
+</div></section>
+
+{% if editing %}<section class="card" style="margin-top:var(--s-4)" data-delivery-todo><div class="card-body"><h2>Нужно отвезти <span class="badge badge--neutral">{{ candidates|length }}</span></h2>
+<p class="small muted">Заказы на этапах «Заказ оформлен» и «Едет на точку», которые едут на точку или на адрес B2B-клиента и ещё не стоят в рейсе. Заказы в другой город едут транспортной компанией — их здесь нет.</p>
+{% if candidates and drivers %}<form method="post" action="/deliveries/assign" id="delivery-assign"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--s-2)">
+<label class="field"><span class="label">Водитель</span><select class="select" name="driver">{% for d in drivers %}<option value="{{ d.login }}">{{ d.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">День</span><input class="input" type="date" name="day" value="{{ day if day >= today else today }}" min="{{ today }}"></label>
+<button class="btn btn--primary">В рейс водителю</button></div></form>{% endif %}
+<div class="table-x"><table class="table"><thead><tr><th></th><th>Заказ</th><th>Куда</th><th>Что везём</th><th>Этап</th></tr></thead><tbody>
+{% for c in candidates %}<tr data-candidate="{{ c.id }}"><td><input class="chk-sq" type="checkbox" name="order" value="{{ c.id }}" form="delivery-assign" aria-label="Заказ №{{ c.label }}"{% if not drivers %} disabled{% endif %}></td>
+<td><a href="/orders/{{ c.id }}">№{{ c.label }}</a></td><td>{{ c.title }}<div class="xs muted">{{ c.kind_word }}{% if c.address %} · {{ c.address }}{% endif %}</div></td>
+<td class="small">{% for i in c["items"] %}{{ i.name }} — {{ i.qty }} шт{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td>{{ c.stage }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">Везти нечего.</td></tr>{% endfor %}</tbody></table></div></div></section>{% endif %}
+{% endblock %}

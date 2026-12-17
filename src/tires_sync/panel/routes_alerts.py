@@ -40,7 +40,9 @@ def _grouped(conn, login: str) -> list:
     if point is None:
         if user["as_point"] is None:                              # «Водитель не забрал» (G): the owner's, the partner's, the operators'
             from .. import oth_point_return
-            rows = sorted(oth_point_return.office_rows(conn, login) + rows, key=lambda r: r["at"] or "", reverse=True)
+            from .. import delivery                                   # «Доставки»: not delivered, «Частично», «Не отдали» (2026-12-17)
+            rows = sorted(oth_point_return.office_rows(conn, login) + delivery.office_rows(conn, login, now[:10]) + rows,
+                          key=lambda r: r["at"] or "", reverse=True)
         return rows
     account = point_account()                                     # the manager of a point: the orders of the point, the chats of its account
     ids = {r["order_id"] for r in rows if r["order_id"] is not None}

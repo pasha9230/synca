@@ -1293,6 +1293,22 @@ CREATE INDEX IF NOT EXISTS tiktak_mail_due ON tiktak_mail (status, due_at);
 CREATE TABLE IF NOT EXISTS tiktak_seen (
     auto_id INTEGER NOT NULL, order_id INTEGER NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY (auto_id, order_id)
 );
+-- «Доставки» (delivery.py, the owner 2026-12-17, the mockup 5): an order on a driver's day, its place in the run, the driver's marks;
+-- delivery_money: the rows of «Получено на карту» the driver's «Получил деньги» made; delivery_press: a press of the driver taken once.
+-- New tables only.
+CREATE TABLE IF NOT EXISTS delivery (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, driver TEXT NOT NULL, order_id INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'planned', note TEXT NOT NULL DEFAULT '', money_note TEXT NOT NULL DEFAULT '', picked_at TEXT NOT NULL DEFAULT '',
+    done_at TEXT NOT NULL DEFAULT '', seen_at TEXT NOT NULL DEFAULT '', seen_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '', removed_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS delivery_day ON delivery (driver, day);
+CREATE INDEX IF NOT EXISTS delivery_order ON delivery (order_id);
+CREATE TABLE IF NOT EXISTS delivery_money (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, delivery_id INTEGER NOT NULL, order_id INTEGER NOT NULL, receipt_id INTEGER NOT NULL,
+    amount REAL NOT NULL, way TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS delivery_press (token TEXT PRIMARY KEY, at TEXT NOT NULL);
 """
 
 

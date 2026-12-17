@@ -1,0 +1,25 @@
+{# The panel of a driver (routes_delivery, the owner 2026-12-17, the mockup 5): a phone first, big buttons, no script, no price of the supplier. #}
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Водитель{% endblock %} · Tires Sync</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='driver.css') }}">
+</head>
+<body class="drv">
+<header class="drv-top"><strong>Tires Sync</strong><span class="drv-me">{{ current_user().display_name or current_user().login }}</span>
+<form method="post" action="/logout" class="drv-out"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="drv-link">Выйти</button></form></header>
+<main class="drv-main">
+<div role="status" aria-live="polite">{% for kind, message in get_flashed_messages(with_categories=true) %}<div class="drv-flash {{ 'drv-flash--err' if kind == 'error' else ('drv-flash--ok' if kind == 'ok' else '') }}">{{ message }}</div>{% endfor %}</div>
+{% block content %}{% endblock %}
+</main>
+<nav class="drv-nav" aria-label="Разделы">
+<a href="/driver"{% if tab == "today" %} aria-current="page"{% endif %}>Сегодня</a>
+<a href="/driver/money"{% if tab == "money" %} aria-current="page"{% endif %}>Мои деньги</a>
+<a href="/whats-new">Что нового</a>
+<a href="/account/password">Пароль</a>
+</nav>
+</body>
+</html>

@@ -136,7 +136,7 @@ def generate_password() -> str:
 
 def staff(conn) -> List[dict]:
     """Who may be a client's manager: an active user of the office (never a client nor a point)."""
-    return [u for u in users.list_users(conn) if u["active"] and u["role"] not in ("client", "point")]
+    return [u for u in users.list_users(conn) if u["active"] and u["role"] not in ("client", "point", "driver")]
 
 
 def _check_manager(conn, login: str) -> str:

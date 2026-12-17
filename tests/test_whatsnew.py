@@ -64,6 +64,7 @@ SECTIONS = {"Главная", "Заказы", "Задачи", "Чаты", "Зв�
             "Подключения", "Настройки заказов", "Шаблоны сообщений", "История", "Новый вид", "Пользователи", "Рабочее место", "Меню",
             "Сопоставления", "Аналитика рекламы",             # №5: two more items of the menu (base.html)
             "Пункты выдачи", "Доход", "Сводки",                          # №24, №25: the office's ledger of the points, the point's «Доход»  №32: «Сводки» of a point
+            "Панель водителя",                                           # №213: the driver's own panel (routes_delivery)
             "Финансы",                                                   # №50: «Аналитика → Финансы» (base.html)
             "Дашборд",                                                   # №56: «Аналитика → Дашборд» (base.html)
             "Календарь",                                                 # «Продажи → Календарь» (base.html, routes_calendar)
@@ -178,7 +179,7 @@ def test_the_fifth_update_is_shipped_and_every_role_has_its_items():
     assert fifth["title"] == "Обновление панели №5" and fifth["date"] == "12.11.2026"
     roles = {i["title"]: i["roles"] for i in fifth["items"]}
     assert len(roles) == len(fifth["items"]), "two items of №5 under one title"
-    for role in users.ROLES:
+    for role in set(users.ROLES) - {"driver"}:                       # «Водитель» came with №213
         assert any(role in r for r in roles.values()), role
     for title, r in roles.items():
         assert whatsnew.SEES_ALL <= r, title                         # no item is hidden from those who see them all

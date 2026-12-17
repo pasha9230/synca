@@ -1,0 +1,19 @@
+{# «Сегодня» of a driver (routes_delivery): the stops of his day in the office's order. #}
+{% extends "driver_base.html" %}
+{% block title %}Сегодня{% endblock %}
+{% block content %}
+<section class="drv-card" data-driver-head><h1>{{ "Сегодня" if day == today else "Рейс" }} · {{ day_ru }}</h1>
+{% if sm.stops %}<div>Остановок {{ sm.stops }}, доставлено {{ sm.done }} · шин {{ sm.pieces }}{% if sm.collect %} · собрать {{ sm.collect|money }}{% endif %}</div>
+{% else %}<div class="drv-muted">На этот день рейса нет. Офис ставит заказы в рейс в разделе «Доставки».</div>{% endif %}</section>
+{% if to_pick %}<section class="drv-card" data-driver-pick><h2>Забрать у поставщика</h2>
+<div class="drv-muted">Заказов {{ to_pick|length }}, шин {{ to_pick|sum(attribute="pieces") }}.</div>
+<ul class="drv-list">{% for r in to_pick %}<li>№{{ r.label }} — {{ r.pieces }} шт</li>{% endfor %}</ul>
+<form method="post" action="/driver/picked"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="next" value="/driver?day={{ day }}">
+{% for r in to_pick %}<input type="hidden" name="row" value="{{ r.id }}">{% endfor %}<button class="drv-btn">Забрал всё у поставщика</button></form></section>{% endif %}
+{% for s in stops %}<section class="drv-card" data-stop="{{ s.first }}"><a class="drv-stop" href="/driver/stop/{{ s.first }}">
+<span class="drv-n{% if s.done %} drv-n--done{% endif %}">{{ "✓" if s.done else s.n }}</span>
+<span><strong>{{ s.title }}</strong> <span class="drv-badge">{{ s.kind_word }}</span>
+<div class="drv-muted">{{ s.address or "адрес не указан" }}</div>
+<div>Заказов {{ s.rows|length }} · {{ s.pieces }} шт{% if s.money.due %} · получить {{ s.money.due|money }}{% elif s.kind != "client" %} · только выдать{% endif %}</div>
+{% for r in s.rows if r.status != "planned" %}{% if loop.first %}<div class="drv-muted">{% endif %}№{{ r.label }}: {{ r.status_word }}{% if not loop.last %}, {% else %}</div>{% endif %}{% endfor %}</span></a></section>{% endfor %}
+{% endblock %}

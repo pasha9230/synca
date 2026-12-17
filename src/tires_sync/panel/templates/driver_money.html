@@ -1,0 +1,12 @@
+{# «Мои деньги» of a driver (routes_delivery): his debt to Касса as «Финансы → Деньги» counts it; «Сдал в кассу» marks the office. #}
+{% extends "driver_base.html" %}
+{% block title %}Мои деньги{% endblock %}
+{% block content %}
+<section class="drv-card" data-driver-hands><h1>Мои деньги</h1>
+<div>На руках: <span class="drv-sum">{{ hands.owed|money }}</span></div>
+{% if collect %}<div>Собрать сегодня: {{ collect|money }}</div>{% endif %}
+<div class="drv-muted">Учёт как у точек: принял → сдал в кассу. «Сдал в кассу» отмечает офис (администратор); после отметки сумма на руках уменьшится.</div></section>
+<section class="drv-card" data-driver-ops><h2>Движение</h2>
+{% if hands.ops %}<ul class="drv-ops">{% for o in hands.ops %}<li><span>{{ o.day|day }} · {{ o.what }}</span><strong>{{ o.amount|money }}</strong></li>{% endfor %}</ul>
+{% else %}<div class="drv-muted">Пока ничего.</div>{% endif %}</section>
+{% endblock %}
