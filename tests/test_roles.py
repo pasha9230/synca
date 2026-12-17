@@ -156,7 +156,7 @@ def test_the_menu_shows_only_what_the_role_may_open(tmp_path):
     owner = app.test_client()
     login(owner)
     html = owner.get("/orders").get_data(as_text=True)
-    assert all(h in html for h in ("Продажи", "Товар и фид", "Аналитика", "Настройка", 'href="/users"', 'href="/orders/report"'))
+    assert all(h in html for h in ("Продажи", "Товар и фид", "Аналитика", "Настройка", 'href="/settings"', 'href="/orders/report"'))      # «Пользователи»: inside «Настройки» since 2026-12-17
 
 
 # --- the manager of a point ---------------------------------------------------------------------------------------------------------

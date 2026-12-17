@@ -123,7 +123,7 @@ def test_the_page_lists_saves_resets_and_journals_and_only_the_owner_changes(tmp
     page = client.get("/orders/templates").get_data(as_text=True)
     for t in mt.TEXTS:
         assert 'id="t-%s"' % t["key"] in page and t["when"] in page, t["key"]
-    assert 'href="/orders/templates"' in page and "Шаблоны сообщений</a>" in page                       # in «Настройка»
+    assert 'href="/orders/templates"' in page and "Шаблоны клиенту</a>" in page                         # «Настройки → Сообщения» (2026-12-17)
     assert 'data-insert="{order_label}"' in page and "templates.js" in page
     post(client, "/orders/templates/text", tok, key=mt.MOVED_NOTE, body="Заказ {order_label} ушёл на ОТХ")
     assert mt.body(conn, mt.MOVED_NOTE) == "Заказ {order_label} ушёл на ОТХ"
