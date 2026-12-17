@@ -25,7 +25,7 @@ UTC_AUDIT = frozenset({
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "as_point_start", "as_point_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
-    "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed",
+    "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed", "client_brand_flag",
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",
     "connection_config", "daily_summary",
     "description_template_set", "economics_params", "feed_now_refused", "feed_now_started", "feed_update_failed", "feed_updated_manually",
