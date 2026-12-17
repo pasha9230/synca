@@ -80,7 +80,7 @@
 {% if current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/finance') %} is-active{% endif %}" href="/finance">{{ icon("report") }}Финансы</a>{% endif %}{% endif %}
 {% endcall %}{% endif %}
 {% set notify_office = can("orders") and current_user().role != "point" %}{# «Настройки → Уведомления» holds «Уведомления точек» (2026-11-26) #}
-{% if can("setup") or can("users") or notify_office %}{% call sb_section("setup", "Настройка") %}
+{% if can("setup") or can("users") or notify_office or hubm.first %}{% call sb_section("setup", "Настройка") %}
 {% if can("setup") %}<a class="sb-link{% if path.startswith('/connections') or path.startswith('/accounts') %} is-active{% endif %}" href="/connections">{{ icon("plug") }}Подключения</a>{% endif %}
 {% if hubm.first %}<a class="sb-link{% if hubm.active %} is-active{% endif %}" href="{{ hubm.first }}">{{ icon("sliders") }}Настройки</a>{% endif %}{# one item since 2026-12-17 (the mockup 1): «Настройки», «Настройки заказов», «Пользователи» — its menu inside (settings_hub) #}
 {% if can("setup") %}<a class="sb-link{% if path.startswith('/ui-new') %} is-active{% endif %}" href="/ui-new">{{ icon("sparkle") }}Новый вид</a>{% endif %}

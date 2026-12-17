@@ -308,3 +308,17 @@ def test_the_search_finds_inside_the_pages_and_only_what_the_person_opens(tmp_pa
     assert "Ответственный за заказы клиентов" not in chats.get("/settings/search?q=ответственный").get_data(as_text=True)
     assert all(not r["href"].startswith(("/users", "/settings/roles", "/connections")) for r in chats.get("/settings/search.json").get_json())
     assert "ничего не нашлось" in owner.get("/settings/search?q=zzzz").get_data(as_text=True)
+
+
+def test_the_search_never_leads_to_a_page_the_person_cannot_open_with_own_ticks(tmp_path):
+    from tires_sync import roles
+    app = make_app(tmp_path)
+    client = client_of(app, "partner")
+    conn = store.connect(app.config["DB_PATH"])
+    roles.set_user_perms(conn, "partner1", {"users": 0}, {"money": False, "supplier": False}, NOW, "owner")
+    rows = client.get("/settings/search.json").get_json()
+    assert rows
+    for row in rows:
+        assert client.get(row["href"].split("#")[0]).status_code in (200, 301, 302), row
+    assert not any(r["href"].startswith("/b2b/") for r in rows)
+    assert "Ответственный за заказы клиентов" not in client.get("/settings/search?q=ответственный").get_data(as_text=True)
