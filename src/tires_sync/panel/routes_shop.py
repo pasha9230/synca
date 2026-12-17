@@ -309,7 +309,8 @@ def _cart_view(app, conn, login: str) -> dict:
     rows = [{"key": cc.photo_token(app.secret_key, l.goods_id), "qty": l.qty, "ok": l.item is not None,
              "max": shop_cart.MAX_QTY if l.item is not None else 0,      # never the stock (a word only): put says «Доступно N шт.»
              "row": _row_of(l.item, None, sr) if l.item is not None else None,
-             "name": shop_cart._client_name(l.item) if l.item is not None else "Шина больше не продаётся",
+             "name": shop_cart._client_name(l.item) if l.item is not None else
+                     ("Диск больше не продаётся" if str(l.goods_id).startswith("w-") else "Шина больше не продаётся"),
              "sum": l.qty * l.item.price if l.item is not None else 0} for l in lines]
     from .. import b2b_clients                                 # the addresses the office keeps for the client (B2B-клиенты, 2026-12-07)
     return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": _points(conn),
@@ -541,7 +542,8 @@ def register(app) -> None:
         else:
             found = _visible(app, conn, [view.offers[gid]], login) if gid in view.offers else []
         if not found:
-            flash("Этой шины уже нет в наличии: уберите её из корзины.", "error")
+            flash("Этого диска уже нет в наличии: уберите его из корзины." if gid.startswith("w-") else
+                  "Этой шины уже нет в наличии: уберите её из корзины.", "error")
             return redirect("/shop/cart")
         try:
             shop_cart.put(conn, login, found[0], request.form.get("qty", ""), now().isoformat(timespec="seconds"))

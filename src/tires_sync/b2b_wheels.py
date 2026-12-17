@@ -11,8 +11,8 @@ have no discs: the guard counts from the purchase alone). The level acts as for 
 «Продаёт»; otherwise no discount — the Avito price, never below the purchase. A brand of discs not published on Avito («Опубликовать» off)
 or a disc taken off by hand is not shown; the client's own brands of its card (client_brands, #314) act by the brand's name: «Скрыть» hides
 the discs of the brand, «Показать» shows a brand not published (when it has a price). Shown from «Показывать от N шт.» as the tyres, the stock
-as a word. The client never sees the purchase, the supplier's code or its goods id: a disc is «w-<id>» on our side only (the cart, the order,
-the office's own key of discs), the page gets opaque keys."""
+as a word. The client never sees the purchase, the supplier's code or its goods id: a disc is «w-<id>» in the cart (the office's own key of discs), the order
+keeps WebMIM's id (ordered in WebMIM as any position), the page gets opaque keys."""
 from __future__ import annotations
 
 import math
@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, List, Optional
 
-PREFIX = "w-"                       # a disc in the cart and in the order: «w-<WebMIM id>» (the office's key of discs, routes_catalog)
+PREFIX = "w-"                       # a disc in the cart: «w-<WebMIM id>» (the office's key of discs, routes_catalog); the order keeps WebMIM's id
 PAGE = 50
 QTY_DEFAULT = 4
 MAX_TEXT = 40
@@ -43,18 +43,34 @@ def on(conn) -> bool:
     return bool(cell) and categories.supplier_on(conn, "wheels", 1)
 
 
+_cache: dict = {}                   # the last unload read: (path, its size and time, the meta's stamp, the territory) → {id: Wheel}
+
+
 def fresh(conn, unload_path) -> Dict[str, object]:
-    """{WebMIM id: Wheel} of today's fresh unload of discs ({} when it is missing, broken or old)."""
+    """{WebMIM id: Wheel} of today's fresh unload of discs ({} when it is missing, broken or old). The file is parsed once per version
+    (wheel_runtime._snapshot); every call checks its age anew (a cached unload grown old shows nothing)."""
+    import json
+    from datetime import datetime, timedelta
     from . import connections
     from .fetcher import wheel_snapshot_path
     from .settings_store import active_settings
-    from .wheel_runtime import _snapshot
+    from .wheel_runtime import WHEEL_MAX_AGE, _snapshot
     try:
         territory = connections.supplier_territory(conn, 1, active_settings(conn))
-        got = _snapshot(wheel_snapshot_path(Path(unload_path)), territory)
+        path = wheel_snapshot_path(Path(unload_path))
+        stamp = json.loads(path.with_name(path.name + ".meta.json").read_text(encoding="utf-8"))["fetched_at"]
+        age = datetime.utcnow() - datetime.fromisoformat(stamp)
+        if age < -timedelta(minutes=5) or age > WHEEL_MAX_AGE:
+            return {}
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns, stamp, territory)
+        if key not in _cache:
+            got = _snapshot(path, territory)
+            _cache.clear()
+            _cache[key] = dict(got.offers) if got is not None else {}
+        return dict(_cache[key])
     except Exception:                                    # noqa: BLE001 - no discs rather than a broken page
         return {}
-    return dict(got.offers) if got is not None else {}
 
 
 @dataclass(frozen=True)
@@ -77,6 +93,12 @@ class Item:
     tier: str = ""
     warehouse: int = 1
     wheel: bool = True
+
+    @property
+    def order_goods_id(self) -> str:
+        """The disc's id in the order: WebMIM's own (digits), so «Оформить в WebMIM» and the checks of the office's order take it as any
+        position of WebMIM; «w-» stays the key of the cart only."""
+        return self.offer.disc.goods_id
 
 
 def _up_to_tens(value: Decimal) -> int:
@@ -219,7 +241,7 @@ def item_args(item: Item, qty: int) -> dict:
         diameter = int(float(_num(d.diameter) or 0))
     except ValueError:
         diameter = 0
-    return dict(goods_id=item.offer.goods_id, code=str(d.code or ""), name=name(item), brand_key="", season="all", diameter=diameter,
+    return dict(goods_id=item.order_goods_id, code=str(d.code or ""), name=name(item), brand_key="", season="all", diameter=diameter,
                 territory=str(d.territory or ""), qty=qty, sale_unit=item.price, supplier_price=float(d.price), terms={}, fee_pct=0, promo_pct=0)
 
 

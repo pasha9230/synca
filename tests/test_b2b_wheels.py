@@ -115,8 +115,11 @@ def test_the_cart_and_the_order_go_to_b2b_like_a_tyre(tmp_path):
     from tires_sync import order_channel
     assert card["stage"]["pipeline_id"] == order_channel.b2b_pipeline(conn) and card["source"] == "shop"
     [item] = card["items"]
-    assert (item["goods_id"], item["qty"], item["sale_unit"], item["supplier_price"]) == ("w-41", 2, 1100, 1000)
+    assert (item["goods_id"], item["qty"], item["sale_unit"], item["supplier_price"]) == ("41", 2, 1100, 1000)
     assert item["brand_key"] == "" and item["name"].startswith("Диск Brand")
+    from tires_sync import webmim_create
+    from datetime import date
+    assert not [m for m in webmim_create.problems(conn, card, date(2026, 10, 29)) if "кода WebMIM" in m]     # WebMIM takes the disc by its own id
     mine = page(client, r.headers["Location"])
     assert "SUPCODE41" not in mine and "w-41" not in mine
     from panel_helpers import login

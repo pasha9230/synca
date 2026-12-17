@@ -347,7 +347,7 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
         card_id = orders.create_card(conn, fields, now, login, require_contact=False, commit=False, stage=stage, many_open=True)
         for l in cart_lines:
             orders.add_item(conn, card_id, now=now, author=login, commit=False, **_item_args(conn, l.item, l.qty, now[:10]))
-        program = [(l.goods_id, l.item.rec, l.item.price, l.item.guarded) for l in cart_lines if getattr(l.item, "rec", None)]
+        program = [(getattr(l.item, "order_goods_id", l.goods_id), l.item.rec, l.item.price, l.item.guarded) for l in cart_lines if getattr(l.item, "rec", None)]
         if program:                                           # «Продаёт» (b2b_program): the recommended price and the client's, kept
             from . import b2b_program
             tier = next((l.item.tier for l in cart_lines if getattr(l.item, "tier", "")), "")    # the level of the prices (Moscow day)
