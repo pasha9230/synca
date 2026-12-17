@@ -56,6 +56,8 @@ def cap(base: str, sections: dict, rights) -> dict:
             lv = min(lv, users.VIEW)                      # who changes the users and the rights: the built-in owner only
         if section == "shop" and base != "client":
             lv = users.NONE                               # the catalog of a client is a client's (its own prices)
+        if section == "driver" and base != "driver":
+            lv = users.NONE                               # the panel of a driver is a driver's (his own runs)
         if section == "self":
             lv = users.EDIT                               # one's own password, always
         if lv:

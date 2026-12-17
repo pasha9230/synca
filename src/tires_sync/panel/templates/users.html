@@ -30,10 +30,10 @@
 
 <nav class="tabs" data-users-tabs>{% for key, label in tabs %}<a href="/users?tab={{ key }}"{% if tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }} <span class="badge badge--neutral">{{ counts[key] }}</span></a>{% endfor %}</nav>
 
-{% if tab in ("staff", "points", "clients", "deleted") %}
+{% if tab in ("staff", "points", "clients", "drivers", "deleted") %}
 <form method="get" action="/users" class="row uh-filters" role="search"><input type="hidden" name="tab" value="{{ tab }}">
 <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Имя или логин" aria-label="Имя или логин">
-{% if tab == "staff" %}<select class="select" name="role" aria-label="Роль"><option value="">Все роли</option>{% for key, label in roles.items() if key not in ("point", "client") %}<option value="{{ key }}"{% if key == f.role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endif %}
+{% if tab == "staff" %}<select class="select" name="role" aria-label="Роль"><option value="">Все роли</option>{% for key, label in roles.items() if key not in ("point", "client", "driver") %}<option value="{{ key }}"{% if key == f.role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endif %}
 {% if tab != "deleted" %}<select class="select" name="status" aria-label="Статус"><option value="">Все статусы</option><option value="active"{% if f.status == "active" %} selected{% endif %}>Активен</option><option value="off"{% if f.status == "off" %} selected{% endif %}>Выключен</option><option value="idle"{% if f.status == "idle" %} selected{% endif %}>Не входил 14+ дней</option></select>{% endif %}
 <button class="btn btn--secondary">Показать</button>{% if filtered %}<a class="btn btn--link-gray" href="/users?tab={{ tab }}">Сбросить</a>{% endif %}</form>
 <section class="card"><div class="card-body table-x"><table class="table uh-table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th>{% if tab == "deleted" %}<th>Удалён</th><th>Можно вернуть до</th><th></th>{% else %}<th>Последний вход</th><th class="hide-m">Устройство · IP</th><th class="hide-m">Создан</th>{% endif %}</tr></thead><tbody>
@@ -53,9 +53,8 @@
 <td>{% if can_post("users_login_reset_revoke") %}<form method="post" action="/users/resets/{{ r.id }}/revoke" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--sm">Отозвать</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}</div></section>
 {% if tab == "clients" %}<p class="small muted" style="margin-top:var(--s-3)">Условия, адреса и оплаты клиентов — в разделе <a href="/b2b">B2B</a>. Здесь — их входы в панель.</p>{% endif %}
+{% if tab == "drivers" %}<p class="small muted" style="margin-top:var(--s-3)">Водитель видит только свою панель: рейсы, которые ему поставил офис в разделе <a href="/deliveries">Доставки</a>, и свои деньги. Цен закупки и прибыли не видит.</p>{% endif %}
 {% if tab == "points" %}<p class="small muted" style="margin-top:var(--s-3)">Менеджер точки видит заказы своей точки, чаты её аккаунта Авито и уведомления по ним.</p>{% endif %}
-{% elif tab == "drivers" %}
-<section class="card card-body"><p class="muted" style="margin:0">Роли «Водитель» пока нет — она появится вместе с панелью водителя. Тогда здесь будут водители, их входы и сессии.</p></section>
 {% elif tab == "invites" %}
 <section class="card card-body" id="invite"><h2>Пригласить</h2>
 <p class="small muted">Ссылка одноразовая и живёт 48 часов; человек сам задаёт логин и пароль. Менеджеру точки выберите точку: он увидит только её заказы, чаты и звонки её аккаунта Авито и начнёт с «Рабочего места». Клиенту (оптовому покупателю) задайте свой % брендов ниже: они лягут в его профиль, когда он примет приглашение.</p>

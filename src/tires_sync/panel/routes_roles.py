@@ -18,7 +18,7 @@ def _owner_only() -> None:
 
 def _sections_of(base: str) -> list:
     """The sections a role on this основа is ticked by: not «Свой пароль» (always), «Каталог для клиента» for a client only."""
-    return [s for s in users.SECTIONS if s != "self" and (s != "shop" or base == "client")]
+    return [s for s in users.SECTIONS if s != "self" and (s != "shop" or base == "client") and (s != "driver" or base == "driver")]
 
 
 def _level(value):

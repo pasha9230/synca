@@ -393,6 +393,12 @@ SECTION_OF.update(calendar_page="orders")                        # «Кален�
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
                         "team_member_remove", "team_mute", "team_settings", "team_file"})
 SECTION_OF.update({name: "team" for name in TEAM_PAGES})
+# «Доставки» (routes_delivery, the owner 2026-12-17, the mockup 5): the office's runs under «Заказы» («смотреть» looks, «менять» puts the
+# orders on a run); the driver's own panel under «Панель водителя» (DRIVER_PAGES: his own rows only, the handler checks)
+SECTION_OF.update({name: "orders" for name in ("deliveries_page", "deliveries_assign", "deliveries_shift", "deliveries_remove", "deliveries_seen")})
+DRIVER_OWN_PAGES = frozenset({"driver_page", "driver_stop", "driver_picked", "driver_delivered", "driver_partial", "driver_money_take",
+                              "driver_money_page"})
+SECTION_OF.update({name: "driver" for name in DRIVER_OWN_PAGES})
 # «Чаты → Точки / Клиенты B2B» (routes_messenger, 2026-12-17): the office's under «Чаты» (the handler refuses a point and a client); the
 # window of a point (its own dialog only) and of a B2B client (its own only)
 MSGR_POINT_PAGES = frozenset({"mypoint_msgr", "mypoint_msgr_messages", "mypoint_msgr_send", "mypoint_msgr_file"})
@@ -628,6 +634,8 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                           "shop_export_file", "shop_orders_export"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+# the driver (the owner 2026-12-17): his own panel, his own password and «Что нового», nothing else
+DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
@@ -735,7 +743,7 @@ def sees(kind: str) -> bool:
     profit, the markup), «bonus» (the supplier's bonus + ЕЖ). Functions of «Роли и права», by default exactly the right «money»; never a
     point nor a client (nor «Работать как точка»)."""
     user = current_user()
-    return user["role"] not in ("point", "client") and users.has_right(user["perms"], MONEY_SEE[kind])
+    return user["role"] not in ("point", "client", "driver") and users.has_right(user["perms"], MONEY_SEE[kind])
 
 
 def can_post(endpoint: str) -> bool:
@@ -753,6 +761,8 @@ def can_post(endpoint: str) -> bool:
     if role == "point" and endpoint not in POINT_PAGES:
         return False
     if role == "client" and endpoint not in CLIENT_PAGES:
+        return False
+    if role == "driver" and endpoint not in DRIVER_PAGES:
         return False
     if section == "analytics" and not users.has_right(perms, "money"):
         return False
@@ -842,6 +852,11 @@ def check_access():
         if endpoint == "index":
             return redirect("/shop")
         if endpoint not in CLIENT_PAGES:
+            abort(403)
+    if role == "driver":                                  # his own panel only (the handler keeps him to his own rows)
+        if endpoint == "index":
+            return redirect("/driver")
+        if endpoint not in DRIVER_PAGES:
             abort(403)
     if role == "point":
         if not user["point_id"]:                          # a manager of a point without a point sees nothing

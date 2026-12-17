@@ -38,7 +38,7 @@ POINT, OWN = "point:", "r:"
 MAX_NAME = 60
 AUTO_KINDS = ("point", "b2b")                      # the kinds whose money lies in the cash of the points by themselves
 KINDS = {"user": "сотрудник", "point": "точка", "b2b": "B2B-партнёр", "custom": "добавлен вручную", "gone": "удалённый пользователь"}
-ROLE_WORDS = {"owner": "администратор", "partner": "партнёр", "chats": "оператор", "viewer": "наблюдатель", "point": "точка"}
+ROLE_WORDS = {"owner": "администратор", "partner": "партнёр", "chats": "оператор", "viewer": "наблюдатель", "point": "точка", "driver": "водитель"}
 
 
 class RecipientError(FinanceError):

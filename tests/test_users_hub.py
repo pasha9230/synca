@@ -104,7 +104,7 @@ def test_the_tabs_the_filters_and_the_drivers_are_empty(tmp_path):
     assert "Windows · Chrome" in staff and "Ответственный за заказы клиентов B2B" in staff
     assert 'data-user="gamma"' in owner.get("/users?tab=points").get_data(as_text=True)
     assert 'data-user="shop1"' in owner.get("/users?tab=clients").get_data(as_text=True)
-    assert "Роли «Водитель» пока нет" in owner.get("/users?tab=drivers").get_data(as_text=True)
+    assert "Водитель видит только свою панель" in owner.get("/users?tab=drivers").get_data(as_text=True)    # the role came (2026-12-17)
     idle = owner.get("/users?tab=staff&status=idle").get_data(as_text=True)
     assert 'data-user="oleg"' in idle and 'data-user="anna"' not in idle
     assert 'data-user="anna"' not in owner.get("/users?tab=staff&q=олег").get_data(as_text=True)

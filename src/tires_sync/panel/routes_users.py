@@ -25,7 +25,7 @@ def _typed_wh(typed, prefix: str, saved) -> tuple:
 
 TABS = (("staff", "Сотрудники"), ("points", "Точки"), ("clients", "Клиенты B2B"), ("drivers", "Водители"), ("invites", "Приглашения"),
         ("deleted", "Удалённые"))
-KIND_OF = {"staff": "staff", "points": "point", "clients": "client"}
+KIND_OF = {"staff": "staff", "points": "point", "clients": "client", "drivers": "driver"}
 CARD_TABS = (("profile", "Профиль"), ("rights", "Права"), ("journal", "Журнал"), ("logins", "Входы"))
 
 
@@ -54,7 +54,7 @@ def register(app) -> None:
         gone = [u for u in everyone if u["deleted_at"] and users_admin.restore_until(u["deleted_at"]) >= now]
         invites = users.list_invites(conn, now)
         counts = {"staff": sum(u["kind"] == "staff" for u in alive), "points": sum(u["kind"] == "point" for u in alive),
-                  "clients": sum(u["kind"] == "client" for u in alive), "drivers": 0, "invites": len(invites), "deleted": len(gone)}
+                  "clients": sum(u["kind"] == "client" for u in alive), "drivers": sum(u["kind"] == "driver" for u in alive), "invites": len(invites), "deleted": len(gone)}
         f = {"role": request.args.get("role", ""), "status": request.args.get("status", ""), "q": (request.args.get("q") or "").strip()[:60]}
         rows = gone if tab == "deleted" else [u for u in alive if u["kind"] == KIND_OF.get(tab)]
         if f["role"]:
@@ -87,7 +87,7 @@ def register(app) -> None:
     def _shop_resp(conn):
         """«Ответственный за заказы клиентов»: the owner's choice, who gets them now, the staff to choose from."""
         from .. import shop_cart
-        staff = [u for u in users.list_users(conn) if u["active"] and u["role"] not in ("client", "point")]
+        staff = [u for u in users.list_users(conn) if u["active"] and u["role"] not in ("client", "point", "driver")]
         staff = [u for u in staff if not users_admin.deleted_at(conn, u["login"])]
         return {"chosen": shop_cart.responsible_setting(conn), "backup": shop_cart.backup_setting(conn), "now": shop_cart.responsible(conn), "staff": staff}
 

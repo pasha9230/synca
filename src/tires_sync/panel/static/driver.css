@@ -1,0 +1,34 @@
+/* The panel of a driver (routes_delivery, 2026-12-17): a phone first, buttons ≥ 48 px, fields 16 px. */
+*{box-sizing:border-box}
+body.drv{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#17212b;background:#f3f5f7;padding-bottom:72px}
+.drv-top{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#17212b;color:#fff}
+.drv-me{margin-left:auto;opacity:.85;font-size:14px}
+.drv-out{margin:0}
+.drv-link{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;min-height:44px;cursor:pointer}
+.drv-main{max-width:640px;margin:0 auto;padding:12px}
+.drv-flash{padding:12px;border-radius:10px;margin-bottom:10px;background:#e8eef5}
+.drv-flash--ok{background:#e3f4e8}.drv-flash--err{background:#fde8e8}
+.drv-card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.drv-card h1,.drv-card h2{margin:0 0 6px;font-size:20px}
+.drv-muted{color:#5c6b7a;font-size:14px}
+.drv-stop{display:flex;gap:12px;align-items:flex-start;text-decoration:none;color:inherit}
+.drv-n{flex:0 0 34px;height:34px;border-radius:50%;background:#17212b;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.drv-n--done{background:#2e8b57}
+.drv-btn{display:block;width:100%;min-height:52px;border:0;border-radius:12px;font:600 17px system-ui,sans-serif;margin-top:10px;cursor:pointer;background:#1f6feb;color:#fff;text-align:center;line-height:52px;text-decoration:none}
+.drv-btn--2{background:#e6ebf1;color:#17212b}
+.drv-btn--warn{background:#fff4e5;color:#7a4b00}
+.drv-btn[disabled]{opacity:.5}
+.drv-field{display:block;margin-top:10px}
+.drv-field span{display:block;font-size:14px;color:#5c6b7a;margin-bottom:4px}
+.drv-input{width:100%;min-height:48px;font-size:16px;padding:10px;border:1px solid #c9d2dc;border-radius:10px;background:#fff}
+.drv-ways{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.drv-ways label{flex:1 1 30%;min-height:48px;display:flex;align-items:center;gap:6px;padding:8px;border:1px solid #c9d2dc;border-radius:10px;background:#fff}
+.drv-list{margin:6px 0 0;padding-left:18px}
+.drv-badge{display:inline-block;padding:2px 8px;border-radius:8px;background:#e6ebf1;font-size:13px}
+.drv-badge--ok{background:#e3f4e8}.drv-badge--warn{background:#fff4e5}
+.drv-sum{font-size:22px;font-weight:700}
+.drv-ops{list-style:none;margin:0;padding:0}.drv-ops li{padding:8px 0;border-bottom:1px solid #eef1f4;display:flex;justify-content:space-between;gap:8px}
+.drv-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid #dde3ea}
+.drv-nav a{flex:1;min-height:56px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:#17212b}
+.drv-nav a[aria-current]{font-weight:700;color:#1f6feb}
+details.drv-more>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}

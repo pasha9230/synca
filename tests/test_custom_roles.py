@@ -60,6 +60,11 @@ def _old_check_access():
     if section is None:
         abort(403)
     role = user["role"]
+    if role == "driver":                           # the role came 2026-12-17 (routes_delivery): no old rights to keep, his panel only
+        if endpoint == "index":
+            return redirect("/driver")
+        if endpoint not in common.DRIVER_PAGES:
+            abort(403)
     if role == "client":
         if endpoint == "index":
             return redirect("/shop")
@@ -103,6 +108,8 @@ def _old_can_post(endpoint):
     if role == "point" and endpoint not in common.POINT_PAGES:
         return False
     if role == "client" and endpoint not in common.CLIENT_PAGES:
+        return False
+    if role == "driver" and endpoint not in common.DRIVER_PAGES:          # the role came 2026-12-17: his panel only
         return False
     if section == "analytics" and not _old_right(role, "money"):
         return False
@@ -368,7 +375,7 @@ def test_the_built_in_roles_are_not_changed_nor_removed_and_the_owner_is_not_cop
     owner = _owner_client(app)
     assert owner.post("/settings/roles/%d" % builtin_ids[0], data={"csrf": "tok", "name": "x"}).status_code == 404
     assert owner.post("/settings/roles/%d/remove" % builtin_ids[0], data={"csrf": "tok"}).status_code == 302
-    assert conn.execute("SELECT COUNT(*) FROM panel_role WHERE builtin = 1 AND removed = ''").fetchone()[0] == 6
+    assert conn.execute("SELECT COUNT(*) FROM panel_role WHERE builtin = 1 AND removed = ''").fetchone()[0] == len(users.ROLES)   # 7 with «Водитель» (2026-12-17)
     with pytest.raises(users.UserError):                                 # an own role on the owner: never
         users.add_user(conn, "x1", PASSWORD, NOW, role="owner", role_id=roles.create(conn, "Копия", "partner", NOW, "owner"))
 

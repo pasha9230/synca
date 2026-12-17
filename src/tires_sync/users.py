@@ -129,10 +129,11 @@ def verify(conn, login: str, password: str) -> Optional[str]:
 
 NONE, VIEW, EDIT = 0, 1, 2
 ROLES = {"owner": "Администратор", "partner": "Партнёр", "chats": "Менеджер чатов", "point": "Менеджер точки", "viewer": "Наблюдатель",
-         "client": "Клиент"}
+         "client": "Клиент", "driver": "Водитель"}
 SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "CRM", "alerts": "Уведомления", "catalog": "Товар и фид",
             "analytics": "Аналитика (деньги)", "setup": "Настройка", "users": "Пользователи", "self": "Свой пароль",
-            "mypoint": "Рабочее место", "shop": "Каталог для клиента", "team": "Команда"}
+            "mypoint": "Рабочее место", "shop": "Каталог для клиента", "team": "Команда",
+            "driver": "Панель водителя"}
 RIGHTS = {"money": "деньги: аналитика, финансы, расчёты", "delete": "удалять", "bulk": "массово закрывать", "publish": "публиковать и обновлять фид",
           "send": "отправлять клиенту", "connections": "менять подключения и ключи", "supplier": "оформлять заказ у поставщика",
           "listen": "слушать записи звонков", "oth_return": "согласовывать возврат поставщику",
@@ -153,7 +154,7 @@ RIGHTS = {"money": "деньги: аналитика, финансы, расчё
 # The client (a buyer, the owner 2026-10-29): «Каталог для клиента» (shop) with the own prices and the own password, nothing else
 # (panel/common.CLIENT_PAGES); no other role has «shop»: the owner looks at a client's catalog through a preview in «Пользователи».
 MATRIX: Dict[str, dict] = {
-    "owner": {"sections": {s: EDIT for s in SECTIONS if s != "shop"}, "rights": set(RIGHTS)},
+    "owner": {"sections": {s: EDIT for s in SECTIONS if s not in ("shop", "driver")}, "rights": set(RIGHTS)},
     "partner": {"sections": dict(home=VIEW, orders=EDIT, chats=EDIT, calls=EDIT, clients=EDIT, alerts=EDIT, catalog=VIEW, analytics=VIEW, setup=VIEW, users=VIEW,
                                  self=EDIT, mypoint=EDIT, team=EDIT),
                 "rights": {"money", "delete", "bulk", "send", "supplier", "listen", "oth_return", "team"}},
@@ -162,6 +163,9 @@ MATRIX: Dict[str, dict] = {
     "point": {"sections": dict(orders=EDIT, chats=EDIT, calls=EDIT, alerts=EDIT, self=EDIT, mypoint=EDIT, team=EDIT), "rights": {"send", "listen"}},
     "viewer": {"sections": dict(home=VIEW, orders=VIEW, chats=VIEW, calls=VIEW, clients=VIEW, alerts=EDIT, catalog=VIEW, self=EDIT, team=VIEW), "rights": set()},
     "client": {"sections": dict(shop=EDIT, self=EDIT), "rights": set()},          # EDIT: the own cart and orders (the owner 2026-10-30)
+    # the driver (the owner 2026-12-17, the mockup 5): his own panel /driver (his runs, his money) and the own password, nothing else
+    # (panel/common.DRIVER_PAGES); the office's «Доставки» are of «Заказы»
+    "driver": {"sections": dict(driver=EDIT, self=EDIT), "rights": set()},
 }
 INVITE_HOURS = 48
 NAME_MAX = 60

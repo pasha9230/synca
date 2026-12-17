@@ -192,7 +192,7 @@ def deleted_at(conn, login: str) -> str:
 
 
 def people(conn, now: str) -> List[dict]:
-    """Every user with what the list shows: users.list_users + deleted_at, deleted_by, last (last_seen), kind (staff / point / client),
+    """Every user with what the list shows: users.list_users + deleted_at, deleted_by, last (last_seen), kind (staff / point / client / driver),
     idle (never signed in or the last time IDLE_DAYS ago)."""
     seen = last_seen(conn, now)
     gone = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT login, deleted_at, deleted_by FROM panel_user_role WHERE deleted_at != ''")}
@@ -201,7 +201,7 @@ def people(conn, now: str) -> List[dict]:
     for row in users.list_users(conn):
         last = seen.get(row["login"])
         row = dict(row, deleted_at=gone.get(row["login"], ("", ""))[0], deleted_by=gone.get(row["login"], ("", ""))[1], last=last,
-                   kind="point" if row["role"] == "point" else ("client" if row["role"] == "client" else "staff"),
+                   kind=row["role"] if row["role"] in ("point", "client", "driver") else "staff",
                    idle=last is None or last["at"] < idle_since)
         out.append(row)
     return out
