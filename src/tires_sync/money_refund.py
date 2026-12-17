@@ -273,6 +273,7 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
     kassa_back: Dict[tuple, float] = {}
     for (o, rec), v in by_kassa.items():
         kassa_back[(sources.get(o, o), rec)] = kassa_back.get((sources.get(o, o), rec), 0.0) + v
+    handed = handed_cash(conn)
     out = []
     for s in _state(conn, main_login):
         if not s["cash"]:
@@ -282,16 +283,46 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
             share = round(min(amount, covered), 2)
             covered = round(covered - share, 2)
             back = round(s["cash_back"].get(receiver, 0.0), 2)
-            owed = max(round(amount - share, 2), back) if s["why"] is not None else back
+            base = max(round(amount - share, 2), back) if s["why"] is not None else back
+            # what its hand-over («Сдал в кассу») paid of this cash stays the point's received (2026-12-17): back in work or sold — no
+            # «Касса должна точке»
+            locked = round(min(handed.get((s["order_id"], receiver), 0.0), amount), 2)
+            owed = max(base, locked)
             if owed < CENT:
                 continue
-            days = [d for d in (s["day"] if s["why"] is not None else "", first.get((s["order_id"], receiver), "")) if d]
+            days = [d for d in (s["day"] if s["why"] is not None or locked >= CENT else "", first.get((s["order_id"], receiver), "")) if d]
             day = max(min(days) if days else cfg["start"], cfg["start"])
             if day > end:
                 continue
             out.append({"receiver": receiver, "order_id": s["order_id"], "day": day, "amount": owed,
-                        "why": s["why"] or "заказ снова в работе", "by_kassa": round(kassa_back.get((s["order_id"], receiver), 0.0), 2)})
+                        "why": s["why"] or "заказ снова в работе", "by_kassa": round(kassa_back.get((s["order_id"], receiver), 0.0), 2),
+                        "locked": locked, "in_kassa": locked >= CENT and base < locked - CENT})
     return out
+
+
+def handed_cash(conn) -> Dict[tuple, float]:
+    """(order as the transfers count, the point) → what its live hand-overs paid of the client's cash it kept (money_handover_cash)."""
+    rows = conn.execute("SELECT c.order_id, c.receiver, SUM(c.amount) FROM money_handover_cash c JOIN money_handover h ON h.id = c.handover_id "
+                        "WHERE h.deleted_at = '' GROUP BY c.order_id, c.receiver")
+    return {(int(o), rec): round(float(v), 2) for o, rec, v in rows}
+
+
+def kassa_kept(conn) -> Dict[int, float]:
+    """For Касса (money_cash.classify): order (as the transfers count) → the client's cash prepayment the point handed over («Сдал в кассу»)
+    while the order was not in work, less what Касса gave back of it — already in Касса: its sale never takes it into Касса again
+    (the owner 2026-12-17)."""
+    handed: Dict[int, float] = {}
+    for (oid, _rec), v in handed_cash(conn).items():
+        handed[oid] = handed.get(oid, 0.0) + v
+    if not handed:
+        return {}
+    from . import finance_dds
+    sources = finance_dds._sources(conn)
+    for r in refunds(conn, way=CASH):
+        oid = sources.get(int(r["order_id"]), int(r["order_id"]))
+        if r["from_kassa"] and oid in handed:
+            handed[oid] -= float(r["amount"])
+    return {o: round(v, 2) for o, v in handed.items() if v >= CENT}
 
 
 def check_covered(conn, order_id, receiver: str) -> None:
