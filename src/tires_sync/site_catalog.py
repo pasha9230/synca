@@ -16,7 +16,7 @@ import json
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import oth_stock, pricing, store
+from . import brand_info, origin, oth_stock, pricing, store
 from .suppliers import supplier_of_id
 
 REV_KEY = "site_catalog_rev"
@@ -64,6 +64,7 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
     site = channels.site_settings(conn, settings, offers) if site is None else site
     at_points = point_stock(conn)
     own = own_photos(conn)
+    lands = brand_info.Countries(conn)       # madeIn: the plant, one rule with the client's card (#216, #245); `country` stays the brand's
     out = {}
     for o in offers:
         if not (100 <= int(o.width) <= 400 and 0 <= int(o.height) <= 100 and 10 <= int(o.diameter) <= 30):
@@ -88,12 +89,21 @@ def build(conn, offers: Iterable, settings, ref=None, brand_map=None, today: str
                 "title": title[:500], "width": int(o.width), "profile": int(o.height), "diameter": int(o.diameter),
                 "loadIndex": str(o.load or "")[:20], "speedIndex": str(o.speed or "")[:10], "season": o.season.value, "studded": bool(o.studded),
                 "runflat": bool(o.runflat), "xl": bool(o.xl), "carType": "C" if car == "C" else "", "homologation": o.homologation or "",
-                "country": o.country or "", "dotYear": _year(o.mnf_year), "images": images(own, o),
+                "country": o.country or "", "madeIn": made_in(lands, o, brand, model), "dotYear": _year(o.mnf_year), "images": images(own, o),
                 "offer": {"id": o.goods_id, "price": int(price), "price4": int(price) * 4, "totalQty": total, "stock": stock, "available": True}}
         inner = {"code": o.code or "", "name": title[:200], "brand_key": o.brand_key, "season": o.season.value, "diameter": int(o.diameter),
                  "territory": o.territory_rn or "", "base_price": float(o.base_price)}
         out[o.goods_id] = (tire, inner)
     return out
+
+
+def made_in(lands, offer, brand: str, model: str) -> Optional[str]:
+    """The country the tyre was made in (the site's madeIn, the owner 2026-12-17): the owner's word «B2B → Настройки → Страна
+    производства» for the model, then the brand, else the supplier's mark in the name («… CN» / «China» / «Китай»), in the words of the
+    client's card («Китай»); None when not known — never guessed by the brand. The suppliers' «country» (SBRANDCOUNTRY) is the brand's."""
+    bare = re.sub(r"^S\d+:", "", getattr(offer, "brand_key", "") or "")
+    made = lands.made(brand, bare, model, getattr(offer, "name_orig", "") or "")
+    return origin.SHOWN.get(made, made) or None
 
 
 def own_photos(conn):
