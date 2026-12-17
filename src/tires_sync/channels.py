@@ -376,7 +376,7 @@ def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
     """The site's blocks. Until they are saved here, a choice «Свои настройки» of PR #198 (site_filters) is read as blocks: what it did
     not tick among the values of the loads is off."""
     off = offs(conn, SITE)
-    if store.get_state(conn, SITE_MOVED_KEY) or any(v for b, v in off.items() if b != "supcat") or offers is None:
+    if store.get_state(conn, SITE_MOVED_KEY) or any(off.get(b) for b in BLOCKS) or offers is None:
         return off
     from . import site_filters
     legacy = site_filters.legacy_offs(conn, offers)

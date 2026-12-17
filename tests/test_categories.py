@@ -92,3 +92,19 @@ def test_the_page_shows_both_tables_and_saves_through_was_will(tmp_path):
     assert "Категории товаров" in history
     same = client.post("/settings/categories", data=dict(data, do="preview"), follow_redirects=True).get_data(as_text=True)
     assert "Изменений нет" in same
+
+
+def test_a_site_category_keeps_the_choice_of_pr_198_and_resets_the_caches(tmp_path, monkeypatch):
+    import json
+    from test_channels import built, site_world
+    from tires_sync import channel_feed
+    conn, settings = site_world(tmp_path, monkeypatch)
+    store.set_state(conn, "site_catalog_filter", json.dumps({"mode": "own", "brands": ["IKON TYRES"], "seasons": ["winter"],
+                                                              "studs": ["plain", "studded"], "radii": [16, 18], "car_types": [""],
+                                                              "suppliers": [1]}))
+    assert sorted(built(conn, settings)) == ["1"]
+    version = channel_feed.store_version(conn)
+    old = channels.offs(conn, channels.SITE)
+    categories.save(conn, {}, {channels.SITE: (old, categories.applied(old, channels.SITE, {"truck": False}))}, NOW, "owner")
+    assert sorted(built(conn, settings)) == ["1"]                              # the choice of before still acts
+    assert channel_feed.store_version(conn) != version                         # the bot and the files of the channels rebuild at once

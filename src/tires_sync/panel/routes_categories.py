@@ -114,7 +114,8 @@ def register(app) -> None:
         sup = {(c, s["id"]): categories.supplier_on(conn, c, s["id"], rows) for c in categories.CATEGORIES for s in suppliers
                if categories.sends(c, s["id"])}
         cols = _columns(conn)
-        offs = {c["channel"]: channels.offs(conn, c["channel"]) for c in cols}
+        offs = {c["channel"]: (channels.site_offs(conn, _offers(conn, active_settings(conn))) if c["channel"] == channels.SITE
+                               else channels.offs(conn, c["channel"])) for c in cols}
         return suppliers, rows, sup, cols, offs
 
     def _form(suppliers, sup, cols, offs):
