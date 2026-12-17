@@ -367,7 +367,7 @@ def register(app) -> None:
             terms = client_catalog.Terms(client_catalog.ours_of(raw, ch), {}, ch.off, ch.plus)
             out = {}
             for o in _offers(parsed):
-                if o.stock > 0 and client_catalog.bare_brand(o.brand_key):
+                if o.stock > 0 and client_catalog.bare_brand(o.brand_key) and not ch.hides(o):
                     price = client_catalog.client_price(terms, o)
                     if price is not None:
                         out[o.goods_id] = (o.brand_key, price, o.name)

@@ -1,6 +1,8 @@
 """Plain-Russian wording for things the system stores as codes."""
 from __future__ import annotations
 
+from ..categories import words as _category_words
+
 RUN_TEXT = {
     "publish": "к публикации", "update": "обновить цену", "keep": "без изменений", "remove": "снять",
     "hold": "на удержании", "skip": "пропущено", "defer": "ждут очереди",
@@ -726,6 +728,7 @@ _MORE_TEXTS = {
     "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
         "; ".join(d.get("changes") or []) or "без изменений",
         "" if d.get("then") is None else " (было на сайте %s, станет %s)" % (d.get("now", "—"), d.get("then"))),
+    "product_category": lambda d: _category_words(d),
     "channel_export": lambda d: "Каналы продаж · %s · %s: %s%s" % (
         "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""), d.get("block", "?"),
         ("не выгружать " + ", ".join(d.get("off") or [])) if d.get("off") else "", (" вернуть " + ", ".join(d.get("on") or [])) if d.get("on") else ""),
