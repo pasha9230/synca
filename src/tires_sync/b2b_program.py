@@ -390,6 +390,28 @@ def set_pin(conn, login: str, code: str, reason, month: str, now: str, author: s
     return True
 
 
+START_REASON = "задан при создании клиента"
+
+
+def clean_start(form) -> Tuple[str, bool]:
+    """«Уровень B2B» of «Новый клиент»: ('' — авто по объёму, or a level's code; pinned). Raises ProgramError."""
+    code = str(form.get("tier") or "")
+    if code and code not in CODES:
+        raise ProgramError("Уровень: выберите из списка.", "tier")
+    return code, bool(code) and form.get("pin") == "1"
+
+
+def start_level(conn, login: str, code: str, pin: bool, month: str, now: str, author: str) -> None:
+    """The level chosen when the client is made: this month by hand (the recount goes on from it next month) or pinned. '' — nothing:
+    the rule gives it (the first month — the setting «Уровень первого месяца»)."""
+    if not code:
+        return
+    if pin:
+        set_pin(conn, login, code, START_REASON, month, now, author)
+    else:
+        set_tier(conn, login, code, START_REASON, month, now, author)
+
+
 def history(conn, login: str, limit: int = 24) -> List[dict]:
     s = settings(conn)
     rows = conn.execute("SELECT month FROM b2b_program_month WHERE login = ? AND kind = 'bought' ORDER BY month DESC LIMIT ?",
@@ -462,6 +484,7 @@ class Pricer:
     _plus: Optional[frozenset] = None
     _terms: Optional[list] = None
     _pricing: object = None
+    _client_on: frozenset = frozenset()     # client_brands: the brands switched on for this client only (no % — the supplier's price)
 
     def _priced(self, offer) -> Tuple[Optional[int], bool]:
         """(our price of one tyre by the conditions of the Avito channel, it is the supplier's price): the feed's rule of the base account
@@ -474,9 +497,15 @@ class Pricer:
             price = position_price(offer, self._eff) if self._eff is not None else None
         except Exception:
             price = None
-        if price is None and offer.brand_key in self._plus and offer.base_price and offer.base_price > 0:
+        if price is None and (offer.brand_key in self._plus or self._on(offer)) and offer.base_price and offer.base_price > 0:
             return _up_to_tens(Decimal(str(offer.base_price))), True
         return price, False
+
+    def _on(self, offer) -> bool:
+        if not self._client_on:
+            return False
+        from .panel.client_catalog import bare_brand
+        return bare_brand(offer.brand_key) in self._client_on
 
     def rec(self, offer) -> Optional[int]:
         """Our price of one tyre by the conditions of the Avito channel (the recommended price the client sees)."""
@@ -547,7 +576,8 @@ def pricer(conn, login: str, today: str) -> Optional[Pricer]:
         return None
     s = settings(conn)
     t = tier_of(conn, login, month_of(today), s)
-    return Pricer(pct=t["pct"], guard_pct=float(s["guard_pct"]), day=today[:10], tier=t["code"], _conn=conn)
+    from .client_brands import on_set
+    return Pricer(pct=t["pct"], guard_pct=float(s["guard_pct"]), day=today[:10], tier=t["code"], _conn=conn, _client_on=on_set(conn, login))
 
 
 # ---- the orders -----------------------------------------------------------------------------------------------------------------

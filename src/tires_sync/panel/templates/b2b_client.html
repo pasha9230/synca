@@ -33,6 +33,13 @@
 <p class="small muted" style="margin:0">Рекомендованная цена в каталоге клиента = его цена + {{ '%g'|format(pr.rec_pct) }} % («B2B → Настройки»).</p>
 </div></section>
 
+<section class="card" style="margin-top:var(--s-4)" id="limit"><div class="card-head"><h3>Лимит долга</h3></div><div class="card-body stack" data-client-limit>
+<p style="margin:0">Лимит: <b data-limit-sum>{{ limit.sum|money }}</b> <span class="small muted" data-limit-kind>({% if limit.manual %}свой{% else %}по уровню «{% for t in tiers if t.code == limit.level %}{{ t.name }}{% endfor %}» из «<a href="/b2b/settings#credit">B2B → Настройки</a>»{% endif %})</span>{% if not credit.on %} · <span class="small muted">лимит выключен в «B2B → Настройки»: заказы не останавливаются</span>{% endif %}. Долг и оплаты — во вкладке «<a href="/b2b/c/{{ login }}/money">Оплаты</a>».</p>
+{% if can_post("b2b_money_limit") %}<form method="post" action="/b2b/c/{{ login }}/money/limit" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="main">
+<label class="field"><span class="label">Свой лимит, ₽ (пусто — по уровню)</span><input class="input" name="limit" inputmode="numeric" size="10" value="{{ limit.sum if limit.manual else '' }}"></label>
+<button class="btn btn--secondary">Сохранить лимит</button></form>{% endif %}
+</div></section>
+
 <section class="card" style="margin-top:var(--s-4)" id="status"><div class="card-head"><h3>Статус и вход</h3></div><div class="card-body stack">
 <p style="margin:0">Логин: <b>{{ login }}</b> · сейчас <b>{{ statuses[card.status] }}</b> — {{ status_hints[card.status] }}.</p>
 {% if can_post("b2b_client_status") %}<form method="post" action="/b2b/c/{{ login }}/status" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">

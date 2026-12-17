@@ -596,13 +596,18 @@ def dds_rows(conn, auto_from: str) -> Dict[str, dict]:
     return out
 
 
+def clean_limit(value) -> Optional[int]:
+    """A limit typed by hand: whole roubles, or None (empty — by the level); raises MoneyError."""
+    raw = str(value or "").strip().replace(" ", "").replace("\u00a0", "")
+    if raw and (not raw.isdigit() or int(raw) > LIMIT_MAX):
+        raise MoneyError("Лимит: целое число рублей или пусто (по уровню).", "limit")
+    return int(raw) if raw else None
+
+
 def set_limit(conn, login: str, value, now: str, author: str) -> bool:
     """The limit of the client by hand (the administrator); empty — by the level again. The journal: b2b_credit_limit."""
     login = users.normalize(login)
-    raw = str(value or "").strip().replace(" ", "")
-    if raw and (not raw.isdigit() or int(raw) > LIMIT_MAX):
-        raise MoneyError("Лимит: целое число рублей или пусто (по уровню).", "limit")
-    new = int(raw) if raw else None
+    new = clean_limit(value)
     was = manual_limit(conn, login)
     if new == was:
         return False

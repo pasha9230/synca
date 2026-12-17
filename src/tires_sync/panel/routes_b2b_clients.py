@@ -149,7 +149,7 @@ def register(app) -> None:
     def b2b_level_add():
         try:
             b2b.add_level(get_conn(), request.form.get("name", ""), now_iso(), author())
-            flash("Уровень добавлен.", "ok")
+            flash("Группа добавлена.", "ok")
         except b2b.ClientError as err:
             flash(str(err), "error")
         return redirect("/b2b#levels")
@@ -158,7 +158,7 @@ def register(app) -> None:
     def b2b_level_remove(level_id):
         try:
             b2b.remove_level(get_conn(), level_id, now_iso(), author())
-            flash("Уровень убран из списка; у клиентов, где он стоит, он остаётся.", "ok")
+            flash("Группа убрана из списка; у клиентов, где она стоит, она остаётся.", "ok")
         except b2b.ClientError as err:
             flash(str(err), "error")
         return redirect("/b2b#levels")
@@ -252,7 +252,8 @@ def register(app) -> None:
         from .. import brand_info, client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
                                rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
-                               tiers=program.settings(get_conn())["tiers"], **_waiting_values(get_conn(), "", "/b2b/settings#waiting"),
+                               tiers=program.settings(get_conn())["tiers"], program=program.settings(get_conn()),
+                               **_waiting_values(get_conn(), "", "/b2b/settings#waiting"),
                                **section_values(get_conn(), "settings"))
 
     @app.route("/b2b/settings/made", methods=["POST"])
@@ -308,8 +309,10 @@ def register(app) -> None:
     # ---- a new client ---------------------------------------------------------------------------------------------------------------
 
     def new_page(conn, form, error_field="", made=None, status=200):
+        ps, cs = program.settings(conn), money.settings(conn)
         return render_template("b2b_client_new.html", form=form, error_field=error_field, staff=b2b.staff(conn), levels=b2b.levels(conn),
-                               kinds=b2b.KINDS, made=made, today=date.today().isoformat(), **section_values(conn, "clients")), status
+                               kinds=b2b.KINDS, made=made, today=date.today().isoformat(), tiers=ps["tiers"], first=program.tier_info(ps, ps["first"]),
+                               program_on=ps["on"], credit=cs, method_list=methods.METHODS, **section_values(conn, "clients")), status
 
     @app.route("/b2b/new")
     def b2b_client_new_page():
@@ -325,12 +328,21 @@ def register(app) -> None:
 
     @app.route("/b2b/new", methods=["POST"])
     def b2b_client_create():
+        from .routes_orders import local_iso
         conn = get_conn()
-        try:
+        try:                                        # «Уровень B2B», «Лимит долга»: checked before anything is written
+            tier, pin = program.clean_start(request.form)
+            limit = money.clean_limit(request.form.get("limit", ""))
             made = b2b.create(conn, request.form, now_iso(), author())
-        except b2b.ClientError as err:
+        except (b2b.ClientError, program.ProgramError, money.MoneyError) as err:
             _field_error(err)
             return new_page(conn, request.form, err.field, status=400)
+        today = local_iso()[:10]
+        if any(request.form.get(k) == "1" for k, _n, _h in methods.METHODS):        # «Как работает клиент»
+            methods.save(conn, made["login"], {k: request.form.get(k, "") for k, _n, _h in methods.METHODS}, today, now_iso(), author())
+        program.start_level(conn, made["login"], tier, pin, today[:7], now_iso(), author())
+        if limit is not None:
+            money.set_limit(conn, made["login"], str(limit), now_iso(), author())
         lead = request.form.get("lead", "")
         if lead:                                    # the client of a lead: the lead is «Принята», its person a contact
             try:
@@ -357,7 +369,8 @@ def register(app) -> None:
         state = methods.state(conn, login, today)
         return render_template("b2b_client.html", methods=state, method_list=methods.METHODS,
                                partner_cash=b2b_cash.owed_of(conn, login) if state["point_id"] else None,
-                               prices=methods.prices(conn, login, today), form=form or card, error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
+                               prices=methods.prices(conn, login, today), form=form or card,
+                               limit=money.limit_of(conn, login, today[:7]), credit=money.settings(conn), tiers=program.settings(conn)["tiers"], error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
                                levels=b2b.levels(conn, with_removed=True), people=people, editing=editing,
                                contact_form=contact_form or editing or {}, roles=b2b.CONTACT_ROLES, status_hints=b2b.STATUS_HINTS,
                                **card_values(conn, login, "main")), status
@@ -565,7 +578,7 @@ def register(app) -> None:
         from .routes_orders import local_iso
         return local_iso()[:10]
 
-    def _money_action(login, work, done: str):
+    def _money_action(login, work, done: str, back: str = ""):
         conn = get_conn()
         login = client_or_404(conn, login)
         try:
@@ -573,7 +586,7 @@ def register(app) -> None:
             flash(said if isinstance(said, str) else done, "ok")
         except money.MoneyError as err:
             _field_error(err)
-        return redirect("/b2b/c/%s/money" % login)
+        return redirect(back % login if back else "/b2b/c/%s/money" % login)
 
     @app.route("/b2b/c/<login>/money/deposit", methods=["POST"])
     def b2b_money_deposit(login):
@@ -614,7 +627,7 @@ def register(app) -> None:
         def work(conn, who):
             changed = money.set_limit(conn, who, request.form.get("limit", ""), now_iso(), author())
             return "Лимит сохранён." if changed else "Ничего не изменилось."
-        return _money_action(login, work, "")
+        return _money_action(login, work, "", "/b2b/c/%s#limit" if request.form.get("back") == "main" else "")
 
     @app.route("/b2b/analytics")
     def b2b_analytics_page():

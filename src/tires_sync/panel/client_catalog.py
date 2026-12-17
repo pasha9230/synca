@@ -12,7 +12,7 @@ import hashlib
 import hmac
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlencode
@@ -62,6 +62,7 @@ class Terms:
     rows: Dict[str, tuple]                      # the client's rows by the bare key (client_terms.Row)
     off: frozenset = frozenset()                # «Каналы продаж → Панель клиента»: brand keys shown to no client
     plus: frozenset = frozenset()               # … brand keys with no condition shown at the supplier's price (0 %)
+    flags: Dict[str, str] = field(default_factory=dict)     # this client's own brands (client_brands): bare key → 'on' / 'off'
 
 
 def ours_of(pricing: dict, channel=None) -> Dict[Tuple[str, str], Pct]:
@@ -85,8 +86,10 @@ def terms_of(conn, login: str, channel=None) -> Terms:
     from .. import channels
     from ..client_terms import rows
     from ..settings_store import get_active
+    from ..client_brands import flags
     channel = channels.b2b_terms(conn) if channel is None else channel
-    return Terms(ours_of(get_active(conn)[1].get("pricing"), channel), rows(conn, login) if login else {}, channel.off, channel.plus)
+    return Terms(ours_of(get_active(conn)[1].get("pricing"), channel), rows(conn, login) if login else {}, channel.off, channel.plus,
+                 flags(conn, login) if login else {})
 
 
 def _pct(value) -> Optional[float]:
@@ -104,12 +107,15 @@ def client_price(terms: Terms, offer) -> Optional[int]:
     from ..client_terms import EMPTY, client_pct
     if not offer.base_price or offer.base_price <= 0 or not math.isfinite(offer.base_price):
         return None
-    if offer.brand_key in terms.off:                    # «Каналы продаж → Панель клиента»: the brand switched off
+    flag = terms.flags.get(bare_brand(offer.brand_key), "") if terms.flags else ""     # client_brands: this client only
+    if flag == "off":
+        return None
+    if offer.brand_key in terms.off and flag != "on":   # «Каналы продаж → Панель клиента»: the brand switched off
         return None
     diameter = "small" if offer.diameter <= 17 else "large"
     season = getattr(offer.season, "value", offer.season)
     our = terms.ours.get((offer.brand_key, season), (None, None))[0 if diameter == "small" else 1]
-    if our is None and offer.brand_key in terms.plus:   # switched on with no condition: the supplier's price
+    if our is None and (offer.brand_key in terms.plus or flag == "on"):   # switched on with no condition: the supplier's price
         our = 0.0
     pct = _pct(client_pct(terms.rows.get(bare_brand(offer.brand_key), EMPTY), diameter, None if our is None else float(our)))
     if pct is None:
@@ -126,7 +132,7 @@ def photo_token(secret, goods_id: str) -> str:
 
 def priced(terms: Terms) -> bool:
     """Some % acts (ours of a brand or a client's own one): else the catalog is not set up yet («Ассортимент ещё не настроен»)."""
-    return bool(terms.ours) or bool(terms.plus) or any(r[1] or r[3] for r in terms.rows.values())
+    return bool(terms.ours) or bool(terms.plus) or any(r[1] or r[3] for r in terms.rows.values()) or "on" in terms.flags.values()
 
 
 @dataclass(frozen=True)

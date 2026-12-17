@@ -1,0 +1,139 @@
+"""A client's own brands (the owner 2026-12-17): over the channel «Каналы продаж → Панель клиента (B2B)» and the general «Бренды и
+наценки» the administrator switches a brand on or off for ONE client, in the tab «Условия» of its card:
+
+- «Как в канале» (no row, the default): the client sees the brand as every client does — the channel's switch, our % of the brand, or
+  the client's own % (client_terms);
+- «Показывать» ('on'): the client sees the brand even when the channel or the general settings have it off; with no % of ours the price
+  is the supplier's (0 %, the same rule as a brand switched on in the channel with no condition), or the client's own % when it is set;
+- «Не показывать» ('off'): the client never sees the brand, whatever the channel says.
+
+Only this client changes: the other clients, the channels, the feeds and the prices of Avito are never touched (the flags are read by
+client_catalog.client_price and b2b_program.Pricer for this login only). The table: client_brand_flag (bare brand keys, as client_terms).
+The journal: client_brand_flag («было → стало» of the brands changed)."""
+from __future__ import annotations
+
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from . import store, users
+
+STATES = {"": "Как в канале", "on": "Показывать", "off": "Не показывать"}
+MAX_BRANDS = 2000
+FIELD = "flag:"                               # the form: «flag:<bare brand>» = "" / on / off
+
+
+class BrandError(ValueError):
+    pass
+
+
+def _bare(key: str) -> str:
+    from .panel.client_catalog import bare_brand
+    return bare_brand(key)
+
+
+def flags(conn, login: str) -> Dict[str, str]:
+    """{bare brand: 'on' | 'off'} of the client (no row — «Как в канале»)."""
+    if not login:
+        return {}
+    return {r[0]: r[1] for r in conn.execute("SELECT brand_key, state FROM client_brand_flag WHERE login = ? AND state IN ('on', 'off')",
+                                             (users.normalize(login),))}
+
+
+def on_set(conn, login: str) -> frozenset:
+    return frozenset(k for k, v in flags(conn, login).items() if v == "on")
+
+
+def parse(form) -> Dict[str, str]:
+    """{bare brand: state} of a sent form (the fields «flag:<brand>»); a value out of STATES is refused."""
+    out: Dict[str, str] = {}
+    for name in list(form.keys())[: MAX_BRANDS * 2]:
+        if not name.startswith(FIELD):
+            continue
+        key = _bare(name[len(FIELD):])
+        value = str(form.get(name) or "")
+        if not key:
+            continue
+        if value not in STATES:
+            raise BrandError("Бренд «%s»: выберите «Как в канале», «Показывать» или «Не показывать»." % key.upper())
+        out[key] = value
+    return out
+
+
+def channel_view(conn) -> Tuple[frozenset, frozenset, frozenset]:
+    """(the bare brands switched off in the channel «Панель клиента», switched on there with no condition, with a % of ours)."""
+    from . import channels, client_terms
+    ch = channels.b2b_terms(conn)
+    return (frozenset(_bare(k) for k in ch.off), frozenset(_bare(k) for k in ch.plus), frozenset(client_terms.active_ours(conn)))
+
+
+def in_channel(key: str, view) -> Tuple[bool, str]:
+    """(shown by the channel, the word) of a bare brand for every client."""
+    off, plus, ours = view
+    if key in off:
+        return False, "выключен в канале"
+    if key in ours:
+        return True, "включён, наш %"
+    if key in plus:
+        return True, "включён без условия — цена поставщика"
+    return False, "нет нашего % (выключен в общих настройках)"
+
+
+def effect(key: str, view, flag: str, own_abs: bool) -> Tuple[bool, str]:
+    """(the client sees it, the word) — the very rule of client_catalog.client_price, said in words."""
+    off, plus, ours = view
+    if flag == "off":
+        return False, "скрыт для клиента"
+    if flag == "on":
+        if key in ours:
+            return True, "показывается, наш %"
+        return True, "показывается по своему % клиента" if own_abs else "показывается по цене поставщика"
+    if key in off:
+        return False, "не показывается (выключен в канале)"
+    if key in ours or key in plus:
+        return True, in_channel(key, view)[1].replace("включён", "показывается", 1)
+    if own_abs:
+        return True, "показывается по своему % клиента"
+    return False, "не показывается (нет нашего %)"
+
+
+def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[Dict[str, str]] = None) -> List[dict]:
+    """The table «Бренды клиента»: per brand (bare key, label) the channel's word, the client's choice (or `wanted`, the form being
+    checked) and what the client sees."""
+    from . import client_terms
+    view = channel_view(conn)
+    have = flags(conn, login)
+    own = client_terms.rows(conn, login)
+    out = []
+    for key, label in choices:
+        row = own.get(key, client_terms.EMPTY)
+        own_abs = bool(row[1] or row[3])
+        flag = have.get(key, "")
+        new = wanted.get(key, flag) if wanted is not None else flag
+        shown, word = in_channel(key, view)
+        sees, sees_word = effect(key, view, flag, own_abs)
+        will, will_word = effect(key, view, new, own_abs)
+        out.append({"key": key, "label": label, "channel": shown, "channel_word": word, "flag": flag, "new": new,
+                    "sees": sees, "sees_word": sees_word, "will": will, "will_word": will_word, "changed": new != flag})
+    return out
+
+
+def save(conn, login: str, new: Dict[str, str], now: str, author: str) -> Dict[str, List[str]]:
+    """Writes the client's choices of the brands given (others stay); returns {brand: [was, now]} in words (empty: nothing changed)."""
+    login = users.normalize(login)
+    if not users.exists(conn, login) or users.get_role(conn, login)["role"] != "client":
+        raise BrandError("Бренды ставятся только клиенту.")
+    have = flags(conn, login)
+    changes: Dict[str, List[str]] = {}
+    for key, value in sorted(new.items()):
+        if value not in STATES:
+            raise BrandError("Неизвестный выбор у бренда «%s»." % key.upper())
+        if have.get(key, "") == value:
+            continue
+        changes[key.upper()] = [STATES[have.get(key, "")], STATES[value]]
+        if value:
+            conn.execute("INSERT INTO client_brand_flag (login, brand_key, state, at, author) VALUES (?, ?, ?, ?, ?) ON CONFLICT (login, brand_key) "
+                         "DO UPDATE SET state = excluded.state, at = excluded.at, author = excluded.author", (login, key, value, now, author))
+        else:
+            conn.execute("DELETE FROM client_brand_flag WHERE login = ? AND brand_key = ?", (login, key))
+    if changes:
+        store.write_audit(conn, now, author, "client_brand_flag", {"login": login, "changes": changes})      # commits
+    return changes
