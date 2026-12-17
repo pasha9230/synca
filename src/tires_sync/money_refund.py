@@ -443,7 +443,11 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
     out = []
     for r in rows:
         if r["way"] == CASH:                                     # the point's cash given back by Касса (2026-12-17): it leaves Касса
-            auto = None if finance_recipients.closed_before_auto(conn, r["day"]) else rc["auto"]
+            # into the wallet its hand-over came from: the wallet of the day of its last hand-over by then (else the refund's day)
+            group = money_cash._receiver_role(found, r["receiver"])["key"]
+            handed = [h["day"] for h in money_cash.handovers(conn, "2000-01-01", r["day"]) if h["receiver"] in (group, r["receiver"])]
+            day = max(handed) if handed else r["day"]
+            auto = None if finance_recipients.closed_before_auto(conn, day) else rc["auto"]
             wallet = finance_recipients.wallet_for(r["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
             out.append({"src": "refund", "id": r["id"], "day": r["day"], "kind": "transfer", "amount": round(float(r["amount"]), 2),
                         "article": ARTICLE, "account": "", "from": fl.COMMON, "to": wallet, "order_id": r["order_id"], "comment": r["comment"],
