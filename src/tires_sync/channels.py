@@ -79,6 +79,8 @@ def offs(conn, channel: str) -> Dict[str, Set[str]]:
     out: Dict[str, Set[str]] = {b: set() for b in BLOCKS + EXTRA_BLOCKS}
     for block, value in conn.execute("SELECT block, value FROM channel_off WHERE channel = ?", (channel,)):
         out.setdefault(block, set()).add(value)
+    from . import categories                     # «Категории товаров» (2026-12-17): the tyre categories switched off at a supplier, for
+    out[categories.SUPCAT] = categories.supplier_tokens(conn)     # every channel alike (never stored per channel; empty: as before)
     return out
 
 
@@ -126,14 +128,34 @@ def tokens(off: Dict[str, Set[str]]) -> frozenset:
     marks = {"%s|%s" % (block, value) for block in BLOCKS if block != "brands" for value in off.get(block, ())}
     if "tires" in off.get("sections", ()):                 # «Разделы → Шины» off: no tyre at all, «На ОТХ» too (filters.exclusion_reason)
         marks.add("sections|tires")
+    from . import categories                               # «Категории товаров» (2026-12-17): a tyre category off here or at a supplier
+    marks.update(categories.section_marks(off))
     return frozenset(marks)
+
+
+def section_blocked(offer, marks, on_oth: bool = False) -> bool:
+    """A tyre of a category this channel does not carry («Категории товаров», 2026-12-17): every tyre («sections|tires»), its category
+    («sections|passenger» / «sections|truck») — «На ОТХ» too; its category switched off at its supplier («supcat|passenger|2») — but our
+    own tyres lying «На ОТХ» stay (as a supplier switched off)."""
+    if not marks:
+        return False
+    if "sections|tires" in marks:
+        return True
+    from .categories import of_offer
+    category = of_offer(offer)
+    if "sections|" + category in marks:
+        return True
+    if on_oth:
+        return False
+    from .suppliers import supplier_of_id
+    return "supcat|%s|%d" % (category, supplier_of_id(offer.goods_id)) in marks
 
 
 def blocked(offer, marks: frozenset) -> bool:
     """Whether a block of the channel keeps this position off (not the brands: they join excluded_brands)."""
     if not marks:
         return False
-    if "sections|tires" in marks:
+    if section_blocked(offer, marks):
         return True
     from .suppliers import supplier_of_id
     season = offer.season.value
@@ -354,7 +376,7 @@ def site_offs(conn, offers: Optional[Iterable] = None) -> Dict[str, Set[str]]:
     """The site's blocks. Until they are saved here, a choice «Свои настройки» of PR #198 (site_filters) is read as blocks: what it did
     not tick among the values of the loads is off."""
     off = offs(conn, SITE)
-    if store.get_state(conn, SITE_MOVED_KEY) or any(off.values()) or offers is None:
+    if store.get_state(conn, SITE_MOVED_KEY) or any(v for b, v in off.items() if b != "supcat") or offers is None:
         return off
     from . import site_filters
     legacy = site_filters.legacy_offs(conn, offers)
@@ -569,6 +591,10 @@ class B2BTerms:
     plus: frozenset = frozenset()            # brand keys with no condition shown at the supplier's price (0 %)
     marks: tuple = ()                        # the corrections in points: the base's (an Avito account) and the panel's own, added
     tires_off: bool = False
+    hidden: frozenset = frozenset()          # «Категории товаров» (2026-12-17): the marks of the categories not shown (channels.section_blocked)
+
+    def hides(self, offer) -> bool:
+        return bool(self.hidden) and section_blocked(offer, self.hidden)
 
     def delta(self, brand_key: str, season: str, size: str) -> float:
         value = sum(delta_of(m, brand_key, season, size) for m in self.marks)   # the base's and the panel's: ±10 in all, as the page says
@@ -584,7 +610,8 @@ def b2b_terms(conn, day: Optional[str] = None, off=None, marks=None, base: Optio
         parts.append(marks_on(conn, base, day))
     parts.append(marks_on(conn, B2B, day) if marks is None else marks)
     return B2BTerms(off=frozenset(off.get("brands", ())), plus=frozenset(off.get("brands_on", ())),
-                    marks=tuple(m for m in parts if m), tires_off="tires" in off.get("sections", ()))
+                    marks=tuple(m for m in parts if m), tires_off="tires" in off.get("sections", ()),
+                    hidden=frozenset(m for m in tokens(off) if m.startswith(("sections|", "supcat|"))))
 
 
 def b2b_level_pct(pct: float, level: Optional[float] = None) -> float:

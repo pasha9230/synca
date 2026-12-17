@@ -288,6 +288,7 @@ for _section, _endpoints in {
               "settings_page", "settings_notify_page", "settings_brands_page", "settings_brand_card", "settings_draft", "settings_pending", "settings_exclusions_page", "settings_pricing",
               "settings_brand_plan_cancel",                # «Отменить» a planned % of «Бренды и наценки»: as settings_pricing
               "settings_channels_page", "settings_channel_page", "settings_channel_export", "settings_channel_prices", "settings_channel_terms",
+              "settings_categories_page", "settings_categories_save",   # «Категории товаров» (routes_categories, 2026-12-17)
               "settings_brands_old",                       # 2026-12-08: «Бренды и условия» of a channel; /settings/brands → «Общие настройки»
               "settings_channel_plan_cancel",              # «Каналы продаж» (routes_channels, 2026-12-07): who edits the markups
               "settings_channel_brands", "settings_channels_add", "settings_channel_rename", "settings_channel_switch",

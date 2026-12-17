@@ -239,6 +239,9 @@ CREATE TABLE IF NOT EXISTS account_brand_off (account_id INTEGER NOT NULL, brand
 -- in percentage points over the general percent (brand '*' = all brands; season/size '*' = the whole brand); valid_from '' = since always
 -- (moved once from account.price_delta and the config «brand_delta», channels.move_once), a later day = planned, cancelled_at = cancelled.
 CREATE TABLE IF NOT EXISTS channel_off (channel TEXT NOT NULL, block TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (channel, block, value));
+-- «Категории товаров» (categories.py, the owner 2026-12-17): a category of a supplier switched by the owner; no row: the category's default.
+CREATE TABLE IF NOT EXISTS category_supplier (category TEXT NOT NULL, supplier_id INTEGER NOT NULL, enabled INTEGER NOT NULL,
+    at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (category, supplier_id));
 CREATE TABLE IF NOT EXISTS channel_markup (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, brand TEXT NOT NULL, season TEXT NOT NULL,
     size TEXT NOT NULL, delta REAL NOT NULL, valid_from TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, author TEXT NOT NULL,
     cancelled_at TEXT, cancelled_by TEXT);
