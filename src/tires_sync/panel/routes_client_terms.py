@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import client_terms as ct, store, users
+from .. import client_brands as cb, client_terms as ct, store, users
 from ..catalog import resolve_brand
 from . import client_catalog as cc, routes_shop
 from .common import author, get_conn, now_iso
@@ -83,13 +83,38 @@ def register(app) -> None:
             c.update(terms=ct.rows(conn, c["login"]), wh=ct.warehouses_text(ct.warehouses(conn, c["login"])))
         return render_template("users_clients.html", clients=clients, describe=ct.describe, **section_values(conn, "terms"))
 
-    def client_page(conn, login, status=200, typed=None):
+    def client_page(conn, login, status=200, typed=None, wanted=None):
         from .routes_b2b_clients import card_values
         own, ours = ct.rows(conn, login), ct.active_ours(conn)
-        rows = rows_of(brand_choices(app, conn, own), ours, own, typed)
+        choices = brand_choices(app, conn, own, cb.flags(conn, login))
+        rows = rows_of(choices, ours, own, typed)
+        brands = cb.rows(conn, login, choices, wanted)
         from .routes_users import _typed_wh
         return render_template("users_client.html", rows=rows, typed=typed, wh=_typed_wh(typed, "", ct.warehouses(conn, login)),
+                               brands=brands, brand_states=cb.STATES, checking=wanted is not None,
+                               brand_changes=[b for b in brands if b["changed"]] if wanted is not None else [],
                                **card_values(conn, login, "terms")), status
+
+    @app.route("/b2b/c/<login>/brands", methods=["POST"])
+    def client_brands_save(login):
+        """«Бренды клиента» (client_brands, the owner 2026-12-17): «Проверить» shows «было → станет», «Сохранить» writes. This client only."""
+        conn = get_conn()
+        login = _client_or_404(conn, login)
+        try:
+            wanted = cb.parse(request.form)
+        except cb.BrandError as err:
+            flash(str(err), "error")
+            return client_page(conn, login, 400)
+        if request.form.get("step") != "save":
+            return client_page(conn, login, wanted=wanted)
+        try:
+            changes = cb.save(conn, login, wanted, now_iso(), author())
+        except cb.BrandError as err:
+            flash(str(err), "error")
+            return client_page(conn, login, 400)
+        flash("Бренды клиента сохранены: изменено %d. Другие клиенты и каналы не менялись." % len(changes) if changes else "Изменений нет.",
+              "ok" if changes else "info")
+        return redirect("/b2b/c/%s/terms#brands" % login)
 
     @app.route("/b2b/c/<login>/terms")
     def users_client_page(login):
