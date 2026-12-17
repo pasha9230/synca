@@ -930,6 +930,12 @@ _MORE_TEXTS = {
         "recipient_save": "адресат %s сохранён", "recipient_on": "адресат %s включён", "recipient_off": "адресат %s выключен"}.get(
             d.get("do"), "") % _q("%s <%s>" % (d.get("name"), d.get("email"))) if str(d.get("do", "")).startswith("recipient")
         else "по умолчанию для «%s» изменено" % _q(d.get("purpose"))),
+    "delivery_assign": lambda d: "Доставки: в рейс водителю %s на %s — заказы %s" % (_q(d.get("driver")), d.get("day", ""),
+                                                                                    ", ".join("№%s" % i for i in d.get("orders") or [])),
+    "delivery_remove": lambda d: "Доставки: заказ №%s убран из рейса" % d.get("order", ""),
+    "delivery_seen": lambda d: "Доставки: «Разобрался» по заказу №%s" % d.get("order", ""),
+    "delivery_money": lambda d: "Водитель %s получил деньги: %s" % (_q(d.get("driver")), ", ".join(
+        "№%s — %s ₽" % (p[0], p[1]) for p in d.get("parts") or [])),
     "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
         _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
         " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
