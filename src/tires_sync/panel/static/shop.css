@@ -688,3 +688,8 @@ body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-
 .shop-buyer .shop-buyer-hint{margin:0}
 /* тумблеры вместо галочек: включённый — в цвете панели клиента (panel.css, --sw-on) */
 body.shop{--sw-on:var(--cl-primary)}
+/* «Чат с офисом» (routes_messenger, 2026-12-17): the link at the bottom left of the client's pages (messenger.css is the dialog page's) */
+.shop .mg-dock { position: fixed; left: 16px; bottom: 16px; z-index: 900; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 14px; border-radius: 24px; background: var(--brand-600, #6941c6); color: #fff; text-decoration: none; box-shadow: 0 4px 12px rgba(16, 24, 40, .2); font-weight: 600; }
+.shop .mg-dock-n { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--error-600, #d92d20); color: #fff; font-size: 12px; text-align: center; }
+.shop .mg-dock-n[hidden] { display: none; }
+@media (max-width: 760px) { .shop .mg-dock { left: auto; right: 12px; bottom: 84px; } }

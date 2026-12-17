@@ -1,0 +1,50 @@
+/* «Чаты → Точки / Клиенты B2B» и окно «Офис» (routes_messenger, макет 4) */
+.mg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--s-3, 12px); }
+.mg-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; color: inherit; text-decoration: none; background: var(--surface, #fff); }
+.mg-tab.is-active { background: var(--brand-50, #f4f3ff); border-color: var(--brand-600, #6941c6); font-weight: 600; }
+.mg-layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 12px; align-items: start; }
+.mg-list { padding: 10px; }
+.mg-filter { display: grid; gap: 8px; margin-bottom: 8px; }
+.mg-show { display: flex; flex-wrap: wrap; gap: 4px; }
+.mg-chats { display: grid; gap: 2px; max-height: 70vh; overflow-y: auto; }
+.mg-chat { position: relative; display: grid; gap: 2px; padding: 8px 34px 8px 8px; border-radius: 8px; color: inherit; text-decoration: none; min-height: 44px; }
+.mg-chat:hover, .mg-chat.is-active { background: var(--gray-100, #f2f4f7); }
+.mg-chat-name { font-weight: 600; }
+.mg-chat-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-unread { position: absolute; right: 8px; top: 10px; }
+.mg-wait { justify-self: start; }
+.mg-box { display: grid; gap: 8px; padding: 12px; min-width: 0; }
+.mg-head h2 { margin: 0; font-size: 18px; }
+.mg-back { display: none; }
+.mg-msgs { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; padding: 4px; }
+.mg-msg { max-width: 80%; align-self: flex-start; background: var(--gray-100, #f2f4f7); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
+.mg-msg.is-mine { align-self: flex-end; background: var(--brand-50, #f4f3ff); }
+.mg-meta { font-size: 12px; margin-bottom: 2px; }
+.mg-read { color: var(--success-600, #079455); }
+.mg-text { white-space: pre-wrap; }
+.mg-order { margin-top: 4px; padding: 6px 8px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; background: var(--surface, #fff); font-size: 13px; }
+.mg-file img { display: block; max-width: 240px; max-height: 240px; border-radius: 8px; margin-top: 4px; }
+.mg-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.mg-send { display: grid; gap: 6px; }
+.mg-send textarea { font-size: 16px; }
+.mg-send-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mg-send-row .input--sm { width: 130px; }
+.mg-send .btn, .mg-attach { min-height: 44px; }
+.mg-side { border-top: 1px solid var(--border, #eaecf0); padding-top: 8px; }
+.mg-form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 6px 0; }
+.mg-orders { margin: 4px 0; padding-left: 18px; }
+/* the icon and the window of a point / a client */
+.mg-dock { position: fixed; left: 16px; bottom: 16px; z-index: 900; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 14px; border-radius: 24px; background: var(--brand-600, #6941c6); color: #fff; text-decoration: none; box-shadow: 0 4px 12px rgba(16, 24, 40, .2); font-weight: 600; }
+.mg-dock-n { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--error-600, #d92d20); color: #fff; font-size: 12px; text-align: center; }
+.mg-pop { position: fixed; left: 16px; bottom: 76px; z-index: 901; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 100px); overflow-y: auto; background: var(--surface, #fff); border: 1px solid var(--border, #d0d5dd); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 24, 40, .25); }
+.mg-pop .mg-msgs { max-height: 45vh; }
+.mg-pop-x { position: absolute; right: 6px; top: 6px; min-width: 44px; min-height: 44px; border: 0; background: none; font-size: 18px; cursor: pointer; }
+@media (max-width: 760px) {
+  .mg-layout { grid-template-columns: 1fr; }
+  .mg-has-chat .mg-list { display: none; }
+  .mg-has-chat .mg-back { display: inline-block; min-height: 44px; }
+  .mg-msg { max-width: 92%; }
+  .mg-dock { left: auto; right: 12px; bottom: 84px; }
+  .mg-pop { left: 8px; right: 8px; width: auto; bottom: 140px; max-height: calc(100vh - 160px); }
+  .mg-tab { min-height: 44px; }
+}
