@@ -281,7 +281,7 @@ def test_the_invitation_shows_the_point_and_the_terms_by_role_and_keeps_a_point_
     app, client, conn, tg, pid = shop(tmp_path)
     owner = app.test_client()
     login(owner)
-    html = page(owner, "/users")
+    html = page(owner, "/users?tab=invites")
     assert 'class="row inv-form"' in html and 'class="field inv-point"' in html and 'class="field inv-terms"' in html
     assert ".inv-form:has(select[name=role] option[value=point]:checked) .inv-point" in html
     for role in ("client", "viewer", "partner"):

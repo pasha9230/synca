@@ -141,6 +141,8 @@ def test_delete_hands_the_open_work_over_and_restore_brings_the_person_back_swit
     assert 'data-user="anna"' not in owner.get("/users").get_data(as_text=True)
     assert 'data-user="anna"' in owner.get("/users?tab=deleted").get_data(as_text=True)
     assert conn.execute("SELECT 1 FROM panel_user WHERE login = 'anna'").fetchone()        # nothing erased
+    owner.post("/users/anna/active", data={"csrf": "tok", "active": "1"})
+    assert not users.is_active(conn, "anna")                                # «Включить» never brings a deleted one back
     owner.post("/users/anna/restore", data={"csrf": "tok"})
     assert users_admin.deleted_at(conn, "anna") == "" and not users.is_active(conn, "anna")
     assert 'data-user="anna"' in owner.get("/users").get_data(as_text=True)

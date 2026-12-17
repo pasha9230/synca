@@ -157,6 +157,9 @@ def register(app) -> None:
     @app.route("/users/<login>/active", methods=["POST"])
     def users_active(login):
         on = request.form.get("active") == "1"
+        if on and users_admin.deleted_at(get_conn(), login):        # a deleted one comes back by «Восстановить» only
+            flash("Пользователь удалён: сначала «Восстановить» во вкладке «Удалённые».")
+            return _back()
         try:
             users.set_active(get_conn(), login, on, now_iso(), author())
             flash("Пользователь включён." if on else "Пользователь выключен: войти он больше не может, история осталась.")

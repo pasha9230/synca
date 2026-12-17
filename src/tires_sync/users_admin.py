@@ -261,7 +261,10 @@ def delete(conn, login: str, heir: str, now: str, author: str, order_now: Option
         conn.execute("UPDATE callback_task SET assignee = ? WHERE id IN (%s)" % ",".join("?" * len(work["tasks"])), [heir] + work["tasks"])
         store.write_audit(conn, now, author, "tasks_handed", {"from": login, "to": heir, "tasks": work["tasks"]})
     for chat_row in work["chats"]:
-        chats_mod.set_responsible(conn, chat_row, heir, now, author)
+        try:
+            chats_mod.set_responsible(conn, chat_row, heir, now, author)
+        except ValueError as err:                       # what is handed stays handed (to the heir); the person is not deleted
+            raise AdminError("Чат не передан: %s. Удаление остановлено, повторите." % err)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, deleted_at, deleted_by) "
                  "VALUES (?,?,0,?,?,?,?,?,?) ON CONFLICT(login) DO UPDATE SET active = 0, updated = excluded.updated, "
                  "updated_by = excluded.updated_by, deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by",
