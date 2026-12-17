@@ -43,6 +43,9 @@ def income_tabs(conn, login: str) -> dict:
 def nav_extra(conn, login: str) -> list:
     """The items of the client's menu (_shop_nav.html `shop_nav_extra`): «Выдача» and «Доход» when they are on."""
     items = []
+    from .. import b2b_wheels
+    if b2b_wheels.on(conn):                                  # «Диски» (2026-12-17): the cell of «Категории товаров» on
+        items.append({"href": "/shop/wheels", "icon": "tire", "label": "Диски", "tour": "wheels"})
     if b2b_methods.issues(conn, login):
         items.append({"href": "/shop/issue", "icon": "box-down", "label": "Выдача", "tour": "issue"})
     if income_tabs(conn, login):

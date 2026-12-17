@@ -374,7 +374,8 @@ for _section, _endpoints in {
              "shop_order_cancel",                                                                                    # its early order cancelled
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
              "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
-             "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash"),   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
+             "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
+             "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo"),                                 # «Диски» (b2b_wheels, 2026-12-17)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -627,7 +628,8 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
                           "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
-                          "shop_export_file", "shop_orders_export"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_export_file", "shop_orders_export",
+                          "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})
