@@ -432,6 +432,8 @@ def create_app(config: dict) -> Flask:
     routes_mappings.register(app)
     routes_connections.register(app)
     routes_channels.register(app)
+    from . import routes_categories
+    routes_categories.register(app)
     routes_description.register(app)
     routes_addresses.register(app)
     routes_catalog.register(app)

@@ -32,8 +32,10 @@ def exclusion_reason(offer: Offer, settings: Settings, on_oth: bool = False) -> 
     owner = owner_exclusion(offer.brand_key, offer.diameter, () if on_oth else settings.excluded_brands, settings.excluded_sizes)
     if owner:
         return owner
-    if on_oth and "sections|tires" in settings.channel_off:   # «Разделы → Шины» off for the channel: no tyre, «На ОТХ» too
-        return "channel_excluded"
+    if on_oth and settings.channel_off:              # «Разделы → Шины» / a category off for the channel: «На ОТХ» too (categories.py)
+        from .channels import section_blocked
+        if section_blocked(offer, settings.channel_off, on_oth=True):
+            return "channel_excluded"
     if not on_oth and settings.channel_off:          # «Каналы продаж» (channels.py): a block of this channel; «На ОТХ» stays
         from .channels import blocked
         if blocked(offer, settings.channel_off):

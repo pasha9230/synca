@@ -83,6 +83,9 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
     """
     if account['id'] != connections.PRIMARY_ACCOUNT:
         return {}, {}, ''
+    from . import categories
+    if not categories.wheels_on(conn, account['id']):       # «Категории товаров» (2026-12-17): «Диски» off at WebMIM or in this channel
+        return {}, {}, ''
     settings_version, raw_settings = get_active(conn)
     rules = raw_settings.get('wheel_pricing', {})
     selected = raw_settings.get('wheel_accounts', {}).get(str(account['id']), [])
@@ -246,6 +249,9 @@ def check_before_publish(conn, account, feed_path, feed_root, removal_count=None
         return counts
     before, after = groups(live_wheels), groups(wheels)
     reduced = {key for key, count in before.items() if after.get(key, 0) * 2 < count}
+    from . import categories
+    owner_off = bool(reduced) and not wheels and not categories.wheels_on(conn, account['id'])   # «Категории товаров»: «Диски» switched
+    # off by the owner — every disc goes off by his decision (still counted as an expected removal below)
     if reduced:
         # Allow only changes explicitly confirmed in the settings, never a loss
         # caused by an incomplete supplier snapshot or an unexpected address.
@@ -305,7 +311,7 @@ def check_before_publish(conn, account, feed_path, feed_root, removal_count=None
                 elif offer.stock >= current_eff.min_stock:
                     return False
             return True
-        if any(not intentional(key) for key in reduced):
+        if not owner_off and any(not intentional(key) for key in reduced):
             raise PublishError('Число объявлений дисков отдельного бренда или точки сократилось более чем наполовину: публикация остановлена.')
         if removal_count is not None:
             removal_count.append(sum(1 for ad in live_wheels if ad.findtext('Id') not in candidate_ids and
