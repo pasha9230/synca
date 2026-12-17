@@ -21,7 +21,7 @@ def test_the_item_is_not_in_the_sales_menu_and_the_block_is_inside_settings(tmp_
     page = owner.get("/settings/notify").get_data(as_text=True)
     assert "data-points-notify-block" in page and 'data-notify-point="%d"' % a in page and "data-point-switches" in page
     assert "data-points-notify-link" not in page and "Утренняя сводка" in page
-    assert '<a href="/settings/notify" class="is-active" aria-current="page">Уведомления</a>' in page and 'href="/history"' in page
+    assert '<a class="i on" href="/settings/notify" aria-current="page">Уведомления</a>' in page and 'href="/history"' in page
     post(owner, "/points/notify", tok, p=str(a), on="0", reason="ремонт", back="/settings/notify")
     assert not pn.enabled(conn, a)
     assert 'data-state="off"' in owner.get("/settings/notify").get_data(as_text=True)
@@ -42,7 +42,7 @@ def test_the_history_tabs_are_under_the_settings_tabs(tmp_path, clock):
     for url, tab in (("/history", "Журнал и версии"), ("/history/ads", "События позиций"), ("/history/catalog", "Каталог по часам"),
                      ("/history/points", "Точки")):
         page = owner.get(url).get_data(as_text=True)
-        assert '<a href="/history" class="is-active" aria-current="page">История</a>' in page, url
+        assert '<a class="i on" href="/history" aria-current="page">История</a>' in page, url
         tabs = page[page.index("data-history-tabs"):]
         assert 'class="is-active" aria-current="page">%s</a>' % tab in tabs and "Уведомления точек" not in tabs, url
 
@@ -149,17 +149,17 @@ def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_
         assert user.get("/history").status_code == 403 and user.get("/history/points").status_code == 403, role
         for url, tab in (("/history/ads", "События позиций"), ("/history/catalog", "Каталог по часам")):
             page = user.get(url).get_data(as_text=True)
-            head = page[page.index("<nav class=\"tabs\">"):page.index("data-history-tabs")]
-            assert '<a href="/history/ads" class="is-active" aria-current="page">История</a>' in head, (role, url)
+            head = page[page.index('<nav class="snav"'):page.index("data-history-tabs")]       # the menu inside «Настройки» (2026-12-17)
+            assert '<a class="i on" href="/history/ads" aria-current="page">История</a>' in head, (role, url)
             assert 'href="/settings"' not in head and 'href="/settings/channels/general"' not in head and 'href="/settings/calc-terms"' not in head
-            assert '<a href="/settings/notify">Уведомления</a>' in head, (role, url)
+            assert '<a class="i" href="/settings/notify">Уведомления</a>' in head, (role, url)
             tabs = page[page.index("data-history-tabs"):].split("</nav>")[0]
             assert 'href="/history"' not in tabs and 'href="/history/points"' not in tabs, (role, url)
             assert 'class="is-active" aria-current="page">%s</a>' % tab in tabs and 'href="/history/catalog"' in tabs, (role, url)
         page = user.get("/settings/notify").get_data(as_text=True)
         assert 'href="/history/ads">История</a>' in page, role                         # the same head on its other tab
     page = owner.get("/history/ads").get_data(as_text=True)
-    assert '<a href="/history" class="is-active" aria-current="page">История</a>' in page and ">Журнал и версии</a>" in page
+    assert '<a class="i on" href="/history" aria-current="page">История</a>' in page and ">Журнал и версии</a>" in page
 
 
 def test_a_send_to_another_city_counts_as_issued_in_the_metrics(tmp_path, clock):
