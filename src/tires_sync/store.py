@@ -330,6 +330,19 @@ CREATE TABLE IF NOT EXISTS client_brand_pct (
 CREATE TABLE IF NOT EXISTS client_brand_flag (login TEXT NOT NULL, brand_key TEXT NOT NULL, state TEXT NOT NULL,
     at TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', PRIMARY KEY (login, brand_key));
 CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- «Пользователи → Входы и сессии» (users_admin.py, the owner 2026-12-17): every sign-in to the panel (ok or a wrong password, the login as
+-- typed, the address and the browser as given) and every session (sid: a random mark in the person's cookie; ended: «Завершить»). New
+-- tables only: nothing of before is changed; the journal keeps the login as written (a renamed login keeps its old rows)
+CREATE TABLE IF NOT EXISTS panel_login_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, login TEXT NOT NULL, ok INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '', sid TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS panel_login_log_login ON panel_login_log (login, at);
+CREATE TABLE IF NOT EXISTS panel_session (
+    sid TEXT PRIMARY KEY, login TEXT NOT NULL, started TEXT NOT NULL, seen TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', ended_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS panel_session_login ON panel_session (login, ended);
 CREATE TABLE IF NOT EXISTS login_attempt (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL
 );
@@ -1500,6 +1513,8 @@ def _migrate(conn) -> None:
     # NULL / '' = the built-in role as before (its rights: users.MATRIX). The old code reads `role` only: the основа of an own role.
     _add_column(conn, "panel_user_role", "role_id", "INTEGER")
     _add_column(conn, "panel_user_role", "perms", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "panel_user_role", "deleted_at", "TEXT NOT NULL DEFAULT ''")       # «Удалить» (users_admin, 2026-12-17): out of the list,
+    _add_column(conn, "panel_user_role", "deleted_by", "TEXT NOT NULL DEFAULT ''")       # the sign-in closed; 30 days «Восстановить»
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
     _seed_builtin_roles(conn)
     # the switches of «роль × функция» (2026-12-11, roles._switches): '' = as the code (a built-in role) / the functions by default

@@ -324,7 +324,7 @@ def test_the_reset_page_is_open_by_design():
 
 def test_the_literals_of_the_rename_are_the_modules_own():
     from tires_sync import order_manager, order_notify, orders, shop_cart
-    assert set(users.LOGIN_STATE_KEYS) == {orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY}
+    assert set(users.LOGIN_STATE_KEYS) == {orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY, shop_cart.BACKUP_KEY}
     assert (users.DUTY_KEY, users.DUTY_TODAY_KEY) == (order_manager.DUTY_KEY, order_manager.DUTY_TODAY_KEY)
     assert users.TELEGRAM_KIND == order_notify.KIND and users.RESPONSIBLE_MARK == orders.LABELS["responsible"] + ": "
 

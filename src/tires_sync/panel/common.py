@@ -189,7 +189,18 @@ def session_valid() -> bool:
         return False
     if login is None and not secrets.compare_digest(str(session.get("pw", "")), shared_mark()):        # the shared password was changed
         return False
-    return session.get("epoch") == store.get_session_epoch(conn, login)
+    if session.get("epoch") != store.get_session_epoch(conn, login):
+        return False
+    from .. import users_admin
+    sid = session.get("sid")
+    if sid and users_admin.session_ended(conn, sid):                   # «Завершить» of this one session («Пользователи → Входы»)
+        return False
+    if sid:                                                            # «last seen» of the session, not on every page
+        stamp = now_iso()
+        if str(session.get("seen", "")) < (now() - timedelta(minutes=users_admin.TOUCH_MINUTES)).isoformat(timespec="seconds"):
+            users_admin.touch(conn, sid, stamp)
+            session["seen"] = stamp
+    return True
 
 
 def author() -> str:
@@ -317,6 +328,8 @@ for _section, _endpoints in {
               "users_login_reset", "users_login_reset_revoke",     # «Сбросить вход»: the owner only (EDIT of «Пользователи»)
               "users_shop_responsible",                 # «Ответственный за заказы клиентов» (shop_cart.RESPONSIBLE_KEY)
               "users_main_name",                        # «Имя основного входа» (users.MAIN_NAME_KEY)
+              "users_card", "users_delete", "users_restore", "users_session_end", "users_sessions_end",   # the card of a person, «Удалить»,
+              "users_security", "users_shop_backup",    # the sessions, «Безопасность и входы», «Запасной» (users_admin, 2026-12-17)
               "users_sheet_label",                      # «Подпись в таблице заказов» of a person (users.SHEET_LABEL_PREF)
               "users_clients_page", "users_client_page", "users_client_save",     # the conditions of the clients
               "client_brands_save",                     # «Бренды клиента» (client_brands, 2026-12-17)
