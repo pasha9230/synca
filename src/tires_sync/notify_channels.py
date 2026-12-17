@@ -295,6 +295,13 @@ def chat_ids(conn, box, http: Transport = urllib_transport, token: str = "") -> 
             continue
         name = chat.get("title") or " ".join(p for p in (chat.get("first_name"), chat.get("last_name")) if p) or chat.get("username") or ""
         found[str(chat["id"])] = str(name)[:80]
+    try:                                                          # the panel's bot: the minute of the chats reads it (messenger_tg) and keeps who wrote
+        from . import messenger_tg
+        if token == messenger_tg._token(conn, box):
+            for key, value in messenger_tg.seen(conn).items():
+                found.setdefault(key, value)
+    except Exception:                                             # noqa: BLE001
+        pass
     return [{"id": k, "name": v} for k, v in found.items()]
 
 
