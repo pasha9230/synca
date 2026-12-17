@@ -1,0 +1,33 @@
+{# «Диски» of the client (routes_shop_wheels, b2b_wheels; the owner 2026-12-17): only the rows of b2b_wheels.row — no goods id, no
+   supplier's code, no purchase; the filters are a GET form, «В корзину» a POST form; no script #}
+{% extends "shop_base.html" %}
+{% block title %}Диски{% endblock %}
+{% block content %}
+{% include "_shop_tabs.html" %}
+<h1 class="shop-h1">Диски{% if total %} <span class="muted small">{{ total }}</span>{% endif %}</h1>
+{% if empty %}<section class="card"><div class="empty"><h3>Дисков пока нет в наличии</h3><p>Загляните позже или выберите <a href="/shop">шины</a>.</p></div></section>
+{% else %}
+<form method="get" action="/shop/wheels" class="card" style="padding:var(--s-3);margin-bottom:var(--s-3)" data-wheel-filters>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
+{% for key, label, _attr in filters %}<label class="field" style="min-width:120px"><span class="label">{{ label }}</span><select class="select" name="{{ key }}" style="min-height:44px"><option value="">Все</option>{% for v in options[key] %}<option value="{{ v }}"{% if f[key] and (f[key] == v or f[key]|replace(",", ".") == v) %} selected{% endif %}>{{ ("R" ~ v) if key == "d" else ("ET" ~ v) if key == "et" else v }}</option>{% endfor %}</select></label>
+{% endfor %}<label class="field" style="min-width:140px"><span class="label">Бренд</span><select class="select" name="b" style="min-height:44px"><option value="">Все</option>{% for v in options.b %}<option value="{{ v }}"{% if f.b and f.b|lower == v|lower %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field" style="min-width:160px"><span class="label">Поиск</span><input class="input" name="q" value="{{ f.q }}" maxlength="40" placeholder="модель, цвет" style="min-height:44px"></label>
+<label class="field" style="min-width:140px"><span class="label">Сортировка</span><select class="select" name="o" style="min-height:44px">{% for v, l in (("price", "Сначала дешевле"), ("size", "По размеру"), ("brand", "По бренду")) %}<option value="{{ v }}"{% if f.o == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+<button class="btn btn--primary" style="min-height:44px">Показать</button>{% if active %}<a class="btn btn--link-gray" style="min-height:44px" href="/shop/wheels">Сбросить</a>{% endif %}
+</div></form>
+{% if rows %}
+<div class="table-wrap table-x"><table class="table shop-wheels-table">
+<thead><tr><th>Диск</th><th>Параметры</th><th>Остаток</th><th class="num">Цена за шт.</th>{% if program %}<th class="num">Рекомендованная</th>{% endif %}<th>В корзину</th></tr></thead>
+<tbody>{% for r in rows %}<tr>
+<td class="c-name">{% if r.photo %}<img src="{{ r.photo }}" alt="" width="56" height="56" loading="lazy" style="object-fit:contain;vertical-align:middle;margin-right:8px">{% endif %}<b>{{ r.brand }}</b> {{ r.model }}{% if r.kind or r.color %}<span class="muted small" style="display:block">{{ r.kind }}{% if r.kind and r.color %} · {% endif %}{{ r.color }}</span>{% endif %}</td>
+<td>{{ r.size }}</td>
+<td>{{ r.stock }}</td>
+<td class="num"><b>{{ r.price|money }}</b></td>{% if program %}<td class="num">{% if r.rec %}{{ r.rec|money }}{% if r.gain %}<span class="muted small" style="display:block">выгода {{ r.gain|money }}</span>{% endif %}{% endif %}</td>{% endif %}
+<td><form method="post" action="/shop/wheels/cart/add" class="row" style="gap:6px;flex-wrap:nowrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}"><input type="hidden" name="next" value="{{ request.full_path if request.query_string else '/shop/wheels' }}">
+<input class="input input--num" type="number" name="qty" value="{{ r.qty }}" min="1" max="{{ r.qty_max }}" inputmode="numeric" aria-label="Количество, шт." style="width:64px;min-height:44px"><button class="btn btn--primary" style="min-height:44px">В корзину</button></form>{% if r.in_cart %}<span class="muted small">в корзине: {{ r.in_cart }}</span>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% if pager %}<nav class="pager" aria-label="Страницы">{% for n, url in pager.items() %}<a href="{{ url }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endif %}
+{% else %}<section class="card"><div class="empty"><h3>Ничего не нашлось</h3><p><a href="/shop/wheels">Сбросить фильтры</a></p></div></section>{% endif %}
+<p class="small muted">Цена — за один диск. Наличие и цену проверим ещё раз при оформлении заказа.</p>
+{% endif %}
+{% endblock %}

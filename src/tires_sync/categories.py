@@ -6,7 +6,8 @@
 2. «Куда продаём» — category × channel of «Каналы продаж», kept in channel_off of that channel (block «sections», the block «Разделы
    поставщика» of before): «tires» — every tyre off (the switch «Шины» of the channel's page, as before), «passenger» / «truck» — only the
    passenger / the commercial «C» tyres off, «wheels» — the discs off (the main Avito account: the only feed with discs). A category that is
-   off by default in a channel is switched on by the block «cat_on» (nothing yet: the discs of the client's panel come with its tab).
+   off by default in a channel is switched on by the block «cat_on»: the discs of the client's panel (b2b_wheels, the owner 2026-12-17) —
+   off until the owner ticks «Диски × Панель клиента (B2B)».
 
 A category goes to a channel only when it is on in both tables (channels.section_blocked). A category off in a channel takes its positions
 off that channel «На ОТХ» too (as «Разделы → Шины» did); a category off at a supplier keeps our own tyres lying «На ОТХ» (as a supplier
@@ -82,11 +83,20 @@ def supplier_tokens(conn) -> Set[str]:
 # --- step 2: channels -------------------------------------------------------------------------------------------------------------------
 
 def channel_has(channel: str, category: str) -> bool:
-    """Whether the channel can carry the category at all (the discs: the main Avito account only, for now)."""
+    """Whether the channel can carry the category at all (the discs: the main Avito account and the client's panel, b2b_wheels)."""
     from . import channels, connections
     if category == "wheels":
-        return channels.account_of(channel) == connections.PRIMARY_ACCOUNT
+        return channels.account_of(channel) == connections.PRIMARY_ACCOUNT or channel == channels.B2B
     return category in CATEGORIES
+
+
+def default_in(channel: str, category: str) -> bool:
+    """A category's switch in a channel nothing was saved for: as the panel sold before. The discs of the client's panel (2026-12-17) are
+    new there: off until the owner switches them on (block «cat_on»)."""
+    from . import channels
+    if category == "wheels" and channel == channels.B2B:
+        return False
+    return CATEGORIES.get(category, {}).get("default_on", False)
 
 
 def channel_cell(off: Dict[str, Set[str]], channel: str, category: str) -> Optional[bool]:
@@ -96,7 +106,7 @@ def channel_cell(off: Dict[str, Set[str]], channel: str, category: str) -> Optio
     sections = set(off.get("sections", ()))
     if category in TYRES:
         return not ({"tires", category} & sections)
-    if not CATEGORIES[category]["default_on"]:
+    if not default_in(channel, category):
         return category in set(off.get(CAT_ON, ()))
     return category not in sections
 
@@ -129,7 +139,7 @@ def applied(off: Dict[str, Set[str]], channel: str, wanted: Dict[str, bool]) -> 
     for category, on in wanted.items():
         if category in TYRES or channel_cell(off, channel, category) is None:
             continue
-        if CATEGORIES[category]["default_on"]:
+        if default_in(channel, category):
             (sections.discard if on else sections.add)(category)
         else:
             (cat_on.add if on else cat_on.discard)(category)

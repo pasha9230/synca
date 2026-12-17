@@ -170,6 +170,11 @@ def register(app) -> None:
                 continue
             on_was = cell_was and wheels_sup_was
             on_will = categories.channel_cell(new, channel, "wheels") and wheels_sup_will
+            if on_was != on_will and channel == channels.B2B:       # the client's panel (b2b_wheels): a tab, no ads
+                lines.append({"name": col["name"], "category": "Диски", "was": "вкл" if on_was else "выкл", "will": "вкл" if on_will else "выкл",
+                              "words": "вкладка «Диски» у клиентов: цена дисков Авито со скидкой уровня" if on_will
+                              else "вкладка «Диски» у клиентов скроется (заказы остаются)"})
+                continue
             if on_was != on_will:
                 ads = _wheel_ads(conn)
                 if on_was:

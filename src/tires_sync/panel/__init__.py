@@ -529,6 +529,8 @@ def create_app(config: dict) -> Flask:
     routes_receipt.register(app)
     routes_shop.register(app)
     routes_shop_b2b.register(app)
+    from . import routes_shop_wheels                  # «Диски» of the client's panel (b2b_wheels, 2026-12-17)
+    routes_shop_wheels.register(app)
     from . import routes_client_share
     routes_client_share.register(app)          # «Поделиться», «Управление ценами», the buyer's page /p/ (2026-12-08)
     routes_client_terms.register(app)

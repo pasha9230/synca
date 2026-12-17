@@ -283,6 +283,9 @@ def save_pickup(conn, login: str, value: str, label: str, now: str) -> bool:
 # ---- the order ---------------------------------------------------------------------------------------------------------------------
 
 def _client_name(item) -> str:
+    if getattr(item, "wheel", False):                         # a disc of the tab «Диски» (b2b_wheels, 2026-12-17)
+        from . import b2b_wheels
+        return b2b_wheels.name(item)
     o = item.offer
     model = " ".join((o.model_raw or "").split())
     return " ".join(("%s %s %d/%d R%d %s%s" % (item.brand_label, model, o.width, o.height, o.diameter, o.load or "", o.speed or "")).split())[:200]
@@ -291,6 +294,9 @@ def _client_name(item) -> str:
 def _item_args(conn, item, qty: int, day: str) -> dict:
     """orders.add_item for a position of the cart: the client's price; the supplier's price and terms as for any order (the unit economy);
     no fee of Avito (not sold through Avito)."""
+    if getattr(item, "wheel", False):                         # a disc (b2b_wheels): its own fields, no tyre's conditions
+        from . import b2b_wheels
+        return b2b_wheels.item_args(item, qty)
     o = item.offer
     season = economics_view.season_of(o)
     return dict(goods_id=o.goods_id, code=o.code, name=_client_name(item), brand_key=o.brand_key, season=season, diameter=o.diameter,
