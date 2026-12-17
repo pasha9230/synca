@@ -29,6 +29,7 @@
 {% set sp = shop_support() %}{% if sp.href %}<footer class="shop-support shop-foot" data-support>При возникновении вопросов: <a class="shop-support-tel" href="{{ sp.href }}">{{ sp.phone }}</a> (WhatsApp/Telegram)</footer>{% endif %}
 </div></main>
 </div>
+{% include "_msgr_dock.html" %}{# the window «Офис» of a B2B client (routes_messenger, макет 4) #}
 {% include "_tour.html" %}
 {% else %}
 <main class="auth"><div class="auth-card">

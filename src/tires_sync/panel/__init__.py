@@ -498,6 +498,8 @@ def create_app(config: dict) -> Flask:
     routes_calendar.register(app)
     from . import routes_team                                          # «Сообщения»: the inner chats of the team (team_chat, №82)
     routes_team.register(app)
+    from . import routes_messenger                                     # «Чаты → Точки / Клиенты B2B» and the window (messenger, 2026-12-17)
+    routes_messenger.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
     from . import routes_tiktak                                        # «Тик-Так»: own automations (tiktak, 2026-12-08)

@@ -1,0 +1,7 @@
+{# The B2B client's dialog with the office (routes_messenger): the page the icon opens without JS #}
+{% extends "shop_base.html" %}
+{% block title %}Чат с офисом{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Чат с офисом</h1><p class="sub">Вопросы по заказам, оплате и подбору — ответим здесь.</p></div></header>
+<div class="card">{% include "_msgr_box.html" %}</div>
+{% endblock %}

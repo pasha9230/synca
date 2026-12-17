@@ -1,0 +1,4 @@
+{# The tabs of «Чаты» (routes_messenger.TABS, макет 4): Авито / Бот / Точки / Клиенты B2B / Все; the office only #}
+{% if current_user().role not in ("point", "client") %}{% set mc = msgr_counts() %}{% set bu = bot_unread() if bot_unread is defined else 0 %}
+<link rel="stylesheet" href="{{ url_for('static', filename='messenger.css') }}">
+<nav class="mg-tabs" aria-label="Чаты">{% for key, label, href in msgr_tabs %}{% set n = bu if key == "bot" else mc.get(key, 0) if key != "avito" else 0 %}<a class="mg-tab{% if chats_tab == key %} is-active{% endif %}" href="{{ href }}"{% if chats_tab == key %} aria-current="page"{% endif %}>{{ label }}{% if n %} <b class="sb-count sb-count--red">{{ n }}</b>{% endif %}</a>{% endfor %}</nav>{% endif %}

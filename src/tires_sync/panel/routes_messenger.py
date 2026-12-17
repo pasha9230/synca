@@ -1,0 +1,336 @@
+"""«Чаты → Точки / Клиенты B2B» and the window of a point and of a B2B client (messenger.py, макет 4, the owner 2026-12-17).
+
+The office (section «Чаты», never a point nor a client): /chats/points, /chats/clients, /chats/all — the dialogs; /chats/m/<id> — one open.
+A point (its own point only, «Работать как точка» too): /my-point/messenger. A client (its own only): /shop/messenger. The icon at the bottom
+left of their panels opens the window (messenger.js: no reload, a look every few seconds); without JS the link opens the page itself.
+A dialog that is not one's own answers 404, as one that is not there."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from urllib.parse import quote
+
+from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
+
+from .. import messenger as ms, users
+from .common import can, current_user, get_conn, login_required, own_point
+from .routes_orders import local_iso
+
+TABS = (("avito", "Авито", "/chats"), ("bot", "Бот", "/chats/bot"), ("point", "Точки", "/chats/points"), ("client", "Клиенты B2B", "/chats/clients"),
+        ("all", "Все", "/chats/all"))
+EVERY = 5                                           # seconds between the looks of messenger.js
+
+
+def _office() -> bool:
+    return current_user()["role"] not in ("point", "client") and can("chats")
+
+
+def _wants_json() -> bool:
+    return request.headers.get("X-Requested-With") == "fetch"
+
+
+def _upload():
+    upload = request.files.get("file")
+    data = upload.read(ms.FILE_MAX + 1) if upload and upload.filename else b""
+    return (upload.filename if upload else ""), data
+
+
+def _file_response(found: dict) -> Response:
+    return Response(found["data"], mimetype=found["mime"], headers={
+        "Content-Disposition": "inline; filename*=UTF-8''%s" % quote(found["name"]),
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"})
+
+
+# ---- the side of the point and of the client ---------------------------------------------------------------------------------------------
+
+def _their_chat():
+    """(the dialog, the viewer «point» / «client», the base address) of the person signed in; (None, …) — not a point nor a client."""
+    user, conn, now = current_user(), get_conn(), local_iso()
+    if user["role"] == "client":
+        return ms.client_chat(conn, user["login"], now), "client", "/shop/messenger"
+    if user["role"] == "point":
+        return ms.point_chat(conn, own_point(), now), "point", "/my-point/messenger"
+    return None, "", ""
+
+
+def dock():
+    """The icon of the window (base.html, shop_base.html): None — no window for this person (the office, a B2B client's own point)."""
+    try:
+        row, viewer, base = _their_chat()
+        if row is None:
+            return None
+        conn = get_conn()
+        return {"base": base, "viewer": viewer, "unread": ms.unread_for(conn, row, current_user()["login"], "office", local_iso()),
+                "quick": ms.QUICK[viewer], "every": EVERY}
+    except Exception:                                   # the menu never breaks a page
+        return None
+
+
+def office_counts() -> dict:
+    """The digits of the tabs of «Чаты» and of the menu."""
+    try:
+        if not _office():
+            return {}
+        return ms.office_counts(get_conn(), current_user()["login"], local_iso())
+    except Exception:
+        return {}
+
+
+def feed_office(conn, login: str) -> list:
+    if not _office():
+        return []
+    return [{k: v for k, v in i.items() if k not in ("id", "at")} for i in ms.feed_office(conn, login, local_iso())]
+
+
+def feed_point(conn, login: str) -> list:
+    if current_user()["role"] != "point":
+        return []
+    row = ms.point_chat(conn, own_point(), local_iso())
+    return [{k: v for k, v in i.items() if k != "at"} for i in ms.feed_them(conn, row, login, local_iso(), "/my-point/messenger")]
+
+
+def bell_items(conn) -> list:
+    """The rows of the bell (/alerts/feed): the unread dialogs (the office) or the office's message (a point)."""
+    login, now = current_user()["login"], local_iso()
+    short_dt = current_app.jinja_env.filters["short_dt"]
+    if _office():
+        found = ms.feed_office(conn, login, now)
+    elif current_user()["role"] == "point":
+        found = ms.feed_them(conn, ms.point_chat(conn, own_point(), now), login, now, "/my-point/messenger")
+    else:
+        found = []
+    return [{"id": i["key"], "order_id": "", "level": "yellow", "client": "", "title": i["title"], "text": i["text"], "action": "Ответить в чате",
+             "details": "", "more": 0, "at": short_dt(i["at"]), "href": i["href"]} for i in found]
+
+
+def _their_page(template: str):
+    row, viewer, base = _their_chat()
+    if row is None:
+        abort(404)
+    conn, me = get_conn(), current_user()["login"]
+    msgs = ms.messages(conn, row["id"])
+    ms.mark_read(conn, row, me)
+    return render_template(template, rows=ms.view_rows(conn, row, msgs, viewer, me), last=msgs[-1]["id"] if msgs else 0, base=base,
+                           quick=ms.QUICK[viewer], viewer=viewer, every=EVERY)
+
+
+def _their_messages():
+    row, viewer, base = _their_chat()
+    if row is None:
+        abort(404)
+    conn, me = get_conn(), current_user()["login"]
+    msgs = ms.messages(conn, row["id"], after=max(request.args.get("after", 0, type=int), 0))
+    if request.args.get("seen") == "1":
+        ms.mark_read(conn, row, me)
+    html = render_template("_msgr_messages.html", rows=ms.view_rows(conn, row, msgs, viewer, me), file_base=base + "/file")
+    return jsonify({"html": html, "last": msgs[-1]["id"] if msgs else 0, "unread": ms.unread_for(conn, row, me, "office", local_iso())})
+
+
+def _their_send():
+    row, viewer, base = _their_chat()
+    if row is None:
+        abort(404)
+    name, data = _upload()
+    body = request.form.get("quick") or request.form.get("body", "")
+    try:
+        msg_id = ms.send(get_conn(), row, current_user()["login"], "them", body, local_iso(), filename=name, data=data,
+                         order=request.form.get("order", ""))
+    except ms.MessengerError as err:
+        if _wants_json():
+            return jsonify({"ok": False, "error": str(err)}), 400
+        flash(str(err), "error")
+        return redirect(base)
+    if _wants_json():
+        return jsonify({"ok": True, "id": msg_id})
+    return redirect("%s#m%d" % (base, msg_id))
+
+
+def _their_file(file_id):
+    row, viewer, base = _their_chat()
+    found = ms.file_of(get_conn(), file_id)
+    if row is None or found is None or found["chat_id"] != row["id"]:
+        abort(404)
+    return _file_response(found)
+
+
+# ---- the office ------------------------------------------------------------------------------------------------------------------------
+
+def _office_chat(chat_id) -> dict:
+    if not _office():
+        abort(403)
+    conn = get_conn()
+    row = ms.chat(conn, chat_id)
+    if row is None or not ms.alive(conn, row):
+        abort(404)
+    return row
+
+
+def _recent_orders(conn, row: dict) -> list:
+    """«Заказы» beside the dialog: the other side's newest orders (no prices)."""
+    if row["kind"] == "point":
+        ids = [r[0] for r in conn.execute("SELECT id FROM order_card WHERE point_id = ? ORDER BY id DESC LIMIT 5", (row["point_id"],))]
+    else:
+        ids = [r[0] for r in conn.execute("SELECT order_id FROM shop_order WHERE login = ? ORDER BY order_id DESC LIMIT 5", (row["client_login"],))]
+    return [v for v in (ms.order_view(conn, i, "office") for i in ids) if v]
+
+
+def _office_page(tab: str, chat_id=None):
+    if not _office():
+        abort(403)
+    conn, me, now = get_conn(), current_user()["login"], local_iso()
+    show, q = request.args.get("show", ""), request.args.get("q", "")[:60]
+    opened = None
+    if chat_id is not None:
+        row = _office_chat(chat_id)
+        tab = tab if tab == "all" else row["kind"]
+        msgs = ms.messages(conn, row["id"])
+        ms.mark_read(conn, row, me)
+        from .. import tasks
+        from ..order_notify import get_owner_login
+        resp = ms.responsible_of(conn, row)
+        opened = dict(row, name=ms.name_of(conn, row), rows=ms.view_rows(conn, row, msgs, "office", me), last=msgs[-1]["id"] if msgs else 0,
+                      responsible_now=resp, default_name=users.person_name(conn, resp, "") or "администратор", people=len(ms.their_logins(conn, row)), orders=_recent_orders(conn, row),
+                      staff=[(login, users.person_name(conn, login, "")) for login in sorted(tasks.office(conn, get_owner_login(conn))) if login],
+                      methods=ms.methods_of(conn, row["client_login"]) if row["kind"] == "client" else [],
+                      write=can("chats", "edit"))
+    rows = ms.office_list(conn, me, now, tab, show, q)
+    return render_template("chats_msgr.html", rows=rows, tab=tab, show=show, q=q, opened=opened, quick=ms.QUICK["office"], every=EVERY,
+                           counts=ms.office_counts(conn, me, now))
+
+
+def register(app) -> None:
+    app.jinja_env.globals.update(msgr_dock=dock, msgr_counts=office_counts, msgr_tabs=TABS)
+
+    @app.route("/chats/points")
+    @login_required
+    def msgr_points():
+        return _office_page("point")
+
+    @app.route("/chats/clients")
+    @login_required
+    def msgr_clients():
+        return _office_page("client")
+
+    @app.route("/chats/all")
+    @login_required
+    def msgr_all():
+        return _office_page("all")
+
+    @app.route("/chats/m/<int:chat_id>")
+    @login_required
+    def msgr_chat(chat_id):
+        return _office_page(request.args.get("tab", ""), chat_id)
+
+    @app.route("/chats/m/<int:chat_id>/messages")
+    @login_required
+    def msgr_messages(chat_id):
+        row = _office_chat(chat_id)
+        conn, me = get_conn(), current_user()["login"]
+        msgs = ms.messages(conn, row["id"], after=max(request.args.get("after", 0, type=int), 0))
+        if request.args.get("seen") == "1":
+            ms.mark_read(conn, row, me)
+        html = render_template("_msgr_messages.html", rows=ms.view_rows(conn, row, msgs, "office", me), file_base="/chats/m/file")
+        return jsonify({"html": html, "last": msgs[-1]["id"] if msgs else 0, "seen": ms.their_seen(conn, row),
+                        "counts": ms.office_counts(conn, me, local_iso())})
+
+    @app.route("/chats/m/<int:chat_id>/send", methods=["POST"])
+    @login_required
+    def msgr_send(chat_id):
+        row = _office_chat(chat_id)
+        name, data = _upload()
+        body = request.form.get("quick") or request.form.get("body", "")
+        try:
+            msg_id = ms.send(get_conn(), row, current_user()["login"], "office", body, local_iso(), filename=name, data=data,
+                             order=request.form.get("order", ""))
+        except ms.MessengerError as err:
+            if _wants_json():
+                return jsonify({"ok": False, "error": str(err)}), 400
+            flash(str(err), "error")
+            return redirect("/chats/m/%d" % chat_id)
+        if _wants_json():
+            return jsonify({"ok": True, "id": msg_id})
+        return redirect("/chats/m/%d#m%d" % (chat_id, msg_id))
+
+    @app.route("/chats/m/<int:chat_id>/responsible", methods=["POST"])
+    @login_required
+    def msgr_responsible(chat_id):
+        row = _office_chat(chat_id)
+        try:
+            ms.set_responsible(get_conn(), row, request.form.get("login", ""), current_user()["login"], local_iso())
+        except ms.MessengerError as err:
+            flash(str(err), "error")
+            return redirect("/chats/m/%d" % chat_id)
+        flash("Ответственный сохранён.", "ok")
+        return redirect("/chats/m/%d" % chat_id)
+
+    @app.route("/chats/m/<int:chat_id>/task", methods=["POST"])
+    @login_required
+    def msgr_task(chat_id):
+        """«Создать задачу из сообщения»: to the dialog's responsible (or oneself), in two hours, the message as its note."""
+        row = _office_chat(chat_id)
+        conn, me, now = get_conn(), current_user()["login"], local_iso()
+        from .. import tasks
+        from ..order_notify import get_owner_login
+        msg = conn.execute("SELECT body, order_id FROM team_message WHERE id = ? AND chat_id = ?", (request.form.get("msg", 0, type=int), row["id"])).fetchone()
+        note = (msg[0] if msg else "") or ""
+        due = (datetime.fromisoformat(now[:19]) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
+        try:
+            tasks.add(conn, kind="other", title="Чат: %s" % ms.name_of(conn, row), due_at=due, note=note.replace("\n", " ")[:200], now=now,
+                      author=me, assignee=ms.responsible_of(conn, row) or me, owner_login=get_owner_login(conn),
+                      order_id=msg[1] if msg and msg[1] else None)
+        except tasks.TaskError as err:
+            flash(str(err), "error")
+            return redirect("/chats/m/%d" % chat_id)
+        flash("Задача поставлена: %s." % users.person_name(conn, ms.responsible_of(conn, row) or me, ""), "ok")
+        return redirect("/chats/m/%d" % chat_id)
+
+    @app.route("/chats/m/file/<int:file_id>")
+    @login_required
+    def msgr_file(file_id):
+        if not _office():
+            abort(403)
+        found = ms.file_of(get_conn(), file_id)
+        if found is None:
+            abort(404)
+        return _file_response(found)
+
+    # the point
+    @app.route("/my-point/messenger")
+    @login_required
+    def mypoint_msgr():
+        return _their_page("msgr_point.html")
+
+    @app.route("/my-point/messenger/messages")
+    @login_required
+    def mypoint_msgr_messages():
+        return _their_messages()
+
+    @app.route("/my-point/messenger/send", methods=["POST"])
+    @login_required
+    def mypoint_msgr_send():
+        return _their_send()
+
+    @app.route("/my-point/messenger/file/<int:file_id>")
+    @login_required
+    def mypoint_msgr_file(file_id):
+        return _their_file(file_id)
+
+    # the B2B client
+    @app.route("/shop/messenger")
+    @login_required
+    def shop_msgr():
+        return _their_page("msgr_shop.html")
+
+    @app.route("/shop/messenger/messages")
+    @login_required
+    def shop_msgr_messages():
+        return _their_messages()
+
+    @app.route("/shop/messenger/send", methods=["POST"])
+    @login_required
+    def shop_msgr_send():
+        return _their_send()
+
+    @app.route("/shop/messenger/file/<int:file_id>")
+    @login_required
+    def shop_msgr_file(file_id):
+        return _their_file(file_id)

@@ -1,0 +1,10 @@
+{# The point's dialog with the office (routes_messenger): the page the icon opens without JS #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block body_class %}pt-ui mg-page{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endblock %}
+{% block title %}Чат с офисом · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Чат с офисом</h1><p class="sub">Один общий диалог точки и офиса: пишет любой сотрудник точки, видно, кто написал.</p></div></header>
+<div class="card">{% include "_msgr_box.html" %}</div>
+{% endblock %}

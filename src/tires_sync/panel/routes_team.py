@@ -104,6 +104,9 @@ def register(app) -> None:
     @app.route("/team/<int:chat_id>")
     @login_required
     def team_chat_page(chat_id):
+        row = tc.chat(get_conn(), chat_id)
+        if row is not None and row["kind"] == "point":          # «Администраторы ↔ точка» lives in «Чаты → Точки» since 2026-12-17
+            return redirect("/my-point/messenger" if own_point() is not None else "/chats/m/%d" % row["id"])
         return _page(chat_id)
 
     @app.route("/team/<int:chat_id>/messages")

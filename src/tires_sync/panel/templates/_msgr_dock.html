@@ -1,0 +1,6 @@
+{# The icon at the bottom left of a point's and a B2B client's panel (макет 4): the link opens the page; messenger.js opens the window instead #}
+{% set dk = msgr_dock() %}{% if dk and not request.path.startswith(dk.base) %}
+<link rel="stylesheet" href="{{ url_for('static', filename='messenger.css') }}">
+<a class="mg-dock" href="{{ dk.base }}" data-msgr-dock="{{ dk.base }}" data-every="{{ dk.every }}" title="Чат с офисом" aria-label="Чат с офисом{% if dk.unread %}: непрочитанных {{ dk.unread }}{% endif %}"><span aria-hidden="true">💬</span><span class="mg-dock-label">Офис</span><b class="mg-dock-n" data-msgr-n{% if not dk.unread %} hidden{% endif %}>{{ dk.unread }}</b></a>
+<div class="mg-pop" data-msgr-pop hidden role="dialog" aria-label="Чат с офисом"><button type="button" class="mg-pop-x" data-msgr-close aria-label="Закрыть">✕</button><div data-msgr-body><p class="muted small">Загружаю…</p></div></div>
+<script src="{{ url_for('static', filename='messenger.js') }}"></script>{% endif %}
