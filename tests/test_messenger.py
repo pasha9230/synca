@@ -100,7 +100,7 @@ def test_point_feed_and_bell(tmp_path):
 def test_client_dialog_isolated(tmp_path):
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
     s1, s2 = as_user(app, conn, "shop1"), as_user(app, conn, "shop2")
-    assert 'data-msgr-dock="/shop/messenger"' in s1.get("/shop").get_data(as_text=True)
+    assert 'class="mg-dock" href="/shop/messenger"' in s1.get("/shop").get_data(as_text=True)      # a plain link: no script on the catalog
     resp = s1.post("/shop/messenger/send", data={"csrf": "tok", "body": "Счёт готов?", "file": (io.BytesIO(PNG), "фото.png")},
                    content_type="multipart/form-data")
     assert resp.status_code == 302
@@ -217,9 +217,10 @@ def test_client_window_scripts_allowed(tmp_path):
     """The client's strict CSP: no outside pictures, our own messenger.js let in where the icon or the dialog is."""
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
     s1 = as_user(app, conn, "shop1")
-    for url in ("/shop/messenger", "/shop"):
-        csp = s1.get(url).headers["Content-Security-Policy"]
-        assert "script-src 'self'" in csp and "default-src 'none'" in csp, url
+    csp = s1.get("/shop/messenger").headers["Content-Security-Policy"]
+    assert "script-src 'self'" in csp and "default-src 'none'" in csp
+    shop = s1.get("/shop").get_data(as_text=True)                # the catalog: the icon is a plain link, never our script
+    assert "messenger.js" not in shop and "data-msgr-dock" not in shop and 'href="/shop/messenger"' in shop
     assert "messenger.js" in s1.get("/shop/messenger").get_data(as_text=True)
 
 

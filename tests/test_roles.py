@@ -441,6 +441,7 @@ def test_the_forms_of_the_client_are_only_the_own_password():
                        "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order",  # its prices,
                        # its buyers' requests (2026-12-08: routes_client_share)
                        "shop_calc",                                                           # «Шинный калькулятор» (GET only, 2026-12-08)
+                       "shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file",  # «Чат с офисом» (routes_messenger, 2026-12-17)
                        "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",            # «Выдача», «Доход» of a B2B client (2026-12-10)
                        "shop_order_cancel",                                                   # its own early order cancelled (the owner 2026-10-31)
                        "shop_columns",                                                        # «Колонки» of its own table (the owner 2026-11-09)

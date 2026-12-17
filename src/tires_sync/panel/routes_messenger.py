@@ -59,9 +59,6 @@ def dock():
         if row is None:
             return None
         conn = get_conn()
-        if viewer == "client":
-            from flask import g
-            g.shop_script = True                            # the client's strict CSP lets our own messenger.js in (panel/__init__)
         return {"base": base, "viewer": viewer, "unread": ms.unread_for(conn, row, current_user()["login"], "office", local_iso()),
                 "quick": ms.QUICK[viewer], "every": EVERY}
     except Exception:                                   # the menu never breaks a page
