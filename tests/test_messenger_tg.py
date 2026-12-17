@@ -226,3 +226,36 @@ def test_group_chat_and_owner_inbox_kept(tmp_path):
     assert not conn.execute("SELECT 1 FROM team_message WHERE side = 'office'").fetchone()
     kept = mt.take_kept(conn)
     assert [u["message"]["text"] for u in kept] == ["Список задач владельца"] and mt.take_kept(conn) == []
+
+
+def test_switched_off_never_sends_the_past_later(tmp_path):
+    app, owner, conn, box, row = tg_setup(tmp_path)
+    http = FakeTg()
+    mt.notify_tick(conn, box, NOW, http)
+    ms.save_settings(conn, 10, 18, "", False, NOW, "owner")
+    ms.send(conn, row, "pa", "them", "Пока выключено", NOW)
+    mt.notify_tick(conn, box, NOW, http)
+    ms.save_settings(conn, 10, 18, "", True, NOW, "owner")
+    assert mt.notify_tick(conn, box, NOW, http) == 0 and not http.sent()
+
+
+def test_inbox_skips_what_the_polling_read():
+    from tires_sync import notify
+
+    def update(uid, text):
+        return {"update_id": uid, "message": {"message_id": uid, "chat": {"id": 555}, "from": {"id": 555}, "text": text}}
+    http = FakeTg()
+    http.updates = [update(5, "уже прочитано опросом"), update(6, "новое")]
+    got = notify.read_inbox(TOKEN, "555", http=http, kept=[update(5, "уже прочитано опросом")], skip_upto=5)
+    assert [m["text"] for m in got["messages"]] == ["уже прочитано опросом", "новое"]
+
+
+def test_photo_after_answer_button_is_not_taken(tmp_path):
+    app, owner, conn, box, row = tg_setup(tmp_path)
+    conn.execute("INSERT INTO msgr_tg_wait (tg_chat, chat_id, login, until) VALUES (?, ?, 'lena', '2026-12-17T11:10:00')", (LENA_TG, row["id"]))
+    conn.execute("INSERT INTO msgr_tg (tg_chat, tg_msg, chat_id, login, at) VALUES (?, 1, ?, 'lena', ?)", (LENA_TG, row["id"], NOW))
+    conn.commit()
+    photo = {"update_id": 1, "message": {"message_id": 70, "chat": {"id": int(LENA_TG), "type": "private"}, "from": {"id": int(LENA_TG)},
+                                         "photo": [{"file_id": "P"}]}}
+    assert mt.take(conn, box, photo, NOW, FakeTg(), TOKEN) is False
+    assert conn.execute("SELECT COUNT(*) FROM msgr_tg_wait").fetchone()[0] == 1

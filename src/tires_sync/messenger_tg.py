@@ -50,7 +50,7 @@ def chats_of(conn, login: str) -> List[str]:
         owner_chat = str(connections.get_config(conn, "telegram", 0).get("chat_id") or "").strip()
         if owner_chat and owner_chat not in found:
             found.append(owner_chat)
-    return found
+    return [c for c in found if c.isdigit()]                # a person's own chat only: a group (a minus) never gets the texts
 
 
 def can_answer(conn, login: str) -> bool:
@@ -153,10 +153,12 @@ def notify_tick(conn, box, now: str, http: Transport = urllib_transport) -> int:
 
 
 def _notify(conn, box, now: str, http: Transport) -> int:
-    if not ms.settings(conn)["tg"]:
-        return 0
     upto = store.get_state(conn, UPTO)
     top = conn.execute("SELECT COALESCE(MAX(id), 0) FROM team_message").fetchone()[0]
+    if not ms.settings(conn)["tg"]:                         # switched off: what is written meanwhile is never sent later
+        if upto is not None and upto != str(top):
+            store.set_state(conn, UPTO, str(top))
+        return 0
     if upto is None:                                        # the first look: only the new from now on, never the past
         store.set_state(conn, UPTO, str(top))
         return 0
@@ -276,9 +278,9 @@ def _take(conn, update: dict, now: str, http: Transport, token: str) -> bool:
         _say(http, token, tg_chat, "Отменено.")
         return True
     if target is None:
+        if waiting is None or not text.strip():             # a photo or a file after «Ответить»: not an answer, left to the others
+            return False
         target = waiting
-    if target is None:
-        return False
     conn.execute("DELETE FROM msgr_tg_wait WHERE tg_chat = ?", (tg_chat,))
     conn.commit()
     chat_id, login = target
@@ -371,8 +373,20 @@ def _poll(conn, box, now: str, http: Transport) -> int:
         return 0
     taken = 0
     for update in sorted(updates, key=lambda u: u["update_id"]):
-        if take(conn, box, update, now, http, token):
-            taken += 1
-        else:
-            _keep(conn, update)
+        try:                                                # one bad update never loses the rest of the batch
+            if take(conn, box, update, now, http, token):
+                taken += 1
+            else:
+                _keep(conn, update)
+        except Exception as err:                            # noqa: BLE001
+            conn.rollback()
+            print("предупреждение: обновление Telegram %s пропущено (%s)" % (update.get("update_id"), type(err).__name__), file=sys.stderr)
     return taken
+
+
+def read_upto(conn) -> int:
+    """The last update_id the polling has read (telegram-inbox skips them: they are in KEPT or were answers)."""
+    try:
+        return int(store.get_state(conn, OFFSET) or 0)
+    except ValueError:
+        return 0

@@ -3020,8 +3020,10 @@ def _cmd_telegram_inbox(args) -> int:
     if not chat_id or not token:
         raise ValueError("Telegram не настроен: нужны токен бота и chat_id в «Подключения»")
     try:
-        from . import messenger_tg                                 # the owner's messages the minute of the chats read (messenger_tg)
-        got = notify.read_inbox(token, chat_id, http=_http(), download_to=args.save_to or None, kept=messenger_tg.take_kept(conn))
+        from . import messenger_tg                                 # first the answers go to the dialogs, the rest is kept (messenger_tg)
+        messenger_tg.poll_tick(conn, box, moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds"), _http())
+        got = notify.read_inbox(token, chat_id, http=_http(), download_to=args.save_to or None, kept=messenger_tg.take_kept(conn),
+                                skip_upto=messenger_tg.read_upto(conn))
     except notify.NotifyError as err:
         raise ValueError(str(err)) from None
     print("сообщений от вас: %d, чужих проигнорировано: %d" % (len(got["messages"]), got["ignored"]))
