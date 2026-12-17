@@ -23,8 +23,8 @@ def _me() -> str:
 
 def _chat_or_404(conn, chat_id) -> dict:
     row = tc.chat(conn, chat_id)
-    if row is None or not tc.is_member(conn, row, _me(), _main()):
-        abort(404)
+    if row is None or row["kind"] not in ("direct", "group") or not tc.is_member(conn, row, _me(), _main()):
+        abort(404)                                       # the dialogs of the points live in «Чаты → Точки» (routes_messenger) since 2026-12-17
     return row
 
 

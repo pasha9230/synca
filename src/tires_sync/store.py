@@ -1562,6 +1562,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "team_message", "side", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "team_message", "order_id", "INTEGER")
     _add_column(conn, "team_file", "expired_at", "TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS team_chat_client ON team_chat (client_login) WHERE kind = 'client'")   # one dialog a client
     if conn.execute("SELECT 1 FROM team_message m JOIN team_chat c ON c.id = m.chat_id WHERE m.side = '' AND c.kind = 'point' LIMIT 1").fetchone():
         # the old messages of «Администраторы ↔ точка»: written by a point's manager — the point's side, else the office's (once)
         conn.execute("UPDATE team_message SET side = CASE WHEN author IN (SELECT login FROM panel_user_role WHERE role = 'point') "

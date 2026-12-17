@@ -39,6 +39,14 @@
           if (stay) toBottom(list);
         }
         counts(data);
+        if (data.seen) {                          // the office: «✓✓» of its messages the other side has read
+          list.querySelectorAll(".mg-msg.is-mine").forEach(function (m) {
+            var meta = m.querySelector(".mg-meta");
+            if (Number(m.getAttribute("data-msg")) <= data.seen && meta && !meta.querySelector(".mg-read")) {
+              var r = document.createElement("span"); r.className = "mg-read"; r.title = "Прочитано"; r.textContent = " ✓✓"; meta.appendChild(r);
+            }
+          });
+        }
       }).catch(function () { /* no connection: the next look tries again */ }).then(function () { busy = false; });
     }
     var timer = setInterval(pull, every);

@@ -1321,7 +1321,6 @@ def _cmd_orders_tick(args) -> int:
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
     _km_auto(conn, args.key_file)
-    _messenger_wait(conn)
     _messenger_clean(conn)
     return 0
 

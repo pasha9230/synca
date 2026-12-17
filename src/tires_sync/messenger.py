@@ -79,10 +79,9 @@ def ensure(conn, now: str) -> None:
     made = False
     for login in _clients(conn):
         if login not in have:
-            conn.execute("INSERT INTO team_chat (kind, title, client_login, created_at, created_by, last_at) VALUES ('client', '', ?, ?, 'server', '')",
-                         (login, now))
-            made = True
-    if made or conn.in_transaction:
+            made = conn.execute("INSERT OR IGNORE INTO team_chat (kind, title, client_login, created_at, created_by, last_at) "
+                                "VALUES ('client', '', ?, ?, 'server', '')", (login, now)).rowcount > 0 or made
+    if made:
         conn.commit()
 
 
@@ -161,24 +160,27 @@ def set_responsible(conn, row: dict, login: str, author: str, now: str) -> None:
     login = str(login or "").strip()
     if login and not _staff(conn, login):
         raise MessengerError("Ответственный: выберите сотрудника офиса.")
+    to = login or default_responsible(conn, row)
     conn.execute("UPDATE team_chat SET responsible = ? WHERE id = ?", (login, row["id"]))
     conn.execute("INSERT INTO team_log (chat_id, at, author, action, target, detail) VALUES (?,?,?,?,?,?)",
                  (row["id"], now, author, "responsible", login, ""))
-    if row["wait_task"] and login:                          # the open task «Ответить» goes to the new responsible
-        conn.execute("UPDATE callback_task SET assignee = ? WHERE id = ? AND done_at IS NULL AND cancelled_at IS NULL", (login, row["wait_task"]))
+    if row["wait_task"] and to:                             # the open task «Ответить» goes to the new responsible (or the default one)
+        conn.execute("UPDATE callback_task SET assignee = ? WHERE id = ? AND done_at IS NULL AND cancelled_at IS NULL", (to, row["wait_task"]))
     conn.commit()
 
 
 # ---- orders of the other side ------------------------------------------------------------------------------------------------------------
 
-def _order_by_number(conn, number: str) -> Optional[int]:
+def _orders_by_number(conn, number: str) -> List[int]:
+    """The orders a typed number may name: WebMIM's number (a chain or a record of ОТХ share it: every one, the newest first), then the
+    panel's own number."""
     number = str(number or "").strip().lstrip("№").strip()
     if not number:
-        return None
-    row = conn.execute("SELECT id FROM order_card WHERE webmim_number = ? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
-    if row is None and number.isdigit() and len(number) <= 9:
-        row = conn.execute("SELECT id FROM order_card WHERE id = ?", (int(number),)).fetchone()
-    return row[0] if row else None
+        return []
+    found = [r[0] for r in conn.execute("SELECT id FROM order_card WHERE webmim_number = ? ORDER BY id DESC", (number,))]
+    if number.isdigit() and len(number) <= 9:
+        found += [r[0] for r in conn.execute("SELECT id FROM order_card WHERE id = ?", (int(number),))]
+    return found
 
 
 def own_order(conn, row: dict, order_id) -> bool:
@@ -203,13 +205,13 @@ def find_order(conn, row: dict, number: str) -> Optional[int]:
     """«№ заказа» typed in the composer: the order, only if it is the other side's (else an error)."""
     if not str(number or "").strip():
         return None
-    found = _order_by_number(conn, number)
-    if found is None or not own_order(conn, row, found):
+    found = next((i for i in _orders_by_number(conn, number) if own_order(conn, row, i)), None)
+    if found is None:
         raise MessengerError("Заказ %s не найден среди заказов %s." % (str(number).strip()[:20], "этой точки" if row["kind"] == "point" else "этого клиента"))
     return found
 
 
-def order_view(conn, order_id, viewer: str) -> Optional[dict]:
+def order_view(conn, order_id, viewer: str, client_login: str = "") -> Optional[dict]:
     """The card of an order in a message: the number, the stage as the viewer knows it, the tyres (name × qty) — never a price.
     viewer: «office», «point», «client»."""
     card = conn.execute("SELECT c.id, c.webmim_number, COALESCE(s.name, ''), COALESCE(s.code, ''), c.point_id FROM order_card c "
@@ -222,7 +224,8 @@ def order_view(conn, order_id, viewer: str) -> Optional[dict]:
     if viewer == "client":
         from . import shop_cart
         stage = shop_cart.STATUS.get(card[3], shop_cart.STATUS_OTHER)
-        href = "/shop/orders/%d" % card[0] if conn.execute("SELECT 1 FROM shop_order WHERE order_id = ?", (card[0],)).fetchone() else ""
+        href = "/shop/orders/%d" % card[0] if conn.execute("SELECT 1 FROM shop_order WHERE order_id = ? AND login = ?",
+                                                           (card[0], client_login)).fetchone() else ""
     return {"id": card[0], "label": str(card[1] or card[0]), "stage": stage, "href": href,
             "tyres": ", ".join("%s ×%d" % (n, q) for n, q in items)}
 
@@ -316,7 +319,7 @@ def view_rows(conn, row: dict, msgs: List[dict], viewer: str, me: str) -> List[d
             who = "Офис · %s" % who.split()[0] if who else "Офис"
         mine = m["author"] == me if m["side"] == ("office" if office else "them") else False
         out.append(dict(m, who=who, mine=m["side"] == ("office" if office else "them"), own=mine, html=render(conn, m["body"], office),
-                        order=order_view(conn, m["order_id"], viewer) if m["order_id"] else None,
+                        order=order_view(conn, m["order_id"], viewer, row["client_login"]) if m["order_id"] else None,
                         read=office and m["side"] == "office" and seen >= m["id"]))
     return out
 
@@ -470,10 +473,17 @@ def wait_tick(conn, now: str) -> int:
         if not alive(conn, row) or datetime.fromisoformat(now[:19]) < answer_due(row["wait_since"]):
             continue
         last = conn.execute("SELECT body FROM team_message WHERE chat_id = ? AND side = 'them' ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+        if conn.execute("UPDATE team_chat SET wait_task = -1 WHERE id = ? AND wait_task IS NULL", (row["id"],)).rowcount != 1:
+            conn.commit()                                   # another run has taken this wait
+            continue
         who = responsible_of(conn, row) or order_notify.get_owner_login(conn)
         title = ("Ответить в чате: %s" if row["kind"] == "point" else "Ответить в чате клиенту «%s»") % name_of(conn, row)
-        task_id = tasks.add(conn, kind="other", title=title, due_at=now[:16], note=((last[0] if last else "") or "[файл]").replace("\n", " ")[:200],
-                            now=now, author="server", assignee=who, owner_login=order_notify.get_owner_login(conn), commit=False)
+        try:
+            task_id = tasks.add(conn, kind="other", title=title, due_at=now[:16], note=((last[0] if last else "") or "[файл]").replace("\n", " ")[:200],
+                                now=now, author="server", assignee=who, owner_login=order_notify.get_owner_login(conn), commit=False)
+        except Exception:
+            conn.rollback()                                 # the claim goes back: the next run tries again
+            raise
         conn.execute("UPDATE team_chat SET wait_task = ? WHERE id = ?", (task_id, row["id"]))
         conn.commit()
         made += 1

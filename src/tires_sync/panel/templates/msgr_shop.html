@@ -2,6 +2,8 @@
 {% extends "shop_base.html" %}
 {% block title %}Чат с офисом{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='messenger.css') }}">
 <header class="page-head"><div><h1>Чат с офисом</h1><p class="sub">Вопросы по заказам, оплате и подбору — ответим здесь.</p></div></header>
 <div class="card">{% include "_msgr_box.html" %}</div>
+<script src="{{ url_for('static', filename='messenger.js') }}"></script>
 {% endblock %}

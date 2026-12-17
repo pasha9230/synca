@@ -211,3 +211,36 @@ def test_b2b_client_point_has_no_point_dialog(tmp_path):
     at_pickup = card(conn, beta, "5550010")
     assert ms.own_order(conn, ms.client_chat(conn, "shop1", NOW), at_pickup)
     assert not ms.own_order(conn, ms.client_chat(conn, "shop2", NOW), at_pickup)
+
+
+def test_client_window_scripts_allowed(tmp_path):
+    """The client's strict CSP: no outside pictures, our own messenger.js let in where the icon or the dialog is."""
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    s1 = as_user(app, conn, "shop1")
+    for url in ("/shop/messenger", "/shop"):
+        csp = s1.get(url).headers["Content-Security-Policy"]
+        assert "script-src 'self'" in csp and "default-src 'none'" in csp, url
+    assert "messenger.js" in s1.get("/shop/messenger").get_data(as_text=True)
+
+
+def test_working_as_point_writes_as_that_point(tmp_path):
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    users.add_user(conn, "zaman", PASSWORD, NOW, role="partner", display_name="Заман")
+    conn.commit()
+    zaman = as_user(app, conn, "zaman")
+    with zaman.session_transaction() as session:
+        session["as_point"] = beta
+    assert post(zaman, "/my-point/messenger/send", "tok", body="За точку Бета").status_code == 302
+    assert ms.chat(conn, chat_of_point(conn, beta)["id"])["wait_since"]
+    assert "За точку Бета" not in as_user(app, conn, "pa").get("/my-point/messenger").get_data(as_text=True)
+
+
+def test_reset_responsible_moves_task_to_default(tmp_path):
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    row = chat_of_point(conn, alpha)
+    ms.set_responsible(conn, row, "lena", "owner", NOW)
+    ms.send(conn, ms.chat(conn, row["id"]), "pa", "them", "Помогите", NOW)
+    ms.wait_tick(conn, "2026-12-17T10:20:00")
+    row = ms.chat(conn, row["id"])
+    ms.set_responsible(conn, row, "", "owner", NOW)
+    assert tasks.get(conn, row["wait_task"])["assignee"] == ms.default_responsible(conn, row)
