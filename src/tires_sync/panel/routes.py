@@ -3,7 +3,7 @@ from __future__ import annotations
 from flask import redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 
-from .. import store, users
+from .. import store, users, users_admin
 from .common import drop_session, epoch_login, get_conn, login_blocked, login_failed, now_iso, session_valid, shared_mark
 
 
@@ -30,9 +30,12 @@ def register(app) -> None:
                 session["epoch"] = store.get_session_epoch(conn, epoch_login(conn, who))
                 if who == app.config["AUTHOR"]:
                     session["pw"] = shared_mark()
+                session["sid"] = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
                 return redirect("/")              # the failures of the address stay: they end with the window, not with one's own login
             login_failed(conn)
             store.write_audit(conn, now_iso(), "system", "login_failed", {"login": typed[:40], "ip": ip})     # never the password
+            wrong = users_admin.failed(conn, typed or app.config["AUTHOR"], ip, request.headers.get("User-Agent", ""), now_iso())
+            users_admin.tell_failed(conn, typed, wrong, now_iso())                                           # 3 in a row: the bell
             return render_template("login.html", error="Неверный логин или пароль."), 401
         if session_valid():
             return redirect("/")
@@ -43,6 +46,11 @@ def register(app) -> None:
         if session_valid():              # only a signed-in user ends their own sessions
             conn = get_conn()
             store.bump_session_epoch(conn, epoch_login(conn, session["user"]))
+            if session.get("sid"):                                        # its row of «Входы и сессии» ends too
+                try:
+                    users_admin.end_session(conn, session["sid"], now_iso(), session["user"], audit=False)
+                except users_admin.AdminError:
+                    pass
             drop_session("logout")
         drop_session()
         return redirect("/login")

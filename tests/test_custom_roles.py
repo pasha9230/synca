@@ -239,7 +239,7 @@ def test_an_own_role_is_a_copy_then_its_ticks_open_and_close_pages(tmp_path):
     assert perms["sections"]["analytics"] == users.VIEW and "money" in perms["rights"]
     # the page shows it, the list of roles too
     assert "Старший оператор" in owner.get("/settings/roles").get_data(as_text=True)
-    assert 'value="r%d" selected' % role_id in owner.get("/users").get_data(as_text=True)
+    assert 'value="r%d" selected' % role_id in owner.get("/users/u/ivan").get_data(as_text=True)      # the role: in the card (2026-12-17)
 
 
 def test_the_own_role_of_a_point_keeps_the_pages_of_the_point_only(tmp_path):

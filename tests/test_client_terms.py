@@ -304,7 +304,7 @@ def invite(app, owner, tok, **data):
 
 
 def invite_form(owner):
-    return form_of(page(owner, "/users"), "/users/invite")
+    return form_of(page(owner, "/users?tab=invites"), "/users/invite")      # «Приглашения»: a tab of «Пользователи» (2026-12-17)
 
 
 def accept(app, path, login_, password=PASSWORD):
@@ -325,11 +325,11 @@ def test_an_invitation_with_the_clients_own_percent_puts_it_in_the_profile(tmp_p
     owner, tok = owner_of(app)
     data = invite_form(owner)
     assert {"laufenn", "ikon tyres"} <= set(data["c_bk"]) and len(data["c_bk"]) == len(set(data["c_bk"]))   # every brand, once
-    assert "лето: 10 / 20 %" in page(owner, "/users")                                     # our % beside the fields
+    assert "лето: 10 / 20 %" in page(owner, "/users?tab=invites")                                     # our % beside the fields
     fill(data, "laufenn", "15", None, "c_")
     data.update(role=["client"], display_name=["ООО Шины"])
     path = invite(app, owner, tok, **_sent(data))
-    assert path and "свой %: LAUFENN" in page(owner, "/users")
+    assert path and "свой %: LAUFENN" in page(owner, "/users?tab=invites")
     assert accept(app, path, "shina").status_code == 302
     assert users.get_role(conn, "shina")["display_name"] == "ООО Шины" and ct.rows(conn, "shina") == {"laufenn": (5.0, False, None, False)}
     assert 3840 in prices(page(as_user(app, conn, "shina")))                              # 3333 × 1.15
@@ -436,7 +436,7 @@ def test_a_login_never_takes_the_address_of_the_conditions(tmp_path, name):
 def test_the_rules_are_written_on_the_invitation_and_the_profile(tmp_path):
     app, buyer, conn, _ = make_shop(tmp_path, role=(10, 20))
     owner, tok = owner_of(app)
-    for url in ("/users", "/b2b/c/buyer/terms"):
+    for url in ("/users?tab=invites", "/b2b/c/buyer/terms"):
         html = page(owner, url)
         assert "<b>Правила</b>" in html and "закупка + наш % бренда + сдвиг клиента" in html, url
         assert "Выключенный в нашем фиде" in html and "Пустое поле — как у нас" in html and "от −50 до 300" in html and "«Применить» остановится" in html, url

@@ -525,7 +525,7 @@ def test_the_owner_page_shows_a_client_and_an_unknown_role_of_an_invitation(tmp_
     conn.commit()
     owner = app.test_client()
     login(owner)
-    page = owner.get("/users")
+    page = owner.get("/users?tab=invites")                                 # «Приглашения»: a tab (2026-12-17)
     html = page.get_data(as_text=True)
     assert page.status_code == 200 and "no-such-role" in html
     invite_form = html[html.index('action="/users/invite"'):]
