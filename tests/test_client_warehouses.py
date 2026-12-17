@@ -113,7 +113,7 @@ def test_a_bad_percent_keeps_the_warehouses_as_they_were(tmp_path):
 def test_a_new_client_gets_the_first_warehouse_and_the_invitation_may_switch_the_second_on(tmp_path):
     app, buyer, conn, sid = make_shop_default(tmp_path)
     owner, tok = owner_of(app)
-    html = page(owner, "/users")
+    html = page(owner, "/users?tab=invites")
     assert html.index("data-client-warehouses") < html.index('id="invite-brands"')     # above the % of the brands
     data = invite_form(owner)
     assert data["c_wh"] == ["1"]                                                       # by default: «Склад 1» on, «Склад 2» off
@@ -125,7 +125,7 @@ def test_a_new_client_gets_the_first_warehouse_and_the_invitation_may_switch_the
     assert accept(app, old, "plain").status_code == 302 and ct.warehouses(conn, "plain") == (1,)
     data["c_wh"] = ["1", "2"]
     path = invite(app, owner, tok, **_sent(data))
-    assert "Склад 1, Склад 2 ·" in page(owner, "/users")                               # the list of the invitations says it
+    assert "Склад 1, Склад 2 ·" in page(owner, "/users?tab=invites")                               # the list of the invitations says it
     assert accept(app, path, "second").status_code == 302
     assert ct.warehouses(conn, "second") == (1, 2) and "Найдено 4" in page(as_user(app, conn, "second"))
     journal = [json.loads(r[0]) for r in conn.execute("SELECT detail FROM audit WHERE action = 'client_warehouses_changed'")]

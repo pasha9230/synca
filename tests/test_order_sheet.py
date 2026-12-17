@@ -922,12 +922,12 @@ def test_the_label_follows_a_new_login_and_goes_with_the_user(table):
 def test_the_owner_types_the_label_of_a_person_and_of_the_main_login(panel):
     app, conn, box, fake, client = panel
     users.add_user(conn, "person1", "пароль-для-теста-1", NOW, role="partner")
-    page = client.get("/users").get_data(as_text=True)
+    page = client.get("/users").get_data(as_text=True) + client.get("/users/u/person1").get_data(as_text=True)   # a person's: in the card (2026-12-17)
     assert 'action="/users/person1/sheet-label"' in page and 'action="/users/owner/sheet-label"' in page
     assert post(client, "/users/person1/sheet-label", "tok", sheet_label="Подпись-А").status_code == 302
     assert post(client, "/users/owner/sheet-label", "tok", sheet_label="Подпись-Б").status_code == 302
     assert users.get_sheet_label(conn, "person1") == "Подпись-А" and users.get_sheet_label(conn, "owner") == "Подпись-Б"
-    page = client.get("/users").get_data(as_text=True)
+    page = client.get("/users").get_data(as_text=True) + client.get("/users/u/person1").get_data(as_text=True)
     assert 'value="Подпись-А"' in page and 'value="Подпись-Б"' in page
     assert post(client, "/users/person1/sheet-label", "tok", sheet_label="=1+1").status_code == 302     # refused: said, nothing changed
     assert users.get_sheet_label(conn, "person1") == "Подпись-А"
