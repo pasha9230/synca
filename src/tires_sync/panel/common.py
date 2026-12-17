@@ -331,6 +331,7 @@ for _section, _endpoints in {
               "users_security", "users_shop_backup",    # the sessions, «Безопасность и входы», «Запасной» (users_admin, 2026-12-17)
               "users_sheet_label",                      # «Подпись в таблице заказов» of a person (users.SHEET_LABEL_PREF)
               "users_clients_page", "users_client_page", "users_client_save",     # the conditions of the clients
+              "client_brands_save",                     # «Бренды клиента» (client_brands, 2026-12-17)
               "users_client_preview",                   # «Каталог глазами клиента»
               "client_terms_old_list", "client_terms_old_card", "client_terms_old_preview",   # the old addresses of the conditions (redirects)
               "b2b_page", "b2b_level_add", "b2b_level_remove", "b2b_requests_page", "b2b_request_accept", "b2b_request_reject",   # «B2B»

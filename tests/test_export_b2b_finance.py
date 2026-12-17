@@ -33,7 +33,7 @@ def test_b2b_clients_the_fields_chosen_and_the_filters_of_the_list(tmp_path):
     got = rows_of(owner.get("/b2b/export?x=1&xc=inn&xc=name&xc=debt").get_data())
     assert got[0] == ["ИНН", "Клиент", "Долг, ₽"] and sorted(r[1] for r in got[1:]) == ["Мастер Бета", "Шиномонтаж Альфа"]
     assert [r[0] for r in rows_of(owner.get("/b2b/export?xc=name&kind=master").get_data())[1:]] == ["Мастер Бета"]
-    assert rows_of(owner.get("/b2b/export").get_data())[0] == ["Клиент", "Логин", "Тип", "Уровень", "Телефон", "Ответственный", "Адресов", "Заказов",
+    assert rows_of(owner.get("/b2b/export").get_data())[0] == ["Клиент", "Логин", "Тип", "Группа", "Телефон", "Ответственный", "Адресов", "Заказов",
                                                                "Долг, ₽", "Лимит, ₽", "Баланс, ₽", "Статус"]
     page = owner.get("/b2b").get_data(as_text=True)
     assert 'action="/b2b/export"' in page

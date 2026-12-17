@@ -322,6 +322,10 @@ CREATE TABLE IF NOT EXISTS client_brand_pct (
     login TEXT NOT NULL, brand_key TEXT NOT NULL, small REAL, small_abs INTEGER NOT NULL DEFAULT 0, large REAL,
     large_abs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (login, brand_key)
 );
+-- since 2026-12-17 (the owner): a brand switched on or off for ONE client over the channel «Панель клиента (B2B)» and the general
+-- settings (client_brands.py): state 'on' (shown even when the channel or the general ones have it off) / 'off' (never shown to it)
+CREATE TABLE IF NOT EXISTS client_brand_flag (login TEXT NOT NULL, brand_key TEXT NOT NULL, state TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', PRIMARY KEY (login, brand_key));
 CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- «Пользователи → Входы и сессии» (users_admin.py, the owner 2026-12-17): every sign-in to the panel (ok or a wrong password, the login as
 -- typed, the address and the browser as given) and every session (sid: a random mark in the person's cookie; ended: «Завершить»). New

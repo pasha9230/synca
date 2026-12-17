@@ -41,7 +41,7 @@ JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_passw
                    "b2b_contact_added", "b2b_contact_changed", "b2b_contact_removed", "b2b_address_added", "b2b_address_changed",
                    "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new", "b2b_request_accepted", "b2b_request_rejected", "b2b_lead_client",
                    "b2b_program_models", "b2b_program_tier", "b2b_program_pin", "client_pickup",
-                   "b2b_money", "b2b_money_undo", "b2b_credit_limit",
+                   "b2b_money", "b2b_money_undo", "b2b_credit_limit", "client_brand_flag",
                    "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo",
                    "b2b_point_made", "b2b_cash_received", "b2b_cash_undone")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
@@ -185,9 +185,9 @@ def levels(conn, with_removed: bool = False) -> List[dict]:
 def add_level(conn, name, now: str, author: str) -> int:
     name = _text(name, TEXT_MAX["level"])
     if not name:
-        raise ClientError("Уровень: впишите название.", "level")
+        raise ClientError("Группа: впишите название.", "level")
     if any(l["name"].casefold() == name.casefold() for l in levels(conn)):
-        raise ClientError("Уровень «%s» уже есть." % name, "level")
+        raise ClientError("Группа «%s» уже есть." % name, "level")
 
     def work():
         lid = conn.execute("INSERT INTO b2b_level (name, created_at) VALUES (?, ?)", (name, now)).lastrowid
@@ -200,7 +200,7 @@ def remove_level(conn, level_id, now: str, author: str) -> None:
     """Off the list for new choices; the clients that have it keep it (shown as it was)."""
     row = conn.execute("SELECT name FROM b2b_level WHERE id = ? AND removed_at = ''", (level_id,)).fetchone()
     if row is None:
-        raise ClientError("Этого уровня нет.")
+        raise ClientError("Этой группы нет.")
 
     def work():
         conn.execute("UPDATE b2b_level SET removed_at = ? WHERE id = ?", (now, level_id))
@@ -247,7 +247,7 @@ def _clean_info(conn, form) -> dict:
     level_id = str(form.get("level_id", "") or "").strip()
     if level_id:
         if not level_id.isdigit() or not conn.execute("SELECT 1 FROM b2b_level WHERE id = ?", (int(level_id),)).fetchone():
-            raise ClientError("Уровень: выберите из списка.", "level_id")
+            raise ClientError("Группа: выберите из списка.", "level_id")
         level_id = int(level_id)
     else:
         level_id = None

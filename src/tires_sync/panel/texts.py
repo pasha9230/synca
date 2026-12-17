@@ -690,6 +690,8 @@ _MORE_TEXTS = {
         _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса",
                              "pay": "оплата заказа", "refund": "возврат переплаты"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
         (" (заказ №%s)" % _q(d.get("order"))) if d.get("order") else "", _q(d.get("reason"))),
+    "client_brand_flag": lambda d: "Клиент %s: бренды — %s" % (_q(d.get("login")), "; ".join(
+        "%s: %s → %s" % (_q(k), _q((v or ["", ""])[0]), _q((v or ["", ""])[-1])) for k, v in (d.get("changes") or {}).items())),
     "b2b_credit_limit": lambda d: "Клиент %s: лимит долга %s → %s" % (
         _q(d.get("login")), "по уровню" if d.get("was") is None else "%s ₽" % _q(d.get("was")),
         "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),

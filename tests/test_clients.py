@@ -176,6 +176,7 @@ def test_the_old_code_reads_a_base_with_clients(conn, tmp_path):
         "client_terms", "client_brand",                                    # the conditions of the role «Клиент» (a buyer, 2026-10-29), not of CRM
         "client_profile",                                                  # the buyer's contacts of the cart (shop_cart, 2026-10-30): only added
         "client_brand_pct",                                                # the buyer's own % of the brands (2026-10-31)
+        "client_brand_flag",                                               # a brand on/off for one B2B client (client_brands, 2026-12-17)
         "client_markup", "client_hand_price",                              # the B2B client's own prices (client_prices, 2026-12-08)
         "client_share", "client_share_item", "client_share_request"}       # its links «Поделиться» and the buyers' requests (client_share)
 
