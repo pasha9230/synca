@@ -378,6 +378,14 @@ SECTION_OF.update(calendar_page="orders")                        # «Кален�
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
                         "team_member_remove", "team_mute", "team_settings", "team_file"})
 SECTION_OF.update({name: "team" for name in TEAM_PAGES})
+# «Чаты → Точки / Клиенты B2B» (routes_messenger, 2026-12-17): the office's under «Чаты» (the handler refuses a point and a client); the
+# window of a point (its own dialog only) and of a B2B client (its own only)
+MSGR_POINT_PAGES = frozenset({"mypoint_msgr", "mypoint_msgr_messages", "mypoint_msgr_send", "mypoint_msgr_file"})
+MSGR_CLIENT_PAGES = frozenset({"shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file"})
+SECTION_OF.update({name: "chats" for name in ("msgr_points", "msgr_clients", "msgr_all", "msgr_chat", "msgr_messages", "msgr_send",
+                                              "msgr_responsible", "msgr_task", "msgr_file")})
+SECTION_OF.update({name: "mypoint" for name in MSGR_POINT_PAGES})
+SECTION_OF.update({name: "shop" for name in MSGR_CLIENT_PAGES})
 # «Поля и задачи» (routes_fields, the owner 2026-12-02): the settings are «Настройка» (the admin changes, the partner looks); the values
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
@@ -596,6 +604,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_notices", "mypoint_notice_task",     # «Сводки»: its week, return, the office's tasks (2026-11-25)
                          "whatsnew_page"}                              # «Что нового»: the point's items
                         | TEAM_PAGES                                   # «Сообщения»: its own chats only (team_chat.is_member)
+                        | MSGR_POINT_PAGES                             # the window «Офис»: its own dialog only (routes_messenger)
                         | POINT_SALE_PAGES)          # no catalog nor its suggestions: the point sells its own tyres (the owner 2026-10-31)
 # the client (a buyer): the own catalog and the own password, nothing else — not the search of the top bar either (its section is «self»)
 CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "account_password", "tour_done", "tour_again",
@@ -603,7 +612,7 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view", "whatsnew_page",
                           "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
-                          "shop_export_file", "shop_orders_export"})          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_export_file", "shop_orders_export"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})

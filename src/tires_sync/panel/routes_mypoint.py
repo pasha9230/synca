@@ -1167,6 +1167,8 @@ def register(app) -> None:
         calls = office_notify.calls(conn, who, local_iso()) if office else order_call.sounds(conn, who, local_iso())
         from .routes_team import feed_items, unread_total
         calls = calls + feed_items(conn, who)                                   # the new messages of «Сообщения» (№82)
+        from .routes_messenger import feed_point
+        calls = calls + feed_point(conn, who)                                   # the office's message in the window «Офис» (2026-12-17)
         if point_id is None:
             return jsonify({"who": who, "items": calls, "team": unread_total()})
         from .routes_alerts import HERE, grouped, href, with_orders

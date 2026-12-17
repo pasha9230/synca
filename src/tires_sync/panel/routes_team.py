@@ -23,8 +23,8 @@ def _me() -> str:
 
 def _chat_or_404(conn, chat_id) -> dict:
     row = tc.chat(conn, chat_id)
-    if row is None or not tc.is_member(conn, row, _me(), _main()):
-        abort(404)
+    if row is None or row["kind"] not in ("direct", "group") or not tc.is_member(conn, row, _me(), _main()):
+        abort(404)                                       # the dialogs of the points live in «Чаты → Точки» (routes_messenger) since 2026-12-17
     return row
 
 
@@ -104,6 +104,9 @@ def register(app) -> None:
     @app.route("/team/<int:chat_id>")
     @login_required
     def team_chat_page(chat_id):
+        row = tc.chat(get_conn(), chat_id)
+        if row is not None and row["kind"] == "point":          # «Администраторы ↔ точка» lives in «Чаты → Точки» since 2026-12-17
+            return redirect("/my-point/messenger" if own_point() is not None else "/chats/m/%d" % row["id"])
         return _page(chat_id)
 
     @app.route("/team/<int:chat_id>/messages")

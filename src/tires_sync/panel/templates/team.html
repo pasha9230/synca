@@ -3,9 +3,9 @@
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block body_class %}{% if point %}pt-ui {% endif %}tm-page{% if opened %} tm-has-chat{% endif %}{% endblock %}
 {% block head %}{% if point %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}<link rel="stylesheet" href="{{ url_for('static', filename='team.css') }}">{% endblock %}
-{% block title %}{% if opened %}{{ opened.name }} · {% endif %}Сообщения · Tires Sync{% endblock %}
+{% block title %}{% if opened %}{{ opened.name }} · {% endif %}Команда · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head tm-head"><div><h1>Сообщения<span class="help-q" tabindex="0" data-tip="Переписка внутри команды: личные чаты, группы и чаты администраторов с точками. Клиенты и Авито этих сообщений не видят. «№ 123» в тексте становится ссылкой на заказ.">?</span></h1></div></header>
+<header class="page-head tm-head"><div><h1>Команда<span class="help-q" tabindex="0" data-tip="Переписка сотрудников между собой: личные чаты и группы. Точки и B2B-клиенты пишут в «Чаты → Точки / Клиенты B2B». «№ 123» в тексте становится ссылкой на заказ.">?</span></h1></div></header>
 <div class="tm-layout">
 <aside class="tm-list card" aria-label="Чаты">
 {% if may_write %}<details class="tm-new"><summary class="btn btn--secondary btn--sm">Написать</summary>

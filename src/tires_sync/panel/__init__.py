@@ -412,7 +412,8 @@ def create_app(config: dict) -> Flask:
         if request.endpoint in ("shop_page", "shop_photo", "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",
                                 "shop_profile_page", "shop_profile_save", "shop_order_cancel", "shop_columns", "shop_filters_view",
                                 "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
-                                "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash") \
+                                "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
+                                "shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             response.headers["Content-Security-Policy"] = (
@@ -498,6 +499,8 @@ def create_app(config: dict) -> Flask:
     routes_calendar.register(app)
     from . import routes_team                                          # «Сообщения»: the inner chats of the team (team_chat, №82)
     routes_team.register(app)
+    from . import routes_messenger                                     # «Чаты → Точки / Клиенты B2B» and the window (messenger, 2026-12-17)
+    routes_messenger.register(app)
     from . import routes_fields                                        # «Свои поля» и «Виды задач» (custom_fields, 2026-12-02)
     routes_fields.register(app)
     from . import routes_tiktak                                        # «Тик-Так»: own automations (tiktak, 2026-12-08)
