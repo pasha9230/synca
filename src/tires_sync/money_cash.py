@@ -318,7 +318,8 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
                                                          (" · " + e["comment"]) if e["comment"] else ""), "order_id": None,
                  "amount": -round(float(e["amount"]), 2), "id": e["id"], "src": "expense" if "wallet" in e else "split"} for e in used]
         ops += [{"day": c["day"], "what": "Предоплата наличными у точки: заказ №%d (%s) — %s" % (
-                     c["order_id"], c["why"], "клиенту вернула касса" if c.get("by_kassa", 0) >= c["amount"] - CENT else "вернуть клиенту"),
+                     c["order_id"], c["why"], "сдано в кассу, учтено в кассе" if c.get("in_kassa") else
+                     "клиенту вернула касса" if c.get("by_kassa", 0) >= c["amount"] - CENT else "вернуть клиенту"),
                  "order_id": c["order_id"], "amount": round(c["amount"], 2), "id": c["order_id"], "src": "cash_prepay", "cash": True} for c in kept]
         ops += [{"day": r["day"], "what": "Вернули клиенту%s: заказ №%d, %s%s" % (" наличные предоплаты" if r["way"] == money_refund.CASH else "",
                                                                              r["order_id"], _money(r["amount"]),
@@ -388,6 +389,7 @@ def _add_handover(conn, role, key, day, value, comment, now, author, main_login)
     note = check_comment(comment)
     cur = conn.execute("INSERT INTO money_handover (day, receiver, amount, comment, author, created_at) VALUES (?,?,?,?,?,?)",
                        (day, key, value, note, author, now))
+    _store_cash_split(conn, int(cur.lastrowid), main_login)
     _event(conn, now, author, "money", cur.lastrowid, "handover", "Сдал в кассу: %s — %s, %s%s" % (
         role["label"], _money(value), _ru_day(day), (" · " + note) if note else ""))
     return int(cur.lastrowid)
@@ -433,33 +435,65 @@ def point_cash_parts(conn, main_login: str = "owner", end: str = "2100-01-01", h
     «Деление прибыли» — so its hand-over never lessens a participant's «на руках» (a point bound by hand to his wallet) nor is paid off by
     a closed period. One rule, by the days: a hand-over pays first the point's cash still kept on its day (kept − given back by the point
     itself − the hand-overs before it; given back by Касса lessens nothing: the hand-over paid it), the rest is its card money."""
-    from . import money_refund
+    return {hid: round(sum(per.values()), 2) for hid, per in cash_split(conn, main_login, end, held, found).items()}
+
+
+def cash_split(conn, main_login: str = "owner", end: str = "2100-01-01", held: Optional[List[dict]] = None,
+               found: Optional[Dict[str, dict]] = None) -> Dict[int, Dict[tuple, float]]:
+    """point_cash_parts by the orders: hand-over id → {(order, receiver of cash_debts): sum}. The kept cash of a point is paid in the order
+    of its days (then the order №); a refund by the point itself lessens the cash of its order (more than it — the next ones)."""
+    from . import finance_dds, money_refund
     held = money_refund.cash_debts(conn, main_login, end) if held is None else held
     if not held:
         return {}
     found = roles(conn, main_login) if found is None else found
     group = lambda key: _receiver_role(found, key)["key"]        # noqa: E731
+    sources = finance_dds._sources(conn)
     events: Dict[str, list] = {}
     for c in held:
-        events.setdefault(group(c["receiver"]), []).append((c["day"], 0, 0, float(c["amount"])))
+        events.setdefault(group(c["receiver"]), []).append((c["day"], 0, int(c["order_id"]), (int(c["order_id"]), c["receiver"]),
+                                                            float(c["amount"])))
     for r in money_refund.refunds(conn, "2000-01-01", end, way=money_refund.CASH):
         if not r["from_kassa"] and group(r["receiver"]) in events:
-            events[group(r["receiver"])].append((r["day"], 1, int(r["id"]), -float(r["amount"])))
+            oid = sources.get(int(r["order_id"]), int(r["order_id"]))
+            events[group(r["receiver"])].append((r["day"], 1, int(r["id"]), (oid, r["receiver"]), -float(r["amount"])))
     for h in handovers(conn, "2000-01-01", end):
         if group(h["receiver"]) in events:
-            events[group(h["receiver"])].append((h["day"], 2, int(h["id"]), float(h["amount"])))
-    out: Dict[int, float] = {}
+            events[group(h["receiver"])].append((h["day"], 2, int(h["id"]), None, float(h["amount"])))
+    out: Dict[int, Dict[tuple, float]] = {}
     for evs in events.values():
-        left = 0.0
-        for _day, kind, row_id, amount in sorted(evs, key=lambda e: e[:3]):
-            if kind < 2:
-                left += amount
+        left: Dict[tuple, float] = {}                            # the cash still kept, by the order (in the order it came)
+        for _day, kind, row_id, key, amount in sorted(evs, key=lambda e: e[:3]):
+            if kind == 0:
+                left[key] = left.get(key, 0.0) + amount
                 continue
-            part = round(min(amount, max(left, 0.0)), 2)
-            if part >= CENT:
-                out[row_id] = part
-                left -= part
+            if kind == 1:                                        # given back by the point: its order first, the rest from the others
+                need = -amount
+                for k in [key] + [k for k in left if k != key]:
+                    take = min(need, max(left.get(k, 0.0), 0.0))
+                    if take > 0:
+                        left[k] -= take
+                        need -= take
+                continue
+            rest = amount
+            for k in left:
+                part = round(min(rest, max(left[k], 0.0)), 2)
+                if part >= CENT:
+                    out.setdefault(row_id, {})[k] = part
+                    left[k] -= part
+                    rest -= part
     return out
+
+
+def _store_cash_split(conn, row_id: int, main_login: str) -> None:
+    """Writes once what the new hand-over paid of the kept cash of each order (money_handover_cash): back in work or sold later, the order
+    keeps that cash in Касса (the owner 2026-12-17: «деньги у точки — предоплата или оплата — это уже касса»)."""
+    from . import money_refund
+    if not money_refund._any_cash(conn):
+        return                                                   # no cash prepayment at all (most bases): nothing to write
+    for (oid, receiver), part in cash_split(conn, main_login).get(int(row_id), {}).items():
+        conn.execute("INSERT OR REPLACE INTO money_handover_cash (handover_id, order_id, receiver, amount) VALUES (?,?,?,?)",
+                     (int(row_id), int(oid), receiver, part))
 
 
 def handed_by_login(conn, start: str, end: str, skip, main_login: str = "owner") -> Dict[str, float]:
@@ -495,6 +529,7 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
     kassa = kassa_wallets(conn)
     found = roles(conn, main_login)
     b2b = _b2b(conn)
+    kept, sources = None, {}
     out = []
     for r in rows:
         if not r.get("in_dds", True):
@@ -524,8 +559,20 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
                 line = None
             elif b2b["order_point"].get(int(r["order_id"] or 0)) in b2b["points"]:
                 line = None                                        # the cash at a B2B partner: its debt until «Получено»
-            elif r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH) or (
-                    r["article"] == finance_dds.ART_PREPAY and r["comment"] == finance_dds.PREPAY_CASH_NOTE):
+            elif r["article"] == finance_dds.ART_PREPAY and r["comment"] == finance_dds.PREPAY_CASH_NOTE:
+                # the cash prepayment the point already handed over («Сдал в кассу») while the order was not in work: in Касса since
+                # then, its sale never counts it again (the owner 2026-12-17)
+                if kept is None:
+                    from . import money_refund
+                    kept, sources = money_refund.kassa_kept(conn), finance_dds._sources(conn)
+                oid = sources.get(int(r["order_id"] or 0), int(r["order_id"] or 0))
+                part = round(min(float(r["amount"]), kept.get(oid, 0.0)), 2)
+                if part >= CENT:
+                    kept[oid] = round(kept[oid] - part, 2)
+                if float(r["amount"]) - part >= CENT:
+                    out.append({"line": IN_CASH, "amount": round(float(r["amount"]) - part, 2), "row": r})
+                continue
+            elif r["article"] in (finance_dds.ART_CASH, finance_dds.ART_OTH):
                 line = IN_CASH
             else:
                 line = IN_OTHER
