@@ -55,7 +55,9 @@ def _their_chat():
 
 
 def _here_without_chat() -> list:
-    return [(k, v) for k, v in request.args.items(multi=True) if k != "chat"]
+    """The filters of the catalog only (client_catalog.PARAMS): no other parameter of the address is ever written back into the page."""
+    from .client_catalog import PARAMS
+    return [(k, v) for k, v in request.args.items(multi=True) if k in PARAMS]
 
 
 def _back_of(value: str) -> str:
@@ -66,7 +68,8 @@ def _back_of(value: str) -> str:
         return ""
     if parts.path.startswith("/shop/messenger"):
         return ""
-    pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "chat"]
+    from .client_catalog import PARAMS
+    pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k in PARAMS]
     return parts.path + "?" + urlencode(pairs + [("chat", "1")]) + "#mg-chat"
 
 
