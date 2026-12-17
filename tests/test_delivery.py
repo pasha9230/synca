@@ -107,12 +107,12 @@ def test_the_office_puts_orders_on_a_run(tmp_path):
     b = card(conn, role="moving", b2b=True, point=point)
     far = card(conn, role="new", point_id=point)                                 # not ordered yet: nothing to carry
     nowhere = card(conn)                                                         # no point, no address
-    ids = {c["id"] for c in delivery.candidates(conn)}
+    ids = {c["id"] for c in delivery.candidates(conn, TODAY)}
     assert ids == {a, b}
     page = owner.get("/deliveries").get_data(as_text=True)
     assert "4321" not in page                                                    # never the supplier's price
     assert assign(owner, tok, [a, b]).status_code == 302
-    assert delivery.candidates(conn) == []
+    assert delivery.candidates(conn, TODAY) == []
     assign(owner, tok, [a], driver="drv2")                                       # on a run already: refused
     assert conn.execute("SELECT COUNT(*) FROM delivery WHERE removed_at = ''").fetchone()[0] == 2     # not twice
     run = delivery.runs(conn, TODAY)
@@ -126,7 +126,7 @@ def test_the_office_puts_orders_on_a_run(tmp_path):
     post(owner, "/deliveries/%d/shift" % rows[1][0], tok, dir="up")
     assert [s["rows"][0]["order_id"] for s in delivery.stops(conn, "drv1", TODAY)] == [b, a]
     post(owner, "/deliveries/%d/remove" % rows[0][0], tok)
-    assert {c["id"] for c in delivery.candidates(conn)} == {a}
+    assert {c["id"] for c in delivery.candidates(conn, TODAY)} == {a}
     with pytest.raises(delivery.DeliveryError):
         delivery.assign(conn, [a], "drv1", "2026-12-16", NOW, "owner", TODAY)    # a day gone
     with pytest.raises(delivery.DeliveryError):
@@ -245,3 +245,42 @@ def test_money_before_equals_after_without_drivers(tmp_path):
     after = (mc.debtors(conn), mc.kassa(conn, "2026-12-01", "2026-12-31")["after"], bm.order_pay(conn, b))
     assert before == after
     assert all(d["key"] != "drv1" for d in after[0])
+
+
+def test_the_review_edges(tmp_path):
+    """Ревью №322: рейс прошлого дня не держит заказ навсегда (снова в «Нужно отвезти», новый рейс снимает старый); «Забрал» по отменённому
+    заказу — отказ; «Не отдали» на точке — отказ; остаток меньше рубля собирается; удалённый заказ не даёт тревог."""
+    app, owner, tok, conn, point = setup(tmp_path)
+    a = card(conn, point_id=point)
+    b = card(conn, point=point, b2b=True, total=1000.5, pieces=1)
+    gone = card(conn, point_id=point)
+    delivery.assign(conn, [a, b, gone], "drv1", TODAY, NOW, "owner", TODAY)
+    conn.commit()
+    later = "2026-12-18"
+    assert {c["id"] for c in delivery.candidates(conn, later)} == {a, b, gone}
+    delivery.assign(conn, [a], "drv2", later, NOW, "owner", later)
+    conn.commit()
+    assert conn.execute("SELECT driver FROM delivery WHERE order_id = ? AND removed_at = ''", (a,)).fetchall() == [("drv2",)]
+    cancel = orders.role_stage(conn, "cancel")
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (cancel["id"], b))
+    conn.commit()
+    with pytest.raises(delivery.DeliveryError):
+        delivery.mark_picked(conn, "drv1", [first_row(conn, b)], NOW, "drv1")
+    assert delivery.row(conn, first_row(conn, b))["status"] == "planned"
+    placed = orders.role_stage(conn, "placed")
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (placed["id"], b))
+    conn.commit()
+    point_stop = delivery.stop_of(conn, "drv2", first_row(conn, a))
+    with pytest.raises(delivery.DeliveryError):
+        delivery.money_refused(conn, point_stop, "", NOW, "drv2")
+    stop = delivery.stop_of(conn, "drv1", first_row(conn, b))
+    delivery.take_money(conn, "drv1", stop, "1000", "cash", "", TODAY, NOW, "drv1", "owner")
+    conn.commit()
+    stop = delivery.stop_of(conn, "drv1", first_row(conn, b))
+    assert stop["money"]["due"] == 0.5
+    delivery.take_money(conn, "drv1", stop, "0,50", "cash", "", TODAY, NOW, "drv1", "owner")
+    conn.commit()
+    assert bm.order_pay(conn, b)["due"] == 0
+    conn.execute("DELETE FROM order_card WHERE id = ?", (gone,))
+    conn.commit()
+    assert all(x["order_id"] != gone for x in delivery.alerts(conn, "2026-12-19"))

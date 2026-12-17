@@ -119,18 +119,25 @@ def _targets(conn, ids: List[int]) -> Dict[int, dict]:
 KIND_WORDS = {"point": "точка", "b2b_point": "B2B · пункт выдачи", "client": "B2B · адрес клиента"}
 
 
-def _busy(conn) -> set:
-    """The orders on a run not delivered yet (any day, any driver)."""
-    return {r[0] for r in conn.execute("SELECT order_id FROM delivery WHERE removed_at = '' AND status IN (%s)" % ",".join("?" * len(OPEN)), OPEN)}
+def _moscow_today() -> str:
+    from datetime import datetime, timedelta
+    return (datetime.utcnow() + timedelta(hours=3)).date().isoformat()
 
 
-def candidates(conn) -> List[dict]:
+def _busy(conn, today: str) -> set:
+    """The orders on a run of today or later not delivered yet (any driver). A run of a past day not delivered is «late» (an alert) and
+    the order is back in «Нужно отвезти»: a new run takes it off the old one (assign)."""
+    return {r[0] for r in conn.execute("SELECT order_id FROM delivery WHERE removed_at = '' AND day >= ? AND status IN (%s)"
+                                       % ",".join("?" * len(OPEN)), (today,) + OPEN)}
+
+
+def candidates(conn, today: str = "") -> List[dict]:
     """«Нужно отвезти»: the orders on «Заказ оформлен» / «Едет на точку» going to a point or to a B2B client's address, not on a run, not
     to another city — the oldest first: [{id, label, stage, title, kind_word, address, pieces, items}]."""
     from . import order_intercity
     rows = conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE COALESCE(s.role, '') IN (%s) "
                         "ORDER BY c.created_at, c.id" % ",".join("?" * len(CARRY_ROLES)), CARRY_ROLES).fetchall()
-    busy = _busy(conn)
+    busy = _busy(conn, today or _moscow_today())
     ids = [r[0] for r in rows if r[0] not in busy]
     where = _targets(conn, ids)
     out = []
@@ -176,13 +183,17 @@ def assign(conn, order_ids, driver: str, day, now: str, author: str, today: str)
     wanted = list(dict.fromkeys(int(i) for i in order_ids if str(i).strip().isdigit()))
     if not wanted:
         raise DeliveryError("Отметьте заказы галочками.")
-    fit = {c["id"]: c for c in candidates(conn)}
+    fit = {c["id"]: c for c in candidates(conn, today)}
     lost = [i for i in wanted if i not in fit]
     if lost:
         raise DeliveryError("Заказ №%s уже не ждёт доставки (сменил этап или уже в рейсе): обновите страницу." % ", №".join(str(i) for i in lost))
     last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM delivery WHERE driver = ? AND day = ? AND removed_at = ''", (driver, day)).fetchone()[0]
     name = _names(conn).get(driver, driver)
     made = []
+    stale = conn.execute("SELECT id FROM delivery WHERE removed_at = '' AND day < ? AND status IN (%s) AND order_id IN (%s)"
+                         % (",".join("?" * len(OPEN)), ",".join("?" * len(wanted))), (today,) + OPEN + tuple(wanted)).fetchall()
+    for (old,) in stale:                                               # a run of a past day not delivered: the new run replaces it
+        conn.execute("UPDATE delivery SET removed_at = ?, removed_by = ? WHERE id = ?", (now, author, old))
     for n, order_id in enumerate(wanted, start=1):
         made.append(conn.execute("INSERT INTO delivery (day, driver, order_id, position, status, created_at, created_by) VALUES (?,?,?,?,?,?,?)",
                                  (day, driver, order_id, last + n, "planned", now, author)).lastrowid)
@@ -333,7 +344,13 @@ def mark_picked(conn, driver: str, delivery_ids, now: str, author: str) -> List[
         r = row(conn, delivery_id)
         if r is None or r["driver"] != driver or r["removed_at"] or r["status"] != "planned":
             continue
-        card = orders.get_card(conn, r["order_id"])
+        try:
+            card = orders.get_card(conn, r["order_id"])
+        except Exception:                                               # the order was deleted since
+            continue
+        if card["stage"].get("code") not in CARRY_ROLES:
+            why.append("№%s: заказ на этапе «%s» — забирать нечего, спросите офис" % (_label(card), card["stage"].get("name", "")))
+            continue
         if card["stage"].get("code") == "placed":
             target = orders.role_stage(conn, "moving", card)
             try:
@@ -362,7 +379,7 @@ def mark_partial(conn, driver: str, stop: dict, note, now: str, author: str) -> 
         raise DeliveryError("Напишите, что не так: что осталось в машине и почему.")
     n = 0
     for r in stop["rows"]:
-        if r["status"] not in OPEN:
+        if r["status"] not in OPEN or r.get("deleted"):
             continue
         conn.execute("UPDATE delivery SET status = 'partial', note = ?, done_at = ?, seen_at = '', seen_by = '' WHERE id = ?", (note, now, r["id"]))
         orders.add_event(conn, r["order_id"], now, author, "field", "Доставка: частично / не принял — %s" % note, level="yellow")
@@ -384,7 +401,7 @@ def take_money(conn, driver: str, stop: dict, amount, way: str, comment, today: 
         value = round(parse_amount(str(amount or "").strip()), 2)
     except ValueError:
         raise DeliveryError("Сумма: нужно число.") from None
-    if value < 1:
+    if value < CENT:
         raise DeliveryError("Сумма: больше нуля.")
     due = stop["money"]
     if not due["orders"]:
@@ -414,7 +431,12 @@ def take_money(conn, driver: str, stop: dict, amount, way: str, comment, today: 
 def money_refused(conn, stop: dict, note, now: str, author: str) -> None:
     """«Не отдали»: a mark with the driver's words and an alert to the office; no money. Not committed."""
     note = _note(note) or "клиент не отдал деньги"
+    owing = {o["id"] for o in stop["money"]["orders"]}
+    if not owing:
+        raise DeliveryError("По этой остановке клиент ничего не должен: отмечать нечего.")
     for r in stop["rows"]:
+        if r.get("deleted") or (r["order_id"] not in owing and r["status"] == "delivered"):
+            continue
         conn.execute("UPDATE delivery SET money_note = ?, seen_at = '', seen_by = '' WHERE id = ?", (note, r["id"]))
         orders.add_event(conn, r["order_id"], now, author, "field", "Доставка: деньги не отдали — %s" % note, level="yellow")
 
@@ -441,7 +463,8 @@ def hands(conn, driver: str, main_login: str) -> dict:
     """«Мои деньги»: the driver's debt to Касса as «Финансы → Деньги» counts it (money_cash.debtors): {"owed", "ops"}."""
     from . import money_cash
     login = users.normalize(driver)
-    found = next((d for d in money_cash.debtors(conn, main_login=main_login) if d["key"] == login), None)
+    key = money_cash.roles(conn, main_login).get(login, {}).get("key", login)      # merged in «Получатели денег»: the group counts
+    found = next((d for d in money_cash.debtors(conn, main_login=main_login) if d["key"] in (key, login)), None)
     if found is None:
         return {"owed": 0.0, "ops": []}
     return {"owed": found["owed"], "ops": list(reversed(found["ops"]))[:60]}
@@ -471,7 +494,8 @@ def alerts(conn, today: str) -> List[dict]:
     names = _names(conn)
     out = []
     for r in conn.execute("SELECT %s FROM delivery WHERE removed_at = '' AND seen_at = '' AND ((status IN ('planned', 'picked') AND day < ?) "
-                          "OR status = 'partial' OR money_note != '') ORDER BY day, position, id" % ", ".join(FIELDS), (today,)):
+                          "OR status = 'partial' OR money_note != '') AND order_id IN (SELECT id FROM order_card) ORDER BY day, position, id"
+                          % ", ".join(FIELDS), (today,)):       # a deleted order: no alert
         r = dict(zip(FIELDS, r))
         who = names.get(r["driver"], r["driver"])
         if r["status"] == "partial":

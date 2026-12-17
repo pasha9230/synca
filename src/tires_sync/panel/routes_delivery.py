@@ -47,7 +47,7 @@ def register(app) -> None:
         d = date.fromisoformat(day)
         return render_template("deliveries.html", day=day, today=today, prev=(d - timedelta(days=1)).isoformat(),
                                next=(d + timedelta(days=1)).isoformat(), runs=delivery.runs(conn, day),
-                               candidates=delivery.candidates(conn) if can("orders", "edit") else [],
+                               candidates=delivery.candidates(conn, today) if can("orders", "edit") else [],
                                drivers=delivery.drivers(conn), alerts=delivery.alerts(conn, today), statuses=delivery.STATUSES,
                                editing=can("orders", "edit"), day_ru=d.strftime("%d.%m.%Y"))
 

@@ -19,7 +19,7 @@
 <section class="card" data-delivery-runs><div class="card-body"><h2>Рейсы на {{ day_ru }}</h2>
 {% if not drivers %}<p class="muted">Водителей пока нет: пригласите человека с ролью «Водитель» в «Настройки → Пользователи → Приглашения».</p>{% endif %}
 {% for run in runs %}<div class="delivery-run" data-run="{{ run.driver }}" style="margin-top:var(--s-3)">
-<h3>{{ run.name }} · остановок {{ run.stops|length }}, доставлено {{ run.done }} · шин {{ run.pieces }}{% if run.collect or run.got %} · собрать {{ run.collect|money }}, собрано {{ run.got|money }}{% endif %}</h3>
+<h3>{{ run.name }} · остановок {{ run.stops|length }}, доставлено {{ run.done }} · шин {{ run.pieces }}{% if (run.collect or run.got) and has_right("money") %} · собрать {{ run.collect|money }}, собрано {{ run.got|money }}{% endif %}</h3>
 <div class="table-x"><table class="table"><thead><tr><th>Ост.</th><th>Заказ</th><th>Куда</th><th>Что везём</th><th>Этап</th><th>Отметка водителя</th>{% if editing %}<th></th>{% endif %}</tr></thead><tbody>
 {% for r in run.rows %}<tr data-delivery="{{ r.id }}"><td>{{ r.stop }}</td><td><a href="/orders/{{ r.order_id }}">№{{ r.label }}</a></td>
 <td>{{ r.title }}<div class="xs muted">{{ r.kind_word }}{% if r.address %} · {{ r.address }}{% endif %}</div></td>
