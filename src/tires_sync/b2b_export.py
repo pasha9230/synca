@@ -11,7 +11,7 @@ from .export_any import OFFICE, Field
 STATUS_WORDS = {"active": "Работает", "paused": "Приостановлен", "off": "Выключен"}
 
 CLIENTS = export_any.Spec("b2b_clients", "B2B-клиенты", [
-    Field("name", "Клиент", OFFICE, 28), Field("login", "Логин", OFFICE, 16), Field("kind", "Тип", OFFICE, 16), Field("level", "Уровень", OFFICE, 12),
+    Field("name", "Клиент", OFFICE, 28), Field("login", "Логин", OFFICE, 16), Field("kind", "Тип", OFFICE, 16), Field("level", "Группа", OFFICE, 12),
     Field("legal_name", "Юр. название", OFFICE, 28), Field("inn", "ИНН", OFFICE, 14), Field("legal_address", "Юр. адрес", OFFICE, 30),
     Field("phone", "Телефон", OFFICE, 18), Field("contacts", "Контакты", OFFICE, 40), Field("manager", "Ответственный", OFFICE, 16),
     Field("addresses", "Адресов", OFFICE, 9), Field("orders", "Заказов", OFFICE, 9), Field("debt", "Долг, ₽", OFFICE, 12),
