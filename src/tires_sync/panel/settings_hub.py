@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from flask import current_app, request
+from flask import current_app, g, request
 from werkzeug.exceptions import HTTPException
 
 from .common import SECTION_OF, can, current_user, has_right
@@ -61,6 +61,8 @@ ITEMS = (
      "уведомления telegram колокольчик звук уведомления точек каналы уведомлений"),
     ("history", "system", None, "История", _history_href, ("/history", "/points/history"), _yes,
      "журнал версии откат события позиций каталог по часам история точек"),
+    ("security", "system", None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
+     "входы сессии пароль неверный пароль ip устройство завершить сессию"),
     ("connections", "system", None, "Подключения", "/connections", (), _yes,
      "ключи пароли авито webmim mim почта боты сайт telegram вк таблица"),
     ("stages", "orders", "Заказы", "Воронки и этапы", "/orders/settings", ("=/orders/settings",), _yes,
@@ -126,8 +128,11 @@ INSIDE = (
 
 
 def _endpoint(path: str) -> Optional[str]:
+    adapter = getattr(g, "_hub_adapter", None)
+    if adapter is None:                                      # once a request: base.html asks on every page
+        adapter = g._hub_adapter = current_app.url_map.bind("localhost")
     try:
-        return current_app.url_map.bind("localhost").match(path.split("#")[0].split("?")[0], method="GET")[0]
+        return adapter.match(path.split("#")[0].split("?")[0], method="GET")[0]
     except HTTPException:
         return None
 

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}{{ u.display_name or u.login }} · Пользователи · Tires Sync{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='users_hub.css') }}">{% endblock %}
+{% block content %}
+{# The card of a person (the mockup 2, 2026-12-17): «Профиль» (name, role, point, the signature of the sheet, the open work, the management),
+   «Права» (the role and the own ticks), «Журнал» (the actions of the journal), «Входы» (the sign-ins and the sessions) #}
+{% set here = "/users/u/" ~ u.login ~ "?tab=" ~ tab %}
+<header class="page-head"><div><div class="crumbs"><a href="/settings">Настройки</a>{{ icon("chev", "i-sm") }}<a href="/users{% if u.kind == 'point' %}?tab=points{% elif u.kind == 'client' %}?tab=clients{% endif %}">Пользователи</a></div>
+<h1 class="uh-card-title"><span class="uh-av uh-av--lg" aria-hidden="true">{{ (u.display_name or u.login)[:2]|upper }}</span>{{ u.display_name or u.login }}
+{% if u.deleted_at %}<span class="badge badge--neutral">удалён</span>{% elif not u.active %}<span class="badge badge--neutral">выключен</span>{% elif u.last and u.last.online %}<span class="badge badge--ok">в сети</span>{% else %}<span class="badge badge--ok">активен</span>{% endif %}</h1>
+<p class="sub">{{ u.login }} · {{ roles.get(u.role_key, u.role|role_label) }} · создан {{ u.created|dt_utc }}</p></div></header>
+{% if reset_link %}<section class="card card-body" style="margin-bottom:var(--s-4)"><h2>Ссылка «Сбросить вход» для {{ reset_link.login }}</h2>
+<p class="muted">Скопируйте и отправьте человеку сами: панель её никуда не отправляет и больше не покажет. Действует 24 часа, один раз.</p>
+<input class="input" readonly value="{{ reset_link.url }}"></section>{% endif %}
+<nav class="tabs" data-card-tabs>{% for key, label in card_tabs %}<a href="/users/u/{{ u.login }}?tab={{ key }}"{% if tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+
+{% if tab == "profile" %}
+<div class="uh-grid">
+<section class="card card-body"><h2>Профиль</h2>
+{% if can_post("users_role") and not u.deleted_at %}<form method="post" action="/users/{{ u.login }}/role" class="stack">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}">
+<label class="field"><span class="label">Имя в панели</span><input class="input" name="display_name" value="{{ u.display_name }}" maxlength="60"></label>
+<label class="field"><span class="label">Роль</span><select class="select" name="role">{% for key, label in roles.items() %}<option value="{{ key }}"{% if key == u.role_key %} selected{% endif %}>{{ label }}</option>{% endfor %}{% if u.role_key not in roles %}<option value="{{ u.role_key }}" selected>{{ u.role|role_label }} (своя роль удалена или не совпадает с основой: выберите роль)</option>{% endif %}</select></label>
+<label class="field"><span class="label">Точка (для менеджера точки)</span><select class="select" name="point_id"><option value="">—</option>{% for pid, name in points.items() %}<option value="{{ pid }}"{% if pid == u.point_id %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<div><button class="btn btn--secondary">Сохранить</button></div>{% if can_post("users_role") and not u.deleted_at %}</form>{% else %}</fieldset>{% endif %}
+{% if can_post("users_sheet_label") and u.role not in unsigned and not u.deleted_at %}<form method="post" action="/users/{{ u.login }}/sheet-label" class="row" style="gap:var(--s-2);align-items:flex-end;margin-top:var(--s-3)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}">
+<label class="field"><span class="label">Подпись в таблице заказов</span><input class="input" name="sheet_label" maxlength="40" value="{{ sheet_labels.get(u.login, '') }}" autocomplete="off"></label><button class="btn btn--secondary btn--sm">Сохранить</button></form>{% endif %}
+{% if u.kind == "client" %}<p class="small" style="margin-top:var(--s-3)"><a href="/b2b/c/{{ u.login }}">Карточка клиента B2B</a>: условия, адреса, оплаты.</p>{% endif %}
+</section>
+<section class="card card-body"><h2>В работе</h2>
+<p data-open-work>{{ work.orders|length }} {{ plural(work.orders|length, "заказ", "заказа", "заказов") }} · {{ work.tasks|length }} {{ plural(work.tasks|length, "задача", "задачи", "задач") }} · {{ work.chats|length }} {{ plural(work.chats|length, "чат", "чата", "чатов") }}</p>
+{% if shop_resp.chosen == u.login %}<p class="small muted">Ответственный за заказы клиентов B2B.</p>{% endif %}
+<h3>Последние действия</h3>
+<ul class="uh-log">{% for a in actions %}<li><time>{{ a.at|dt_utc }}</time> {{ audit_text(a) }}</li>{% else %}<li class="muted">Действий в журнале нет.</li>{% endfor %}</ul>
+<a class="small" href="/users/u/{{ u.login }}?tab=journal">Весь журнал →</a>
+<h3 style="margin-top:var(--s-3)">Входы</h3>
+<ul class="uh-log">{% for l in logins[:3] %}<li><time>{{ l.at|dt_utc }}</time> {% if l.ok %}{{ l.device or "вход" }}{% else %}<b class="text-err">Неверный пароль</b>{% endif %}{% if l.ip %} · {{ l.ip }}{% endif %}</li>{% else %}<li class="muted">Входов ещё не было (журнал входов ведётся с 17.12.2026).</li>{% endfor %}</ul>
+<a class="small" href="/users/u/{{ u.login }}?tab=logins">Входы и сессии →</a>
+</section>
+</div>
+<section class="card card-body uh-manage" style="margin-top:var(--s-4)"><h2>Управление</h2>
+{% if u.deleted_at %}
+<p>Удалён {{ u.deleted_at|dt_utc }}{% if u.deleted_by %} ({{ u.deleted_by }}){% endif %}. Вернуть можно до {{ restore_until(u.deleted_at)|dt_utc }}.</p>
+{% if can_post("users_restore") and restore_until(u.deleted_at) >= now %}<form method="post" action="/users/{{ u.login }}/restore" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary">Восстановить</button></form>{% endif %}
+{% else %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap">
+{% if can_post("users_login_reset") %}<form method="post" action="/users/{{ u.login }}/reset" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><button class="btn btn--secondary" title="Одноразовая ссылка: новый пароль и, если нужно, новый логин">Сбросить вход (ссылка)</button></form>{% endif %}
+{% if can_post("users_active") %}<form method="post" action="/users/{{ u.login }}/active" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="active" value="{{ 0 if u.active else 1 }}"><button class="btn {{ 'btn--danger-outline' if u.active else 'btn--secondary' }}"{% if u.login == me and u.active %} disabled title="Себя выключить нельзя"{% endif %}>{{ "Выключить" if u.active else "Включить" }}</button></form>{% endif %}
+</div>
+{% if can_post("users_delete") %}
+<details class="uh-delete" data-user-delete{% if u.login == me or last_owner %} aria-disabled="true"{% endif %}><summary class="btn btn--danger-outline">Удалить…</summary>
+{% if u.login == me %}<p class="small muted">Себя удалить нельзя.</p>
+{% elif last_owner %}<p class="small muted">Это последний администратор: сначала назначьте другого администратора.</p>
+{% else %}<form method="post" action="/users/{{ u.login }}/delete" class="uh-modal stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<b>Удалить {{ u.display_name or u.login }} из списка?</b>
+<p class="small" style="margin:0">Вход закроется сразу. Журнал и прошлые действия сохраняются (имя останется в истории заказов). Деньги (кто принял на карту, долг кассе) никогда не удаляются. 30 дней можно вернуть во вкладке «Удалённые».</p>
+{% if work.orders or work.tasks or work.chats %}<label class="field"><span class="label">Передать открытое: {{ work.orders|length }} {{ plural(work.orders|length, "заказ", "заказа", "заказов") }}, {{ work.tasks|length }} {{ plural(work.tasks|length, "задачу", "задачи", "задач") }}, {{ work.chats|length }} {{ plural(work.chats|length, "чат", "чата", "чатов") }} →</span>
+<select class="select" name="heir" required><option value="">— выберите сотрудника —</option>{% for h in heirs %}<option value="{{ h.login }}">{{ h.display_name or h.login }} ({{ roles.get(h.role_key, h.role|role_label) }})</option>{% endfor %}</select></label>
+{% else %}<p class="small muted" style="margin:0">Открытых заказов, задач и чатов нет — передавать нечего.</p>{% endif %}
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--danger">{{ "Передать и удалить" if work.orders or work.tasks or work.chats else "Удалить" }}</button></div></form>{% endif %}
+</details>{% endif %}
+{% endif %}
+</section>
+
+{% elif tab == "rights" %}
+<section class="card card-body"><h2>Права</h2>
+<p>Роль: <b>{{ roles.get(u.role_key, u.role|role_label) }}</b>{% if u.own_perms %} · есть личные права{% endif %}</p>
+<p class="small muted">Что видит роль и какие функции ей доступны — в «Настройки → Роли и права».</p>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap">{% if current_user().role == "owner" and u.role != "owner" %}<a class="btn btn--secondary" href="/settings/roles/user/{{ u.login }}">Личные права{% if u.own_perms %} (есть){% endif %}</a>{% endif %}{% if current_user().role == "owner" %}<a class="btn btn--secondary" href="/settings/roles">Роли и права</a>{% endif %}</div>
+</section>
+
+{% elif tab == "journal" %}
+<section class="card card-body"><h2>Журнал действий</h2>
+<ul class="uh-log">{% for a in actions %}<li><time>{{ a.at|dt_utc }}</time> {{ audit_text(a) }}</li>{% else %}<li class="muted">Действий в журнале нет.</li>{% endfor %}</ul>
+<p class="small muted">Последние {{ actions|length }} записей. Всё — в «Настройки → История».</p></section>
+
+{% elif tab == "logins" %}
+<div class="uh-grid">
+<section class="card card-body"><h2>Сессии</h2>
+<ul class="uh-log">{% for s in sessions %}<li><time>{{ s.seen|dt_utc }}</time> {{ s.device or "устройство не определено" }}{% if s.ip %} · {{ s.ip }}{% endif %}{% if s.online %} <span class="badge badge--ok">в сети</span>{% endif %}
+{% if can_post("users_session_end") %}<form method="post" action="/users/sessions/{{ s.sid }}/end" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><button class="btn btn--link-gray btn--sm">Завершить</button></form>{% endif %}</li>
+{% else %}<li class="muted">Открытых сессий с отметкой нет.</li>{% endfor %}</ul>
+{% if can_post("users_sessions_end") %}<form method="post" action="/users/{{ u.login }}/sessions/end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><button class="btn btn--danger-outline">Завершить все сессии</button></form>
+<p class="small muted">«Завершить все» закрывает и входы, сделанные до появления журнала сессий.</p>{% endif %}</section>
+<section class="card card-body"><h2>Входы</h2>
+<ul class="uh-log">{% for l in logins %}<li><time>{{ l.at|dt_utc }}</time> {% if l.ok %}{{ l.device or "вход" }}{% else %}<b class="text-err">Неверный пароль</b>{% if l.device %} · {{ l.device }}{% endif %}{% endif %}{% if l.ip %} · {{ l.ip }}{% endif %}</li>{% else %}<li class="muted">Входов ещё не было (журнал входов ведётся с 17.12.2026).</li>{% endfor %}</ul>
+<p class="small muted">Часть адреса скрыта. Город не показываем: для него нужен внешний сервис.</p></section>
+</div>
+{% endif %}
+{% endblock %}

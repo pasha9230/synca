@@ -14,6 +14,7 @@ from . import connections, economics, order_points, orders, store, terms as term
 from .panel import economics_view
 
 RESPONSIBLE_KEY = "shop_orders_responsible"
+BACKUP_KEY = "shop_orders_responsible_backup"           # «Запасной» (the owner 2026-12-17): when the chosen one is off or deleted
 MAX_LINES = 50
 MAX_QTY = 100                                                 # a position of an order holds 100 at most (orders._qty)
 ADDRESS_MIN, ADDRESS_MAX = 5, 300
@@ -62,10 +63,25 @@ def responsible(conn) -> str:
     """Who answers for an order of a client: the owner's choice while that login is an active staff user; else the general default; else
     the owner (never the client who made the card: an empty responsible would read as its author)."""
     from . import order_notify
-    who = responsible_setting(conn)
-    if who and users.exists(conn, who) and users.is_active(conn, who) and users.get_role(conn, who)["role"] not in ("client", "point"):
-        return who
+    for who in (responsible_setting(conn), backup_setting(conn)):      # the chosen one, else «Запасной» (empty: as before)
+        if who and users.exists(conn, who) and users.is_active(conn, who) and users.get_role(conn, who)["role"] not in ("client", "point"):
+            return who
     return orders.default_responsible(conn) or order_notify.get_owner_login(conn) or ""
+
+
+def backup_setting(conn) -> str:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (BACKUP_KEY,)).fetchone()
+    return row[0] if row else ""
+
+
+def set_backup(conn, login: str, now: str, author: str) -> None:
+    """«Запасной, если ответственный выключен или удалён»; "" = none (the general default, as before). Commits."""
+    login = users.normalize(login) if login else ""
+    if login and (not users.exists(conn, login) or users.get_role(conn, login)["role"] in ("client", "point")):
+        raise CartError("Выберите сотрудника панели.")
+    conn.execute("INSERT INTO app_state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (BACKUP_KEY, login))
+    store.write_audit(conn, now, author, "shop_responsible_backup", {"login": login})
+    conn.commit()
 
 
 def _b2b_manager(conn, login: str) -> str:

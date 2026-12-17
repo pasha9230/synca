@@ -1,0 +1,300 @@
+"""«Настройки → Пользователи» (the owner 2026-12-17, the mockup 2): the journal of sign-ins and the sessions, «Удалить» with the open work
+handed to another person, «Восстановить» for 30 days.
+
+- A sign-in (ok or a wrong password) is a row of panel_login_log: the time, the login as typed, the address and the browser as the request
+  gave them. No outside service: the city of an address is not shown (the owner: only if it needs no outside service).
+- A session: a random mark `sid` in the person's cookie and a row of panel_session; «Завершить» ends that one session (common.session_valid
+  reads it), «Завершить все» ends every session of the person (the counter of users, as a new password does). A session made before this
+  change has no mark: it lives until the person signs in again or «Завершить все».
+- «Удалить»: out of the list, the sign-in closed at once (active = 0 too: every place that skips a switched-off user skips a deleted one);
+  the person's open orders, tasks and chats go to the person named (required when there are any); the history, the journal and the money
+  keep the login (nothing is erased: a name in old orders stays). 30 days «Восстановить» brings the person back switched off. Never oneself,
+  never the last administrator."""
+from __future__ import annotations
+
+import ipaddress
+import re
+import secrets
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional
+
+from . import store, users
+
+RESTORE_DAYS = 30
+ONLINE_MINUTES = 5            # a session seen this recently is «в сети»
+TOUCH_MINUTES = 5             # how often a session writes its «last seen» (not on every page)
+IDLE_DAYS = 14                # «Не входил 14+ дней»
+FAILED_ALERT = 3              # wrong passwords of one existing login in FAILED_WINDOW: a row of the administrators' bell
+FAILED_WINDOW = timedelta(minutes=30)
+STAFF_EXCLUDED = ("point", "client")
+
+
+class AdminError(ValueError):
+    """A refusal; the text is for the person."""
+
+
+# ---- the address and the browser --------------------------------------------------------------------------------------------------
+
+def mask_ip(ip: str) -> str:
+    """A part of the address hidden: «85.140.*.*», IPv6 «2a02:6b8:*»."""
+    try:
+        address = ipaddress.ip_address(str(ip or "").strip())
+    except ValueError:
+        return ""
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    if address.version == 4:
+        parts = str(address).split(".")
+        return "%s.%s.*.*" % (parts[0], parts[1])
+    return ":".join(address.exploded.split(":")[:2]).replace(":0000", ":0") + ":*"
+
+
+_OS = (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS X", "macOS"), ("Macintosh", "macOS"),
+       ("CrOS", "ChromeOS"), ("Linux", "Linux"))
+_BROWSER = (("YaBrowser", "Яндекс Браузер"), ("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("CriOS", "Chrome"),
+            ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+
+
+def device(agent: str) -> str:
+    """«Windows · Chrome» from the browser's own line; "" when nothing is known."""
+    agent = str(agent or "")
+    system = next((name for mark, name in _OS if mark in agent), "")
+    browser = next((name for mark, name in _BROWSER if mark in agent), "")
+    return " · ".join(x for x in (system, browser) if x)
+
+
+def _clip(text, size: int) -> str:
+    return re.sub(r"[\x00-\x1f]", " ", str(text or ""))[:size]
+
+
+# ---- sign-ins and sessions ---------------------------------------------------------------------------------------------------------
+
+def new_sid() -> str:
+    return secrets.token_urlsafe(18)
+
+
+def signed_in(conn, login: str, ip: str, agent: str, now: str) -> str:
+    """A good sign-in: its row and a new session; returns the session's mark. Commits."""
+    sid = new_sid()
+    conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent, sid) VALUES (?,?,1,?,?,?)", (now, _clip(login, 60), _clip(ip, 64), _clip(agent, 300), sid))
+    conn.execute("INSERT INTO panel_session (sid, login, started, seen, ip, agent) VALUES (?,?,?,?,?,?)",
+                 (sid, _clip(login, 60), now, now, _clip(ip, 64), _clip(agent, 300)))
+    conn.commit()
+    return sid
+
+
+def failed(conn, typed: str, ip: str, agent: str, now: str) -> int:
+    """A wrong password: its row (the login as typed, never the password). Returns how many wrong passwords this existing login had in
+    FAILED_WINDOW (0 for a login nobody has). Commits."""
+    login = _clip(str(typed or "").strip().lower(), 60)
+    conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent) VALUES (?,?,0,?,?)", (now, login, _clip(ip, 64), _clip(agent, 300)))
+    conn.commit()
+    if not login or not users.exists(conn, login):
+        return 0
+    since = (datetime.fromisoformat(now[:19]) - FAILED_WINDOW).isoformat(timespec="seconds")
+    return conn.execute("SELECT COUNT(*) FROM panel_login_log WHERE login = ? AND ok = 0 AND at >= ?", (login, since)).fetchone()[0]
+
+
+def session_ended(conn, sid: str) -> bool:
+    if not sid:
+        return False
+    row = conn.execute("SELECT ended FROM panel_session WHERE sid = ?", (sid,)).fetchone()
+    return row is not None and bool(row[0])
+
+
+def touch(conn, sid: str, now: str) -> None:
+    """«Последний раз в панели» of the session. Commits."""
+    if sid:
+        conn.execute("UPDATE panel_session SET seen = ? WHERE sid = ? AND ended = ''", (now, sid))
+        conn.commit()
+
+
+def end_session(conn, sid: str, now: str, author: str, audit: bool = True) -> str:
+    """«Завершить» one session; returns its login. Commits."""
+    row = conn.execute("SELECT login, ended FROM panel_session WHERE sid = ?", (sid,)).fetchone()
+    if row is None:
+        raise AdminError("Такой сессии нет.")
+    if not row[1]:
+        conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE sid = ?", (now, author, sid))
+        if audit:                                         # one's own «Выйти» is not an action of the journal
+            store.write_audit(conn, now, author, "session_ended", {"login": row[0]})
+    conn.commit()
+    return row[0]
+
+
+def end_all(conn, login: str, now: str, author: str, main_login: str) -> None:
+    """«Завершить все сессии» of a person: the counter of the person (every session made before the marks too). Commits."""
+    login = users.normalize(login)
+    conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE login = ? AND ended = ''", (now, author, login))
+    store.bump_session_epoch(conn, None if login == main_login else login)
+    store.write_audit(conn, now, author, "sessions_ended", {"login": login})
+
+
+def _since(now: str, **delta) -> str:
+    return (datetime.fromisoformat(now[:19]) - timedelta(**delta)).isoformat(timespec="seconds")
+
+
+def sessions(conn, login: str, now: str, limit: int = 20) -> List[dict]:
+    """The person's open sessions, newest first: {sid, started, seen, device, ip, online}."""
+    online = _since(now, minutes=ONLINE_MINUTES)
+    rows = conn.execute("SELECT sid, started, seen, ip, agent FROM panel_session WHERE login = ? AND ended = '' ORDER BY seen DESC LIMIT ?",
+                        (users.normalize(login), limit)).fetchall()
+    return [{"sid": r[0], "started": r[1], "seen": r[2], "ip": mask_ip(r[3]), "device": device(r[4]), "online": r[2] >= online} for r in rows]
+
+
+def logins(conn, login: Optional[str] = None, limit: int = 50, only_failed: bool = False) -> List[dict]:
+    """The sign-ins, newest first (of one login, or of all): {at, login, ok, ip, device}."""
+    where, args = [], []
+    if login is not None:
+        where.append("login = ?")
+        args.append(users.normalize(login))
+    if only_failed:
+        where.append("ok = 0")
+    rows = conn.execute("SELECT at, login, ok, ip, agent FROM panel_login_log %s ORDER BY id DESC LIMIT ?" % ("WHERE " + " AND ".join(where) if where else ""),
+                        args + [limit]).fetchall()
+    return [{"at": r[0], "login": r[1], "ok": bool(r[2]), "ip": mask_ip(r[3]), "device": device(r[4])} for r in rows]
+
+
+def last_seen(conn, now: str) -> Dict[str, dict]:
+    """{login: {at (the last good sign-in or the last page of a session, the later), device, ip, online}}."""
+    out: Dict[str, dict] = {}
+    for login, at, ip, agent in conn.execute("SELECT l.login, l.at, l.ip, l.agent FROM panel_login_log l JOIN (SELECT login, MAX(id) AS id "
+                                             "FROM panel_login_log WHERE ok = 1 GROUP BY login) m ON m.id = l.id"):
+        out[login] = {"at": at, "ip": mask_ip(ip), "device": device(agent), "online": False}
+    online = _since(now, minutes=ONLINE_MINUTES)
+    for login, seen, ip, agent in conn.execute("SELECT s.login, s.seen, s.ip, s.agent FROM panel_session s JOIN (SELECT login, MAX(seen) AS seen "
+                                               "FROM panel_session WHERE ended = '' GROUP BY login) m ON m.login = s.login AND m.seen = s.seen "
+                                               "WHERE s.ended = ''"):
+        row = out.setdefault(login, {"at": seen, "ip": mask_ip(ip), "device": device(agent), "online": False})
+        if seen > row["at"]:
+            row.update(at=seen, ip=mask_ip(ip), device=device(agent))
+        row["online"] = row["online"] or seen >= online
+    return out
+
+
+def tell_failed(conn, login: str, count: int, now: str) -> None:
+    """3 wrong passwords of one login (the owner 2026-12-17): a row of the administrators' bell, once per login and window."""
+    if count < FAILED_ALERT:
+        return
+    from . import critical, order_notify
+    people = set(order_notify.owner_logins(conn)) | {order_notify.get_owner_login(conn)}
+    window = now[:13]                                     # once an hour per login at most
+    critical.note_once(conn, "login_failed_alert:" + login, window, people,
+                       "Неверный пароль %d раза подряд для входа «%s». Если это не он — «Настройки → Пользователи → %s → Входы»: завершите "
+                       "сессии и сбросьте вход." % (count, login, login), now)
+
+
+# ---- the list ---------------------------------------------------------------------------------------------------------------------
+
+def deleted_at(conn, login: str) -> str:
+    row = conn.execute("SELECT deleted_at FROM panel_user_role WHERE login = ?", (users.normalize(login),)).fetchone()
+    return row[0] if row and row[0] else ""
+
+
+def people(conn, now: str) -> List[dict]:
+    """Every user with what the list shows: users.list_users + deleted_at, deleted_by, last (last_seen), kind (staff / point / client),
+    idle (never signed in or the last time IDLE_DAYS ago)."""
+    seen = last_seen(conn, now)
+    gone = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT login, deleted_at, deleted_by FROM panel_user_role WHERE deleted_at != ''")}
+    idle_since = _since(now, days=IDLE_DAYS)
+    out = []
+    for row in users.list_users(conn):
+        last = seen.get(row["login"])
+        row = dict(row, deleted_at=gone.get(row["login"], ("", ""))[0], deleted_by=gone.get(row["login"], ("", ""))[1], last=last,
+                   kind="point" if row["role"] == "point" else ("client" if row["role"] == "client" else "staff"),
+                   idle=last is None or last["at"] < idle_since)
+        out.append(row)
+    return out
+
+
+def restore_until(deleted: str) -> str:
+    return (datetime.fromisoformat(deleted[:19]) + timedelta(days=RESTORE_DAYS)).isoformat(timespec="seconds") if deleted else ""
+
+
+# ---- the open work and «Удалить» ------------------------------------------------------------------------------------------------
+
+def open_work(conn, login: str) -> dict:
+    """What the person answers for now: {orders: [ids] (open stages), tasks: [ids] (not done, not cancelled), chats: [ids] (open)}."""
+    login = users.normalize(login)
+    orders_ = [r[0] for r in conn.execute("SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.responsible = ? "
+                                          "AND s.kind = 'open' ORDER BY c.id", (login,))]
+    tasks = [r[0] for r in conn.execute("SELECT id FROM callback_task WHERE assignee = ? AND done_at IS NULL AND cancelled_at IS NULL ORDER BY id",
+                                        (login,))]
+    chats = [r[0] for r in conn.execute("SELECT id FROM avito_chat WHERE responsible = ? AND status = 'open' ORDER BY id", (login,))]
+    return {"orders": orders_, "tasks": tasks, "chats": chats}
+
+
+def heirs(conn, login: str) -> List[dict]:
+    """Who may take the open work: the working office people (not a point, not a client, not deleted), the person aside."""
+    return [u for u in people(conn, "9999-12-31T00:00:00") if u["active"] and not u["deleted_at"] and u["kind"] == "staff"
+            and u["login"] != users.normalize(login)]
+
+
+def _active_owners(conn) -> List[str]:
+    return [u["login"] for u in users.list_users(conn) if u["role"] == "owner" and u["active"] and not deleted_at(conn, u["login"])]
+
+
+def delete(conn, login: str, heir: str, now: str, author: str, order_now: Optional[str] = None) -> dict:
+    """«Удалить»: the open work goes to `heir` (required when there is any), then the person is out of the list and signed out. Returns
+    {orders, tasks, chats} handed over (counts). Nothing is erased."""
+    from . import chats as chats_mod, orders as orders_mod
+    login = users.normalize(login)
+    if not users.exists(conn, login):
+        raise AdminError("Пользователя «%s» нет." % login)
+    if deleted_at(conn, login):
+        raise AdminError("Пользователь «%s» уже удалён." % login)
+    if login == users.normalize(author):
+        raise AdminError("Себя удалить нельзя.")
+    role = users.get_role(conn, login)
+    if role["role"] == "owner" and _active_owners(conn) == [login]:
+        raise AdminError("Это последний администратор: сначала назначьте другого администратора.")
+    work = open_work(conn, login)
+    heir = users.normalize(heir) if heir else ""
+    if any(work.values()):
+        if not heir:
+            raise AdminError("Выберите, кому передать открытые заказы, задачи и чаты.")
+        if heir not in {u["login"] for u in heirs(conn, login)}:
+            raise AdminError("Передать можно только работающему сотруднику офиса.")
+    for card_id in work["orders"]:
+        orders_mod.update_card(conn, card_id, {"responsible": heir}, order_now or now, author)
+    if work["tasks"]:
+        conn.execute("UPDATE callback_task SET assignee = ? WHERE id IN (%s)" % ",".join("?" * len(work["tasks"])), [heir] + work["tasks"])
+        store.write_audit(conn, now, author, "tasks_handed", {"from": login, "to": heir, "tasks": work["tasks"]})
+    for chat_row in work["chats"]:
+        chats_mod.set_responsible(conn, chat_row, heir, now, author)
+    conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, deleted_at, deleted_by) "
+                 "VALUES (?,?,0,?,?,?,?,?,?) ON CONFLICT(login) DO UPDATE SET active = 0, updated = excluded.updated, "
+                 "updated_by = excluded.updated_by, deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by",
+                 (login, role["role"], role["point_id"], role["display_name"], now, author, now, author))
+    conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
+    conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE login = ? AND ended = ''", (now, author, login))
+    handed = {"orders": len(work["orders"]), "tasks": len(work["tasks"]), "chats": len(work["chats"])}
+    store.write_audit(conn, now, author, "user_deleted", dict({"login": login, "to": heir}, **handed))
+    store.bump_session_epoch(conn, login)
+    return handed
+
+
+def restore(conn, login: str, now: str, author: str) -> None:
+    """«Восстановить» within RESTORE_DAYS: back to the list switched off (the administrator switches the person on). Commits."""
+    login = users.normalize(login)
+    gone = deleted_at(conn, login)
+    if not gone:
+        raise AdminError("Пользователь «%s» не удалён." % login)
+    if restore_until(gone) < now[:19]:
+        raise AdminError("Прошло больше %d дней: восстановить нельзя." % RESTORE_DAYS)
+    conn.execute("UPDATE panel_user_role SET deleted_at = '', deleted_by = '', updated = ?, updated_by = ? WHERE login = ?", (now, author, login))
+    store.write_audit(conn, now, author, "user_restored", {"login": login})
+
+
+def actions(conn, login: str, limit: int = 30) -> List[dict]:
+    """The person's last actions of the journal (audit by its author), newest first."""
+    import json
+
+    def _detail(text):
+        try:
+            value = json.loads(text or "{}")
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+    return [{"at": r[0], "action": r[1], "detail": _detail(r[2])} for r in
+            conn.execute("SELECT at, action, detail FROM audit WHERE author = ? ORDER BY id DESC LIMIT ?", (users.normalize(login), limit))]

@@ -1,9 +1,9 @@
 """The users of the panel (the owner only): the list, the roles, «on/off», one-time invitations; a person's own password; the invitation page."""
 from __future__ import annotations
 
-from flask import flash, redirect, render_template, request, session
+from flask import abort, flash, redirect, render_template, request, session
 
-from .. import client_terms, order_points as points, roles, store, users
+from .. import client_terms, order_points as points, roles, store, users, users_admin
 from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
 
 
@@ -23,6 +23,18 @@ def _typed_wh(typed, prefix: str, saved) -> tuple:
     return tuple(saved)
 
 
+TABS = (("staff", "Сотрудники"), ("points", "Точки"), ("clients", "Клиенты B2B"), ("drivers", "Водители"), ("invites", "Приглашения"),
+        ("deleted", "Удалённые"))
+KIND_OF = {"staff": "staff", "points": "point", "clients": "client"}
+CARD_TABS = (("profile", "Профиль"), ("rights", "Права"), ("journal", "Журнал"), ("logins", "Входы"))
+
+
+def _back():
+    """Back where the form was sent from: the card of a person or the list (only an address of «Пользователи»)."""
+    target = str(request.form.get("next") or "")
+    return redirect(target if target.startswith("/users") and "//" not in target and "\\" not in target else "/users")
+
+
 def register(app) -> None:
     def _point(value):
         try:
@@ -31,16 +43,42 @@ def register(app) -> None:
             return None
 
     def users_view(conn, status=200, typed=None):
-        """«Пользователи»; `typed`: a refused invitation of a client comes back with the corrections typed (routes_client_terms.rows_of)."""
+        """«Пользователи» (the mockup 2, 2026-12-17): the tabs, the filters, the table; `typed`: a refused invitation of a client comes back
+        with the corrections typed (routes_client_terms.rows_of) on the tab «Приглашения»."""
         from .routes_client_terms import brand_choices, rows_of
-        return render_template("users.html", users_list=users.list_users(conn), invites=users.list_invites(conn, now_iso()),
+        now = now_iso()
+        everyone = users_admin.people(conn, now)
+        tab = "invites" if typed else request.args.get("tab", "staff")
+        tab = tab if tab in dict(TABS) else "staff"
+        alive = [u for u in everyone if not u["deleted_at"]]
+        gone = [u for u in everyone if u["deleted_at"] and users_admin.restore_until(u["deleted_at"]) >= now]
+        invites = users.list_invites(conn, now)
+        counts = {"staff": sum(u["kind"] == "staff" for u in alive), "points": sum(u["kind"] == "point" for u in alive),
+                  "clients": sum(u["kind"] == "client" for u in alive), "drivers": 0, "invites": len(invites), "deleted": len(gone)}
+        f = {"role": request.args.get("role", ""), "status": request.args.get("status", ""), "q": (request.args.get("q") or "").strip()[:60]}
+        rows = gone if tab == "deleted" else [u for u in alive if u["kind"] == KIND_OF.get(tab)]
+        if f["role"]:
+            rows = [u for u in rows if u["role_key"] == f["role"]]
+        if f["status"] == "active":
+            rows = [u for u in rows if u["active"]]
+        elif f["status"] == "off":
+            rows = [u for u in rows if not u["active"]]
+        elif f["status"] == "idle":
+            rows = [u for u in rows if u["active"] and u["idle"]]
+        if f["q"]:
+            q = f["q"].lower()
+            rows = [u for u in rows if q in u["login"] or q in (u["display_name"] or "").lower()]
+        rows.sort(key=lambda u: (not u["active"], u["display_name"].lower() or u["login"]))
+        return render_template("users.html", users_list=rows, tab=tab, tabs=TABS, counts=counts, f=f, filtered=any(f.values()),
+                               summary={"active": sum(u["active"] for u in alive), "off": sum(not u["active"] for u in alive), "invites": len(invites)},
+                               now=now, restore_until=users_admin.restore_until, invites=invites,
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=roles.choices(conn),
                                builtin_roles=users.ROLES, sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
-                               invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_"),
+                               invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" else [],
                                invite_typed=bool(typed), invite_form=typed, invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
                                main_name=users.main_name(conn), main_login=app.config["AUTHOR"], sheet_labels=_sheet_labels(conn), unsigned=users.UNSIGNED,
-                               resets=users.list_login_resets(conn, now_iso()), reset_link=session.pop("reset_link", None) if not typed else None), status
+                               resets=users.list_login_resets(conn, now), reset_link=session.pop("reset_link", None) if not typed else None), status
 
     @app.route("/users")
     def users_page():
@@ -50,7 +88,8 @@ def register(app) -> None:
         """«Ответственный за заказы клиентов»: the owner's choice, who gets them now, the staff to choose from."""
         from .. import shop_cart
         staff = [u for u in users.list_users(conn) if u["active"] and u["role"] not in ("client", "point")]
-        return {"chosen": shop_cart.responsible_setting(conn), "now": shop_cart.responsible(conn), "staff": staff}
+        staff = [u for u in staff if not users_admin.deleted_at(conn, u["login"])]
+        return {"chosen": shop_cart.responsible_setting(conn), "backup": shop_cart.backup_setting(conn), "now": shop_cart.responsible(conn), "staff": staff}
 
     def _sheet_labels(conn):
         """«Подпись в таблице заказов» of the people: the owner's page only (common: the partner reads «Пользователи», never these names)."""
@@ -67,14 +106,14 @@ def register(app) -> None:
                   "у более старых — при следующем изменении заказа.", "ok")
         except users.UserError as err:
             flash(str(err), "error")
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/main-name", methods=["POST"])
     def users_main_name():
         """«Имя основного входа»: how the owner's shared login is shown (the journal, the history, the responsible); the owner only."""
         users.set_main_name(get_conn(), request.form.get("name", ""), now_iso(), author())
         flash("Имя основного входа сохранено.", "ok")
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/shop-responsible", methods=["POST"])
     def users_shop_responsible():
@@ -84,7 +123,7 @@ def register(app) -> None:
             flash("Ответственный за заказы клиентов сохранён.", "ok")
         except shop_cart.CartError as err:
             flash(str(err), "error")
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/invite", methods=["POST"])
     def users_invite():
@@ -99,9 +138,9 @@ def register(app) -> None:
             return users_view(conn, 400, f)
         except users.UserError as err:
             flash(str(err))
-            return redirect("/users")
+            return _back()
         session["invite_link"] = request.host_url.rstrip("/") + "/invite/" + token          # shown once on the next page, never kept
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/<login>/role", methods=["POST"])
     def users_role(login):
@@ -113,7 +152,7 @@ def register(app) -> None:
             flash("Роль сохранена." + (" Личные галочки сброшены." if had and not users.get_role(conn, login)["own_perms"] else ""), "ok")
         except users.UserError as err:
             flash(str(err))
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/<login>/active", methods=["POST"])
     def users_active(login):
@@ -123,7 +162,7 @@ def register(app) -> None:
             flash("Пользователь включён." if on else "Пользователь выключен: войти он больше не может, история осталась.")
         except users.UserError as err:
             flash(str(err))
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/invites/<int:invite_id>/revoke", methods=["POST"])
     def users_invite_revoke(invite_id):
@@ -132,7 +171,7 @@ def register(app) -> None:
             flash("Приглашение отозвано.", "ok")
         except users.UserError as err:
             flash(str(err))
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/<login>/reset", methods=["POST"])
     def users_login_reset(login):
@@ -141,9 +180,9 @@ def register(app) -> None:
             token = users.create_login_reset(get_conn(), login, now_iso(), author(), app.config["AUTHOR"])
         except users.UserError as err:
             flash(str(err))
-            return redirect("/users")
+            return _back()
         session["reset_link"] = {"login": users.normalize(login), "url": request.host_url.rstrip("/") + "/reset/" + token}
-        return redirect("/users")
+        return _back()
 
     @app.route("/users/resets/<int:reset_id>/revoke", methods=["POST"])
     def users_login_reset_revoke(reset_id):
@@ -152,7 +191,96 @@ def register(app) -> None:
             flash("Сброс входа отозван.", "ok")
         except users.UserError as err:
             flash(str(err))
+        return _back()
+
+    @app.route("/users/shop-responsible/backup", methods=["POST"])
+    def users_shop_backup():
+        """«Запасной, если ответственный выключен или удалён» (2026-12-17)."""
+        from .. import shop_cart
+        try:
+            shop_cart.set_backup(get_conn(), request.form.get("login", ""), now_iso(), author())
+            flash("Запасной ответственный сохранён.", "ok")
+        except shop_cart.CartError as err:
+            flash(str(err), "error")
+        return _back()
+
+    @app.route("/users/u/<login>")
+    def users_card(login):
+        """The card of a person: the profile, the rights, the journal of actions, the sign-ins and the sessions, «Удалить»."""
+        conn = get_conn()
+        login = users.normalize(login)
+        if not users.exists(conn, login):
+            abort(404)
+        now = now_iso()
+        person = next(u for u in users_admin.people(conn, now) if u["login"] == login)
+        tab = request.args.get("tab", "profile")
+        tab = tab if tab in dict(CARD_TABS) else "profile"
+        work = users_admin.open_work(conn, login)
+        return render_template("users_card.html", u=person, tab=tab, card_tabs=CARD_TABS, work=work, heirs=users_admin.heirs(conn, login),
+                               sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50),
+                               actions=users_admin.actions(conn, login, 60 if tab == "journal" else 5), now=now,
+                               restore_until=users_admin.restore_until, roles=roles.choices(conn),
+                               points={p["id"]: p["name"] for p in points.list_points(conn)}, sheet_labels=_sheet_labels(conn),
+                               unsigned=users.UNSIGNED, me=users.normalize(current_user()["login"]),
+                               last_owner=person["role"] == "owner" and users_admin._active_owners(conn) == [login],
+                               shop_resp=_shop_resp(conn), reset_link=session.pop("reset_link", None))
+
+    @app.route("/users/<login>/delete", methods=["POST"])
+    def users_delete(login):
+        """«Удалить»: the open work to the person chosen, then out of the list (30 days «Восстановить»)."""
+        conn = get_conn()
+        try:
+            from .routes_orders import local_iso
+            handed = users_admin.delete(conn, login, request.form.get("heir", ""), now_iso(), author(), local_iso())
+        except users_admin.AdminError as err:
+            flash(str(err), "error")
+            return redirect("/users/u/%s?tab=profile" % users.normalize(login))
+        flash("Пользователь удалён из списка: вход закрыт. Передано: заказов %(orders)d, задач %(tasks)d, чатов %(chats)d. Вернуть можно 30 дней "
+              "во вкладке «Удалённые»." % handed, "ok")
         return redirect("/users")
+
+    @app.route("/users/<login>/restore", methods=["POST"])
+    def users_restore(login):
+        try:
+            users_admin.restore(get_conn(), login, now_iso(), author())
+            flash("Пользователь восстановлен и пока выключен: откройте его и нажмите «Включить».", "ok")
+        except users_admin.AdminError as err:
+            flash(str(err), "error")
+        return redirect("/users?tab=deleted")
+
+    @app.route("/users/sessions/<sid>/end", methods=["POST"])
+    def users_session_end(sid):
+        """«Завершить» one session of a person."""
+        try:
+            users_admin.end_session(get_conn(), sid, now_iso(), author())
+            flash("Сессия завершена: на том устройстве нужно войти заново.", "ok")
+        except users_admin.AdminError as err:
+            flash(str(err), "error")
+        return _back()
+
+    @app.route("/users/<login>/sessions/end", methods=["POST"])
+    def users_sessions_end(login):
+        """«Завершить все сессии» of a person (the counter: the sessions made before the journal too)."""
+        conn = get_conn()
+        if users.normalize(login) != app.config["AUTHOR"] and not users.exists(conn, login):
+            abort(404)
+        users_admin.end_all(conn, login, now_iso(), author(), app.config["AUTHOR"])
+        if users.normalize(login) == users.normalize(current_user()["login"]):
+            session["epoch"] = store.get_session_epoch(conn, None if login == app.config["AUTHOR"] else users.normalize(login))
+        flash("Все сессии завершены.", "ok")
+        return _back()
+
+    @app.route("/users/security")
+    def users_security():
+        """«Безопасность и входы»: every sign-in (and the wrong passwords), the open sessions of everybody."""
+        conn = get_conn()
+        only_failed = request.args.get("failed") == "1"
+        now = now_iso()
+        names = {u["login"]: u["display_name"] for u in users.list_users(conn)}
+        open_rows = conn.execute("SELECT login FROM panel_session WHERE ended = '' GROUP BY login ORDER BY MAX(seen) DESC LIMIT 200").fetchall()
+        return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed,
+                               sessions=[dict(s, login=r[0]) for r in open_rows for s in users_admin.sessions(conn, r[0], now)],
+                               names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn))
 
     @app.route("/reset/<token>", methods=["GET", "POST"])
     def login_reset_page(token):

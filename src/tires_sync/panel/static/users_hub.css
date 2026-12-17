@@ -1,0 +1,23 @@
+/* «Пользователи» (the mockup 2, 2026-12-17): the list, the card, «Безопасность и входы» */
+.uh-resp{margin-bottom:var(--s-4,16px);border-color:var(--primary-200,#B2DDFF)}
+.uh-resp-head{margin-bottom:var(--s-2,8px)}
+.uh-resp-row{gap:var(--s-4,16px);flex-wrap:wrap;align-items:flex-end}
+.uh-filters{gap:var(--s-2,8px);flex-wrap:wrap;margin:var(--s-3,12px) 0}
+.uh-filters .input{max-width:240px}
+.uh-user{display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none}
+.uh-user small{display:block;color:var(--gray-500,#667085)}
+.uh-av{width:30px;height:30px;border-radius:50%;background:var(--primary-100,#D1E9FF);color:var(--primary-700,#175CD3);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex:none}
+.uh-av--lg{width:40px;height:40px;font-size:15px;margin-right:10px;vertical-align:middle}
+.uh-card-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.uh-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--success-600,#079455);margin-right:5px}
+.uh-dot--off{background:var(--gray-300,#D0D5DD)}
+.uh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:var(--s-4,16px);align-items:start}
+.uh-log{list-style:none;padding:0;margin:0}
+.uh-log li{padding:6px 0;border-bottom:1px solid var(--gray-100,#F2F4F7);font-size:13px}
+.uh-log time{color:var(--gray-500,#667085);font-size:12px;display:inline-block;min-width:110px}
+.uh-delete{margin-top:var(--s-3,12px)}
+.uh-delete summary{display:inline-flex;list-style:none;cursor:pointer}
+.uh-delete summary::-webkit-details-marker{display:none}
+.uh-modal{border:1px solid #FECDCA;background:#FFFBFA;border-radius:8px;padding:12px;margin-top:10px;max-width:560px}
+.text-err{color:var(--error-600,#D92D20)}
+@media (max-width:760px){.uh-table .hide-m{display:none}.uh-filters .input{max-width:none;flex:1 0 100%}.uh-user{min-height:44px}.uh-log li{min-height:44px}}
