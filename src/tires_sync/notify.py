@@ -123,9 +123,11 @@ def _safe_name(name: str) -> str:
     return name[:80]
 
 
-def read_inbox(token: str, owner_chat_id: str, http: Transport = urllib_transport, limit: int = 100, download_to=None) -> dict:
+def read_inbox(token: str, owner_chat_id: str, http: Transport = urllib_transport, limit: int = 100, download_to=None, kept=None, skip_upto: int = 0) -> dict:
     """What the owner sent to the bot: the messages of the owner's chat only (a stranger who found the bot is counted, never read).
-    With `download_to` the files and photos are saved there FIRST; only then the updates are acknowledged, so nothing is lost when a download fails."""
+    With `download_to` the files and photos are saved there FIRST; only then the updates are acknowledged, so nothing is lost when a download fails.
+    `kept`: the owner's updates the minute of the chats has read already (messenger_tg.take_kept), read first; `skip_upto`: the updates the
+    minute has read (in `kept` or answers to the chats) are not read again."""
     from pathlib import Path
     token = (token or "").strip()
     if not _TOKEN.fullmatch(token):
@@ -159,9 +161,14 @@ def read_inbox(token: str, owner_chat_id: str, http: Transport = urllib_transpor
         target.write_bytes(body)
         return str(target)
     updates = call("getUpdates", "?limit=%d" % limit) or []
+    early = [u for u in (kept or []) if isinstance(u, dict)]
+    known = {u.get("update_id") for u in early}
     messages, ignored, last = [], 0, None
-    for upd in updates:
-        last = max(last or 0, int(upd.get("update_id") or 0))
+    for upd in early + updates:
+        if not any(upd is e for e in early):
+            last = max(last or 0, int(upd.get("update_id") or 0))
+            if int(upd.get("update_id") or 0) <= skip_upto or upd.get("update_id") in known:
+                continue
         msg = upd.get("message") or upd.get("channel_post") or {}
         if str((msg.get("chat") or {}).get("id")) != str(owner_chat_id):
             ignored += 1

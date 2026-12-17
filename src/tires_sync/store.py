@@ -1592,6 +1592,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "team_message", "order_id", "INTEGER")
     _add_column(conn, "team_file", "expired_at", "TEXT NOT NULL DEFAULT ''")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS team_chat_client ON team_chat (client_login) WHERE kind = 'client'")   # one dialog a client
+    # «Чаты → Точки / Клиенты B2B» in Telegram (messenger_tg.py, the owner 2026-12-17): the notifications sent (a reply to one goes to its
+    # dialog) and the «Ответить» pressed (the next text of that chat goes there). Откат: the code back; the tables stay unread.
+    conn.execute("CREATE TABLE IF NOT EXISTS msgr_tg (tg_chat TEXT NOT NULL, tg_msg INTEGER NOT NULL, chat_id INTEGER NOT NULL, "
+                 "login TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tg_chat, tg_msg))")
+    conn.execute("CREATE TABLE IF NOT EXISTS msgr_tg_wait (tg_chat TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, login TEXT NOT NULL, "
+                 "until TEXT NOT NULL)")
     if conn.execute("SELECT 1 FROM team_message m JOIN team_chat c ON c.id = m.chat_id WHERE m.side = '' AND c.kind = 'point' LIMIT 1").fetchone():
         # the old messages of «Администраторы ↔ точка»: written by a point's manager — the point's side, else the office's (once)
         conn.execute("UPDATE team_message SET side = CASE WHEN author IN (SELECT login FROM panel_user_role WHERE role = 'point') "

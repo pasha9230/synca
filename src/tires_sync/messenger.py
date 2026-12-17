@@ -10,7 +10,8 @@ dialog is the one.
 Who sees what (the routes check it too): the office — every dialog (the section «Чаты»); a point — the dialog of its own point only; a client
 — its own only. The order in a message («№ …» as a card) must be an order of that point / that client: never another's, never a price.
 Kept: the text 90 days (a message with an order lives while the order does), a file 14 days (then «файл удалён по сроку»).
-No answer of the office for 15 minutes of the working time (9:00–21:00 Moscow) — a task «Ответить» to the dialog's responsible."""
+No answer of the office for 15 minutes of the hours of the answers (settings: 10:00–18:00 Moscow by default, the owner 2026-12-17) — a task
+«Ответить» to the dialog's responsible. The window of the point and the client says the hours and the phone for the urgent (settings)."""
 from __future__ import annotations
 
 import os
@@ -29,7 +30,8 @@ TEXT_DAYS = 90
 FILE_DAYS = 14
 UNREAD_DAYS = 14                     # a new office person: only the messages of the last two weeks are «unread»
 WAIT_MINUTES = 15
-WORK_FROM, WORK_TO = 9, 21           # the working time of the office (Moscow), as the window of the point and the client says
+WORK_FROM, WORK_TO = 10, 18          # the hours of the answers by default (Moscow; the owner 2026-12-17), «Чаты → Настройки чата» change them
+SETTINGS = "messenger"               # connection setting: {"from": hour, "to": hour, "phone": the phone for the urgent, "tg": answers in Telegram}
 PAGE = 100
 FEED_HOURS = 24
 ORDER_REF = re.compile(r"№\s?([A-Za-zА-Яа-я]?-?\d{1,12})")
@@ -42,6 +44,51 @@ QUICK = {
 
 class MessengerError(ValueError):
     pass
+
+
+# ---- the settings (the owner 2026-12-17): the hours of the answers, the phone for the urgent, Telegram ---------------------------------
+
+def settings(conn) -> dict:
+    """{"from", "to": the hours of the answers (Moscow), "phone": the phone of the urgent as typed ('' — the phone of «B2B → Настройки»
+    for questions, if any), "tg": the news of a new message in Telegram with an answer from there (on by default)}."""
+    from . import connections
+    raw = connections.get_config(conn, SETTINGS, 0)
+    try:
+        start, end = int(raw.get("from", WORK_FROM)), int(raw.get("to", WORK_TO))
+    except (TypeError, ValueError):
+        start, end = WORK_FROM, WORK_TO
+    if not 0 <= start < end <= 24:
+        start, end = WORK_FROM, WORK_TO
+    return {"from": start, "to": end, "phone": str(raw.get("phone") or ""), "tg": raw.get("tg", True) is not False}
+
+
+def save_settings(conn, start, end, phone, tg: bool, now: str, author: str) -> dict:
+    from . import b2b_clients, connections
+    try:
+        start, end = int(start), int(end)
+    except (TypeError, ValueError):
+        raise MessengerError("Часы ответа: числа от 0 до 24.")
+    if not 0 <= start < end <= 24:
+        raise MessengerError("Часы ответа: «с» меньше «до», от 0 до 24.")
+    phone = " ".join(str(phone or "").split())[:40]
+    if phone and not b2b_clients.phone_href(phone):
+        raise MessengerError("Телефон: впишите номер, например +7 900 000-00-00.")
+    connections.set_config(conn, SETTINGS, 0, {"from": start, "to": end, "phone": phone, "tg": bool(tg)}, now, author)
+    conn.commit()
+    return settings(conn)
+
+
+def urgent(conn) -> dict:
+    """The line of the window: {"from", "to", "phone", "href"} — the phone of the settings, else the phone for questions of «B2B → Настройки»."""
+    from . import b2b_clients
+    found = settings(conn)
+    phone = found["phone"] or b2b_clients.support_phone(conn)["phone"]
+    return {"from": found["from"], "to": found["to"], "phone": phone, "href": b2b_clients.phone_href(phone)}
+
+
+def in_hours(conn, now: str) -> bool:
+    found = settings(conn)
+    return found["from"] <= datetime.fromisoformat(now[:19]).hour < found["to"]
 
 
 # ---- the dialogs -------------------------------------------------------------------------------------------------------------------------
@@ -448,29 +495,30 @@ def feed_them(conn, row: Optional[dict], login: str, now: str, href: str) -> Lis
 
 # ---- the wait of an answer, the clean-up (the ticks) -------------------------------------------------------------------------------------
 
-def answer_due(since: str) -> datetime:
-    """The moment the office should have answered: 15 minutes of the working time (9:00–21:00) after `since`."""
+def answer_due(since: str, start: int = WORK_FROM, end: int = WORK_TO) -> datetime:
+    """The moment the office should have answered: 15 minutes of the hours of the answers (start–end) after `since`."""
     at = datetime.fromisoformat(since[:19])
-    if at.hour < WORK_FROM:
-        at = at.replace(hour=WORK_FROM, minute=0, second=0)
-    elif at.hour >= WORK_TO:
-        at = (at + timedelta(days=1)).replace(hour=WORK_FROM, minute=0, second=0)
+    if at.hour < start:
+        at = at.replace(hour=start, minute=0, second=0)
+    elif at.hour >= end:
+        at = (at + timedelta(days=1)).replace(hour=start, minute=0, second=0)
     due = at + timedelta(minutes=WAIT_MINUTES)
-    end = at.replace(hour=WORK_TO, minute=0, second=0)
-    if due > end:                                           # the rest of the 15 minutes the next morning
-        due = (at + timedelta(days=1)).replace(hour=WORK_FROM, minute=0, second=0) + (due - end)
+    finish = at.replace(hour=0, minute=0, second=0) + timedelta(hours=end)
+    if due > finish:                                        # the rest of the 15 minutes the next morning
+        due = (at + timedelta(days=1)).replace(hour=start, minute=0, second=0) + (due - finish)
     return due
 
 
 def wait_tick(conn, now: str) -> int:
-    """Every minute (chats-sync): a dialog the office has not answered for 15 working minutes gets a task «Ответить» to its responsible
-    (one per wait; the office's answer closes it)."""
+    """Every minute (chats-sync): a dialog the office has not answered for 15 minutes of the hours of the answers gets a task «Ответить»
+    to its responsible (one per wait; the office's answer closes it)."""
     from . import order_notify, tasks
     made = 0
+    hours = settings(conn)
     rows = [_row(r) for r in conn.execute("SELECT %s FROM team_chat WHERE kind IN ('point', 'client') AND wait_since != '' AND wait_task IS NULL"
                                           % ", ".join(COLS))]
     for row in rows:
-        if not alive(conn, row) or datetime.fromisoformat(now[:19]) < answer_due(row["wait_since"]):
+        if not alive(conn, row) or datetime.fromisoformat(now[:19]) < answer_due(row["wait_since"], hours["from"], hours["to"]):
             continue
         last = conn.execute("SELECT body FROM team_message WHERE chat_id = ? AND side = 'them' ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
         if conn.execute("UPDATE team_chat SET wait_task = -1 WHERE id = ? AND wait_task IS NULL", (row["id"],)).rowcount != 1:
