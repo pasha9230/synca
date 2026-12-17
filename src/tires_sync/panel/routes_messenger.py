@@ -2,12 +2,14 @@
 
 The office (section «Чаты», never a point nor a client): /chats/points, /chats/clients, /chats/all — the dialogs; /chats/m/<id> — one open.
 A point (its own point only, «Работать как точка» too): /my-point/messenger. A client (its own only): /shop/messenger. The icon at the bottom
-left of their panels opens the window (messenger.js: no reload, a look every few seconds); without JS the link opens the page itself.
+right of their panels opens the window (the owner 2026-12-17), «Развернуть» — the page of the dialog. A point: messenger.js (no reload, a
+look every few seconds); without JS the link opens the page itself. A client: the catalog runs no script (its strict CSP), so the icon is
+a link «?chat=1» of the same page, drawn by the server with the window open (the read marks then), its form sends and comes back there.
 A dialog that is not one's own answers 404, as one that is not there."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
 
@@ -52,17 +54,54 @@ def _their_chat():
     return None, "", ""
 
 
+def _here_without_chat() -> list:
+    """The filters of the catalog only (client_catalog.PARAMS): no other parameter of the address is ever written back into the page."""
+    from .client_catalog import PARAMS
+    return [(k, v) for k, v in request.args.items(multi=True) if k in PARAMS]
+
+
+def _back_of(value: str) -> str:
+    """The page of the client the window's form came from (a path of /shop only, never another host); '' — none."""
+    value = str(value or "").strip()
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc or not (parts.path == "/shop" or parts.path.startswith("/shop/")) or "\\" in value or value.startswith("//"):
+        return ""
+    if parts.path.startswith("/shop/messenger"):
+        return ""
+    from .client_catalog import PARAMS
+    pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k in PARAMS]
+    return parts.path + "?" + urlencode(pairs + [("chat", "1")]) + "#mg-chat"
+
+
 def dock():
-    """The icon of the window (base.html, shop_base.html): None — no window for this person (the office, a B2B client's own point)."""
+    """The icon of the window (base.html, shop_base.html): None — no window for this person (the office, a B2B client's own point).
+    A client with «?chat=1»: the window drawn open by the server (no script on the client's pages), its messages read."""
     try:
         row, viewer, base = _their_chat()
         if row is None:
             return None
-        conn = get_conn()
-        return {"base": base, "viewer": viewer, "unread": ms.unread_for(conn, row, current_user()["login"], "office", local_iso()),
-                "quick": ms.QUICK[viewer], "every": EVERY}
+        conn, me = get_conn(), current_user()["login"]
+        found = {"base": base, "viewer": viewer, "quick": ms.QUICK[viewer], "every": EVERY, "window": None}
+        if viewer == "client":
+            pairs = _here_without_chat()
+            here = request.path + ("?" + urlencode(pairs) if pairs else "")
+            found.update(open=request.path + "?" + urlencode(pairs + [("chat", "1")]) + "#mg-chat", close=here)
+            if request.args.get("chat") == "1" and not request.path.startswith(base):
+                msgs = ms.messages(conn, row["id"], limit=30)
+                ms.mark_read(conn, row, me)
+                found["window"] = {"rows": ms.view_rows(conn, row, msgs, viewer, me), "last": msgs[-1]["id"] if msgs else 0, "back": here}
+        found["unread"] = ms.unread_for(conn, row, me, "office", local_iso())
+        return found
     except Exception:                                   # the menu never breaks a page
         return None
+
+
+def urgent() -> dict:
+    """The line of the window: the hours of the answers and the phone for the urgent (messenger.urgent)."""
+    try:
+        return ms.urgent(get_conn())
+    except Exception:
+        return {"from": ms.WORK_FROM, "to": ms.WORK_TO, "phone": "", "href": ""}
 
 
 def office_counts() -> dict:
@@ -144,7 +183,8 @@ def _their_send():
         return redirect(base)
     if _wants_json():
         return jsonify({"ok": True, "id": msg_id})
-    return redirect("%s#m%d" % (base, msg_id))
+    back = _back_of(request.form.get("back", "")) if viewer == "client" else ""
+    return redirect(back or "%s#m%d" % (base, msg_id))
 
 
 def _their_file(file_id):
@@ -197,11 +237,20 @@ def _office_page(tab: str, chat_id=None):
                       write=can("chats", "edit"))
     rows = ms.office_list(conn, me, now, tab, show, q)
     return render_template("chats_msgr.html", rows=rows, tab=tab, show=show, q=q, opened=opened, quick=ms.QUICK["office"], every=EVERY,
-                           counts=ms.office_counts(conn, me, now))
+                           counts=ms.office_counts(conn, me, now), msgr_settings=_settings_view(conn))
+
+
+def _settings_view(conn) -> dict:
+    """«Настройки чата»: the hours, the phone (and the one used when it is empty), Telegram; who of the office has Telegram bound."""
+    from .. import b2b_clients, messenger_tg
+    found = dict(ms.settings(conn), fallback=b2b_clients.support_phone(conn)["phone"], edit=current_user()["role"] == "owner")
+    bound, unbound = messenger_tg.bound_people(conn)
+    found.update(bound=[users.person_name(conn, x, "") or x for x in bound], unbound=[users.person_name(conn, x, "") or x for x in unbound])
+    return found
 
 
 def register(app) -> None:
-    app.jinja_env.globals.update(msgr_dock=dock, msgr_counts=office_counts, msgr_tabs=TABS)
+    app.jinja_env.globals.update(msgr_dock=dock, msgr_counts=office_counts, msgr_tabs=TABS, msgr_urgent=urgent)
 
     @app.route("/chats/points")
     @login_required
@@ -285,6 +334,21 @@ def register(app) -> None:
             return redirect("/chats/m/%d" % chat_id)
         flash("Задача поставлена: %s." % users.person_name(conn, ms.responsible_of(conn, row) or me, ""), "ok")
         return redirect("/chats/m/%d" % chat_id)
+
+    @app.route("/chats/settings", methods=["POST"])
+    @login_required
+    def msgr_settings_save():
+        """«Настройки чата»: the administrator only (the journal: connection_config «messenger»)."""
+        if not _office() or current_user()["role"] != "owner":
+            abort(403)
+        f = request.form
+        try:
+            ms.save_settings(get_conn(), f.get("from", ""), f.get("to", ""), f.get("phone", ""), f.get("tg") == "1", local_iso(), current_user()["login"])
+        except ms.MessengerError as err:
+            flash(str(err), "error")
+            return redirect(request.referrer if (request.referrer or "").split("?")[0].endswith(("/chats/points", "/chats/clients", "/chats/all")) else "/chats/points")
+        flash("Настройки чата сохранены.", "ok")
+        return redirect("/chats/points")
 
     @app.route("/chats/m/file/<int:file_id>")
     @login_required

@@ -72,6 +72,26 @@ def _visible(app, conn, offers, login: str):
                       load_reference(app.config["REFERENCE_PATH"]), store.load_brand_map(conn))
 
 
+def _wheels(app, conn, login: str, ids=None):
+    """The discs the client may buy (b2b_wheels; the tab «Диски» off — none). `ids`: only these «w-<id>» of the cart."""
+    from .. import b2b_wheels
+    if not b2b_wheels.on(conn):
+        return []
+    discs = b2b_wheels.fresh(conn, app.config["UNLOAD_PATH"]).values()
+    if ids is not None:
+        wanted = {str(i)[len(b2b_wheels.PREFIX):] for i in ids if b2b_wheels.is_wheel(i)}
+        discs = [d for d in discs if d.goods_id in wanted]
+    return b2b_wheels.visible(conn, login, list(discs), local_iso()[:10])
+
+
+def _row_of(item, photo, sr):
+    """The row of a position for the page: a tyre's (client_catalog.row) or a disc's (b2b_wheels.row)."""
+    if getattr(item, "wheel", False):
+        from .. import b2b_wheels
+        return b2b_wheels.row(item, photo, rules=sr)
+    return cc.row(item, photo, rules=sr)
+
+
 def _at_points(conn, goods_ids, sr) -> dict:
     """«Есть на точке» of the card (the owner 2026-12-08): goods id → [(our point, a word of the stock)] of the tyres kept on ОТХ at our
     points («Остатки по местам», stock_places); never a number. A failure only leaves the line out."""
@@ -280,13 +300,17 @@ def _cart_view(app, conn, login: str) -> dict:
 
     def visible_of(gids):
         offers = [view.offers[g] for g in gids if g in view.offers]
-        return {i.offer.goods_id: i for i in _visible(app, conn, offers, login)}
+        found = {i.offer.goods_id: i for i in _visible(app, conn, offers, login)}
+        if any(str(g).startswith("w-") for g in gids):            # the discs of the tab «Диски» (b2b_wheels, 2026-12-17)
+            found.update({i.offer.goods_id: i for i in _wheels(app, conn, login, gids)})
+        return found
     lines = shop_cart.lines(conn, login, visible_of)
     sr = shop_stock.rules(conn)
     rows = [{"key": cc.photo_token(app.secret_key, l.goods_id), "qty": l.qty, "ok": l.item is not None,
              "max": shop_cart.MAX_QTY if l.item is not None else 0,      # never the stock (a word only): put says «Доступно N шт.»
-             "row": cc.row(l.item, None, rules=sr) if l.item is not None else None,
-             "name": shop_cart._client_name(l.item) if l.item is not None else "Шина больше не продаётся",
+             "row": _row_of(l.item, None, sr) if l.item is not None else None,
+             "name": shop_cart._client_name(l.item) if l.item is not None else
+                     ("Диск больше не продаётся" if str(l.goods_id).startswith("w-") else "Шина больше не продаётся"),
              "sum": l.qty * l.item.price if l.item is not None else 0} for l in lines]
     from .. import b2b_clients                                 # the addresses the office keeps for the client (B2B-клиенты, 2026-12-07)
     return {"lines": lines, "rows": rows, "total": shop_cart.total(lines), "profile": shop_cart.profile(conn, login), "points": _points(conn),
@@ -429,6 +453,8 @@ def register(app) -> None:
         from .. import shop_export
         here_all = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS and k != "p"]
         values["xport"] = export_view.window(shop_export.catalog_spec(values.get("wh_both", False)), "/shop/export", here_all)
+        from .. import b2b_wheels
+        values["wheels_tab"] = b2b_wheels.on(conn)                 # «Шины / Диски» (2026-12-17): off — the page as before
         return _page("shop.html", conn, login, **values)
 
     @app.route("/shop/export")
@@ -511,9 +537,13 @@ def register(app) -> None:
             shop_cart.drop(conn, login, gid)
             return redirect("/shop/cart")
         view = _offers(app, conn)
-        found = _visible(app, conn, [view.offers[gid]], login) if gid in view.offers else []
+        if gid.startswith("w-"):                                 # a disc (b2b_wheels)
+            found = _wheels(app, conn, login, [gid])
+        else:
+            found = _visible(app, conn, [view.offers[gid]], login) if gid in view.offers else []
         if not found:
-            flash("Этой шины уже нет в наличии: уберите её из корзины.", "error")
+            flash("Этого диска уже нет в наличии: уберите его из корзины." if gid.startswith("w-") else
+                  "Этой шины уже нет в наличии: уберите её из корзины.", "error")
             return redirect("/shop/cart")
         try:
             shop_cart.put(conn, login, found[0], request.form.get("qty", ""), now().isoformat(timespec="seconds"))
