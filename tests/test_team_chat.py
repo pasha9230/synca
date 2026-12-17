@@ -137,6 +137,8 @@ def test_remove_member_and_journal(tmp_path):
 
 
 def test_point_chats_made_by_themselves(tmp_path):
+    """Since 2026-12-17 the chat «Администраторы ↔ точка» is the dialog of «Чаты → Точки» (messenger): made by itself, never twice, never in
+    «Команда»; the old address leads there, a message through «Команда» is refused (404)."""
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
     owner.get("/team")
     rows = {r[1]: r[0] for r in conn.execute("SELECT id, point_id FROM team_chat WHERE kind = 'point'")}
@@ -144,21 +146,17 @@ def test_point_chats_made_by_themselves(tmp_path):
     owner.get("/team")
     assert conn.execute("SELECT COUNT(*) FROM team_chat WHERE kind = 'point'").fetchone()[0] == 2     # never twice
     a_chat = rows[alpha]
-    assert set(tc.members(conn, tc.chat(conn, a_chat), "owner")) == {"owner", "zaman", "pa"}
     pa, pb = as_user(app, conn, "pa"), as_user(app, conn, "pb")
-    assert post(owner, "/team/%d/send" % a_chat, tok, body="Альфа, привет").status_code == 302
-    assert "Альфа, привет" in pa.get("/team/%d" % a_chat).get_data(as_text=True)
-    assert pb.get("/team/%d" % a_chat).status_code == 404                                              # another point's chat
+    resp = owner.get("/team/%d" % a_chat)
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/chats/m/%d" % a_chat)
+    resp = pa.get("/team/%d" % a_chat)
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/my-point/messenger")
+    assert post(owner, "/team/%d/send" % a_chat, tok, body="Альфа, привет").status_code == 404
+    assert post(pa, "/team/%d/send" % a_chat, tok, body="Мы тут").status_code == 404
+    assert pa.get("/team/%d/messages" % a_chat).status_code == 404
+    assert conn.execute("SELECT COUNT(*) FROM team_message").fetchone()[0] == 0
     listing = pb.get("/team").get_data(as_text=True)
-    assert 'data-chat="%d"' % rows[beta] in listing and 'data-chat="%d"' % a_chat not in listing
-    assert as_user(app, conn, "lena").get("/team/%d" % a_chat).status_code == 404                      # the chats manager: no right «team»
-    post(owner, "/team/%d/members/remove" % a_chat, tok, login="pa")                                    # its members are counted, kept
-    assert tc.is_member(conn, tc.chat(conn, a_chat), "pa", "owner")
-    post(owner, "/team/%d/mute" % a_chat, tok, login="pa", hours="24")                                  # a mute there: yes
-    assert post(pa, "/team/%d/send" % a_chat, tok, body="Мы тут").status_code == 302
-    assert conn.execute("SELECT COUNT(*) FROM team_message WHERE author = 'pa'").fetchone()[0] == 0
-    assert post(pa, "/team/%d/mute" % a_chat, tok, login="owner", hours="24").status_code == 302      # a point never mutes
-    assert tc.muted_until(conn, a_chat, "owner", NOW) == ""
+    assert 'data-chat="%d"' % rows[beta] not in listing and 'data-chat="%d"' % a_chat not in listing
 
 
 def test_unread_counters_and_feed(tmp_path):
@@ -226,11 +224,11 @@ def test_rights_of_sections(tmp_path):
     assert post(ivan, "/team/direct", tok, login="lena").status_code == 403
     pa = as_user(app, conn, "pa")
     page = pa.get("/team").get_data(as_text=True)
-    assert 'href="/team"' in page and "Новая группа" not in page
+    assert 'href="/team"' not in page and "Новая группа" not in page          # «Команда» is the staff's: a point writes in the window «Офис»
     assert post(pa, "/team/group", tok, title="Точки", members=["pb"]).status_code == 302
     assert conn.execute("SELECT COUNT(*) FROM team_chat WHERE kind = 'group'").fetchone()[0] == 1
     assert "Новая группа" in owner.get("/team").get_data(as_text=True)
-    assert "Сообщения" in users.SECTIONS.values() and "team" in users.MATRIX["partner"]["rights"]
+    assert "Команда" in users.SECTIONS.values() and "team" in users.MATRIX["partner"]["rights"]
     assert "team" not in users.MATRIX["chats"]["rights"] and "team" not in users.MATRIX["client"]["sections"]
 
 
@@ -269,8 +267,8 @@ def test_working_as_point_is_that_point(tmp_path):
     zaman = as_user(app, conn, "zaman")
     with zaman.session_transaction() as session:
         session["as_point"] = alpha
-    assert zaman.get("/team/%d" % chats[alpha]).status_code == 200
-    assert zaman.get("/team/%d" % chats[beta]).status_code == 404                        # not more than the point
+    resp = zaman.get("/team/%d" % chats[alpha])                                          # the point's dialog: the window of that point
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/my-point/messenger")
     assert post(zaman, "/team/group", tok, title="Как точка", members=["pa"]).status_code == 302
     assert conn.execute("SELECT COUNT(*) FROM team_chat WHERE kind = 'group'").fetchone()[0] == 0
 

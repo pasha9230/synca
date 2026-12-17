@@ -49,7 +49,7 @@ def people(conn, main_login: str) -> List[dict]:
     if main_login and not users.exists(conn, main_login):
         out.append({"login": main_login, "name": users.person_name(conn, main_login, main_login), "role": "owner", "point_id": None})
     for u in users.list_users(conn):
-        if u["active"] and u["role"] != "client":
+        if u["active"] and u["role"] not in ("client", "point"):     # «Команда» (2026-12-17): the staff only; points write in «Чаты»
             out.append({"login": u["login"], "name": users.person_name(conn, u["login"], main_login), "role": u["role"],
                         "point_id": u["point_id"]})
     return out
@@ -435,15 +435,10 @@ def visible(conn, login: str, main_login: str) -> List[dict]:
     """The chats of a person: their personal chats and groups, the chats of the points they are a member of; the latest first."""
     if not is_person(conn, login, main_login):
         return []
+    # the chats of the points are dialogs of «Чаты → Точки» since 2026-12-17 (messenger.py): never listed in «Команда»
     ids = [r[0] for r in conn.execute("SELECT chat_id FROM team_member WHERE login = ? AND removed_at = '' AND listed = 1", (login,))]
-    if is_admin(conn, login, main_login):
-        ids += [r[0] for r in conn.execute("SELECT c.id FROM team_chat c JOIN point p ON p.id = c.point_id WHERE c.kind = 'point'")]
-    else:
-        point = _point_of(conn, login)
-        if point is not None:
-            ids += [r[0] for r in conn.execute("SELECT id FROM team_chat WHERE kind = 'point' AND point_id = ?", (point,))]
     found = [chat(conn, i) for i in dict.fromkeys(ids)]
-    found = [c for c in found if c is not None]
+    found = [c for c in found if c is not None and c["kind"] in ("direct", "group")]
     found.sort(key=lambda c: (c["last_at"] or "", c["id"]), reverse=True)
     return found
 

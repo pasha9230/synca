@@ -5,7 +5,8 @@
 {% block title %}Чаты · Бот{% endblock %}
 {% block viewport %}width=device-width, initial-scale=1{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Чаты · Бот</h1><p class="sub">Переписка покупателей с ботом-продавцом. Заявки бота — задачи «Перезвонить» и заказы «Откуда: Бот». <a href="/chats">← Чаты Авито</a></p></div></header>
+<header class="page-head"><div><h1>Чаты · Бот</h1><p class="sub">Переписка покупателей с ботом-продавцом. Заявки бота — задачи «Перезвонить» и заказы «Откуда: Бот».</p></div></header>
+{% set chats_tab = "bot" %}{% include "_chats_tabs.html" %}
 <div class="chats-layout">
 <section class="card chats-list">
 {% for c in rows %}<a class="chat-row{% if current and current.id == c.id %} is-active{% endif %}" href="/chats/bot/{{ c.id }}">

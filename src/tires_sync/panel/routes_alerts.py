@@ -241,7 +241,9 @@ def register(app):
             items.append({"id": r["id"], "order_id": r["order_id"], "level": r["level"], "client": r["order"]["client"] or "",
                           "title": shown["title"], "text": shown["text"], "action": shown["action"], "details": shown["details"],
                           "more": shown["more"], "at": short_dt(r["at"]), "href": shown["href"]})
-        return jsonify({"count": len(all_rows), "red": any(r["level"] == "red" for r in all_rows), "items": items})
+        from .routes_messenger import bell_items                                   # the unread messages of «Чаты → Точки / Клиенты B2B»
+        talk = bell_items(conn)
+        return jsonify({"count": len(all_rows) + len(talk), "red": any(r["level"] == "red" for r in all_rows), "items": talk + items})
 
     def _handoff_event(conn, event_id) -> dict:
         row = conn.execute("SELECT id, order_id, kind, text FROM order_event WHERE id = ?", (event_id,)).fetchone()
