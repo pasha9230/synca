@@ -26,9 +26,9 @@ def test_the_owner_has_the_tab_with_both_forms_and_the_report_has_none(tmp_path)
     client = app.test_client()
     tok = login(client)
     tabs = client.get("/orders/settings").get_data(as_text=True)
-    assert '<a href="/orders/settings/money">Расчёты</a>' in tabs
+    assert 'href="/orders/settings/money">Расчёты с точками</a>' in tabs
     page = client.get("/orders/settings/money").get_data(as_text=True)
-    assert 'class="is-active" aria-current="page">Расчёты</a>' in page and "<h2>Ставки</h2>" in page and "<h2>Подписи долей</h2>" in page
+    assert 'class="i on" href="/orders/settings/money" aria-current="page">Расчёты с точками</a>' in page and "<h2>Ставки</h2>" in page and "<h2>Подписи долей</h2>" in page
     assert page.count('action="/orders/report/rates"') == 4      # the same POST as on the report (+ «Доход точек», ТЗ 80; + порог «Сняли с кассы»)
     report = client.get("/orders/report").get_data(as_text=True)
     assert "<h2>Ставки</h2>" not in report and "<h2>Подписи долей</h2>" not in report and 'action="/orders/report/rates"' not in report
@@ -48,7 +48,7 @@ def test_the_partner_sees_the_rates_without_the_forms(tmp_path):
     assert page.status_code == 200
     html = page.get_data(as_text=True)
     assert "Ставки не менялись" in html and 'action="/orders/report/rates"' not in html
-    assert '<a href="/orders/settings/money">Расчёты</a>' in client.get("/orders/settings").get_data(as_text=True)
+    assert 'href="/orders/settings/money">Расчёты с точками</a>' in client.get("/orders/settings").get_data(as_text=True)
     assert client.post("/orders/report/rates", data={"csrf": "tok", "point_fee": "1", "valid_from": "2026-10-21"}).status_code == 403
 
 

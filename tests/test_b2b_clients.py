@@ -56,8 +56,10 @@ def test_the_section_has_its_menu_item_tabs_and_links_and_settings_lost_the_tab(
     owner, tok = owner_of(app)
     html = page(owner, "/b2b")
     assert 'href="/b2b" data-b2b-link' in html
-    for href, label in (("/b2b", "Клиенты"), ("/b2b/requests", "Заявки"), ("/b2b/terms", "Условия"), ("/b2b/programs", "Программы (KPI)")):
+    for href, label in (("/b2b", "Клиенты"), ("/b2b/requests", "Заявки")):
         assert '<a href="%s"' % href in html and label in html
+    assert 'href="/b2b/terms">Общие правила B2B' in html                  # «Условия», «Программы»: «Настройки → B2B-клиенты» (2026-12-17)
+    assert 'class="i on" href="/b2b/programs"' in page(owner, "/b2b/programs")
     assert 'href="/orders?tab=b2b"' in html and 'href="/shares"' in html
     assert "Программы включены" in page(owner, "/b2b/programs")              # the stub is gone: «Продаёт» (b2b_program, test_b2b_program)
     assert "/client-terms" not in page(owner, "/settings") and "Панель клиента" not in page(owner, "/settings")
