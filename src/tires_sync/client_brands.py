@@ -3,8 +3,9 @@
 
 - «Как в канале» (no row, the default): the client sees the brand as every client does — the channel's switch, our % of the brand, or
   the client's own % (client_terms);
-- «Показывать» ('on'): the client sees the brand even when the channel or the general settings have it off; with no % of ours the price
-  is the supplier's (0 %, the same rule as a brand switched on in the channel with no condition), or the client's own % when it is set;
+- «Показывать» ('on'): the client sees the brand even when the channel or the general settings have it off; a brand with no % of ours at
+  all goes at the supplier's price (0 %, the same rule as a brand switched on in the channel with no condition) or the client's own %
+  when it is set; a brand with ours for some seasons only shows those seasons by our % (never the others at the purchase);
 - «Не показывать» ('off'): the client never sees the brand, whatever the channel says.
 
 Only this client changes: the other clients, the channels, the feeds and the prices of Avito are never touched (the flags are read by
@@ -84,7 +85,7 @@ def effect(key: str, view, flag: str, own_abs: bool) -> Tuple[bool, str]:
         return False, "скрыт для клиента"
     if flag == "on":
         if key in ours:
-            return True, "показывается, наш %"
+            return True, "показывается, наш % (сезоны без нашего % — нет)"
         return True, "показывается по своему % клиента" if own_abs else "показывается по цене поставщика"
     if key in off:
         return False, "не показывается (выключен в канале)"

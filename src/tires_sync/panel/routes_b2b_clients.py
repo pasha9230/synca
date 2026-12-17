@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from flask import abort, flash, make_response, redirect, render_template, request
+from flask import abort, current_app, flash, make_response, redirect, render_template, request
 
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .. import b2b_export
@@ -338,11 +338,17 @@ def register(app) -> None:
             _field_error(err)
             return new_page(conn, request.form, err.field, status=400)
         today = local_iso()[:10]
-        if any(request.form.get(k) == "1" for k, _n, _h in methods.METHODS):        # «Как работает клиент»
-            methods.save(conn, made["login"], {k: request.form.get(k, "") for k, _n, _h in methods.METHODS}, today, now_iso(), author())
-        program.start_level(conn, made["login"], tier, pin, today[:7], now_iso(), author())
-        if limit is not None:
-            money.set_limit(conn, made["login"], str(limit), now_iso(), author())
+        try:                                        # the client is made: a step refused here is said, the client stays
+            if any(request.form.get(k) == "1" for k, _n, _h in methods.METHODS):        # «Как работает клиент»
+                methods.save(conn, made["login"], {k: request.form.get(k, "") for k, _n, _h in methods.METHODS}, today, now_iso(), author())
+            program.start_level(conn, made["login"], tier, pin, today[:7], now_iso(), author())
+            if limit is not None:
+                money.set_limit(conn, made["login"], str(limit), now_iso(), author())
+        except Exception:
+            conn.rollback()
+            current_app.logger.exception("b2b new client: the level, the formats or the limit")
+            flash("Клиент %s создан, но формат, уровень или лимит не сохранились — проверьте их в карточке." % made["login"], "error")
+            return redirect("/b2b/c/" + made["login"])
         lead = request.form.get("lead", "")
         if lead:                                    # the client of a lead: the lead is «Принята», its person a contact
             try:

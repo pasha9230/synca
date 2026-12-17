@@ -100,6 +100,10 @@ def _pct(value) -> Optional[float]:
     return pct if math.isfinite(pct) and PCT_MIN <= pct <= PCT_MAX else None
 
 
+def _has_ours(terms: Terms, brand_key: str) -> bool:
+    return any(k[0] == brand_key and (v[0] is not None or v[1] is not None) for k, v in terms.ours.items())
+
+
 def client_price(terms: Terms, offer) -> Optional[int]:
     """The client's price of a position, or None (no % — neither ours nor the client's own —, no purchase, a % out of −50…300): such a
     position is never shown. Our % of the tyre + the client's shift of the brand, or the client's own absolute % (the owner 2026-10-31)."""
@@ -115,7 +119,8 @@ def client_price(terms: Terms, offer) -> Optional[int]:
     diameter = "small" if offer.diameter <= 17 else "large"
     season = getattr(offer.season, "value", offer.season)
     our = terms.ours.get((offer.brand_key, season), (None, None))[0 if diameter == "small" else 1]
-    if our is None and (offer.brand_key in terms.plus or flag == "on"):   # switched on with no condition: the supplier's price
+    if our is None and (offer.brand_key in terms.plus or (flag == "on" and not _has_ours(terms, offer.brand_key))):
+        # switched on with no condition: the supplier's price; a client's «Показывать» — only a brand with no % of ours at all
         our = 0.0
     pct = _pct(client_pct(terms.rows.get(bare_brand(offer.brand_key), EMPTY), diameter, None if our is None else float(our)))
     if pct is None:

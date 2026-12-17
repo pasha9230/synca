@@ -207,3 +207,14 @@ def test_the_card_shows_and_sets_the_own_limit(tmp_path):
     assert "data-limit-kind>(свой)" in html and "333000" in re.sub(r"\D", "", html)
     assert post(owner, "/b2b/c/buyer/money/limit", "tok", limit="", back="main").status_code == 302
     assert money.manual_limit(conn, "buyer") is None
+
+
+def test_on_shows_only_the_seasons_with_our_percent_of_a_brand_that_has_some(tmp_path):
+    """«Показывать» never sells a season without our % at the purchase when the brand has our % for another season (the review)."""
+    from tires_sync.panel import client_catalog as cc
+    from types import SimpleNamespace
+    terms = cc.Terms({("IKON TYRES", "winter"): (10.0, 20.0)}, {}, frozenset({"IKON TYRES"}), frozenset(), {"ikon tyres": "on"})
+    offer = lambda season: SimpleNamespace(base_price=10000.0, brand_key="IKON TYRES", diameter=16, season=season)   # noqa: E731
+    assert cc.client_price(terms, offer("winter")) == 11000 and cc.client_price(terms, offer("summer")) is None
+    bare = cc.Terms({}, {}, frozenset(), frozenset(), {"ikon tyres": "on"})
+    assert cc.client_price(bare, offer("summer")) == 10000
