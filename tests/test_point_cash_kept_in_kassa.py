@@ -9,7 +9,7 @@ from test_finance_dds import order, stage
 from test_money_cash import DEC, NOW, cheap_hashes, debt, hand, receipt, world  # noqa: F401  (фикстуры)
 from test_money_refund import hand_of, kassa_after, money_total
 from test_point_cash_bound_wallet import bind, close
-from test_refund_cash import cash_prepay
+from test_refund_cash import cash_prepay, cash_refund
 
 
 def to_stage(conn, oid, code):
@@ -111,3 +111,19 @@ def test_card_money_hand_over_writes_nothing_and_counts_as_before(world):
     k0 = kassa_after(conn)
     sell(conn, 1, 4000)
     assert kassa_after(conn) == k0 + 4000 and debt(conn, "yunona") == 0
+
+
+def test_point_gave_part_back_then_handed_the_rest(world):
+    """Юнона сама вернула клиенту 1 000 из 4 000, сдала 3 000, заказ снова в работе и продан на 3 000: долг 0 (не «Касса должна точке»
+    1 000), сдача — наличные клиента целиком (3 000), касса +3 000 один раз."""
+    conn, ids, petr, boss, keys = world
+    order(conn, 1, code="cancel")
+    cash_prepay(conn, 1, 4000, ids["Юнона"])
+    k0 = kassa_after(conn)
+    cash_refund(conn, 1, "yunona", 1000, day="2026-12-05")
+    hand(conn, "yunona", 3000)
+    assert debt(conn, "yunona") == 0
+    to_stage(conn, 1, "moving")
+    assert debt(conn, "yunona") == 0 and mc.point_cash_parts(conn) == {mc.handovers(conn)[0]["id"]: 3000}
+    sell(conn, 1, 3000)
+    assert debt(conn, "yunona") == 0 and kassa_after(conn) == k0 + 3000

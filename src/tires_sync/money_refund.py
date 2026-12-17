@@ -262,17 +262,21 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
     cfg = money_cash.settings(conn)
     first_back: Dict[tuple, str] = {}
     by_kassa: Dict[tuple, float] = {}
+    by_point: Dict[tuple, float] = {}
     for r in refunds(conn, way=CASH):
         k = (int(r["order_id"]), r["receiver"])
         first_back[k] = min(first_back.get(k, r["day"]), r["day"])
-        if r["from_kassa"]:
-            by_kassa[k] = by_kassa.get(k, 0.0) + float(r["amount"])
+        into = by_kassa if r["from_kassa"] else by_point
+        into[k] = into.get(k, 0.0) + float(r["amount"])
     from . import finance_dds
     sources = finance_dds._sources(conn)
     first = {(sources.get(o, o), rec): d for (o, rec), d in first_back.items()}
     kassa_back: Dict[tuple, float] = {}
     for (o, rec), v in by_kassa.items():
         kassa_back[(sources.get(o, o), rec)] = kassa_back.get((sources.get(o, o), rec), 0.0) + v
+    point_back: Dict[tuple, float] = {}
+    for (o, rec), v in by_point.items():
+        point_back[(sources.get(o, o), rec)] = point_back.get((sources.get(o, o), rec), 0.0) + v
     handed = handed_cash(conn)
     out = []
     for s in _state(conn, main_login):
@@ -286,7 +290,9 @@ def cash_debts(conn, main_login: str = "owner", end: str = "2100-01-01") -> List
             base = max(round(amount - share, 2), back) if s["why"] is not None else back
             # what its hand-over («Сдал в кассу») paid of this cash stays the point's received (2026-12-17): back in work or sold — no
             # «Касса должна точке»
-            locked = round(min(handed.get((s["order_id"], receiver), 0.0), amount), 2)
+            # (+ what the point gave back itself: its refunds are its own rows of «Должны кассе», the hand-over paid only the rest)
+            locked = handed.get((s["order_id"], receiver), 0.0)
+            locked = round(min(locked + point_back.get((s["order_id"], receiver), 0.0), amount), 2) if locked >= CENT else 0.0
             owed = max(base, locked)
             if owed < CENT:
                 continue
