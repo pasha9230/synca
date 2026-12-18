@@ -17,6 +17,7 @@ from tires_sync import b2b_clients as b2b, orders, shop_cart, store, users
 NOW = "2026-10-07T12:00:00"
 PASSWORD = "длинный-пароль-1"
 from tires_sync.panel import tour
+from helpers import no_chat_csp, no_chat_script
 
 DELIVERY = dict(city="Тест", street="ул. Первая", house="1", recipient="Иннокентий", recipient_phone="+7 900 222-33-44", driver_note="калитка синяя")
 
@@ -74,7 +75,7 @@ def test_on_the_catalog_has_the_size_chips_one_search_no_except_and_the_photo_ce
         box = re.search(r'data-msel="%s">(.*?)</details>' % key, html, re.S).group(1)
         assert re.findall(r'name="%s" value="(\d+)"' % key, box) == values.split(), key
     assert 'name="w"' in html and 'name="q"' in html and html.count('name="q"') == 1
-    assert html.count('class="c-photo"') == len(prices(html)) and "<script" not in html
+    assert html.count('class="c-photo"') == len(prices(html)) and "<script" not in no_chat_script(html)
     assert len(set(keys(html))) == len(prices(html))                       # «В корзину» in each row (and in its card)
 
 
@@ -326,7 +327,7 @@ def test_on_a_tyre_opens_its_card_with_the_big_photo_and_the_buy(tmp_path):
     assert n and all('href="#tire-%d"' % i in html and 'id="tire-%d"' % i in html and 'id="row-%d"' % i in html for i in range(1, n + 1))
     card = html[html.index('id="tire-1"'):].split('class="shop2-sheet"')[0]
     assert "Размер" in card and "Наличие" in card and 'action="/shop/cart/add"' in card and 'href="#row-1"' in card
-    assert "<script" not in html
+    assert "<script" not in no_chat_script(html)
     tiles = page(client, "/shop?v=tiles")
     assert 'href="#tire-1"' in tiles and 'id="tire-1"' in tiles
     owner = app.test_client()

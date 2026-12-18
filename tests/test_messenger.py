@@ -5,6 +5,7 @@ without the points' chats."""
 from __future__ import annotations
 
 import io
+import re
 from datetime import datetime
 
 from panel_helpers import login, make_app, post
@@ -216,15 +217,69 @@ def test_b2b_client_point_has_no_point_dialog(tmp_path):
     assert not ms.own_order(conn, ms.client_chat(conn, "shop2", NOW), at_pickup)
 
 
+def _script_src(csp: str) -> list:
+    return [d.split()[1:] for d in csp.split(";") if d.strip().startswith("script-src")][0]
+
+
 def test_client_window_scripts_allowed(tmp_path):
-    """The client's strict CSP: no outside pictures, our own messenger.js let in where the icon or the dialog is."""
+    """The client's strict CSP (the owner 2026-12-18): no outside pictures; the one script let in is our messenger.js of /static, by the
+    nonce of this very answer — on the catalog (the icon's digit and sound), in the window «?chat=1» and on the page of the dialog;
+    never inline, never eval, never a host, never 'self' for any other file; a new nonce every answer."""
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    from tires_sync import user_prefs
+    user_prefs.put(conn, "shop1", "shop.fview2", 1, NOW)                                        # the catalog's plain view: no script of its own
+    conn.commit()
     s1 = as_user(app, conn, "shop1")
-    csp = s1.get("/shop/messenger").headers["Content-Security-Policy"]
-    assert "script-src 'self'" in csp and "default-src 'none'" in csp
-    shop = s1.get("/shop").get_data(as_text=True)                # the catalog: the icon is a plain link, never our script
-    assert "messenger.js" not in shop and "data-msgr-dock" not in shop and 'href="/shop?chat=1#mg-chat"' in shop
-    assert "messenger.js" in s1.get("/shop/messenger").get_data(as_text=True)
+    for url in ("/shop", "/shop?chat=1", "/shop/orders", "/shop/messenger"):
+        resp = s1.get(url)
+        html, csp = resp.get_data(as_text=True), resp.headers["Content-Security-Policy"]
+        tags = re.findall(r"<script\b[^>]*>", html)
+        assert len(tags) == 1, (url, tags)
+        nonce = re.fullmatch(r'<script src="/static/messenger\.js" nonce="([\w-]{20,})" defer>', tags[0]).group(1)
+        assert _script_src(csp) == ["'nonce-%s'" % nonce], (url, csp)            # only this tag: not 'self', no host, no unsafe
+        assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "unsafe" not in csp.split("style-src")[0]
+        assert "unsafe-eval" not in csp and "strict-dynamic" not in csp and "https:" not in csp
+        assert not re.search(r"<script(?![^>]*\bsrc=)", html) and not re.search(r"\son[a-z]+=", html)    # nothing inline
+        assert html.count('src="/static/messenger.js"') == 1
+    first, again = (_script_src(s1.get("/shop").headers["Content-Security-Policy"])[0] for _ in range(2))
+    assert first != again                                                                       # a nonce never repeats
+    plain = app.test_client().get("/login")                                                     # nobody signed in: no chat, no nonce
+    assert "nonce-" not in plain.headers["Content-Security-Policy"]
+    # the point keeps its own window as it was (no nonce, its panel's own scripts)
+    pa = as_user(app, conn, "pa")
+    assert "nonce-" not in pa.get("/my-point").headers["Content-Security-Policy"]
+
+
+def test_messenger_js_safe_and_sound_only_for_the_client():
+    """messenger.js: no eval / new Function / string timers / outside addresses; the sound (WebAudio, no file) only where the client's
+    window or icon asks for it (data-msgr-sound), a look in the background only for those, the read only of what is seen."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "src/tires_sync/panel/static/messenger.js").read_text(encoding="utf-8")
+    assert not re.search(r"\beval\s*\(|new\s+Function|setTimeout\(\s*[\"']|setInterval\(\s*[\"']|document\.write|https?://", js)
+    assert "data-msgr-sound" in js and "AudioContext" in js and "new Audio" not in js
+    assert "HIDDEN_EVERY = 30000" in js and '"&seen=" + seen' in js
+
+
+def test_client_live_window_and_icon(tmp_path):
+    """The client's window and icon read the new messages by themselves: the address the script asks is the client's own dialog,
+    the window's box carries data-msgr-sound, a look in the background (seen=0) keeps them unread, a look in sight (seen=1) reads."""
+    app, owner, tok, conn, alpha, beta = setup(tmp_path)
+    s1, s2 = as_user(app, conn, "shop1"), as_user(app, conn, "shop2")
+    row = ms.client_chat(conn, "shop1", NOW)
+    shop = s1.get("/shop").get_data(as_text=True)
+    assert 'data-msgr-link="/shop/messenger"' in shop and "data-msgr-n" in shop and "data-msgr-sound" in shop
+    window = s1.get("/shop?chat=1").get_data(as_text=True)
+    box = window.split('id="mg-chat"')[1]
+    assert 'data-msgr="/shop/messenger"' in box and "data-msgr-sound" in box
+    post(owner, "/chats/m/%d/send" % row["id"], tok, body="Счёт выставлен")
+    got = s1.get("/shop/messenger/messages?after=2147483647").get_json()
+    assert got["unread"] == 1 and got["html"].strip() == ""                                            # the icon's digit
+    got = s1.get("/shop/messenger/messages?after=0&seen=0").get_json()
+    assert "Счёт выставлен" in got["html"] and got["unread"] == 1                              # in the background: still unread
+    assert "Счёт выставлен" not in s2.get("/shop/messenger/messages?after=0&seen=1").get_json()["html"]   # another client: its own only
+    s1.get("/shop/messenger/messages?after=0&seen=1")
+    assert ms.unread_for(conn, row, "shop1", "office", NOW) == 0
+    assert app.test_client().get("/shop/messenger/messages?after=0").status_code in (302, 401, 403)
 
 
 def test_working_as_point_writes_as_that_point(tmp_path):

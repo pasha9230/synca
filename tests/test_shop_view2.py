@@ -13,6 +13,7 @@ from test_catalog_multi import office, view
 from test_shop import NOW, make_shop, page, tochki_row
 from tires_sync import user_prefs
 from tires_sync.panel import client_catalog as cc
+from helpers import no_chat_csp, no_chat_script
 
 
 def found(html) -> int:
@@ -40,7 +41,7 @@ def test_the_switch_of_the_view_is_kept_for_the_client(tmp_path, state):
     first = client.get("/shop")
     html = first.get_data(as_text=True)
     assert 'action="/shop/filters-view"' in html and 'value="1" class="is-active" aria-pressed="true">Вид 1' in html
-    assert "data-fv2" not in html and "<script" not in html and "script-src" not in first.headers["Content-Security-Policy"]
+    assert "data-fv2" not in html and "<script" not in no_chat_script(html) and "script-src" not in no_chat_csp(first.headers["Content-Security-Policy"])
     to_view2(client)
     assert user_prefs.get(conn, "buyer", cc.VIEW_KEY) == 2
     for url in ("/shop", "/shop?s=winter", "/shop/cart", "/shop"):                    # kept on a reload and across the pages
@@ -48,7 +49,7 @@ def test_the_switch_of_the_view_is_kept_for_the_client(tmp_path, state):
         assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert "data-fv2" in html and 'value="2" class="is-active" aria-pressed="true">Вид 2' in html
-    scripts = re.findall(r'<script[^>]*>', html)                                    # our own scripts only: the view's and the tour's (2026-12-08)
+    scripts = re.findall(r'<script[^>]*>', no_chat_script(html))                                    # our own scripts only: the view's and the tour's (2026-12-08)
     assert '<script src="/static/shop_v2.js' in html and all('src="/static/' in t for t in scripts)
     assert len(scripts) == 1 + ("tour-radio" in html) and ('src="/static/tour.js' in html) == ("tour-radio" in html)
     csp = response.headers["Content-Security-Policy"]
@@ -210,9 +211,9 @@ def test_view1_is_kept_as_it_was(tmp_path):
     html = response.get_data(as_text=True)
     box = html[html.index('class="o2 shop-o2f"'):html.index("</form>", html.index('class="o2 shop-o2f"'))]
     assert box.count('class="o2-frow') == 2 and box.count('<details class="msel-box" data-no-autosubmit>') == 3 and "Показать" in box
-    assert "shop-ms" not in html and "data-fv2" not in html and "<script" not in html and 'name="mixed"' not in html
+    assert "shop-ms" not in html and "data-fv2" not in html and "<script" not in no_chat_script(html) and 'name="mixed"' not in html
     assert page(client, "/shop?mixed=1&fw=205&rw=245").count("Комплект") == 0                    # the sets are of «Вид 2» only
-    assert "script-src" not in response.headers["Content-Security-Policy"]
+    assert "script-src" not in no_chat_csp(response.headers["Content-Security-Policy"])
 
 
 def test_the_catalog_of_the_office_is_untouched(tmp_path):

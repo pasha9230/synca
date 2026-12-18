@@ -9,6 +9,7 @@ from panel_helpers import login, post
 from test_shop import make_shop, page, prices
 from test_shop_cart import add, checkout, keys, second_client
 from tires_sync import order_points, shop_cart, users
+from helpers import no_chat_csp, no_chat_script
 
 STRICT = "default-src 'none'"
 
@@ -87,7 +88,7 @@ def test_every_page_of_the_client_has_the_strict_frame(tmp_path):
     for url in ("/shop", "/shop?v=tiles", "/shop/cart", "/shop/orders", "/shop/profile"):
         response = client.get(url)
         csp = response.headers["Content-Security-Policy"]
-        assert STRICT in csp and "script-src" not in csp and "<script" not in response.get_data(as_text=True), url
+        assert STRICT in csp and "script-src" not in no_chat_csp(csp) and "<script" not in no_chat_script(response.get_data(as_text=True)), url
     r = post(client, "/shop/profile", "tok", name="x", phone="1", address="г")
     assert STRICT in r.headers["Content-Security-Policy"]
 

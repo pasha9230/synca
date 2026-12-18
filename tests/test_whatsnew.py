@@ -13,6 +13,7 @@ from markupsafe import escape
 from panel_helpers import login, make_app, post
 from test_roles import conn_of, person
 from tires_sync import order_points as points, user_prefs, users, whatsnew
+from helpers import no_chat_csp, no_chat_script
 
 NOW = "2026-10-07T12:00:00"
 DOT = 'class="wn-dot"'
@@ -327,8 +328,8 @@ def test_the_client_sees_the_catalog_item_only_in_its_frame_without_scripts(app)
     response = client.get("/whats-new")
     html = response.get_data(as_text=True)
     assert response.status_code == 200 and "Каталог" in html and "Цена" not in html and "Карточка точки" not in html
-    assert 'class="shop-top"' in html and "<script" not in html and 'class="sidebar"' not in html
-    assert "script-src" not in response.headers["Content-Security-Policy"] and "default-src 'none'" in response.headers["Content-Security-Policy"]
+    assert 'class="shop-top"' in html and "<script" not in no_chat_script(html) and 'class="sidebar"' not in html
+    assert "script-src" not in no_chat_csp(response.headers["Content-Security-Policy"]) and "default-src 'none'" in response.headers["Content-Security-Policy"]
 
 
 @pytest.mark.parametrize("role", ["chats", "viewer"])
@@ -448,4 +449,4 @@ def test_the_client_has_the_item_and_the_dot_in_the_old_and_the_new_look(app, st
         assert 'href="/whats-new"' in html and DOT in html, (state, url)
         assert ("ui-new" in html.split("<body", 1)[1].split(">", 1)[0]) == (state == "all")
     html = page(client)
-    assert "Каталог" in html and "<script" not in html and not dot_on(client, "/shop")
+    assert "Каталог" in html and "<script" not in no_chat_script(html) and not dot_on(client, "/shop")

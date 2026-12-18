@@ -79,3 +79,40 @@ def commodity_xml(**kw) -> str:
 
 def catalog_xml(*commodities: str) -> bytes:
     return ("<CATALOG><COMMODITIES>%s</COMMODITIES></CATALOG>" % "".join(commodities)).encode("utf-8")
+
+
+# ---- the one script of the chat «Офис» on a B2B client's pages (the owner 2026-12-18) ---------------------------------------------------
+# The client's pages run no script but this one tag: our messenger.js of /static, let in by the nonce of the answer (routes_messenger.nonce).
+# The guards of «no script on the client's pages» look at a page without it; test_messenger checks the tag and its CSP themselves.
+import re as _re
+
+CHAT_SCRIPT = _re.compile(r'<script src="/static/messenger\.js(?:\?v=[\w.-]+)?" nonce="([\w-]{20,})" defer></script>')
+
+
+def no_chat_script(html: str) -> str:
+    """The page without the chat's tag (at most one, of our /static, with a long nonce)."""
+    assert len(CHAT_SCRIPT.findall(html)) <= 1
+    return CHAT_SCRIPT.sub("", html)
+
+
+def no_chat_csp(csp: str) -> str:
+    """The CSP without what the chat's tag adds: its nonce in script-src, and script-src / connect-src 'self' when nothing else is left.
+    Whatever is in script-src is only 'self' or a nonce: never 'unsafe-inline', 'unsafe-eval', a host or a scheme."""
+    parts = [p.strip() for p in csp.split(";") if p.strip()]
+    found = {p.split()[0]: p.split()[1:] for p in parts}
+    script = found.get("script-src")
+    if script is None:
+        return csp
+    assert all(t == "'self'" or _re.fullmatch(r"'nonce-[\w-]{20,}'", t) for t in script), script
+    left = [t for t in script if t != "'self'" and not t.startswith("'nonce-")] + [t for t in script if t == "'self'"]
+    out = []
+    for p in parts:
+        name = p.split()[0]
+        if name == "script-src":
+            if left:
+                out.append("script-src " + " ".join(left))
+        elif name == "connect-src" and not left and found.get("connect-src") == ["'self'"]:
+            continue
+        else:
+            out.append(p)
+    return "; ".join(out)

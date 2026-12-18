@@ -12,6 +12,7 @@ from test_shop import page
 from test_shop_cart import add, checkout, keys, second_client, shop as _bare_shop
 from tires_sync import b2b_clients, orders, shop_cart
 from tires_sync.panel import texts
+from helpers import no_chat_csp, no_chat_script
 
 NOW = "2026-10-07T12:00:00"
 
@@ -226,7 +227,7 @@ def test_the_cancel_keeps_the_strict_frame(tmp_path):
     order = _order(client)
     for r in (client.get("/shop/orders/%d?cancel=1" % order), post(client, "/shop/orders/%d/cancel" % order, "tok", confirm="1")):
         csp = r.headers["Content-Security-Policy"]
-        assert "default-src 'none'" in csp and "script-src" not in csp and "<script" not in r.get_data(as_text=True)
+        assert "default-src 'none'" in csp and "script-src" not in no_chat_csp(csp) and "<script" not in no_chat_script(r.get_data(as_text=True))
 
 
 def test_a_refused_move_tells_the_client_to_write_to_the_manager(tmp_path, monkeypatch):

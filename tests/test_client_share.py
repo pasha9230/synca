@@ -14,6 +14,7 @@ from test_shop_cart import keys, shop
 from test_shop_new_view import new_view
 from tires_sync import client_prices, client_share, shop_cart, store, users
 from tires_sync.panel import routes_client_share
+from helpers import no_chat_csp, no_chat_script
 
 NOW = "2026-10-07T12:00:00"
 PASSWORD = "длинный-пароль-1"
@@ -117,7 +118,7 @@ def test_the_catalog_has_the_ticks_and_the_bar(tmp_path, view):
     new_view(conn, view)
     html = page(client)
     assert 'form="shop-share"' in html and 'id="shop-share"' in html and "Поделиться" in html
-    assert "<script" not in html and "script-src" not in client.get("/shop").headers["Content-Security-Policy"]   # the count: CSS only
+    assert "<script" not in no_chat_script(html) and "script-src" not in no_chat_csp(client.get("/shop").headers["Content-Security-Policy"])   # the count: CSS only
     form = client.post("/shop/share/new", data={"csrf": "tok", "k": keys(html)[:1]})
     assert "shop-share.js" in form.get_data(as_text=True) and "<script>" not in form.get_data(as_text=True)
     assert "script-src 'self'" in form.headers["Content-Security-Policy"]                     # our own file only
