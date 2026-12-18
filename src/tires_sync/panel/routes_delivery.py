@@ -10,7 +10,7 @@ from __future__ import annotations
 import secrets
 from datetime import date, timedelta
 
-from flask import abort, current_app, flash, redirect, render_template, request
+from flask import abort, current_app, flash, redirect, render_template, request, session
 
 from .. import delivery, orders
 from .common import author, can, current_user, get_conn, login_required
@@ -26,6 +26,14 @@ def _token() -> str:
 
 
 def register(app) -> None:
+    def roomy_body():
+        """The photo of a receipt is bigger than the panel's limit of a form; set before the form is read (check_csrf)."""
+        if request.method == "POST" and request.path == "/driver/expense" and session.get("user"):
+            from .. import finance_ledger
+            request.max_content_length = finance_ledger.BODY_MAX
+            request.max_form_memory_size = finance_ledger.BODY_MAX
+    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
+
     # ---- the office ------------------------------------------------------------------------------------------------------------
 
     def _office_day() -> str:
@@ -49,6 +57,7 @@ def register(app) -> None:
                                next=(d + timedelta(days=1)).isoformat(), runs=delivery.runs(conn, day),
                                candidates=delivery.candidates(conn, today) if can("orders", "edit") else [],
                                drivers=delivery.drivers(conn), alerts=delivery.alerts(conn, today), statuses=delivery.STATUSES,
+                               cars=delivery.in_car(conn), oth_points=delivery.oth_points(conn),
                                editing=can("orders", "edit"), day_ru=d.strftime("%d.%m.%Y"))
 
     @app.route("/deliveries/assign", methods=["POST"])
@@ -100,6 +109,19 @@ def register(app) -> None:
         conn.commit()
         return _back(request.form.get("day") or r["day"])
 
+    @app.route("/deliveries/<int:delivery_id>/drop", methods=["POST"])
+    @login_required
+    def deliveries_drop(delivery_id):
+        """«Оставил на ОТХ точки» for a driver (a rest in his car): the office marks it when he could not."""
+        conn = get_conn()
+        r = delivery.row(conn, delivery_id) or abort(404)
+        try:
+            delivery.drop_to_oth(conn, delivery_id, request.form.get("point"), local_iso(), author())
+            flash("Остаток на ОТХ точки: дальше по правилам ОТХ.", "ok")
+        except delivery.DeliveryError as err:
+            flash(str(err), "error")
+        return _back(request.form.get("day") or r["day"])
+
     # ---- the driver -------------------------------------------------------------------------------------------------------------
 
     def _me() -> str:
@@ -143,7 +165,14 @@ def register(app) -> None:
         conn = get_conn()
         stop = _stop(delivery_id)
         total = len(delivery.stops(conn, _me(), delivery.row(conn, delivery_id)["day"]))
-        return render_template("driver_stop.html", stop=stop, total=total, token=_token(), tab="today", ways=delivery.WAYS)
+        from .. import order_partial
+        lines = {}
+        if stop["kind"] == "client":
+            for r in stop["rows"]:
+                if r["status"] in delivery.OPEN and not r.get("deleted"):
+                    lines[r["id"]] = order_partial.held(orders.get_card(conn, r["order_id"]))
+        return render_template("driver_stop.html", stop=stop, total=total, token=_token(), tab="today", ways=delivery.WAYS, lines=lines,
+                               oth_points=delivery.oth_points(conn))
 
     def _stop_back(delivery_id):
         return redirect("/driver/stop/%d" % delivery_id)
@@ -180,8 +209,12 @@ def register(app) -> None:
         from .routes_mypoint import act
         now = local_iso()
         good, bad = [], []
+        chosen = {int(i) for i in request.form.getlist("row") if str(i).isdigit()}
+        if "pick" in request.form and not chosen:
+            flash("Отметьте галочками заказы, которые выгрузили.", "error")
+            return _stop_back(delivery_id)
         for r in stop["rows"]:
-            if r["status"] not in delivery.OPEN or r.get("deleted"):
+            if r["status"] not in delivery.OPEN or r.get("deleted") or (chosen and r["id"] not in chosen):
                 continue
             try:
                 card = orders.get_card(conn, r["order_id"])
@@ -236,9 +269,9 @@ def register(app) -> None:
                 flash("Отмечено: клиент не отдал деньги. Офис увидит.", "ok")
             else:
                 parts = delivery.take_money(conn, _me(), stop, request.form.get("amount", ""), way, request.form.get("comment", ""), _today(),
-                                            local_iso(), author(), current_app.config["AUTHOR"])
+                                            local_iso(), author(), current_app.config["AUTHOR"], source=request.form.get("source") or "orders")
                 conn.commit()
-                flash("Получено %s ₽: деньги у вас на руках, пока офис не отметит «Сдал в кассу»." % delivery._rub(sum(p for _, p in parts)), "ok")
+                flash("Забрали %s ₽: деньги у вас на руках, пока офис не отметит «Сдал в кассу»." % delivery._rub(sum(p for _, p in parts)), "ok")
         except delivery.DeliveryError as err:
             conn.rollback()
             flash(str(err), "error")
@@ -250,5 +283,82 @@ def register(app) -> None:
         conn = get_conn()
         today = _today()
         return render_template("driver_money.html", hands=delivery.hands(conn, _me(), current_app.config["AUTHOR"]),
-                               collect=delivery.summary(conn, _me(), today)["collect"],
-                               taken=delivery.collected(conn, _me())[-30:][::-1], ways=delivery.WAYS, tab="money")
+                               collect=delivery.summary(conn, _me(), today)["collect"], token=_token(),
+                               taken=delivery.collected(conn, _me())[-30:][::-1], ways=delivery.WAYS, tab="money",
+                               articles=delivery.EXPENSE_ARTICLES, sources=delivery.EXPENSE_SOURCES,
+                               spent=delivery.expenses(conn, _me())[-30:][::-1])
+
+    @app.route("/driver/stop/<int:delivery_id>/partial-issue", methods=["POST"])
+    @login_required
+    def driver_partial_issue(delivery_id):
+        """«Выдал часть» of one order at a client's address: the pieces taken, the rest «в машине» or «на ОТХ точки»."""
+        conn = get_conn()
+        stop = _stop(delivery_id)
+        if not _claimed():
+            return _stop_back(delivery_id)
+        row_id = request.form.get("row", "")
+        r = next((x for x in stop["rows"] if str(x["id"]) == row_id), None)
+        if r is None:
+            abort(404)
+        from .. import finance_recipients, order_partial
+        held = order_partial.held(orders.get_card(conn, r["order_id"]))
+        given = {line["item_id"]: request.form.get("qty_%d" % line["item_id"], "") for line in held}
+        try:
+            rest = delivery.partial_issue(conn, _me(), stop, r["id"], given, request.form.get("dest", ""), request.form.get("point"), local_iso(),
+                                          author(), names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
+            flash("Выдано частично: остаток — заказ №%d%s." % (rest, ", он во вкладке «В машине»" if request.form.get("dest") == "car" else
+                                                              " на ОТХ точки"), "ok")
+        except delivery.DeliveryError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        return _stop_back(delivery_id)
+
+    @app.route("/driver/car")
+    @login_required
+    def driver_car_page():
+        conn = get_conn()
+        return render_template("driver_car.html", rows=delivery.in_car(conn, _me()), oth_points=delivery.oth_points(conn), token=_token(),
+                               tab="car")
+
+    @app.route("/driver/car/<int:delivery_id>/drop", methods=["POST"])
+    @login_required
+    def driver_car_drop(delivery_id):
+        conn = get_conn()
+        r = delivery.row(conn, delivery_id)
+        if r is None or r["driver"] != _me():
+            abort(404)
+        if _claimed():
+            try:
+                delivery.drop_to_oth(conn, delivery_id, request.form.get("point"), local_iso(), author(), driver=_me())
+                flash("Отмечено: шины на ОТХ точки.", "ok")
+            except delivery.DeliveryError as err:
+                flash(str(err), "error")
+        return redirect("/driver/car")
+
+    @app.route("/driver/expense", methods=["POST"])
+    @login_required
+    def driver_expense_add():
+        """«Расход рейса»: the sum, the article, the photo of the receipt (optional), from the money collected or his own."""
+        from .. import finance_ledger
+        conn = get_conn()
+        if not _claimed():
+            return redirect("/driver/money")
+        file_id = None
+        try:
+            got = request.files.get("photo")
+            if got is not None and got.filename:
+                data = got.read(finance_ledger.FILE_MAX + 1)
+                if len(data) > finance_ledger.FILE_MAX:
+                    raise delivery.DeliveryError("Фото чека: не больше 5 МБ.")
+                try:
+                    file_id = finance_ledger.save_file(conn, got.filename, data, local_iso(), author())
+                except finance_ledger.FinanceError as err:
+                    raise delivery.DeliveryError(str(err)) from None
+            delivery.add_expense(conn, _me(), request.form.get("article", ""), request.form.get("amount", ""), request.form.get("source", ""),
+                                 request.form.get("comment", ""), _today(), local_iso(), author(), current_app.config["AUTHOR"], file_id=file_id)
+            conn.commit()
+            flash("Расход записан.", "ok")
+        except delivery.DeliveryError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        return redirect("/driver/money")

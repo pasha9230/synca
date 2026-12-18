@@ -96,10 +96,12 @@ def received(conn, login: str) -> List[dict]:
     """The «Получено» of the partner, the newest first; the sum and the day are those of its transfer of ДДС now (changed in «Финансы» —
     as changed; deleted there — counted as undone)."""
     rows = conn.execute("SELECT b.id, COALESCE(o.day, b.day), COALESCE(o.amount, b.amount), b.wallet, b.op_id, b.comment, b.at, b.author, "
-                        "CASE WHEN b.undone_at != '' THEN b.undone_at WHEN o.id IS NULL OR o.deleted_at != '' THEN COALESCE(o.deleted_at, '-') "
-                        "ELSE '' END, b.undone_by FROM b2b_cash b LEFT JOIN finance_op o ON o.id = b.op_id WHERE b.login = ? ORDER BY b.id DESC",
-                        (users.normalize(login),))
-    return [dict(zip(("id", "day", "amount", "wallet", "op_id", "comment", "at", "author", "undone_at", "undone_by"), r)) for r in rows]
+                        "CASE WHEN b.undone_at != '' THEN b.undone_at WHEN b.via_driver != '' THEN '' "
+                        "WHEN o.id IS NULL OR o.deleted_at != '' THEN COALESCE(o.deleted_at, '-') "
+                        "ELSE '' END, b.undone_by, b.via_driver FROM b2b_cash b LEFT JOIN finance_op o ON o.id = b.op_id WHERE b.login = ? "
+                        "ORDER BY b.id DESC", (users.normalize(login),))
+    return [dict(zip(("id", "day", "amount", "wallet", "op_id", "comment", "at", "author", "undone_at", "undone_by", "via_driver"), r))
+            for r in rows]
 
 
 def due(conn, login: str = "") -> List[dict]:
@@ -183,7 +185,18 @@ def undo(conn, login: str, cash_id, now: str, author: str) -> float:
     row = next((r for r in received(conn, login) if str(r["id"]) == str(cash_id)), None)
     if row is None or conn.execute("SELECT undone_at FROM b2b_cash WHERE id = ?", (row["id"],)).fetchone()[0]:
         raise CashError("Этой отметки нет или она уже отменена.")
-    if not row["undone_at"]:                              # its transfer still in ДДС: deleted (a closed period refuses)
+    if row["via_driver"]:                                 # taken by a driver (2026-12-18): no transfer of its own; his debt must hold it
+        from . import delivery, finance
+        try:
+            finance.check_open(conn, row["day"])
+        except finance.FinanceError as err:
+            raise CashError(str(err)) from None
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")                 # no «Сдал в кассу» of the driver between the check and the update
+        if delivery.group_owed(conn, row["via_driver"]) < float(row["amount"]) - CENT:
+            conn.rollback()
+            raise CashError("Эти деньги водитель уже сдал в кассу (или потратил): сначала отмените его «Сдал в кассу».")
+    elif not row["undone_at"]:                            # its transfer still in ДДС: deleted (a closed period refuses)
         try:
             fl.delete_op(conn, row["op_id"], now, author)
         except fl.FinanceError as err:
@@ -193,6 +206,44 @@ def undo(conn, login: str, cash_id, now: str, author: str) -> float:
     _audit(conn, now, author, "b2b_cash_undone", {"login": login, "amount": row["amount"], "day": row["day"]})
     conn.commit()
     return row["amount"]
+
+
+def take_by_driver(conn, login: str, amount, driver: str, day: str, comment, now: str, author: str) -> dict:
+    """«Забрал деньги у партнёра» of a driver (the owner 2026-12-18): the partner's cash debt is less by the sum, the driver owes it to
+    Касса until «Сдал в кассу» (money_cash.debtors). No transfer of ДДС of its own (op_id 0): delivery.ledger_rows moves it from the cash
+    of the points into the driver's money. Never more than the partner owes, never in a closed period. Committed."""
+    from . import finance
+    login = users.normalize(login)
+    if b2b_methods.point_of(conn, login) is None:
+        raise CashError("У клиента нет точки «Пункт выдачи».")
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        finance.check_open(conn, day)
+        found = due(conn, login)
+        left = found[0]["due"] if found else 0.0
+        raw = str(amount or "").strip().replace(" ", "").replace(",", ".")
+        try:
+            value = round(float(raw), 2)
+        except ValueError:
+            raise CashError("Сумма: нужно число.", "amount") from None
+        if value <= CENT:
+            raise CashError("Сумма: больше нуля.", "amount")
+        if value > left + CENT:
+            raise CashError("Больше долга партнёра: %s ₽." % ("%.2f" % max(left, 0)).replace(".00", ""), "amount")
+        note = " ".join(str(comment or "").split())[:COMMENT_MAX]
+        cur = conn.execute("INSERT INTO b2b_cash (login, day, amount, wallet, op_id, comment, at, author, via_driver) VALUES (?,?,?,?,0,?,?,?,?)",
+                           (login, day, value, "driver", note, now, author, users.normalize(driver)))
+        _audit(conn, now, author, "b2b_cash_driver", {"login": login, "amount": value, "day": day, "driver": users.normalize(driver)})
+        conn.commit()
+    except finance.FinanceError as err:
+        conn.rollback()
+        raise CashError(str(err)) from None
+    except BaseException:
+        conn.rollback()
+        raise
+    return {"id": int(cur.lastrowid), "amount": value}
 
 
 def wallets(conn) -> List[dict]:

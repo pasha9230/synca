@@ -396,9 +396,10 @@ TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_di
 SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 # «Доставки» (routes_delivery, the owner 2026-12-17, the mockup 5): the office's runs under «Заказы» («смотреть» looks, «менять» puts the
 # orders on a run); the driver's own panel under «Панель водителя» (DRIVER_PAGES: his own rows only, the handler checks)
-SECTION_OF.update({name: "orders" for name in ("deliveries_page", "deliveries_assign", "deliveries_shift", "deliveries_remove", "deliveries_seen")})
+SECTION_OF.update({name: "orders" for name in ("deliveries_page", "deliveries_assign", "deliveries_shift", "deliveries_remove", "deliveries_seen",
+                                                "deliveries_drop")})
 DRIVER_OWN_PAGES = frozenset({"driver_page", "driver_stop", "driver_picked", "driver_delivered", "driver_partial", "driver_money_take",
-                              "driver_money_page"})
+                              "driver_money_page", "driver_partial_issue", "driver_car_page", "driver_car_drop", "driver_expense_add"})
 SECTION_OF.update({name: "driver" for name in DRIVER_OWN_PAGES})
 # «Чаты → Точки / Клиенты B2B» (routes_messenger, 2026-12-17): the office's under «Чаты» (the handler refuses a point and a client); the
 # window of a point (its own dialog only) and of a B2B client (its own only)

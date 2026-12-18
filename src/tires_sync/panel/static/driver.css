@@ -32,3 +32,4 @@ body.drv{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-
 .drv-nav a{flex:1;min-height:56px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:#17212b}
 .drv-nav a[aria-current]{font-weight:700;color:#1f6feb}
 details.drv-more>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.drv-check{min-height:48px;display:flex;align-items:center;gap:8px;padding:8px;margin-top:8px;border:1px solid #c9d2dc;border-radius:10px;background:#fff}

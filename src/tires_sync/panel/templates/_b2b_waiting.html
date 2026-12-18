@@ -34,7 +34,7 @@
 <button class="btn btn--secondary btn--sm" style="min-height:44px">Получено</button></form>{% else %}—{% endif %}</td>{% endif %}</tr>{% endfor %}
 </tbody></table></div>
 {% if cash_received is defined and cash_received %}<div class="table-x"><table class="table"><thead><tr><th>Получено</th><th class="num">Сумма</th><th>Кто</th><th></th></tr></thead><tbody>
-{% for r in cash_received %}<tr{% if r.undone_at %} class="muted"{% endif %}><td>{{ r.day|day }}{% if r.comment %} · {{ r.comment }}{% endif %}</td><td class="num">{{ r.amount|money }}</td><td class="small">{{ r.author }}{% if r.undone_at %} · отменено{% endif %}</td>
+{% for r in cash_received %}<tr{% if r.undone_at %} class="muted"{% endif %}><td>{{ r.day|day }}{% if r.comment %} · {{ r.comment }}{% endif %}</td><td class="num">{{ r.amount|money }}</td><td class="small">{{ r.author }}{% if r.via_driver %} · забрал водитель{% endif %}{% if r.undone_at %} · отменено{% endif %}</td>
 <td>{% if not r.undone_at and edit_cash %}<form method="post" action="/b2b/cash/undo/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="login" value="{{ r.login if r.login is defined else cash_due[0].login }}"><input type="hidden" name="back" value="{{ pay_back }}"><button class="btn btn--link-gray btn--sm">Отменить</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 </div></section>{% endif %}
