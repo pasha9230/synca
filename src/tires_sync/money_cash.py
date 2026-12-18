@@ -182,7 +182,7 @@ def _receiver_role(found: Dict[str, dict], key: str) -> dict:
 
 # ---- «Сдал в кассу» -----------------------------------------------------------------------------------------------------------------------
 
-HANDOVER_FIELDS = ("id", "day", "receiver", "amount", "comment", "author", "created_at", "deleted_at", "deleted_by")
+HANDOVER_FIELDS = ("id", "day", "receiver", "amount", "comment", "author", "created_at", "deleted_at", "deleted_by", "via_driver")
 
 
 def handovers(conn, start: str = "2000-01-01", end: str = "2100-01-01", with_deleted: bool = False) -> List[dict]:
@@ -282,6 +282,11 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     for (key,) in conn.execute("SELECT DISTINCT receiver FROM money_handover WHERE deleted_at = ''"):
         if key not in known:                                     # a hand-over of a receiver the list lost: still his
             groups.setdefault(key, {"key": key, "label": key, "kind": "person", "keys": {key}, "first": cfg["start"], "members": set()})
+    from . import delivery                                      # a driver (the owner 2026-12-18): what he took from the points and partners, his expenses
+    drv = delivery.driver_ops(conn, cfg["start"], end)
+    for login in sorted({o["driver"] for o in drv}):
+        if login not in found and login not in groups:
+            groups[login] = {"key": login, "label": login, "kind": "person", "keys": {login}, "first": cfg["start"], "members": set()}
     took_of = {k: _received(conn, g["keys"], g["first"], end) for k, g in groups.items()}
     from . import money_refund                                   # «Вернули клиенту» by himself (2026-12-16): his debt lessens
     given_back = [r for r in money_refund.refunds(conn, cfg["start"], end) if not r["from_kassa"]]
@@ -307,11 +312,18 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         handed = round(sum(float(h["amount"]) for h in gave), 2)
         spent = round(sum(float(e["amount"]) for e in used), 2)
         refunded = round(sum(float(r["amount"]) for r in back), 2)
-        if not took and not gave and not used and not back and not kept:
+        mine_drv = [o for o in drv if o["driver"] in g["keys"] or o["driver"] == g["key"]]
+        collected = round(sum(o["amount"] for o in mine_drv if o["amount"] > 0), 2)
+        drv_spent = round(-sum(o["amount"] for o in mine_drv if o["amount"] < 0), 2)
+        received = round(received + collected, 2)
+        spent = round(spent + drv_spent, 2)
+        if not took and not gave and not used and not back and not kept and not mine_drv:
             continue
         ops = [{"day": r["day"], "what": "Перевод на карту" + ((" · " + r["comment"]) if r["comment"] else ""), "order_id": r["order_id"],
                 "amount": round(float(r["amount"]), 2), "id": r["id"], "src": "receipt"} for r in took]
-        ops += [{"day": h["day"], "what": HANDOVER_ARTICLE + ((" · " + h["comment"]) if h["comment"] else ""), "order_id": None,
+        ops += [{"day": o["day"], "what": o["what"], "order_id": None, "amount": o["amount"], "id": o["id"], "src": o["src"]} for o in mine_drv]
+        ops += [{"day": h["day"], "what": (("Забрал водитель %s" % delivery.driver_name(conn, h["via_driver"])) if h.get("via_driver") else HANDOVER_ARTICLE)
+                 + ((" · " + h["comment"]) if h["comment"] else ""), "order_id": None,
                  "amount": -round(float(h["amount"]), 2), "id": h["id"], "src": "handover", "author": h["author"],
                  "cash_part": -cash_parts.get(h["id"], 0.0)} for h in gave]
         ops += [{"day": e["day"], "what": "Расход%s: %s%s" % ("" if "wallet" in e else "ы из денег на карте", e["article"],
@@ -352,7 +364,7 @@ def owed_of(conn, key: str, end: str = "2100-01-01", main_login: str = "owner") 
     return found["owed"] if found else 0.0
 
 
-def add_handover(conn, receiver, day, amount, comment, now: str, author: str, today: str, main_login: str = "owner") -> int:
+def add_handover(conn, receiver, day, amount, comment, now: str, author: str, today: str, main_login: str = "owner", via_driver: str = "") -> int:
     """«Сдал в кассу»: the person (a point) handed over in cash what he took on his card. Never more than he owes on that day, never a
     day before the counting starts, in the future or in a closed period. Not committed: the caller commits."""
     cfg = settings(conn)
@@ -375,23 +387,24 @@ def add_handover(conn, receiver, day, amount, comment, now: str, author: str, to
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the row written under one lock: a double press never twice
     try:
-        return _add_handover(conn, role, key, day, value, comment, now, author, main_login)
+        return _add_handover(conn, role, key, day, value, comment, now, author, main_login, via_driver)
     except BaseException:
         conn.rollback()
         raise
 
 
-def _add_handover(conn, role, key, day, value, comment, now, author, main_login) -> int:
+def _add_handover(conn, role, key, day, value, comment, now, author, main_login, via_driver: str = "") -> int:
     # never more than he owes on that day (taken by then − handed by then) nor than he owes now (handed later counted too)
     owed = min(owed_of(conn, key, day, main_login), owed_of(conn, key, "2100-01-01", main_login))
     if value > owed + CENT:
         raise CashError("Больше, чем должен кассе: %s." % _money(max(owed, 0.0)) if owed > CENT else "%s ничего не должен кассе." % role["label"])
     note = check_comment(comment)
-    cur = conn.execute("INSERT INTO money_handover (day, receiver, amount, comment, author, created_at) VALUES (?,?,?,?,?,?)",
-                       (day, key, value, note, author, now))
+    cur = conn.execute("INSERT INTO money_handover (day, receiver, amount, comment, author, created_at, via_driver) VALUES (?,?,?,?,?,?,?)",
+                       (day, key, value, note, author, now, via_driver))
     _store_cash_split(conn, int(cur.lastrowid), main_login)
-    _event(conn, now, author, "money", cur.lastrowid, "handover", "Сдал в кассу: %s — %s, %s%s" % (
-        role["label"], _money(value), _ru_day(day), (" · " + note) if note else ""))
+    _event(conn, now, author, "money", cur.lastrowid, "handover", "%s: %s — %s, %s%s" % (
+        ("Забрал водитель %s у точки" % via_driver) if via_driver else "Сдал в кассу", role["label"], _money(value), _ru_day(day),
+        (" · " + note) if note else ""))
     return int(cur.lastrowid)
 
 
@@ -402,6 +415,8 @@ def cancel_handover(conn, row_id, now: str, author: str) -> dict:
         raise CashError("Этой отметки нет или она уже отменена.")
     r = dict(zip(HANDOVER_FIELDS, row))
     finance.check_open(conn, r["day"])
+    if r["via_driver"] and owed_of(conn, r["via_driver"]) < float(r["amount"]) - CENT:
+        raise CashError("Эти деньги водитель уже сдал в кассу (или потратил): сначала отмените его «Сдал в кассу».")
     conn.execute("UPDATE money_handover SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, r["id"]))
     _event(conn, now, author, "money", r["id"], "handover_undo", "Отменено «Сдал в кассу»: %s — %s, %s" % (
         r["receiver"], _money(r["amount"]), _ru_day(r["day"])))
@@ -421,9 +436,13 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
     for h in rows:
         auto = None if finance_recipients.closed_before_auto(conn, h["day"]) else rc["auto"]
         wallet = finance_recipients.wallet_for(h["receiver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
+        to = fl.COMMON                                           # taken by a driver (2026-12-18): into his money, not Касса yet
+        if h["via_driver"]:
+            to = finance_recipients.wallet_for(h["via_driver"], login_owner, rc["kept"], rc["resolved"], auto) or fl.NONE
         out.append({"src": "handover", "id": h["id"], "day": h["day"], "kind": "transfer", "amount": round(float(h["amount"]), 2),
-                    "article": HANDOVER_ARTICLE, "account": "", "from": wallet, "to": fl.COMMON, "order_id": None,
-                    "comment": h["comment"], "file_id": None, "author": h["author"], "in_dds": True, "note": "«Сдал в кассу»",
+                    "article": HANDOVER_ARTICLE, "account": "", "from": wallet, "to": to, "order_id": None, "via_driver": h["via_driver"],
+                    "comment": h["comment"], "file_id": None, "author": h["author"], "in_dds": True,
+                    "note": "забрал водитель" if h["via_driver"] else "«Сдал в кассу»",
                     "receiver": h["receiver"]})
     return out
 
@@ -548,6 +567,8 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
             elif r.get("from_kassa") and into:
                 out.append({"line": OUT_REFUND, "amount": round(float(r["amount"]), 2), "row": r})     # «приход» below 0: already signed
             continue
+        elif r["src"] == "collect" or (r["src"] == "handover" and r.get("via_driver")):
+            continue                                               # taken by a driver: Касса gets it when he hands it over (2026-12-18)
         elif r["src"] == "handover":
             line = IN_HANDED                                       # a point (inside Касса but owed) or a person (from his wallet)
         elif r["src"] == "auto":

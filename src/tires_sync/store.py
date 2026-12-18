@@ -1608,6 +1608,13 @@ def _migrate(conn) -> None:
     _add_column(conn, "team_message", "order_id", "INTEGER")
     _add_column(conn, "team_file", "expired_at", "TEXT NOT NULL DEFAULT ''")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS team_chat_client ON team_chat (client_login) WHERE kind = 'client'")   # one dialog a client
+    # «Доставки», step 2 (delivery.py, the owner 2026-12-18): the money a driver took from a point («Сдал в кассу» of the point made by the
+    # driver: via_driver) or from a B2B partner («Получено» by the driver, op_id 0: no transfer of ДДС of its own), the expenses of a run.
+    # Откат: the code back; the columns and the table stay unread.
+    _add_column(conn, "money_handover", "via_driver", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "b2b_cash", "via_driver", "TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE TABLE IF NOT EXISTS driver_expense (expense_id INTEGER PRIMARY KEY, driver TEXT NOT NULL, source TEXT NOT NULL, "
+                 "at TEXT NOT NULL, author TEXT NOT NULL)")
     # «Чаты → Точки / Клиенты B2B» in Telegram (messenger_tg.py, the owner 2026-12-17): the notifications sent (a reply to one goes to its
     # dialog) and the «Ответить» pressed (the next text of that chat goes there). Откат: the code back; the tables stay unread.
     conn.execute("CREATE TABLE IF NOT EXISTS msgr_tg (tg_chat TEXT NOT NULL, tg_msg INTEGER NOT NULL, chat_id INTEGER NOT NULL, "

@@ -1,0 +1,16 @@
+{# «В машине» of a driver (routes_delivery, the owner 2026-12-18): the tyres taken and not handed over; a rest «Оставил на ОТХ точки». #}
+{% extends "driver_base.html" %}
+{% block title %}В машине{% endblock %}
+{% block content %}
+<section class="drv-card" data-driver-car><h1>В машине</h1>
+<div>Шин: {{ rows|sum(attribute="pieces") }}</div>
+<div class="drv-muted">Всё, что вы забрали и ещё не отдали. Остаток, который клиент не взял, оставьте на ОТХ точки — отметьте здесь.</div></section>
+{% for r in rows %}<section class="drv-card" data-car-row="{{ r.id }}"><strong>№{{ r.label }}</strong> <span class="drv-badge{% if r.rest %} drv-badge--warn{% endif %}">{{ r.status_word }}</span>
+<div class="drv-muted">с {{ r.day|day }}{% if r.note %} · {{ r.note }}{% endif %}</div>
+<ul class="drv-list">{% for i in r["items"] %}<li>{{ i.name }} — {{ i.qty }} шт</li>{% endfor %}</ul>
+{% if r.rest %}<form method="post" action="/driver/car/{{ r.id }}/drop"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}">
+<label class="drv-field"><span>Оставил на ОТХ точки</span><select class="drv-input" name="point">{% for p in oth_points %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<button class="drv-btn">Оставил на ОТХ</button></form>
+{% else %}<div class="drv-muted">Заказ ещё нужно доставить: он в рейсе. Если не получается — напишите в офис.</div>{% endif %}</section>
+{% else %}<section class="drv-card"><div class="drv-muted">В машине ничего нет.</div></section>{% endfor %}
+{% endblock %}

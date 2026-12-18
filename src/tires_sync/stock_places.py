@@ -6,6 +6,7 @@ never copied, nothing of the existing rules changed (as the calendar, due_calend
   (order_oth.stock) and «Свой остаток (ОТХ)» entered by hand (oth_stock.manual_rows); `sale` is what the feed and «Взять с ОТХ» count of it
   (oth_stock._rows: no agreed return, no «На возврат»);
 - transit: the positions of the orders on a stage of the role «Заказ оформлен» / «Едет на точку» (orders.ROLES, any funnel);
+- driver: those of them a driver took and has not handed over yet (delivery.car_orders, the owner 2026-12-18: «на водителе»);
 - at_point: the positions of the orders on «На точке», and the tyres taken from OTH into an order not closed yet (order_item_oth: they lie
   at the point already);
 - own: «Свой склад» — only with «Модуль: Свой склад» on (OWN_KEY, off by default): the places and moves of stock_place / stock_move.
@@ -21,7 +22,8 @@ from typing import Dict, Iterable, List, Optional
 
 from . import store
 
-KINDS = {"supplier": "Поставщик", "oth": "ОТХ у точки", "transit": "В пути", "at_point": "На точке под заказ", "own": "Свой склад"}
+KINDS = {"supplier": "Поставщик", "oth": "ОТХ у точки", "transit": "В пути", "driver": "На водителе", "at_point": "На точке под заказ",
+         "own": "Свой склад"}
 OWN_KEY = "stock_own_module"                       # app_state: «1» — «Модуль: Свой склад» on (Настройки → Модули)
 TRANSIT_ROLES = ("placed", "moving")
 AT_POINT_ROLES = ("at_point",)
@@ -184,6 +186,8 @@ def _order_rows(conn, goods, test) -> List[dict]:
     except sqlite3.OperationalError:
         return []
     out = []
+    from . import delivery
+    cars = delivery.car_orders(conn)
     for (item_id, order_id, goods_id, code, name, brand, season, qty, point_id, point, number, role, stage, from_oth) in rows:
         if not goods_id or point_id in test or (goods is not None and goods_id not in goods):
             continue
@@ -192,6 +196,9 @@ def _order_rows(conn, goods, test) -> List[dict]:
                       number=str(number or order_id), href="/orders/%d" % order_id)
         if from_oth:
             out.append(_row("at_point", "На точке · %s" % where, goods_id, qty, status="взято с ОТХ · этап «%s»" % stage, **common))
+        elif role in TRANSIT_ROLES and order_id in cars:
+            out.append(_row("driver", "На водителе · %s" % cars[order_id], goods_id, qty, status="этап «%s»%s" % (
+                stage, "" if point_id else " · остаток в машине"), **common))
         elif role in TRANSIT_ROLES:
             out.append(_row("transit", "В пути → %s" % where, goods_id, qty, status="этап «%s»" % stage, **common))
         elif role in AT_POINT_ROLES:
@@ -222,7 +229,7 @@ def rows(conn, goods: Optional[Iterable[str]] = None, kinds: Optional[Iterable[s
         found += _supplier_rows(conn, cards)
     if "oth" in kinds:
         found += _oth_rows(conn, goods, test)
-    if kinds & {"transit", "at_point"}:
+    if kinds & {"transit", "driver", "at_point"}:
         found += [r for r in _order_rows(conn, goods, test) if r["kind"] in kinds]
     if "own" in kinds and own_on(conn):
         found += _own_rows(conn, goods)

@@ -189,12 +189,14 @@ def _add_tag(conn, card_id: int) -> None:
 
 
 def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: Optional[str] = None, client_phone: Optional[str] = None,
-          rest_paid: bool = False, names=None) -> int:
+          rest_paid: bool = False, names=None, rest_point: Optional[int] = None, rest_car: bool = False) -> int:
     """The partial issue of order `card_id`: `given` — position → pieces the client took (strings of a form are fine). `client_name`,
     `client_phone`: the client of the rest, only when typed in the window (the owner 2026-12-04: none by default; a sale from «На ОТХ»
     needs no buyer's name nor phone, orders.missing_for). A phone typed holds the client's new orders of the point while the rest is open
     (orders.open_order_conflict). The prepayment over the tyres given goes to the rest (_move_prepay; `names`: how a receiver of
-    «Получено на карту» is shown in the journal). All in one transaction; then the sale of the order is written
+    «Получено на карту» is shown in the journal). A driver at a client's address (delivery.partial_issue, the owner 2026-12-18): `rest_point`
+    — the rest goes on «На ОТХ» of that point (its arrival there); `rest_car` — the rest stays in the car: «Едет на точку» with no point
+    and no arrival yet (delivery.drop_to_oth gives them later). All in one transaction; then the sale of the order is written
     by itself (order_autosale). Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
     from . import order_autosale, order_chain, order_manager, order_sheet, point_arrival
     labels = names or (lambda key: key)                              # `names` is the list of the positions below
@@ -214,11 +216,15 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         rest = {i: lines[i]["qty"] - n for i, n in parts.items() if lines[i]["qty"] - n > 0}
         total, got, left = sum(line["qty"] for line in lines.values()), sum(parts.values()), sum(rest.values())
         oth, done = orders.role_stage(conn, "oth", card), orders.role_stage(conn, "done", card)
+        rest_stage = orders.role_stage(conn, "moving", card) if rest_car else oth
+        if rest_stage is None:
+            raise PartialError("В воронке нет этапа «Едет на точку».")
+        rest_pid = None if rest_car else int(rest_point or card["point_id"])
         label = _label(card)
-        new = orders.create_card(conn, {"point_id": card["point_id"], "responsible": orders.inherit_responsible(conn, card.get("responsible"), author),
+        new = orders.create_card(conn, {"point_id": rest_pid or "", "responsible": orders.inherit_responsible(conn, card.get("responsible"), author),
                                         "deal_kind": card.get("deal_kind") or "webmim",
                                         "comment": "Остаток заказа №%s: клиент забрал %d шт из %d (частичная выдача)" % (label, got, total)},
-                                 now, author, require_contact=False, commit=False, stage=oth, many_open=True)
+                                 now, author, require_contact=False, commit=False, stage=rest_stage, many_open=True)
         name = orders._clean("client_name", client_name or "", conn)          # none by default (the owner 2026-12-04): our stock on «На ОТХ»
         phone = orders._clean("client_phone", client_phone or "", conn)
         conn.execute("UPDATE order_card SET client_name = ?, client_phone = ?, webmim_number = ?, transfer_number = ?, delivery_date = ?, "
@@ -240,8 +246,9 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
                             (card["id"],)).fetchone()
         point_arrival.recount(conn, card["id"])
         since = came[0] if came and str(came[0])[:10] >= point_arrival.ARRIVAL_FROM else now
-        conn.execute("INSERT INTO order_arrival (order_id, arrived_at, author, point_id, pieces) VALUES (?,?,?,?,?)",
-                     (new, since, author, card["point_id"], left))
+        if not rest_car:
+            conn.execute("INSERT INTO order_arrival (order_id, arrived_at, author, point_id, pieces) VALUES (?,?,?,?,?)",
+                         (new, since, author, rest_pid, left))
         order_chain.link(conn, card["id"], new, now, author, commit=False)     # not «made_from»: the rest never writes to the order's chat
         _add_tag(conn, card["id"])
         _add_tag(conn, new)
@@ -250,10 +257,11 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (REST_KEY % new, json.dumps(
             {"from": int(card["id"]), "pieces": left, "at": now, "by": author}, ensure_ascii=False)))
         orders.add_event(conn, card["id"], now, author, "field", "Частичная выдача: клиент забрал %d шт из %d (%s). Остаток %d шт выделен в заказ №%d "
-                         "на «%s» (%s)." % (got, total, "; ".join(gave), left, new, oth["name"], "; ".join(names)), level="yellow")
+                         "на «%s» (%s)." % (got, total, "; ".join(gave), left, new, rest_stage["name"], "; ".join(names)), level="yellow")
         orders.add_event(conn, new, now, author, "field", "Остаток заказа №%s после частичной выдачи: %s. Клиент забрал %d шт из %d." % (
             label, "; ".join(names), got, total))
-        orders.add_event(conn, new, now, author, "field", orders.OTH_ENTERED)       # the stay on «На ОТХ» starts now (order_oth._oth_since)
+        if not rest_car:
+            orders.add_event(conn, new, now, author, "field", orders.OTH_ENTERED)   # the stay on «На ОТХ» starts now (order_oth._oth_since)
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_partial_issue", json.dumps(
             {"order": int(card["id"]), "rest": new, "given": {str(k): v for k, v in parts.items()}, "moved": {str(k): v for k, v in rest.items()},
              "client": bool(name or phone)}, ensure_ascii=False)))

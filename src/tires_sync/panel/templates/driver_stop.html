@@ -14,17 +14,32 @@
 {% set waiting = stop.rows|selectattr("status", "equalto", "planned")|list %}
 {% if waiting %}<form method="post" action="/driver/picked"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="next" value="/driver/stop/{{ stop.first }}">
 {% for r in waiting %}<input type="hidden" name="row" value="{{ r.id }}">{% endfor %}<button class="drv-btn drv-btn--2">Забрал у поставщика</button></form>{% endif %}
-{% if stop.open %}<form method="post" action="/driver/stop/{{ stop.first }}/delivered"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><button class="drv-btn">Доставил всё</button></form>
+{% if stop.open %}{% set opened = stop.rows|selectattr("status", "in", ["planned", "picked"])|rejectattr("deleted")|list %}
+{% if stop.kind != "client" and opened|length > 1 %}<form method="post" action="/driver/stop/{{ stop.first }}/delivered" data-unload><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="pick" value="1">
+<div class="drv-muted">Отметьте, что выгрузили. Не выгруженное останется у вас в машине (вкладка «В машине»).</div>
+{% for r in opened %}<label class="drv-check"><input type="checkbox" name="row" value="{{ r.id }}" checked> №{{ r.label }} — {{ r.pieces }} шт</label>{% endfor %}
+<button class="drv-btn">Доставил отмеченные</button></form>
+{% else %}<form method="post" action="/driver/stop/{{ stop.first }}/delivered"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><button class="drv-btn">{{ "Выдал всё" if stop.kind == "client" else "Доставил всё" }}</button></form>{% endif %}
+{% if lines %}{% for r in opened if r.id in lines and lines[r.id]|sum(attribute="qty") > 1 %}<details class="drv-more" data-partial="{{ r.id }}"><summary>Клиент взял часть: №{{ r.label }}</summary>
+<form method="post" action="/driver/stop/{{ stop.first }}/partial-issue"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="row" value="{{ r.id }}">
+{% for line in lines[r.id] %}<label class="drv-field"><span>{{ line.name }} — сколько взял (из {{ line.qty }})</span><input class="drv-input" name="qty_{{ line.item_id }}" inputmode="numeric" value="{{ line.qty }}"></label>{% endfor %}
+<div class="drv-muted">Остальное:</div>
+<div class="drv-ways"><label><input type="radio" name="dest" value="car" checked> Осталось у меня в машине</label><label><input type="radio" name="dest" value="oth"> Оставил на ОТХ точки:</label></div>
+<label class="drv-field"><span>Точка (если оставили на ОТХ)</span><select class="drv-input" name="point">{% for p in oth_points %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<button class="drv-btn drv-btn--2">Выдал часть</button></form>
+<div class="drv-muted">Заказ закроется на выданные шины. Остаток станет отдельным заказом: в машине — пока не оставите на ОТХ точки; на ОТХ — дальше по правилам ОТХ.</div></details>{% endfor %}{% endif %}
 <details class="drv-more"><summary>Частично / не принял</summary>
 <form method="post" action="/driver/stop/{{ stop.first }}/partial"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}">
 <label class="drv-field"><span>Что осталось в машине и почему</span><textarea class="drv-input" name="note" maxlength="300" required></textarea></label>
 <button class="drv-btn drv-btn--warn">Отметить «Частично / не принял»</button></form><div class="drv-muted">Этап заказа не меняется: офис увидит отметку и решит, что делать.</div></details>{% endif %}</section>
-{% if stop.money.orders %}<section class="drv-card" data-stop-money><h2>Деньги</h2>
-<div>Клиент должен по этим заказам: <span class="drv-sum">{{ stop.money.due|money }}</span></div>
+{% if stop.money.sources %}<section class="drv-card" data-stop-money><h2>Деньги в кассу</h2>
+{% for src in stop.money.sources %}<div>{{ src.label }}: <span class="drv-sum">{{ src.due|money }}</span></div>{% endfor %}
 <form method="post" action="/driver/stop/{{ stop.first }}/money"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}">
-<label class="drv-field"><span>Получил, ₽</span><input class="drv-input" name="amount" inputmode="decimal" value="{{ '%.2f'|format(stop.money.due) if stop.money.due % 1 else '%d'|format(stop.money.due) }}"></label>
+{% if stop.money.sources|length > 1 %}<div class="drv-ways">{% for src in stop.money.sources %}<label><input type="radio" name="source" value="{{ src.key }}"{% if loop.first %} checked{% endif %}> {{ src.label }}</label>{% endfor %}</div>
+{% else %}<input type="hidden" name="source" value="{{ stop.money.sources[0].key }}">{% endif %}
+{% set due = stop.money.sources[0].due %}<label class="drv-field"><span>Забрал, ₽</span><input class="drv-input" name="amount" inputmode="decimal" value="{{ '%.2f'|format(due) if due % 1 else '%d'|format(due) }}"></label>
 <div class="drv-ways">{% for key, word in ways.items() %}<label><input type="radio" name="way" value="{{ key }}"{% if loop.first %} checked{% endif %}> {{ word|capitalize }}</label>{% endfor %}<label><input type="radio" name="way" value="none"> Не отдали</label></div>
 <label class="drv-field"><span>Комментарий (по желанию)</span><input class="drv-input" name="comment" maxlength="300"></label>
-<button class="drv-btn">Получил деньги</button></form>
-<div class="drv-muted">Меньше суммы — остаток останется долгом клиента. Деньги будут у вас на руках, пока офис не отметит «Сдал в кассу».</div></section>{% endif %}
+<button class="drv-btn">Забрал деньги</button></form>
+<div class="drv-muted">За заказы клиенты водителю не платят: вы забираете то, что они должны кассе, и везёте в кассу. Меньше суммы — остаток останется их долгом. Деньги у вас на руках, пока офис не отметит «Сдал в кассу».</div></section>{% endif %}
 {% endblock %}

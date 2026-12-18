@@ -22,7 +22,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 # early). Some are told by their author: «ids_bound» and «account_live» (audit_dt); a sale («sale_added», «sale_reversed») from an order is
 # Moscow, typed by hand UTC: both are shown as UTC.
 MOSCOW_AUDIT = frozenset({
-    "delivery_assign", "delivery_remove", "delivery_seen", "delivery_money",   # «Доставки» и панель водителя (delivery, 2026-12-17): local_iso
+    "delivery_assign", "delivery_remove", "delivery_seen", "delivery_money", "delivery_collect", "delivery_drop", "delivery_expense", "delivery_partial", "b2b_cash_driver",   # «Доставки» и панель водителя (delivery, 2026-12-17): local_iso
     "supplier_mail_template", "supplier_mail_sent",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
     "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route",   # the bot-seller (bot.py, routes_bot): local_iso
     "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
