@@ -16,6 +16,7 @@ from test_vk_commands import NOW, _stage, ready
 from test_workplace import _on_oth
 from tires_sync import order_oth, orders, store, user_prefs, users
 from tires_sync.panel import tour
+from helpers import no_chat_csp, no_chat_script
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -169,7 +170,7 @@ def test_every_step_of_the_client_lights_an_element_of_the_catalog(tmp_path):
             assert len(select(html, s["phone"])) == 1, s["phone"]
             assert "@media (max-width:%dpx){body:has(#tour-s%d:checked) %s{" % (tour.PHONE, steps.index(s) + 1, s["phone"]) in html
     assert [s["title"] for s in steps if "phone" in s] == ["Фильтры", "Склад 1 и Склад 2", "Шинный калькулятор"]   # the audit 2026-12-04: folded into «Фильтры» on a phone
-    assert "<script" not in html and "script-src" not in response.headers["Content-Security-Policy"]     # the catalog keeps no script
+    assert "<script" not in no_chat_script(html) and "script-src" not in no_chat_csp(response.headers["Content-Security-Policy"])     # the catalog keeps no script
 
 
 def test_no_role_gets_a_step_about_a_section_it_cannot_open():
@@ -321,4 +322,4 @@ def test_the_client_view_with_its_own_script_gets_the_script_of_the_tour_the_pla
     assert shown(html) and "tour.js" in html and "script-src 'self'" in response.headers["Content-Security-Policy"]
     user_prefs.put(conn, "buyer", "shop.fview2", 1, NOW)
     conn.commit()
-    assert "<script" not in text(client.get("/shop"))
+    assert "<script" not in no_chat_script(text(client.get("/shop")))

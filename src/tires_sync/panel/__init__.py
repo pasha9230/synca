@@ -417,9 +417,14 @@ def create_app(config: dict) -> Flask:
                                 "shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file") \
                 or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
+            # scripts: a page's own of /static (g.shop_script) and/or only the one tag of the chat «Офис» carrying this answer's nonce
+            # (routes_messenger.nonce: messenger.js of /static, the new messages and the sound); never inline, never eval, never outside
+            scripts = (["'self'"] if getattr(g, "shop_script", False) else []) + (["'nonce-%s'" % g.msgr_nonce] if getattr(g, "msgr_nonce", "") else [])
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; "
-                "frame-ancestors 'none'" + ("; script-src 'self'; connect-src 'self'" if getattr(g, "shop_script", False) else ""))
+                "frame-ancestors 'none'" + ("; script-src %s; connect-src 'self'" % " ".join(scripts) if scripts else ""))
+            if getattr(g, "msgr_nonce", ""):
+                response.headers["Cache-Control"] = "private, no-store"     # a page with a nonce is never kept
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
         return response
 

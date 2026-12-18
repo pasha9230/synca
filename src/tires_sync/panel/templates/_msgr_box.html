@@ -1,5 +1,5 @@
 {# The dialog with the office of a point / a B2B client (routes_messenger): the page and the window of the icon draw it the same way #}
-<div class="mg-box mg-box--them" data-msgr="{{ base }}" data-last="{{ last }}" data-every="{{ every }}" data-them>
+<div class="mg-box mg-box--them" data-msgr="{{ base }}" data-last="{{ last }}" data-every="{{ every }}" data-them{% if sound %} data-msgr-sound{% endif %}>
 {% set ug = msgr_urgent() %}<div class="mg-head"><h2>Офис Шинтеки</h2><span class="muted small mg-hours" data-hours>Отвечаем с {{ ug["from"] }} до {{ ug["to"] }}.{% if ug.href %} Срочно — звоните менеджеру: <a href="{{ ug.href }}">{{ ug.phone }}</a>{% endif %}</span></div>
 <div class="mg-msgs" data-msgs>{% with file_base = base ~ "/file" %}{% include "_msgr_messages.html" %}{% endwith %}{% if not rows %}<p class="muted small" data-no-msgs>Напишите нам — ответим здесь же.</p>{% endif %}</div>
 <form method="post" action="{{ base }}/send" class="mg-send" enctype="multipart/form-data" data-msgr-send><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}

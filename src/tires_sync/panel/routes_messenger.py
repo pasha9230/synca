@@ -5,9 +5,12 @@ A point (its own point only, «Работать как точка» too): /my-po
 right of their panels opens the window (the owner 2026-12-17), «Развернуть» — the page of the dialog. A point: messenger.js (no reload, a
 look every few seconds); without JS the link opens the page itself. A client: the catalog runs no script (its strict CSP), so the icon is
 a link «?chat=1» of the same page, drawn by the server with the window open (the read marks then), its form sends and comes back there.
+The owner 2026-12-18: the client's new messages come by themselves with a sound — the same messenger.js, the only script of those pages,
+let in by a nonce of the answer (nonce(); the catalog itself stays without scripts and works as before without JS).
 A dialog that is not one's own answers 404, as one that is not there."""
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
@@ -96,6 +99,14 @@ def dock():
         return None
 
 
+def nonce() -> str:
+    """The nonce of this answer for the one <script> of the chat on a client's page (the CSP of the client's pages lets in only it)."""
+    from flask import g
+    if not getattr(g, "msgr_nonce", ""):
+        g.msgr_nonce = secrets.token_urlsafe(18)
+    return g.msgr_nonce
+
+
 def urgent() -> dict:
     """The line of the window: the hours of the answers and the phone for the urgent (messenger.urgent)."""
     try:
@@ -145,9 +156,6 @@ def _their_page(template: str):
     row, viewer, base = _their_chat()
     if row is None:
         abort(404)
-    if viewer == "client":
-        from flask import g
-        g.shop_script = True
     conn, me = get_conn(), current_user()["login"]
     msgs = ms.messages(conn, row["id"])
     ms.mark_read(conn, row, me)
@@ -250,7 +258,8 @@ def _settings_view(conn) -> dict:
 
 
 def register(app) -> None:
-    app.jinja_env.globals.update(msgr_dock=dock, msgr_counts=office_counts, msgr_tabs=TABS, msgr_urgent=urgent)
+    app.jinja_env.globals.update(msgr_dock=dock, msgr_counts=office_counts, msgr_tabs=TABS, msgr_urgent=urgent,
+                                 msgr_nonce=nonce)
 
     @app.route("/chats/points")
     @login_required
