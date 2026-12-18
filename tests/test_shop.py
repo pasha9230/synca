@@ -142,7 +142,7 @@ def make_shop(tmp_path, rows=ROWS, tochki=(), role=(10, 20), rows_of=(), warehou
 def page(client, url="/shop"):
     response = client.get(url)
     assert response.status_code == 200, url
-    return response.get_data(as_text=True)
+    return no_chat_script(response.get_data(as_text=True))      # the chat's tag carries a new nonce every answer (test_messenger checks it)
 
 
 def prices(html):
