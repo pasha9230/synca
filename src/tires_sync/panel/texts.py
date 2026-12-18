@@ -936,6 +936,15 @@ _MORE_TEXTS = {
     "delivery_seen": lambda d: "Доставки: «Разобрался» по заказу №%s" % d.get("order", ""),
     "delivery_money": lambda d: "Водитель %s получил деньги: %s" % (_q(d.get("driver")), ", ".join(
         "№%s — %s ₽" % (p[0], p[1]) for p in d.get("parts") or [])),
+    "delivery_collect": lambda d: "Водитель %s забрал у точки №%s %s ₽ (%s)" % (_q(d.get("driver")), d.get("point", ""), d.get("amount", ""),
+                                                                              "наличные" if d.get("way") == "cash" else "перевод"),
+    "delivery_expense": lambda d: "Водитель %s: расход рейса %s ₽ (%s)" % (_q(d.get("driver")), d.get("amount", ""),
+                                                                      "из собранных" if d.get("source") == "collected" else "из своих"),
+    "delivery_partial": lambda d: "Доставки: клиент взял часть заказа №%s, остаток №%s — %s" % (
+        d.get("order", ""), d.get("rest", ""), "в машине" if d.get("dest") == "car" else "на ОТХ точки №%s" % d.get("point", "")),
+    "delivery_drop": lambda d: "Доставки: остаток №%s (%s шт) оставлен на ОТХ точки №%s" % (d.get("order", ""), d.get("pieces", ""), d.get("point", "")),
+    "b2b_cash_driver": lambda d: "Водитель %s забрал у клиента %s %s ₽ (%s)" % (_q(d.get("driver")), _q(d.get("login")), d.get("amount", ""),
+                                                                           d.get("day", "")),
     "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
         _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
         " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
