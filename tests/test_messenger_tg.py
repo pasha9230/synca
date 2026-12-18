@@ -50,7 +50,8 @@ def test_client_window_drawn_by_server(tmp_path):
     resp = s1.get("/shop?q=205&chat=1")
     page = resp.get_data(as_text=True)
     assert 'id="mg-chat"' in page and "Счёт выставлен" in page and "<script" not in page.split('id="mg-chat"')[1].split("</div>\n")[0]
-    assert "script-src" not in s1.get("/shop/orders?chat=1").headers["Content-Security-Policy"]    # the pages stay without scripts
+    csp = s1.get("/shop/orders?chat=1").headers["Content-Security-Policy"]                  # the pages: the chat's script only (2026-12-18)
+    assert "script-src 'nonce-" in csp and "'self'" not in csp.split("script-src")[1].split(";")[0]
     assert 'href="/shop/messenger"' in page and "Развернуть" in page                  # «Развернуть» — the page of the dialog
     assert 'name="back" value="/shop?q=205"' in page
     assert ms.unread_for(conn, row, "shop1", "office", NOW) == 0                      # the opened window reads them

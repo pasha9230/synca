@@ -15,6 +15,7 @@ from test_roles import sign_in
 from test_shop import make_shop, page, set_ours
 from tires_sync import connections, order_channel, order_points, order_notify, orders, shop_cart, store, users
 from tires_sync.secretbox import SecretBox
+from helpers import no_chat_csp, no_chat_script
 
 NOW = "2026-10-07T12:00:00"
 PASSWORD = "длинный-пароль-1"
@@ -254,7 +255,7 @@ def test_the_pages_of_the_cart_keep_the_strict_frame(tmp_path):
     app, client, conn, tg, pid = shop(tmp_path)
     for url in ("/shop/cart", "/shop/orders"):
         response = client.get(url)
-        assert "script-src" not in response.headers["Content-Security-Policy"] and "<script" not in response.get_data(as_text=True)
+        assert "script-src" not in no_chat_csp(response.headers["Content-Security-Policy"]) and "<script" not in no_chat_script(response.get_data(as_text=True))
         assert response.headers["Cache-Control"] == "private, no-store"
 
 

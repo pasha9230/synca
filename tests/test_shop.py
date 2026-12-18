@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from helpers import catalog_xml, commodity_xml, make_offer
+from helpers import catalog_xml, commodity_xml, make_offer, no_chat_csp, no_chat_script
 from panel_helpers import login, make_app
 from tires_sync import client_terms, connections, settings_store, share_photos, shop_cart, shop_stock, store, users
 from tires_sync.models import Season
@@ -225,8 +225,8 @@ def test_the_headers_of_the_page(tmp_path):
     response = client.get("/shop")
     assert response.headers["Cache-Control"] == "private, no-store"
     csp = response.headers["Content-Security-Policy"]
-    assert "img-src 'self';" in csp and "https:" not in csp and "script-src" not in csp and "default-src 'none'" in csp
-    assert "<script" not in response.get_data(as_text=True)
+    assert "img-src 'self';" in csp and "https:" not in csp and "script-src" not in no_chat_csp(csp) and "default-src 'none'" in csp
+    assert "<script" not in no_chat_script(response.get_data(as_text=True))
 
 
 def test_the_catalog_takes_our_own_fonts_and_nothing_from_outside(tmp_path):
@@ -523,7 +523,7 @@ def test_a_huge_or_false_picture_is_refused():
 def test_the_links_carry_only_the_filters_and_a_window_of_pages(tmp_path):
     app, client, conn, _ = make_shop(tmp_path, rows=many_rows(60) * 1)
     html = page(client, "/shop?evil=%3Cscript%3E&q=Test&p=2")
-    assert "evil" not in html and "script" not in html.lower().replace("<script", "")
+    assert "evil" not in html and "script" not in no_chat_script(html).lower().replace("<script", "")
     assert 'href="/shop?q=Test&amp;p=1"' in html
 
 

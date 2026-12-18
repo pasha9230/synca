@@ -9,6 +9,7 @@ import pytest
 
 from test_shop import make_shop, page, tochki_row
 from tires_sync import store
+from helpers import no_chat_csp, no_chat_script
 
 
 def view(conn, state):
@@ -42,7 +43,7 @@ def test_the_client_has_the_filters_of_the_office_and_nothing_of_the_office(tmp_
     assert "Статус" not in box and "Цены" not in box
     for word in ("Ручные цены", "Бренды", 'name="st"', 'name="own"', 'name="b"', 'name="xb"', "WebMIM", "4Точки", "4 Точки"):
         assert word not in html, word
-    assert "shop-side" not in html and "<script" not in html
+    assert "shop-side" not in html and "<script" not in no_chat_script(html)
 
 
 @pytest.mark.parametrize("state", ["off", "all"])
