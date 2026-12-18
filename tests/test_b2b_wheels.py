@@ -57,7 +57,7 @@ def test_off_by_default_the_clients_pages_stay_as_they_were(tmp_path):
     assert b2b_wheels.visible(conn, "buyer", list(b2b_wheels.fresh(conn, app.config["UNLOAD_PATH"]).values()), NOW[:10]) == []
 
 
-def test_on_the_tab_shows_published_discs_at_the_avito_price_without_secrets(tmp_path):
+def test_on_the_tab_shows_the_discs_at_our_price_without_secrets(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     discs(app, conn)
     switch(conn)
@@ -65,10 +65,10 @@ def test_on_the_tab_shows_published_discs_at_the_avito_price_without_secrets(tmp
     assert 'href="/shop/wheels"' in page(client)                                          # the tab and the menu item
     html = money(page(client, "/shop/wheels"))
     assert "6.5x16 5x114.3 ET40 DIA66.1" in html and "1 100" in html                       # 1 000 + 10 %: the Avito price, no level
-    assert "Hidden" not in html                                                            # not published on Avito
+    assert "Hidden" in html                         # not published on Avito: shown by our conditions all the same (the owner 2026-12-18)
     for secret in ("SUPCODE41", ">41<", "w-41", "1 000"):
         assert secret not in html, secret
-    assert len(keys(html)) == 1
+    assert len(keys(html)) == 2
     assert client.get("/shop/wheels?d=17").status_code == 200 and "6.5x16" not in page(client, "/shop/wheels?d=17")
     assert "6.5x16" in page(client, "/shop/wheels?pcd=5x114.3&d=16&b=Brand")
 
@@ -139,8 +139,8 @@ def test_the_clients_brands_and_the_switch_off_and_isolation(tmp_path):
     assert "Hidden" in html and "6.5x16 5x114.3" in html and ">Brand<" not in html          # this client's own brands
     other = second_client(app, conn)
     theirs = other.get("/shop/wheels").get_data(as_text=True)
-    assert "Hidden" not in theirs and ">Brand<" in theirs                                   # the other client: as the channel
-    key = keys(theirs)[0]
+    assert "Hidden" in theirs and ">Brand<" in theirs           # the other client: as the channel (Avito's «Опубликовать» never hides, 2026-12-18)
+    key = [k for k in keys(theirs) if k not in keys(html)][0]
     assert post(client, "/shop/wheels/cart/add", "tok", key=key).status_code == 302        # not this client's disc: nothing put
     assert shop_cart.cart(conn, "buyer") == {}
     switch(conn, on=False)
