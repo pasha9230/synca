@@ -206,3 +206,41 @@ def test_money_before_equals_after_without_drivers_step2(tmp_path):
     assert [(x["key"], x["owed"]) for x in debts] == [("pa", 1000.0)]
     assert delivery.driver_ops(conn) == [] and delivery.ledger_rows(conn, "2026-12-01", "2026-12-31") == []
     assert [r for r in fl.entries(conn, "2026-12-01", "2026-12-31") if r["src"] == "handover"][0]["to"] == fl.COMMON
+
+
+def test_a_driver_bound_to_a_participant_or_kassa_takes_nothing(tmp_path, monkeypatch):
+    """Ревью 18.12: водитель, привязанный к кошельку участника или кассы, — деньги через него не записываются (иначе «Деление прибыли»
+    посчитает их дважды)."""
+    app, owner, tok, conn, point = setup(tmp_path)
+    b = card(conn, point=point, b2b=True)
+    assign(owner, tok, [b])
+    stop = delivery.stop_of(conn, "drv1", first_row(conn, b))
+    real = mc.roles
+
+    def bound(c, main_login="owner"):
+        out = real(c, main_login)
+        out["drv1"] = dict(out.get("drv1") or {"key": "drv1", "label": "drv1", "wallet": "", "point_kind": False}, kind="person", member=1)
+        return out
+    monkeypatch.setattr(mc, "roles", bound)
+    with pytest.raises(delivery.DeliveryError):
+        delivery.take_money(conn, "drv1", stop, "100", "cash", "", TODAY, NOW, "drv1", "owner")
+    with pytest.raises(delivery.DeliveryError):
+        delivery.add_expense(conn, "drv1", "fuel", "100", "own", "", TODAY, NOW, "drv1", "owner")
+    assert conn.execute("SELECT COUNT(*) FROM finance_expense").fetchone()[0] == 0
+
+
+def test_the_alert_of_a_rest_goes_when_the_office_moved_it(tmp_path):
+    """Остаток в машине офис сам перевёл (поставил точку / сменил этап) — тревога «Остаток в машине» уходит."""
+    app, owner, tok, conn, point = setup(tmp_path)
+    b = card(conn, role="moving", point=point, b2b=True, total=10000, pieces=4)
+    assign(owner, tok, [b])
+    d = as_user(app, conn, "drv1")
+    row = first_row(conn, b)
+    item = orders.get_card(conn, b)["items"][0]["id"]
+    post(d, "/driver/stop/%d/partial-issue" % row, "tok", token=token(d, "/driver/stop/%d" % row), row=str(row), dest="car",
+         **{"qty_%d" % item: "2"})
+    rest_id = conn.execute("SELECT order_id FROM delivery WHERE status = 'car'").fetchone()[0]
+    assert any(a["kind"] == "car" for a in delivery.alerts(conn, "2026-12-18"))
+    conn.execute("UPDATE order_card SET point_id = ? WHERE id = ?", (point, rest_id))
+    conn.commit()
+    assert not any(a["kind"] == "car" for a in delivery.alerts(conn, "2026-12-18"))

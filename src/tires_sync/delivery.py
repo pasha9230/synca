@@ -329,7 +329,8 @@ def stop_money(conn, stop: dict, cache: Optional[dict] = None) -> dict:
             out["due"] = round(out["due"] + due, 2)
     if stop["kind"] == "point" and stop.get("point_id"):
         if "debtors" not in cache:
-            cache["roles"], cache["debtors"] = money_cash.roles(conn), money_cash.debtors(conn)
+            main = cache.get("main_login", "owner")
+            cache["roles"], cache["debtors"] = money_cash.roles(conn, main), money_cash.debtors(conn, main_login=main)
         groups = []                                    # the point's receivers: its own logins, else «point:<id>» (finance_recipients)
         for key in point_receivers(conn, stop["point_id"]):
             role = cache["roles"].get(key)
@@ -450,6 +451,8 @@ def take_money(conn, driver: str, stop: dict, amount, way: str, comment, today: 
         raise DeliveryError("Сумма: нужно число.") from None
     if value < CENT:
         raise DeliveryError("Сумма: больше нуля.")
+    check_driver(conn, driver, main_login)
+    stop = dict(stop, money=stop_money(conn, stop, {"main_login": main_login}))      # counted now, by the main login of the panel
     src = next((x for x in stop["money"]["sources"] if x["key"] == source), None)
     if src is None:
         raise DeliveryError("Здесь никто ничего не должен кассе: забирать нечего.")
@@ -525,6 +528,24 @@ def collected(conn, driver: str = "", day: str = "") -> List[dict]:
     return sorted(out, key=lambda x: x["day"])
 
 
+def check_driver(conn, driver: str, main_login: str) -> None:
+    """Money through a driver only if «Получатели денег» counts him a person who owes Касса (review 2026-12-18): a participant of
+    «Раздел прибыли» or a card of Касса would count the taken money twice (or lose it) in «Деление прибыли» and «Деньги»."""
+    from . import money_cash
+    role = money_cash.roles(conn, main_login).get(users.normalize(driver))
+    if role is not None and (role["kind"] != "person" or role["member"] is not None):
+        raise DeliveryError("Водитель привязан к кошельку участника или кассы («Финансы → Деньги → Получатели»): деньги через него "
+                            "не записываются. Уберите привязку — и повторите.")
+
+
+def group_owed(conn, driver: str, main_login: str = "owner") -> float:
+    """What the driver owes Касса by his group of «Получатели денег» (merged: the group)."""
+    from . import money_cash
+    login = users.normalize(driver)
+    key = money_cash.roles(conn, main_login).get(login, {}).get("key", login)
+    return money_cash.owed_of(conn, key, main_login=main_login)
+
+
 def hands(conn, driver: str, main_login: str) -> dict:
     """«Мои деньги»: the driver's debt to Касса as «Финансы → Деньги» counts it (money_cash.debtors): {"owed", "ops"}."""
     from . import money_cash
@@ -571,6 +592,9 @@ def alerts(conn, today: str) -> List[dict]:
         elif r["money_note"]:
             kind, text = "money", "%s, %s: %s" % (who, _ru(r["day"]), r["money_note"])
         elif r["status"] == CAR:
+            card = orders.get_card(conn, r["order_id"])
+            if card["stage"].get("code") not in CARRY_ROLES or card.get("point_id"):   # the office moved it: not in the car any more
+                continue
             kind, text = "car", "%s: остаток в машине с %s — не оставлен на ОТХ точки" % (who, _ru(r["day"]))
         else:
             kind, text = "late", "%s, рейс %s: заказ не доставлен (%s)" % (who, _ru(r["day"]), STATUSES[r["status"]].lower())
@@ -681,6 +705,7 @@ def add_expense(conn, driver: str, article, amount, source, comment, today: str,
         raise DeliveryError("Сумма: нужно число.") from None
     if value < CENT:
         raise DeliveryError("Сумма: больше нуля.")
+    check_driver(conn, driver, main_login)
     if source == "collected":
         held = hands(conn, driver, main_login)["owed"]
         if value > held + CENT:

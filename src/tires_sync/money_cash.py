@@ -415,7 +415,12 @@ def cancel_handover(conn, row_id, now: str, author: str) -> dict:
         raise CashError("Этой отметки нет или она уже отменена.")
     r = dict(zip(HANDOVER_FIELDS, row))
     finance.check_open(conn, r["day"])
-    if r["via_driver"] and owed_of(conn, r["via_driver"]) < float(r["amount"]) - CENT:
+    if r["via_driver"]:
+        from . import delivery
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")                 # no «Сдал в кассу» of the driver between the check and the update
+    if r["via_driver"] and delivery.group_owed(conn, r["via_driver"]) < float(r["amount"]) - CENT:
+        conn.rollback()
         raise CashError("Эти деньги водитель уже сдал в кассу (или потратил): сначала отмените его «Сдал в кассу».")
     conn.execute("UPDATE money_handover SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, r["id"]))
     _event(conn, now, author, "money", r["id"], "handover_undo", "Отменено «Сдал в кассу»: %s — %s, %s" % (

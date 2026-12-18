@@ -186,12 +186,15 @@ def undo(conn, login: str, cash_id, now: str, author: str) -> float:
     if row is None or conn.execute("SELECT undone_at FROM b2b_cash WHERE id = ?", (row["id"],)).fetchone()[0]:
         raise CashError("Этой отметки нет или она уже отменена.")
     if row["via_driver"]:                                 # taken by a driver (2026-12-18): no transfer of its own; his debt must hold it
-        from . import finance, money_cash
+        from . import delivery, finance
         try:
             finance.check_open(conn, row["day"])
         except finance.FinanceError as err:
             raise CashError(str(err)) from None
-        if money_cash.owed_of(conn, row["via_driver"]) < float(row["amount"]) - CENT:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")                 # no «Сдал в кассу» of the driver between the check and the update
+        if delivery.group_owed(conn, row["via_driver"]) < float(row["amount"]) - CENT:
+            conn.rollback()
             raise CashError("Эти деньги водитель уже сдал в кассу (или потратил): сначала отмените его «Сдал в кассу».")
     elif not row["undone_at"]:                            # its transfer still in ДДС: deleted (a closed period refuses)
         try:
