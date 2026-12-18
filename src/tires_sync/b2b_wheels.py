@@ -8,9 +8,11 @@ The price of a disc for the client (the owner 2026-12-17, «как у шин, с
 «Общие настройки → Диски», the main account's own price of the disc first) × (1 − the discount of the client's level), up to tens — the one
 function of the tyres (b2b_program.program_price), never below the purchase and the level's guard (b2b_program floor_of; «Условия расчёта»
 have no discs: the guard counts from the purchase alone). The level acts as for the tyres: the program «B2B → Программы» is on and the client
-«Продаёт»; otherwise no discount — the Avito price, never below the purchase. A brand of discs not published on Avito («Опубликовать» off)
-or a disc taken off by hand is not shown; the client's own brands of its card (client_brands, #314) act by the brand's name: «Скрыть» hides
-the discs of the brand, «Показать» shows a brand not published (when it has a price). Shown from «Показывать от N шт.» as the tyres, the stock
+«Продаёт»; otherwise no discount — the Avito price, never below the purchase. The price never depends on the Avito feed (the owner
+2026-12-18: «не привязывайся к авито выкладке»): a brand of discs not published on Avito («Опубликовать» off) or a disc taken off the feed
+by hand is shown as any other, priced by our conditions alone (the brand's % of «Общие настройки → Диски», the disc's own price first); a
+brand with no % of ours (and no own price) has no price and is not shown. The client's own brands of its card (client_brands, #314) act by
+the brand's name: «Скрыть» hides the discs of the brand. Shown from «Показывать от N шт.» as the tyres, the stock
 as a word. The client never sees the purchase, the supplier's code or its goods id: a disc is «w-<id>» in the cart (the office's own key of discs), the order
 keeps WebMIM's id (ordered in WebMIM as any position), the page gets opaque keys."""
 from __future__ import annotations
@@ -135,7 +137,7 @@ def visible(conn, login: str, discs, today: str) -> List[Item]:
     if not login or not discs or not on(conn):
         return []
     raw = get_active(conn)[1]
-    rules, own, manual = raw.get("wheel_pricing") or {}, raw.get("price_overrides") or {}, raw.get("overrides") or {}
+    rules, own = raw.get("wheel_pricing") or {}, raw.get("price_overrides") or {}
     flags = client_flags(conn, login)
     program = b2b_program.pricer(conn, login, today)
     least = max(1, shop_stock.rules(conn)["min_show"])
@@ -146,11 +148,8 @@ def visible(conn, login: str, discs, today: str) -> List[Item]:
         brand = bare_brand(key)
         if not brand or int(disc.stock) < least:
             continue
-        hand, flag = manual.get("1:" + PREFIX + disc.goods_id), flags.get(brand, "")
-        if hand == "off" or flag == "off":                 # taken off by hand in the office, or this client's «Скрыть»
-            continue
-        if not (rules.get(key) or {}).get("enabled", False) and hand != "on" and flag != "on":
-            continue                                       # a brand not published on Avito: not shown (the client's «Показать» shows it)
+        if flags.get(brand, "") == "off":                  # this client's «Скрыть»; the Avito feed («Опубликовать», taken off by hand)
+            continue                                       # never hides a disc here (the owner 2026-12-18): our conditions price it
         try:
             rec = price_for(disc, rules, own)
         except Exception:                                  # noqa: BLE001 - a bad rule: the disc is not sold
