@@ -345,12 +345,12 @@ def people_kinds(conn) -> Dict[str, str]:
 def responsibles(conn, kinds: Optional[Dict[str, str]] = None, order_id: Optional[int] = None) -> Dict[int, str]:
     """{order: who answers for it}: its «Ответственный», else whoever made it (orders.get_card: the maker answers until another is named);
     '' when that is nobody of people_kinds. All the orders, or the one `order_id`."""
-    from .orders import ACTING_MARK
+    from .orders import acting
     kinds = people_kinds(conn) if kinds is None else kinds
     found = {}
     for card_id, named, made_by in conn.execute("SELECT id, responsible, created_by FROM order_card" + (" WHERE id = ?" if order_id is not None else ""),
                                                 (order_id,) if order_id is not None else ()):
-        who = named or ("" if ACTING_MARK in (made_by or "") else made_by or "")
+        who = named or ("" if acting(made_by) else made_by or "")
         found[card_id] = who if who in kinds else ""
     return found
 
@@ -445,7 +445,7 @@ def all_rows(conn, login: str, now: Optional[str] = None, staff: Optional[bool] 
     Of the staff, only the one who answers for the order gets its rows, both owners those of an order nobody answers for, and the chats
     without an order go to «Ответственный за заказы этого аккаунта» when the account has one (_mine, the owner 2026-11-03).
     `staff` False: the owner or the partner working as a point (panel/common.current_user) sees the point's; `own_prefix`: the start of their
-    author «<name> за точку «» — what they pressed as a point is their own record too."""
+    author «<name> за точку «» (a tuple: за клиента, за водителя too) — what they pressed as a point is their own record too."""
     border = (datetime.fromisoformat(now) - timedelta(days=GREEN_DAYS)).isoformat(timespec="seconds") if now else ""
     staff = _staff(conn, login) if staff is None else staff
     quiet = _quiet(conn, login, staff)

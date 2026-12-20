@@ -283,7 +283,7 @@
     btn.addEventListener("click", function () { set(!app.classList.contains("is-nav-open")); });
     shade.addEventListener("click", function () { set(false); });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && app.classList.contains("is-nav-open")) { set(false); btn.focus(); } });
-    app.querySelectorAll(".sidebar .sb-link").forEach(function (a) { a.addEventListener("click", function () { set(false); }); });
+    app.querySelectorAll(".sidebar a.sb-link").forEach(function (a) { a.addEventListener("click", function () { set(false); }); });
   })();
 
   // 8b) Таблицы на телефоне карточками (office-mobile.css, table.m-cards): каждой ячейке — название её колонки из шапки

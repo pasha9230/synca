@@ -21,6 +21,13 @@ def _key(key: str) -> str:
     return key
 
 
+def _not_own(login: str) -> bool:
+    """The office looks as this client or driver («Работать как …», store.actor): their own settings — «Недавние», the columns, what of
+    «Что нового» is read, the tour — are read as they are and never written."""
+    from . import store
+    return store.actor(login) != login
+
+
 def get(conn, login: str, key: str, default: Any = None) -> Any:
     """The value saved by `login` under `key`, or `default` (no login, nothing saved, or a value that no longer reads)."""
     if not login:
@@ -38,6 +45,8 @@ def put(conn, login: str, key: str, value: Any, now: str) -> None:
     """Save `value` (JSON) for `login`; PrefError when it is larger than PREF_BYTES. Commits."""
     if not login:
         raise PrefError("no login")
+    if _not_own(login):
+        return
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     if len(text.encode("utf-8")) > PREF_BYTES:
         raise PrefError("too large")
@@ -48,5 +57,7 @@ def put(conn, login: str, key: str, value: Any, now: str) -> None:
 
 def drop(conn, login: str, key: str) -> None:
     """Forget the setting (back to the default). Commits."""
+    if _not_own(login):
+        return
     conn.execute("DELETE FROM user_pref WHERE login = ? AND key = ?", (login, _key(key)))
     conn.commit()

@@ -82,6 +82,14 @@ DEFAULT_RESPONSIBLE_KEY = "orders_default_responsible"
 
 
 ACTING_MARK = " за точку «"       # the author of the owner or the partner working as a point (panel/common.as_point_author): never a login
+ACTING_MARKS = (ACTING_MARK, " за клиента «", " за водителя «")     # «Работать как …» (2026-12-20): the same of a B2B client and of a driver
+
+
+def acting(author) -> bool:
+    """The author is the owner or the partner working as a point, a client or a driver («<name> за клиента «X»»): no login."""
+    return any(mark in (author or "") for mark in ACTING_MARKS)
+
+
 
 def default_responsible(conn) -> str:
     """Who answers for the orders the robot makes (from the chats) until a manager is named: set by the owner, empty = whoever made the card."""
@@ -816,6 +824,8 @@ def _clean(key: str, value, conn):
 
 def add_event(conn, card_id, now: str, author: str, kind: str, text: str, level: str = "") -> None:
     """A record of the order journal; its colour (order_alerts) is given or follows from the kind and the text."""
+    from . import store
+    author = store.actor(author)                              # «Работать как …»: never the client's nor the driver's own login
     level = order_alerts.check_level(level) if level else order_alerts.level_for(kind, text)
     event_id = conn.execute("INSERT INTO order_event (order_id, at, author, kind, text, level) VALUES (?,?,?,?,?,?)",
                             (card_id, now, author, kind, text, level)).lastrowid
@@ -920,7 +930,7 @@ def get_card(conn, card_id) -> dict:
     card["items"] = list_items(conn, card_id)
     from . import order_wait
     card["wants"] = order_wait.list_wants(conn, card_id)
-    made_by = "" if ACTING_MARK in (card["created_by"] or "") else card["created_by"]    # «<name> за точку «X»» is no login: the point's rules
+    made_by = "" if acting(card["created_by"]) else card["created_by"]    # «<name> за точку «X»» is no login: the point's rules
     card["responsible"] = card["responsible"] or made_by                         # whoever made the card answers for it until another manager is named
     from . import oth_sale
     card["in_stock"] = int(card_id) in oth_sale.in_stock_ids(conn, [card_id])   # every tyre taken from «На ОТХ»: no date of delivery (2026-10-30)

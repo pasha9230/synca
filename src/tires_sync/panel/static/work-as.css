@@ -1,0 +1,36 @@
+/* «Работать как …» (routes_design, 2026-12-20): the bar of the mode in the office's, a point's, a client's and a driver's frames, the list in
+   the menu and the page /work-as. The driver's frame and the page have no tokens of panel.css: every var has its own value after it. */
+.as-point-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;background:var(--warn-50,#fffaeb);border-bottom:1px solid var(--warn-200,#fedf89);color:var(--warn-700,#b54708);font-weight:600}
+.as-point-bar form{margin:0}
+.as-point-exit{border:0;background:none;padding:0;color:var(--primary-700,#175cd3);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
+.as-point-item{text-align:left;padding:7px 10px;border:0;background:none;color:var(--gray-900,#101828);font:inherit;cursor:pointer;border-radius:var(--r-sm,6px);overflow-wrap:anywhere}
+.as-point-item:hover{background:var(--gray-50,#f2f4f7)}
+.wa-group>summary{display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:var(--r-sm,6px);cursor:pointer;list-style:none;color:var(--gray-900,#101828)}
+.wa-group>summary::-webkit-details-marker{display:none}
+.wa-group>summary::before{content:"▸";width:12px;color:var(--gray-500,#667085)}
+.wa-group[open]>summary::before{content:"▾"}
+.wa-group>summary:hover,.wa-line:hover{background:var(--gray-50,#f2f4f7)}
+.wa-n{margin-left:auto;color:var(--gray-500,#667085);font-size:13px}
+.wa-list{display:flex;flex-direction:column;margin:0;padding-left:18px}
+.wa-one,.wa-search{margin:0}
+.wa-line{display:block;width:100%;text-align:left;padding:7px 10px 7px 28px;border:0;background:none;color:var(--gray-900,#101828);font:inherit;cursor:pointer;border-radius:var(--r-sm,6px)}
+.wa-line[disabled]{color:var(--gray-500,#667085);cursor:default;background:none}
+.wa-note{margin:0;padding:0 10px 6px 28px;color:var(--gray-500,#667085);font-size:13px}
+.wa-list .wa-note{padding-left:10px}
+.wa-search{position:sticky;top:-4px;display:flex;gap:6px;padding:4px 4px 4px 28px;background:var(--wa-bg,#fff)}
+.wa-search input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--gray-300,#d0d5dd);border-radius:var(--r-sm,6px);font:inherit;background:#fff;color:var(--gray-900,#101828)}
+.wa-go{border:1px solid var(--gray-300,#d0d5dd);border-radius:var(--r-sm,6px);background:#fff;color:var(--gray-900,#101828);font:inherit;padding:6px 10px;cursor:pointer}
+.as-point-item:focus-visible,.wa-line:focus-visible,.wa-group>summary:focus-visible,.as-point-exit:focus-visible,.wa-go:focus-visible{outline:2px solid var(--primary-700,#175cd3);outline-offset:1px}
+/* the page */
+body.wa-page{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#101828;background:#f9fafb}
+.wa-main{max-width:520px;margin:0 auto;padding:16px}
+.wa-main h1{margin:8px 0 12px;font-size:22px}
+.wa-main .wa-group,.wa-main .wa-one{margin:0 0 10px;padding:4px;background:#fff;border:1px solid #e4e7ec;border-radius:10px}
+.wa-main .wa-search{top:0}
+.wa-main .as-point-item,.wa-main .wa-line,.wa-main .wa-group>summary,.wa-main .wa-search input,.wa-main .wa-go{min-height:44px}
+.wa-back a{display:inline-flex;align-items:center;min-height:44px;color:#175cd3}
+@media (max-width:760px){
+  .as-point-bar{padding:4px 12px}
+  .as-point-exit{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+  .as-point-item,.wa-line,.wa-group>summary,.wa-search input,.wa-go{min-height:44px}
+}

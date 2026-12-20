@@ -1,0 +1,12 @@
+{# «Работать как …» (the owner 2026-12-20): «Наши точки» and «Как B2B…» folded, «Как водитель» a line. The menu (base.html) and /work-as. `wa`: routes_design.work_as_choices #}
+<details class="wa-group"{% if wa.open == "points" %} open{% endif %}><summary>Наши точки <span class="wa-n">{{ wa.points|length }}</span></summary>
+<form method="post" action="/as-point" class="wa-list"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% for p in wa.points %}<button class="as-point-item" name="point_id" value="{{ p.id }}">{{ p.name }}</button>{% else %}<p class="wa-note">точек пока нет</p>{% endfor %}</form></details>
+{% if wa.b2b %}<details class="wa-group"{% if wa.q %} open{% endif %}><summary>Как B2B… <span class="wa-n">{{ wa.clients_n }}</span></summary>
+{% if wa.search %}<form method="get" action="/work-as" class="wa-search" role="search"><input type="search" name="q" value="{{ wa.q }}" maxlength="60" placeholder="Найти клиента" aria-label="Найти клиента по имени" autocomplete="off" data-wa-search><button class="wa-go">Найти</button></form>{% endif %}
+<form method="post" action="/as-client" class="wa-list" data-wa-list><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% for c in wa.clients %}<button class="as-point-item" name="login" value="{{ c.login }}" title="{{ c.login }}">{{ c.name }}</button>{% endfor %}
+<p class="wa-note" data-wa-none{% if wa.clients %} hidden{% endif %}>{{ "никого не нашли" if wa.q else "клиентов пока нет" }}</p></form>
+{% if wa.more %}<p class="wa-note">и ещё {{ wa.more }}: найдите по имени и нажмите «Найти»</p>{% endif %}</details>{% endif %}
+{% if wa.driver %}{% if wa.drivers|length > 1 %}<details class="wa-group"><summary>Как водитель <span class="wa-n">{{ wa.drivers|length }}</span></summary>
+<form method="post" action="/as-driver" class="wa-list"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% for d in wa.drivers %}<button class="as-point-item" name="login" value="{{ d.login }}">{{ d.name }}</button>{% endfor %}</form></details>
+{% elif wa.drivers %}<form method="post" action="/as-driver" class="wa-one"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="wa-line" name="login" value="{{ wa.drivers[0].login }}" title="{{ wa.drivers[0].name }}">Как водитель</button></form>
+{% else %}<div class="wa-one"><button type="button" class="wa-line" disabled>Как водитель</button><p class="wa-note">водитель ещё не добавлен{% if can("users") %} · <a href="/users">Пользователи</a>{% endif %}</p></div>{% endif %}{% endif %}

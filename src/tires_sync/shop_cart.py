@@ -360,9 +360,10 @@ def place(conn, login: str, name: str, cart_lines: List[Line], contacts: dict, p
         if cart(conn, login) != {l.goods_id: l.qty for l in cart_lines}:                      # a second press, another tab: not this cart
             raise CartError("Корзина изменилась или уже оформлена: проверьте её и оформите снова." if cart(conn, login) else "Корзина пуста.")
         conn.execute("DELETE FROM shop_cart WHERE login = ?", (login,))
-        card_id = orders.create_card(conn, fields, now, login, require_contact=False, commit=False, stage=stage, many_open=True)
+        who = store.actor(login)                              # «Работать как клиент»: the order is made by the person of the office
+        card_id = orders.create_card(conn, fields, now, who, require_contact=False, commit=False, stage=stage, many_open=True)
         for l in cart_lines:
-            orders.add_item(conn, card_id, now=now, author=login, commit=False, **_item_args(conn, l.item, l.qty, now[:10]))
+            orders.add_item(conn, card_id, now=now, author=who, commit=False, **_item_args(conn, l.item, l.qty, now[:10]))
         program = [(getattr(l.item, "order_goods_id", l.goods_id), l.item.rec, l.item.price, l.item.guarded) for l in cart_lines if getattr(l.item, "rec", None)]
         if program:                                           # «Продаёт» (b2b_program): the recommended price and the client's, kept
             from . import b2b_program
@@ -384,12 +385,14 @@ def message(card: dict, name: str, total_sum: int, link: str) -> str:
     """The text for the manager: who, how much, where to open it (first: a long text is cut at its end), then what and the comment."""
     rows = ["%s × %d — %s ₽" % (i["name"], i["qty"], _rub(i["qty"] * i["sale_unit"])) for i in card["items"]]
     head = "Заказ №%d из каталога клиента: %s, %s. Сумма: %s ₽." % (card["id"], name, card["client_phone"], _rub(total_sum))
-    return "\n".join([head] + ([link] if link else []) + rows + ([card["comment"]] if card["comment"] else []))
+    made = ["Оформил сотрудник: %s." % card["created_by"]] if orders.acting(card.get("created_by")) else []
+    return "\n".join([head] + ([link] if link else []) + made + rows + ([card["comment"]] if card["comment"] else []))
 
 
-def cancel_message(card: dict, name: str, link: str) -> str:
-    """The text for the manager when the client cancelled the order itself (shop_cart.cancel)."""
-    head = "Клиент отменил заказ №%d из каталога клиента: %s, %s. Был на этапе «%s»." % (card["id"], name, card["client_phone"], card["stage"]["name"])
+def cancel_message(card: dict, name: str, link: str, by: str = "") -> str:
+    """The text for the manager when the client cancelled the order itself (shop_cart.cancel); `by`: the person of the office who did it
+    working as the client («<name> за клиента «X»»)."""
+    head = "%s отменил заказ №%d из каталога клиента: %s, %s. Был на этапе «%s»." % (by or "Клиент", card["id"], name, card["client_phone"], card["stage"]["name"])
     return "\n".join([head] + ([link] if link else []))
 
 
@@ -533,8 +536,10 @@ def cancel(conn, login: str, order_id, now: str) -> dict:
         card = orders.get_card(conn, int(order_id))
         if not cancellable(conn, card):
             raise CartError("Заказ уже в работе у поставщика. Чтобы отменить, напишите менеджеру.")
+        who = store.actor(login)                              # «Работать как клиент»: who of the office did it
         own = orders.role_stage(conn, "cancel", card)         # «Отмена» of the order's own funnel («B2B», 2026-12-04)
-        moved = orders.move_card(conn, card["id"], own["id"] if own else stage[0], now, login, changes={"cancel_reason": orders.cancel_reason_of(*CANCEL_REASON)})
+        moved = orders.move_card(conn, card["id"], own["id"] if own else stage[0], now, who, changes={
+            "cancel_reason": orders.cancel_reason_of(CANCEL_REASON[0], CANCEL_REASON[1] if who == login else "отметил " + who)})
     except orders.OrderError:
         conn.rollback()                                       # the why is the red record of the order's journal (move_card): staff words
         raise CartError("Отменить не получилось. Напишите менеджеру.")

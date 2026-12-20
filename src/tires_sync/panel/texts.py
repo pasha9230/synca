@@ -54,7 +54,19 @@ def _own(value) -> str:
     return "?"
 
 
+AS_STOP_WHY = {"exit": "", "switch": " (переключился на другую панель)", "password": " (сменил пароль)", "logout": " (вышел из панели)",
+               "signed_out": " (вход закончился)", "login_reset": " (сброс входа)", "invalid": " (режим больше не действует)"}
+# what a client does by itself says «Клиент X …»: working as the client («Работать как …») it was the person of the office, and it says so
+CLIENT_DID = frozenset({"client_share_created", "client_pickup", "client_own_name", "shop_order_cancel", "b2b_request_new", "b2b_referral_new"})
+
+
 def audit_text(entry: dict) -> str:
+    from ..orders import acting
+    text = _audit_text(entry)
+    return "%s — сделал сотрудник: %s" % (text, entry["author"]) if entry["action"] in CLIENT_DID and acting(entry.get("author")) else text
+
+
+def _audit_text(entry: dict) -> str:
     action, d = entry["action"], entry.get("detail") or {}
     if not isinstance(d, dict):                                          # a record is a dict; anything else shows its fields as «?»
         d = {}
@@ -633,8 +645,11 @@ _MORE_TEXTS = {
     "as_point_start": lambda d: "Начал работать как точка «%s»" % _q(d.get("name") or d.get("point")),
     "as_point_stop": lambda d: "Закончил работать как точка %s%s" % (
         "«%s»" % d["name"] if d.get("name") else "№%s" % _q(d.get("point")),
-        {"exit": "", "password": " (сменил пароль)", "logout": " (вышел из панели)", "signed_out": " (вход закончился)", "login_reset": " (сброс входа)",
-         "invalid": " (режим больше не действует)"}.get(d.get("why"), "")),
+        AS_STOP_WHY.get(d.get("why"), "")),
+    "as_client_start": lambda d: "Начал работать как клиент «%s»" % _q(d.get("name") or d.get("login")),
+    "as_client_stop": lambda d: "Закончил работать как клиент «%s»%s" % (_q(d.get("name") or d.get("login")), AS_STOP_WHY.get(d.get("why"), "")),
+    "as_driver_start": lambda d: "Начал работать как водитель «%s»" % _q(d.get("name") or d.get("login")),
+    "as_driver_stop": lambda d: "Закончил работать как водитель «%s»%s" % (_q(d.get("name") or d.get("login")), AS_STOP_WHY.get(d.get("why"), "")),
     "message_template_changed": lambda d: _template_text(d),             # «Шаблоны сообщений» (message_texts, 2026-11-02)
     "message_template_switched": lambda d: "Сообщение «%s»: %s" % (_q(d.get("name")), "отправка включена" if d.get("on") else "выключено (никому не отправляется)"),
     "client_pct_changed": lambda d: _client_pct_text(d),

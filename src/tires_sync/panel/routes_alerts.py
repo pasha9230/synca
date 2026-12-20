@@ -7,7 +7,7 @@ import re
 from flask import abort, current_app, flash, jsonify, redirect, render_template, request, session
 
 from .. import alert_view, order_alerts, order_engine, order_manager as mgr, order_oth, order_reserve as reserve, orders, store
-from .common import AS_POINT_ROLES, as_point_author, author, can, current_user, get_conn, login_required, own_point, point_account
+from .common import AS_POINT_ROLES, author, can, current_user, get_conn, login_required, own_point, own_prefixes, point_account
 from .routes_orders import from_panel, local_iso, point_no_webmim
 
 log = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ def members(row: dict) -> list:
 def _grouped(conn, login: str) -> list:
     now = local_iso()
     point, user = own_point(), current_user()
-    own_prefix = as_point_author(conn, login, "")[:-1] if user["real_role"] in AS_POINT_ROLES else ""      # «<name> за точку «»
+    own_prefix = own_prefixes(conn, login) if user["real_role"] in AS_POINT_ROLES else ""      # «<name> за точку «», «… за клиента «»
     rows = order_alerts.page_rows(conn, login, now, staff=False if user["as_point"] is not None else None, own_prefix=own_prefix)
     if point is None:
         if user["as_point"] is None:                              # «Водитель не забрал» (G): the owner's, the partner's, the operators'

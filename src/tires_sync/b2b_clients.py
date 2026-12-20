@@ -64,6 +64,8 @@ def _text(value, limit: int) -> str:
 
 
 def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
+    from .store import actor
+    author = actor(author)                                    # «Работать как клиент»: never the client's own login
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, action, json.dumps(detail, ensure_ascii=False)))
 
 

@@ -17,7 +17,7 @@ from ..settings_store import active_settings
 from . import client_catalog as cc, export_view, shop_photos
 from ..suppliers import supplier_of_id
 from .. import connections, users
-from .common import current_user, get_conn, now, safe_path
+from .common import author, current_user, get_conn, now, safe_path
 from .routes_design import ui_new
 from .routes_orders import local_iso
 from .data import load_merged, load_reference
@@ -424,6 +424,12 @@ def _tell_office(app, conn, card_id: int, stamp: str) -> None:
     telegram_news.tell_new(conn, app.config.get("SECRET_BOX"), stamp, tg_http=app.config.get("TG_HTTP") or urllib_transport, kinds=["b2b_order"])
 
 
+def _clients_own_look() -> None:
+    """«Колонки», «Вид 1 / Вид 2» are the client's own: working as the client changes none of them (user_prefs._not_own), and says so."""
+    if current_user()["acting"] == "client":
+        flash("Вид таблицы и фильтров — личная настройка клиента: в режиме «Работать как …» она не меняется.", "info")
+
+
 def _tell_cancel(app, conn, card: dict, name: str, stamp: str) -> None:
     """The client cancelled the order: its manager is told the way of a new order (_after_order); a failure never undoes the cancel."""
     try:
@@ -431,7 +437,7 @@ def _tell_cancel(app, conn, card: dict, name: str, stamp: str) -> None:
         _send, _deliver, notify = routes_vk.channel(app, conn, stamp)
         base = (store.get_state(conn, "public_base") or "").rstrip("/")
         notify(order_manager.staff_card(conn, orders.get_card(conn, card["id"])),
-               shop_cart.cancel_message(card, name, base + "/orders/%d" % card["id"] if base else ""))
+               shop_cart.cancel_message(card, name, base + "/orders/%d" % card["id"] if base else "", by=author() if current_user()["acting"] else ""))
     except Exception:
         current_app.logger.exception("the message about the cancel of the client's order %s failed", card["id"])
         orders.add_event(conn, card["id"], stamp, "оповещение", "notify", "Оповещение не отправлено: канал оповещений недоступен")
@@ -495,6 +501,7 @@ def register(app) -> None:
     def shop_filters_view():
         """«Вид 1 / Вид 2» of the block of the filters: kept for the client (user_pref shop.fview); back to the catalog page it came from."""
         conn, login = get_conn(), current_user()["login"]
+        _clients_own_look()
         cc.save_filters_view(conn, login, request.form.get("fv", ""), now().isoformat(timespec="seconds"))
         return redirect(_back_to_catalog() or "/shop")
 
@@ -502,6 +509,7 @@ def register(app) -> None:
     def shop_columns():
         """«Колонки» of the client's table: the columns shown, kept for the client (user_pref); back to the catalog page it came from."""
         conn, login = get_conn(), current_user()["login"]
+        _clients_own_look()
         cc.save_columns(conn, login, request.form.getlist("show"), now().isoformat(timespec="seconds"))
         return redirect(_back_to_catalog() or "/shop")
 
