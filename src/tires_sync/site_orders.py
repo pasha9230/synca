@@ -307,8 +307,12 @@ def _state(conn, card: dict) -> dict:
         if role not in ("cancel", "return", "oth"):
             lines += [{"lineId": i["id"], "goodsId": i["goods_id"], "article": i.get("code") or "", "name": i["name"], "qty": int(i["qty"]),
                        "price": int(round(float(i["sale_unit"]))), "from": "supplier"} for i in orders.get_card(conn, rest)["items"]]
-    if code == "at_point" and any(role in order_arrive.WAY for role in parts.values()):
-        code = "moving"                                                # not «можно забирать» until the rest comes
+    if parts:
+        lines = [l for l in lines if l["qty"] > 0]                     # a position that is all with the rest is told once
+        code, shown = order_arrive.shown_stage(conn, card["id"], code)     # not «можно забирать» until the rest comes
+        if shown != card["id"]:
+            rest = orders.get_card(conn, shown)
+            card = dict(card, stage=rest["stage"], reserve_until=rest["reserve_until"])
     numbered = any(str(card.get(k) or "").strip() for k in ("webmim_id", "webmim_number", "transfer_number"))
     state = {"id": card["id"], "siteOrderId": row[0] if row else "", "stage": {"code": code or "custom", "name": card["stage"]["name"]},
              "status": STATUS.get(code, "in_work"), "lines": lines, "total": sum(l["qty"] * l["price"] for l in lines),

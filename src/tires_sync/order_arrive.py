@@ -74,6 +74,43 @@ def roots(conn) -> Dict[int, int]:
     return out
 
 
+def root_of(conn, card_id) -> int:
+    """The client's one order a rest of an arrival was split off first (the order itself when it is none)."""
+    here, seen = int(card_id), set()
+    while here not in seen:
+        seen.add(here)
+        up = part._state(conn, REST_KEY % here)
+        if not up or not str(up.get("from", "")).isdigit():
+            break
+        here = int(up["from"])
+    return here
+
+
+def families(conn, ids: List[int]) -> List[int]:
+    """The orders of a list counted once per client's order: of the parts of one (they keep its number of WebMIM) — the first order, or the
+    one of them that is there. The order of the list stays."""
+    if len(ids) < 2:
+        return list(ids)
+    first, out = roots(conn), {}
+    for i in ids:
+        top = first.get(i, i)
+        if top not in out or i == top:
+            out[top] = i
+    return list(out.values())
+
+
+def shown_stage(conn, card_id, code: str):
+    """(stage code, the order it is read from) the buyer sees of an order that came in parts: not «можно забирать» nor «выполнен» while a
+    part is on the way, «можно забирать» while one lies at the point."""
+    if code in ("at_point", "done", "shipped"):
+        parts = below(conn, card_id)
+        for roles, shown in ((WAY, "moving"), (("at_point",), "at_point")):
+            there = [i for i, role in sorted(parts.items()) if role in roles]
+            if there and shown != code:
+                return shown, there[0]
+    return code, int(card_id)
+
+
 def meant(conn, found: List[int], target: Optional[str]) -> List[int]:
     """The orders of one number that came in parts: «приехал» is about the one on the way, «выдал» — the one at the point. The only one
     fitting the word, else all of them (the administrator decides, as for any two orders of one number)."""
@@ -164,7 +201,7 @@ def _same_channel(conn, first: int, rest: int) -> None:
 def arrive(conn, card_id: int, came: Dict, now: str, author: str, names=None) -> int:
     """A part of order `card_id` came to its point: `came` — position → pieces (strings of a form are fine; every position is needed). All in
     one transaction. Returns the order of the rest; PartialError (an OrderError) says why not, nothing changed."""
-    from . import delivery, order_chain, order_sheet
+    from . import b2b_money, delivery, order_chain, order_sheet
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                                  # a second press waits for this one, then sees the order at the point
@@ -204,6 +241,7 @@ def arrive(conn, card_id: int, came: Dict, now: str, author: str, names=None) ->
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (REST_KEY % new, json.dumps(
             {"from": int(card["id"]), "pieces": left, "at": now, "by": author}, ensure_ascii=False)))
         part._move_prepay(conn, card, new, now, author, names or (lambda key: key), part.ARRIVE_WORDS)
+        b2b_money.move_over(conn, card["id"], new, now, author)
         ahead = bool(card["reserve_until"]) and card["reserve_until"] >= now[:10]
         if not orders.move_card(conn, card["id"], here["id"], now, author, fire_rules=False, commit=False):
             raise part.PartialError("Заказ только что перенесли: обновите страницу.")

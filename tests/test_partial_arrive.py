@@ -2,6 +2,7 @@
 the driver; the fee of the point once a tyre; the client is told when the rest comes. Names, numbers and sums are made up."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 
@@ -11,8 +12,9 @@ from panel_helpers import login, make_app, post
 from test_delivery import NOW as DNOW, TODAY, as_user, assign, card as plain, first_row, setup as dsetup, token as dtoken
 from test_mypoint import manager
 from test_order_partial import DAY, END, NOW, START, db, stage
-from tires_sync import b2b_program, bot_notify, delivery, order_arrive, order_arrived, order_call, order_chain, order_manager as mgr, order_partial, \
-    order_points as points, order_report, order_sheet, orders, point_arrival, sales, site_api, stock_places, store, users
+from tires_sync import b2b_money, b2b_program, bot_notify, calc_terms, delivery, order_arrive, order_arrived, order_call, order_chain, order_manager as mgr, order_partial, \
+    order_points as points, order_report, order_sheet, orders, point_arrival, sales, site_api, site_orders, \
+    stock_places, store, trash, users, webmim_cabinet, webmim_invoice, webmim_match
 
 
 @pytest.fixture(autouse=True)
@@ -270,3 +272,120 @@ def test_discs_count_as_tyres_in_the_fee_of_the_point_and_the_level_of_the_clien
     assert [r["pieces"] for r in sales.list_sales(conn, START, END)] == [4]
     assert order_report.build(conn, START, END)["fees"]["issue"] == 4 * 75
     assert b2b_program.counts(conn, "buyer", "2026-12") == (1, 4)
+
+
+# ---- the money and the numbers of the parts are those of the one order (the review of the branch) ---------------------------------------
+
+def _both_ways(tmp_path, prepare):
+    """The total of the report of one order issued whole and of the same one that came and was issued in two parts."""
+    out = []
+    for split in (False, True):
+        folder = tmp_path / str(split)
+        folder.mkdir()
+        conn, pid, a = base(folder)
+        prepare(conn, a)
+        conn.commit()
+        if split:
+            n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+            come(conn, n, "2026-12-12T10:00:00")
+            issue(conn, n, "2026-12-13T12:00:00")
+        else:
+            come(conn, a)
+        issue(conn, a, "2026-12-13T12:00:00")
+        t = order_report.build(conn, START, END)["total"]
+        out.append((t["sale"], t["cost"], t["margin"], t["net"], t["pieces"]))
+    return out
+
+
+def webmim_row(conn):
+    conn.execute("INSERT INTO webmim_order (server, id, number, items, seen_at, items_at, create_date) VALUES ('prod', 'w1', '5300001', ?, ?, ?, "
+                 "'2026-12-10T09:00:00')", (json.dumps([{"goods_id": "1", "price": 4300, "qty": 4, "name": "x"}]), NOW, NOW))
+    conn.commit()
+
+
+def test_the_price_of_webmim_counts_for_both_parts(tmp_path):
+    whole, parts = _both_ways(tmp_path, lambda conn, a: webmim_row(conn))
+    assert whole == parts and whole[1] == 4300 * 4
+
+
+def test_the_terms_are_of_the_day_of_the_one_order(tmp_path):
+    def prepare(conn, a):
+        conn.execute("UPDATE order_card SET created_at = '2026-12-01T10:00:00' WHERE id = ?", (a,))
+        for day, pct in (("2026-11-01", "10"), ("2026-12-05", "2")):
+            calc_terms.add_term(conn, {"brand_key": "nokian", "supplier_pct": pct, "our_pct": "0", "valid_from": day, "kind": calc_terms.BONUS,
+                                       "season": "", "size": ""}, NOW, "o")
+    whole, parts = _both_ways(tmp_path, prepare)
+    assert whole == parts
+
+
+def test_webmim_sees_one_order_and_its_number_goes_to_both_parts(tmp_path):
+    conn, pid, a = base(tmp_path)
+    webmim_row(conn)
+    conn.execute("UPDATE order_card SET transfer_number = '' WHERE id = ?", (a,))
+    n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+    snap = webmim_match.snapshot(conn, "prod")
+    assert webmim_match.shared(conn, snap) == {} and webmim_match.taken(conn, snap) == {"w1": a}
+    assert [webmim_match.card_block(conn, orders.get_card(conn, x))["differences"] for x in (a, n)] == [[], []]
+    [target] = webmim_invoice._targets(conn, "prod", {"w1": snap[0]}).values()
+    assert sorted(c[0] for c in target["cards"]) == [a, n]
+    assert webmim_cabinet._targets(conn, "prod") == {5300001: a} or list(webmim_cabinet._targets(conn, "prod").values()) == [a]
+    conn.execute("UPDATE order_card SET transfer_number = '26R-0000001' WHERE id = ?", (a,))
+    assert list(webmim_cabinet._targets(conn, "prod").values()) == [n]                             # then the other part
+    other = order(conn, pid)                                                                       # a number typed into another order: as before
+    assert list(webmim_match.shared(conn, snap)) == ["w1"] and webmim_cabinet._targets(conn, "prod") == {} and other
+
+
+def test_a_paid_client_order_leaves_no_debt_on_the_rest(tmp_path):
+    conn, pid, a = base(tmp_path)
+    users.add_user(conn, "buyer", "длинный-пароль-1", DAY, role="client")
+    conn.execute("INSERT INTO shop_order (order_id, login, created_at, way, place) VALUES (?, 'buyer', ?, 'point', 'Альфа')", (a, DAY))
+    conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, '2026-12-01')", (b2b_money.SINCE_KEY,))
+    conn.commit()
+    b2b_money._add(conn, "buyer", "pay", 15000.0, a, DAY[:10], "", DAY, "o")                       # a part of 20 000 paid apart
+    conn.commit()
+    dds, owed = b2b_money.dds_rows(conn, "2026-12-01"), b2b_money.order_pay(conn, a)["due"]
+    n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+    one, rest = b2b_money.order_pay(conn, a), b2b_money.order_pay(conn, n)
+    assert (one["due"], one["over"], rest["paid"], rest["due"]) == (0.0, 0.0, 5000.0, 5000.0) and owed == 5000.0
+    assert b2b_money.balance(conn, "buyer") == 0 and b2b_money.dds_rows(conn, "2026-12-01") == dds       # no money moved
+
+
+def test_the_rest_deleted_starts_the_reservation_of_the_first_part(tmp_path):
+    conn, pid, a = base(tmp_path)
+    n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+    trash.delete_order(conn, n, "2026-12-11T10:00:00", "o")
+    assert orders.get_card(conn, a)["reserve_until"] == "2026-12-14"
+
+
+def test_the_first_part_marked_again_still_waits_for_the_rest(tmp_path):
+    conn, pid, a = base(tmp_path)
+    order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+    orders.move_card(conn, a, stage(conn, "moving"), "2026-12-10T16:00:00", "o")
+    come(conn, a, "2026-12-11T10:00:00")
+    assert orders.get_card(conn, a)["reserve_until"] == ""
+
+
+def test_the_site_shows_one_order_until_all_is_taken(tmp_path):
+    conn, pid, a = base(tmp_path, second=4)
+    one, two = ids(conn, a)
+    see = lambda: site_orders._state(conn, orders.get_card(conn, a))
+    n = order_arrive.arrive(conn, a, {one: "4", two: "0"}, NOW, "точка")
+    s = see()
+    assert (s["stage"]["code"], s["status"], s["total"]) == ("moving", "placed", 36000) and [(l["goodsId"], l["qty"]) for l in s["lines"]] == [("1", 4), ("2", 4)]
+    assert "Едет" in s["stage"]["name"]
+    issue(conn, a, "2026-12-11T12:00:00")
+    assert see()["status"] == "placed"
+    come(conn, n, "2026-12-12T10:00:00")
+    s = see()
+    assert (s["status"], s["reserveUntil"]) == ("ready", "2026-12-15") and site_api.buyer_status(conn, a) == site_api.STAGE_STATUS["at_point"]
+    issue(conn, n, "2026-12-13T12:00:00")
+    assert see()["status"] == "done"
+
+
+def test_a_cancelled_order_in_the_car_still_alarms(tmp_path):
+    app, owner, tok, conn, point = dsetup(tmp_path)
+    a = plain(conn, role="moving", point_id=point)
+    assign(owner, tok, [a])
+    conn.execute("UPDATE delivery SET status = 'picked' WHERE order_id = ?", (a,))
+    orders.move_card(conn, a, stage(conn, "cancel"), DNOW, "o", {"cancel_reason": "клиент передумал"})
+    assert [x["kind"] for x in delivery.alerts(conn, "2026-12-18")] == ["late"]

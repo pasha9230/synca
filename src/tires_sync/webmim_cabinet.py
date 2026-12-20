@@ -439,8 +439,10 @@ def _own_number(conn, card_id: int, number: str) -> bool:
     from . import oth_sale, webmim_match
     if card_id in oth_sale.borrowed_ids(conn) or card_id in _foreign(conn, SERVER):
         return False
-    return all(other == card_id for other, typed in conn.execute("SELECT id, webmim_number FROM order_card WHERE webmim_number != ''")
-               if webmim_match.own_number(typed) == number)
+    from .order_arrive import families                             # the parts of one order («Получил частично») share its number
+    same = [other for other, typed in conn.execute("SELECT id, webmim_number FROM order_card WHERE webmim_number != ''")
+            if webmim_match.own_number(typed) == number]
+    return len(families(conn, sorted(set(same) | {card_id}))) == 1
 
 
 def _foreign(conn, server: str) -> set:
@@ -458,13 +460,18 @@ def _targets(conn, server: str) -> Dict[str, int]:
     from . import oth_sale, webmim_match
     kinds = {s["id"]: s["kind"] for s in orders.all_stages(conn)}
     elsewhere = webmim_match.made_elsewhere(conn, server) | oth_sale.borrowed_ids(conn) | _foreign(conn, server)
+    from .order_arrive import families
     seen: Dict[str, List[int]] = {}
+    fit = set()
     for card_id, number, transfer, stage in conn.execute(
             "SELECT id, webmim_number, transfer_number, stage_id FROM order_card WHERE webmim_number != ''"):
         key = _typed(number)
         if key:
-            seen.setdefault(key, []).append(card_id if (not transfer and kinds.get(stage) == "open" and card_id not in elsewhere) else 0)
-    return {k: v[0] for k, v in seen.items() if len(v) == 1 and v[0]}
+            seen.setdefault(key, []).append(card_id)
+            if not transfer and kinds.get(stage) == "open" and card_id not in elsewhere:
+                fit.add(card_id)
+    # the parts of one order («Получил частично») share its number: one of them now, the next one in an hour
+    return {k: min(fit.intersection(v)) for k, v in seen.items() if fit.intersection(v) and len(families(conn, v)) == 1}
 
 
 def hourly(conn, client, server: str, now: str, send: Optional[Send]) -> dict:

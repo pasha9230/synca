@@ -626,7 +626,7 @@ def alerts(conn, today: str) -> List[dict]:
                 continue
             kind, text = "car", "%s: остаток в машине с %s — не оставлен на ОТХ точки" % (who, _ru(r["day"]))
         else:
-            if orders.get_card(conn, r["order_id"])["stage"].get("code") not in CARRY_ROLES:     # the point marked it itself: it is there
+            if orders.get_card(conn, r["order_id"])["stage"].get("code") in ("at_point", "done", "shipped"):     # marked without the driver: it is there
                 continue
             kind, text = "late", "%s, рейс %s: заказ не доставлен (%s)" % (who, _ru(r["day"]), STATUSES[r["status"]].lower())
         out.append({"id": r["id"], "kind": kind, "title": ALERT_TITLES[kind], "text": text, "order_id": r["order_id"], "day": r["day"],

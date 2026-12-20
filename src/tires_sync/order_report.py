@@ -826,7 +826,7 @@ def webmim_prices(conn, card_ids) -> Dict[int, Dict[str, float]]:
     pairs: Dict[str, List[int]] = {}
     orders: Dict[int, dict] = {}
     elsewhere = webmim_match.made_elsewhere(conn, WEBMIM_SERVER)           # a test order made by the button is never a live one
-    from . import oth_sale
+    from . import order_arrive, oth_sale
     elsewhere |= oth_sale.borrowed_ids(conn)                               # the number of tyres from OTH: the WebMIM order is the first order's
     for cid, webmim_id, webmim_number in conn.execute("SELECT id, webmim_id, webmim_number FROM order_card WHERE webmim_id != '' OR webmim_number != ''"):
         if cid in elsewhere:
@@ -837,7 +837,7 @@ def webmim_prices(conn, card_ids) -> Dict[int, Dict[str, float]]:
             orders[cid] = order
     out: Dict[int, Dict[str, float]] = {}
     for cid, order in orders.items():
-        if cid not in card_ids or len(pairs[order["id"]]) > 1:
+        if cid not in card_ids or len(order_arrive.families(conn, pairs[order["id"]])) > 1:     # the parts of one order: one
             continue
         seen: Dict[str, set] = {}
         for row in order.get("items") or []:

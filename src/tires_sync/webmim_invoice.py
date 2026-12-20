@@ -202,7 +202,8 @@ def _targets(conn, server: str, rows: Dict[str, dict]) -> Dict[str, dict]:
             continue                                               # another customer's order of the same number (webmim_match.foreign)
         if order is not None:
             out.setdefault(order["id"], {"order": order, "cards": [], "extras": []})["extras"].append((card_id, item_id, transfer, kinds.get(stage) == "open"))
-    return {k: v for k, v in out.items() if len(v["cards"]) <= 1}
+    from .order_arrive import families                             # the parts of one order («Получил частично»): its number goes to each
+    return {k: v for k, v in out.items() if len(families(conn, [c[0] for c in v["cards"]])) <= 1}
 
 
 def _use(conn, target: dict, source: str, seen: dict, now: str, counts: dict) -> None:

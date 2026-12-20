@@ -1783,7 +1783,11 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
     if stage["code"] == "at_point":
         if card["stage"].get("code") in RETURN_STAGES:
             card = dict(card, reserve_until="")                                 # back from «На ОТХ»: a date of an old stay is not a reservation
-        _start_reserve(conn, card, now, author)
+        from . import order_arrive
+        if not order_arrive.waiting(conn, card_id):                              # «Получил частично»: it starts when the rest comes (released)
+            _start_reserve(conn, card, now, author)
+        elif card["reserve_until"] and card["reserve_until"] < now[:10]:         # an old date must not end it meanwhile
+            conn.execute("UPDATE order_card SET reserve_until = '' WHERE id = ?", (card["id"],))
     elif stage["code"] == "oth":
         _start_oth(conn, card, now, author)
     if card["stage"].get("code") in ("placed", "moving") and stage["code"] not in ("placed", "moving"):

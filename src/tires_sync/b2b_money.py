@@ -540,6 +540,24 @@ def _settle(conn, login: str, now: str, author: str, today: str) -> List[int]:
     return done
 
 
+def move_over(conn, first: int, rest: int, now: str, author: str) -> float:
+    """«Получил частично» (order_arrive, in its transaction): what the first order is now paid over its tyres pays the order of the rest —
+    back to the balance and from it at once: the balance, the debt and ДДС stay as they were. Returns the sum moved."""
+    row = conn.execute("SELECT login FROM shop_order WHERE order_id = ?", (int(first),)).fetchone()
+    one, other = (order_pay(conn, first), order_pay(conn, rest)) if row else (None, None)
+    amount = _round(min(one["over"], other["due"])) if one and other else 0.0
+    # only the money of this page goes: a transfer or a prepayment of the card is moved by order_partial._move_prepay
+    amount = min(amount, _round(sum(_paid_by_order(conn, users.normalize(row[0])).get(i, 0.0) for i in one["ids"]))) if amount > CENT else 0.0
+    if amount <= CENT:
+        return 0.0
+    login, day = users.normalize(row[0]), now[:10]
+    for kind, order_id in (("refund", one["id"]), ("balance_pay", other["id"])):
+        _add(conn, login, kind, amount, order_id, day, "приехало частично: оплата остатка", now, author)
+        _audit(conn, now, author, "b2b_money", {"login": login, "kind": kind, "amount": amount, "order": order_id, "day": day,
+                                                "comment": "приехало частично: оплата остатка"})
+    return amount
+
+
 @_locked
 def refund(conn, login: str, order_id, now: str, author: str, today: str = "") -> float:
     """«Вернуть на баланс» (the administrator): what an order paid above its sum — all it paid when it is cancelled or deleted — goes back
