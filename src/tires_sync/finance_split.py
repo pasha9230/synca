@@ -1242,7 +1242,9 @@ def compute(conn, start: str, end: str) -> dict:
     total.update(sold=sold_all, pay=pay_all)
     # the drivers' own money spent on the runs (the owner 2026-12-20): given back with the closing, out of Касса; the expense is counted
     # above already, so nobody's share nor result changes (closed: money_cash.closed_refunds)
-    driver_refund = money_cash.drivers_refund(conn, end)
+    # nothing to give back with a period closed already (its own snapshot says what it gave; a debt left goes with the next closing)
+    gone = conn.execute("SELECT 1 FROM finance_period WHERE start_day <= ? AND end_day >= ? LIMIT 1", (end, end)).fetchone()
+    driver_refund = [] if gone else money_cash.drivers_refund(conn, end)
     return {"start": start, "driver_refund": driver_refund, "end": end, "accounts": ordered, "total": total, "people": people,
             "members": [dict(m, role_name=ROLES[m["role"]]) for m in data["members"]],
             "expenses": lines, "expenses_total": round(sum(l["amount"] for l in lines), 2),

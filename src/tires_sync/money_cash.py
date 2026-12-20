@@ -253,26 +253,43 @@ def closed_covers(conn, member_ids, since: str, end: str) -> List[dict]:
 
 def closed_refunds(conn, since: str = "2000-01-01", end: str = "2100-01-01") -> List[dict]:
     """What the closed periods of «Деление прибыли» gave back to the drivers (their own money spent on the runs, the owner 2026-12-20):
-    [{id (the period), day (its last), first, key (the group of debtors), name, amount}] — its result «driver_refund»; a period closed before
-    the rule has none. A period no longer closed gives the debt back by itself."""
+    [{id (the period), day (its last; closed ahead of its end — the day of the closing), first, last, key (the group of debtors), name,
+    amount, days ([[the day of an expense, its part given back]])}] — its result «driver_refund»; a period closed before the rule has none.
+    A period no longer closed gives the debt back by itself."""
     out = []
-    for pid, first, last, raw in conn.execute("SELECT id, start_day, end_day, result_json FROM finance_period WHERE end_day BETWEEN ? AND ? "
-                                              "AND result_json LIKE '%driver_refund%' ORDER BY end_day, id", (since, end)):
+    for pid, first, last, closed_at, raw in conn.execute("SELECT id, start_day, end_day, closed_at, result_json FROM finance_period "
+                                                         "WHERE result_json LIKE '%driver_refund%' ORDER BY end_day, id"):
+        day = min(last, str(closed_at or last)[:10])
+        if not since <= day <= end:
+            continue
         try:
             rows = (json.loads(raw) or {}).get("driver_refund") or []
         except (ValueError, AttributeError):
             rows = []
         for r in rows:
             if abs(float(r.get("amount") or 0)) >= CENT:
-                out.append({"id": pid, "day": last, "first": first, "key": str(r["key"]), "name": str(r.get("name") or r["key"]),
-                            "amount": round(float(r["amount"]), 2)})
+                out.append({"id": pid, "day": day, "first": first, "last": last, "key": str(r["key"]), "name": str(r.get("name") or r["key"]),
+                            "amount": round(float(r["amount"]), 2), "days": r.get("days") or []})
+    return out
+
+
+def _repaid_of(rows: List[dict], group: dict, start: str) -> List[dict]:
+    """The refunds of a group of debtors for the expenses counted since `start`: an expense before the beginning of the counting is not in
+    his debt any more, and neither is its refund (Касса paid it all the same)."""
+    out = []
+    for r in rows:
+        if r["key"] == group["key"] or r["key"] in group["keys"]:
+            amount = round(sum(float(a) for d, a in r["days"] if d >= start), 2) if r["days"] else r["amount"]
+            if amount >= CENT:
+                out.append(dict(r, amount=amount))
     return out
 
 
 def drivers_refund(conn, end: str, main_login: str = "owner") -> List[dict]:
     """«Возместить водителю»: what Касса owes the drivers on `end` («Касса должна водителю»: the expenses of the runs from their own
-    money above what they hold), never more than it owes now: [{key, name, amount}]. Closing the period pays it (closed_refunds). The
-    expense itself is in the expenses of the period already: nobody's share changes."""
+    money above what they hold), never more than it owes now and never more than those very expenses not given back yet (a minus of
+    another kind — a deleted receipt, a wallet bound to a participant — is no refund): [{key, name, amount, days}]. Closing the period
+    pays it (closed_refunds). The expense itself is in the expenses of the period already: nobody's share changes."""
     from . import delivery
     cfg = settings(conn)
     logins = sorted({o["driver"] for o in delivery.driver_ops(conn, cfg["start"], end)}) if end >= cfg["start"] else []
@@ -282,11 +299,30 @@ def drivers_refund(conn, end: str, main_login: str = "owner") -> List[dict]:
     keys = {found[x]["key"] if x in found else x for x in logins}
     then = {d["key"]: d for d in debtors(conn, end, main_login) if d["key"] in keys and d["kind"] == "person"}
     today = {d["key"]: d["owed"] for d in debtors(conn, main_login=main_login) if d["key"] in keys}
+    own = [dict(e, key=found[e["driver"]]["key"] if e["driver"] in found else e["driver"])
+           for e in delivery.expenses(conn, start=cfg["start"], end=end) if e["source"] == "own"]
+    repaid = closed_refunds(conn)
     out = []
     for key, d in sorted(then.items()):
-        amount = round(min(-d["owed"], -today.get(key, 0.0)), 2)
-        if amount >= CENT:
-            out.append({"key": key, "name": d["label"], "amount": amount})
+        group = {"key": key, "keys": {x for x in logins if (found[x]["key"] if x in found else x) == key}}
+        skip = round(sum(r["amount"] for r in _repaid_of(repaid, group, cfg["start"])), 2)      # given back already: the oldest expenses
+        left = []
+        for e in own:
+            if e["key"] == key:
+                part = round(float(e["amount"]) - min(skip, float(e["amount"])), 2)
+                skip = round(max(skip - float(e["amount"]), 0.0), 2)
+                if part >= CENT:
+                    left.append([e["day"], part])
+        amount = round(min(-d["owed"], -today.get(key, 0.0), sum(p for _, p in left)), 2)
+        if amount < CENT:
+            continue
+        days, rest = [], amount
+        for day, part in left:
+            take = round(min(part, rest), 2)
+            if take >= CENT:
+                days.append([day, take])
+                rest = round(rest - take, 2)
+        out.append({"key": key, "name": d["label"], "amount": amount, "days": days})
     return out
 
 
@@ -326,7 +362,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
     for login in sorted({o["driver"] for o in drv}):
         if login not in found and login not in groups:
             groups[login] = {"key": login, "label": login, "kind": "person", "keys": {login}, "first": cfg["start"], "members": set()}
-    repaid_rows = closed_refunds(conn, cfg["start"], end)
+    repaid_rows = closed_refunds(conn, end=end)
     took_of = {k: _received(conn, g["keys"], g["first"], end) for k, g in groups.items()}
     from . import money_refund                                   # «Вернули клиенту» by himself (2026-12-16): his debt lessens
     given_back = [r for r in money_refund.refunds(conn, cfg["start"], end) if not r["from_kassa"]]
@@ -357,7 +393,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
         drv_spent = round(-sum(o["amount"] for o in mine_drv if o["amount"] < 0), 2)
         received = round(received + collected, 2)
         spent = round(spent + drv_spent, 2)
-        mine_repaid = [r for r in repaid_rows if r["key"] == g["key"] or r["key"] in g["keys"]]
+        mine_repaid = _repaid_of(repaid_rows, g, cfg["start"])
         repaid = round(sum(r["amount"] for r in mine_repaid), 2)
         if not took and not gave and not used and not back and not kept and not mine_drv and not mine_repaid:
             continue
@@ -380,7 +416,7 @@ def debtors(conn, end: str = "2100-01-01", main_login: str = "owner", start: str
                                                                              (" · " + r["comment"]) if r["comment"] else ""),
                  "order_id": r["order_id"], "amount": -round(float(r["amount"]), 2), "id": r["id"], "src": "refund", "author": r["author"],
                  "cash": r["way"] == money_refund.CASH} for r in back]
-        ops += [{"day": r["day"], "what": "Возместили расходы при закрытии периода %s–%s" % (_ru_day(r["first"]), _ru_day(r["day"])),
+        ops += [{"day": r["day"], "what": "Возместили расходы при закрытии периода %s–%s" % (_ru_day(r["first"]), _ru_day(r["last"])),
                  "order_id": None, "amount": r["amount"], "id": r["id"], "src": "driver_refund"} for r in mine_repaid]
         cleared = 0.0
         if g.get("split"):
@@ -488,7 +524,7 @@ def ledger_rows(conn, start: str, end: str, main_login: str = "owner") -> List[d
         to = finance_recipients.wallet_for(r["key"], login_owner, rc["kept"], rc["resolved"], rc["auto"]) or fl.NONE
         out.append({"src": "driver_refund", "id": "%d:%s" % (r["id"], r["key"]), "day": r["day"], "kind": "transfer", "amount": r["amount"],
                     "article": "Возмещение водителю", "account": "", "from": fl.COMMON, "to": to, "order_id": None,
-                    "comment": "%s: расходы рейсов из своих, период %s–%s закрыт" % (r["name"], _ru_day(r["first"]), _ru_day(r["day"])),
+                    "comment": "%s: расходы рейсов из своих, период %s–%s закрыт" % (r["name"], _ru_day(r["first"]), _ru_day(r["last"])),
                     "file_id": None, "author": "", "in_dds": True, "note": "закрытие периода"})
     for h in rows:
         auto = None if finance_recipients.closed_before_auto(conn, h["day"]) else rc["auto"]

@@ -729,8 +729,9 @@ def merged(results: List[dict], start: str, end: str) -> dict:
     repaid: Dict[str, dict] = {}                                # «Возместить водителю» of every closed period (2026-12-20)
     for r in results:
         for d in r.get("driver_refund") or []:
-            got = repaid.setdefault(d["key"], dict(d, amount=0.0))
+            got = repaid.setdefault(d["key"], dict(d, amount=0.0, days=[]))
             got["amount"] = round(got["amount"] + d["amount"], 2)
+            got["days"] = got["days"] + (d.get("days") or [])
     return {"start": start, "end": end, "driver_refund": list(repaid.values()), "accounts": list(accounts.values()), "total": total, "people": list(people.values()),
             "members": first["members"], "expenses": [e for r in results for e in r["expenses"]],
             "expenses_total": round(sum(r["expenses_total"] for r in results), 2), "by_kind": by_kind, "advances": [], "leftovers": [],

@@ -10,7 +10,7 @@ import pytest
 from panel_helpers import post
 from test_delivery import NOW, TODAY, as_user, assign, card, first_row, setup
 from test_finance_split import setup as split_setup
-from tires_sync import delivery, finance_ledger as fl, finance_split as fs, money_cash as mc, period_report as pr, users
+from tires_sync import delivery, finance, finance_dds, finance_ledger as fl, finance_split as fs, money_cash as mc, period_report as pr, users
 
 A, B = "2026-12-01", "2026-12-17"
 
@@ -98,3 +98,54 @@ def test_the_report_of_several_periods_sums_the_refunds(tmp_path):
     whole = pr.merged([fs.get_period(conn, p)["result"] for p in (first, second)], "2026-12-01", "2026-12-13")
     assert [(r["name"], r["amount"]) for r in whole["driver_refund"]] == [("Водитель Один", 500.0)]
     assert mc.owed_of(conn, "drv1") == 0
+
+
+def test_only_his_own_expenses_are_given_back_not_another_minus(tmp_path):
+    """Принял 1 000 на карту и сдал, офис удалил ошибочную запись → минус 1 000 не расходы: возмещаем только свои 50."""
+    app, owner, tok, conn, point = setup(tmp_path)
+    split_setup(conn)
+    rid = finance.add_receipt(conn, TODAY, "drv1", "1000", "", "", NOW, "owner", {"drv1"}, str, add_paid=False)["id"]
+    mc.add_handover(conn, "drv1", TODAY, "1000", "", NOW, "owner", TODAY)
+    own(conn, 50)
+    finance.delete_receipt(conn, rid, NOW, "owner", str)
+    conn.commit()
+    assert mc.owed_of(conn, "drv1") == -1050 and [r["amount"] for r in mc.drivers_refund(conn, TODAY)] == [50.0]
+
+
+def test_a_driver_bound_to_a_participant_later_gets_only_the_expenses_of_the_runs(tmp_path):
+    app, owner, tok, conn, point = setup(tmp_path)
+    split_setup(conn)
+    own(conn, 700)
+    members = fs.settings(conn)["members"]
+    mine = next(m for m in members if m["role"] != "holder")
+    fs.save_members(conn, [{"id": m["id"], "name": m["name"], "role": m["role"], "active": m["active"],
+                            "logins": list(m["logins"]) + (["drv1"] if m["id"] == mine["id"] else [])} for m in members], NOW, "owner")
+    finance.add_expense(conn, TODAY, "Прочее", "5000", "", NOW, "owner", wallet="m:%d" % mine["id"])
+    conn.commit()
+    assert [r["amount"] for r in fs.compute(conn, A, B)["driver_refund"]] == [700.0]
+
+
+def test_the_beginning_of_the_counting_moved_after_the_refund_leaves_no_false_debt(tmp_path, monkeypatch):
+    app, owner, tok, conn, point = setup(tmp_path)
+    split_setup(conn)
+    own(conn, 700, day="2026-12-05")
+    own(conn, 100, day="2026-12-11")
+    fs.close_period(conn, "2026-12-01", "2026-12-13", NOW, "owner")
+    conn.commit()
+    assert mc.owed_of(conn, "drv1") == 0
+    real = finance_dds.settings
+    monkeypatch.setattr(finance_dds, "settings", lambda c: dict(real(c), auto_from="2026-12-10"))
+    assert mc.owed_of(conn, "drv1") == 0 and mc.drivers_refund(conn, TODAY) == []
+
+
+def test_a_period_closed_already_promises_nothing_and_one_closed_ahead_pays_at_once(tmp_path):
+    app, owner, tok, conn, point = setup(tmp_path)
+    split_setup(conn)
+    own(conn, 400)
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at) VALUES (?, ?, '{}', ?)", (A, TODAY, NOW))
+    conn.commit()
+    assert "Возместить водителю" not in owner.get("/finance/split?from=%s&to=%s" % (A, TODAY)).get_data(as_text=True)
+    conn.execute("DELETE FROM finance_period")
+    fs.close_period(conn, A, "2026-12-31", NOW, "owner")
+    conn.commit()
+    assert mc.owed_of(conn, "drv1") == 0 and [d["owed"] for d in mc.debtors(conn, TODAY) if d["key"] == "drv1"] == [0]
