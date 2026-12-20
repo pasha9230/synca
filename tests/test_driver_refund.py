@@ -149,3 +149,17 @@ def test_a_period_closed_already_promises_nothing_and_one_closed_ahead_pays_at_o
     fs.close_period(conn, A, "2026-12-31", NOW, "owner")
     conn.commit()
     assert mc.owed_of(conn, "drv1") == 0 and [d["owed"] for d in mc.debtors(conn, TODAY) if d["key"] == "drv1"] == [0]
+
+
+def test_an_earlier_period_closed_after_a_later_one_pays_its_own_late_expense(tmp_path):
+    app, owner, tok, conn, point = setup(tmp_path)
+    split_setup(conn)
+    own(conn, 300, day="2026-12-05")
+    own(conn, 200, day="2026-12-10")
+    fs.close_period(conn, "2026-12-07", "2026-12-13", NOW, "owner")
+    conn.commit()
+    own(conn, 100, day="2026-12-05")
+    assert [(r["amount"], r["days"]) for r in mc.drivers_refund(conn, "2026-12-06")] == [(100.0, [["2026-12-05", 100.0]])]
+    fs.close_period(conn, "2026-12-01", "2026-12-06", NOW, "owner")
+    conn.commit()
+    assert mc.owed_of(conn, "drv1") == 0 and mc.drivers_refund(conn, TODAY) == []

@@ -305,14 +305,16 @@ def drivers_refund(conn, end: str, main_login: str = "owner") -> List[dict]:
     out = []
     for key, d in sorted(then.items()):
         group = {"key": key, "keys": {x for x in logins if (found[x]["key"] if x in found else x) == key}}
-        skip = round(sum(r["amount"] for r in _repaid_of(repaid, group, cfg["start"])), 2)      # given back already: the oldest expenses
-        left = []
+        by_day: Dict[str, float] = {}
         for e in own:
             if e["key"] == key:
-                part = round(float(e["amount"]) - min(skip, float(e["amount"])), 2)
-                skip = round(max(skip - float(e["amount"]), 0.0), 2)
-                if part >= CENT:
-                    left.append([e["day"], part])
+                by_day[e["day"]] = round(by_day.get(e["day"], 0.0) + float(e["amount"]), 2)
+        for r in _repaid_of(repaid, group, cfg["start"]):                          # given back already: each of its own day
+            for day, part in r["days"]:
+                if day in by_day:
+                    by_day[day] = round(by_day[day] - float(part), 2)
+        left = [[day, part] for day, part in sorted(by_day.items(), reverse=True) if part >= CENT]     # the latest first: what he
+        # collected covered the earlier ones
         amount = round(min(-d["owed"], -today.get(key, 0.0), sum(p for _, p in left)), 2)
         if amount < CENT:
             continue
