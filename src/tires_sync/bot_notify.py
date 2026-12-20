@@ -73,12 +73,14 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
         told, tries, rank = int(told or 0), int(tries or 0), int(rank or 0)
         if handled >= BATCH:
             break
+        if rank >= 2:                                              # «Получил частично»: the step of the whole order, told when the rest comes
+            rank = RANK.get(order_arrive.shown_stage(conn, order_id, code)[0], rank)
+            if rank <= told:
+                continue
         if code in SILENT or not message_texts.enabled(conn, _key(rank)):
             conn.execute("UPDATE bot_order SET told = ?, tries = 0 WHERE token = ? AND told = ?", (rank, token, told))
             conn.commit()
             done["skipped"] += 1
-            continue
-        if rank == 2 and order_arrive.waiting(conn, order_id):     # a part came («Получил частично»): told when the rest comes
             continue
         if transport not in senders:
             senders[transport] = sender_for(transport)

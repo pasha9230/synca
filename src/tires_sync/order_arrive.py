@@ -32,17 +32,18 @@ def _rests(conn, card_id: int) -> List[dict]:
 def below(conn, card_id) -> Dict[int, str]:
     """The orders split off this one on its arrivals (and off those), not deleted → the role of their stage."""
     out: Dict[int, str] = {}
-    todo = [int(card_id)]
+    todo, seen = [int(card_id)], set()
     while todo:
         for r in _rests(conn, todo.pop()):
             rest = int(r["rest"])
-            if rest in out:
+            if rest in seen:
                 continue
+            seen.add(rest)
+            todo.append(rest)                                        # a deleted one too: its own rest may still be on the way
             row = conn.execute("SELECT COALESCE(NULLIF(s.role, ''), s.code, '') FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?",
                                (rest,)).fetchone()
             if row:
                 out[rest] = row[0]
-                todo.append(rest)
     return out
 
 

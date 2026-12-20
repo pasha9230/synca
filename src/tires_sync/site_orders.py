@@ -363,7 +363,11 @@ def sync(conn, now: str, order_ids: Optional[Iterable[int]] = None, emit: bool =
             continue
         history = json.loads(row[3] or "[]")
         if state["status"] != row[2]:
-            history.append({"status": state["status"], "at": _iso(card["entered_at"] if history else card["created_at"])})
+            from . import order_arrive                           # «Получил частично»: the moment of the part the status is of
+            shown = order_arrive.shown_stage(conn, order_id, card["stage"].get("code") or "")[1]
+            parts = [order_id] + list(order_arrive.below(conn, order_id))
+            at = orders.get_card(conn, shown)["entered_at"] if shown != order_id else max(orders.get_card(conn, i)["entered_at"] for i in parts)
+            history.append({"status": state["status"], "at": _iso(at if history else card["created_at"])})
         version = row[0] + 1
         conn.execute("UPDATE site_order_sync SET version = ?, rev = ?, hash = ?, status = ?, history = ?, updated_at = ? WHERE order_id = ?",
                      (version, _next_rev(conn), digest, state["status"], json.dumps(history, ensure_ascii=False), now, order_id))

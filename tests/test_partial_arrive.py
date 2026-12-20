@@ -192,11 +192,17 @@ def test_the_bot_tells_the_client_once_when_the_rest_comes(tmp_path):
     sent = []
     tick = lambda now: bot_notify.tick(conn, now, lambda _t: lambda chat, text, *rest, **kw: sent.append(text) or True)
     n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
-    assert tick(NOW) == {"sent": 0, "failed": 0, "skipped": 0} and sent == []
+    tick(NOW)
+    issue(conn, a, "2026-12-11T10:00:00")                                     # the first part is taken: no «выдан» while the rest is on the way
+    tick("2026-12-11T10:05:00")
+    assert sent == []
     come(conn, n, "2026-12-12T10:00:00")
     tick("2026-12-12T10:05:00")
     tick("2026-12-12T10:10:00")
-    assert len(sent) == 1
+    assert len(sent) == 1 and "выдан" not in str(sent)
+    issue(conn, n, "2026-12-13T10:00:00")
+    tick("2026-12-13T10:05:00")
+    assert len(sent) == 2 and "выдан" in str(sent[1])
 
 
 def test_the_point_marks_it_on_its_workplace(tmp_path):
@@ -389,3 +395,25 @@ def test_a_cancelled_order_in_the_car_still_alarms(tmp_path):
     conn.execute("UPDATE delivery SET status = 'picked' WHERE order_id = ?", (a,))
     orders.move_card(conn, a, stage(conn, "cancel"), DNOW, "o", {"cancel_reason": "клиент передумал"})
     assert [x["kind"] for x in delivery.alerts(conn, "2026-12-18")] == ["late"]
+
+
+def test_the_site_gets_the_time_of_the_part_the_status_is_of(tmp_path):
+    conn, pid, a = base(tmp_path)
+    conn.execute("INSERT INTO site_order_sync (order_id, version, rev, hash, status, history, updated_at) VALUES (?, 1, 1, '', 'placed', ?, ?)",
+                 (a, json.dumps([{"status": "placed", "at": "2026-12-01T10:00:00+03:00"}]), NOW))
+    n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "2"}, NOW, "точка")
+    issue(conn, a, "2026-12-11T10:00:00")
+    come(conn, n, "2026-12-12T10:00:00")
+    site_orders.sync(conn, "2026-12-12T10:05:00", [a], emit=False)
+    issue(conn, n, "2026-12-13T10:00:00")
+    site_orders.sync(conn, "2026-12-13T10:05:00", [a], emit=False)
+    history = json.loads(conn.execute("SELECT history FROM site_order_sync WHERE order_id = ?", (a,)).fetchone()[0])
+    assert [(h["status"], h["at"][:10]) for h in history[1:]] == [("ready", "2026-12-12"), ("done", "2026-12-13")]
+
+
+def test_the_middle_rest_deleted_the_last_one_is_still_waited_for(tmp_path):
+    conn, pid, a = base(tmp_path)
+    n = order_arrive.arrive(conn, a, {ids(conn, a)[0]: "1"}, NOW, "точка")
+    order_arrive.arrive(conn, n, {ids(conn, n)[0]: "1"}, "2026-12-11T10:00:00", "точка")
+    trash.delete_order(conn, n, "2026-12-11T12:00:00", "o")
+    assert order_arrive.waiting(conn, a) and orders.get_card(conn, a)["reserve_until"] == ""
