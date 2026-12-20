@@ -36,7 +36,7 @@ def _not_to_oneself(conn, notify, local: str):
     def quiet(card, text):
         way = order_notify.route(conn, card)
         if way["channel"] == "telegram" and way["why"] in skip:          # «why» of Telegram: the login it goes to
-            said = "в свой Telegram не отправлено: нажал сам, работая за " + {"client": "клиента", "driver": "водителя"}.get(current_user()["acting"], "точку")
+            said = "в свой Telegram не отправлено: нажал сам, работая за " + {"client": "клиента", "driver": "водителя"}.get(current_user().get("acting"), "точку")
             try:
                 order_notify._event(conn, card["id"], local, "Оповещение %s" % said)
             except Exception:                                           # noqa: BLE001 - the press is done; only the note is lost

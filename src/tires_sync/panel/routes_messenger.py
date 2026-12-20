@@ -60,7 +60,7 @@ def _their_chat():
 def _read(conn, row: dict, me: str) -> None:
     """The messages are read by the person signed in. Working as a client («Работать как …», 2026-12-20) reads nothing for the client: the
     digit and «прочитано» stay the client's own."""
-    if current_user()["acting"] != "client":
+    if current_user().get("acting") != "client":
         ms.mark_read(conn, row, me)
 
 
@@ -186,7 +186,7 @@ def _their_send():
     row, viewer, base = _their_chat()
     if row is None:
         abort(404)
-    if current_user()["acting"] == "client":        # never in the client's words: the office would read it as the client's message and wait
+    if current_user().get("acting") == "client":        # never in the client's words: the office would read it as the client's message and wait
         abort(403)                                  # for an answer (check_access refused it already: common.ACTING_CLOSED)
     name, data = _upload()
     body = request.form.get("quick") or request.form.get("body", "")

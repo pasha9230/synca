@@ -426,7 +426,7 @@ def _tell_office(app, conn, card_id: int, stamp: str) -> None:
 
 def _clients_own_look() -> None:
     """«Колонки», «Вид 1 / Вид 2» are the client's own: working as the client changes none of them (user_prefs._not_own), and says so."""
-    if current_user()["acting"] == "client":
+    if current_user().get("acting") == "client":
         flash("Вид таблицы и фильтров — личная настройка клиента: в режиме «Работать как …» она не меняется.", "info")
 
 
@@ -437,7 +437,7 @@ def _tell_cancel(app, conn, card: dict, name: str, stamp: str) -> None:
         _send, _deliver, notify = routes_vk.channel(app, conn, stamp)
         base = (store.get_state(conn, "public_base") or "").rstrip("/")
         notify(order_manager.staff_card(conn, orders.get_card(conn, card["id"])),
-               shop_cart.cancel_message(card, name, base + "/orders/%d" % card["id"] if base else "", by=author() if current_user()["acting"] else ""))
+               shop_cart.cancel_message(card, name, base + "/orders/%d" % card["id"] if base else "", by=author() if current_user().get("acting") else ""))
     except Exception:
         current_app.logger.exception("the message about the cancel of the client's order %s failed", card["id"])
         orders.add_event(conn, card["id"], stamp, "оповещение", "notify", "Оповещение не отправлено: канал оповещений недоступен")

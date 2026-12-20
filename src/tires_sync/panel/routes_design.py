@@ -98,7 +98,7 @@ def work_as_choices(q: str = "") -> dict:
 
 def work_as_menu() -> dict:
     """The list of the office's menu: not while working as somebody (the bar's «Сменить» opens the page then)."""
-    return {} if current_user()["acting"] else work_as_choices()
+    return {} if current_user().get("acting") else work_as_choices()
 
 
 def register(app) -> None:
@@ -130,13 +130,13 @@ def register(app) -> None:
 
     def _start(key: str, value, detail: dict) -> None:
         """The session takes the mode; another one held ends first (the owner 2026-12-20: «переключение сразу»)."""
-        switched = bool(current_user()["acting"])
+        switched = bool(current_user().get("acting"))
         end_as_point(session["user"], "switch")
         session[key] = value
         g.pop("user_info", None)
         if switched or key != "as_point":
             session.pop("csrf", None)                                   # a page left open in another tab never acts as the next one
-        store.write_audit(get_conn(), now_iso(), session["user"], key + "_start", detail)
+        store.write_audit(get_conn(), now_iso(), session["user"], "as_point_start" if key == "as_point" else "as_client_start" if key == "as_client" else "as_driver_start", detail)
 
     def _own_perms() -> dict:
         return roles.perms_of(get_conn(), session["user"], current_app.config["AUTHOR"])

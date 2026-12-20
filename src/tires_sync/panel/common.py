@@ -212,7 +212,7 @@ def author() -> str:
         acting = current_user()
         if acting["as_point"] is not None:
             return as_point_author(get_conn(), acting["real_login"], acting["as_point_name"])
-        if acting["acting"]:
+        if acting.get("acting"):
             return store.actor(acting["login"])
     return user
 
@@ -785,7 +785,7 @@ def end_as_point(login: str, why: str) -> None:
             detail = dict({"point": value}, **({"name": row[0]} if row else {}), why=why)
         else:
             detail = {"login": str(value), "name": users.person_name(conn, str(value), "") or str(value), "why": why}
-        store.write_audit(conn, now_iso(), login, key + "_stop", detail)
+        store.write_audit(conn, now_iso(), login, "as_point_stop" if key == "as_point" else "as_client_stop" if key == "as_client" else "as_driver_stop", detail)
     if len(held) > 1 or "as_point" not in held:
         session.pop("csrf", None)                        # a page left open in another tab never acts for the next one
 
@@ -795,7 +795,7 @@ def own_logins(conn) -> set:
     lead 2026-11-02); the other people hear as usual, a chat they share too. The shared password is the owner's login of the alerts. Out of
     the mode: none."""
     user = current_user()
-    if not user["acting"]:
+    if not user.get("acting"):
         return set()
     from .. import order_notify
     found = {user["real_login"]}
@@ -839,7 +839,7 @@ def can_post(endpoint: str) -> bool:
         return True
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
-    if endpoint in ACTING_CLOSED and current_user()["acting"] in AS_SECTION:
+    if endpoint in ACTING_CLOSED and current_user().get("acting") in AS_SECTION:
         return False
     fn = functions.ENDPOINT_FN.get(endpoint)                # a function of «Роли и права» opens its forms to whoever sees the section
     if section is None or users.level(perms, section) < (users.VIEW if fn or endpoint in HUB_POSTS or (role == "point" and endpoint in VIEW_POSTS)
@@ -935,7 +935,7 @@ def check_access():
     if ended in AS_SECTION or (ended == "point" and request.method != "GET"):   # switched off meanwhile: nothing is done as oneself
         flash("Режим «Работать как …» закончился: %s больше не действует." % {"client": "клиент", "driver": "водитель"}.get(ended, "точка"), "error")
         return redirect("/")
-    if endpoint in ACTING_CLOSED and user["acting"] in AS_SECTION:
+    if endpoint in ACTING_CLOSED and user.get("acting") in AS_SECTION:
         abort(403)
     section = SECTION_OF.get(endpoint)
     if section is None:                                   # a page nobody gave a right to: closed

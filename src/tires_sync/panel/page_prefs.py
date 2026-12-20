@@ -94,7 +94,7 @@ def remember():
     if request.method != "GET" or not login or request.headers.get("X-Requested-With") == "fetch":
         return None
     from .common import current_user, get_conn
-    if current_user()["acting"]:                                     # the owner as a point: the saved filters are the office's, untouched
+    if current_user().get("acting"):                                     # the owner as a point: the saved filters are the office's, untouched
         return None
     posted = session.get(POSTED) == request.path                      # this GET is the redirect after a form (PRG), not a link of the page
     if posted:
