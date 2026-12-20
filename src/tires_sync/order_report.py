@@ -242,6 +242,10 @@ def handed_points(conn) -> tuple:
     from .order_merge import handed as merged_handed
     for new, source in merged_handed(conn).items():                                     # a merged order: once, if a source was handed over
         handed.setdefault(new, handed.get(source))
+    from .order_arrive import roots
+    for rest, first in roots(conn).items():                                             # a part that came later: the same client's one order
+        if first in handed:
+            handed.setdefault(rest, handed[first])
     from .oth_swap import fee_handed
     off, moved = fee_handed(conn)                                                       # the client changed on «На ОТХ» (oth_swap)
     for order_id, source in moved.items():
@@ -613,10 +617,16 @@ def _kpi(conn, handed: dict, rates: List[dict], by_point: Dict[int, List[dict]],
     closed: Dict[tuple, List[dict]] = {}                                        # point → [{order, day, tyres}]
     month_start = start[:8] + "01" if start else ""
     silent = point_arrival.late_sales(conn)                                     # 27–30.11 written later: not the points'
+    from .order_arrive import roots
+    one = roots(conn)                                                           # an order that came in parts is one order of the KPI
+    sold: Dict[int, list] = {}
     for note, first, tyres in conn.execute(
             "SELECT note, MIN(day), SUM(CASE WHEN day <= ? THEN pieces ELSE 0 END) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
             "%s GROUP BY note" % point_arrival._not_in(silent), (end or "9999-12-31", *sorted(silent))):
         order_id = _order_id(note)
+        got = sold.setdefault(one.get(order_id, order_id), [first, 0])
+        got[0], got[1] = min(got[0], first), got[1] + tyres
+    for order_id, (first, tyres) in sold.items():
         to = handed.get(order_id)
         if to is None or (end and first > end) or (month_start and first < month_start):
             continue

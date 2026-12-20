@@ -301,6 +301,14 @@ def _state(conn, card: dict) -> dict:
     lines = [{"lineId": i["id"], "goodsId": i["goods_id"], "article": i.get("code") or "", "name": i["name"], "qty": int(i["qty"]),
               "price": int(round(float(i["sale_unit"]))), "from": "point" if orders._from_oth(conn, i["id"]) else "supplier"}
              for i in card["items"]]
+    from . import order_arrive
+    parts = order_arrive.below(conn, card["id"])                       # «Получил частично»: the buyer's one order, with the part on the way
+    for rest, role in sorted(parts.items()):
+        if role not in ("cancel", "return", "oth"):
+            lines += [{"lineId": i["id"], "goodsId": i["goods_id"], "article": i.get("code") or "", "name": i["name"], "qty": int(i["qty"]),
+                       "price": int(round(float(i["sale_unit"]))), "from": "supplier"} for i in orders.get_card(conn, rest)["items"]]
+    if code == "at_point" and any(role in order_arrive.WAY for role in parts.values()):
+        code = "moving"                                                # not «можно забирать» until the rest comes
     numbered = any(str(card.get(k) or "").strip() for k in ("webmim_id", "webmim_number", "transfer_number"))
     state = {"id": card["id"], "siteOrderId": row[0] if row else "", "stage": {"code": code or "custom", "name": card["stage"]["name"]},
              "status": STATUS.get(code, "in_work"), "lines": lines, "total": sum(l["qty"] * l["price"] for l in lines),

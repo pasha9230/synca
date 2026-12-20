@@ -56,7 +56,7 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
     on a stage takes no place of the others); a step is taken (told = the step, compare-and-set) before it is sent, so two passes at once
     never send it twice; a failure gives the step back with one try more (TRIES in all, any failure)."""
     from datetime import datetime, timedelta
-    from . import message_texts, site_api
+    from . import message_texts, order_arrive, site_api
     done = {"sent": 0, "failed": 0, "skipped": 0}
     since = (datetime.fromisoformat(now[:19]) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
     conn.execute("UPDATE bot_order SET told = 0, tries = 0 WHERE order_id > 0 AND told > 0 AND order_id IN (SELECT c.id FROM order_card c "
@@ -77,6 +77,8 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
             conn.execute("UPDATE bot_order SET told = ?, tries = 0 WHERE token = ? AND told = ?", (rank, token, told))
             conn.commit()
             done["skipped"] += 1
+            continue
+        if rank == 2 and order_arrive.waiting(conn, order_id):     # a part came («Получил частично»): told when the rest comes
             continue
         if transport not in senders:
             senders[transport] = sender_for(transport)

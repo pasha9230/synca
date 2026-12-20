@@ -228,8 +228,13 @@ def counts(conn, login: str, month: str) -> Tuple[int, int]:
     """(orders, tyres) the client bought in the month by the program: the pieces of the live sales (not reversed) of its catalog orders
     priced by «Продаёт» (b2b_program_line; written on «Выполнено» / «Отправлен в ТК», the day of the sale); an order counts in the month
     of a sale of it with pieces."""
+    from .order_arrive import roots
     orders_n = tyres = 0
-    for ids in _order_sales(conn, login).values():
+    one = roots(conn)                                         # an order that came in parts («Получил частично») is one order
+    grouped: Dict[int, List[int]] = {}
+    for order_id, sales in _order_sales(conn, login).items():
+        grouped.setdefault(one.get(order_id, order_id), []).extend(sales)
+    for ids in grouped.values():
         got = 0
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
@@ -637,7 +642,9 @@ def month_orders(conn, login: str, month: str) -> dict:
         out.append(dict(view, id=order_id, status=state, counted=state != CANCELLED))
     live = [o for o in out if o["counted"]]
     price, rec, gain = sum(o["price"] for o in live), sum(o["rec"] for o in live), sum(o["gain"] for o in live)
-    return {"month": month, "orders": out, "count": len(live), "price": price, "rec": rec, "gain": gain,
+    from .order_arrive import roots
+    one = roots(conn)
+    return {"month": month, "orders": out, "count": len({one.get(o["id"], o["id"]) for o in live}), "price": price, "rec": rec, "gain": gain,
             "gain_pct": round(100.0 * gain / rec, 1) if rec else 0.0}
 
 

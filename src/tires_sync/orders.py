@@ -1786,6 +1786,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
         _start_reserve(conn, card, now, author)
     elif stage["code"] == "oth":
         _start_oth(conn, card, now, author)
+    if card["stage"].get("code") in ("placed", "moving") and stage["code"] not in ("placed", "moving"):
+        from . import order_arrive
+        order_arrive.released(conn, card_id, now, author)       # the rest of «Получил частично» came: the first part's reservation starts
     _leave_oth(conn, card, stage, now, author)
     was_code = card["stage"].get("code")
     if was_code in (RETURN_AGREE, RETURN_GIVEN) and stage["code"] in (RETURN_AGREE, RETURN_GIVEN):
