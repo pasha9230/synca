@@ -241,6 +241,11 @@ def _row_text(row: Row) -> str:
     return ", ".join(parts)
 
 
+def row_words(row: Row) -> str:
+    """A client's conditions of a brand in words: «как общие» (none of its own) or the own ones."""
+    return "как общие" if row == EMPTY else _row_text(row)
+
+
 def save_rows(conn, login: str, data: Dict[str, Row], now: str, author: str, commit: bool = True, whole: bool = False) -> dict:
     """Write a client's rows (checked against our % now; nothing written when refused). `whole`: the given rows are all of them; else only
     the brands given change (a brand left empty in a form loses its row: it is given as EMPTY). `commit=False`: the caller's transaction

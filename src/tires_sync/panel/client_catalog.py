@@ -129,6 +129,15 @@ def client_price(terms: Terms, offer) -> Optional[int]:
     return final_price(offer.base_price, PricingRule(pct, pct), offer.diameter, step=TENS)
 
 
+def own_price(terms: Terms, offer, price: int) -> Optional[int]:
+    """`price` (client_price) when it is made by the client's own % of a tyre we have no % of (the owner 2026-12-20: «Продаёт» sells such a
+    brand by that %, b2b_program.Pricer.price), else None."""
+    small = offer.diameter <= 17
+    our = terms.ours.get((offer.brand_key, getattr(offer.season, "value", offer.season)), (None, None))[0 if small else 1]
+    row = terms.rows.get(bare_brand(offer.brand_key))
+    return price if our is None and row is not None and row[1 if small else 3] else None
+
+
 def photo_token(secret, goods_id: str) -> str:
     """Our opaque name of a position's photo: no goods id, no code, no address of the supplier in it."""
     key = secret.encode() if isinstance(secret, str) else bytes(secret)
@@ -198,8 +207,8 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
             continue
         rec, guarded = None, False
         if program is not None:
-            got = program.price(offer)
-            if got is None:                                             # no Avito price of ours: nothing to give a discount from
+            got = program.price(offer, own_price(terms, offer, price))
+            if got is None:                                             # no Avito price of ours and no own % of the client
                 continue
             price, rec, guarded = got
         if brand not in labels:
