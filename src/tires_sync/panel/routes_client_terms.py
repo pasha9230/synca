@@ -83,16 +83,24 @@ def register(app) -> None:
             c.update(terms=ct.rows(conn, c["login"]), wh=ct.warehouses_text(ct.warehouses(conn, c["login"])))
         return render_template("users_clients.html", clients=clients, describe=ct.describe, **section_values(conn, "terms"))
 
-    def client_page(conn, login, status=200, typed=None, wanted=None):
+    def client_page(conn, login, status=200, typed=None, wanted=None, terms=None, checking=False):
+        """The tab «Условия»: one table brand × show × conditions (the owner 2026-12-20). `typed`: the form as it was sent; `checking`: with
+        «было → станет» of `wanted` (the choices) and `terms` (the conditions), and «Сохранить» that sends the same form."""
         from .routes_b2b_clients import card_values
         own, ours = ct.rows(conn, login), ct.active_ours(conn)
         choices = brand_choices(app, conn, own, cb.flags(conn, login))
         rows = rows_of(choices, ours, own, typed)
-        brands = cb.rows(conn, login, choices, wanted)
+        brands = cb.rows(conn, login, choices, wanted, terms)
         from .routes_users import _typed_wh
-        return render_template("users_client.html", rows=rows, typed=typed, wh=_typed_wh(typed, "", ct.warehouses(conn, login)),
-                               brands=brands, brand_states=cb.STATES, checking=wanted is not None,
-                               brand_changes=[b for b in brands if b["changed"]] if wanted is not None else [],
+        have_wh = ct.warehouses(conn, login)
+        wh = _typed_wh(typed, "", have_wh)
+        changed = [b for b in brands if b["changed"]] if checking else []
+        resend = [(name, value) for name, values in (typed.lists() if typed else ()) for value in values
+                  if name not in ("csrf", "step") and not name.startswith(cb.FIELD)]          # the choices: only the changed ones go on
+        return render_template("users_client.html", rows=rows, typed=typed, wh=wh, brands=brands, brand_shows={b["key"]: b for b in brands},
+                               brand_states=cb.STATES, checking=checking, brand_changes=changed,
+                               wh_change=(ct.warehouses_text(have_wh), ct.warehouses_text(wh)) if checking and tuple(wh) != tuple(have_wh) else None,
+                               resend=resend + [(cb.FIELD + b["key"], b["new"]) for b in changed if b["new"] != b["flag"]],
                                **card_values(conn, login, "terms")), status
 
     @app.route("/b2b/c/<login>/brands", methods=["POST"])
@@ -106,7 +114,7 @@ def register(app) -> None:
             flash(str(err), "error")
             return client_page(conn, login, 400)
         if request.form.get("step") != "save":
-            return client_page(conn, login, wanted=wanted)
+            return client_page(conn, login, wanted=wanted, checking=True)
         try:
             changes = cb.save(conn, login, wanted, now_iso(), author())
         except cb.BrandError as err:
@@ -125,17 +133,26 @@ def register(app) -> None:
     def users_client_save(login):
         conn = get_conn()
         login = _client_or_404(conn, login)
+        wanted = None
         try:
+            wanted = cb.parse(request.form)                    # the choices «Показывать» of the same table (none sent: none changed)
             data = parse_form(request.form)
             shown = ct.parse_warehouses(request.form)          # all read first, written in one transaction: a refusal changes nothing
             keys = {cc.bare_brand(k) for k in request.form.getlist("bk")}
+            data = dict({k: ct.EMPTY for k in keys if k}, **data)                               # an emptied brand: as ours
+            if request.form.get("step") == "check":            # «Проверить (было → станет)»: nothing is written
+                ct.check_rows({k: v for k, v in data.items() if v != ct.EMPTY}, ct.active_ours(conn))
+                return client_page(conn, login, typed=request.form, wanted=wanted, terms=data, checking=True)
             if shown is not None:
                 ct.set_warehouses(conn, login, shown, now_iso(), author(), commit=False)
-            ct.save_rows(conn, login, dict({k: ct.EMPTY for k in keys if k}, **data), now_iso(), author())   # an emptied brand: as ours
-        except ct.TermsError as err:
+            ct.save_rows(conn, login, data, now_iso(), author(), commit=False)
+            cb.save(conn, login, wanted, now_iso(), author())
+            conn.commit()
+        except (ct.TermsError, cb.BrandError) as err:
             conn.rollback()
-            flash(str(err), "field:" + err.field if err.field else "error")
-            return client_page(conn, login, 400, request.form)
+            field = getattr(err, "field", "")
+            flash(str(err), "field:" + field if field else "error")
+            return client_page(conn, login, 400, request.form, wanted)
         flash("Условия клиента %s сохранены." % login, "ok")
         return redirect("/b2b/c/%s/terms" % login)
 

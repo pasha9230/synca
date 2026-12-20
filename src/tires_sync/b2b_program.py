@@ -544,9 +544,14 @@ class Pricer:
         floor = floor_of(mim, self.earn_pct(offer), self.guard_pct)
         return {"rec": int(rec), "floor": floor} if int(rec) < floor else None
 
-    def price(self, offer) -> Optional[Tuple[int, int, bool]]:
-        """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program)."""
+    def price(self, offer, own: Optional[int] = None) -> Optional[Tuple[int, int, bool]]:
+        """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program). `own`: the price
+        by the client's own % of a brand we have no % of (client_catalog.own_price; the owner 2026-12-20): it is the price then, with no
+        level's discount, never below the purchase."""
         rec, supplier = self._priced(offer)
+        if own is not None and (rec is None or supplier):
+            least = _up_to_tens(Decimal(str(offer.base_price)))
+            return max(int(own), least), max(int(own), least), int(own) < least
         if supplier:                       # a brand with no condition: the supplier's price, no level's discount; the guard still acts
             floor = floor_of(float(offer.base_price), self.earn_pct(offer), self.guard_pct)
             return (max(int(rec), floor), max(int(rec), floor), floor > int(rec))
