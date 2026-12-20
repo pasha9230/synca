@@ -2,33 +2,17 @@
 {% block title %}Условия · {{ card.name or login }} · Tires Sync{% endblock %}
 {% block content %}
 {% include "_b2b_client_head.html" %}
-{% set bro = not can_post("client_brands_save") %}
-<section class="card" id="brands" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Бренды клиента</h3></div><div class="card-body stack" data-client-brands>
-<p class="small muted" style="margin:0">Можно показать этому клиенту бренд, выключенный в канале «<a href="/settings/channels/b2b">Панель клиента (B2B)</a>» или в общих настройках, или скрыть включённый. Меняется только этот клиент: другие клиенты, каналы и цены Авито не меняются. «Показывать» без нашего % — цена поставщика (или свой % клиента из таблицы ниже). Своё условие по бренду (% клиента) — в таблице «Свой % по брендам» ниже.</p>
-{% if checking %}<div class="alert {% if brand_changes %}alert--warn{% else %}alert--info{% endif %}" data-brand-preview>
-{% if brand_changes %}<b>Было → станет ({{ brand_changes|length }}):</b><ul style="margin:4px 0 0;padding-left:18px">{% for b in brand_changes %}<li data-brand-change="{{ b.key }}"><b>{{ b.label }}</b>: {{ brand_states[b.flag] }} → {{ brand_states[b.new] }}; клиент {{ b.sees_word }} → <b>{{ b.will_word }}</b></li>{% endfor %}</ul>
-{% if not bro %}<form method="post" action="/b2b/c/{{ login }}/brands" class="row" style="gap:var(--s-3);margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="save">{% for b in brand_changes %}<input type="hidden" name="flag:{{ b.key }}" value="{{ b.new }}">{% endfor %}<button class="btn btn--primary">Сохранить</button><a class="btn btn--link-gray" href="/b2b/c/{{ login }}/terms#brands">Отмена</a></form>{% endif %}
-{% else %}Изменений нет.{% endif %}</div>{% endif %}
-{% if not bro %}<form method="post" action="/b2b/c/{{ login }}/brands#brands" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="check">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<div class="row" style="gap:var(--s-3);align-items:center;flex-wrap:wrap"><input class="input" type="search" data-brand-filter="client-brand-flags" placeholder="Найти бренд" aria-label="Найти бренд" style="max-width:260px">
-<span class="small muted">Своих решений: {{ brands|selectattr("flag")|list|length }}</span></div>
-<div class="table-wrap" style="border:1px solid var(--gray-200);border-radius:8px"><table class="table" id="client-brand-flags">
-<thead><tr><th>Бренд</th><th>В канале «Панель клиента»</th><th>Для этого клиента</th><th>Клиент видит</th></tr></thead><tbody>
-{% for b in brands %}<tr data-name="{{ (b.label ~ ' ' ~ b.key)|lower }}" data-brand-flag="{{ b.key }}"{% if b.flag %} class="is-selected"{% endif %}><td class="strong">{{ b.label }}</td>
-<td class="small">{% if b.channel %}<span class="badge badge--ok">вкл</span>{% else %}<span class="badge badge--neutral">выкл</span>{% endif %} {{ b.channel_word }}</td>
-<td><select class="select" name="flag:{{ b.key }}" aria-label="{{ b.label }}: для этого клиента">{% for k, label in brand_states.items() %}<option value="{{ k }}"{% if b.new == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
-<td class="small">{% if b.sees %}✓{% else %}—{% endif %} {{ b.sees_word }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Брендов в выгрузке нет.</td></tr>{% endfor %}
-</tbody></table></div>
-{% if not bro %}<div class="row"><button class="btn btn--secondary">Проверить (было → станет)</button></div></form>{% else %}</fieldset>{% endif %}
-</div></section>
-<section class="card card-body stack">
-<h3 style="margin:0">Склады и свой % по брендам</h3>
-<p class="small muted" style="margin:0">Склады клиента и свой % по брендам (своё условие); рядом — наш % сейчас. Пусто — как у нас.</p>
+{# One table brand × show × conditions (the owner 2026-12-20): «Проверить» shows «было → станет», «Сохранить» there writes it #}
 {% set ro = not can_post("users_client_save") %}
-{% if not ro %}<form method="post" action="/b2b/c/{{ login }}/terms" class="stack">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<section class="card" id="brands"><div class="card-head"><h3>Бренды клиента: показ и условия</h3></div><div class="card-body stack" data-client-brands>
+<p class="small muted" style="margin:0">У каждого бренда: показывать ли его этому клиенту и на каких условиях. Пустые поля — как общие. Меняется только этот клиент: другие клиенты, канал «<a href="/settings/channels/b2b">Панель клиента (B2B)</a>» и цены Авито не меняются.</p>
+{% if checking %}<div class="alert {% if brand_changes or wh_change %}alert--warn{% else %}alert--info{% endif %}" data-brand-preview>
+{% if brand_changes or wh_change %}<b>Было → станет ({{ brand_changes|length + (1 if wh_change else 0) }}):</b><ul style="margin:4px 0 0;padding-left:18px">{% if wh_change %}<li>Склады: {{ wh_change[0] }} → <b>{{ wh_change[1] }}</b></li>{% endif %}{% for b in brand_changes %}<li data-brand-change="{{ b.key }}"><b>{{ b.label }}</b>: {% if b.flag != b.new %}{{ brand_states[b.flag] }} → {{ brand_states[b.new] }}; {% endif %}{% if b.terms != b.new_terms %}условия: {{ b.terms }} → <b>{{ b.new_terms }}</b>; {% endif %}клиент: {{ b.sees_word }}{% if b.sees_word != b.will_word %} → <b>{{ b.will_word }}</b>{% endif %}</li>{% endfor %}</ul>
+{% if not ro %}<form method="post" action="/b2b/c/{{ login }}/terms#brands" class="row" style="gap:var(--s-3);margin-top:var(--s-2)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="save">{% for name, value in resend %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button class="btn btn--primary">Сохранить</button><a class="btn btn--link-gray" href="/b2b/c/{{ login }}/terms#brands">Отмена</a></form>{% endif %}
+{% else %}Изменений нет.{% endif %}</div>{% endif %}
+{% if not ro %}<form method="post" action="/b2b/c/{{ login }}/terms" class="stack">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
 {% with prefix = "" %}{% include "_client_warehouses.html" %}{% endwith %}
 {% with rows = rows, table_id = "client-brands", prefix = "" %}{% include "_client_brands.html" %}{% endwith %}
-<div class="row"><button class="btn btn--primary">Сохранить</button></div>
-{% if not ro %}</form>{% else %}</fieldset>{% endif %}
-</section>
+{% if not ro %}<div class="row"><button class="btn btn--primary" name="step" value="check">Проверить (было → станет)</button></div></form>{% else %}</fieldset>{% endif %}
+</div></section>
 {% endblock %}

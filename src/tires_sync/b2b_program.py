@@ -549,14 +549,22 @@ class Pricer:
         floor = floor_of(mim, self.earn_pct(offer), self.guard_pct)
         return {"rec": int(rec), "floor": floor} if int(rec) < floor else None
 
-    def price(self, offer) -> Optional[Tuple[int, int, bool]]:
-        """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program)."""
+    def price(self, offer, own: Optional[int] = None) -> Optional[Tuple[int, int, bool]]:
+        """(the client's price, the recommended price, the guard acted) or None (no Avito price: not sold by the program). `own`: the price
+        by the client's own % of a brand we have no % of (client_catalog.own_price; the owner 2026-12-20): it is the price where Avito gives
+        none, with no level's discount, never below the purchase. An Avito price of ours (the account's own brand) stays the first."""
         rec, supplier = self._priced(offer)
+        mine = None
+        if own is not None:
+            least = _up_to_tens(Decimal(str(offer.base_price)))
+            mine = max(int(own), least), max(int(own), least), int(own) < least
+            if rec is None or supplier:
+                return mine
         if supplier:                       # a brand with no condition: the supplier's price, no level's discount; the guard still acts
             floor = floor_of(float(offer.base_price), self.earn_pct(offer), self.guard_pct)
             return (max(int(rec), floor), max(int(rec), floor), floor > int(rec))
         got = program_price(rec, float(offer.base_price or 0), self.pct, self.earn_pct(offer), self.guard_pct)
-        return None if got is None else (got[0], int(rec), got[1])
+        return mine if got is None else (got[0], int(rec), got[1])
 
 
 def below_floor(conn, offers, today: str, limit: int = 50) -> dict:

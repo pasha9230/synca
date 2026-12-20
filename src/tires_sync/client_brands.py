@@ -78,27 +78,34 @@ def in_channel(key: str, view) -> Tuple[bool, str]:
     return False, "нет нашего % (выключен в общих настройках)"
 
 
-def effect(key: str, view, flag: str, own_abs: bool) -> Tuple[bool, str]:
-    """(the client sees it, the word) — the very rule of client_catalog.client_price, said in words."""
+OWN_WORD = "показывается по своему % клиента"
+
+
+def effect(key: str, view, flag: str, own: Tuple[bool, bool]) -> Tuple[bool, str]:
+    """(the client sees it, the word) — the very rule of client_catalog.client_price, said in words. `own`: the client has its own
+    absolute % up to R17, from R18."""
     off, plus, ours = view
     if flag == "off":
         return False, "скрыт для клиента"
+    if any(own) and (flag == "on" or key not in off):
+        if all(own):
+            return True, OWN_WORD
+        other = "наш %" if key in ours else "цена поставщика" if flag == "on" or key in plus else "не показывается"
+        return True, "%s %s; %s — %s" % ((OWN_WORD, "до R17", "от R18", other) if own[0] else (OWN_WORD, "от R18", "до R17", other))
     if flag == "on":
         if key in ours:
             return True, "показывается, наш % (сезоны без нашего % — нет)"
-        return True, "показывается по своему % клиента" if own_abs else "показывается по цене поставщика"
+        return True, "показывается по цене поставщика"
     if key in off:
         return False, "не показывается (выключен в канале)"
     if key in ours or key in plus:
         return True, in_channel(key, view)[1].replace("включён", "показывается", 1)
-    if own_abs:
-        return True, "показывается по своему % клиента"
     return False, "не показывается (нет нашего %)"
 
 
-def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[Dict[str, str]] = None) -> List[dict]:
-    """The table «Бренды клиента»: per brand (bare key, label) the channel's word, the client's choice (or `wanted`, the form being
-    checked) and what the client sees."""
+def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[Dict[str, str]] = None, terms: Optional[dict] = None) -> List[dict]:
+    """The table «Бренды клиента»: per brand (bare key, label) the channel's word, the client's choice and conditions (or `wanted` and
+    `terms` — client_terms rows by the bare key —, the form being checked) and what the client sees."""
     from . import client_terms
     view = channel_view(conn)
     have = flags(conn, login)
@@ -106,14 +113,15 @@ def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[
     out = []
     for key, label in choices:
         row = own.get(key, client_terms.EMPTY)
-        own_abs = bool(row[1] or row[3])
+        row_new = terms.get(key, row) if terms is not None else row
         flag = have.get(key, "")
         new = wanted.get(key, flag) if wanted is not None else flag
         shown, word = in_channel(key, view)
-        sees, sees_word = effect(key, view, flag, own_abs)
-        will, will_word = effect(key, view, new, own_abs)
+        sees, sees_word = effect(key, view, flag, (row[1], row[3]))
+        will, will_word = effect(key, view, new, (row_new[1], row_new[3]))
         out.append({"key": key, "label": label, "channel": shown, "channel_word": word, "flag": flag, "new": new,
-                    "sees": sees, "sees_word": sees_word, "will": will, "will_word": will_word, "changed": new != flag})
+                    "sees": sees, "sees_word": sees_word, "will": will, "will_word": will_word, "terms": client_terms.row_words(row), "new_terms": client_terms.row_words(row_new),
+                    "changed": new != flag or row_new != row})
     return out
 
 
