@@ -137,24 +137,32 @@ def test_a_partner_made_an_operator_loses_the_mode(b):
     assert partner.get("/shop").status_code == 302 and mode(partner) == {}
 
 
-def test_the_rights_are_never_more_than_ones_own(b):
+def test_the_partner_works_as_the_client_and_never_more_than_own(b):
+    """The partner as is: the client's buttons work (its orders section is «менять»); «B2B» is only ever «смотреть» for a partner."""
     conn = b["conn"]
-    from tires_sync.panel.common import SECTION_OF
-    assert SECTION_OF["b2b_page"] in users.SECTIONS and SECTION_OF["deliveries_page"] in users.SECTIONS
-    under = SECTION_OF["b2b_page"]
-    conn.execute("UPDATE panel_user_role SET perms = ? WHERE login = 'zaman1'", (json.dumps({"sections": {under: 1}}),))
-    conn.commit()
     partner = b["app"].test_client()
     sign_in(partner, conn, "zaman1")
     key = keys(page(b["buyer"]))[0]
-    assert start(partner, "client", "buyer").status_code == 302 and partner.get("/shop").status_code == 200
-    assert add(partner, key).status_code == 403 and shop_cart.cart(conn, "buyer") == {}        # looks at «B2B» only: looks here too
-    conn.execute("UPDATE panel_user_role SET perms = ? WHERE login = 'zaman1'", (json.dumps({"sections": {under: 0}}),))
-    conn.commit()
-    assert partner.get("/shop").status_code == 302 and mode(partner) == {}                       # no «B2B»: no client either
-    assert start(partner, "client", "buyer").status_code == 400
+    assert start(partner, "client", "buyer").status_code == 302
+    assert add(partner, key).status_code == 302 and shop_cart.cart(conn, "buyer") == {"77001": 2}
+    card_id = int(re.search(r"/shop/orders/(\d+)", checkout(partner).headers["Location"]).group(1))
+    assert orders.get_card(conn, card_id)["created_by"].endswith(" за клиента «Шиномонтаж «Круг»»")
+    for perms, opens, edits in (({"sections": {"orders": 1}}, True, False), ({"sections": {"orders": 0}}, False, False),
+                                ({"sections": {"users": 0}}, False, False)):
+        conn.execute("UPDATE panel_user_role SET perms = ? WHERE login = 'zaman1'", (json.dumps(perms),))
+        conn.commit()
+        tok_of(partner)
+        got = partner.get("/shop")
+        assert (got.status_code == 200) is opens, perms
+        if opens:
+            assert add(partner, key).status_code == 403 and shop_cart.cart(conn, "buyer") == {}       # looks at the orders only: looks here too
+        else:
+            assert got.headers["Location"] == "/" and mode(partner) == {} and start(partner, "client", "buyer").status_code == 400
+            conn.execute("UPDATE panel_user_role SET perms = '' WHERE login = 'zaman1'")
+            conn.commit()
+            start(partner, "client", "buyer")
     info = users.get_role(conn, "buyer")
-    got = roles.as_other(roles.perms_of(conn, "owner", "owner"), conn, info, "shop", under)
+    got = roles.as_other(roles.perms_of(conn, "owner", "owner"), conn, info, "shop", "orders")
     assert got["sections"] == roles.effective(conn, info)["sections"] and got["rights"] <= roles.effective(conn, info)["rights"]
 
 
@@ -438,3 +446,29 @@ def test_the_issue_and_the_fee_kept_name_the_person(tmp_path, monkeypatch):
     assert conn.execute("SELECT sender FROM order_command_log ORDER BY at DESC LIMIT 1").fetchone()[0] == "панель клиента: " + who
     authors = {r[0] for r in conn.execute("SELECT author FROM order_event WHERE order_id = ?", (card,))}
     assert who in authors and "buyer" not in authors
+
+
+def test_without_the_right_money_no_drivers_panel(d):
+    """The driver's panel shows the money of the runs: the right «деньги» of the office's «Доставки» (review 2026-12-20)."""
+    conn, app = d["conn"], d["app"]
+    users.add_user(conn, "zaman1", PASSWORD, NOW, role="partner")
+    conn.execute("UPDATE panel_user_role SET perms = ? WHERE login = 'zaman1'", (json.dumps({"rights": {"money": 0}}),))
+    conn.commit()
+    partner = app.test_client()
+    sign_in(partner, conn, "zaman1")
+    assert start(partner, "driver", "drv1").status_code == 400 and mode(partner) == {}
+    assert 'action="/as-driver"' not in partner.get("/orders").get_data(as_text=True)
+    conn.execute("UPDATE panel_user_role SET perms = '' WHERE login = 'zaman1'")
+    conn.commit()
+    assert start(partner, "driver", "drv1").status_code == 302 and partner.get("/driver").status_code == 200
+
+
+def test_a_point_deleted_meanwhile_does_not_take_the_press(b):
+    conn, boss = b["conn"], b["boss"]
+    other = conn.execute("INSERT INTO point (name) VALUES ('Гамма')").lastrowid
+    conn.commit()
+    start(boss, "point", other)
+    conn.execute("DELETE FROM point WHERE id = ?", (other,))
+    conn.commit()
+    r = post(boss, "/shop/cart/add", "tok", key="x")
+    assert r.status_code == 302 and r.headers["Location"] == "/" and mode(boss) == {}

@@ -689,7 +689,9 @@ def current_user() -> dict:
 AS_POINT_ROLES = frozenset({"owner", "partner"})
 AS_POINT_PAGES = frozenset({"as_point_start", "as_point_stop", "as_client_start", "as_driver_start", "work_as_page"})
 MODES = {"as_point": "point", "as_client": "client", "as_driver": "driver"}       # the key of the session: the role it gives
-AS_SECTION = {"client": ("shop", "b2b_page"), "driver": ("driver", "deliveries_page")}     # their panel; the office's page of the same things
+# their panel; the office's page one must see to have the mode; the office's section that caps their rights (a client's orders are orders:
+# the section «B2B» is «users», only ever «смотреть» but for the owner — review 2026-12-20). A driver's panel shows money: the right «деньги»
+AS_SECTION = {"client": ("shop", "b2b_page", "orders"), "driver": ("driver", "deliveries_page", "orders")}
 # what is the client's or the driver's own even so: the password and the words of the chat (the reason is said on the page)
 ACTING_CLOSED = frozenset({"account_password_page", "account_password", "shop_msgr_send"})
 
@@ -716,7 +718,10 @@ def acting_people(conn, role: str, login=None) -> list:
 
 def acting_level(own_perms: dict, role: str) -> int:
     """The person's own level of the office's section the panel of `role` belongs to: 0 — they may not work as one."""
-    return users.level(own_perms, SECTION_OF[AS_SECTION[role][1]])
+    _panel, page, under = AS_SECTION[role]
+    if not users.level(own_perms, SECTION_OF[page]) or (role == "driver" and "money" not in own_perms["rights"]):
+        return 0
+    return users.level(own_perms, under)
 
 
 def acting_person(conn, real_role: str, own_perms: dict, role: str, login):
@@ -757,9 +762,9 @@ def _enter(user: dict, key: str) -> bool:
     if person is None:
         return False
     info = users.get_role(conn, person["login"])
-    section, page = AS_SECTION[role]
+    section, _page, under = AS_SECTION[role]
     user.update(login=person["login"], role=role, point_id=info["point_id"], display_name=info["display_name"], role_id=info.get("role_id"),
-                perms=roles.as_other(perms, conn, info, section, SECTION_OF[page]), acting=role, acting_name=person["name"])
+                perms=roles.as_other(perms, conn, info, section, under), acting=role, acting_name=person["name"])
     g.acting_author = {person["login"]: acting_author(conn, login, ACTING_MARKS[1 if role == "client" else 2], person["name"])}     # store.actor
     return True
 
@@ -926,8 +931,9 @@ def check_access():
         if user["real_role"] not in AS_POINT_ROLES:       # of the person, not the point's they work as); «Выйти» always open to them
             abort(403)
         return None
-    if g.get("acting_ended") in AS_SECTION:               # the client or the driver was switched off meanwhile: nothing is done as oneself
-        flash("Режим «Работать как …» закончился: %s больше не действует." % ("клиент" if g.acting_ended == "client" else "водитель"), "error")
+    ended = g.get("acting_ended")
+    if ended in AS_SECTION or (ended == "point" and request.method != "GET"):   # switched off meanwhile: nothing is done as oneself
+        flash("Режим «Работать как …» закончился: %s больше не действует." % {"client": "клиент", "driver": "водитель"}.get(ended, "точка"), "error")
         return redirect("/")
     if endpoint in ACTING_CLOSED and user["acting"] in AS_SECTION:
         abort(403)

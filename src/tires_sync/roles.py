@@ -202,7 +202,7 @@ def as_point(own: dict, conn=None) -> dict:
 def as_other(own: dict, conn, info: dict, section: str, under: str) -> dict:
     """«Работать как клиент / как водитель» (2026-12-20): the rights of that person (effective(info)), never more than one's own: `section`,
     the panel of a client or of a driver that nobody of the office has, is capped by one's own level of `under`, the office's section of
-    the same things («B2B», «Доставки»); the rights are the common ones only."""
+    the same things (the orders: common.AS_SECTION); the rights are the common ones only."""
     theirs = effective(conn, info)
     mine = dict(own["sections"])
     mine[section] = mine.get(under, users.NONE)
