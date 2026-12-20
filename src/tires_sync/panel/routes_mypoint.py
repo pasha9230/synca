@@ -27,7 +27,7 @@ from flask import abort, current_app, flash, g, jsonify, redirect, render_templa
 
 from .. import message_texts, point_notify
 from .. import order_prepay
-from .. import order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
+from .. import order_arrive, order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
 from . import income_view
 from .common import author, current_user, get_conn, has_right, login_required, own_point
 from .routes_design import point_page
@@ -342,6 +342,11 @@ def _sale_url(card_id, point_id, back: str) -> str:
 def _partial_url(card_id, point_id) -> str:
     """The window of «Частично» (order_partial, №78): the point chosen (the owner, the partner)."""
     return "/my-point/%d/partial" % card_id + ("?p=%d" % point_id if own_point() is None else "")
+
+
+def _arrive_url(card_id, point_id) -> str:
+    """The window of «Получил частично» (order_arrive)."""
+    return "/my-point/%d/partial-arrive" % card_id + ("?p=%d" % point_id if own_point() is None else "")
 
 
 def _rub(value: float) -> str:
@@ -691,6 +696,7 @@ def register(app) -> None:
                                        and not order_oth.agreeing(conn, card) and not order_oth.given_back(conn, card["id"])),
                           "sale_url": _sale_url(card["id"], point_id, "/my-point?tab=oth") if card.get("oth_record") and code == "oth" else "",     # the window (ТЗ part D)
                           "partial_url": _partial_url(card["id"], point_id) if code == "at_point" and order_partial.why_not(conn, card) is None else "",   # №78
+                          "arrive_url": _arrive_url(card["id"], point_id) if code in mgr.ARRIVE_FROM and order_arrive.why_not(conn, card) is None else "",
                           "took": reserve.took_open(conn, card),      # «Клиент пишет, что забрал заказ…» (the owner 2026-11-12)
                           "asked": reserve.question_open(conn, card, now),     # «Подробнее» is no longer the VK text: point_lines (2026-11-09)
                           "oth_asked": order_oth.question_open(conn, card), "to_agree": order_oth.to_agree(conn, card),
@@ -1015,6 +1021,58 @@ def register(app) -> None:
         conn.commit()
         point_log.record(conn, now, author(), point_id, "partial_issued", card["id"], outcome)     # «История точки»
         flash("Заказ №%s — выдано частично, заказ закрыт. Остаток — заказ №%d на «%s»." % (mgr.label(card), new, orders.stage_name(conn, "oth")), "info")
+        return redirect(back)
+
+    @app.route("/my-point/<int:card_id>/partial-arrive", methods=["GET", "POST"])
+    @login_required
+    def mypoint_partial_arrive(card_id):
+        """«Получил частично» (order_arrive, the owner 2026-12-20): how many tyres of each position came; the rest stays on the way."""
+        conn = get_conn()
+        point_id = _point_id(conn)
+        card = _own_card(conn, card_id, point_id)
+        back = _back(point_id)
+        why = order_arrive.why_not(conn, card)
+        if why:
+            flash(why, "error")
+            return redirect(back)
+
+        def window(form, error):
+            return render_template("partial_arrive.html", card=card, label=mgr.label(card), lines=order_partial.held(card), form=form, error=error,
+                                   token=secrets.token_hex(12), p=point_id if own_point() is None else None, back=back)
+        if request.method == "GET":
+            return window({}, "")
+        form = request.form
+        token = str(form.get("token") or "").strip()[:64]
+        if not re.fullmatch(r"[0-9a-f]{24}", token):
+            flash("Не отмечено: обновите страницу.", "error")
+            return redirect(back)
+        now = local_iso()
+        claimed = conn.execute("INSERT OR IGNORE INTO order_command_log (message_id, at, sender, word, order_id, outcome) VALUES (?,?,?,?,?,'обрабатывается')",
+                               ("page-" + token, now, "панель: %s" % author(), "получил частично", card["id"]))
+        conn.commit()
+        if claimed.rowcount != 1:
+            flash("Это уже отмечено.")
+            return redirect(back)
+        from .. import finance_recipients
+        came = {line["item_id"]: form.get("qty_%d" % line["item_id"], "") for line in order_partial.held(card)}
+        try:
+            new = order_arrive.arrive(conn, card["id"], came, now, author(), names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
+            error = ""
+        except orders.OrderError as err:
+            error = str(err)
+        except Exception:                                                        # the press must not stay «обрабатывается»
+            conn.rollback()
+            current_app.logger.exception("«Рабочее место»: the partial arrival of order %s failed", card_id)
+            error = "Не получилось отметить приезд. Напишите администратору."
+        if error:
+            conn.execute("DELETE FROM order_command_log WHERE message_id = ?", ("page-" + token,))
+            conn.commit()
+            return window(form, error), 400
+        outcome = "приехала часть: остаток в пути — заказ №%d" % new
+        conn.execute("UPDATE order_command_log SET outcome = ? WHERE message_id = ?", (outcome, "page-" + token))
+        conn.commit()
+        point_log.record(conn, now, author(), point_id, "partial_arrived", card["id"], outcome)     # «История точки»
+        flash("Заказ №%s: приехавшие шины на точке, остаток остался в «Едут»." % mgr.label(card), "info")
         return redirect(back)
 
     def _partial_window(card, point_id, back, form, error):

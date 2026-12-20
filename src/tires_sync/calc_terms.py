@@ -378,8 +378,15 @@ def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str, pricing
 
 
 def order_day(conn, card: dict) -> str:
-    """The day the terms are taken on: the WebMIM invoice of the order, else the day it was made."""
+    """The day the terms are taken on: the WebMIM invoice of the order, else the day it was made. The rest of an order that came in parts
+    (order_arrive): the day of the client's one order."""
     from .order_sheet import _invoice_day
+    from .order_arrive import root_of
+    first = root_of(conn, card["id"]) if card.get("id") else None
+    if first and first != card["id"]:
+        row = conn.execute("SELECT id, created_at, webmim_id, webmim_number FROM order_card WHERE id = ?", (first,)).fetchone()
+        if row:
+            card = dict(zip(("id", "created_at", "webmim_id", "webmim_number"), row))
     try:
         invoice = _invoice_day(conn, card)
     except Exception:                    # the order's money line must never break the card

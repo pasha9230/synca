@@ -272,8 +272,13 @@ def months(conn, login: str, s: Optional[dict] = None) -> List[dict]:
     s = s or settings(conn)
     login = users.normalize(login)
     per: Dict[str, dict] = {}
-    for (order_id,) in conn.execute("SELECT order_id FROM b2b_referral WHERE login = ? AND order_id IS NOT NULL", (login,)):
-        for month, pieces in _sold(conn, order_id).items():
+    from .order_arrive import below
+    for (order_id,) in conn.execute("SELECT order_id FROM b2b_referral WHERE login = ? AND order_id IS NOT NULL", (login,)).fetchall():
+        sold = _sold(conn, order_id)
+        for rest in below(conn, order_id):                         # the part that came later («Получил частично»): the same handed client
+            for month, pieces in _sold(conn, rest).items():
+                sold[month] = sold.get(month, 0) + pieces
+        for month, pieces in sold.items():
             got = per.setdefault(month, {"tyres": 0, "orders": []})
             got["tyres"] += pieces
             got["orders"].append({"id": int(order_id), "tyres": pieces})

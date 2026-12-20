@@ -17,7 +17,7 @@ from ..amounts import parse_amount
 from ..avito import AvitoClient
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
-from .. import order_partial as order_partial_store
+from .. import order_arrive, order_partial as order_partial_store
 from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
@@ -1954,6 +1954,7 @@ def register(app) -> None:
             back_ask=_back_ask(card),
             arrived_untold=_arrived_untold(conn, card),
             chain=order_chain.others(conn, card_id),
+            arrive_lines=order_arrive.lines(conn, card_id) if own_point() is None else [],     # «Получил частично» (2026-12-20)
             partial_btn=own_point() is None and can_post("order_partial_issue") and order_partial_store.why_not(conn, card) is None,   # №78
             merge_into=order_merge_store.into(conn, card_id), merge_ref=order_merge_store.is_ref(conn, card_id), merge_sources=order_merge_store.sources(conn, card_id),
             merge_why=order_merge_store.why_not_unmerge(conn, card_id) if order_merge_store.is_target(conn, card_id) else None,

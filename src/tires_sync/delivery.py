@@ -417,6 +417,35 @@ def mark_delivered(conn, delivery_id, now: str, author: str) -> None:
     conn.execute("UPDATE delivery SET status = 'delivered', done_at = ? WHERE id = ?", (now, int(delivery_id)))
 
 
+def split_row(conn, order_id: int, rest: int, came: int, total: int, now: str, author: str) -> None:
+    """«Получил частично» (order_arrive.arrive, in its transaction; pressed by the point or by the driver at the stop): the row of the run
+    that carried the order is delivered, the rest stays with the driver — a row «Забрал» of the same day («В машине», «На водителе»): he
+    delivers it later, else it is late and goes to «Нужно отвезти» as any order. An order on no run: the rest is simply on the way."""
+    r = conn.execute("SELECT id, day, driver, position FROM delivery WHERE order_id = ? AND removed_at = '' AND status IN ('planned', 'picked', "
+                     "'partial') ORDER BY day DESC, id DESC LIMIT 1", (int(order_id),)).fetchone()
+    if r is None:
+        return
+    conn.execute("UPDATE delivery SET status = 'delivered', done_at = ?, note = ? WHERE id = ?", (now, "выгружено %d из %d, остаток — заказ №%d" % (
+        came, total, rest), r[0]))
+    conn.execute("INSERT INTO delivery (day, driver, order_id, position, status, note, picked_at, created_at, created_by) VALUES (?,?,?,?,'picked',?,?,?,?)",
+                 (r[1], r[2], rest, r[3], "Остаток заказа №%d" % order_id, now, now, author))
+    orders.add_event(conn, rest, now, author, "field", "Доставка: остаток у водителя %s" % driver_name(conn, r[2]))
+
+
+def partial_unload(conn, driver: str, stop: dict, delivery_id, came: Dict, now: str, author: str, names=None) -> int:
+    """«Выгрузил часть» at a point (the owner 2026-12-20): the point's «Получил частично» made by the driver. Returns the order of the rest."""
+    from . import order_arrive
+    if stop["kind"] == "client":
+        raise DeliveryError("У клиента по адресу отметьте «Клиент взял часть».")
+    r = next((x for x in stop["rows"] if x["id"] == int(delivery_id)), None)
+    if r is None or r["status"] not in OPEN or r.get("deleted"):
+        raise DeliveryError("Этот заказ уже отмечен: обновите страницу.")
+    try:
+        return order_arrive.arrive(conn, r["order_id"], came, now, author, names=names)
+    except orders.OrderError as err:
+        raise DeliveryError(str(err)) from None
+
+
 def mark_partial(conn, driver: str, stop: dict, note, now: str, author: str) -> int:
     """«Частично / не принял»: only a mark with the driver's words and an alert to the office; the stage and the money stay. Not committed."""
     note = _note(note)
@@ -597,6 +626,8 @@ def alerts(conn, today: str) -> List[dict]:
                 continue
             kind, text = "car", "%s: остаток в машине с %s — не оставлен на ОТХ точки" % (who, _ru(r["day"]))
         else:
+            if orders.get_card(conn, r["order_id"])["stage"].get("code") in ("at_point", "done", "shipped"):     # marked without the driver: it is there
+                continue
             kind, text = "late", "%s, рейс %s: заказ не доставлен (%s)" % (who, _ru(r["day"]), STATUSES[r["status"]].lower())
         out.append({"id": r["id"], "kind": kind, "title": ALERT_TITLES[kind], "text": text, "order_id": r["order_id"], "day": r["day"],
                     "at": r["done_at"] or r["picked_at"] or r["created_at"]})

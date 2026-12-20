@@ -1240,7 +1240,12 @@ def compute(conn, start: str, end: str) -> dict:
             for v in a["versions"])) for a in ordered if a["versions"]) + ". Дни до даты делятся по прежним долям, с неё — по новым.")
     total = {k: round(sum(a[k] for a in ordered), 2) for k in ("revenue", "profit", "own", "points", "common", "adjust", "net")}
     total.update(sold=sold_all, pay=pay_all)
-    return {"start": start, "end": end, "accounts": ordered, "total": total, "people": people,
+    # the drivers' own money spent on the runs (the owner 2026-12-20): given back with the closing, out of Касса; the expense is counted
+    # above already, so nobody's share nor result changes (closed: money_cash.closed_refunds)
+    # nothing to give back with a period closed already (its own snapshot says what it gave; a debt left goes with the next closing)
+    gone = conn.execute("SELECT 1 FROM finance_period WHERE start_day <= ? AND end_day >= ? LIMIT 1", (end, end)).fetchone()
+    driver_refund = [] if gone else money_cash.drivers_refund(conn, end)
+    return {"start": start, "driver_refund": driver_refund, "end": end, "accounts": ordered, "total": total, "people": people,
             "members": [dict(m, role_name=ROLES[m["role"]]) for m in data["members"]],
             "expenses": lines, "expenses_total": round(sum(l["amount"] for l in lines), 2),
             "by_kind": {"account": round(sum(a["own"] for a in ordered), 2), "points": round(points_total, 2), "common": round(common_total, 2)},
@@ -1261,6 +1266,10 @@ def todo(result: float) -> str:
     if result >= 0:
         return "получает из оборота %s ₽" % "{:,}".format(rounded).replace(",", " ")
     return "отдаёт в оборот %s ₽" % "{:,}".format(rounded).replace(",", " ")
+
+
+def refund_line(r: dict) -> str:
+    return "Возместить водителю %s: %s" % (r["name"], _money(r["amount"]))
 
 
 # ---- closing a period -------------------------------------------------------------------------------------------------------------------
@@ -1291,7 +1300,8 @@ def close_period(conn, start, end, now: str, author: str) -> int:
     cur = conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?,?,?,?,?)",
                        (start, end, json.dumps(result, ensure_ascii=False), now, author))
     _event(conn, now, author, "split", cur.lastrowid, "close", "Период %s–%s закрыт: %s" % (
-        _ru_day(start), _ru_day(end), "; ".join("%s — %s" % (p["name"], p["todo"]) for p in result["people"])))
+        _ru_day(start), _ru_day(end), "; ".join(["%s — %s" % (p["name"], p["todo"]) for p in result["people"]]
+                                                + [refund_line(r) for r in result["driver_refund"]])))
     return int(cur.lastrowid)
 
 
@@ -1378,6 +1388,9 @@ def act_book(result: dict, title: str = ""):
         cell.font = bold
     for cell in ws[ws.max_row][1:]:
         cell.number_format = money
+    for r in result.get("driver_refund") or []:                   # «Возместить водителю» (2026-12-20): from the turnover, beside the split
+        ws.append([_cell("Возместить водителю %s (расходы рейсов из своих)" % r["name"]), r["amount"]])
+        ws.cell(ws.max_row, 2).number_format = money
     ws.append(["Проверка: доли = чистая прибыль", "ок" if result.get("check") is not None and abs(result["check"]) < 1 else "не сходится"])
     ws.append([])
     for l in result.get("leftovers", []):

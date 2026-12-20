@@ -21,7 +21,10 @@ from . import orders
 TAG = "Частично продан"
 KEY = "partial_issue:%d"            # app_state: the order given in part → {"rest", "given", "total", "at", "by"}
 REST_KEY = "partial_rest:%d"        # app_state: the order of the rest → {"from", "pieces", "at", "by"}
+ARRIVE_REST_KEY = "partial_arrive_rest:%d"     # the same of «Получил частично» (order_arrive, the owner 2026-12-20): the rest is on the way
 NOTE_GIVEN = "Купили часть заказа: выдано %d шт из %d, остаток %d шт на ОТХ (заказ №%d)"   # «Примечание» of the Google table (appended)
+NOTE_CAME = "Приехало частями: %d шт из %d, ещё %d шт — заказ №%d"     # order_arrive (the owner 2026-12-20)
+NOTE_LATER = "Остаток заказа №%s: %d шт приезжают отдельно"
 NOTE_REST = "Остаток заказа №%s: %d шт на ОТХ"
 ALL_GIVEN = "Клиент забрал все шины: нажмите «Выдал»."
 NONE_GIVEN = "Клиент не забрал ни одной шины: это не частичная выдача (отказ — кнопка «ОТКАЗ»)."
@@ -94,7 +97,13 @@ def _prepay_why(conn, card: dict) -> Optional[str]:
     return None
 
 
-def _move_prepay(conn, card: dict, new: int, now: str, author: str, names) -> Optional[float]:
+ISSUE_WORDS = {"none": "У выданных шин нет цены продажи: впишите цену в заказе, затем частичная выдача.", "what": "Частичная выдача",
+               "kept": "выданные", "moved": "которые клиент не забрал"}
+ARRIVE_WORDS = {"none": "У приехавших шин нет цены продажи: впишите цену в заказе, затем «Получил частично».", "what": "Приехало частично",
+                "kept": "приехавшие", "moved": "которые ещё едут"}
+
+
+def _move_prepay(conn, card: dict, new: int, now: str, author: str, names, words: dict = ISSUE_WORDS) -> Optional[float]:
     """The prepayment over the tyres given (the owner 2026-12-14) goes to the order of the rest: the order keeps the sum of its tyres, the
     rest gets the part over it with the same way; «Перевод на карту»: its row of «Получено на карту» is split in two of the same day and
     receiver (ДДС: the same money, never twice). Inside the caller's transaction. Returns the sum moved; None: nothing to move."""
@@ -105,7 +114,7 @@ def _move_prepay(conn, card: dict, new: int, now: str, author: str, names) -> Op
     if over < order_prepay.CENT:
         return None
     if kept < order_prepay.CENT:
-        raise PartialError("У выданных шин нет цены продажи: впишите цену в заказе, затем частичная выдача.")
+        raise PartialError(words["none"])
     was = order_prepay.get(conn, card["id"])
     rest_sum = order_prepay.order_sum(conn, new)
     whole = abs(over - rest_sum) < order_prepay.CENT
@@ -127,10 +136,10 @@ def _move_prepay(conn, card: dict, new: int, now: str, author: str, names) -> Op
                  "ON CONFLICT(order_id) DO UPDATE SET way = excluded.way, receiver = excluded.receiver, receipt_id = excluded.receipt_id, "
                  "full = excluded.full, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                  (new, was["way"], was["receiver"] if receipt else "", receipt, int(whole), now, author))
-    orders.add_event(conn, card["id"], now, author, "field", "Частичная выдача: предоплата %s ₽ из %s ₽ — за выданные шины; %s ₽ перенесено "
-                     "в заказ остатка №%d" % (order_prepay.rub(kept), order_prepay.rub(paid), order_prepay.rub(over), new))
-    orders.add_event(conn, new, now, author, "field", "Предоплата %s ₽ перенесена из заказа №%s (за шины, которые клиент не забрал)%s" % (
-        order_prepay.rub(over), label, ", %s" % order_prepay.WAYS[was["way"]].lower() if was["way"] in order_prepay.WAYS else ""))
+    orders.add_event(conn, card["id"], now, author, "field", "%s: предоплата %s ₽ из %s ₽ — за %s шины; %s ₽ перенесено "
+                     "в заказ остатка №%d" % (words["what"], order_prepay.rub(kept), order_prepay.rub(paid), words["kept"], order_prepay.rub(over), new))
+    orders.add_event(conn, new, now, author, "field", "Предоплата %s ₽ перенесена из заказа №%s (за шины, %s)%s" % (
+        order_prepay.rub(over), label, words["moved"], ", %s" % order_prepay.WAYS[was["way"]].lower() if was["way"] in order_prepay.WAYS else ""))
     return over
 
 
@@ -138,7 +147,8 @@ def origins(conn) -> Dict[int, int]:
     """The order of a rest → the order it was split off first (through rests of rests): ДДС counts the prepayment moved to a rest as the
     first order's (finance_dds: made before the counting began → in the balances typed, never a row of its own)."""
     step = {}
-    for key, value in conn.execute("SELECT key, value FROM app_state WHERE key LIKE 'partial_rest:%'"):
+    for key, value in conn.execute("SELECT key, value FROM app_state WHERE key LIKE 'partial_rest:%' "
+                                   "OR key LIKE 'partial_arrive_rest:%'"):
         try:
             got = json.loads(value)
             step[int(key.split(":", 1)[1])] = int(got["from"])
@@ -154,7 +164,7 @@ def origins(conn) -> Dict[int, int]:
     return out
 
 
-def _given(card: dict, given: Dict) -> Dict[int, int]:
+def _given(card: dict, given: Dict, none: str = NONE_GIVEN, whole: str = ALL_GIVEN) -> Dict[int, int]:
     """Position → the pieces the client took, checked against the order (every position of the order; one not sent: all of it)."""
     lines = {line["item_id"]: line["qty"] for line in held(card)}
     out = {}
@@ -171,14 +181,29 @@ def _given(card: dict, given: Dict) -> Dict[int, int]:
     if unknown:
         raise PartialError("Такой позиции в заказе нет: обновите страницу.")
     if sum(out.values()) == 0:
-        raise PartialError(NONE_GIVEN)
+        raise PartialError(none)
     if sum(out.values()) == sum(lines.values()):
-        raise PartialError(ALL_GIVEN)
+        raise PartialError(whole)
     return out
 
 
 def _columns(conn) -> List[str]:
     return [r[1] for r in conn.execute("PRAGMA table_info(order_item)") if r[1] not in ("id", "order_id", "qty")]
+
+
+def cut(conn, card: dict, new: int, rest: Dict[int, int], lines: Dict[int, dict]) -> List[str]:
+    """`rest` (position → pieces) leaves the order for the order `new`: copies of the positions with their purchase and price. Not committed.
+    Returns the positions moved, in words."""
+    columns = _columns(conn)
+    names = []
+    for item_id, pieces in rest.items():
+        if conn.execute("UPDATE order_item SET qty = qty - ? WHERE id = ? AND order_id = ? AND qty >= ?",
+                        (pieces, item_id, card["id"], pieces)).rowcount != 1:
+            raise PartialError("Позицию только что изменили: обновите страницу.")
+        conn.execute("INSERT INTO order_item (order_id, qty, %s) SELECT ?, ?, %s FROM order_item WHERE id = ?" % (
+            ", ".join(columns), ", ".join(columns)), (new, pieces, item_id))
+        names.append("%s × %d" % (lines[item_id]["name"], pieces))
+    return names
 
 
 def _add_tag(conn, card_id: int) -> None:
@@ -231,15 +256,7 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
                      "delivery_time = ?, updated_at = ? WHERE id = ?",     # the day the tyres came by: «Выполнено» of a sale from «На ОТХ» needs it
                      (name, phone, card.get("webmim_number") or "", card.get("transfer_number") or "", card.get("delivery_date") or "",
                       card.get("delivery_time") or "", now, new))
-        columns = _columns(conn)
-        names = []
-        for item_id, pieces in rest.items():
-            if conn.execute("UPDATE order_item SET qty = qty - ? WHERE id = ? AND order_id = ? AND qty >= ?",
-                            (pieces, item_id, card["id"], pieces)).rowcount != 1:
-                raise PartialError("Позицию только что изменили: обновите страницу.")
-            conn.execute("INSERT INTO order_item (order_id, qty, %s) SELECT ?, ?, %s FROM order_item WHERE id = ?" % (
-                ", ".join(columns), ", ".join(columns)), (new, pieces, item_id))
-            names.append("%s × %d" % (lines[item_id]["name"], pieces))
+        names = cut(conn, card, new, rest, lines)
         gave = ["%s × %d" % (lines[i]["name"], n) for i, n in parts.items() if n]
         # the fee of the point: the order's arrival is its pieces given now; the rest has an arrival of its own (point_arrival)
         came = conn.execute("SELECT arrived_at FROM order_arrival WHERE order_id = ? AND arrived_at != '' AND undone_at IS NULL AND none_at IS NULL",
@@ -311,7 +328,7 @@ def of(conn, card_id: int) -> Optional[dict]:
 
 def given_items(conn, card_id: int) -> set:
     """The positions of an order given in part (order_sheet.followed: their rows take the pieces given, not the old count)."""
-    if _state(conn, KEY % int(card_id)) is None:
+    if _state(conn, KEY % int(card_id)) is None and _state(conn, "partial_arrive:%d" % int(card_id)) is None:
         return set()
     return {r[0] for r in conn.execute("SELECT id FROM order_item WHERE order_id = ?", (int(card_id),))}
 
@@ -324,6 +341,12 @@ def sheet_note(conn, card_id: int) -> str:
     if rest and str(rest.get("from", "")).isdigit():
         row = conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (int(rest["from"]),)).fetchone()
         out.append(NOTE_REST % ((row[0] if row and row[0] else rest["from"]), int(rest.get("pieces") or 0)))
+    came = _state(conn, ARRIVE_REST_KEY % int(card_id))          # «Получил частично» (order_arrive): the rest, the order that came in part
+    if came and str(came.get("from", "")).isdigit():
+        row = conn.execute("SELECT webmim_number FROM order_card WHERE id = ?", (int(came["from"]),)).fetchone()
+        out.append(NOTE_LATER % ((row[0] if row and row[0] else came["from"]), int(came.get("pieces") or 0)))
+    for r in (_state(conn, "partial_arrive:%d" % int(card_id)) or {}).get("rests") or []:
+        out.append(NOTE_CAME % (int(r["came"]), int(r["total"]), int(r["total"]) - int(r["came"]), int(r["rest"])))
     given = _state(conn, KEY % int(card_id))
     if given and str(given.get("rest", "")).isdigit():
         out.append(NOTE_GIVEN % (int(given.get("given") or 0), int(given.get("total") or 0),

@@ -242,6 +242,10 @@ def handed_points(conn) -> tuple:
     from .order_merge import handed as merged_handed
     for new, source in merged_handed(conn).items():                                     # a merged order: once, if a source was handed over
         handed.setdefault(new, handed.get(source))
+    from .order_arrive import roots
+    for rest, first in roots(conn).items():                                             # a part that came later: the same client's one order
+        if first in handed:
+            handed.setdefault(rest, handed[first])
     from .oth_swap import fee_handed
     off, moved = fee_handed(conn)                                                       # the client changed on «На ОТХ» (oth_swap)
     for order_id, source in moved.items():
@@ -613,10 +617,16 @@ def _kpi(conn, handed: dict, rates: List[dict], by_point: Dict[int, List[dict]],
     closed: Dict[tuple, List[dict]] = {}                                        # point → [{order, day, tyres}]
     month_start = start[:8] + "01" if start else ""
     silent = point_arrival.late_sales(conn)                                     # 27–30.11 written later: not the points'
+    from .order_arrive import roots
+    one = roots(conn)                                                           # an order that came in parts is one order of the KPI
+    sold: Dict[int, list] = {}
     for note, first, tyres in conn.execute(
             "SELECT note, MIN(day), SUM(CASE WHEN day <= ? THEN pieces ELSE 0 END) FROM sale WHERE source = 'order' AND reversed_at IS NULL "
             "%s GROUP BY note" % point_arrival._not_in(silent), (end or "9999-12-31", *sorted(silent))):
         order_id = _order_id(note)
+        got = sold.setdefault(one.get(order_id, order_id), [first, 0])
+        got[0], got[1] = min(got[0], first), got[1] + tyres
+    for order_id, (first, tyres) in sold.items():
         to = handed.get(order_id)
         if to is None or (end and first > end) or (month_start and first < month_start):
             continue
@@ -816,7 +826,7 @@ def webmim_prices(conn, card_ids) -> Dict[int, Dict[str, float]]:
     pairs: Dict[str, List[int]] = {}
     orders: Dict[int, dict] = {}
     elsewhere = webmim_match.made_elsewhere(conn, WEBMIM_SERVER)           # a test order made by the button is never a live one
-    from . import oth_sale
+    from . import order_arrive, oth_sale
     elsewhere |= oth_sale.borrowed_ids(conn)                               # the number of tyres from OTH: the WebMIM order is the first order's
     for cid, webmim_id, webmim_number in conn.execute("SELECT id, webmim_id, webmim_number FROM order_card WHERE webmim_id != '' OR webmim_number != ''"):
         if cid in elsewhere:
@@ -827,7 +837,7 @@ def webmim_prices(conn, card_ids) -> Dict[int, Dict[str, float]]:
             orders[cid] = order
     out: Dict[int, Dict[str, float]] = {}
     for cid, order in orders.items():
-        if cid not in card_ids or len(pairs[order["id"]]) > 1:
+        if cid not in card_ids or len(order_arrive.families(conn, pairs[order["id"]])) > 1:     # the parts of one order: one
             continue
         seen: Dict[str, set] = {}
         for row in order.get("items") or []:
