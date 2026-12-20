@@ -395,6 +395,9 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
         return dispute(point, "нет номера заказа", "О каком заказе речь? Напишите номер заказа сразу после слова, например: «%s 123456», "
                                                     "или ответьте на сообщение о заказе." % (word or "приехал"))
     found = find_orders(conn, number) if written else find_named(conn, number)
+    if len(found) > 1:
+        from . import order_arrive
+        found = order_arrive.meant(conn, found, BUILTIN.get(word, ((), None))[1])
     own = conn.execute("SELECT id, webmim_number FROM order_card WHERE id = ? AND point_id = ? AND webmim_number != ''",
                        (number, point["id"])).fetchone() if written and not found else None
     if own:                                            # the panel's number of the point's own order, known by its WebMIM one (the owner 2026-10-23)
@@ -1047,7 +1050,9 @@ def tell_client_arrived(conn, card_id, deliver: Optional[Deliver], now: str, who
     stay at the point each. Every «приехал» of a point comes here (the command, the button of «Рабочее место», the owner's confirmation), and
     «Шины уже на точке» of an order whose tyres all come from «На ОТХ» (its `body`: the template without «№{webmim_number}» when it has none).
     An order to another city (order_intercity): the client does not come, nothing to the client."""
-    from . import order_intercity
+    from . import order_arrive, order_intercity
+    if order_arrive.waiting(conn, card_id):                    # a part came, the rest is on the way: told once, when it comes (2026-12-20)
+        return False, order_arrive.WAITING_NOTE
     if order_intercity.is_on(conn, card_id):
         note_arrival(conn, card_id, who, now, False)
         return False, "Заказ в другой город: клиенту «можно забирать» не отправляется. Отдайте шины с этикетками курьеру ТК."
