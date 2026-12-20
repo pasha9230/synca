@@ -95,11 +95,18 @@ def register(app) -> None:
         have_wh = ct.warehouses(conn, login)
         wh = _typed_wh(typed, "", have_wh)
         changed = [b for b in brands if b["changed"]] if checking else []
-        resend = [(name, value) for name, values in (typed.lists() if typed else ()) for value in values
-                  if name not in ("csrf", "step") and not name.startswith(cb.FIELD)]          # the choices: only the changed ones go on
+        wh_changed = checking and tuple(wh) != tuple(have_wh)
+        resend = [("wh_sent", "1")] + [("wh", n) for n in wh] if wh_changed else []
+        # «Сохранить» sends only what «было → станет» lists: what another administrator saved meanwhile is not written over
+        touched = {b["key"] for b in changed if b["terms"] != b["new_terms"]}
+        for i, key in enumerate(typed.getlist("bk") if typed and touched else ()):
+            if cc.bare_brand(key) in touched:
+                n = sum(1 for name, _v in resend if name == "bk")
+                resend.append(("bk", key))
+                resend += [("%s_%d" % (f, n), typed.get("%s_%d" % (f, i), "")) for f in ("ms", "ml", "s", "l") if "%s_%d" % (f, i) in typed]
         return render_template("users_client.html", rows=rows, typed=typed, wh=wh, brands=brands, brand_shows={b["key"]: b for b in brands},
                                brand_states=cb.STATES, checking=checking, brand_changes=changed,
-                               wh_change=(ct.warehouses_text(have_wh), ct.warehouses_text(wh)) if checking and tuple(wh) != tuple(have_wh) else None,
+                               wh_change=(ct.warehouses_text(have_wh), ct.warehouses_text(wh)) if wh_changed else None,
                                resend=resend + [(cb.FIELD + b["key"], b["new"]) for b in changed if b["new"] != b["flag"]],
                                **card_values(conn, login, "terms")), status
 

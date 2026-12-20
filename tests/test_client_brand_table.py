@@ -102,10 +102,43 @@ def test_a_wrong_value_writes_neither_the_show_nor_the_conditions(tmp_path):
 
 
 def test_the_words_of_the_table_follow_the_price(tmp_path):
-    app, buyer, conn, _ = make_shop(tmp_path, role=(None, None), rows_of=[("laufenn", 12, True, None, False)])
+    app, buyer, conn, _ = make_shop(tmp_path, role=(None, None), rows_of=[("laufenn", 12, True, 12, True)])
     word = lambda: {b["key"]: b["sees_word"] for b in cb.rows(conn, "buyer", [("laufenn", "LAUFENN"), ("ikon tyres", "IKON")])}
     assert word() == {"laufenn": "показывается по своему % клиента", "ikon tyres": "не показывается (нет нашего %)"}
     channels.set_offs(conn, channels.B2B, {"brands": {"LAUFENN"}}, NOW, "owner")
     assert word()["laufenn"] == "не показывается (выключен в канале)" and prices(page(buyer)) == []
     cb.save(conn, "buyer", {"laufenn": "on"}, NOW, "owner")
     assert word()["laufenn"] == "показывается по своему % клиента" and prices(page(buyer)) == [3740]
+
+
+def test_the_save_keeps_what_another_administrator_saved_meanwhile(tmp_path):
+    app, _buyer, conn, _ = make_shop(tmp_path)
+    owner = owner_of(app)
+    data = main_form(page(owner, TERMS))
+    data["s_%d" % index(data, "laufenn")], data["step"] = ["25"], ["check"]
+    save = next(f for f in forms_of(owner.post(TERMS, data=data).get_data(as_text=True)) if ("step", "save") in f["fields"])
+    ct.save_rows(conn, "buyer", {"ikon tyres": (7, False, None, False)}, NOW, "other")
+    before = ct.warehouses(conn, "buyer")
+    sent = {}
+    for name, value in save["fields"]:
+        sent.setdefault(name, []).append(value)
+    assert owner.post(TERMS, data=sent).status_code == 302
+    assert set(ct.rows(conn, "buyer")) == {"ikon tyres", "laufenn"} and ct.warehouses(conn, "buyer") == before
+
+
+def test_an_own_percent_of_one_diameter_is_said_so(tmp_path):
+    _app, _buyer, conn, _ = make_shop(tmp_path, role=(None, None), rows_of=[("laufenn", 12, True, None, False)])
+    word = lambda: cb.rows(conn, "buyer", [("laufenn", "LAUFENN")])[0]["sees_word"]
+    assert word() == "показывается по своему % клиента до R17; от R18 — не показывается"
+    cb.save(conn, "buyer", {"laufenn": "on"}, NOW, "owner")
+    assert word().endswith("от R18 — цена поставщика")
+
+
+def test_the_price_of_avito_stays_the_first_and_one_below_the_purchase_gives_way(tmp_path, monkeypatch):
+    from tires_sync import b2b_program as bp
+    _app, buyer, conn, _ = make_shop(tmp_path, role=(None, None), rows_of=[("laufenn", 12, True, None, False)])
+    switch_on(conn)
+    monkeypatch.setattr(bp.Pricer, "_priced", lambda self, offer: (5000, False))
+    assert prices(page(buyer)) == [4850]                                                       # 5 000 − the level's 3 %, as before
+    monkeypatch.setattr(bp, "program_price", lambda *a: None)
+    assert prices(page(buyer)) == [3740]
