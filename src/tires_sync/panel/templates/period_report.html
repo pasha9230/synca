@@ -58,6 +58,7 @@
 {% if key != "adjust" or s.total.adjust %}<tr{% if key == "net" %} style="font-weight:600"{% endif %}><td>{{ label }}</td>{% for a in s.accounts %}<td>{{ val(kind_, a[key]) }}</td>{% endfor %}<td>{{ val(kind_, s.total[key]) }}</td></tr>{% endif %}{% endfor %}</tbody></table></div>
 <div class="table-x"><table class="table" style="margin-top:var(--s-3)"><thead><tr><th>Кто</th><th>Доля прибыли</th><th>Вернуть расходы</th><th>На руках</th><th>Итог</th><th>Что сделать</th></tr></thead><tbody>
 {% for p in s.people %}<tr data-person="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td><b class="{{ 'text-ok' if p.result >= 0 else 'text-err' }}">{{ p.result|money }}</b></td><td>{{ p.todo }}</td></tr>{% endfor %}</tbody></table></div>
+{% for d in s.driver_refund or [] %}<p class="small" data-driver-refund="{{ d.key }}">{{ "Возместили" if closed else "Возместить" }} водителю {{ d.name }}: <b>{{ d.amount|money }}</b> <span class="muted">— расходы рейсов из своих; уже в расходах периода, доли не меняются.</span></p>{% endfor %}
 {% for p in s.problems %}<p class="text-err small">{{ p }}</p>{% endfor %}{% for n in s.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
 {% endif %}</div></section>
 

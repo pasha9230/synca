@@ -49,7 +49,7 @@ def _split_now(conn, start: str, end: str):
     from .. import finance_split
     try:
         found = finance_split.compute(conn, start, end)
-        return {"people": found["people"], "problems": found.get("problems") or []}
+        return {"people": found["people"], "problems": found.get("problems") or [], "drivers": found.get("driver_refund") or []}
     except (finance.FinanceError, ValueError):
         return None
 
@@ -68,6 +68,7 @@ def page_data(conn, start: str, end: str, step: str = "week") -> dict:
     split = _split_now(conn, start, end)
     people = split["people"] if split else None
     back = [p for p in (people or []) if p["back"] >= 0.01]
+    back += [{"name": "водителю %s" % d["name"], "back": d["amount"]} for d in (split["drivers"] if split else [])]   # given back with the closing
     from .. import money_refund                                    # «Вернули клиенту»: the open sums of each row of «Должны кассе»
     refund_open: dict = {}
     for x in money_refund.open_sums(conn, main):

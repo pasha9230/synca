@@ -41,6 +41,7 @@
 {% for p in people %}<div class="tile {{ 'tile--ok' if p.result >= 0 else 'tile--err' }}" data-person="{{ p.id }}"><span class="tile-label">{{ p.name }}</span><span class="tile-value" data-result>{{ p.result|money }}</span>
 <span class="tile-sub"><strong>{{ p.todo }}</strong><br>доля {{ p.share|money }} + вернуть {{ p.back|money }} − на руках {{ p.hand|money }}</span></div>{% endfor %}
 </div>
+{% for r in result.driver_refund or [] %}<p class="small" style="margin:var(--s-3) 0 0" data-driver-refund="{{ r.key }}">{{ "Возместили" if snapshot else "Возместить" }} водителю {{ r.name }}: <strong>{{ r.amount|money }}</strong> <span class="muted">— расходы рейсов из своих. Они уже в расходах, доли не меняются; {{ "долг кассы погашен закрытием" if snapshot else "закрытие периода погасит этот долг кассы" }}.</span></p>{% endfor %}
 <div class="row small" style="gap:var(--s-5);flex-wrap:wrap;margin-top:var(--s-3)">
 <span>Прибыль с продаж <strong>{{ result.total.profit|money }}</strong></span>
 <span>Расходы до раздела <strong>{{ result.expenses_total|money }}</strong></span>
