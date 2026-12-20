@@ -726,7 +726,12 @@ def merged(results: List[dict], start: str, end: str) -> dict:
     total = {k: round(sum(a[k] for a in accounts.values()), 2) for k in SUM_ACC}
     by_kind = {k: round(sum(r["by_kind"][k] for r in results), 2) for k in ("account", "points", "common")}
     first = results[-1]
-    return {"start": start, "end": end, "accounts": list(accounts.values()), "total": total, "people": list(people.values()),
+    repaid: Dict[str, dict] = {}                                # «Возместить водителю» of every closed period (2026-12-20)
+    for r in results:
+        for d in r.get("driver_refund") or []:
+            got = repaid.setdefault(d["key"], dict(d, amount=0.0))
+            got["amount"] = round(got["amount"] + d["amount"], 2)
+    return {"start": start, "end": end, "driver_refund": list(repaid.values()), "accounts": list(accounts.values()), "total": total, "people": list(people.values()),
             "members": first["members"], "expenses": [e for r in results for e in r["expenses"]],
             "expenses_total": round(sum(r["expenses_total"] for r in results), 2), "by_kind": by_kind, "advances": [], "leftovers": [],
             "ignored": [], "batches": [], "panel_points": {}, "problems": [], "check": 0.0,
@@ -927,6 +932,9 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
             c.font, c.fill = bold, head
         for p in split["people"]:
             ws.append([cell(p["name"]), p["result"], p["todo"]])
+            ws.cell(ws.max_row, 2).number_format = money
+        for d in split.get("driver_refund") or []:
+            ws.append([cell("Водитель %s" % d["name"]), d["amount"], "возместить расходы рейсов"])
             ws.cell(ws.max_row, 2).number_format = money
     if closed:
         ws.append([])
