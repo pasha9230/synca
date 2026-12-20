@@ -25,13 +25,13 @@
 {% include "_shop_money.html" %}
 {% include "_shop_referral.html" %}
 {% include "_shop_notices.html" %}
-<section class="card card-body" id="password">
+{% if not current_user().acting %}<section class="card card-body" id="password">
 <h2>Пароль</h2>
 <form method="post" action="/account/password" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Текущий пароль</span><input class="input" type="password" name="old" required autocomplete="current-password"></label>
 <label class="field"><span class="label">Новый пароль</span><input class="input" type="password" name="new" required minlength="10" autocomplete="new-password"><span class="hint">Не короче 10 знаков.</span></label>
 <label class="field"><span class="label">Повторите новый</span><input class="input" type="password" name="new2" required minlength="10" autocomplete="new-password"></label>
 <div><button class="btn btn--secondary">Сменить пароль</button></div>
-</form></section>
+</form></section>{% endif %}
 </div>
 {% endblock %}

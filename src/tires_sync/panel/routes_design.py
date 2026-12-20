@@ -1,12 +1,13 @@
 """The base of the new design (the owner 2026-11-02, base-plan): «Новый вид» — per role group (клиент, точка, офис) off / at the owner's
-only / at everybody's, kept in app_state ui_new.<group>; body.ui-new switches the style «Строгий» on. And «Работать как точка» for the
-owner and the partner: the topbar's list of points, the session's as_point, «Выйти» (the rules of the mode are in common.current_user)."""
+only / at everybody's, kept in app_state ui_new.<group>; body.ui-new switches the style «Строгий» on. And «Работать как …» for the
+owner and the partner: the menu's list of the points, the B2B clients and the driver, the session's mode, «Выйти» (the rules of the mode
+are in common.current_user)."""
 from __future__ import annotations
 
-from flask import abort, flash, g, redirect, render_template, request, session
+from flask import abort, current_app, flash, g, make_response, redirect, render_template, request, session
 
-from .. import order_points as points, store
-from .common import AS_POINT_ROLES, acting_point, author, current_user, end_as_point, get_conn, now_iso
+from .. import order_points as points, roles, store
+from .common import AS_POINT_ROLES, acting_level, acting_people, acting_person, acting_point, author, current_user, end_as_point, get_conn, now_iso
 
 UI_GROUPS = {"client": "Клиент", "point": "Точка", "office": "Офис: партнёр, менеджер чатов, наблюдатель"}
 UI_STATES = {"off": "Выкл", "owner_only": "Только у администратора", "all": "У всех"}
@@ -69,16 +70,39 @@ def stage_color(color, new: bool) -> str:
     return "var(--stage-%s)" % STAGE_TOKENS.get(str(color or "").strip().upper(), "other")
 
 
-def as_point_choices() -> list:
-    """The points of the topbar's «Работать как точка»: the owner and the partner only, never while working as a point."""
+CLIENTS_SHOWN = 200             # the clients in the list at most: the rest by the search
+CLIENTS_SEARCH = 8              # more clients than this: the field of the search
+
+
+def work_as_choices(q: str = "") -> dict:
+    """«Работать как …» of the menu and of its page: {"points", "clients", "clients_n", "more", "search", "drivers", "driver", "b2b"} — the
+    owner and the partner only, what each may work as (common.acting_level); {} for anybody else."""
     user = current_user()
-    if user["real_role"] not in AS_POINT_ROLES or user["as_point"] is not None:
-        return []
-    return points.list_points(get_conn())
+    if user["real_role"] not in AS_POINT_ROLES:
+        return {}
+    conn = get_conn()
+    own = roles.perms_of(conn, user["real_login"], current_app.config["AUTHOR"])
+    out = {"points": points.list_points(conn), "b2b": bool(acting_level(own, "client")), "driver": bool(acting_level(own, "driver")),
+           "clients": [], "clients_n": 0, "more": 0, "search": False, "drivers": [], "q": q}
+    if out["b2b"]:
+        found = acting_people(conn, "client")
+        out["search"] = len(found) > CLIENTS_SEARCH
+        needle = " ".join(str(q or "").split()).casefold()[:60]
+        if needle:
+            found = [c for c in found if needle in (c["name"] + " " + c["login"]).casefold()]
+        out.update(clients=found[:CLIENTS_SHOWN], clients_n=len(found), more=max(0, len(found) - CLIENTS_SHOWN))
+    if out["driver"]:
+        out["drivers"] = acting_people(conn, "driver")
+    return out
+
+
+def work_as_menu() -> dict:
+    """The list of the office's menu: not while working as somebody (the bar's «Сменить» opens the page then)."""
+    return {} if current_user().get("acting") else work_as_choices()
 
 
 def register(app) -> None:
-    app.jinja_env.globals.update(ui_new=ui_new, point_new=point_new, office_new=office_new, as_point_choices=as_point_choices)
+    app.jinja_env.globals.update(ui_new=ui_new, point_new=point_new, office_new=office_new, work_as_menu=work_as_menu)
 
     def stage_color_filter(color):                       # {{ stage.color|stage_color }}: ui_new() once per request (a list: a row each)
         if "ui_new_page" not in g:
@@ -104,23 +128,59 @@ def register(app) -> None:
             return redirect("/ui-new")
         return render_template("ui_new.html", groups=UI_GROUPS, states=UI_STATES, current={g: ui_state(conn, g) for g in UI_GROUPS})
 
+    def _start(key: str, value, detail: dict) -> None:
+        """The session takes the mode; another one held ends first (the owner 2026-12-20: «переключение сразу»)."""
+        switched = bool(current_user().get("acting"))
+        end_as_point(session["user"], "switch")
+        session[key] = value
+        g.pop("user_info", None)
+        if switched or key != "as_point":
+            session.pop("csrf", None)                                   # a page left open in another tab never acts as the next one
+        store.write_audit(get_conn(), now_iso(), session["user"], "as_point_start" if key == "as_point" else "as_client_start" if key == "as_client" else "as_driver_start", detail)
+
+    def _own_perms() -> dict:
+        return roles.perms_of(get_conn(), session["user"], current_app.config["AUTHOR"])
+
     @app.route("/as-point", methods=["POST"])
     def as_point_start():
         user = current_user()
         if user["real_role"] not in AS_POINT_ROLES:                     # check_access refused it already; twice for a right
             abort(403)
-        if user["as_point"] is not None:                                # one point at a time: «Выйти» first
-            abort(409)
         point = acting_point(get_conn(), user["real_role"], request.form.get("point_id", ""))
         if point is None:
             abort(400)
-        session["as_point"] = point["id"]
-        store.write_audit(get_conn(), now_iso(), user["login"], "as_point_start", {"point": point["id"], "name": point["name"]})
+        _start("as_point", point["id"], {"point": point["id"], "name": point["name"]})
         return redirect("/my-point")
+
+    def _start_person(role: str):
+        user = current_user()
+        if user["real_role"] not in AS_POINT_ROLES:
+            abort(403)
+        person = acting_person(get_conn(), user["real_role"], _own_perms(), role, request.form.get("login", ""))
+        if person is None:                                              # no such one, switched off, deleted, not a client / a driver
+            abort(400)
+        _start("as_" + role, person["login"], {"login": person["login"], "name": person["name"]})
+
+    @app.route("/as-client", methods=["POST"])
+    def as_client_start():
+        _start_person("client")
+        return redirect("/shop")
+
+    @app.route("/as-driver", methods=["POST"])
+    def as_driver_start():
+        _start_person("driver")
+        return redirect("/driver")
 
     @app.route("/as-point/stop", methods=["POST"])
     def as_point_stop():
         if current_user()["real_role"] not in AS_POINT_ROLES:
             abort(403)
-        end_as_point(current_user()["login"], "exit")
+        end_as_point(session["user"], "exit")
         return redirect("/")
+
+    @app.route("/work-as")
+    def work_as_page():
+        """The same list as a page: «Сменить» of the bar (the client's and the driver's pages run no script of ours), the search of many clients."""
+        response = make_response(render_template("work_as.html", wa=work_as_choices(request.args.get("q", "")[:60])))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response

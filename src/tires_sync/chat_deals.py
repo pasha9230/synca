@@ -428,7 +428,7 @@ def fill_responsible(conn, now: str, author: str, apply: bool = False) -> dict:
     for card_id, source, made_by in conn.execute("SELECT id, source, created_by FROM order_card WHERE responsible = '' ORDER BY id").fetchall():
         account = conn.execute("SELECT account_id FROM (SELECT account_id, 0 AS k, id FROM avito_chat WHERE order_id = ? UNION ALL "
                                "SELECT account_id, 1, id FROM avito_call WHERE order_id = ?) ORDER BY k, id LIMIT 1", (card_id, card_id)).fetchone()
-        maker = "" if orders.ACTING_MARK in (made_by or "") else made_by or ""
+        maker = "" if orders.acting(made_by) else made_by or ""
         who, rule = "", ""
         if source == "shop":
             shop = shop_cart.responsible(conn) if shop is None else shop

@@ -1,0 +1,17 @@
+{# «Работать как …» as a page of its own (routes_design.work_as_page): no script, the same from the office's, a point's, a client's and a driver's panel #}
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Работать как … · Tires Sync</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">
+</head>
+<body class="wa-page">
+{% include "_work_as_bar.html" %}
+<main class="wa-main"><h1>Работать как …</h1>
+{% include "_work_as_list.html" %}
+<p class="wa-back"><a href="/">Назад</a></p></main>
+</body>
+</html>

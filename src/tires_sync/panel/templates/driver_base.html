@@ -9,8 +9,10 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='driver.css') }}">
 </head>
 <body class="drv">
+{% if current_user().acting %}<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">
+{% include "_work_as_bar.html" %}{% endif %}
 <header class="drv-top"><strong>Tires Sync</strong><span class="drv-me">{{ current_user().display_name or current_user().login }}</span>
-<form method="post" action="/logout" class="drv-out"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="drv-link">Выйти</button></form></header>
+{% if not current_user().acting %}<form method="post" action="/logout" class="drv-out"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="drv-link">Выйти</button></form>{% endif %}</header>
 <main class="drv-main">
 <div role="status" aria-live="polite">{% for kind, message in get_flashed_messages(with_categories=true) %}<div class="drv-flash {{ 'drv-flash--err' if kind == 'error' else ('drv-flash--ok' if kind == 'ok' else '') }}">{{ message }}</div>{% endfor %}</div>
 {% block content %}{% endblock %}
@@ -20,7 +22,7 @@
 <a href="/driver/car"{% if tab == "car" %} aria-current="page"{% endif %}>В машине</a>
 <a href="/driver/money"{% if tab == "money" %} aria-current="page"{% endif %}>Мои деньги</a>
 <a href="/whats-new">Что нового</a>
-<a href="/account/password">Пароль</a>
+{% if not current_user().acting %}<a href="/account/password">Пароль</a>{% endif %}
 </nav>
 </body>
 </html>

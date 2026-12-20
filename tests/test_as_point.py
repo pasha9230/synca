@@ -130,20 +130,21 @@ def test_as_a_point_the_panel_is_the_points_own(w):
     text = page.get_data(as_text=True)
     assert page.status_code == 200
     assert "Вы работаете как точка «Янино»" in text and 'action="/as-point/stop"' in text
-    assert "Работать как точка ▾" not in text                            # no second point while in one
+    assert "Работать как … ▾" not in text and 'href="/work-as"' in text    # another choice: «Сменить» of the bar
     assert 'href="/connections"' not in text and 'href="/users"' not in text   # the point's menu
     assert client.get("/").headers["Location"].endswith("/my-point")
     for closed in ("/connections/webmim", "/users", "/catalog", "/economics", "/ui-new", "/settings", "/orders/%d" % w["other"]):
         assert client.get(closed).status_code == 403, closed
     assert_card_closed_to_point(client, w["mine"])                       # the owner 13.11: as a point, no card of our order (its own sale opens)
     assert post(client, "/orders/%d/note" % w["other"], "tok", text="x").status_code == 403
-    assert post(client, "/as-point", "tok", point_id=str(w["pb"])).status_code == 409    # «Выйти» first
-    assert session_point(client) == w["pa"]
+    assert post(client, "/as-point", "tok", point_id=str(w["pb"])).status_code == 302    # another point at once (the owner 2026-12-20)
+    assert session_point(client) == w["pb"]
+    assert [d["why"] for _a, d in audits(w["conn"], "as_point_stop")] == ["switch"]
 
 
 def test_without_the_mode_the_owner_sees_the_list_and_no_banner(w):
     text = owner(w).get("/orders").get_data(as_text=True)
-    assert "Работать как точка ▾" in text and "Янино" in text and "Вы работаете как точка" not in text
+    assert "Работать как … ▾" in text and "Янино" in text and "Вы работаете как точка" not in text
 
 
 def test_the_point_and_the_viewer_see_no_list(w):
@@ -153,7 +154,7 @@ def test_the_point_and_the_viewer_see_no_list(w):
     for who, page in (("pt1", "/my-point"), ("view1", "/orders")):
         client = w["app"].test_client()
         sign_in(client, conn, who)
-        assert "Работать как точка" not in client.get(page).get_data(as_text=True)
+        assert "Работать как" not in client.get(page).get_data(as_text=True)
 
 
 def test_current_user_as_a_point(w):

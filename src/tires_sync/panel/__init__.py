@@ -415,7 +415,7 @@ def create_app(config: dict) -> Flask:
                                 "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
                                 "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                                 "shop_msgr", "shop_msgr_messages", "shop_msgr_send", "shop_msgr_file") \
-                or (request.endpoint == "whatsnew_page" and _client_signed_in()):    # «Что нового» in the client's frame
+                or (request.endpoint in ("whatsnew_page", "work_as_page") and _client_signed_in()):    # «Что нового» in the client's frame
             # the client's catalog: no scripts, no picture from outside (a supplier's host is never asked by the client's browser), not kept
             # scripts: a page's own of /static (g.shop_script) and/or only the one tag of the chat «Офис» carrying this answer's nonce
             # (routes_messenger.nonce: messenger.js of /static, the new messages and the sound); never inline, never eval, never outside

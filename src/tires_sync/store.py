@@ -1942,7 +1942,19 @@ def save_run(conn, started: str, dry_run: bool, input_sha: str, summary: str, ac
     return cur.lastrowid
 
 
+def actor(login: str) -> str:
+    """Who the journals name for `login`: itself, except while the owner or the partner works as that client or that driver («Работать
+    как …», panel/common.current_user puts it in flask.g) — then «<name> за клиента «X»». The client's pages write with the client's
+    login; through here nothing of the office ever looks done by the client or by the driver."""
+    try:
+        from flask import g, has_app_context
+    except ImportError:                                     # the server's commands without the panel
+        return login
+    return (g.get("acting_author") or {}).get(login, login) if has_app_context() else login
+
+
 def write_audit(conn, at: str, author: str, action: str, detail: dict) -> None:
+    author = actor(author)
     conn.execute(
         "INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
         (at, author, action, json.dumps(detail, ensure_ascii=False)),

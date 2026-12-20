@@ -56,8 +56,10 @@ def recipients(conn) -> List[str]:
 def message(card: dict, total: int, link: str = "") -> str:
     """The Telegram text to the office (one text per order: order_notify.tell_people does not repeat it within the hour)."""
     who = card.get("client_name") or card.get("client_phone") or "клиент"
-    return "Новый B2B-заказ №%d из каталога клиента: %s, сумма %s ₽. Возьмите его в работу.%s" % (
-        int(card["id"]), who, "{:,}".format(int(total)).replace(",", " "), (" " + link) if link else "")
+    from . import orders
+    by = " Оформил сотрудник: %s." % card["created_by"] if orders.acting(card.get("created_by")) else ""     # «Работать как клиент»
+    return "Новый B2B-заказ №%d из каталога клиента: %s, сумма %s ₽.%s Возьмите его в работу.%s" % (
+        int(card["id"]), who, "{:,}".format(int(total)).replace(",", " "), by, (" " + link) if link else "")
 
 
 def bell_rows(conn, login: str) -> List[dict]:

@@ -57,6 +57,13 @@ def _their_chat():
     return None, "", ""
 
 
+def _read(conn, row: dict, me: str) -> None:
+    """The messages are read by the person signed in. Working as a client («Работать как …», 2026-12-20) reads nothing for the client: the
+    digit and «прочитано» stay the client's own."""
+    if current_user().get("acting") != "client":
+        ms.mark_read(conn, row, me)
+
+
 def _here_without_chat() -> list:
     """The filters of the catalog only (client_catalog.PARAMS): no other parameter of the address is ever written back into the page."""
     from .client_catalog import PARAMS
@@ -91,7 +98,7 @@ def dock():
             found.update(open=request.path + "?" + urlencode(pairs + [("chat", "1")]) + "#mg-chat", close=here)
             if request.args.get("chat") == "1" and not request.path.startswith(base):
                 msgs = ms.messages(conn, row["id"], limit=30)
-                ms.mark_read(conn, row, me)
+                _read(conn, row, me)
                 found["window"] = {"rows": ms.view_rows(conn, row, msgs, viewer, me), "last": msgs[-1]["id"] if msgs else 0, "back": here}
         found["unread"] = ms.unread_for(conn, row, me, "office", local_iso())
         return found
@@ -158,7 +165,7 @@ def _their_page(template: str):
         abort(404)
     conn, me = get_conn(), current_user()["login"]
     msgs = ms.messages(conn, row["id"])
-    ms.mark_read(conn, row, me)
+    _read(conn, row, me)
     return render_template(template, rows=ms.view_rows(conn, row, msgs, viewer, me), last=msgs[-1]["id"] if msgs else 0, base=base,
                            quick=ms.QUICK[viewer], viewer=viewer, every=EVERY)
 
@@ -170,7 +177,7 @@ def _their_messages():
     conn, me = get_conn(), current_user()["login"]
     msgs = ms.messages(conn, row["id"], after=max(request.args.get("after", 0, type=int), 0))
     if request.args.get("seen") == "1":
-        ms.mark_read(conn, row, me)
+        _read(conn, row, me)
     html = render_template("_msgr_messages.html", rows=ms.view_rows(conn, row, msgs, viewer, me), file_base=base + "/file")
     return jsonify({"html": html, "last": msgs[-1]["id"] if msgs else 0, "unread": ms.unread_for(conn, row, me, "office", local_iso())})
 
@@ -179,6 +186,8 @@ def _their_send():
     row, viewer, base = _their_chat()
     if row is None:
         abort(404)
+    if current_user().get("acting") == "client":        # never in the client's words: the office would read it as the client's message and wait
+        abort(403)                                  # for an answer (check_access refused it already: common.ACTING_CLOSED)
     name, data = _upload()
     body = request.form.get("quick") or request.form.get("body", "")
     try:

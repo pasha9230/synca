@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='bell.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='topbar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">{# «Работать как …»: the list of the menu and the bar of the mode #}
 <link rel="stylesheet" href="{{ url_for('static', filename='tour.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='audit.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='settings_hub.css') }}">
@@ -88,10 +89,10 @@
 {% if can("setup") %}<a class="sb-link{% if path.startswith('/ui-new') %} is-active{% endif %}" href="/ui-new">{{ icon("sparkle") }}Новый вид</a>{% endif %}
 {% endcall %}{% endif %}
 <nav class="sb-group"><a class="sb-link{% if path.startswith('/whats-new') %} is-active{% endif %}" href="/whats-new">{{ icon("sparkle") }}Что нового{% if whatsnew_dot() %}<span class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></span>{% endif %}</a></nav>{# every role (routes_whatsnew) #}
-{% set as_points = as_point_choices() %}{% if as_points %}<details class="as-point"><summary class="sb-link" title="Работать как точка">{{ icon("users") }}Работать как точка ▾</summary>
-<form method="post" action="/as-point" class="as-point-pop"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% for p in as_points %}<button class="as-point-item" name="point_id" value="{{ p.id }}">{{ p.name }}</button>{% endfor %}</form></details>{% endif %}
+{% set wa = work_as_menu() %}{% if wa %}<details class="as-point"><summary class="sb-link" title="Работать как …">{{ icon("users") }}Работать как … ▾</summary>
+<div class="as-point-pop">{% include "_work_as_list.html" %}</div></details>{% endif %}
 {% set me = current_user() %}
-<div class="sb-foot">{{ icon("lock", "i-sm") }}<a href="/account/password" title="Свой пароль">{{ me.display_name or (me.login if me.login != config.AUTHOR else "Администратор") }}</a>
+<div class="sb-foot">{{ icon("lock", "i-sm") }}{% if me.acting == "driver" %}<span>{{ me.acting_name }}</span>{% else %}<a href="/account/password" title="Свой пароль">{{ me.display_name or (me.login if me.login != config.AUTHOR else "Администратор") }}</a>{% endif %}
 <form method="post" action="/tour/again" class="inline ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Пройти обзор заново" aria-label="Пройти обзор заново" data-tour="again">{{ icon("info") }}</button></form>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти" aria-label="Выйти">{{ icon("logout") }}</button></form>
 </div>
@@ -105,7 +106,7 @@
 <div class="bell-list" id="bell-list"></div>
 <div class="bell-foot"><a class="bell-all" href="/alerts">Все уведомления &rsaquo;</a>{% if can("orders") %}<a class="bell-all bell-tasks" href="/tasks">Задачи{% if nav.tasks %} ({{ nav.tasks }}){% endif %} &rsaquo;</a>{% endif %}</div>
 </div></div>{% endif %}</div>
-{% if current_user().as_point %}<div class="as-point-bar" role="status">Вы работаете как точка «{{ current_user().as_point_name }}» · <form method="post" action="/as-point/stop" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="as-point-exit">Выйти</button></form></div>{% endif %}
+{% include "_work_as_bar.html" %}
 {% if nav.stale and can("catalog", "edit") %}
 <div class="stickybar stickybar--stale"><div class="grow"><div class="stickybar-title">Рабочий черновик устарел</div><div class="small muted">Настройки изменились после того, как вы начали правки. Отмените черновик и повторите изменения.</div></div>
 <form method="post" action="/catalog/cancel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path.rstrip('?') if request.method == 'GET' and not request.path.startswith(('/draft', '/publish', '/catalog/')) else '/catalog' }}"><button class="btn btn--link-gray">Отменить всё</button></form></div>

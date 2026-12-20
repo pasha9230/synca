@@ -205,12 +205,15 @@ def session_valid() -> bool:
 
 def author() -> str:
     """Who is acting, for the journal and the settings versions. The owner or the partner working as a point (as_point): «<name> за точку
-    «X»», so that the journal shows who pressed it; never a login then, so nothing may look a person up by it (current_user()["login"])."""
+    «X»» (as a client: «за клиента «X»», as a driver: «за водителя «X»»), so that the journal shows who pressed it; never a login then, so
+    nothing may look a person up by it (current_user()["real_login"])."""
     user = session.get("user") or current_app.config["AUTHOR"]
-    if session.get("user") and session.get("as_point") is not None:
+    if session.get("user") and any(session.get(key) is not None for key in MODES):
         acting = current_user()
         if acting["as_point"] is not None:
-            return as_point_author(get_conn(), acting["login"], acting["as_point_name"])
+            return as_point_author(get_conn(), acting["real_login"], acting["as_point_name"])
+        if acting.get("acting"):
+            return store.actor(acting["login"])
     return user
 
 
@@ -448,7 +451,8 @@ SECTION_OF.update(order_intercity_save="orders", order_label_upload="orders", or
 SECTION_OF.update(order_receipt_file="orders", order_receipt_send="orders", order_receipt_kept="orders", orders_receipt_settings="orders",
                   orders_receipt_settings_save="orders")
 SECTION_OF.update(ui_new_page="setup",                           # «Новый вид» (routes_design, 2026-11-02): the owner changes, the partner looks
-                  as_point_start="self", as_point_stop="self")   # «Работать как точка»: check_access lets them by AS_POINT_PAGES
+                  as_point_start="self", as_point_stop="self",   # «Работать как …»: check_access lets them by AS_POINT_PAGES
+                  as_client_start="self", as_driver_start="self", work_as_page="self")
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
 NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "orders_km_mark_page": "supplier", "orders_km_mark_run": "supplier", "chats_merge": "bulk",
@@ -649,12 +653,15 @@ HUB_POSTS = frozenset({"settings_modules_switch"})
 
 
 def current_user() -> dict:
-    """{"login", "role", "point_id", "display_name", "real_role", "as_point", "as_point_name", "perms", "role_id"} of the person signed in
+    """{"login", "role", "point_id", "display_name", "real_role", "real_login", "as_point", "as_point_name", "acting", "acting_name", "perms",
+    "role_id"} of the person signed in
     (the shared password is the owner). "role" is the built-in role (an own role's основа, roles.py): what the code knows of the person;
     "perms" the sections and the rights the person has now (roles.effective: the built-in role as users.MATRIX, or the own role, plus the
     person's own ticks) — every check of a section or a right reads them. «Работать как точка» (session as_point, checked here on every
     request): the role is «point» of that point, the rights the point's but never more than the person's own (roles.as_point), `real_role`
-    is the person's own; a mode that no longer holds (the role was changed, the point deleted) ends here."""
+    is the person's own; a mode that no longer holds (the role was changed, the point deleted) ends here. «Работать как клиент / водитель»
+    (as_client, as_driver; 2026-12-20): `login`, the role and the rights are that client's or driver's (roles.as_other), `real_login` the
+    person's own. `acting`: «point» / «client» / «driver», "" — nobody but oneself; `acting_name` whose name the bar shows."""
     if "user_info" not in g:
         login = session.get("user") or ""
         if login and login == current_app.config["AUTHOR"]:
@@ -663,24 +670,30 @@ def current_user() -> dict:
             info = users.get_role(get_conn(), login) if login else {"role": "", "point_id": None, "display_name": "", "role_id": None, "own_perms": ""}
         perms = roles.effective(get_conn(), info) if login else dict(roles.NOTHING)
         user = {"login": login, "role": info["role"], "point_id": info["point_id"], "display_name": info["display_name"],
-                "real_role": info["role"], "as_point": None, "as_point_name": "", "perms": perms, "role_id": info.get("role_id")}
-        if login and session.get("as_point") is not None:
-            point = acting_point(get_conn(), info["role"], session.get("as_point"))
-            if point is None:
-                end_as_point(login, "invalid")
-            else:
-                user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, get_conn()))
-                g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
+                "real_role": info["role"], "real_login": login, "as_point": None, "as_point_name": "", "acting": "", "acting_name": "",
+                "perms": perms, "role_id": info.get("role_id")}
+        mode = next((key for key in MODES if session.get(key) is not None), None) if login else None
+        if mode and not _enter(user, mode):
+            end_as_point(login, "invalid")
+            g.acting_ended = MODES[mode]                         # check_access: a client's or a driver's page goes home with a word why
         g.user_info = user
     return g.user_info
 
 
-# ---- «Работать как точка» (the owner 2026-11-02, base-plan part 3) --------------------------------------------------------------------
-# The owner and the partner (Заман) work as the manager of a point: the session keeps as_point=<id>, current_user() gives them the role
-# «point» of that point (the menu, the pages, check_access, own_point), author() names them «<name> за точку «X»». Checked on every request:
-# the person's own role is still owner or partner, the point is there; else the mode ends. A sign-out, a new password, a new epoch end it.
+# ---- «Работать как …» (the owner 2026-11-02, base-plan part 3: a point; 2026-12-20: a B2B client, a driver) ------------------------------
+# The owner and the partner (Заман) work as the manager of a point, as a B2B client or as a driver. The session keeps one of as_point=<id>,
+# as_client=<login>, as_driver=<login>; current_user() gives them that role (the menu, the pages, check_access, own_point) and, for a client
+# and a driver, that login: their pages are of the login signed in. author() names them «<name> за точку «X»» / «за клиента «X»» /
+# «за водителя «X»». Checked on every request: the person's own role is still owner or partner, the point is there, the client or the
+# driver is there, switched on and not deleted; else the mode ends. A sign-out, a new password, a new epoch end it too.
 AS_POINT_ROLES = frozenset({"owner", "partner"})
-AS_POINT_PAGES = frozenset({"as_point_start", "as_point_stop"})
+AS_POINT_PAGES = frozenset({"as_point_start", "as_point_stop", "as_client_start", "as_driver_start", "work_as_page"})
+MODES = {"as_point": "point", "as_client": "client", "as_driver": "driver"}       # the key of the session: the role it gives
+# their panel; the office's page one must see to have the mode; the office's section that caps their rights (a client's orders are orders:
+# the section «B2B» is «users», only ever «смотреть» but for the owner — review 2026-12-20). A driver's panel shows money: the right «деньги»
+AS_SECTION = {"client": ("shop", "b2b_page", "orders"), "driver": ("driver", "deliveries_page", "orders")}
+# what is the client's or the driver's own even so: the password and the words of the chat (the reason is said on the page)
+ACTING_CLOSED = frozenset({"account_password_page", "account_password", "shop_msgr_send"})
 
 
 def acting_point(conn, real_role: str, point_id):
@@ -695,31 +708,98 @@ def acting_point(conn, real_role: str, point_id):
     return {"id": row[0], "name": row[1]} if row else None
 
 
+def acting_people(conn, role: str, login=None) -> list:
+    """The clients (role «client») or the drivers one may work as: active and not deleted, by the name: [{"login", "name"}]; `login`: that one."""
+    rows = conn.execute("SELECT u.login, COALESCE(r.display_name, '') FROM panel_user u JOIN panel_user_role r ON r.login = u.login "
+                        "WHERE r.role = ? AND r.active = 1 AND COALESCE(r.deleted_at, '') = ''" + (" AND u.login = ?" if login is not None else ""),
+                        (role,) if login is None else (role, str(login))).fetchall()
+    return sorted(({"login": r[0], "name": r[1].strip() or r[0]} for r in rows), key=lambda p: (p["name"].casefold(), p["login"]))
+
+
+def acting_level(own_perms: dict, role: str) -> int:
+    """The person's own level of the office's section the panel of `role` belongs to: 0 — they may not work as one."""
+    _panel, page, under = AS_SECTION[role]
+    if not users.level(own_perms, SECTION_OF[page]) or (role == "driver" and "money" not in own_perms["rights"]):
+        return 0
+    return users.level(own_perms, under)
+
+
+def acting_person(conn, real_role: str, own_perms: dict, role: str, login):
+    """{"login", "name"} of the client or the driver the person may work as; None: not their right, or no such active one."""
+    if real_role not in AS_POINT_ROLES or not isinstance(login, str) or not login or not acting_level(own_perms, role):
+        return None
+    return next(iter(acting_people(conn, role, login)), None)
+
+
+def acting_author(conn, login: str, mark: str, name: str) -> str:
+    return "%s%s%s»" % (users.person_name(conn, login, current_app.config["AUTHOR"]), mark, name)
+
+
 def as_point_author(conn, login: str, point_name: str) -> str:
     from ..orders import ACTING_MARK
-    return "%s%s%s»" % (users.person_name(conn, login, current_app.config["AUTHOR"]), ACTING_MARK, point_name)
+    return acting_author(conn, login, ACTING_MARK, point_name)
+
+
+def own_prefixes(conn, login: str) -> tuple:
+    """The beginnings of the authors of what `login` did working as somebody («<name> за точку «», «… за клиента «», «… за водителя «»)."""
+    from ..orders import ACTING_MARKS
+    return tuple(acting_author(conn, login, mark, "")[:-1] for mark in ACTING_MARKS)
+
+
+def _enter(user: dict, key: str) -> bool:
+    """current_user() in the mode `key`: the role, the rights, the author. False: it no longer holds."""
+    from ..orders import ACTING_MARKS
+    conn, login, perms, role = get_conn(), user["login"], user["perms"], MODES[key]
+    if role == "point":
+        point = acting_point(conn, user["real_role"], session.get(key))
+        if point is None:
+            return False
+        user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, conn),
+                    acting="point", acting_name=point["name"])
+        g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
+        return True
+    person = acting_person(conn, user["real_role"], perms, role, session.get(key))
+    if person is None:
+        return False
+    info = users.get_role(conn, person["login"])
+    section, _page, under = AS_SECTION[role]
+    user.update(login=person["login"], role=role, point_id=info["point_id"], display_name=info["display_name"], role_id=info.get("role_id"),
+                perms=roles.as_other(perms, conn, info, section, under), acting=role, acting_name=person["name"])
+    g.acting_author = {person["login"]: acting_author(conn, login, ACTING_MARKS[1 if role == "client" else 2], person["name"])}     # store.actor
+    return True
 
 
 def end_as_point(login: str, why: str) -> None:
-    """The mode ends (the person's «Выйти», a new password, a sign-out, or it no longer holds); audited with the point it was."""
-    point = session.pop("as_point", None)
+    """The mode ends — as a point, as a client, as a driver (the person's «Выйти», another choice, a new password, a sign-out, or it no
+    longer holds); audited with whom it was. `login`: the person's own."""
+    held = {key: session.pop(key) for key in MODES if session.get(key) is not None}
     g.pop("user_info", None)
-    if point is not None and login:
-        conn = get_conn()
-        row = conn.execute("SELECT name FROM point WHERE id = ?", (point,)).fetchone() if isinstance(point, int) else None
-        store.write_audit(conn, now_iso(), login, "as_point_stop", dict({"point": point}, **({"name": row[0]} if row else {}), why=why))
+    g.pop("acting_author", None)
+    g.pop("team_as_point", None)
+    if not held or not login:
+        return
+    conn = get_conn()
+    for key, value in held.items():
+        if key == "as_point":
+            row = conn.execute("SELECT name FROM point WHERE id = ?", (value,)).fetchone() if isinstance(value, int) else None
+            detail = dict({"point": value}, **({"name": row[0]} if row else {}), why=why)
+        else:
+            detail = {"login": str(value), "name": users.person_name(conn, str(value), "") or str(value), "why": why}
+        store.write_audit(conn, now_iso(), login, "as_point_stop" if key == "as_point" else "as_client_stop" if key == "as_client" else "as_driver_stop", detail)
+    if len(held) > 1 or "as_point" not in held:
+        session.pop("csrf", None)                        # a page left open in another tab never acts for the next one
 
 
 def own_logins(conn) -> set:
-    """The logins the alerts know the owner or the partner working as a point by: the alerts about their own press are not sent to them (the
+    """The logins the alerts know the owner or the partner working as a point, a client or a driver by: the alerts about their own press are not sent to them (the
     lead 2026-11-02); the other people hear as usual, a chat they share too. The shared password is the owner's login of the alerts. Out of
     the mode: none."""
     user = current_user()
-    if user["as_point"] is None:
+    if not user.get("acting"):
         return set()
     from .. import order_notify
-    found = {user["login"]}
-    if user["login"] == current_app.config["AUTHOR"]:
+    found = {user["real_login"]}
+    if user["real_login"] == current_app.config["AUTHOR"]:
         found |= order_notify.owner_logins(conn)
     return found
 
@@ -727,7 +807,7 @@ def own_logins(conn) -> set:
 def drop_session(why: str = "signed_out") -> None:
     """session.clear() of a session that is over (a sign-out, a new epoch, the shared password changed): «Работать как точка» ends with it,
     in the journal too."""
-    if session.get("as_point") is not None:
+    if any(session.get(key) is not None for key in MODES):
         end_as_point(session.get("user") or "", why)
     session.clear()
 
@@ -759,6 +839,8 @@ def can_post(endpoint: str) -> bool:
         return True
     if endpoint in AS_POINT_PAGES:                       # as check_access: the person's own role
         return current_user()["real_role"] in AS_POINT_ROLES
+    if endpoint in ACTING_CLOSED and current_user().get("acting") in AS_SECTION:
+        return False
     fn = functions.ENDPOINT_FN.get(endpoint)                # a function of «Роли и права» opens its forms to whoever sees the section
     if section is None or users.level(perms, section) < (users.VIEW if fn or endpoint in HUB_POSTS or (role == "point" and endpoint in VIEW_POSTS)
                                                          else users.EDIT):
@@ -849,6 +931,12 @@ def check_access():
         if user["real_role"] not in AS_POINT_ROLES:       # of the person, not the point's they work as); «Выйти» always open to them
             abort(403)
         return None
+    ended = g.get("acting_ended")
+    if ended in AS_SECTION or (ended == "point" and request.method != "GET"):   # switched off meanwhile: nothing is done as oneself
+        flash("Режим «Работать как …» закончился: %s больше не действует." % {"client": "клиент", "driver": "водитель"}.get(ended, "точка"), "error")
+        return redirect("/")
+    if endpoint in ACTING_CLOSED and user.get("acting") in AS_SECTION:
+        abort(403)
     section = SECTION_OF.get(endpoint)
     if section is None:                                   # a page nobody gave a right to: closed
         abort(403)
