@@ -366,6 +366,7 @@ for _section, _endpoints in {
                 "mypoint_handover_cancel",              # «Отменить передачу» of a request (chat_handover, 2026-12-05)
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
+                "mypoint_partial_arrive",               # «Получил частично» (order_arrive, 2026-12-20)
                 "mypoint_partial"),                     # «Частично»: the partial issue (order_partial, №78)
     "shop": ("shop_page", "shop_photo", "shop_export_file", "shop_orders_export",         # «Каталог для клиента»: the client's only (its photos through our server)
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
@@ -398,7 +399,7 @@ SECTION_OF.update({name: "team" for name in TEAM_PAGES})
 # orders on a run); the driver's own panel under «Панель водителя» (DRIVER_PAGES: his own rows only, the handler checks)
 SECTION_OF.update({name: "orders" for name in ("deliveries_page", "deliveries_assign", "deliveries_shift", "deliveries_remove", "deliveries_seen",
                                                 "deliveries_drop")})
-DRIVER_OWN_PAGES = frozenset({"driver_page", "driver_stop", "driver_picked", "driver_delivered", "driver_partial", "driver_money_take",
+DRIVER_OWN_PAGES = frozenset({"driver_page", "driver_stop", "driver_picked", "driver_delivered", "driver_partial", "driver_partial_unload", "driver_money_take",
                               "driver_money_page", "driver_partial_issue", "driver_car_page", "driver_car_drop", "driver_expense_add"})
 SECTION_OF.update({name: "driver" for name in DRIVER_OWN_PAGES})
 # «Чаты → Точки / Клиенты B2B» (routes_messenger, 2026-12-17): the office's under «Чаты» (the handler refuses a point and a client); the
@@ -617,6 +618,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_return_act",                         # «Скачать акт» of a return of its own point (2026-11-12)
                          "mypoint_not_taken",                          # «Водитель не забрал» of its own «Сегодня возврат!» (2026-11-12)
                          "mypoint_oth_sale",                           # the window of «Продать» of its own record on «На ОТХ» (ТЗ part D)
+                         "mypoint_partial_arrive",                     # «Получил частично»: its own order on the way (2026-12-20)
                          "mypoint_partial",                            # «Частично»: the partial issue of its own order (№78)
                          "mypoint_income",                             # «Доход»: its own sums, while the owner's switch is on (ТЗ 80)
                          "mypoint_income_request",                     # «Вычли с кассы и получили бонусы»: a request to the office (ТЗ 95)
