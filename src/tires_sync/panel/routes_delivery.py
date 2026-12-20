@@ -165,12 +165,13 @@ def register(app) -> None:
         conn = get_conn()
         stop = _stop(delivery_id)
         total = len(delivery.stops(conn, _me(), delivery.row(conn, delivery_id)["day"]))
-        from .. import order_partial
+        from .. import order_arrive, order_partial
         lines = {}
-        if stop["kind"] == "client":
-            for r in stop["rows"]:
-                if r["status"] in delivery.OPEN and not r.get("deleted"):
-                    lines[r["id"]] = order_partial.held(orders.get_card(conn, r["order_id"]))
+        for r in stop["rows"]:
+            if r["status"] in delivery.OPEN and not r.get("deleted"):
+                card = orders.get_card(conn, r["order_id"])
+                if stop["kind"] == "client" or order_arrive.why_not(conn, card) is None:
+                    lines[r["id"]] = order_partial.held(card)
         return render_template("driver_stop.html", stop=stop, total=total, token=_token(), tab="today", ways=delivery.WAYS, lines=lines,
                                oth_points=delivery.oth_points(conn))
 
@@ -308,6 +309,28 @@ def register(app) -> None:
                                           author(), names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
             flash("Выдано частично: остаток — заказ №%d%s." % (rest, ", он во вкладке «В машине»" if request.form.get("dest") == "car" else
                                                               " на ОТХ точки"), "ok")
+        except delivery.DeliveryError as err:
+            conn.rollback()
+            flash(str(err), "error")
+        return _stop_back(delivery_id)
+
+    @app.route("/driver/stop/<int:delivery_id>/partial-unload", methods=["POST"])
+    @login_required
+    def driver_partial_unload(delivery_id):
+        """«Выгрузил часть» of one order at a point: the point's «Получил частично» by the driver; the rest stays in his car."""
+        conn = get_conn()
+        stop = _stop(delivery_id)
+        if not _claimed():
+            return _stop_back(delivery_id)
+        r = next((x for x in stop["rows"] if str(x["id"]) == request.form.get("row", "")), None)
+        if r is None or r.get("deleted"):
+            abort(404)
+        from .. import finance_recipients, order_partial
+        held = order_partial.held(orders.get_card(conn, r["order_id"]))
+        try:
+            rest = delivery.partial_unload(conn, _me(), stop, r["id"], {i["item_id"]: request.form.get("qty_%d" % i["item_id"], "") for i in held},
+                                           local_iso(), author(), names=finance_recipients.label_fn(conn, current_app.config["AUTHOR"]))
+            flash("Отмечено. Остаток — заказ №%d, он у вас в машине." % rest, "ok")
         except delivery.DeliveryError as err:
             conn.rollback()
             flash(str(err), "error")

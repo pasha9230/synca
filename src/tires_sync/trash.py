@@ -124,6 +124,8 @@ def delete_order(conn, card_id, now: str, author: str, only_if=None, role: Optio
         for table, column in ORDER_TABLES:
             conn.execute("DELETE FROM %s WHERE %s = ?" % (table, column), (card_id,))
         conn.execute("DELETE FROM order_card WHERE id = ?", (card_id,))
+        from . import order_arrive
+        order_arrive.released(conn, card_id, now, author)          # the rest of «Получил частично» will not come: the first part's reservation
         conn.execute("UPDATE avito_chat SET order_id = NULL, unlinked = 1 WHERE order_id = ?", (card_id,))
         _audit(conn, now, author, "order_delete", {"order": card_id, "record": cur.lastrowid, "chats": [c["id"] for c in data["chats"]]})
         if came:

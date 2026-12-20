@@ -55,6 +55,9 @@ def told(conn, card: dict, now: str) -> bool:
     decided not to (skipped, answered its line of «Входящие»). An order to another city: nothing to tell (order_intercity)."""
     if (card.get("intercity") or {}).get("on"):
         return True
+    from . import order_arrive
+    if order_arrive.quiet(conn, card["id"]):                            # «Получил частично»: told by the order of the rest, when it comes
+        return True
     token = mgr.arrived_token(card, now)
     row = conn.execute("SELECT status FROM chat_send_log WHERE token = ?", (token,)).fetchone()
     if row and row[0] == "sent":

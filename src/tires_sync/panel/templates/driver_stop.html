@@ -20,7 +20,12 @@
 {% for r in opened %}<label class="drv-check"><input type="checkbox" name="row" value="{{ r.id }}" checked> №{{ r.label }} — {{ r.pieces }} шт</label>{% endfor %}
 <button class="drv-btn">Доставил отмеченные</button></form>
 {% else %}<form method="post" action="/driver/stop/{{ stop.first }}/delivered"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><button class="drv-btn">{{ "Выдал всё" if stop.kind == "client" else "Доставил всё" }}</button></form>{% endif %}
-{% if lines %}{% for r in opened if r.id in lines and lines[r.id]|sum(attribute="qty") > 1 %}<details class="drv-more" data-partial="{{ r.id }}"><summary>Клиент взял часть: №{{ r.label }}</summary>
+{% if lines and stop.kind != "client" %}{% for r in opened if r.id in lines and lines[r.id]|sum(attribute="qty") > 1 %}<details class="drv-more" data-unload-part="{{ r.id }}"><summary>Выгрузил часть: №{{ r.label }}</summary>
+<form method="post" action="/driver/stop/{{ stop.first }}/partial-unload"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="row" value="{{ r.id }}">
+{% for line in lines[r.id] %}<label class="drv-field"><span>{{ line.name }} — сколько выгрузил (из {{ line.qty }})</span><input class="drv-input" name="qty_{{ line.item_id }}" inputmode="numeric" value="{{ line.qty }}"></label>{% endfor %}
+<button class="drv-btn drv-btn--2">Выгрузил часть</button></form>
+<div class="drv-muted">Остаток останется у вас в машине отдельной строкой: довезёте — отметите «Доставил».</div></details>{% endfor %}{% endif %}
+{% if lines and stop.kind == "client" %}{% for r in opened if r.id in lines and lines[r.id]|sum(attribute="qty") > 1 %}<details class="drv-more" data-partial="{{ r.id }}"><summary>Клиент взял часть: №{{ r.label }}</summary>
 <form method="post" action="/driver/stop/{{ stop.first }}/partial-issue"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="row" value="{{ r.id }}">
 {% for line in lines[r.id] %}<label class="drv-field"><span>{{ line.name }} — сколько взял (из {{ line.qty }})</span><input class="drv-input" name="qty_{{ line.item_id }}" inputmode="numeric" value="{{ line.qty }}"></label>{% endfor %}
 <div class="drv-muted">Остальное:</div>

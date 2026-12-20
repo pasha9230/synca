@@ -374,7 +374,8 @@ def _pairs(conn, snap: List[dict]) -> Dict[str, List[int]]:
         order = paired(card, by_id, by_number)
         if order is not None:
             out.setdefault(order["id"], []).append(card["id"])
-    return out
+    from .order_arrive import families                           # «Получил частично»: the parts of one order keep its number
+    return {k: families(conn, v) for k, v in out.items()}
 
 
 def _goods(conn, card_ids) -> Dict[int, List[dict]]:
@@ -493,6 +494,11 @@ def card_block(conn, card: dict, with_hints: bool = True) -> dict:
     if out["not_found"]:
         out["made"] = made_here(conn, card, server)
     if order is not None:
+        from . import order_arrive
+        first = order_arrive.root_of(conn, card["id"]) if card.get("id") is not None else None
+        others = [i for i in (([first] + sorted(order_arrive.below(conn, first))) if first else []) if i != card["id"]]
+        for rows in _goods(conn, set(others)).values():                # «Получил частично»: the order of WebMIM is of all its parts
+            items = items + rows
         out["differences"] = differences(items, order)
         out["purchase"] = purchase_check(ordered, order)
     elif with_hints and server == "prod" and not out["not_found"] and alien is None and not test_order and not borrowed and card.get("deal_kind") != "stock":

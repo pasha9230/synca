@@ -301,6 +301,18 @@ def _state(conn, card: dict) -> dict:
     lines = [{"lineId": i["id"], "goodsId": i["goods_id"], "article": i.get("code") or "", "name": i["name"], "qty": int(i["qty"]),
               "price": int(round(float(i["sale_unit"]))), "from": "point" if orders._from_oth(conn, i["id"]) else "supplier"}
              for i in card["items"]]
+    from . import order_arrive
+    parts = order_arrive.below(conn, card["id"])                       # «Получил частично»: the buyer's one order, with the part on the way
+    for rest, role in sorted(parts.items()):
+        if role not in ("cancel", "return", "oth"):
+            lines += [{"lineId": i["id"], "goodsId": i["goods_id"], "article": i.get("code") or "", "name": i["name"], "qty": int(i["qty"]),
+                       "price": int(round(float(i["sale_unit"]))), "from": "supplier"} for i in orders.get_card(conn, rest)["items"]]
+    if parts:
+        lines = [l for l in lines if l["qty"] > 0]                     # a position that is all with the rest is told once
+        code, shown = order_arrive.shown_stage(conn, card["id"], code)     # not «можно забирать» until the rest comes
+        if shown != card["id"]:
+            rest = orders.get_card(conn, shown)
+            card = dict(card, stage=rest["stage"], reserve_until=rest["reserve_until"])
     numbered = any(str(card.get(k) or "").strip() for k in ("webmim_id", "webmim_number", "transfer_number"))
     state = {"id": card["id"], "siteOrderId": row[0] if row else "", "stage": {"code": code or "custom", "name": card["stage"]["name"]},
              "status": STATUS.get(code, "in_work"), "lines": lines, "total": sum(l["qty"] * l["price"] for l in lines),
@@ -351,7 +363,11 @@ def sync(conn, now: str, order_ids: Optional[Iterable[int]] = None, emit: bool =
             continue
         history = json.loads(row[3] or "[]")
         if state["status"] != row[2]:
-            history.append({"status": state["status"], "at": _iso(card["entered_at"] if history else card["created_at"])})
+            from . import order_arrive                           # «Получил частично»: the moment of the part the status is of
+            shown = order_arrive.shown_stage(conn, order_id, card["stage"].get("code") or "")[1]
+            parts = [order_id] + list(order_arrive.below(conn, order_id))
+            at = orders.get_card(conn, shown)["entered_at"] if shown != order_id else max(orders.get_card(conn, i)["entered_at"] for i in parts)
+            history.append({"status": state["status"], "at": _iso(at if history else card["created_at"])})
         version = row[0] + 1
         conn.execute("UPDATE site_order_sync SET version = ?, rev = ?, hash = ?, status = ?, history = ?, updated_at = ? WHERE order_id = ?",
                      (version, _next_rev(conn), digest, state["status"], json.dumps(history, ensure_ascii=False), now, order_id))

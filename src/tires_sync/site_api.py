@@ -438,7 +438,9 @@ def add_notices(conn, order_id: int, notices: List[dict], now: str, source: str 
 
 def buyer_status(conn, order_id: int) -> str:
     row = conn.execute("SELECT s.code FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
-    return STAGE_STATUS.get(row[0] if row else "", "accepted")
+    from . import order_arrive
+    code = order_arrive.shown_stage(conn, order_id, row[0])[0] if row else ""     # «Получил частично»: ready when the rest comes
+    return STAGE_STATUS.get(code, "accepted")
 
 
 def mark_call(conn, order_id: int, who: str, now_moscow: str) -> None:

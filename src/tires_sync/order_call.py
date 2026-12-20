@@ -59,7 +59,9 @@ def called(conn, card: dict) -> bool:
 
 
 def _wanted(conn, card: dict) -> bool:
-    return card["stage"].get("code") == STAGE and not (card.get("intercity") or {}).get("on") and called(conn, card)
+    from . import order_arrive                             # «Получил частично»: one call, by the order of the rest
+    return (card["stage"].get("code") == STAGE and not (card.get("intercity") or {}).get("on") and called(conn, card)
+            and not order_arrive.quiet(conn, card["id"]))
 
 
 def _when(iso) -> str:

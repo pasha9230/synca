@@ -436,8 +436,10 @@ def _site_orders(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
 
 
 def _b2b_orders(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
+    from . import order_arrive
     return [(r[0], order_text(conn, r[0], base)) for r in
-            conn.execute("SELECT order_id FROM shop_order WHERE order_id > ? AND order_id <= ? ORDER BY order_id", (upto, top)).fetchall()]
+            conn.execute("SELECT order_id FROM shop_order WHERE order_id > ? AND order_id <= ? ORDER BY order_id", (upto, top)).fetchall()
+            if not order_arrive.is_rest(conn, r[0])]                   # the rest of «Получил частично» is no new order
 
 
 def _callbacks(conn, upto: int, top: int, base: str) -> List[Tuple[int, str]]:
