@@ -230,13 +230,70 @@ def heirs(conn, login: str) -> List[dict]:
             and u["login"] != users.normalize(login)]
 
 
+# The places where a person is «ответственный по умолчанию» (the owner 2026-12-22): a deletion hands each to the person chosen (by default
+# the owner), never leaves it on the deleted login. The rows already written (orders, chats, the journal) are not touched here.
+DEFAULT_STATE = (("orders_default_responsible", "Ответственный по умолчанию за новые заказы", False),     # orders.DEFAULT_RESPONSIBLE_KEY
+                 ("shop_orders_responsible", "Ответственный за заказы клиентов B2B", False),         # shop_cart.RESPONSIBLE_KEY
+                 ("shop_orders_responsible_backup", "Запасной ответственный за заказы клиентов", False),   # shop_cart.BACKUP_KEY
+                 ("bot_to", "Кому идут заявки бота", True),                                          # bot.TO_KEY
+                 ("site_callback_to", "Кому идут заявки с сайта", True))                             # site_api.MANAGER_KEY
+OFFICE_ONLY = "может вести только администратор, партнёр или оператор"
+
+
+def default_roles(conn, login: str) -> List[dict]:
+    """Where `login` is the responsible by default: [{kind ("state" / "avito" / "client"), ref, field, what, office}] — the settings above,
+    «Ответственный» and «Кому сообщать о проблемах» of an Avito account, the manager of a B2B client. A point has no such field (its
+    manager is its own user)."""
+    from . import connections
+    login = users.normalize(login)
+    if not login:
+        return []
+    out = []
+    for key, what, office in DEFAULT_STATE:
+        if (store.get_state(conn, key) or "") == login:
+            out.append({"kind": "state", "ref": key, "field": "", "what": what, "office": office})
+    for a in connections.list_accounts(conn):
+        config = connections.get_config(conn, "avito", a["id"])
+        for field, what in (("responsible", "Ответственный аккаунта Авито «%s»"), ("problems_to", "Кому сообщать о проблемах аккаунта «%s»")):
+            if str(config.get(field) or "") == login:
+                out.append({"kind": "avito", "ref": a["id"], "field": field, "what": what % a["name"], "office": False})
+    for (client,) in conn.execute("SELECT login FROM b2b_client WHERE manager = ? ORDER BY login", (login,)):
+        out.append({"kind": "client", "ref": client, "field": "manager", "office": False,
+                    "what": "Ответственный клиента «%s»" % users.person_name(conn, client)})
+    return out
+
+
+def default_heir(conn, login: str) -> str:
+    """The one offered first to take the defaults: the owner's login, while a working person of the office other than `login`."""
+    from . import order_notify
+    owner = users.normalize(order_notify.get_owner_login(conn) or "")
+    return owner if owner in {u["login"] for u in heirs(conn, login)} else ""
+
+
+def _hand_defaults(conn, login: str, found: List[dict], heir: str, now: str, author: str) -> None:
+    from . import connections
+    for d in found:
+        if d["kind"] == "state":
+            conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (d["ref"], heir))      # committed with the deletion
+        elif d["kind"] == "avito":
+            config = connections.get_config(conn, "avito", d["ref"])
+            config[d["field"]] = heir
+            if d["field"] == "responsible":
+                config.pop("responsible_shared", None)              # the heir is a user of the panel (heirs): no shared owner
+            connections.set_config(conn, "avito", d["ref"], config, now, author)
+        else:
+            conn.execute("UPDATE b2b_client SET manager = ? WHERE login = ?", (heir, d["ref"]))
+    store.write_audit(conn, now, author, "defaults_handed", {"from": login, "to": heir, "places": [d["what"] for d in found]})
+
+
 def _active_owners(conn) -> List[str]:
     return [u["login"] for u in users.list_users(conn) if u["role"] == "owner" and u["active"] and not deleted_at(conn, u["login"])]
 
 
-def delete(conn, login: str, heir: str, now: str, author: str, order_now: Optional[str] = None) -> dict:
-    """«Удалить»: the open work goes to `heir` (required when there is any), then the person is out of the list and signed out. Returns
-    {orders, tasks, chats} handed over (counts). Nothing is erased."""
+def delete(conn, login: str, heir: str, now: str, author: str, order_now: Optional[str] = None, defaults_heir: str = "") -> dict:
+    """«Удалить»: the open work goes to `heir` (required when there is any), the places where the person is the responsible by default
+    (default_roles) to `defaults_heir` (required when there are any), then the person is out of the list and signed out. Returns
+    {orders, tasks, chats, defaults} handed over (counts). Nothing is erased."""
     from . import chats as chats_mod, orders as orders_mod
     login = users.normalize(login)
     if not users.exists(conn, login):
@@ -255,6 +312,16 @@ def delete(conn, login: str, heir: str, now: str, author: str, order_now: Option
             raise AdminError("Выберите, кому передать открытые заказы, задачи и чаты.")
         if heir not in {u["login"] for u in heirs(conn, login)}:
             raise AdminError("Передать можно только работающему сотруднику офиса.")
+    found = default_roles(conn, login)
+    defaults_heir = users.normalize(defaults_heir) if defaults_heir else ""
+    if found:
+        if not defaults_heir:
+            raise AdminError("Выберите, кто станет ответственным по умолчанию вместо удаляемого: %s." % "; ".join(d["what"] for d in found))
+        if defaults_heir not in {u["login"] for u in heirs(conn, login)}:
+            raise AdminError("Ответственным по умолчанию можно сделать только работающего сотрудника офиса.")
+        from . import chat_handover
+        if any(d["office"] for d in found) and users.get_role(conn, defaults_heir)["role"] not in chat_handover.OFFICE:
+            raise AdminError("«%s» %s: выберите другого." % (next(d["what"] for d in found if d["office"]), OFFICE_ONLY))
     for card_id in work["orders"]:
         orders_mod.update_card(conn, card_id, {"responsible": heir}, order_now or now, author)
     if work["tasks"]:
@@ -265,13 +332,15 @@ def delete(conn, login: str, heir: str, now: str, author: str, order_now: Option
             chats_mod.set_responsible(conn, chat_row, heir, now, author)
         except ValueError as err:                       # what is handed stays handed (to the heir); the person is not deleted
             raise AdminError("Чат не передан: %s. Удаление остановлено, повторите." % err)
+    if found:
+        _hand_defaults(conn, login, found, defaults_heir, now, author)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, deleted_at, deleted_by) "
                  "VALUES (?,?,0,?,?,?,?,?,?) ON CONFLICT(login) DO UPDATE SET active = 0, updated = excluded.updated, "
                  "updated_by = excluded.updated_by, deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by",
                  (login, role["role"], role["point_id"], role["display_name"], now, author, now, author))
     conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
     conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE login = ? AND ended = ''", (now, author, login))
-    handed = {"orders": len(work["orders"]), "tasks": len(work["tasks"]), "chats": len(work["chats"])}
+    handed = {"orders": len(work["orders"]), "tasks": len(work["tasks"]), "chats": len(work["chats"]), "defaults": len(found)}
     store.write_audit(conn, now, author, "user_deleted", dict({"login": login, "to": heir}, **handed))
     store.bump_session_epoch(conn, login)
     return handed
