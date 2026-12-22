@@ -166,6 +166,36 @@ def sales_due(conn, offers: Dict[str, object], unavailable: Iterable[int]) -> Di
     return out
 
 
+SALE_SOURCE = "распродажа поставщика"          # own_price_end.source of the own prices supplier_sale.apply sets
+START_SOLD = "остаток со старта распродажи продан"
+NEW_BATCH = "пришла новая партия"
+
+
+def start_stock_due(conn, offers: Dict[str, object], unavailable: Iterable[int]) -> tuple:
+    """«Пока есть остаток» holds only for the stock the sale started with (the owner 2026-12-22): ({goods_id: why} of the sales whose
+    start stock is sold — the falls of the supplier's stock the cycles saw, added up, reach it — or whose stock is above it now (a new
+    batch came, even if no cycle saw 0), [(stock_seen, stock_sold, id)] to write). A sale without its start stock (stock_at_start 0, the
+    old ones) and a position not in the unload are left to gone_or_empty."""
+    out, updates = {}, []
+    for sid, gid, start, seen, sold in conn.execute(
+            "SELECT id, goods_id, stock_at_start, stock_seen, stock_sold FROM supplier_sale WHERE cancelled_at = '' AND ended_day = ''"
+            " AND until_stock = 1 AND stock_at_start > 0 ORDER BY id").fetchall():
+        offer = offers.get(gid)
+        if offer is None:
+            continue
+        stock = int(getattr(offer, "stock", 0) or 0)
+        last = start if seen is None or seen < 0 else seen
+        total = (sold or 0) + max(0, last - stock)
+        if stock != seen or total != sold:
+            updates.append((stock, total, sid))
+        sold = total
+        if stock > start:
+            out[gid] = NEW_BATCH
+        elif sold >= start:
+            out.setdefault(gid, START_SOLD)
+    return out, updates
+
+
 def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, today: Optional[str] = None, tell=None) -> List[str]:
     """The ends that came: the own prices off (one settings version), the ends closed; the supplier's sales whose stock ended closed (the
     purchase is the unload's again from the next day); the journal and the bell. An end whose own price was changed by hand is only
@@ -174,12 +204,22 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
     today = today or date.today().isoformat()
     fired = due(conn, offers, unavailable, today)
     sales = sales_due(conn, offers, unavailable)
-    if not fired and not sales:
+    by_start, seen = start_stock_due(conn, offers, unavailable)
+    active = supplier_sale.active_ids(conn)
+    for gid, why in by_start.items():
+        if gid in active:
+            sales.setdefault(gid, why)
+    if by_start:                                  # the sale's own price (not one set by hand) ends with it
+        for key, e in open_ends(conn).items():
+            if e["goods_id"] in by_start and e["goods_id"] in sales and e["until_stock"] and e["source"] == SALE_SOURCE:
+                fired.setdefault(key, sales[e["goods_id"]])
+    if not fired and not sales and not seen:
         return []
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        conn.executemany("UPDATE supplier_sale SET stock_seen = ?, stock_sold = ? WHERE id = ?", seen)
         ends = open_ends(conn)
         raw = settings_store.get_active(conn)[1]
         po = raw.get("price_overrides") or {}
