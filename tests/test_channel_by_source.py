@@ -58,10 +58,10 @@ def test_the_channels_are_made_once_with_the_shares_of_account_1(tmp_path):
     assert fs.ensure_auto_channels(conn, NOW) == {}                       # no account with shares yet: nothing
     two_accounts(conn)
     made = fs.ensure_auto_channels(conn, NOW)
-    assert set(made) == {"b2b", "office", "points"}
+    assert set(made) == {"b2b", "office", "points", "bot"}
     data = fs.settings(conn)
     acc1 = next(c for c in data["channels"] if c["label"] == "Акк-1")
-    for label in ("B2B", "Офис", "Точки"):
+    for label in ("B2B", "Офис", "Точки", "Бот"):
         c = next(c for c in data["channels"] if c["label"] == label)
         assert c["kind"] == "own" and [(v["from"], v["shares"]) for v in c["versions"]] == [(v["from"], v["shares"]) for v in acc1["versions"]]
     assert any("новый канал: Офис" in e["text"] and "«Акк-1»" in e["text"] for e in fs.finance.list_events(conn, 100))
@@ -73,7 +73,7 @@ def test_the_channels_are_made_once_with_the_shares_of_account_1(tmp_path):
     # the migration of a base with accounts makes them (and once)
     conn.close()
     conn = store.connect(str(tmp_path / "x.db"))
-    assert len([c for c in fs.settings(conn)["channels"] if c["kind"] == "own"]) == 3
+    assert len([c for c in fs.settings(conn)["channels"] if c["kind"] == "own"]) == 4
 
 
 def test_a_channel_the_owner_already_has_is_taken_as_it_is(tmp_path):
@@ -82,7 +82,7 @@ def test_a_channel_the_owner_already_has_is_taken_as_it_is(tmp_path):
     own = fs.add_channel(conn, "Точки", "own", NOW, "owner")
     assert fs.ensure_auto_channels(conn, NOW)["points"] == own
     assert not next(c for c in fs.settings(conn)["channels"] if c["id"] == own)["versions"]      # its shares: the owner's, none made up
-    assert own not in fs.made_channels(conn) and len(fs.made_channels(conn)) == 2
+    assert own not in fs.made_channels(conn) and len(fs.made_channels(conn)) == 3
 
 
 def test_two_processes_make_them_once(tmp_path):
@@ -97,7 +97,7 @@ def test_two_processes_make_them_once(tmp_path):
     conn.commit()
     fs.ensure_auto_channels(other, NOW)
     labels = [c["label"] for c in fs.settings(conn)["channels"]]
-    assert first == second and labels.count("Офис") == labels.count("Точки") == labels.count("B2B") == 1
+    assert first == second and labels.count("Офис") == labels.count("Точки") == labels.count("B2B") == labels.count("Бот") == 1
 
 
 def test_the_orders_without_a_chat_go_by_their_source_and_those_of_a_chat_are_the_same(tmp_path):

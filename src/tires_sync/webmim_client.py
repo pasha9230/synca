@@ -15,7 +15,10 @@ MODES = ("login", "apikey")
 
 
 class WebmimError(Exception):
-    pass
+    """detail: shape of a refused unload for the journal only; str(err) stays stable so repeated alerts are de-duplicated."""
+    def __init__(self, *args, detail: str = ""):
+        super().__init__(*args)
+        self.detail = detail
 
 
 def _key_from(raw: bytes) -> str:
@@ -135,6 +138,28 @@ def _count_items(xml_bytes: bytes, territory: str = "") -> int:
     return sum(1 for node in nodes if (node.findtext("TERRITORY_RN") or "").strip() == territory)
 
 
+def _describe(xml_bytes: bytes) -> str:
+    """Shape of a refused unload for the journal: sizes, tags and territories only, never prices."""
+    root = ET.fromstring(xml_bytes)
+    header = {id(n) for d in root.iter("DESCRIPTION") for n in d.iter("COMMODITY")}   # the column-title row is not a product
+    nodes = [n for n in root.iter("COMMODITY") if id(n) not in header]
+    parts = ["ответ %d КБ" % (len(xml_bytes) // 1024), "корень <%s>" % root.tag, "товаров всего %d" % len(nodes)]
+    if nodes:
+        seen = {}
+        for node in nodes:
+            key = (node.findtext("TERRITORY_RN") or "").strip()[:40] or "без территории"
+            seen[key] = seen.get(key, 0) + 1
+        top = sorted(seen.items(), key=lambda kv: -kv[1])[:3]
+        parts.append("территории: " + ", ".join("%s — %d" % kv for kv in top) + (" и ещё %d" % (len(seen) - 3) if len(seen) > 3 else ""))
+    else:
+        tags = []
+        for child in list(root)[:50]:
+            if child.tag not in tags:
+                tags.append(child.tag)
+        parts.append("вложенные теги: " + (", ".join(tags[:5]) or "нет"))
+    return "; ".join(parts)
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".part")
     try:
@@ -167,7 +192,7 @@ def download_wheels(client: WebmimClient, territory_id: str, dest: Path, now: st
     usable = eligible(current)
     total = _count_items(body, territory_id)
     if not usable or current.issues or len(usable) < total * 0.95:
-        raise WebmimError("Выгрузка дисков неполна или содержит ошибки; прежний файл сохранён.")
+        raise WebmimError("Выгрузка дисков неполна или содержит ошибки; прежний файл сохранён.", detail=_describe(body))
     if path.exists():
         try:
             previous = len(eligible(parse_wheels(path.read_bytes(), territory_id)))
@@ -186,7 +211,7 @@ def _download_catalog(body: bytes, territory_id: str, dest: Path, now: str, min_
     except ET.ParseError:
         raise WebmimError("Выгрузка не является корректным XML.") from None
     if count == 0:
-        raise WebmimError("В выгрузке нет товаров территории %s." % territory_id)
+        raise WebmimError("В выгрузке нет товаров территории %s." % territory_id, detail=_describe(body))
     previous = None
     if dest.exists():
         try:
