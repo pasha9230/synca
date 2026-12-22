@@ -220,6 +220,7 @@ def register(app) -> None:
         tab = tab if tab in dict(CARD_TABS) else "profile"
         work = users_admin.open_work(conn, login)
         return render_template("users_card.html", u=person, tab=tab, card_tabs=CARD_TABS, work=work, heirs=users_admin.heirs(conn, login),
+                               defaults=users_admin.default_roles(conn, login), defaults_heir=users_admin.default_heir(conn, login),
                                sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50),
                                actions=users_admin.actions(conn, login, 60 if tab == "journal" else 5), now=now,
                                restore_until=users_admin.restore_until, roles=roles.choices(conn),
@@ -234,12 +235,13 @@ def register(app) -> None:
         conn = get_conn()
         try:
             from .routes_orders import local_iso
-            handed = users_admin.delete(conn, login, request.form.get("heir", ""), now_iso(), author(), local_iso())
+            handed = users_admin.delete(conn, login, request.form.get("heir", ""), now_iso(), author(), local_iso(),
+                                        defaults_heir=request.form.get("defaults_heir", ""))
         except users_admin.AdminError as err:
             flash(str(err), "error")
             return redirect("/users/u/%s?tab=profile" % users.normalize(login))
-        flash("Пользователь удалён из списка: вход закрыт. Передано: заказов %(orders)d, задач %(tasks)d, чатов %(chats)d. Вернуть можно 30 дней "
-              "во вкладке «Удалённые»." % handed, "ok")
+        flash("Пользователь удалён из списка: вход закрыт. Передано: заказов %(orders)d, задач %(tasks)d, чатов %(chats)d, "
+              "обязанностей ответственного по умолчанию %(defaults)d. Вернуть можно 30 дней во вкладке «Удалённые»." % handed, "ok")
         return redirect("/users")
 
     @app.route("/users/<login>/restore", methods=["POST"])

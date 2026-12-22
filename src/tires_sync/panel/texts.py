@@ -593,6 +593,7 @@ _MORE_TEXTS = {
     "user_perms": lambda d: "Личные права пользователя %s: %s" % (_q(d.get("login")), _rights_change(d) if (d.get("sections") or d.get("rights_on") or d.get("rights_off")) else "галочки изменены, итог тот же"),
     "user_on": lambda d: "Пользователь %s включён" % _q(d.get("login")),
     "user_off": lambda d: "Пользователь %s выключен" % _q(d.get("login")),
+    "defaults_handed": lambda d: "Ответственный по умолчанию %s → %s: %s" % (_q(d.get("from")), _q(d.get("to")), "; ".join(d.get("places") or [])),
     "user_deleted": lambda d: "Пользователь %s удалён из списка%s" % (_q(d.get("login")), ("; заказы, задачи и чаты переданы %s" % _q(d.get("to"))) if d.get("to") else ""),
     "user_restored": lambda d: "Пользователь %s восстановлен (выключен)" % _q(d.get("login")),
     "session_ended": lambda d: "Завершена сессия пользователя %s" % _q(d.get("login")),

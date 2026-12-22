@@ -564,14 +564,28 @@ def entries(conn, start: str, end: str) -> List[dict]:
                 return b["id"]
         return None
     out = []
+    from . import finance_recipients                        # «Получатели денег»: a merged receiver, a wallet kept there (2026-12-12)
+    rc = finance_recipients.context(conn)
+    closed: Dict[str, bool] = {}
+    # An expense of a run of a driver (delivery.add_expense, #325) is paid from the driver's money: it leaves the wallet his money lies in
+    # («Получено на карту», «Забрал у точки», «Возместить водителю» — the same wallet_for), «Не указан» while he is bound to nothing. A wallet
+    # chosen by hand for the row stays. Like his other rows it follows his binding of now (closed periods too: nothing stored reads it);
+    # Касса never counts it (money_cash.classify: «driver»), as on master — his money is not Касса until «Сдал в кассу».
+    drivers = dict(conn.execute("SELECT expense_id, driver FROM driver_expense").fetchall())
     for e in finance.list_expenses(conn, start, end):
         kind, label = finance_split.target(e, data)
         account = (finance_split.SPLIT_ACCOUNT + finance_split.account_of(data, label)) if kind == "account" else kind
         wallet = e["wallet"] or (OWN + str(e["payer"]) if e["payer"] else NONE)
+        by_driver = wallet == NONE and e["id"] in drivers
+        if by_driver:
+            if e["day"] not in closed:
+                closed[e["day"]] = finance_recipients.closed_before_auto(conn, e["day"])
+            wallet = finance_recipients.wallet_for(drivers[e["id"]], login_owner, rc["kept"], rc["resolved"],
+                                                   None if closed[e["day"]] else rc["auto"]) or NONE
         row = {"src": "expense", "id": e["id"], "day": e["day"], "kind": "expense", "amount": e["amount"], "article": e["article"],
                "account": account, "from": wallet, "to": OUTSIDE, "order_id": e["order_id"], "comment": e["comment"], "file_id": e["file_id"],
                "author": e["author"], "in_dds": True, "note": "", "legacy": bool(not e["wallet"] and e["payer"]), "batch_id": e["batch_id"],
-               "split_to": e["split_to"]}
+               "split_to": e["split_to"], "driver": drivers[e["id"]] if by_driver else ""}
         batch = batch_of(e["day"])
         if batch is not None and e["batch_id"] != batch:
             row.update(in_dds=False, note="день проверенного периода: считается расход из импорта")
@@ -580,9 +594,6 @@ def entries(conn, start: str, end: str) -> List[dict]:
         elif row["legacy"]:
             row["note"] = "до кошельков: «Кто платил»"
         out.append(row)
-    from . import finance_recipients                        # «Получатели денег»: a merged receiver, a wallet kept there (2026-12-12)
-    rc = finance_recipients.context(conn)
-    closed: Dict[str, bool] = {}
     for r in finance.list_receipts(conn, start, end):
         if r["day"] not in closed:                           # the wallet by the kind (2026-12-14): not on a day of a period closed before it
             closed[r["day"]] = finance_recipients.closed_before_auto(conn, r["day"])
