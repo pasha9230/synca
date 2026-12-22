@@ -512,6 +512,17 @@ class Pricer:
         from .panel.client_catalog import bare_brand
         return bare_brand(offer.brand_key) in self._client_on
 
+    def avito_seasons(self, bare: str) -> frozenset:
+        """The seasons of a brand (bare key) _priced gives our Avito price for by its brand × season rule (the very rule position_price
+        reads): price() takes that price before the client's own % (client_brands words it, the owner 2026-12-22). Own prices of single
+        positions are not counted here."""
+        if self._plus is None:
+            self._load()
+        if self._eff is None:
+            return frozenset()
+        from .panel.client_catalog import bare_brand
+        return frozenset(getattr(season, "value", season) for key, season in self._eff.pricing if bare_brand(key) == bare)
+
     def rec(self, offer) -> Optional[int]:
         """Our price of one tyre by the conditions of the Avito channel (the recommended price the client sees)."""
         return self._priced(offer)[0]
