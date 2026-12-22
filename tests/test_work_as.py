@@ -138,16 +138,43 @@ def test_a_partner_made_an_operator_loses_the_mode(b):
 
 
 def test_the_partner_works_as_the_client_and_never_more_than_own(b):
-    """The partner as is: the client's buttons work (its orders section is «менять»); «B2B» is only ever «смотреть» for a partner."""
+    """The rights are capped by «B2B» (the owner 2026-12-22), never by «Заказы»: the partner (B2B «смотреть») only looks — every press of
+    a change is turned back by the server with a word, the forms say «Только просмотр» in place; «менять» in B2B (the owner: the next
+    test) — the buttons work; no B2B — no mode and no «Как B2B…» in the menu."""
     conn = b["conn"]
     partner = b["app"].test_client()
     sign_in(partner, conn, "zaman1")
     key = keys(page(b["buyer"]))[0]
+    assert "Как B2B…" in partner.get("/orders").get_data(as_text=True)
     assert start(partner, "client", "buyer").status_code == 302
-    assert add(partner, key).status_code == 302 and shop_cart.cart(conn, "buyer") == {"77001": 2}
-    card_id = int(re.search(r"/shop/orders/(\d+)", checkout(partner).headers["Location"]).group(1))
-    assert orders.get_card(conn, card_id)["created_by"].endswith(" за клиента «Шиномонтаж «Круг»»")
-    for perms, opens, edits in (({"sections": {"orders": 1}}, True, False), ({"sections": {"orders": 0}}, False, False),
+    for url in ("/shop", "/shop/cart", "/shop/orders", "/shop/profile", "/shop/shares", "/shop/requests", "/shop/prices", "/shop/calc",
+                "/shop/messenger", "/whats-new"):
+        got = partner.get(url)
+        assert got.status_code == 200 and "Только просмотр" in got.get_data(as_text=True), url
+    html = page(partner)
+    assert 'class="shop shop-ro' in html or ' shop-ro"' in html
+    assert ' shop-ro' not in page(b["buyer"]) and "Только просмотр" not in page(b["buyer"])
+    before = dump(conn)
+    presses = [("/shop/cart/add", dict(key=key, qty="2", next="/shop")), ("/shop/cart/set", dict(code="77001", qty="1")),
+               ("/shop/checkout", dict(phone="+7 900 111-22-33", way="point", point_id=str(b["pid"]))), ("/shop/orders/1/cancel", dict(confirm="1")),
+               ("/shop/profile", dict(phone="+7 900 000-00-00")), ("/shop/address-request", dict(address="Невский, 1")),
+               ("/shop/share/new", dict(k=key)), ("/shop/share", dict(k=key, title="x")), ("/shop/shares/1/off", {}),
+               ("/shop/shares/phone", dict(phone="+7 900 000-00-00")), ("/shop/prices", dict(markup="10")), ("/shop/requests/1", dict(status="done")),
+               ("/shop/requests/1/order", {}), ("/shop/issue/1/issue", {}), ("/shop/income/cash", dict(amount="100")),
+               ("/shop/wheels/cart/add", dict(key=key, qty="1"))]
+    for url, form in presses:
+        r = partner.post(url, data=dict(form, csrf="tok"), headers={"Referer": "http://localhost/shop/cart"})
+        assert r.status_code == 302 and r.headers["Location"].endswith("/shop/cart"), url
+        assert "Только просмотр: в разделе «B2B»" in page(partner, "/shop/cart"), url
+    r = partner.post("/shop/cart/add", data=dict(key=key, csrf="tok"), headers={"Referer": "https://evil.example/x"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/shop")                  # never back to another site
+    assert post(partner, "/shop/columns", "tok", show="year").status_code == 302                 # the look: as before, nothing written
+    assert post(partner, "/shop/filters-view", "tok", fv="2").status_code == 302
+    assert post(partner, "/shop/messenger/send", "tok", body="привет").status_code == 403
+    after = dump(conn)
+    assert {t for t in before if before[t] != after[t]} == set() and shop_cart.cart(conn, "buyer") == {}
+    # «менять» in «B2B» is the built-in owner's only (roles.cap): ticks never give it, «Заказы» never widen the client's panel
+    for perms, opens, edits in (({"sections": {"users": 2, "orders": 2}}, True, False), ({"sections": {"users": 1, "orders": 0}}, True, False),
                                 ({"sections": {"users": 0}}, False, False)):
         conn.execute("UPDATE panel_user_role SET perms = ? WHERE login = 'zaman1'", (json.dumps(perms),))
         conn.commit()
@@ -155,15 +182,28 @@ def test_the_partner_works_as_the_client_and_never_more_than_own(b):
         got = partner.get("/shop")
         assert (got.status_code == 200) is opens, perms
         if opens:
-            assert add(partner, key).status_code == 403 and shop_cart.cart(conn, "buyer") == {}       # looks at the orders only: looks here too
+            assert (" shop-ro" in got.get_data(as_text=True)) is not edits, perms
+            assert add(partner, key).status_code == 302 and (shop_cart.cart(conn, "buyer") == {"77001": 2}) is edits, perms
+            conn.execute("DELETE FROM shop_cart")
+            conn.commit()
         else:
             assert got.headers["Location"] == "/" and mode(partner) == {} and start(partner, "client", "buyer").status_code == 400
+            assert "Как B2B…" not in partner.get("/orders").get_data(as_text=True)
             conn.execute("UPDATE panel_user_role SET perms = '' WHERE login = 'zaman1'")
             conn.commit()
             start(partner, "client", "buyer")
     info = users.get_role(conn, "buyer")
-    got = roles.as_other(roles.perms_of(conn, "owner", "owner"), conn, info, "shop", "orders")
+    got = roles.as_other(roles.perms_of(conn, "owner", "owner"), conn, info, "shop", "users")
     assert got["sections"] == roles.effective(conn, info)["sections"] and got["rights"] <= roles.effective(conn, info)["rights"]
+
+
+def test_the_owner_still_does_everything_as_the_client(b):
+    conn, boss = b["conn"], b["boss"]
+    start(boss, "client", "buyer")
+    html = page(boss)
+    assert "Только просмотр" not in html and " shop-ro" not in html
+    assert add(boss, keys(html)[0]).status_code == 302 and shop_cart.cart(conn, "buyer") == {"77001": 2}
+    assert "/shop/orders/" in checkout(boss).headers["Location"]
 
 
 # ---- the client's panel --------------------------------------------------------------------------------------------------------------

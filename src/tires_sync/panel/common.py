@@ -689,11 +689,31 @@ def current_user() -> dict:
 AS_POINT_ROLES = frozenset({"owner", "partner"})
 AS_POINT_PAGES = frozenset({"as_point_start", "as_point_stop", "as_client_start", "as_driver_start", "work_as_page"})
 MODES = {"as_point": "point", "as_client": "client", "as_driver": "driver"}       # the key of the session: the role it gives
-# their panel; the office's page one must see to have the mode; the office's section that caps their rights (a client's orders are orders:
-# the section «B2B» is «users», only ever «смотреть» but for the owner — review 2026-12-20). A driver's panel shows money: the right «деньги»
-AS_SECTION = {"client": ("shop", "b2b_page", "orders"), "driver": ("driver", "deliveries_page", "orders")}
+# their panel; the office's page one must see to have the mode; the office's section that caps their rights. A client's: the section where
+# the office keeps the B2B clients («B2B» is «users»: the partner «смотреть», the owner «менять» — the owner 2026-12-22). A driver's: the
+# orders; his panel shows money: the right «деньги»
+AS_SECTION = {"client": ("shop", "b2b_page", "users"), "driver": ("driver", "deliveries_page", "orders")}
+# as a client with «B2B» «смотреть» (view_only): what only shows another way and writes nothing of the client's (user_prefs._not_own)
+CLIENT_LOOK_POSTS = frozenset({"shop_columns", "shop_filters_view"})
+VIEW_ONLY_NOTE = "Только просмотр: в разделе «B2B» у вас право «смотреть» — корзина, заказ и изменения клиента недоступны."
 # what is the client's or the driver's own even so: the password and the words of the chat (the reason is said on the page)
 ACTING_CLOSED = frozenset({"account_password_page", "account_password", "shop_msgr_send"})
+
+
+def view_only() -> bool:
+    """Working as a client with «B2B» only «смотреть»: the client's panel is looked at, nothing is done in it (the bar says so, every
+    form of a change shows «Только просмотр» in place of its button, check_access turns the press back with VIEW_ONLY_NOTE)."""
+    user = current_user()
+    return user.get("acting") == "client" and users.level(user["perms"], AS_SECTION["client"][0]) < users.EDIT
+
+
+def _back_here() -> str:
+    """The page of the panel the press came from (the Referer of this site), "" if none."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(request.headers.get("Referer", ""))
+    if parts.netloc != request.host:
+        return ""
+    return safe_path(parts.path + ("?" + parts.query if parts.query else ""))
 
 
 def acting_point(conn, real_role: str, point_id):
@@ -965,6 +985,11 @@ def check_access():
                 or (endpoint in POINT_SALE_PAGES and not _own_sale(args.get("card_id"), user["point_id"])):
             abort(403)
     perms = user["perms"]
+    if request.method == "POST" and section == AS_SECTION["client"][0] and view_only():   # looks only: the press is turned back with a word
+        if endpoint in CLIENT_LOOK_POSTS:
+            return None
+        flash(VIEW_ONLY_NOTE, "error")
+        return redirect(_back_here() or "/shop")
     fn = functions.ENDPOINT_FN.get(endpoint) if request.method == "POST" else None    # «Роли и права → функции» (2026-12-11): the
     # function replaces «менять» of the section and the right of NEEDS for its forms; by default it is exactly them (functions.default)
     if users.level(perms, section) < (users.EDIT if request.method == "POST" and not fn and not (role == "point" and endpoint in VIEW_POSTS)
