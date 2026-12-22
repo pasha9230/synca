@@ -224,7 +224,7 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
         raw = settings_store.get_active(conn)[1]
         po = raw.get("price_overrides") or {}
         draft = _draft_po(conn)
-        change, lines, closed = {}, [], []
+        change, lines, closed, waiting = {}, [], [], set()
         for key, why in sorted(fired.items()):
             e = ends.get(key)
             if e is None:
@@ -235,12 +235,16 @@ def run(conn, offers: Dict[str, object], unavailable: Iterable[int], now: str, t
                                                                    "вернулась прежняя %s" % _text(e["prev"]) if e["prev"] else "цена снова по настройкам"))
                 closed.append((now, why, e["id"]))
             elif draft.get(key) == e["value"]:
+                if e["goods_id"] in by_start:
+                    waiting.add(e["goods_id"])            # the sale waits with its own price: no cycle after this one would end it
                 continue                                          # still waiting for «Применить»: the end waits too
             else:
                 closed.append((now, "цена изменена вручную — условие не применено", e["id"]))
         vid = change_prices(conn, change, now, "система", "своя цена закончилась (%d)" % len(change)) if change else None
         conn.executemany("UPDATE own_price_end SET ended_at = ?, ended_why = ? WHERE id = ?", closed)
         for gid, why in sales.items():
+            if gid in waiting:
+                continue
             if supplier_sale.end_sales(conn, [gid], today, why):
                 lines.append("%s — %s: распродажа поставщика закончилась, закупка снова по выгрузке" % (_name(offers, gid), why))
         conn.commit()

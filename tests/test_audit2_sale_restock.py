@@ -85,3 +85,15 @@ def test_a_supplier_not_read_changes_nothing(tmp_path):
     assert own_price_end.run(conn, {}, (1,), NOW, "2026-12-05") == []
     assert conn.execute("SELECT stock_seen, stock_sold FROM supplier_sale").fetchone() == (-1, 0)
     assert supplier_sale.active_ids(conn) == {"100"}
+
+
+def test_a_sale_whose_own_price_waits_in_the_draft_waits_too(tmp_path):
+    from tires_sync import staging
+    app, conn, (first, _) = _app(tmp_path)
+    _sale(conn, 4, mode="markup")
+    key = "%d:100" % first
+    staging.set_own_price(conn, "100", [first], {"price": 4990}, NOW)
+    own_price_end.set_end(conn, key, {"price": 4990}, "", True, NOW, "owner", own_price_end.SALE_SOURCE)
+    conn.commit()
+    assert own_price_end.run(conn, {"100": O(10)}, (), NOW, "2026-12-06") == []          # цена ждёт «Применить» — распродажа тоже
+    assert supplier_sale.active_ids(conn) == {"100"} and own_price_end.open_ends(conn)
