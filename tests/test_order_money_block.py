@@ -104,3 +104,46 @@ def test_the_operator_and_the_point_see_the_block_without_the_money_of_the_busin
     chats = as_role(app, conn, "chats")
     money = block(chats.get("/orders/%d" % cid).get_data(as_text=True))
     assert "Деньги" in money and 'name="prepay"' in money and "data-money-refund" not in money
+
+
+def test_an_order_merged_into_another_counts_there(tmp_path, monkeypatch):
+    """Заказ 5 (предоплата 2 000, перевод 1 000) объединён в заказ 4 (не продан, 10 000): у 4 оплачено 2 000, осталось 8 000 — как ДДС
+    сложит их при продаже; у 5 — «деньги там», без цифр."""
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 4, code="new")
+    order(conn, 5, code="new", prepay=2000)
+    receipt(conn, 5, 1000)
+    conn.execute("INSERT INTO order_merge (id, into_order, at, author) VALUES (1, 4, '2026-12-03T12:00:00', 'o')")
+    conn.execute("INSERT INTO order_merge_source (merge_id, order_id, stage_id) VALUES (1, 5, 1)")
+    conn.commit()
+    m = om.summary(conn, 4, 10000, True)
+    assert (m["state"], m["prepay"], m["paid"], m["rest"]) == ("open", 2000, 2000, 8000)
+    assert (om.summary(conn, 5, 0, True)["state"], om.summary(conn, 5, 0, True)["into"]) == ("merged", 4)
+
+
+def test_a_closed_order_shows_only_what_is_not_given_back(tmp_path, monkeypatch):
+    conn, a, b, v = base(tmp_path, monkeypatch)
+    order(conn, 6, code="cancel", prepay=3000)
+    receipt(conn, 6, 3000)
+    assert om.summary(conn, 6, 3000, True)["paid"] == 3000
+    conn.execute("INSERT INTO money_refund (day, order_id, receiver, amount, created_at) VALUES ('2026-12-04', 6, 'anna', 3000, 'x')")
+    conn.commit()
+    m = om.summary(conn, 6, 3000, True)
+    assert (m["state"], m["paid"], m["rest"]) == ("closed", 0, 0)                     # given back: no «Вернуть» more
+
+
+def test_a_b2b_order_sold_and_unpaid_keeps_its_button_and_hides_its_money_from_the_operator(tmp_path):
+    from panel_helpers import login
+    from test_b2b_money import make, order as b2b_order
+    from test_entity_card import as_role as role_client
+    app, buyer, conn = make(tmp_path)
+    o = b2b_order(conn, 10000, role="done")
+    owner = app.test_client()
+    login(owner)
+    page = owner.get("/orders/%d" % o).get_data(as_text=True)
+    money = block(page)
+    assert "Заказ B2B-клиента" in money and "data-money-b2b-paid" in money and 'id="ow-b2b-paid"' in page
+    assert re.search(r"data-money-rest class=\"text-err\">10\D000", money)
+    chats = role_client(app, conn, "chats")
+    money = block(chats.get("/orders/%d" % o).get_data(as_text=True))
+    assert "оплаты клиента ведёт администратор" in money and "data-money-sum" not in money and "data-money-b2b-paid" not in money
