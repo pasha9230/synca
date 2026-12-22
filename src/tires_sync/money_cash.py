@@ -662,8 +662,8 @@ def classify(conn, rows: List[dict], main_login: str = "owner") -> List[dict]:
             elif r.get("from_kassa") and into:
                 out.append({"line": OUT_REFUND, "amount": round(float(r["amount"]), 2), "row": r})     # «приход» below 0: already signed
             continue
-        elif r["src"] == "collect" or (r["src"] == "handover" and r.get("via_driver")):
-            continue                                               # taken by a driver: Касса gets it when he hands it over (2026-12-18)
+        elif r["src"] == "collect" or (r["src"] == "handover" and r.get("via_driver")) or (r["src"] == "expense" and r.get("driver")):
+            continue                                               # taken (or spent, a run's expense) by a driver: Касса gets it when he hands it over (2026-12-18)
         elif r["src"] == "handover":
             line = IN_HANDED                                       # a point (inside Касса but owed) or a person (from his wallet)
         elif r["src"] == "auto":

@@ -252,6 +252,15 @@ def default_roles(conn, login: str) -> List[dict]:
     for key, what, office in DEFAULT_STATE:
         if (store.get_state(conn, key) or "") == login:
             out.append({"kind": "state", "ref": key, "field": "", "what": what, "office": office})
+    from . import order_manager
+    week = _json_state(conn, order_manager.DUTY_KEY)
+    for day in sorted(k for k, v in week.items() if v == login):
+        name = WEEKDAYS[int(day)] if str(day).isdigit() and int(day) < 7 else str(day)
+        out.append({"kind": "duty", "ref": order_manager.DUTY_KEY, "field": day, "what": "Дежурный (клиенты от точек): %s" % name, "office": True})
+    today = _json_state(conn, order_manager.DUTY_TODAY_KEY)
+    if today.get("login") == login:
+        out.append({"kind": "duty", "ref": order_manager.DUTY_TODAY_KEY, "field": "login", "office": True,
+                    "what": "Дежурный по замене на %s" % today.get("date", "")})
     for a in connections.list_accounts(conn):
         config = connections.get_config(conn, "avito", a["id"])
         for field, what in (("responsible", "Ответственный аккаунта Авито «%s»"), ("problems_to", "Кому сообщать о проблемах аккаунта «%s»")):
@@ -261,6 +270,18 @@ def default_roles(conn, login: str) -> List[dict]:
         out.append({"kind": "client", "ref": client, "field": "manager", "office": False,
                     "what": "Ответственный клиента «%s»" % users.person_name(conn, client)})
     return out
+
+
+WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+
+
+def _json_state(conn, key: str) -> dict:
+    import json
+    try:
+        value = json.loads(store.get_state(conn, key) or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def default_heir(conn, login: str) -> str:
@@ -275,6 +296,11 @@ def _hand_defaults(conn, login: str, found: List[dict], heir: str, now: str, aut
     for d in found:
         if d["kind"] == "state":
             conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (d["ref"], heir))      # committed with the deletion
+        elif d["kind"] == "duty":
+            import json
+            value = _json_state(conn, d["ref"])
+            value[d["field"]] = heir
+            conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (d["ref"], json.dumps(value, ensure_ascii=False)))
         elif d["kind"] == "avito":
             config = connections.get_config(conn, "avito", d["ref"])
             config[d["field"]] = heir

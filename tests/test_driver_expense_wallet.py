@@ -72,15 +72,36 @@ def test_the_expense_leaves_the_wallet_his_collected_money_lies_in(tmp_path):
     assert after_bind[2:] == before[2:]                                     # the expenses of the split and the refund to the driver: as before
 
 
-def test_a_closed_period_stays_as_it_was(tmp_path):
+def test_a_closed_period_keeps_its_result_and_the_expense_follows_the_wallet_like_his_other_rows(tmp_path):
     app, owner, tok, conn, point = setup(tmp_path)
     a, b, v = split_setup(conn)
     delivery.add_expense(conn, "drv1", "fuel", "700", "own", "", TODAY, NOW, "drv1", "owner")
     conn.commit()
     fs.close_period(conn, A, TODAY, NOW, "owner")
     conn.commit()
+    stored = conn.execute("SELECT result_json FROM finance_period").fetchone()[0]
     _bind(conn, "drv1", b)
-    assert [(r["from"], r["amount"]) for r in _expense_rows(conn)] == [(fl.NONE, 700.0)]
+    assert [(r["from"], r["amount"]) for r in _expense_rows(conn)] == [("m:%d" % b, 700.0)]
+    assert conn.execute("SELECT result_json FROM finance_period").fetchone()[0] == stored      # the closed period: not recounted
+
+
+def test_a_driver_bound_later_to_the_holder_moves_nothing_of_kassa(tmp_path):
+    """Водителя потом привязали к держателю активов (это Касса): его расходы рейса Кассу не уменьшают — как и раньше."""
+    app, owner, tok, conn, point = setup(tmp_path)
+    a, b, v = split_setup(conn)
+    order = card(conn, point=point, b2b=True)
+    assign(owner, tok, [order])
+    stop = delivery.stop_of(conn, "drv1", first_row(conn, order))
+    delivery.take_money(conn, "drv1", stop, "1000", "cash", "", TODAY, NOW, "drv1", "owner")
+    delivery.add_expense(conn, "drv1", "fuel", "300", "collected", "", TODAY, NOW, "drv1", "owner")
+    delivery.add_expense(conn, "drv1", "parking", "200", "own", "", TODAY, NOW, "drv1", "owner")
+    conn.commit()
+    _bind(conn, "drv1", a)
+    bound = mc.kassa(conn, A, B)["after"]
+    conn.execute("DELETE FROM driver_expense")                              # the same rows as plain expenses of «Не указан» (master)
+    conn.commit()
+    assert [(r["from"]) for r in fl.entries(conn, A, B) if r["src"] == "expense"] == [fl.NONE, fl.NONE]
+    assert mc.kassa(conn, A, B)["after"] == bound
 
 
 def test_an_expense_with_its_wallet_chosen_by_hand_keeps_it(tmp_path):

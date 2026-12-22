@@ -202,6 +202,8 @@ def _defaults_of(conn, login_):
     users.add_user(conn, "shop1", PASSWORD, NOW, role="client", display_name="Шиномонтаж Один")
     conn.execute("INSERT INTO b2b_client (login, manager) VALUES ('shop1', ?)", (login_,))
     conn.execute("INSERT OR REPLACE INTO app_state VALUES ('bot_to', 'oleg')")                 # somebody else's: stays
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('handoff_duty', ?)", (json.dumps({"0": login_, "1": "oleg"}),))
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('handoff_duty_today', ?)", (json.dumps({"date": "2026-10-07", "login": login_}),))
     conn.commit()
     return acc
 
@@ -216,7 +218,7 @@ def test_delete_hands_the_defaults_to_the_one_chosen_owner_first(tmp_path):
     acc = _defaults_of(conn, "anna")
     card = _work(conn, "anna")
     found = [d["what"] for d in users_admin.default_roles(conn, "anna")]
-    assert len(found) == 6 and "Ответственный клиента «Шиномонтаж Один»" in found
+    assert len(found) == 8 and "Дежурный (клиенты от точек): понедельник" in found and "Ответственный клиента «Шиномонтаж Один»" in found
     owner = owner_client(app)
     page = owner.get("/users/u/anna").get_data(as_text=True)
     assert "было → станет" in page and "Ответственный аккаунта Авито «Аккаунт-1»: Анна → Босс" in page
@@ -233,6 +235,8 @@ def test_delete_hands_the_defaults_to_the_one_chosen_owner_first(tmp_path):
     config = connections.get_config(conn, "avito", acc)
     assert (config["responsible"], config["problems_to"]) == ("boss", "boss")
     assert conn.execute("SELECT manager FROM b2b_client WHERE login = 'shop1'").fetchone()[0] == "boss"
+    assert json.loads(store.get_state(conn, "handoff_duty")) == {"0": "boss", "1": "oleg"}
+    assert json.loads(store.get_state(conn, "handoff_duty_today"))["login"] == "boss"
     assert conn.execute("SELECT 1 FROM audit WHERE action = 'defaults_handed'").fetchone()
 
 
