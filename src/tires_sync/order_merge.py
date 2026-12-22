@@ -504,18 +504,24 @@ def merge(conn, ids, stage_id, now: str, author: str, client_from=None, client_n
 def _paid_why(conn, into_order, card: dict) -> Optional[str]:
     """The client's money written on the merged order itself (the owner 2026-12-22): «Разъединить» waits until the office moves it by hand to
     the order it belongs to — after it the order goes to «Отмена» and its money would count a second time (ДДС, «Вернуть клиенту»).
-    Nothing is moved by itself. None: no money on it."""
+    Nothing is moved by itself. None: no money on it. The prepayment first: its own row of «Получено на карту» (receipt_id) goes away
+    with its tick (order_prepay._drop_receipt) — moved to another order first, it would be deleted there."""
     from . import order_prepay
     oid = int(into_order)
+    if card.get("prepay") or float(card.get("prepay_amount") or 0) >= order_prepay.CENT or order_prepay.get(conn, oid)["way"]:
+        return ("На этом заказе отмечена предоплата. Сначала перенесите оплату на нужный заказ: в карточке этого заказа снимите галочку "
+                "«Предоплата» (её запись «Получено на карту», если есть, удалится сама) и отметьте предоплату в нужном заказе. "
+                "Потом разъединяйте.")
     if conn.execute("SELECT 1 FROM finance_card_receipt WHERE order_id = ? AND deleted_at = '' LIMIT 1", (oid,)).fetchone():
         return ("На этом заказе записан перевод «Получено на карту». Сначала перенесите оплату на нужный заказ: «Финансы → Деньги» → "
                 "«Получено на карту», в записи поменяйте номер заказа. Потом разъединяйте.")
-    if card.get("prepay") or float(card.get("prepay_amount") or 0) >= order_prepay.CENT or order_prepay.get(conn, oid)["way"]:
-        return ("На этом заказе отмечена предоплата. Сначала перенесите её на нужный заказ: в карточке этого заказа снимите галочку "
-                "«Предоплата» и отметьте предоплату в нужном заказе. Потом разъединяйте.")
     if conn.execute("SELECT 1 FROM b2b_money WHERE order_id = ? AND undone_at = '' LIMIT 1", (oid,)).fetchone():
         return ("На этом заказе записана оплата B2B-клиента. Сначала отмените её в карточке B2B-клиента (деньги клиента → «Отменить оплату») "
                 "и запишите на нужный заказ. Потом разъединяйте.")
+    if conn.execute("SELECT 1 FROM money_handover_cash c JOIN money_handover h ON h.id = c.handover_id WHERE c.order_id = ? "
+                    "AND h.deleted_at = '' LIMIT 1", (oid,)).fetchone():     # a point's cash prepayment handed over while it was here
+        return ("Наличную предоплату по этому заказу точка уже сдала в кассу. Сначала отмените это «Сдал в кассу» («Финансы → Деньги»), "
+                "разъедините заказ и отметьте сдачу заново.")
     return None
 
 

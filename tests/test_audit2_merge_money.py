@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from test_money_complex_orders import (NOW, TODAY, cheap_hashes, done, debts, money_total, once, prepay_cash, receipt, revenue,  # noqa: F401
+from test_money_complex_orders import (NOW, TODAY, cheap_hashes, done, debts, money_total, once, prepay_card, prepay_cash, receipt, revenue,  # noqa: F401
                                        world)
 from test_order_partial import card, stage
 
@@ -76,3 +76,26 @@ def test_no_money_on_the_merged_order_unmerges_as_before(world):
     a, b, new = _merged(conn, pid)
     assert order_merge.why_not_unmerge(conn, new) is None
     assert sorted(order_merge.unmerge(conn, new, NOW, "o")) == sorted([a, b])
+
+
+def test_a_card_prepayment_on_the_merged_order_asks_for_the_tick_first(world):
+    """Предоплата «Перевод на карту» на В: её запись «Получено на карту» сделала сама карточка — отказ говорит про галочку (снятие
+    удаляет и эту запись), а не «поменяйте номер заказа» (перенесённая запись удалилась бы потом уже с другого заказа)."""
+    conn, pid, ids = world
+    a, b, new = _merged(conn, pid)
+    prepay_card(conn, new, "anna", amount="5000", partial=True)
+    why = order_merge.why_not_unmerge(conn, new)
+    assert "галочку" in why and "удалится сама" in why
+
+
+def test_a_point_cash_handed_over_on_the_merged_order_blocks_unmerge(world):
+    """Наличную предоплату точка сдала в кассу, пока заказ жил в В (money_handover_cash на В): разъединить — после отмены сдачи."""
+    conn, pid, ids = world
+    a, b, new = _merged(conn, pid)
+    hid = conn.execute("INSERT INTO money_handover (day, receiver, amount, created_at) VALUES (?, 'alfa', 3000, ?)", (TODAY, NOW)).lastrowid
+    conn.execute("INSERT INTO money_handover_cash (handover_id, order_id, receiver, amount) VALUES (?, ?, 'alfa', 3000)", (hid, new))
+    conn.commit()
+    assert "Сдал в кассу" in order_merge.why_not_unmerge(conn, new)
+    conn.execute("UPDATE money_handover SET deleted_at = ? WHERE id = ?", (NOW, hid))
+    conn.commit()
+    assert order_merge.why_not_unmerge(conn, new) is None
