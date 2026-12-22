@@ -79,7 +79,7 @@ def _border(now: str, span: timedelta) -> str:
 
 
 def tell(conn, box, logins: Iterable[str], text: str, now: str, vk_http: Transport = urllib_transport, telegram_ok: Optional[bool] = None,
-         bell: bool = True) -> dict:
+         bell: bool = True, channels: bool = True) -> dict:
     """The critical `text` to these people beside Telegram: a row of their bell (`bell`) and VK to each who has a page bound (always, or only when
     Telegram did not take it: VK_ALWAYS). One page gets one text once within VK_REPEAT, even when two logins share it or the caller repeats.
     Never raises. Returns {"bell": bool, "vk": [logins sent], "vk_failed": [...], "no_vk": [...]}."""
@@ -100,7 +100,8 @@ def tell(conn, box, logins: Iterable[str], text: str, now: str, vk_http: Transpo
             print("критичное: колокольчик не записан (%s)" % type(err).__name__, file=sys.stderr)
     try:                                                          # «Настройки → Уведомления → Каналы» (2026-12-10): never raises
         from . import notify_channels
-        notify_channels.fanout(conn, box, "critical", text, now, http=vk_http)
+        if channels:                                              # False: a text with the purchase (purchase_alert), its people only
+            notify_channels.fanout(conn, box, "critical", text, now, http=vk_http)
     except Exception as err:                                      # noqa: BLE001
         _rollback(conn)
         print("критичное: каналы уведомлений не проверены (%s)" % type(err).__name__, file=sys.stderr)
