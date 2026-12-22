@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='tour.css') }}">
 </head>
-<body class="shop{% if session.get("user") and ui_new() %} ui-new{% endif %}">
+<body class="shop{% if session.get("user") and ui_new() %} ui-new{% endif %}{% if session.get("user") and view_only() %} shop-ro{% endif %}">
 {% if session.get("user") %}
 {% set p = request.path %}{% set me = current_user() %}{% if me.acting %}<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">
 {% include "_work_as_bar.html" %}{% endif %}
