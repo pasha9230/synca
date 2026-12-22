@@ -190,3 +190,67 @@ def test_the_backup_takes_the_orders_of_the_clients_when_the_chosen_one_is_off(t
     assert shop_cart.responsible(conn) == before                           # no backup: as before
     owner_client(app).post("/users/shop-responsible/backup", data={"csrf": "tok", "login": "oleg"})
     assert shop_cart.backup_setting(conn) == "oleg" and shop_cart.responsible(conn) == "oleg"
+
+
+def _defaults_of(conn, login_):
+    """Анна — ответственная по умолчанию везде, где такое поле есть: общие настройки, аккаунт Авито, клиент B2B."""
+    from tires_sync import connections
+    for key in ("orders_default_responsible", "shop_orders_responsible", "site_callback_to"):
+        conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (key, login_))
+    acc = connections.create_account(conn, "Аккаунт-1", NOW, "owner")
+    connections.set_config(conn, "avito", acc, {"responsible": login_, "problems_to": login_}, NOW, "owner")
+    users.add_user(conn, "shop1", PASSWORD, NOW, role="client", display_name="Шиномонтаж Один")
+    conn.execute("INSERT INTO b2b_client (login, manager) VALUES ('shop1', ?)", (login_,))
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('bot_to', 'oleg')")                 # somebody else's: stays
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('handoff_duty', ?)", (json.dumps({"0": login_, "1": "oleg"}),))
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('handoff_duty_today', ?)", (json.dumps({"date": "2026-10-07", "login": login_}),))
+    conn.commit()
+    return acc
+
+
+def test_delete_hands_the_defaults_to_the_one_chosen_owner_first(tmp_path):
+    from tires_sync import connections
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    users.add_user(conn, "boss", PASSWORD, NOW, role="owner", display_name="Босс")
+    users.add_user(conn, "anna", PASSWORD, NOW, role="chats", display_name="Анна")
+    users.add_user(conn, "oleg", PASSWORD, NOW, role="chats", display_name="Олег")
+    acc = _defaults_of(conn, "anna")
+    card = _work(conn, "anna")
+    found = [d["what"] for d in users_admin.default_roles(conn, "anna")]
+    assert len(found) == 8 and "Дежурный (клиенты от точек): понедельник" in found and "Ответственный клиента «Шиномонтаж Один»" in found
+    owner = owner_client(app)
+    page = owner.get("/users/u/anna").get_data(as_text=True)
+    assert "было → станет" in page and "Ответственный аккаунта Авито «Аккаунт-1»: Анна → Босс" in page
+    assert '<option value="boss" selected>' in page                         # the owner by default
+    owner.post("/users/anna/delete", data={"csrf": "tok", "heir": "oleg", "defaults_heir": ""})
+    assert users_admin.deleted_at(conn, "anna") == ""                       # nobody chosen for the defaults: refused, nothing handed
+    assert orders.get_card(conn, card)["responsible"] == "anna"
+    owner.post("/users/anna/delete", data={"csrf": "tok", "heir": "oleg", "defaults_heir": "boss"})
+    assert users_admin.deleted_at(conn, "anna")
+    assert orders.get_card(conn, card)["responsible"] == "oleg"            # the open work: to its own heir
+    assert users_admin.default_roles(conn, "anna") == []
+    assert [store.get_state(conn, k) for k in ("orders_default_responsible", "shop_orders_responsible", "site_callback_to", "bot_to")] == [
+        "boss", "boss", "boss", "oleg"]
+    config = connections.get_config(conn, "avito", acc)
+    assert (config["responsible"], config["problems_to"]) == ("boss", "boss")
+    assert conn.execute("SELECT manager FROM b2b_client WHERE login = 'shop1'").fetchone()[0] == "boss"
+    assert json.loads(store.get_state(conn, "handoff_duty")) == {"0": "boss", "1": "oleg"}
+    assert json.loads(store.get_state(conn, "handoff_duty_today"))["login"] == "boss"
+    assert conn.execute("SELECT 1 FROM audit WHERE action = 'defaults_handed'").fetchone()
+
+
+def test_without_defaults_nothing_more_is_asked_and_an_office_only_place_refuses_a_viewer(tmp_path):
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    users.add_user(conn, "anna", PASSWORD, NOW, role="chats")
+    users.add_user(conn, "ivan", PASSWORD, NOW, role="viewer")
+    assert "было → станет" not in owner_client(app).get("/users/u/ivan").get_data(as_text=True)
+    users_admin.delete(conn, "ivan", "", NOW, "owner")                     # nothing on him: deleted as before
+    assert users_admin.deleted_at(conn, "ivan")
+    users.add_user(conn, "vera", PASSWORD, NOW, role="viewer")
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES ('site_callback_to', 'anna')")
+    conn.commit()
+    with pytest.raises(users_admin.AdminError, match="Кому идут заявки с сайта"):
+        users_admin.delete(conn, "anna", "", NOW, "owner", defaults_heir="vera")
+    assert users_admin.deleted_at(conn, "anna") == "" and store.get_state(conn, "site_callback_to") == "anna"
