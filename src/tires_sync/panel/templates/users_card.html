@@ -57,7 +57,11 @@
 {% if work.orders or work.tasks or work.chats %}<label class="field"><span class="label">Передать открытое: {{ work.orders|length }} {{ plural(work.orders|length, "заказ", "заказа", "заказов") }}, {{ work.tasks|length }} {{ plural(work.tasks|length, "задачу", "задачи", "задач") }}, {{ work.chats|length }} {{ plural(work.chats|length, "чат", "чата", "чатов") }} →</span>
 <select class="select" name="heir" required><option value="">— выберите сотрудника —</option>{% for h in heirs %}<option value="{{ h.login }}">{{ h.display_name or h.login }} ({{ roles.get(h.role_key, h.role|role_label) }})</option>{% endfor %}</select></label>
 {% else %}<p class="small muted" style="margin:0">Открытых заказов, задач и чатов нет — передавать нечего.</p>{% endif %}
-<div class="row" style="gap:var(--s-2)"><button class="btn btn--danger">{{ "Передать и удалить" if work.orders or work.tasks or work.chats else "Удалить" }}</button></div></form>{% endif %}
+{% if defaults %}{% set first_heir = heirs|selectattr("login", "equalto", defaults_heir)|first %}<div class="stack" data-user-defaults><b class="small">Ответственный по умолчанию — было → станет:</b>
+<ul class="small" style="margin:0;padding-left:1.2em">{% for d in defaults %}<li>{{ d.what }}: {{ u.display_name or u.login }} → {% if first_heir %}{{ first_heir.display_name or first_heir.login }} (или кого выберете ниже){% else %}кого выберете ниже{% endif %}</li>{% endfor %}</ul>
+<label class="field"><span class="label">Кто станет ответственным по умолчанию вместо {{ u.display_name or u.login }}</span>
+<select class="select" name="defaults_heir" required><option value="">— выберите сотрудника —</option>{% for h in heirs %}<option value="{{ h.login }}"{% if h.login == defaults_heir %} selected{% endif %}>{{ h.display_name or h.login }} ({{ roles.get(h.role_key, h.role|role_label) }})</option>{% endfor %}</select></label></div>{% endif %}
+<div class="row" style="gap:var(--s-2)"><button class="btn btn--danger">{{ "Передать и удалить" if work.orders or work.tasks or work.chats or defaults else "Удалить" }}</button></div></form>{% endif %}
 </details>{% endif %}
 {% endif %}
 </section>
