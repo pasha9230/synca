@@ -17,11 +17,12 @@ PAGE = "/prices/purchase"
 
 
 def people(conn) -> List[str]:
-    """Who is told: the owner's login of the alerts and every active panel user whose role may see the purchase (the right «money»: the owner
-    and the partner). No login is written in the code."""
-    from . import order_notify, roles, users
+    """Who is told: the owner's login of the alerts and every active panel user who may see the purchase — the function «Видеть закупку»
+    (may_see, as the bell and the page; audit 2026-12-22: the right «money» alone told the purchase to a person it was switched off for).
+    No login is written in the code."""
+    from . import order_notify, users
     found = set(order_notify.owner_logins(conn))
-    found |= {u["login"] for u in users.list_users(conn) if u["active"] and users.has_right(roles.perms_of(conn, u["login"]), "money")}
+    found |= {u["login"] for u in users.list_users(conn) if u["active"] and may_see(conn, u["login"])}
     return sorted(found)
 
 
@@ -29,7 +30,8 @@ def may_see(conn, login: str) -> bool:
     """The bell row and the page: a signed-in person whose role may see the purchase."""
     from . import roles, users
     role = users.get_role(conn, login)
-    return bool(login) and role["active"] and users.has_right(roles.effective(conn, role), "see_purchase")
+    return (bool(login) and role["active"] and role["role"] not in ("point", "client", "driver")       # as panel.common.sees
+            and users.has_right(roles.effective(conn, role), "see_purchase"))
 
 
 def _changes(conn, after: int, upto: int) -> List[dict]:
