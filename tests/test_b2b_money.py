@@ -281,3 +281,35 @@ def test_the_deposit_form_refuses_a_day_before_dds_and_says_why(tmp_path):
     assert "раньше 01.10.2026" in page(owner, "/b2b/c/buyer/money")
     r = post(owner, "/b2b/c/buyer/money/deposit", tok, amount="500", day="2999-01-01")
     assert r.status_code == 302 and bm.balance(conn, "buyer") == 0
+
+
+def _close(conn, start, end):
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?, ?, '{}', ?, 'owner')",
+                 (start, end, NOW))
+    conn.commit()
+
+
+def test_a_closed_period_refuses_the_money_of_the_client_and_names_the_first_open_day(tmp_path):
+    """Аудит 14.12: аванс, оплата и возврат датой в закрытом периоде — отказ (закрытый ДДС не меняется), назван первый открытый день;
+    ничего не записано; дата в открытом периоде проходит; суммы ДДС до = после."""
+    import json
+    from tires_sync import finance_dds
+    app, buyer, conn = make(tmp_path)
+    store.set_state(conn, finance_dds.SETTINGS_KEY, json.dumps({"auto_from": "2026-11-01"}))
+    o = order(conn, 10000)                                                               # not sold yet: the advance stays on the balance
+    bm.deposit(conn, "buyer", {"amount": "1000", "day": "2026-12-02"}, NOW, "owner")     # dated before the close: kept as it was
+    _close(conn, "2026-12-01", "2026-12-05")
+    before = (bm.dds_rows(conn, "2026-11-01"), bm.balance(conn, "buyer"), conn.execute("SELECT COUNT(*) FROM b2b_money").fetchone()[0])
+    for call in (lambda: bm.deposit(conn, "buyer", {"amount": "500", "day": "2026-12-03"}, NOW, "owner"),
+                 lambda: bm.withdraw(conn, "buyer", {"amount": "100", "comment": "возврат", "day": "2026-12-05"}, NOW, "owner"),
+                 lambda: bm.pay(conn, "buyer", o, {"amount": "100", "day": "2026-12-01"}, NOW, "owner")):
+        with pytest.raises(bm.MoneyError) as err:
+            call()
+        assert err.value.field == "day" and "закрыт" in str(err.value) and "06.12.2026" in str(err.value)
+    entry = conn.execute("SELECT id FROM b2b_money WHERE kind = 'deposit'").fetchone()[0]
+    with pytest.raises(bm.MoneyError) as err:                                            # its row of ДДС lies in the closed period
+        bm.undo(conn, "buyer", entry, "ошибка", NOW, "owner")
+    assert "закрыт" in str(err.value)
+    assert (bm.dds_rows(conn, "2026-11-01"), bm.balance(conn, "buyer"), conn.execute("SELECT COUNT(*) FROM b2b_money").fetchone()[0]) == before
+    bm.pay(conn, "buyer", o, {"amount": "100", "day": "2026-12-06"}, NOW, "owner")        # the first open day: written
+    assert bm.order_pay(conn, o)["paid"] == 100 and bm.balance(conn, "buyer") == 1000

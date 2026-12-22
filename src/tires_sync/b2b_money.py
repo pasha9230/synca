@@ -87,7 +87,18 @@ def _day(value, today: str, conn=None) -> str:
     if start and start <= today and day < start:            # ДДС not started yet: its opening balances hold what came before
         raise MoneyError("Дата не может быть раньше %s: с этого дня ведётся ДДС, более ранняя оплата в ДДС не попадёт. "
                          "Поставьте дату с %s или поменяйте начало учёта в «Финансы → ДДС → Остатки и настройки»." % (_ru(start), _ru(start)), "day")
+    if conn is not None:                                        # a closed period never changes (as every row of ДДС, finance.check_open)
+        _check_open(conn, day, "запись денег клиента", today)
     return day
+
+
+def _check_open(conn, day: str, what: str, today: str = "") -> None:
+    """A payment, an advance or a return of the client dated in a closed period («Раздел прибыли → Закрыть период») is refused: it would
+    change the closed ДДС. The first open day is named."""
+    from . import finance
+    text = finance.closed_text(conn, day, what, today[:10] or None, "Поставьте дату в открытом периоде.")
+    if text:
+        raise MoneyError(text, "day")
 
 
 def _comment(value) -> str:
@@ -480,10 +491,12 @@ def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
     """«Отменить» a payment or an advance (a mistake): it stops counting, the row stays with who undid it. An advance whose money
     already paid orders is refused while the balance would go below 0 (undo those payments first)."""
     login = users.normalize(login)
-    row = conn.execute("SELECT id, kind, amount, order_id FROM b2b_money WHERE id = ? AND login = ? AND undone_at = ''",
+    row = conn.execute("SELECT id, kind, amount, order_id, day FROM b2b_money WHERE id = ? AND login = ? AND undone_at = ''",
                        (int(entry_id), login)).fetchone()
     if row is None:
         raise MoneyError("Такой записи нет или она уже отменена.")
+    if row[1] in DDS_ARTICLES and row[4] >= dds_from(conn):     # its row of ДДС (dds_rows) would vanish from a closed period
+        _check_open(conn, row[4], "отмена записи денег клиента", now)
     reason = _comment(reason)
     if not reason:
         raise MoneyError("Напишите причину: она попадёт в журнал.", "reason")
