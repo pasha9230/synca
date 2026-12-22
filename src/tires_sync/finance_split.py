@@ -40,7 +40,7 @@ ROLES = {"holder": "держатель активов", "partner": "партнё
 KINDS = {"avito": "Авито", "site": "Сайт", "own": "Свой"}
 SITE_LABEL, SITE_POSITION = "Сайт", 1000
 # The channels of the orders without an Avito chat (the owner 2026-12-08): by «Откуда» — the clients' catalog «B2B», a hand-over of a point
-# «Точки», an order the office typed itself «Офис» («Сайт»: the channel «Сайт»). Made once (ensure_auto_channels), the shares as those of
+# «Точки», an order the office typed itself «Офис», the bot «Бот» (2026-12-22; «Сайт»: the channel «Сайт»). Made once (ensure_auto_channels), the shares as those of
 # account 1 at that moment; app_state AUTO_KEY {role: channel id}: renamed or hidden by the owner — never made again.
 AUTO_KEY = "split_auto_channels"
 AUTO_CHANNELS = (("b2b", "B2B"), ("office", "Офис"), ("points", "Точки"), ("bot", "Бот"))     # «Бот»: the owner 2026-12-22
