@@ -186,3 +186,21 @@ def test_download_uses_a_unique_temp_file_so_parallel_runs_cannot_collide(tmp_pa
     assert dest.read_bytes() == xml
     assert stale.read_text() == "another run is writing here"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["unload.xml", "unload.xml.meta.json", "unload.xml.tmp"]
+
+
+def test_refused_unload_reports_its_shape_but_no_prices(tmp_path):
+    other = catalog_xml(item(TERRITORY_RN="999", NPRICE="12345.67"), item(TERRITORY_RN="999", NNOMMODIF="2"), item(TERRITORY_RN="888", NNOMMODIF="3"))
+    with pytest.raises(WebmimError) as err:
+        download_unload(client_for(other), "103261489424", tmp_path / "unload.xml", "2026-10-10T12:00:00")
+    text = str(err.value)
+    assert "нет товаров территории 103261489424" in text
+    assert "товаров всего 3" in text and "999 — 2" in text and "888 — 1" in text
+    assert "12345" not in text
+
+
+def test_unload_without_commodities_reports_the_tags_it_has(tmp_path):
+    with pytest.raises(WebmimError) as err:
+        download_unload(client_for(b"<ROOT><ERROR>x</ERROR><ERROR>y</ERROR><INFO/></ROOT>"), "103261489424", tmp_path / "unload.xml", "t")
+    text = str(err.value)
+    assert "корень <ROOT>" in text and "товаров всего 0" in text and "вложенные теги: ERROR, INFO" in text
+    assert not (tmp_path / "unload.xml").exists()
