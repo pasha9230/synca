@@ -30,7 +30,8 @@ def may_see(conn, login: str) -> bool:
     """The bell row and the page: a signed-in person whose role may see the purchase."""
     from . import roles, users
     role = users.get_role(conn, login)
-    return bool(login) and role["active"] and users.has_right(roles.effective(conn, role), "see_purchase")
+    return (bool(login) and role["active"] and role["role"] not in ("point", "client", "driver")       # as panel.common.sees
+            and users.has_right(roles.effective(conn, role), "see_purchase"))
 
 
 def _changes(conn, after: int, upto: int) -> List[dict]:

@@ -512,7 +512,7 @@ LAST_SAID_KEY = "last_critical_alert_at"      # app_state: when the last critica
 
 
 def _alert(conn, box, text: str, service: bool = False, notice: bool = False, recovery: bool = False, critical: bool = False,
-           people=None, bell: bool = True) -> bool:
+           people=None, bell: bool = True, channels: bool = True) -> bool:
     """Record the message in the journal and send it to Telegram. The same failure text is not repeated within six hours, whatever went
     between (each text keeps its own mark, taken in one statement: of two processes with the same text, one sends it); the
     service's own failure alert (service=True) is skipped if any message went out meanwhile, since the cycle has just
@@ -550,14 +550,14 @@ def _alert(conn, box, text: str, service: bool = False, notice: bool = False, re
     store.write_audit(conn, _now(), "system", "notice" if notice else "alert", {"text": text})   # the journal keeps it without Telegram
     if notify is None:
         if critical:
-            _tell_critical(conn, box, text, people, bell, telegram_ok=False)
+            _tell_critical(conn, box, text, people, bell, telegram_ok=False, channels=channels)
         return _told(conn, recovery)
     try:
         notify(text)
     except NotifyError as err:
         print("не удалось отправить уведомление: %s" % err, file=sys.stderr)
         if critical:                                                     # VK and the bell took it: handled, never twice in VK
-            _tell_critical(conn, box, text, people, bell, telegram_ok=False)
+            _tell_critical(conn, box, text, people, bell, telegram_ok=False, channels=channels)
             return _told(conn, recovery)
         if (store.get_state(conn, "last_alert_at"), store.get_state(conn, "last_alert_text")) == (stamp, digest):   # not another process's since
             store.set_state(conn, "last_alert_at", before[0] or "")  # not said: the next call sends it, never «said already»
@@ -567,16 +567,16 @@ def _alert(conn, box, text: str, service: bool = False, notice: bool = False, re
         conn.commit()
         return False
     if critical:
-        _tell_critical(conn, box, text, people, bell, telegram_ok=True)
+        _tell_critical(conn, box, text, people, bell, telegram_ok=True, channels=channels)
     return _told(conn, recovery)
 
 
-def _tell_critical(conn, box, text: str, people, bell: bool, telegram_ok: bool) -> None:
+def _tell_critical(conn, box, text: str, people, bell: bool, telegram_ok: bool, channels: bool = True) -> None:
     """VK and the bell of a critical alert (critical.tell); whatever fails in it is printed, never a new alert."""
     from . import critical, order_alerts
     try:
         who = list(people) if people is not None else order_alerts.owner_people(conn)
-        critical.tell(conn, box, who, text, moscow_now().isoformat(timespec="seconds"), vk_http=_http(), telegram_ok=telegram_ok, bell=bell)
+        critical.tell(conn, box, who, text, moscow_now().isoformat(timespec="seconds"), vk_http=_http(), telegram_ok=telegram_ok, bell=bell, channels=channels)
     except Exception as err:                                             # noqa: BLE001
         try:
             conn.rollback()
@@ -688,14 +688,16 @@ def _alert_own_below_cost(conn, box, offers, settings=None) -> None:
         print("проверка «своя цена ниже закупки» не удалась: %s: %s" % (type(err).__name__, err), file=sys.stderr)
 
 
-def _tell_important(conn, box, logins, text: str, others_anyway: bool = False, critical: bool = False, bell: bool = True) -> bool:
+def _tell_important(conn, box, logins, text: str, others_anyway: bool = False, critical: bool = False, bell: bool = True,
+                    channels: bool = True) -> bool:
     """The one channel of the important news (the summaries of the prices; the owner 2026-11-06: it may change later, so only here): the owner's
     chat of the alerts through _alert (journal, Telegram, its failure printed as always) and the same text in Telegram to each other person of
     `logins` who has a chat, once the owner's is handled (as before), or whatever came of it with `others_anyway` (a message sent once).
     `critical` (critical.py): also VK to every person of `logins` with a page bound and their bell (`bell`); not critical: the journal only,
-    no Telegram. True when the owner's message is handled (_alert); False: Telegram refused it (printed by _alert)."""
+    no Telegram. `channels` False: never to «Уведомления → Каналы» (their chats are the owner's list, nobody's rights are checked there).
+    True when the owner's message is handled (_alert); False: Telegram refused it (printed by _alert)."""
     from . import critical as crit, order_notify
-    told = _alert(conn, box, text, notice=True, critical=critical, people=list(logins), bell=bell)
+    told = _alert(conn, box, text, notice=True, critical=critical, people=list(logins), bell=bell, channels=channels)
     if not told and not others_anyway:
         return False
     others = order_notify.owner_others(conn, list(logins))
@@ -756,7 +758,8 @@ def _alert_purchase(conn, box, parsed=None, base=None, now: str = "") -> None:
             return
         link = _panel_link(conn, "%s/%d" % (purchase_alert.PAGE, alert["id"]), "панель → Уведомления → «Закупка изменилась»")
         _tell_important(conn, box, purchase_alert.people(conn), purchase_alert.text(alert["rows"], link), others_anyway=True,
-                        critical=True, bell=False)                      # its own red row of the bell (purchase_alert.bell_rows)
+                        critical=True, bell=False,                      # its own red row of the bell (purchase_alert.bell_rows)
+                        channels=False)        # the purchase: only to who may see it, never a channel's chat (audit 2026-12-22)
     except Exception as err:
         try:
             conn.rollback()
