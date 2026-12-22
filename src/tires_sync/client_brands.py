@@ -79,14 +79,26 @@ def in_channel(key: str, view) -> Tuple[bool, str]:
 
 
 OWN_WORD = "показывается по своему % клиента"
+SEASONS = {"summer": "лето", "winter": "зима", "all": "всесезонные"}
 
 
-def effect(key: str, view, flag: str, own: Tuple[bool, bool]) -> Tuple[bool, str]:
+AVITO_WORD = "показывается по цене Авито (%s); где её нет — %s"
+
+
+def effect(key: str, view, flag: str, own: Tuple[bool, bool], avito: frozenset = frozenset()) -> Tuple[bool, str]:
     """(the client sees it, the word) — the very rule of client_catalog.client_price, said in words. `own`: the client has its own
-    absolute % up to R17, from R18."""
+    absolute % up to R17, from R18. `avito`: under «Продаёт», the seasons b2b_program.Pricer.avito_seasons gives our Avito price for —
+    Pricer.price takes it before the own % of a brand with no % of ours (the owner 2026-12-22: the word says so)."""
     off, plus, ours = view
     if flag == "off":
         return False, "скрыт для клиента"
+    seasons = [s for s in SEASONS if s in avito]
+    if seasons and any(own) and (flag == "on" or key not in off):
+        rest = effect(key, view, flag, own)[1]
+        # a diameter with no own %: Avito prices it only when client_price shows it (a season with no % of ours — flag on or the channel's plus)
+        where = "" if all(own) or (flag == "on" and key not in ours) or key in plus else " до R17" if own[0] else " от R18"
+        return True, AVITO_WORD % (", ".join(SEASONS[s] for s in seasons) + where,
+                                   rest[len("показывается "):] if rest.startswith("показывается ") else rest)
     if any(own) and (flag == "on" or key not in off):
         if all(own):
             return True, OWN_WORD
@@ -107,7 +119,11 @@ def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[
     """The table «Бренды клиента»: per brand (bare key, label) the channel's word, the client's choice and conditions (or `wanted` and
     `terms` — client_terms rows by the bare key —, the form being checked) and what the client sees."""
     from . import client_terms
+    from . import b2b_program
+    from .panel.client_catalog import _msk_day
     view = channel_view(conn)
+    ours = client_terms.active_ours(conn)                           # client_catalog.own_price: the own % acts where we have no % of the season
+    program = b2b_program.pricer(conn, login, _msk_day())          # «Продаёт»: the price of Avito goes first (the same Pricer as the price)
     have = flags(conn, login)
     own = client_terms.rows(conn, login)
     out = []
@@ -117,8 +133,9 @@ def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[
         flag = have.get(key, "")
         new = wanted.get(key, flag) if wanted is not None else flag
         shown, word = in_channel(key, view)
-        sees, sees_word = effect(key, view, flag, (row[1], row[3]))
-        will, will_word = effect(key, view, new, (row_new[1], row_new[3]))
+        avito = program.avito_seasons(key) - {o["season"] for o in ours.get(key, ())} if program is not None else frozenset()
+        sees, sees_word = effect(key, view, flag, (row[1], row[3]), avito)
+        will, will_word = effect(key, view, new, (row_new[1], row_new[3]), avito)
         out.append({"key": key, "label": label, "channel": shown, "channel_word": word, "flag": flag, "new": new,
                     "sees": sees, "sees_word": sees_word, "will": will, "will_word": will_word, "terms": client_terms.row_words(row), "new_terms": client_terms.row_words(row_new),
                     "changed": new != flag or row_new != row})
