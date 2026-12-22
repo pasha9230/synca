@@ -92,9 +92,12 @@ def effect(key: str, view, flag: str, own: Tuple[bool, bool], avito: frozenset =
     off, plus, ours = view
     if flag == "off":
         return False, "скрыт для клиента"
-    if avito and key not in ours and any(own) and (flag == "on" or key not in off):
+    seasons = [s for s in SEASONS if s in avito]
+    if seasons and any(own) and (flag == "on" or key not in off):
         rest = effect(key, view, flag, own)[1]
-        return True, AVITO_WORD % (", ".join(SEASONS[s] for s in sorted(avito, key=list(SEASONS).index) if s in SEASONS) or "все сезоны",
+        # a diameter with no own %: Avito prices it only when client_price shows it (a season with no % of ours — flag on or the channel's plus)
+        where = "" if all(own) or flag == "on" or key in plus else " до R17" if own[0] else " от R18"
+        return True, AVITO_WORD % (", ".join(SEASONS[s] for s in seasons) + where,
                                    rest[len("показывается "):] if rest.startswith("показывается ") else rest)
     if any(own) and (flag == "on" or key not in off):
         if all(own):
@@ -119,6 +122,7 @@ def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[
     from . import b2b_program
     from .panel.client_catalog import _msk_day
     view = channel_view(conn)
+    ours = client_terms.active_ours(conn)                           # client_catalog.own_price: the own % acts where we have no % of the season
     program = b2b_program.pricer(conn, login, _msk_day())          # «Продаёт»: the price of Avito goes first (the same Pricer as the price)
     have = flags(conn, login)
     own = client_terms.rows(conn, login)
@@ -129,7 +133,7 @@ def rows(conn, login: str, choices: Iterable[Tuple[str, str]], wanted: Optional[
         flag = have.get(key, "")
         new = wanted.get(key, flag) if wanted is not None else flag
         shown, word = in_channel(key, view)
-        avito = program.avito_seasons(key) if program is not None else frozenset()
+        avito = program.avito_seasons(key) - {o["season"] for o in ours.get(key, ())} if program is not None else frozenset()
         sees, sees_word = effect(key, view, flag, (row[1], row[3]), avito)
         will, will_word = effect(key, view, new, (row_new[1], row_new[3]), avito)
         out.append({"key": key, "label": label, "channel": shown, "channel_word": word, "flag": flag, "new": new,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from test_b2b_program import switch_on
 from test_client_brand_table import TERMS, index, main_form
 from test_b2b_fixes_1217 import owner_of
-from test_shop import NOW, make_shop, page, prices
+from test_shop import NOW, make_shop, page, prices, set_ours
 from tires_sync import channels, client_brands as cb, connections
 
 BRANDS = [("laufenn", "LAUFENN")]
@@ -53,3 +53,22 @@ def test_was_and_becomes_says_the_price_of_avito(tmp_path):
     data["s_%d" % index(data, "laufenn")], data["step"] = ["15"], ["check"]
     body = owner.post(TERMS, data=data).get_data(as_text=True)
     assert "Было → станет (1)" in body and "клиент: " + AVITO in body
+
+
+def test_an_own_percent_of_one_diameter_says_the_price_of_avito_there_only(tmp_path):
+    _app, _buyer, conn, _ = make_shop(tmp_path, role=(None, None), rows_of=[("laufenn", 12, True, None, False)])
+    connections.create_account(conn, "A1", NOW, "owner")
+    connections.set_live(conn, 1, True, NOW, "owner")
+    avito_rule(conn)
+    switch_on(conn)
+    assert word(conn) == "показывается по цене Авито (лето до R17); где её нет — по своему % клиента до R17; от R18 — не показывается"
+    cb.save(conn, "buyer", {"laufenn": "on"}, NOW, "owner")                                     # «Показывать»: R18 is priced by Avito too
+    assert word(conn) == "показывается по цене Авито (лето); где её нет — по своему % клиента до R17; от R18 — цена поставщика"
+
+
+def test_a_season_of_ours_is_not_said_avito_over_the_own_percent(tmp_path):
+    _app, buyer, conn = shop(tmp_path)
+    set_ours(conn, {"LAUFENN|winter": (10, 20)})                                               # ours for winter only, Avito for both
+    channels.set_own(conn, "avito:1", {("LAUFENN", "summer"): (20.0, 20.0, True)}, NOW, "owner")
+    switch_on(conn)
+    assert prices(page(buyer)) == [3880] and word(conn) == AVITO                                # summer: Avito before the own %
