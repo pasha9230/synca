@@ -43,10 +43,14 @@ SITE_LABEL, SITE_POSITION = "Сайт", 1000
 # «Точки», an order the office typed itself «Офис» («Сайт»: the channel «Сайт»). Made once (ensure_auto_channels), the shares as those of
 # account 1 at that moment; app_state AUTO_KEY {role: channel id}: renamed or hidden by the owner — never made again.
 AUTO_KEY = "split_auto_channels"
-AUTO_CHANNELS = (("b2b", "B2B"), ("office", "Офис"), ("points", "Точки"))
+AUTO_CHANNELS = (("b2b", "B2B"), ("office", "Офис"), ("points", "Точки"), ("bot", "Бот"))     # «Бот»: the owner 2026-12-22
 AUTO_POSITION = 1001
 MADE_KEY = "made"                                    # in AUTO_KEY: the ids of the channels made (not the owner's taken as they are)
-SOURCE_ROLE = {"shop": "b2b", "pvz": "points"}       # any other «Откуда» (avito, repeat, none) of an order without a chat: «Офис»
+SOURCE_ROLE = {"shop": "b2b", "pvz": "points", "bot": "bot"}   # any other «Откуда» (avito, repeat, none) of an order without a chat: «Офис»
+# «Откуда» whose channel wins over the signature of the responsible and over a chat (the owner 2026-12-22, was 2026-12-09 «подпись
+# главнее»): the clients' catalog «B2B», the site «Сайт», the bot «Бот». A channel chosen by hand and a channel of the settings with that
+# «Откуда» still win; no such channel — as before (the signature)
+SOURCE_FIRST = ("shop", "site", "bot")
 MAX_NAME, MAX_MEMBERS, MAX_ACCOUNTS, MAX_RULES, MAX_ALIASES = 40, 50, 40, 50, 10
 POINTS_ARTICLE = "Выплата точкам"          # finance.DEFAULT_ARTICLES, finance_file.PAYOUT_ARTICLE
 SPLIT_COMMON, SPLIT_POINTS, SPLIT_ACCOUNT = "common", "points", "acc:"
@@ -183,7 +187,7 @@ def made_channels(conn) -> set:
 
 
 def ensure_auto_channels(conn, now: str) -> Dict[str, int]:
-    """The channels «B2B», «Офис», «Точки» (the owner 2026-12-08), each once: a channel the owner already has by that name (or another
+    """The channels «B2B», «Офис», «Точки» (the owner 2026-12-08) and «Бот» (2026-12-22), each once: a channel the owner already has by that name (or another
     label) is taken as it is; else a new one («Свой»), its shares — the versions of account 1 (the first channel «Авито» with shares) as
     they are now; the owner changes them with «Действует с». Nothing while no account has shares yet (a new base: the next start).
     The money of before is untouched: a closed period keeps its count; only the orders no channel took before go to them. One process at
@@ -797,7 +801,8 @@ def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
     """The channel of each order: the one chosen by hand on the card («Канал», order_card.sale_channel; the owner 2026-12-04), else a
     channel of the settings whose «Откуда» is the order's («Сайт»: «Каталог клиента»; the owner 2026-12-03), else «Аккаунт» as the
     table «Заказы» writes it (order_sheet.account_label); none of them and no chat of Avito — by «Откуда» (the owner 2026-12-08:
-    «B2B», «Сайт», «Точки», «Офис»; _source_label)."""
+    «B2B», «Сайт», «Точки», «Офис»; _source_label). The catalog, the site and the bot go by «Откуда» before the signature and a chat
+    (the owner 2026-12-22: «B2B», «Сайт», «Бот»; SOURCE_FIRST)."""
     from . import order_sheet
     by_source = {r[1]: r[0] for r in conn.execute("SELECT label, source FROM split_channel WHERE source != ''")}
     by_id = {r[0]: r[1] for r in conn.execute("SELECT id, label FROM split_channel")}
@@ -810,6 +815,9 @@ def _order_labels(conn, order_ids: Iterable[int]) -> Dict[int, str]:
             continue
         if row and by_source.get(row[2]):
             out[order_id] = by_source[row[2]]
+            continue
+        if row and row[2] in SOURCE_FIRST and by_role(row[2]):    # the catalog, the site, the bot: by «Откуда» (the owner 2026-12-22)
+            out[order_id] = by_role(row[2])
             continue
         label = order_sheet.account_label(conn, {"id": row[0], "responsible": row[1]}) if row else ""
         if not label and row and not _has_chat(conn, row[0]):
