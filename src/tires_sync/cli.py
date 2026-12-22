@@ -783,8 +783,10 @@ def _fetch_suppliers(conn, box, args, quiet: bool = False) -> list:
                 _alert(conn, box, "Tires Sync: не удалось скачать выгрузку WebMIM (%s). %s" % (supplier["name"], err),
                        critical=sid == 1)                               # the first supplier: the cycle stops, no feed is published
             if sid == 1:
-                raise
+                raise                                           # main() prints the error and its detail
             print("error: поставщик «%s»: %s" % (supplier["name"], err), file=sys.stderr)
+            if getattr(err, "detail", ""):
+                print("подробно: " + err.detail, file=sys.stderr)
             problems.append(supplier["name"])
             continue
         print("выгрузка скачана: %d товаров" % meta["items"] if sid == 1
@@ -3982,4 +3984,6 @@ def main(argv=None) -> int:
         return _cmd_mappings(args)
     except (SettingsNotInitialized, MappingError, ValueError, WebmimError, SecretKeyError, OSError, PublishError, AvitoError, FileNotFoundError, store.StateError, BackupError, users.UserError, offsite.OffsiteError) as err:
         print("error: %s" % err, file=sys.stderr)
+        if isinstance(err, WebmimError) and err.detail:   # what came, for the journal; alerts use the stable text
+            print("подробно: " + err.detail, file=sys.stderr)
         return 2
