@@ -1613,6 +1613,11 @@ def _migrate(conn) -> None:
     # Откат: the code back; the columns and the table stay unread.
     _add_column(conn, "money_handover", "via_driver", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "b2b_cash", "via_driver", "TEXT NOT NULL DEFAULT ''")
+    # «Распродажа пока есть остаток» (the owner 2026-12-22): it holds only for the stock it started with (stock_at_start). stock_seen — the
+    # supplier's stock the hourly cycle saw last (-1: none yet, the start), stock_sold — the falls of it added up (a new batch between two
+    # cycles is not a sale). Откат: the code back; the columns stay unread.
+    _add_column(conn, "supplier_sale", "stock_seen", "INTEGER NOT NULL DEFAULT -1")
+    _add_column(conn, "supplier_sale", "stock_sold", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS driver_expense (expense_id INTEGER PRIMARY KEY, driver TEXT NOT NULL, source TEXT NOT NULL, "
                  "at TEXT NOT NULL, author TEXT NOT NULL)")
     # «Чаты → Точки / Клиенты B2B» in Telegram (messenger_tg.py, the owner 2026-12-17): the notifications sent (a reply to one goes to its
