@@ -96,7 +96,7 @@ def effect(key: str, view, flag: str, own: Tuple[bool, bool], avito: frozenset =
     if seasons and any(own) and (flag == "on" or key not in off):
         rest = effect(key, view, flag, own)[1]
         # a diameter with no own %: Avito prices it only when client_price shows it (a season with no % of ours — flag on or the channel's plus)
-        where = "" if all(own) or flag == "on" or key in plus else " до R17" if own[0] else " от R18"
+        where = "" if all(own) or (flag == "on" and key not in ours) or key in plus else " до R17" if own[0] else " от R18"
         return True, AVITO_WORD % (", ".join(SEASONS[s] for s in seasons) + where,
                                    rest[len("показывается "):] if rest.startswith("показывается ") else rest)
     if any(own) and (flag == "on" or key not in off):
