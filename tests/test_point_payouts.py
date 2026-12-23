@@ -87,7 +87,7 @@ def test_the_switch_off_hides_the_request_too(tmp_path):
 def test_the_office_ledger_and_settle_rights(tmp_path):
     app, owner, tok, conn, a, b = panel(tmp_path)
     page = owner.get("/points/payouts?from=%s&to=%s" % (START, END)).get_data(as_text=True).replace("\xa0", " ")
-    assert "Пункты выдачи" in page and 'href="/points/payouts"' in page
+    assert "Выплаты точкам" in page and 'href="/points/payouts"' in page
     assert re.search(r'<tr data-point="%d"><td>Альфа</td><td>1 050 ₽</td><td>500 ₽</td><td>0 ₽</td><td>0 ₽</td><td>1 550 ₽</td><td>0 ₽</td><td><b>1 550 ₽</b>' % a, page)
     got = post(owner, "/points/payouts/settle", tok, **{"from": START, "to": END, "item": ["%d|order:1" % a, "%d|order:3" % a]})
     assert got.status_code == 302

@@ -4,7 +4,7 @@
    настройки». The owner and the partner only. #}
 {% block title %}ДДС · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="ДДС — движение денег: сколько было, сколько пришло и ушло, сколько стало. Деньги клиентов и закупку у поставщика панель считает сама по продажам заказов («авто»); остальное — из «Журнала операций»; выплаты точкам — из «Пунктов выдачи». Поставщик — не наши деньги, а расчёт: долг или депозит. Видят только администратор и партнёр.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="ДДС — движение денег: сколько было, сколько пришло и ушло, сколько стало. Деньги клиентов и закупку у поставщика панель считает сама по продажам заказов («авто»); остальное — из «Журнала операций»; выплаты точкам — из раздела «Выплаты точкам». Поставщик — не наши деньги, а расчёт: долг или депозит. Видят только администратор и партнёр.">?</span></h1></div></header>
 {% set ftab, mtab = "money", "dds" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_dds_open") %}
 {% set q = "from=" ~ start ~ "&to=" ~ end ~ "&g=" ~ r.group %}
@@ -48,7 +48,7 @@
 <p class="small muted">Оплата поставщику — «перевод» в журнале: из кошелька того, кто платил, в «Поставщик».</p></div></section>
 {% if expected %}<section class="card" data-dds-expected><div class="card-head"><h3>Ожидается</h3><span class="sub">панель уже знает</span></div><div class="card-body table-x"><table class="table"><tbody>
 <tr><td>От клиентов: заказы «На точке» ({{ expected.orders }})</td><td>{{ expected.clients|money_delta }}</td></tr>
-<tr><td>Точкам к выплате сейчас («Пункты выдачи»)</td><td>{% if expected.points is none %}не посчитано{% else %}{{ (0 - expected.points)|money_delta }}{% endif %}</td></tr>
+<tr><td>Точкам к выплате сейчас («Выплаты точкам»)</td><td>{% if expected.points is none %}не посчитано{% else %}{{ (0 - expected.points)|money_delta }}{% endif %}</td></tr>
 <tr><td>Поставщик ({% if expected.supplier < 0 %}долг{% else %}депозит{% endif %})</td><td>{{ expected.supplier|money_delta }}</td></tr>
 <tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr>
 {% if b2b_due %}<tr data-dds-b2b-due><td>Долг B2B-клиентов: ждут оплаты {{ b2b_due.count }} зак. <a href="/b2b#waiting">отметить оплату</a><div class="small muted">справочно, в итог выше не входит: оплата B2B попадает в ДДС днём отметки</div></td><td>{{ b2b_due.sum|money }}</td></tr>{% endif %}</tbody></table></div></section>{% endif %}
@@ -99,7 +99,7 @@
 <label class="field"><span class="label">Наличные у точки дольше, дней — в «Проверить»</span><input class="input" name="cash_days" inputmode="numeric" value="{{ cfg.cash_days }}" style="max-width:6rem"></label>
 <label class="small" style="align-self:center"><input type="checkbox" name="supplier_auto" value="1"{% if cfg.supplier_auto %} checked{% endif %}> закупка у поставщика считается сама</label>
 <button class="btn btn--primary">Сохранить</button></form>{% else %}<p class="small muted">Считать с {{ cfg.auto_from|day }}; наличные — «{{ wallet_label(cfg.cash_wallet) }}».</p>{% endif %}</div></section>
-<section class="card" style="margin-bottom:var(--s-4)" data-dds-points><div class="card-head"><h3>Выплаты точкам</h3><span class="help-q" tabindex="0" data-tip="Каждое нажатие «Рассчитан» в «Пунктах выдачи» — одна выплата в ДДС. Кошелёк по умолчанию задаётся ниже; у отдельной выплаты его можно поменять. Начисления точкам («Пункты выдачи») идут в раздел прибыли расходом «Точкам» сами; ручной расход «Выплата точкам» за те же дни не учитывается (не дважды) и в ДДС не входит. Смена кошелька по умолчанию не меняет выплаты закрытых периодов.">?</span></div><div class="card-body">
+<section class="card" style="margin-bottom:var(--s-4)" data-dds-points><div class="card-head"><h3>Выплаты точкам</h3><span class="help-q" tabindex="0" data-tip="Каждое нажатие «Рассчитан» в разделе «Выплаты точкам» — одна выплата в ДДС. Кошелёк по умолчанию задаётся ниже; у отдельной выплаты его можно поменять. Начисления точкам («Выплаты точкам») идут в раздел прибыли расходом «Точкам» сами; ручной расход «Выплата точкам» за те же дни не учитывается (не дважды) и в ДДС не входит. Смена кошелька по умолчанию не меняет выплаты закрытых периодов.">?</span></div><div class="card-body">
 {% if post_ok %}<form method="post" action="/finance/dds/settings" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-once>{{ keep }}
 <label class="field"><span class="label">По умолчанию выплаты точкам — из кошелька</span><select class="select" name="wallet">{% for w in wallets %}{% if not w.key.startswith("a:") %}<option value="{{ w.key }}"{% if w.key == ledger.points_wallet %} selected{% endif %}>{{ w.name }}</option>{% endif %}{% endfor %}</select></label><button class="btn btn--secondary">Сохранить</button></form>{% endif %}
 {% if payments %}<div class="table-x"><table class="table"><thead><tr><th>Дата</th><th>Точка</th><th>Позиций</th><th>Сумма</th><th>Из кошелька</th></tr></thead><tbody>

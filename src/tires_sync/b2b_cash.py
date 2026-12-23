@@ -1,4 +1,4 @@
-"""«Наличные за выдачу» of a B2B partner that works as «Пункт выдачи» (the owner 2026-12-10, answer 2).
+"""«Наличные за выдачу» of a B2B partner that works as «Пункт B2B-партнёра» (the owner 2026-12-10, answer 2).
 
 The buyer of our order pays the partner in cash at the hand-out. It is counted as at our points («наличные у точек»): the sale is written
 at once (order_autosale), ДДС puts the cash of the order into the cash wallet of the points (finance_dds, the row «Наличные на точке» /
@@ -136,7 +136,7 @@ def receive(conn, login: str, amount, wallet, day: str, comment, now: str, autho
     login = users.normalize(login)
     pid = b2b_methods.point_of(conn, login)
     if pid is None:
-        raise CashError("У клиента нет точки «Пункт выдачи».")
+        raise CashError("У клиента нет точки «Пункт B2B-партнёра».")
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the transfer written under one lock: a double press never twice
@@ -215,7 +215,7 @@ def take_by_driver(conn, login: str, amount, driver: str, day: str, comment, now
     from . import finance
     login = users.normalize(login)
     if b2b_methods.point_of(conn, login) is None:
-        raise CashError("У клиента нет точки «Пункт выдачи».")
+        raise CashError("У клиента нет точки «Пункт B2B-партнёра».")
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")

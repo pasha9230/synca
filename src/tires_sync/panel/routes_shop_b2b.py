@@ -1,11 +1,11 @@
 """«Выдача» and «Доход» of a B2B client's panel (the owner 2026-12-10, b2b_methods).
 
-«Выдача» — the client that works as «Пункт выдачи» (switched on in its card): the orders we bring to its point, as «Рабочее место» of our
+«Выдача» — the client that works as «Пункт B2B-партнёра» (switched on in its card): the orders we bring to its point, as «Рабочее место» of our
 points shows them — «Едут», «На точке», «Выдано», «Вернуть поставщику» — and the same presses («Приехал», «Выдал», «Отказ клиента»,
 «Передал поставщику»): routes_mypoint.act with the same checks, the same journal of the point (point_log) and the same one press per token.
 Nothing of money: the buyer, the tyres and the quantity only.
 
-«Доход» — shown when «Пункт выдачи» or «Передаёт клиентов» is on, or the programs of the levels are: the tabs «Доход» (the fee of the
+«Доход» — shown when «Пункт B2B-партнёра» or «Передаёт клиентов» is on, or the programs of the levels are: the tabs «Доход» (the fee of the
 issue: order_report / point_payouts of its point — «К начислению», «К выплате», «Выплачено», the history), «Бонусы» (the bonus of the
 handed-over clients, b2b_referral) and «KPI» (the level of a buyer, b2b_program.progress). Every figure comes from the settings; the
 client sees only its own money, never our purchase or earning. The CSP of the client's pages: no script, everything works by forms."""

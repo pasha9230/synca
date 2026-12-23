@@ -4,7 +4,7 @@ their panel; the office answers from «Чаты». Nothing goes outside the pane
 
 The dialogs are rows of the tables of «Команда» (team_chat.py): team_chat kind «point» (the old «Администраторы ↔ точка», its history kept)
 and kind «client» (client_login), team_message (side: «office» — written by the office, «them» — by the point or the client), team_file,
-team_read (the read marks of each person). A point of a B2B client («Пункт выдачи», b2b_methods) has no dialog of its own: the client's
+team_read (the read marks of each person). A point of a B2B client («Пункт B2B-партнёра», b2b_methods) has no dialog of its own: the client's
 dialog is the one.
 
 Who sees what (the routes check it too): the office — every dialog (the section «Чаты»); a point — the dialog of its own point only; a client
@@ -167,13 +167,13 @@ def name_of(conn, row: dict) -> str:
 
 
 def methods_of(conn, login: str) -> List[str]:
-    """The methods of a B2B client as the marks of the list («Покупает», «Пункт выдачи», «Передаёт»)."""
+    """The methods of a B2B client as the marks of the list («Покупает», «Пункт B2B-партнёра», «Передаёт»)."""
     try:
         from . import b2b_program
         models = b2b_program.models(conn, login)
     except Exception:                                       # the marks never break the list
         return []
-    names = {"sells": "Покупает", "issues": "Пункт выдачи", "hands": "Передаёт"}
+    names = {"sells": "Покупает", "issues": "Пункт B2B-партнёра", "hands": "Передаёт"}
     return [names[k] for k in ("sells", "issues", "hands") if models.get(k)]
 
 

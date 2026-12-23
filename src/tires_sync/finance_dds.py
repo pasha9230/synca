@@ -320,7 +320,7 @@ def refresh(conn, now: str = "") -> dict:
 
 def expected(conn, today: str, money_end: float, supplier_end: float) -> dict:
     """What the panel already knows is coming: the clients of the orders «На точке» (their sum − the transfers and the prepayment),
-    what the points are owed now («Пункты выдачи»), the supplier's balance."""
+    what the points are owed now («Выплаты точкам»), the supplier's balance."""
     rows = conn.execute("SELECT c.id, c.prepay, c.prepay_amount FROM order_card c JOIN order_stage s ON s.id = c.stage_id "
                         "WHERE s.code = 'at_point'").fetchall()
     ids = {r[0] for r in rows}

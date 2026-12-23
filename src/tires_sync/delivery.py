@@ -1,7 +1,7 @@
 """«Доставки»: the runs of a driver (the owner 2026-12-17, the mockup 5 «Водитель», step 1; plans/2026-12-17-mockups/driver.html).
 
 The office (section «Заказы», «менять») puts the orders to carry on a driver's day: «Нужно отвезти» are the orders «Заказ оформлен» /
-«Едет на точку» that go to a point (ours or a B2B partner's «Пункт выдачи») or to a B2B client's address (shop_order way «delivery»); an
+«Едет на точку» that go to a point (ours or a B2B partner's «Пункт B2B-партнёра») or to a B2B client's address (shop_order way «delivery»); an
 order to another city goes by the transport company, never here. The order of the stops is the office's (↑ ↓), no route is built.
 
 The driver (the built-in role «driver», his own panel /driver, a phone) sees only his own rows: the stops of the day in their order (a
@@ -118,7 +118,7 @@ def _targets(conn, ids: List[int]) -> Dict[int, dict]:
     return out
 
 
-KIND_WORDS = {"point": "точка", "b2b_point": "B2B · пункт выдачи", "client": "B2B · адрес клиента"}
+KIND_WORDS = {"point": "точка", "b2b_point": "пункт B2B-партнёра", "client": "B2B · адрес клиента"}
 
 
 def _moscow_today() -> str:

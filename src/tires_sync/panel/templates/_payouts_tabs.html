@@ -1,4 +1,4 @@
-{# the tabs of «Аналитика → Пункты выдачи» (the owner 2026-11-26, 2026-12-01; routes_point_payouts): «К выплате», «К начислению», «История
+{# the tabs of «Аналитика → Выплаты точкам» (the owner 2026-11-26, 2026-12-01; routes_point_payouts): «К выплате», «К начислению», «История
    расчётов», «Корректировки» of the ledger (`ptab` = the tab, the period and the point kept) and «Аналитика точек» #}
 {% set keep = "&from=%s&to=%s&p=%s"|format(start, end, point_id or "") if ptab != "analytics" and start is defined else "" %}
 <nav class="tabs" data-payouts-tabs style="margin-bottom:var(--s-4)">

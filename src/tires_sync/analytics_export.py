@@ -1,6 +1,6 @@
 """«Аналитика» as files («Выгрузить», export_any, the owner 2026-12-10), the fourth part: the tables of «Продажи и воронка» (/analytics),
 «Юнит-экономика» (brands, the positions of a brand, «Воронка»), «Продажи» and «Отчёт по заказам» (their own CSV of before is now the
-common window: the file by default has the columns of before), «Пункты выдачи → К начислению» and «Аналитика точек».
+common window: the file by default has the columns of before), «Выплаты точкам → К начислению» and «Аналитика точек».
 
 The same numbers the pages show, for their filters; nothing is counted anew. The sums are MONEY fields (the purchase, the profit, the
 bonus + ЕЖ besides by their own «Видеть …»: export_view.FIELD_KIND). Read only."""
@@ -194,7 +194,7 @@ def report_rows(report: dict, manual_name: str) -> List[dict]:
     return out
 
 
-# ---- «Пункты выдачи → К начислению», «Аналитика точек» ----------------------------------------------------------------------
+# ---- «Выплаты точкам → К начислению», «Аналитика точек» ----------------------------------------------------------------------
 WAITING = export_any.Spec("payouts_waiting", "К начислению", [
     Field("point", "Точка", OFFICE, 18), Field("arrived", "Приехали", OFFICE, 11), Field("order", "Заказ", OFFICE, 12),
     Field("client", "Клиент", OFFICE, 22), Field("pieces", "Шин", OFFICE, 7), Field("expected", "Ожидается, ₽", MONEY, 12),

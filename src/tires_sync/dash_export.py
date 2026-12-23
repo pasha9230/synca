@@ -35,7 +35,7 @@ TABLES: Dict[str, Tuple[export_any.Spec, Callable[[dict], Iterable[dict]]]] = {
     "brands": (_spec("brands", "Бренды: шины и наценка", [Field("name", "Бренд", OFFICE, 18)] + SHARE[1:]), lambda ch: ch["brands"] or []),
     "funnel": (_spec("funnel", "Путь заказа", [Field("name", "Этап", OFFICE, 22), Field("orders", "Заказов", OFFICE, 10),
                                                Field("pct", "% от новых", OFFICE, 10)]), None),
-    "points": (_spec("points", "Точки выдачи", [Field("name", "Точка", OFFICE, 20), Field("issued", "Выдано шин", OFFICE, 10),
+    "points": (_spec("points", "Наши точки", [Field("name", "Точка", OFFICE, 20), Field("issued", "Выдано шин", OFFICE, 10),
                                                 Field("refuse_pct", "Невыкуп, %", OFFICE, 10), Field("accrued", "Начислено, ₽", MONEY, 14)]),
                lambda ch: [dict(p, refuse_pct=_pct(p.get("refuse_pct"))) for p in (ch["points"] or {}).get("rows") or []]),
     "seasons": (_spec("seasons", "Сезон по неделям", [Field("label", "Неделя", OFFICE, 14), Field("winter", "Зима", OFFICE, 8),

@@ -3,7 +3,7 @@
 The list is made of what the panel knows, the owner's own changes on top (table money_recipient, one row a key):
 - the people of the panel (the administrators, the partners, the operators, the managers of the points — every role but the client) by
   their login, and the main login of the shared password (the panel's AUTHOR) when no panel user has it;
-- each point no active manager of the panel answers for — a B2B partner «Пункт выдачи» among them (b2b_point) — as «point:<id>»;
+- each point no active manager of the panel answers for — «Пункт B2B-партнёра» among them (b2b_point) — as «point:<id>»;
 - the receivers the owner added by hand («r:<n>»: a card of somebody else, a cash box…);
 - a login a row of «Получено на карту» names and nobody has any more (kept, hidden: its money never vanishes).
 
@@ -21,7 +21,7 @@ The wallet. A receiver of a participant of «Раздел прибыли» is th
 receiver without a wallet of its own takes its target's (wallet_for); its own binding, if any, stays first — nothing that was counted moves.
 
 The wallet by the kind (the owner 2026-12-14: «кошелёк получателя не должен быть "Не указан"»): a receiver bound by nobody takes the
-wallet its kind says — a point (its manager's login or «point:<id>») and a B2B partner «Пункт выдачи» → the cash wallet of the points as
+wallet its kind says — a point (its manager's login or «point:<id>») and «Пункт B2B-партнёра» → the cash wallet of the points as
 ДДС counts the clients' cash (finance_dds «Клиент заплатил на точке — в кошелёк», «Наличные у точек» by default; b2b_cash: the partner's
 cash lies there too). A person not in «Раздел прибыли», an own receiver, a deleted login: no kind wallet — «Не указан», «Выберите кошелёк».
 A binding by hand stays first. Nothing is written: the rows of before are counted by the rule when read; a day of a closed period
@@ -85,7 +85,7 @@ def _base(conn, main_login: str) -> List[dict]:
             continue
         key = POINT + str(pid)
         out.append({"key": key, "label": name, "kind": "b2b" if pid in b2b else "point", "active": True, "user": False,
-                    "note": "B2B-партнёр, пункт выдачи" if pid in b2b else "точка без своего входа"})
+                    "note": "пункт B2B-партнёра" if pid in b2b else "точка без своего входа"})
         seen.add(key)
     for (key,) in conn.execute("SELECT DISTINCT receiver FROM finance_card_receipt WHERE receiver != ''"):
         if key not in seen and not key.startswith(OWN):

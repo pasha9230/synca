@@ -205,7 +205,7 @@ def test_a_payment_to_a_point_is_in_the_dds_once(tmp_path, monkeypatch):
     points = [r for r in rows if r["src"] == "point"]
     assert len(points) == 1 and points[0]["amount"] == 600 and points[0]["from"] == "points" and points[0]["in_dds"]
     accrual = [r for r in rows if r["src"] == "expense"][0]
-    assert not accrual["in_dds"] and "Пунктов выдачи" in accrual["note"]
+    assert not accrual["in_dds"] and "«Выплаты точкам»" in accrual["note"]
     r = fl.dds(conn, "2026-11-01", "2026-11-30")
     assert r["points_paid"] == 600 and r["spent"] == 0 and wallets_of(r)["points"]["out"] == 600 and r["total"]["out"] == 600
     m = r["match"]

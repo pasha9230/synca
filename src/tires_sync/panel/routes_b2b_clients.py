@@ -722,7 +722,7 @@ def register(app) -> None:
 
     @app.route("/b2b/c/<login>/methods", methods=["POST"])
     def b2b_methods_save(login):
-        """The three switches of the card (b2b_methods.save): the administrator; «Пункт выдачи» makes the client's point once."""
+        """The three switches of the card (b2b_methods.save): the administrator; «Пункт B2B-партнёра» makes the client's point once."""
         from .routes_orders import local_iso
         conn = get_conn()
         login = client_or_404(conn, login)
@@ -732,7 +732,7 @@ def register(app) -> None:
             _field_error(err)
             return redirect("/b2b/c/%s#methods" % login)
         if got["made"]:
-            flash("Сохранено. Для «Пункта выдачи» создана точка: выберите её в заказах, которые везём этому клиенту.", "ok")
+            flash("Сохранено. Для «Пункта B2B-партнёра» создана точка: выберите её в заказах, которые везём этому клиенту.", "ok")
         else:
             flash("Сохранено." if got["changed"] else "Ничего не изменилось.", "ok")
         return redirect("/b2b/c/%s#methods" % login)

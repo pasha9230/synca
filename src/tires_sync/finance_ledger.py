@@ -6,7 +6,7 @@ The journal is one feed of every movement of money; each row has one source, nev
 - «приход» on a card of a participant — a row of «Получено на карту» (finance_card_receipt), written there (it fills the order's card);
 - «выдано на расходы» — a row of finance_advance: a transfer from a participant's own money to his money given to another one;
 - another «приход» (the cash a point got from a client, …) or «перевод» between the wallets (the supplier, a participant, …) — finance_op;
-- a payment to a point — «Рассчитан» of «Пункты выдачи» (point_paid): read here, never typed again.
+- a payment to a point — «Рассчитан» of «Выплаты точкам» (point_paid): read here, never typed again.
 
 The wallets («кошельки», where the money lies): a participant of the split's settings — his own money («m:<id>») and the money given him
 for the expenses («a:<id>»); «наличные у точек» (the cash the points got from the clients); «поставщик» (the deposit, below 0 a debt).
@@ -19,7 +19,7 @@ The money of the clients and the purchase from the supplier are counted by the p
 «auto»). The supplier is no money of the business: «Деньги» (the total) is the other wallets; a payment to the supplier goes out of them.
 
 ДДС of a period: per wallet the balance at the start and at the end (a balance typed by hand on a day is the balance at the start of that
-day), what came in and went out, by day / week / month and by article; the payments to the points come from «Пункты выдачи» only (an
+day), what came in and went out, by day / week / month and by article; the payments to the points come from «Выплаты точкам» only (an
 expense «Выплата точкам» is the split's accrual and stays out of the ДДС: one record, one source); «наценка ↔ деньги»: the profit of the
 split for the period against the change of the money, the difference explained line by line.
 
@@ -489,7 +489,7 @@ def list_open(conn) -> List[dict]:
         "SELECT id, wallet, day, amount, comment, author FROM finance_wallet_open WHERE deleted_at = '' ORDER BY day DESC, id DESC")]
 
 
-# ---- the payments to the points («Пункты выдачи» → «Рассчитан») --------------------------------------------------------------------------
+# ---- the payments to the points («Выплаты точкам» → «Рассчитан») --------------------------------------------------------------------------
 
 # «Сняли с кассы» from the cash wallet of ДДС came on 2026-12-15 (the review): a period closed before keeps «points» (the close never moves it)
 TILL_CLOSED_BEFORE = "2026-12-16T00:00:00"
@@ -590,7 +590,7 @@ def entries(conn, start: str, end: str) -> List[dict]:
         if batch is not None and e["batch_id"] != batch:
             row.update(in_dds=False, note="день проверенного периода: считается расход из импорта")
         elif e["article"] == finance_split.POINTS_ARTICLE:
-            row.update(in_dds=False, note="начисление точкам: в ДДС — выплаты из «Пунктов выдачи»")
+            row.update(in_dds=False, note="начисление точкам: в ДДС — выплаты из раздела «Выплаты точкам»")
         elif row["legacy"]:
             row["note"] = "до кошельков: «Кто платил»"
         out.append(row)
@@ -640,7 +640,7 @@ def entries(conn, start: str, end: str) -> List[dict]:
                     "account": finance_split.SPLIT_POINTS, "from": p["wallet"], "to": OUTSIDE,
                     "order_id": orders_of[0] if len(orders_of) == 1 else None, "comment": comment,
                     "file_id": None, "author": p.get("author", "") if cash else "", "in_dds": True,
-                    "note": "«Сняли с кассы» (точка)" if cash else "из «Пунктов выдачи» (Рассчитан)", "point_id": p["point_id"]})
+                    "note": "«Сняли с кассы» (точка)" if cash else "из раздела «Выплаты точкам» (Рассчитан)", "point_id": p["point_id"]})
     for row in out:
         row["account_name"] = finance_split.split_label(row["account"]) if row["account"] else "—"
         row["from_name"] = wallet_label(conn, row["from"], names) if row["from"] else "извне"
@@ -698,7 +698,7 @@ def is_money(key: str) -> bool:
 SECTIONS = (("clients", "Поступления от клиентов"), ("work", "Выплаты по работе"), ("owners", "Деньги участников"))
 OWNER_ARTICLES = ("Вложения в оборот",)
 SUPPLIER_LINE = "Поставщику (оплата − возврат)"
-POINTS_LINE = "Точкам («Рассчитан» в «Пунктах выдачи»)"
+POINTS_LINE = "Точкам («Рассчитан» в разделе «Выплаты точкам»)"
 
 
 def _line(r: dict) -> Tuple[str, str, float]:
@@ -874,7 +874,7 @@ def match(conn, start: str, end: str, income: float, spent: float, points_paid: 
         {"name": "Расходы раздела − оплачено в ДДС", "amount": -round(expenses - (spent - spent_points), 2),
          "why": "расходы аккаунтов и общие %s, оплачено расходов в ДДС %s" % (_money(expenses), _money(spent - spent_points))},
         {"name": "Точкам по разделу − выплачено точкам", "amount": -round(points - points_paid - spent_points, 2),
-         "why": "начислено точкам в разделе %s, выплачено по «Пунктам выдачи» %s%s" % (
+         "why": "начислено точкам в разделе %s, выплачено по разделу «Выплаты точкам» %s%s" % (
              _money(points), _money(points_paid), (", другими расходами точкам %s" % _money(spent_points)) if spent_points else "")},
         {"name": "Корректировки раздела", "amount": round(t["adjust"], 2), "why": "правки закрытых периодов, внесённые в этот период"},
     ]

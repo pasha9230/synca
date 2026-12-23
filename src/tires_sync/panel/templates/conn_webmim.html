@@ -63,7 +63,7 @@
 </tbody></table></div>
 <div class="card-foot"><button class="btn btn--primary" style="min-height:44px">Сохранить склады</button></div>
 {% if can_post("connections_oth_storages_save") %}</form>{% else %}</fieldset>{% endif %}
-{% else %}<p class="small muted">Точек пока нет: добавьте их в «Пункты выдачи».</p>{% endif %}
+{% else %}<p class="small muted">Точек пока нет: добавьте их в «Подключения → Наши точки».</p>{% endif %}
 {% if can_post("connections_oth_storages_refresh") %}<form method="post" action="/connections/webmim/oth-storages/refresh"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">{{ icon("refresh") }}Обновить список складов из MIM</button></form>{% endif %}
 {% if can_post("connections_oth_storages_find") %}<form method="post" action="/connections/webmim/oth-storages/find" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">

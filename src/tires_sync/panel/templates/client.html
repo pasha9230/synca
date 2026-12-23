@@ -2,7 +2,7 @@
 {% from "_handed_mark.html" import handed_badge %}
 {% from "_ui.html" import icon %}
 {% import "_entity.html" as entity_ui %}
-{% block title %}Клиент №{{ c.id }} · CRM · Tires Sync{% endblock %}
+{% block title %}Клиент №{{ c.id }} · Клиенты (CRM) · Tires Sync{% endblock %}
 {% block content %}
 {% set edit = can("clients", "edit") and not narrow %}{# narrow: the manager of a point, its own part of the client only (routes_clients) #}
 {% set split = edit and c.orders|length + c.chats|length > 1 %}

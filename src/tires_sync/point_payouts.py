@@ -431,7 +431,7 @@ class ClosedPeriod(PayoutError):
         self.next_day = next_day
 
 
-FIX_LATER = "Исправьте «Корректировкой» точки на первый открытый день («Пункты выдачи» → «Корректировки»)."
+FIX_LATER = "Исправьте «Корректировкой» точки на первый открытый день («Выплаты точкам» → «Корректировки»)."
 
 
 def _refuse_closed(conn, day: str, what: str, today: Optional[str] = None) -> None:
@@ -773,7 +773,7 @@ def request(conn, point_id: int, today: str, now: str, author: str) -> dict:
         raise PayoutError("Нечего рассчитывать: всё уже рассчитано.")
     owner = order_notify.get_owner_login(conn)
     task_id = tasks.add(conn, kind="other", title=(REQUEST_TASK % (row[0], _money(debt["total"])))[:tasks.TITLE_MAX], due_at=now[:16],
-                        note="Пункты выдачи → «%s»: %d поз. /points/payouts?p=%d" % (row[0], debt["count"], int(point_id)), now=now, author=author,
+                        note="Выплаты точкам → «%s»: %d поз. /points/payouts?p=%d" % (row[0], debt["count"], int(point_id)), now=now, author=author,
                         assignee=owner, owner_login=owner, commit=False)
     request_id = conn.execute("INSERT INTO point_paid_request (point_id, at, author, amount, items, task_id) VALUES (?,?,?,?,?,?)",
                               (int(point_id), now, author, debt["total"], json.dumps(debt["items"]), task_id)).lastrowid

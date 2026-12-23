@@ -46,7 +46,7 @@
 <div class="money-body"><div class="table-x"><table class="table"><thead><tr><th>Заказ</th><th>Шт</th><th class="num">Должен</th><th></th></tr></thead><tbody>
 {% for o in c.orders %}<tr><td><a href="/orders/{{ o.id }}">№{{ o.id }}</a></td><td>{{ o.pieces }}</td><td class="num">{{ o.due|money }}</td><td>{% if can_b2b_paid %}<form method="post" action="/b2b/paid"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="one" value="{{ o.id }}"><input type="hidden" name="back" value="{{ back_here }}"><button class="btn btn--secondary btn--xs">Оплатил</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div><a class="small" href="/b2b/c/{{ c.login }}">Карточка клиента ↗</a></div></details>{% else %}<p class="small muted" style="padding:4px 16px">Никто.</p>{% endfor %}
-<div class="money-grp">B2B-пункты выдачи — наличные покупателей у партнёра (на сегодня)</div>
+<div class="money-grp">Пункты B2B-партнёров — наличные покупателей у партнёра (на сегодня)</div>
 {% for p in b2b_partners %}<details class="money-row" data-b2b-partner="{{ p.login }}"><summary><span class="who">{{ p.name }}<small class="muted" style="display:block">получил {{ (p.cash + p.card)|money }} · сдал {{ p.received|money }}{% if p.kept %} · оставил себе {{ p.kept|money }}{% endif %}</small></span><span class="amt">{{ p.due|money }}</span></summary>
 <div class="money-body"><div class="table-x"><table class="table"><tbody>
 {% for o in p.orders %}<tr><td>{{ o.day|day }}</td><td>Выдал заказ, наличные</td><td><a href="/orders/{{ o.order_id }}">№{{ o.order_id }}</a></td><td class="num">+{{ o.amount|money }}</td></tr>{% endfor %}
@@ -86,7 +86,7 @@
 <div class="card-body row" style="justify-content:space-between"><h2>Выплаты точкам — кто сколько взял</h2><b>{{ payouts|sum(attribute="amount")|money }}</b></div>
 <div class="card-body" style="padding-top:0"><div class="table-x"><table class="table"><tbody>
 {% for p in payouts %}<tr><td>{{ p.day|day }}</td><td>{{ p.point }}</td><td>{{ p.how }}</td><td class="num">{{ p.amount|money }}</td></tr>{% else %}<tr><td class="muted">Выплат за период не было.</td></tr>{% endfor %}
-</tbody></table></div><p class="small muted">Сколько точке положено — в «Пункты выдачи» (ставки, бонусы, KPI).</p></div>
+</tbody></table></div><p class="small muted">Сколько точке положено — в разделе «Выплаты точкам» (ставки, бонусы, KPI).</p></div>
 </section>
 
 <section class="card" data-money-supplier>

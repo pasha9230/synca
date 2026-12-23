@@ -237,7 +237,7 @@ def test_nav_says_generation(tmp_path):
     c = app.test_client()
     login(c)
     page = c.get("/photos/review").get_data(as_text=True)
-    assert "Генерация" in page and ">Фото<" not in page and "Фото на проверке" not in page
+    assert "Фото шин" in page and ">Фото<" not in page and "Фото на проверке" not in page
     assert "Очередь и расходы" in page
 
 

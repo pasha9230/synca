@@ -10,7 +10,7 @@ The model, in the owner's words:
   права»). A point's transfers lie in the cash wallet of the points in ДДС (#284): in Касса's wallets but owed, so they are left out of
   Касса until handed over; a person's lie in his own wallet («m:<id>») or «Не указан»: his hand-over is a transfer of ДДС into «Общая
   касса» (finance_ledger.entries, src «handover»).
-- A B2B partner «Пункт выдачи» owes the cash of its hand-outs (b2b_cash, «Получено» there): the same left out of Касса until received.
+- A B2B partner «Пункт B2B-партнёра» owes the cash of its hand-outs (b2b_cash, «Получено» there): the same left out of Касса until received.
 - «На руках» of «Деление прибыли» (finance_split.compute) = taken on the card − handed over; the holder's card is Касса, never on his hands.
 - The counting starts on «Считать с» of ДДС (finance_dds AUTO_FROM, 27.11.2026 inclusive: up to 26.11 all is closed and shared; the
   sales of 27–30.11 are Касса as any); the payouts to the points from `points_from` (01.12.2026: settled before — a payout dated before
@@ -43,7 +43,7 @@ MAX_BALANCE = 100_000_000
 IN_CASH, IN_CARD, IN_HANDED, IN_B2B, IN_OTHER = "cash", "card", "handed", "b2b", "other_in"
 OUT_SUPPLIER, OUT_EXPENSE, OUT_POINTS, OUT_OTHER, OUT_REFUND = "supplier", "expense", "points", "other_out", "refund"
 LINES = ((IN_CASH, "Наличные на наших точках", 1), (IN_CARD, "Переводы на карту держателю кассы", 1),
-         (IN_HANDED, "Сдали в кассу (точки, люди, пункты выдачи)", 1), (IN_B2B, "B2B-клиенты оплатили", 1),
+         (IN_HANDED, "Сдали в кассу (точки, люди, пункты B2B-партнёров)", 1), (IN_B2B, "B2B-клиенты оплатили", 1),
          (IN_OTHER, "Другой приход (отправка ТК, предоплата, прочее)", 1),
          (OUT_SUPPLIER, "Оплата поставщику MIM", -1), (OUT_EXPENSE, "Расходы из кассы", -1),
          (OUT_POINTS, "Выплаты точкам (взяли из кассы)", -1), (OUT_REFUND, "Вернули клиентам (из кассы)", -1),

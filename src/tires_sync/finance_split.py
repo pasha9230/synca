@@ -893,19 +893,19 @@ def _receipts_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
 
 
 # ---- the points' accrual as an expense (the owner 2026-12-07, the audit of 01–07.12) -----------------------------------------------------
-# What «Пункты выдачи» owes the points for the days (order_report.build: the issue 75 ₽ a tyre, the bonuses, the KPI, the office's
+# What «Выплаты точкам» owes the points for the days (order_report.build: the issue 75 ₽ a tyre, the bonuses, the KPI, the office's
 # corrections — on the day of the chain's result) is an expense «Точкам» before the split by itself, shared by the tyres the points are
 # paid for. Not on the days of an import (the file holds its own «Выплата точкам»), of a closed period (its count is kept as it was; a
 # correction of a later period fixes it) or before point_payouts.LEDGER_FROM (settled before the panel kept it). On the days it is counted
 # a row «Выплата точкам» typed in «Расходы» is that very accrual again: it is left out (listed, never deleted); a correction of a point is
-# made in «Пункты выдачи». Other rows shared as the points' (another article) stay as they are.
+# made in «Выплаты точкам». Other rows shared as the points' (another article) stay as they are.
 
 AUTO_POINTS_ARTICLE = "Точкам (начислено в «Пунктах выдачи»)"
 
 
 def points_accrued(report: dict) -> Dict[str, float]:
     """day → what the points earn on it by the report (order_report.build of the days): each order's issue and bonuses, the KPI premiums,
-    the corrections — together the report's total «fee» (= «Пункты выдачи» of the same days)."""
+    the corrections — together the report's total «fee» (= «Выплаты точкам» of the same days)."""
     out: Dict[str, float] = {}
 
     def add(day: str, amount: float) -> None:
@@ -941,7 +941,7 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
             replaced.append(e)
             continue
         rows.append(e)
-    # the accrual as «Пункты выдачи» keeps it (point_payouts.ledger_report, the review 2026-12-07): an order sold in parts in two periods
+    # the accrual as «Выплаты точкам» keeps it (point_payouts.ledger_report, the review 2026-12-07): an order sold in parts in two periods
     # has its whole sum on the day of its first sale, once — the count of the days alone (`report`) would put a part in each period and
     # a sum the office set in both. `report` (order_report.build of the days) is the callers' for the tyres the points are paid for.
     ledger = point_payouts.ledger_report(conn, start, end, "9999-12-31")
@@ -1040,8 +1040,8 @@ def compute(conn, start: str, end: str) -> dict:
     taken = period_expenses(conn, start, end, inside, panel.get("report"))
     expenses, ignored, replaced = taken["rows"], taken["ignored"], taken["replaced"]
     if replaced:
-        notes.append("Начисления точкам за дни периода посчитаны сами из «Пунктов выдачи» (%s); записи «%s» в «Расходах» за эти дни не "
-                     "учтены, чтобы не считать дважды (%s): исправить начисление точке — корректировкой в «Пунктах выдачи»."
+        notes.append("Начисления точкам за дни периода посчитаны сами из раздела «Выплаты точкам» (%s); записи «%s» в «Расходах» за эти дни не "
+                     "учтены, чтобы не считать дважды (%s): исправить начисление точке — корректировкой в разделе «Выплаты точкам»."
                      % (_money(taken["auto_total"]), POINTS_ARTICLE, _money(sum(e["amount"] for e in replaced))))
     points_total = common_total = 0.0
     lines = []

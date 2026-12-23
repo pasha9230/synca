@@ -5,7 +5,7 @@ Nothing here counts money its own way: every figure comes from the counts alread
 - the main figures, the weeks, the tops, the points' sales and refusals, the signals: «Аналитика → Дашборд» (finance_dash.facts / summary /
   signals: the checked periods of an import by their rows, the other days from the panel);
 - the split, the payments to the points as an expense, «кто кому сколько»: «Раздел прибыли» (finance_split.compute);
-- the points' fee by the rule of their income: order_report.build (as «Пункты выдачи»).
+- the points' fee by the rule of their income: order_report.build (as «Выплаты точкам»).
 
 What this module adds:
 - the draft (the owner 2026-12-01): the week Monday–Sunday on its Sunday, the month on its last day, once the configured time (20:15
@@ -19,7 +19,7 @@ What this module adds:
 - «Закрыть период»: finance_split.close_period of the same days (the same lock of the rows, the same act); a period whose days are all
   in periods closed before (a month of closed weeks) is closed as their summary without a new lock; a period closed only in part — refused;
 - «Кто кому сколько» of a closed period: «Выплачено» writes a transfer «Выплата участнику» into the journal (finance_ledger, so the ДДС
-  sees it); the points are paid in «Пункты выдачи» as always;
+  sees it); the points are paid in «Выплаты точкам» as always;
 - the cards for a phone (one HTML page, no new dependency), the act .xlsx with the sheets of the owner's file, the history.
 
 A closed report is its snapshot (data_json): it never changes; a correction goes into a later period (finance_split.add_adjust)."""
@@ -326,7 +326,7 @@ def _panel_issues(conn, start: str, end: str, inside, f: dict) -> List[dict]:
         if inside(adj[1]) is None:
             out.append(_issue("minus:adj%d" % adj[0], "minus", "info", "Минус у точки вручную",
                               "Точка «%s», %s: %s (%s). Например «не приехало» — проверьте комплекты." % (adj[4] or "—", _ru_day(adj[1]), _money(adj[2]), adj[3]),
-                              "/points/payouts", "Пункты выдачи"))
+                              "/points/payouts", "Выплаты точкам"))
     return out
 
 

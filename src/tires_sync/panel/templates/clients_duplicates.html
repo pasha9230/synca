@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Возможные дубли · CRM · Tires Sync{% endblock %}
+{% block title %}Возможные дубли · Клиенты (CRM) · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><div class="crumbs"><a href="{{ list_url }}">CRM</a></div><h1>Возможные дубли</h1>
+<header class="page-head"><div><div class="crumbs"><a href="{{ list_url }}">Клиенты (CRM)</a></div><h1>Возможные дубли</h1>
 <p class="sub">Клиенты с общим надёжным признаком: телефон, собеседник Авито, чат и заказ, телефон из переписки. Сами не склеиваются: «Склеить» переносит всё во второго слева, «Не тот же» убирает пару из списка.</p></div>
 <div><a class="btn btn--secondary" href="{{ list_url }}">← Клиенты</a></div></header>
 {% with o2 = False %}{% include "_clients_duplicates_table.html" %}{% endwith %}

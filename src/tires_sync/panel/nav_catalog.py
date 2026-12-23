@@ -22,6 +22,9 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
         "money": "Деньги и отчёты", "team": "Задачи и команда", "general": "Настройки"}
 
 
+# the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
+SETTING_OLD = {"/connections/points": ("Точки выдачи",)}
+
 class Place(NamedTuple):
     key: str
     kind: str                       # action | page
@@ -62,7 +65,7 @@ def _finance() -> bool:                                     # «Финансы»
     return can("analytics") and has_right("money") and _role() in ("owner", "partner")
 
 
-def _analytics_money() -> bool:                             # «Юнит-экономика», «Отчёт по заказам», «Пункты выдачи»
+def _analytics_money() -> bool:                             # «Юнит-экономика», «Отчёт по заказам», «Выплаты точкам»
     return can("analytics") and has_right("money")
 
 
@@ -147,12 +150,15 @@ PLACES: Tuple[Place, ...] = (
     Place("calls", "page", "Звонки", "/calls", "Продажи", "sales", lambda: can("calls"), "звонки телефон позвонить"),
     Place("handovers", "page", "Переданные точками", "/handovers", "Продажи", "sales", _handovers,
           "переданные клиенты от точек передали"),
-    Place("clients", "page", "Клиенты (CRM)", "/clients", "Продажи → CRM", "sales", lambda: can("clients"),
+    Place("clients", "page", "Клиенты (CRM)", "/clients", "Продажи → Клиенты (CRM)", "sales", lambda: can("clients"),
           "клиенты покупатели crm база дубли", ("CRM",)),
     Place("b2b", "page", "Клиенты B2B", "/b2b", "Продажи → B2B", "sales", lambda: can("users"),
           "b2b шиномонтаж мастера оптовые партнёры клиенты b2b", ("B2B",)),
     Place("b2b_requests", "page", "Заявки B2B", "/b2b/requests", "Продажи → B2B → Заявки", "sales", lambda: can("users"),
           "заявки b2b новые клиенты стать партнёром"),
+    Place("b2b_points", "page", "Пункты B2B-партнёров", "/b2b", "Продажи → B2B → карточка клиента → «Как работает»", "sales",
+          lambda: can("users"), "b2b партнёр раздаёт наши заказы вознаграждение за шину наличные покупателей у партнёра",
+          ("Пункт выдачи B2B",)),
     Place("b2b_referrals", "page", "Передачи клиентов B2B", "/b2b/referrals", "Продажи → B2B → Передачи", "sales", lambda: can("users"),
           "передаёт клиентов бонус за клиента"),
     Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Продажи → B2B → Аналитика", "money", lambda: can("users"),
@@ -171,8 +177,8 @@ PLACES: Tuple[Place, ...] = (
     Place("new", "page", "Новые позиции", "/new", "Товар и фид", "goods", lambda: can("catalog"), "новые позиции новинки"),
     Place("mappings", "page", "Сопоставления", "/mappings", "Товар и фид", "goods", lambda: can("catalog"),
           "сопоставления модели пары поставщиков"),
-    Place("photos", "page", "Фото шин", "/photos/review", "Товар и фид → Генерация", "goods", lambda: can("catalog"),
-          "фото картинки генерация изображения", ("Генерация",)),
+    Place("photos", "page", "Фото шин", "/photos/review", "Товар и фид → Фото шин", "goods", lambda: can("catalog"),
+          "фото картинки сгенерировать изображения", ("Генерация",)),
     Place("feeds", "page", "Фиды Авито", "/feeds", "Товар и фид → Фиды", "goods", lambda: can("catalog"),
           "фид авито объявления история выгрузки", ("Фиды",)),
     Place("oth", "page", "На ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
@@ -193,9 +199,9 @@ PLACES: Tuple[Place, ...] = (
     Place("ads", "page", "Аналитика рекламы", "/economics/ads", "Аналитика", "money", _analytics_money,
           "реклама продвижение ставки авито расходы на рекламу"),
     Place("orders_report", "page", "Отчёт по заказам", "/orders/report", "Аналитика", "money", _analytics_money, "отчёт заказы выгрузка"),
-    Place("payouts", "page", "Пункты выдачи (выплаты точкам)", "/points/payouts", "Аналитика", "money", _analytics_money,
-          "выплаты точкам к выплате расчёт с точками начисления снятия с кассы корректировки"),
-    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Аналитика → Пункты выдачи", "money", _analytics_money,
+    Place("payouts", "page", "Выплаты точкам", "/points/payouts", "Аналитика", "money", _analytics_money,
+          "выплаты точкам к выплате расчёт с точками начисления снятия с кассы корректировки", ("Пункты выдачи",)),
+    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Аналитика → Выплаты точкам", "money", _analytics_money,
           "точки аналитика выдачи по точкам"),
     Place("money_cash", "page", "Касса и долги", "/finance/money", FIN_MONEY, "money", _finance,
           "касса долги деньги наличные кошельки остаток денег", ("Финансы",)),
@@ -245,7 +251,7 @@ def entries() -> List[dict]:
             "old": list(p.old)} for p in PLACES if visible(p)]
     for row in settings_hub.index():
         out.append({"key": "", "kind": "setting", "title": row["title"], "href": row["href"], "where": "Настройки → " + row["where"],
-                    "menu": "general", "words": row["words"], "old": []})
+                    "menu": "general", "words": row["words"], "old": list(SETTING_OLD.get(row["href"], ()))})
     return out
 
 

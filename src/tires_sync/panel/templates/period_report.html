@@ -62,7 +62,7 @@
 {% for p in s.problems %}<p class="text-err small">{{ p }}</p>{% endfor %}{% for n in s.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
 {% endif %}</div></section>
 
-{% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-report-settle><div class="card-head"><h3>Кто кому сколько</h3><span class="help-q" tabindex="0" data-tip="Итог раздела закрытого периода. «Выплачено» записывает перевод «Выплата участнику» в журнал операций (его видит ДДС). Точкам платят в «Пунктах выдачи».">?</span></div><div class="card-body table-x">
+{% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-report-settle><div class="card-head"><h3>Кто кому сколько</h3><span class="help-q" tabindex="0" data-tip="Итог раздела закрытого периода. «Выплачено» записывает перевод «Выплата участнику» в журнал операций (его видит ДДС). Точкам платят в разделе «Выплаты точкам».">?</span></div><div class="card-body table-x">
 {% if settle %}<table class="table"><thead><tr><th>Период</th><th>Кто</th><th>Сумма</th><th>Выплачено</th><th>Осталось</th><th></th></tr></thead><tbody>
 {% for l in settle %}<tr data-settle="{{ l.period_id }}-{{ l.member }}"><td>{{ l.start|day }}–{{ l.end|day }}</td><td>{{ l.name }} — {{ "получает" if l.gets else "отдаёт в оборот" }}</td><td>{{ l.amount|money }}</td>
 <td>{% for x in l.payments %}<div class="small">{{ x.day|day }} · {{ x.amount|money }} · {{ names(x.author) }}{% if post_ok %} <form method="post" action="/finance/report/settle/{{ x.id }}/undo" class="inline" data-once data-confirm="Отменить выплату {{ x.amount|money }}? Операция удалится из журнала.">{{ hidden }}<button class="btn btn--secondary btn--xs">Отменить</button></form>{% endif %}</div>{% else %}—{% endfor %}</td>
@@ -72,12 +72,12 @@
 <label class="field"><span class="label">{{ "Откуда" if l.gets else "Куда" }}</span><select class="select" name="wallet" required>{% for w in wallets if w.key != "m:%d"|format(l.member) %}<option value="{{ w.key }}">{{ w.name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary btn--xs">Выплачено</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">Строк к выплате нет.</p>{% endif %}
-<p class="small">Точкам: {% if r.points_expense is not none %}{{ r.points_expense|money }} в расходах периода — {% endif %}<a href="/points/payouts">выплатить в «Пунктах выдачи»</a> (К выплате → Выплачено).</p></div></section>{% endif %}
+<p class="small">Точкам: {% if r.points_expense is not none %}{{ r.points_expense|money }} в расходах периода — {% endif %}<a href="/points/payouts">выплатить в разделе «Выплаты точкам»</a> (К выплате → Выплачено).</p></div></section>{% endif %}
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-points><div class="card-head"><h3>Точки</h3><span class="sub">шины к оплате — по итогу цепочки</span></div><div class="card-body table-x">
 {% if r.points %}<table class="table"><thead><tr><th>Точка</th><th>Шин к оплате</th><th>Продано</th><th>Невыкуп</th><th>Отмена</th><th>Невыкуп, %</th><th>По правилу дохода точек</th></tr></thead><tbody>
 {% for p in r.points %}<tr data-point="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.pay }}</td><td>{{ p.sold }}</td><td>{{ p.refused }}</td><td>{{ p.cancelled }}</td><td>{% if p.refuse_pct is not none %}{{ p.refuse_pct|pct(1) }} %{% elif not p.sold %}<span title="нет продаж за период">—</span>{% else %}—{% endif %}</td><td>{{ p.fee|money }}</td></tr>{% endfor %}</tbody></table>
-<p class="small muted">«По правилу дохода точек» — дни вне проверенного периода (как «Пункты выдачи»). {% if r.points_expense is not none %}В расходах периода «Выплата точкам»: {{ r.points_expense|money }}.{% endif %}</p>
+<p class="small muted">«По правилу дохода точек» — дни вне проверенного периода (как в разделе «Выплаты точкам»). {% if r.points_expense is not none %}В расходах периода «Выплата точкам»: {{ r.points_expense|money }}.{% endif %}</p>
 {% else %}<p class="muted">Нет данных.</p>{% endif %}</div></section>
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-lines><div class="card-head"><h3>{{ "По дням" if kind == "week" else "По неделям" }}</h3><span class="sub">в сумме — весь период</span></div><div class="card-body table-x">
