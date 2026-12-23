@@ -2,37 +2,55 @@
 {% from "_ui.html" import icon %}
 {% block title %}Главная · Tires Sync{% endblock %}
 {% block body_class %}home-page{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='home.css') }}">{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Главная</h1></div>{# no «Последний запуск» here (the owner 2026-11-08, п. 12) #}
+{# «Главная» = «Что сделать» (the owner 2026-12-23, the navigation, step 7): what waits for an action for this role (home_todo), a few
+   figures, «Избранное» (favorites), the person's own orders; the full «Дашборд» is in «Деньги и отчёты» #}
+<header class="page-head"><div><div class="muted small">Главная</div><h1>Что сделать</h1></div>{# no «Последний запуск» here (the owner 2026-11-08, п. 12) #}
 <div class="actions">{% if can_post("feed_update_confirm") %}<a class="btn btn--primary" href="/feed/update">{{ icon("refresh") }}Обновить фид</a>{% endif %}</div></header>
 {% if not d.has_data %}<div class="flash flash--err">{{ icon("alert") }}<div class="flash-text">Нет данных от поставщика: файл выгрузки не найден или не читается.</div></div>{% endif %}
+{% set attn = d.attention if can("catalog") else [] %}
+<section class="home-todo" data-tour="attention" data-home-todo>
+{% if todo or attn %}<p class="muted small home-lead">Только то, что ждёт действия. Нажмите карточку — откроется нужный список.</p>
+<div class="todo-grid">
+{% for t in todo %}<a class="todo{% if t.level %} todo--{{ t.level }}{% endif %}" href="{{ t.href }}" data-todo="{{ t.key }}"><span class="todo-n">{{ t.n }}</span><span class="todo-text"><span class="todo-t">{{ t.title }}</span><span class="todo-d">{{ t.detail }}</span></span><span class="todo-go">{{ t.action }} ›</span></a>
+{% endfor %}
+{% for a in attn %}<a class="todo todo--{{ 'red' if a.level == 'bad' else 'amber' }}" href="{{ a.href }}"{% if a.external %} target="_blank" rel="noopener noreferrer"{% endif %} data-todo="feed"><span class="todo-n">{{ icon("alert") }}</span><span class="todo-text"><span class="todo-t">{{ a.title }}</span><span class="todo-d">{{ a.detail }}</span></span><span class="todo-go">{{ a.action }} ›</span></a>
+{% endfor %}
+</div>{% else %}<div class="card"><div class="card-body"><span class="badge badge--ok badge--dot">Всё в порядке</span> <span class="muted">Внимания ничего не требует: можно не заходить.</span></div></div>{% endif %}
+</section>
 {% set money_ok = has_right("money") %}
-<div class="tiles tiles--row" style="margin-bottom:var(--s-4)">
+{% if can("orders") or money_ok %}<div class="home-h"><h2>Коротко</h2>{% if full_dash %}<a class="home-more" href="/dashboard">Полный дашборд ›</a>{% endif %}</div>
+<div class="tiles tiles--row home-kpis">
 {% if can("orders") %}<a class="tile" href="/orders"><span class="tile-label">Заказы в работе</span><span class="tile-value">{{ day.orders_open }}</span><span class="tile-sub">на обычных этапах</span></a>
 <a class="tile{% if day.orders_overdue %} tile--warn{% endif %}" href="/orders"><span class="tile-label">Просрочено</span><span class="tile-value">{{ day.orders_overdue }}</span><span class="tile-sub">дольше срока этапа</span></a>
 <a class="tile" href="/orders"><span class="tile-label">Новые сегодня</span><span class="tile-value">{{ day.orders_new_today }}</span><span class="tile-sub">заказов создано</span></a>{% endif %}
 {% if money_ok %}<a class="tile" href="/analytics"><span class="tile-label">Выручка</span><span class="tile-value">{{ day.money_today.revenue|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.revenue|money }}</span></a>
 <a class="tile" href="/analytics"><span class="tile-label">Прибыль</span><span class="tile-value">{{ day.money_today.profit|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.profit|money }}</span></a>{% endif %}
+</div>{% elif full_dash %}<div class="home-h"><a class="home-more" href="/dashboard">Полный дашборд ›</a></div>{% endif %}
+{# «Избранное»: the person pins the places himself (the star ☆ of the top bar of a page, or «Добавить» below); at most fav_max #}
+<div class="home-h"><h2>Избранное</h2><span class="muted small">{{ fav|length }} из {{ fav_max }}</span></div>
+<div class="home-favs" data-home-favs>
+{% for f in fav %}<a class="fav-chip" href="{{ f.href }}">{{ icon(f.icon) }}{{ f.title }}</a>{% endfor %}
+{% if not fav %}<p class="muted small">Пока пусто. Откройте нужную страницу и нажмите ☆ вверху — или выберите пункт ниже.</p>{% endif %}
 </div>
-<div class="stack-lg" style="margin-bottom:var(--s-5)">
-<details class="card home-disclosure" data-tour="attention" open>
-<summary class="card-head"><h3>Требует внимания</h3>{% set attn = extra + (d.attention if can("catalog") else []) %}{% if attn %}<span class="ml-auto badge badge--warn">{{ attn|length }}</span>{% endif %}</summary>
-{% if attn %}<ul class="checklist">
-{% for a in attn %}<li><span><span class="badge badge--{{ 'err' if a.level == 'bad' else 'warn' }} badge--dot">{{ "Нужно сделать" if a.level == "bad" else "Проверьте" }}</span></span>
-<div><div class="cl-title">{{ a.title }}</div><div class="cl-text">{{ a.detail }}</div></div>
-<a class="btn btn--secondary btn--sm" href="{{ a.href }}"{% if a.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ a.action }}</a></li>{% endfor %}
-</ul>{% else %}<div class="card-body"><span class="badge badge--ok badge--dot">Всё в порядке</span> <span class="muted">Внимания ничего не требует: можно не заходить.</span></div>{% endif %}
-</details>
+<details class="card home-fav-edit"><summary class="card-head"><h3>Изменить избранное</h3></summary><div class="card-body stack">
+{% for f in fav %}<div class="list-row fav-row"><span class="grow">{{ f.title }}</span>
+{% if not loop.first %}<form method="post" action="/favorites" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="do" value="up"><input type="hidden" name="key" value="{{ f.key }}"><button class="btn btn--secondary btn--sm" title="Выше" aria-label="Выше: {{ f.title }}">↑</button></form>{% endif %}
+<form method="post" action="/favorites" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="do" value="remove"><input type="hidden" name="key" value="{{ f.key }}"><button class="btn btn--secondary btn--sm" aria-label="Убрать: {{ f.title }}">Убрать</button></form></div>
+{% endfor %}
+{% if fav|length < fav_max and fav_choice %}<form method="post" action="/favorites" class="row fav-add"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="do" value="add">
+<select class="input" name="key" aria-label="Пункт для избранного">{% for p in fav_choice %}<option value="{{ p.key }}">{{ p.title }}</option>{% endfor %}</select>
+<button class="btn btn--primary">Добавить</button></form>{% elif fav|length >= fav_max %}<p class="muted small">В избранном {{ fav_max }} пунктов — уберите один, чтобы добавить новый.</p>{% endif %}
+</div></details>
+<div class="stack-lg" style="margin:var(--s-5) 0">
 {# «Мои дела»: the orders only, no chats (the owner 2026-11-08); «N заказов» (П3) #}
 <details class="card home-disclosure" open><summary class="card-head"><h3>Мои дела на сегодня</h3>{% if mine.orders_total %}<span class="sub">{{ mine.orders_total }} {{ plural(mine.orders_total, "заказ", "заказа", "заказов") }}</span>{% endif %}</summary>
 {% if mine.orders %}<ul class="checklist">
 {% for o in mine.orders %}<li data-href="/orders/{{ o.id }}" class="is-link"><span>{% if o.overdue %}<span class="badge badge--err badge--dot">Просрочен</span>{% else %}<span class="badge badge--neutral">{{ o.stage }}</span>{% endif %}</span>
 <div><div class="cl-title">Заказ №{{ o.id }}{% if o.client %} · {{ o.client }}{% endif %}</div><div class="cl-text">{{ o.stage }} · {{ o.hours|round|int }} ч на этапе</div></div><a class="btn btn--secondary btn--sm" href="/orders/{{ o.id }}">Открыть</a></li>{% endfor %}
 </ul>{% else %}<div class="card-body muted">На вас сейчас ничего не висит.</div>{% endif %}</details>
-{# the feeds: one card «Фид» — the ads of each account and when the feed was updated (П1, п. 12, 13); the last run, the readiness and the
-   tiles are on «Фиды»; the morning summary is in «Настройки › Уведомления» (п. 27) #}
-{# one heading «Фид», no «Фиды» over it; «публикация выключена» / «ещё не публиковался» only when «Требует внимания» above does not say
-   it already (the design review 2026-11-12: one fact once on a page) #}
+{# the feeds: one card «Фид» — the ads of each account and when the feed was updated (П1, п. 12, 13); the rest is on «Фиды» #}
 {% set feed_told = attn|selectattr("title", "in", ("Публикация фида выключена", "Фид ещё не публиковался"))|list %}
 {% if can("setup") and d.feeds %}{# not for the chats manager and the viewer (Б1, П4) #}
 <section class="card home-feed"><div class="card-head"><h3>Фид</h3><a class="btn btn--link small ml-auto" href="/feeds">Подробнее</a></div>

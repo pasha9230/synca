@@ -1,0 +1,27 @@
+/* «Главная → Что сделать» and «Избранное» (the owner 2026-12-23, the navigation, step 7). Nothing moves on a press: plain links and forms. */
+.home-lead{margin:0 0 var(--s-3)}
+.todo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s-3)}
+.todo{display:flex;gap:12px;align-items:center;min-height:44px;padding:12px 14px;background:var(--gray-0,#fff);border:1px solid var(--gray-200,#EAECF0);border-radius:10px;color:var(--gray-900,#101828);text-decoration:none}
+.todo:hover{border-color:var(--gray-300,#D0D5DD);box-shadow:0 1px 2px rgba(16,24,40,.06);text-decoration:none}
+.todo-n{font-size:22px;font-weight:600;min-width:34px;line-height:1.1;color:var(--gray-700,#344054)}
+.todo--red{border-left:3px solid var(--error-500,#F04438)}.todo--red .todo-n{color:var(--error-600,#D92D20)}
+.todo--amber{border-left:3px solid var(--warn-500,#F79009)}.todo--amber .todo-n{color:var(--warn-700,#B54708)}
+.todo-text{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.todo-t{font-weight:600}
+.todo-d{font-size:12px;color:var(--gray-500,#667085)}
+.todo-go{margin-left:auto;color:var(--primary-700,#175CD3);font-size:13px;white-space:nowrap}
+.home-h{display:flex;align-items:baseline;gap:var(--s-3);margin:var(--s-5) 0 var(--s-3)}
+.home-h h2{margin:0;font-size:var(--fs-lg)}
+.home-more{margin-left:auto;display:inline-flex;align-items:center;min-height:44px}
+.home-favs{display:flex;flex-wrap:wrap;gap:8px}
+.fav-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--gray-300,#D0D5DD);border-radius:999px;background:var(--gray-0,#fff);color:var(--gray-800,#1D2939);font-weight:500;text-decoration:none}
+.fav-chip:hover{border-color:var(--primary-300,#84CAFF);text-decoration:none}
+.home-fav-edit{margin-top:var(--s-3)}
+.home-fav-edit>summary{cursor:pointer}
+.fav-row{gap:var(--s-2);align-items:center}
+.fav-add{gap:var(--s-2);flex-wrap:wrap}
+.fav-add select{flex:1 1 220px;min-width:0}
+@media (max-width:760px){
+  .todo-grid{grid-template-columns:1fr}
+  .fav-row .btn,.fav-add .btn,.fav-add select{min-height:44px}
+}

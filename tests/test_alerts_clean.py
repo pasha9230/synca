@@ -112,7 +112,7 @@ def test_the_counter_counts_what_is_left_and_old_records_are_as_they_were(tmp_pa
     assert page(client).count("<tr>") == 1 + 2
     assert state(conn) == before and alerts.open_alerts(conn, "owner") == opened
     assert alerts.counts(conn, "owner")["red"] == 2                              # the records: as before
-    assert "Красные уведомления: 2" in client.get("/").get_data(as_text=True)      # the day dashboard: the red rows of the page
+    assert 'data-todo="alerts"><span class="todo-n">2</span>' in client.get("/").get_data(as_text=True)      # «Что сделать»: the red rows of the page
     client.get("/orders/%d" % other)                                             # the yellow of the order is seen as before
     assert bell(client)["count"] == 2
 

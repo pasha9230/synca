@@ -1,0 +1,119 @@
+"""«Избранное» (the owner 2026-12-23, the navigation, step 7): the places of the panel a person pins for himself — a star in the top bar
+of a page, or «Добавить» on «Главной». Kept in the person's own settings (user_prefs, the key KEY: the keys of nav_catalog.PLACES in
+their order), no table of its own. At most MAX. A place shows only while the person may open it (nav_catalog.visible): a right taken
+away hides it, nothing is deleted. The office only: a point, a driver and a client have their own panels.
+
+`items()` is the one list for the pages: «Главная» now, the bottom bar of a phone later (step 8)."""
+from __future__ import annotations
+
+from typing import List, Optional
+
+from flask import request
+
+from .. import user_prefs
+from . import nav_catalog
+from .common import current_user, get_conn, now_iso
+
+KEY = "nav.fav"
+MAX = 8
+SECTION_ICON = {"home": "home", "sales": "chat", "orders": "clipboard", "goods": "tire", "stock": "layers", "money": "report",
+                "team": "check", "general": "sliders"}
+
+
+class FavoriteError(ValueError):
+    """The place cannot be pinned (unknown, not the person's, already there, the list is full)."""
+
+
+def _office() -> bool:
+    return current_user()["role"] not in ("point", "client", "driver") and not current_user().get("acting")
+
+
+def _icons() -> dict:
+    return {key: icon for _, rows in nav_catalog.SECTIONS for key, _, icon, _ in rows}
+
+
+def _short() -> dict:
+    return {key: short for _, rows in nav_catalog.SECTIONS for key, short, _, _ in rows if short}
+
+
+def pinnable() -> List[nav_catalog.Place]:
+    """The places that may be pinned, in the order of the description: the pages and the actions with an address of their own (not
+    «Предоплата», which is a button of an order's card and opens «Заказы»), the person may open."""
+    pages = {p.href for p in nav_catalog.PLACES if p.kind == "page"}
+    return [p for p in nav_catalog.PLACES if (p.kind == "page" or p.href not in pages) and nav_catalog.visible(p)]
+
+
+def keys(conn, login: str) -> List[str]:
+    """The keys saved, as saved (the ones no longer known dropped)."""
+    saved = user_prefs.get(conn, login, KEY, [])
+    if not isinstance(saved, list):
+        return []
+    out = []
+    for key in saved:
+        if isinstance(key, str) and key in nav_catalog.BY_KEY and key not in out:
+            out.append(key)
+    return out[:MAX]
+
+
+def items(conn=None, login: Optional[str] = None) -> List[dict]:
+    """The person's «Избранное» in its order: [{key, title, href, icon}] — only the places he may open now. Empty for a point, a
+    driver, a client and the office working as one of them."""
+    if not _office():
+        return []
+    conn = conn or get_conn()
+    login = login or current_user()["login"]
+    icons, short = _icons(), _short()
+    out = []
+    for key in keys(conn, login):
+        place = nav_catalog.BY_KEY[key]
+        if not nav_catalog.visible(place):
+            continue
+        out.append({"key": key, "title": short.get(key) or place.title, "href": place.href,
+                    "icon": icons.get(key) or SECTION_ICON.get(place.menu, "sparkle")})
+    return out
+
+
+def _save(conn, login: str, saved: List[str]) -> None:
+    user_prefs.put(conn, login, KEY, saved[:MAX], now_iso())
+
+
+def add(conn, login: str, key: str) -> None:
+    place = nav_catalog.BY_KEY.get(str(key or ""))
+    if place is None or place not in pinnable():
+        raise FavoriteError("Этот пункт нельзя добавить в избранное.")
+    saved = keys(conn, login)
+    if key in saved:
+        raise FavoriteError("«%s» уже в избранном." % place.title)
+    shown = {row["key"] for row in items(conn, login)}
+    if len([k for k in saved if k in shown]) >= MAX:
+        raise FavoriteError("В избранном уже %d пунктов — уберите один, чтобы добавить новый." % MAX)
+    _save(conn, login, [k for k in saved if k in shown] + [key])   # a place the person lost the right to makes room
+
+
+def remove(conn, login: str, key: str) -> None:
+    _save(conn, login, [k for k in keys(conn, login) if k != key])
+
+
+def up(conn, login: str, key: str) -> None:
+    """One place up (the first ones go to the bottom bar of a phone, step 8)."""
+    saved = keys(conn, login)
+    if key in saved:
+        i = saved.index(key)
+        if i > 0:
+            saved[i - 1], saved[i] = saved[i], saved[i - 1]
+            _save(conn, login, saved)
+
+
+def here() -> Optional[dict]:
+    """The star of the top bar: the place this page is ({key, title, on, full}), or None (not a place, not the office)."""
+    if not _office() or request.method != "GET":
+        return None
+    path = request.path.rstrip("/") or "/"
+    found = [p for p in pinnable() if (p.href.split("?", 1)[0].split("#", 1)[0].rstrip("/") or "/") == path]
+    if not found:
+        return None
+    found.sort(key=lambda p: (p.key not in nav_catalog.IN_MENU, p.kind != "page"))     # «/b2b»: «Клиенты B2B», not its tab
+    place = found[0]
+    conn, login = get_conn(), current_user()["login"]
+    shown = [row["key"] for row in items(conn, login)]
+    return {"key": place.key, "title": place.title, "on": place.key in shown, "full": len(shown) >= MAX}
