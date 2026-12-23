@@ -16,6 +16,7 @@
 <a class="acc-sum-item" href="#tab-price"><span class="small muted">Цены сразу через API</span><b>{{ {"off": "выключено", "dry": "проверка", "on": "включено"}[a.price_mode] }}</b></a>
 </div></section>
 {% if not a.form.has_own %}<div class="flash flash--err">{{ icon("alert") }}<div class="grow"><div class="flash-title">Адреса не добавлены</div><div class="flash-text">Пока адресов нет, фид этого аккаунта берёт общие настройки точек, и Авито такие объявления не примет. Добавьте их на вкладке «Адреса».</div></div></div>{% endif %}
+{% set moved %}<div class="flash flash--info acc-moved" data-moved-to="/prices/avito">{{ icon("arrow-right") }}<div class="grow"><div class="flash-title">Перенесено в «Товар и цены»</div><div class="flash-text">Цены, наценки и бренды Авито теперь открываются из меню: «Товар и цены → Цены и наценки Авито». Здесь всё работает как раньше.</div><a class="btn btn--secondary btn--sm" style="margin-top:var(--s-2)" href="/prices/avito">Открыть «Цены и наценки Авито»</a></div></div>{% endset %}
 <div class="acc-page" data-acc-page>
 <div class="acc-tools"><input class="input acc-search" type="search" data-acc-search placeholder="Поиск по настройкам: телефон, порог, фото…" aria-label="Поиск по настройкам аккаунта" autocomplete="off"><span class="help-q" tabindex="0" data-tip="Показывает блоки всех вкладок, где есть это слово. Очистите поле — вернётся выбранная вкладка.">?</span></div>
 <nav class="tabs acc-tabs" role="tablist" aria-label="Разделы аккаунта" data-acc-tabs><a href="#tab-main" id="tab-btn-main" role="tab" data-acc-tab="main" aria-controls="pane-main">Основное</a><a href="#tab-ads" id="tab-btn-ads" role="tab" data-acc-tab="ads" aria-controls="pane-ads">Объявления</a><a href="#tab-brands" id="tab-btn-brands" role="tab" data-acc-tab="brands" aria-controls="pane-brands">Бренды</a><a href="#tab-addr" id="tab-btn-addr" role="tab" data-acc-tab="addr" aria-controls="pane-addr">Адреса</a><a href="#tab-price" id="tab-btn-price" role="tab" data-acc-tab="price" aria-controls="pane-price">Цены и наценки</a><a href="#tab-stock" id="tab-btn-stock" role="tab" data-acc-tab="stock" aria-controls="pane-stock">Остатки на Авито</a><a href="#tab-conn" id="tab-btn-conn" role="tab" data-acc-tab="conn" aria-controls="pane-conn">Подключение и телефон</a></nav>
@@ -116,6 +117,7 @@
 </div>
 <div class="acc-pane" id="pane-brands" data-acc-pane="brands" role="tabpanel" aria-labelledby="tab-btn-brands">
 <p class="acc-pane-intro small muted" data-acc-title><b>Бренды</b> · какие бренды выгружаются на этот аккаунт.<span class="help-q" tabindex="0" data-tip="Настраивается в «Настройки → Каналы продаж». Выключенное в общих «Брендах и наценках» не уходит никуда; канал может только сузить список. Шины на ОТХ выгружаются всегда.">?</span></p>
+{{ moved }}
 <section class="card" id="brands"><div class="card-head"><h3>Бренды аккаунта</h3><span class="small muted">{% if brands_off %}не выгружается брендов: {{ brands_off }}{% else %}выгружаются все бренды общих настроек{% endif %}</span></div>
 <div class="card-body stack"><p class="small muted">Какие бренды, сезоны, радиусы, типы авто и поставщики уходят на этот аккаунт, — теперь в «Настройки → Каналы продаж». Там же «было → станет» перед сохранением и история.</p>
 <div><a class="btn btn--secondary btn--sm" href="/settings/channels/avito-{{ a.id }}">Что выгружать → Каналы продаж</a></div></div></section>
@@ -126,6 +128,7 @@
 </div>
 <div class="acc-pane" id="pane-price" data-acc-pane="price" role="tabpanel" aria-labelledby="tab-btn-price">
 <p class="acc-pane-intro small muted" data-acc-title><b>Цены и наценки</b> · цена этого аккаунта относительно поставщика.<span class="help-q" tabindex="0" data-tip="Поправка и наценка по брендам меняют цены в фиде при ближайшем цикле. «Цены сразу через API» отправляет цены на Авито без фида — свёрнуто, открывайте осознанно.">?</span></p>
+{{ moved }}
 <section class="card">
 {% if can_post("connections_account_pricing") %}<form method="post" action="/connections/accounts/{{ a.id }}/pricing">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
