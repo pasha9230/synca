@@ -736,6 +736,7 @@ button.owin-stage:focus-visible{outline:0;box-shadow:var(--ring)}
 .owin-isum{font-weight:500;color:var(--gray-900)}
 .owin-ix{width:36px;text-align:right}
 .owin-total{text-align:right;margin-top:10px}
+.owin-money-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-3);margin-bottom:var(--s-2)}.owin-money-sum>div{display:flex;flex-direction:column;gap:2px;min-width:0}.owin-money-sum b{font-size:var(--fs-md);font-variant-numeric:tabular-nums}.owin-money-state{margin:0 0 var(--s-2)}.owin-money-rows{margin:0 0 var(--s-3);padding-left:var(--s-5)}.owin-money-rows li+li{margin-top:var(--s-1)}.owin-money-acts{gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-3)}.owin-money-acts:empty{display:none}.owin-money-acts .btn{min-height:44px}
 .owin-extra{margin-top:var(--s-6);border-top:1px solid var(--gray-200);padding-top:var(--s-4)}
 .owin-extra>summary{cursor:pointer;font-weight:500;color:var(--gray-700)}
 .owin-extra>.owin-grid{margin-top:var(--s-3)}
