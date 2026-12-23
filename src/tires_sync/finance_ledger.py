@@ -698,7 +698,7 @@ def is_money(key: str) -> bool:
 SECTIONS = (("clients", "Поступления от клиентов"), ("work", "Выплаты по работе"), ("owners", "Деньги участников"))
 OWNER_ARTICLES = ("Вложения в оборот",)
 SUPPLIER_LINE = "Поставщику (оплата − возврат)"
-POINTS_LINE = "Точкам («Рассчитан» в «Пунктах выдачи»)"
+POINTS_LINE = "Точкам («Рассчитан» в разделе «Выплаты точкам»)"
 
 
 def _line(r: dict) -> Tuple[str, str, float]:

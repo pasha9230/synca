@@ -1041,7 +1041,7 @@ def compute(conn, start: str, end: str) -> dict:
     expenses, ignored, replaced = taken["rows"], taken["ignored"], taken["replaced"]
     if replaced:
         notes.append("Начисления точкам за дни периода посчитаны сами из раздела «Выплаты точкам» (%s); записи «%s» в «Расходах» за эти дни не "
-                     "учтены, чтобы не считать дважды (%s): исправить начисление точке — корректировкой в «Пунктах выдачи»."
+                     "учтены, чтобы не считать дважды (%s): исправить начисление точке — корректировкой в разделе «Выплаты точкам»."
                      % (_money(taken["auto_total"]), POINTS_ARTICLE, _money(sum(e["amount"] for e in replaced))))
     points_total = common_total = 0.0
     lines = []
