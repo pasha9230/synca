@@ -76,7 +76,7 @@ def report(groups):
 
 def test_home_page_asks_to_top_up_the_advance_with_a_link_to_avito(tmp_path):
     html = home(tmp_path, report([{"text": "Нужно пополнить аванс.", "kind": "payment", "count": 22, "examples": ["1", "2"]}])).get("/").get_data(as_text=True)
-    assert "Авито не активировал 22 объявления: нужно пополнить аванс" in html and "Нужно сделать" in html
+    assert "Авито не активировал 22 объявления: нужно пополнить аванс" in html and '<a class="todo todo--red" href="https://pro.avito.ru/cpa"' in html     # «Что сделать»: a red card (step 7)
     assert 'href="https://pro.avito.ru/cpa" target="_blank" rel="noopener noreferrer"' in html and "Данные Авито на 12.10 15:00 МСК" in html
 
 
