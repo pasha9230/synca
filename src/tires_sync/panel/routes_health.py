@@ -1,14 +1,18 @@
-"""/health for the outside watchdog (.github/workflows/watch.yml): open without a login, so it tells only `ok` or `fail`
-with short codes of what is wrong, never a time, a number or a name. Checked: the panel answers and reads the base, the
-last cycle is at most 2 hours old, each live feed was published within 3 hours, and chats were read within 15 minutes."""
+"""/health for the outside watchdog (.github/workflows/watch.yml): open without a login, so it tells anybody only `ok` or `fail`
+(аудит 23.12 п.9: never which part is broken). The short codes of what is wrong (`fail cycle chats`), never a time, a number or a name,
+only to who sends the header X-Health-Key equal to PANEL_HEALTH_KEY of panel.env (the watchdog's secret of the same name); no key set on
+the panel: nobody gets them. Not by the address: behind nginx without PANEL_TRUST_PROXY every request comes from 127.0.0.1.
+Checked: the panel answers and reads the base, the last cycle is at most 2 hours old, each live feed was published within 3 hours, and
+chats were read within 15 minutes."""
 from __future__ import annotations
 
+import hmac
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
-from flask import Response, current_app
+from flask import Response, current_app, request
 
 from .. import connections
 from .common import get_conn, now
@@ -63,5 +67,14 @@ def register(app) -> None:
             found = problems(get_conn(), now())
         except sqlite3.Error:                                            # a busy or broken base: the watchdog only needs to know
             found = ["db"]
-        return Response("fail %s\n" % " ".join(found) if found else "ok\n", status=503 if found else 200,
-                        mimetype="text/plain", headers={"Cache-Control": "no-store"})
+        text = "ok\n"
+        if found:
+            text = "fail %s\n" % " ".join(found) if _keyed() else "fail\n"
+        return Response(text, status=503 if found else 200, mimetype="text/plain", headers={"Cache-Control": "no-store"})
+
+
+def _keyed() -> bool:
+    """The request carries the panel's own health key (compared in constant time); no key on the panel: never."""
+    key = str(current_app.config.get("HEALTH_KEY") or "").strip()
+    given = request.headers.get("X-Health-Key", "").strip()
+    return bool(key) and hmac.compare_digest(given.encode("utf-8"), key.encode("utf-8"))

@@ -17,7 +17,7 @@ def test_every_page_except_login_requires_a_session(tmp_path):
     public = {"share_public", "share_photo", "account_photo", "stored_photo"}   # the client link and the photos: open by design, guarded by an unguessable token / content hash
     public |= {"buyer_page", "buyer_photo"}                      # the buyer's page of a client's set (routes_client_share): its own token, 404 without it
     public |= {"channel_feed_public"}                            # the file of an added channel of «Каналы продаж»: its own token, 404 without it (test_channels_flex)
-    status = {"health"}                                          # the outside watchdog: only ok / fail and codes, no data (tests/test_health.py)
+    status = {"health"}                                          # the outside watchdog: only ok / fail, the codes only with its key (tests/test_health.py)
     invite = {"invite_page", "login_reset_page"}                 # the one-time invitation and «Сбросить вход»: open by design, an unknown token is a 404 (tests/test_roles.py, tests/test_login_reset.py)
     agent = {r.endpoint for r in app.url_map.iter_rules() if r.rule.startswith(("/api/image-jobs", "/api/photo-copies", "/api/review-sheet"))}
     assert len(agent) == 9                                       # the photo agent: a bearer token instead of a session, 403 without it (work, run-done: test_photo_agent_run)
