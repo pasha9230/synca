@@ -144,7 +144,7 @@ def card_view(conn, client: dict, accounts: Dict[int, str], bought: Optional[flo
               if k["order_id"] and k["order_id"] > 0 else None} for k in client.get("calls") or []]
     return {"type": "client", "kind": "Клиент", "ref": "№%d" % cid, "title": client["name"] or "Клиент без имени",
             "status": None,                                    # the status of the inquiry is drawn by _client_inquiry.html (the lane crm-inquiry)
-            "crumbs": [{"label": "CRM", "href": "/clients"}, {"label": "№%d" % cid}], "tags": (tags_of(conn, cid) + ([HANDED] if handed(conn, cid) else [])) if whole else [],
+            "crumbs": [{"label": "Клиенты (CRM)", "href": "/clients"}, {"label": "№%d" % cid}], "tags": (tags_of(conn, cid) + ([HANDED] if handed(conn, cid) else [])) if whole else [],
             "fields": fields, "orders": orders, "purchases": purchases_view(conn, client), "chats": chats, "calls": calls,
             "inquiries": asked_rows, "events": events}
 

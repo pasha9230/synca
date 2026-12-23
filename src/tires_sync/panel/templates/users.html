@@ -91,6 +91,6 @@
 <div class="table-x"><table class="table"><thead><tr><th>Роль</th>{% for key, label in sections.items() if key != "self" %}<th>{{ label }}</th>{% endfor %}<th>Особые права</th></tr></thead><tbody>
 {% for key, label in builtin_roles.items() %}<tr><td>{{ label }}</td>{% for s in sections if s != "self" %}{% set lv = matrix[key].sections.get(s, 0) %}<td>{{ ("—", "смотреть", "менять")[lv] }}</td>{% endfor %}
 <td>{% for r in rights if r in matrix[key].rights %}{{ rights[r] }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>{% endfor %}
-</tbody></table></div><p class="muted small">Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Точки выдачи») и уведомления по ним.</p></div></section>
+</tbody></table></div><p class="muted small">Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Наши точки») и уведомления по ним.</p></div></section>
 {% endif %}
 {% endblock %}

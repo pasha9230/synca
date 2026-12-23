@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {# «Закрыть расчёт по дату (обнулить)» (routes_point_payouts.points_payouts_close_page, point_payouts.close_preview; the owner 2026-12-01):
    the window before the closing — point by point what gets «Рассчитан» and what stays. Nothing is written until «Подтвердить». #}
-{% block title %}Закрыть расчёт · Пункты выдачи · Tires Sync{% endblock %}
+{% block title %}Закрыть расчёт · Выплаты точкам · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>{% if full %}Полностью рассчитать по {{ found.upto|short_dt }}{% else %}Закрыть расчёт по {{ found.upto|short_dt }}{% endif %}</h1><p class="sub">{% if found.point_id %}Точка «{{ found.points[0].point }}»{% elif found.point_ids %}Точки: {{ found.points|map(attribute="point")|join(", ") }}{% else %}Все точки{% endif %} · новый период с {{ found.since|short_dt }}</p></div></header>
 <section class="card" style="margin-bottom:var(--s-4)" data-close-preview><div class="card-head"><h3>Что будет отмечено «Рассчитан»</h3><span class="sub">всё начисленное по {{ found.upto|short_dt }} включительно и ещё не рассчитанное</span></div>

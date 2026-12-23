@@ -1,6 +1,6 @@
 """«Календарь» (the owner 2026-12-01; due_calendar.py): the month, the week or the day of every date the panel keeps, and the lists
 «Сегодня» / «Просрочено». Only reads: a new event is a task of «Задачи» (the same form, its own checks in routes_tasks). Section «Заказы»
-(«смотреть»); a point sees its own (common.POINT_PAGES), the money as «Пункты выдачи» / «Финансы»."""
+(«смотреть»); a point sees its own (common.POINT_PAGES), the money as «Выплаты точкам» / «Финансы»."""
 from __future__ import annotations
 
 from datetime import date

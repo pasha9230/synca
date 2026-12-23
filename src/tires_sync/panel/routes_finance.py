@@ -1,6 +1,6 @@
 """«Аналитика → Финансы» (the owner 2026-11-30, stage 1; finance.py): «Расходы» and «Получено на карту». The owner and the partner only:
 the pages are in «analytics» (the money right), the writes in «orders» with the money right (the partner changes nothing in «analytics»),
-as «Пункты выдачи»; every view checks the role itself as well (a manager of chats has «orders» to change, never the money right)."""
+as «Выплаты точкам»; every view checks the role itself as well (a manager of chats has «orders» to change, never the money right)."""
 from __future__ import annotations
 
 from datetime import date

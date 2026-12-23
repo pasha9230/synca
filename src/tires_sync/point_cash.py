@@ -6,7 +6,7 @@ The limit: no more than «К выплате» + the threshold of the office's se
 balance goes below 0 — «Долг точки», covered by the next accruals (the fee, the bonuses, the KPI): the balance is the sum of everything
 owed and paid, so a new accrual simply lifts it.
 
-The office («Пункты выдачи → Снятия с кассы», owner/partner) sees the feed, marks «Подтверждено офисом» (a mark only, no money) or cancels
+The office («Выплаты точкам → Снятия с кассы», owner/partner) sees the feed, marks «Подтверждено офисом» (a mark only, no money) or cancels
 one with a reason (kept, marked; its payment row is cancelled). A withdrawal already netted by «Рассчитан» / «Закрыть расчёт» is cancelled
 only after that settle is cancelled. A day in a closed period of «Раздел прибыли» (finance.closed_period) or up to the point's closing
 («Закрыть расчёт по дату») is refused, for a new withdrawal and for a cancel. Everything is audited."""

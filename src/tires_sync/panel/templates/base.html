@@ -51,7 +51,7 @@
 {% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% if current_user().role != "point" %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
 {% if can("chats") and can("orders", "edit") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/handovers') %} is-active{% endif %}{% if nav.handovers_new %} is-lit{% endif %}" href="/handovers" data-handovers-nav>{{ icon("users") }}Переданные точками{% if nav.handovers_new %}<span class="sb-count sb-count--red">{{ nav.handovers_new }}</span>{% endif %}</a>{% endif %}
-{% if can("clients") %}<a class="sb-link{% if path.startswith('/clients') %} is-active{% endif %}" href="/clients">{{ icon("users") }}CRM</a>{% endif %}
+{% if can("clients") %}<a class="sb-link{% if path.startswith('/clients') %} is-active{% endif %}" href="/clients">{{ icon("users") }}Клиенты (CRM)</a>{% endif %}
 {% if can("users") %}{% set b2b_n = b2b_pending() %}<a class="sb-link{% if path.startswith('/b2b') and not hubm.active %} is-active{% endif %}" href="/b2b" data-b2b-link>{{ icon("layers") }}B2B{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}</a>{% endif %}{# «B2B» (the owner 2026-12-07): workshops, masters, tyre services #}
 {% if can("alerts") and current_user().role == "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% if can("chats") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/shares') %} is-active{% endif %}" href="/shares">{{ icon("send") }}Ссылки для клиентов</a>{% endif %}
@@ -66,7 +66,7 @@
 <a class="sb-link{% if path.startswith('/catalog') or path.startswith('/draft') or path.startswith('/publish') %} is-active{% endif %}" href="/catalog">{{ icon("tire") }}Каталог<span class="sb-count sb-count--pend" id="navpend" title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span></a>
 <a class="sb-link{% if path.startswith('/new') %} is-active{% endif %}" href="/new">{{ icon("sparkle") }}Новые позиции{% if nav.new_count %}<span class="sb-count">{{ nav.new_count }}</span>{% endif %}</a>
 <a class="sb-link{% if path.startswith('/mappings') or path.startswith('/pairs') %} is-active{% endif %}" href="/mappings">{{ icon("link") }}Сопоставления{% if nav.pending_pairs %}<span class="sb-count">{{ nav.pending_pairs }}</span>{% endif %}</a>
-<a class="sb-link{% if path.startswith('/photos') %} is-active{% endif %}" href="/photos/review">{{ icon("image") }}Генерация</a>
+<a class="sb-link{% if path.startswith('/photos') %} is-active{% endif %}" href="/photos/review">{{ icon("image") }}Фото шин</a>
 <a class="sb-link{% if path.startswith('/feeds') %} is-active{% endif %}" href="/feeds">{{ icon("upload") }}Фиды</a>
 <a class="sb-link{% if path.startswith('/oth') %} is-active{% endif %}" href="/oth">{{ icon("undo") }}На ОТХ</a>
 <a class="sb-link{% if path.startswith('/stock') %} is-active{% endif %}" href="/stock">{{ icon("layers") }}Остатки по местам</a>
@@ -79,7 +79,7 @@
 {% if can("analytics") and has_right("money") %}<a class="sb-link{% if path.startswith('/economics') and not path.startswith('/economics/ads') %} is-active{% endif %}" href="/economics">{{ icon("chart") }}Юнит-экономика</a>
 <a class="sb-link{% if path.startswith('/economics/ads') %} is-active{% endif %}" href="/economics/ads">{{ icon("chart") }}Аналитика рекламы</a>
 <a class="sb-link{% if path.startswith('/orders/report') %} is-active{% endif %}" href="/orders/report">{{ icon("report") }}Отчёт по заказам</a>
-<a class="sb-link{% if path.startswith('/points/payouts') %} is-active{% endif %}" href="/points/payouts">{{ icon("layers") }}Пункты выдачи</a>
+<a class="sb-link{% if path.startswith('/points/payouts') %} is-active{% endif %}" href="/points/payouts">{{ icon("layers") }}Выплаты точкам</a>
 {% if current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/finance') %} is-active{% endif %}" href="/finance">{{ icon("report") }}Финансы</a>{% endif %}{% endif %}
 {% endcall %}{% endif %}
 {% set notify_office = can("orders") and current_user().role != "point" %}{# «Настройки → Уведомления» holds «Уведомления точек» (2026-11-26) #}

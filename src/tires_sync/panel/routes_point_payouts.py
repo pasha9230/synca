@@ -1,4 +1,4 @@
-"""«Пункты выдачи» (ТЗ 91, 95): the office's ledger of what each point is owed — the fee of the issued orders, the bonuses, the KPI premiums
+"""«Выплаты точкам» (ТЗ 91, 95): the office's ledger of what each point is owed — the fee of the issued orders, the bonuses, the KPI premiums
 (point_payouts, one count with the report) — and «Рассчитан», by the order or for a whole point, «Закрыть расчёт по дату». Who sees the
 money (the section «analytics» needs the right «money»); «Рассчитан» writes, so it is of the section «orders» with the right «money» (the
 owner and the partner).
@@ -340,7 +340,7 @@ def register(app) -> None:
     @app.route(PAGE + "/analytics")
     @login_required
     def points_analytics_page():
-        """«Пункты выдачи → Аналитика точек» (the owner 2026-11-26): per point and in all, for the period — order → arrived, arrived → the
+        """«Выплаты точкам → Аналитика точек» (the owner 2026-11-26): per point and in all, for the period — order → arrived, arrived → the
         end at the point (median, mean), the shares of not bought / cancelled / returned, the hand-outs, the arrivals, the clients handed over
         (point_metrics). Section «analytics» (the money right): the owner and the partner; no purchase nor price in it."""
         from .. import analytics_export, point_metrics

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {# «Корректировка» — the window «было → станет» (routes_point_payouts.points_payouts_adjust_preview, point_payouts.adjust_plan; the owner
    2026-12-01): point by point the sum, what the office owes the point now and after. Nothing is written until «Записать». #}
-{% block title %}Корректировка · Пункты выдачи · Tires Sync{% endblock %}
+{% block title %}Корректировка · Выплаты точкам · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Корректировка: проверьте</h1><p class="sub">ничего не записано, пока не нажата «Записать»</p></div></header>
 {% if error %}<section class="card" style="margin-bottom:var(--s-4)" data-adjust-error><div class="card-body"><p><b>{{ error }}</b></p>

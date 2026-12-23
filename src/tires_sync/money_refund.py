@@ -4,7 +4,7 @@ client.
 
 - Who gave it back: the one who took it on his card (by default) — his debt to Касса lessens («Должны кассе», money_cash.debtors; «на
   руках» of «Деление прибыли», finance_split); or Касса — Касса lessens, his debt stays. A receiver whose card is Касса (the holder of the
-  assets, a card bound to «Общая касса») always gives back from Касса. A B2B partner «Пункт выдачи» is not here (its cash: b2b_cash).
+  assets, a card bound to «Общая касса») always gives back from Касса. A B2B partner «Пункт B2B-партнёра» is not here (its cash: b2b_cash).
 - In ДДС it is the client's money going back: a row «Вернули клиенту» of the kind «приход» with a sum below 0 from the wallet the transfer
   lies in (finance_ledger.entries) — no expense of the business, never in the profit nor in the split's shares. The transfers of an order
   are counted less what was given back (finance_dds._receipts): an order sold later is not taken as paid by money given back.

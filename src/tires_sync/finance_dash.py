@@ -8,7 +8,7 @@ The figures come from the counts that are already in the panel, never a formula 
   (finance_verified_row, «Продано»); the other days — the panel's sales (order_report._counted: at WebMIM's price, reversed ones left out).
   The turnover is the sum of the sale, «наценка» is the margin of the analytics (order_report), as the profit of «Раздел прибыли»;
 - the expenses of «Расходы» of the period and the corrections of «Раздел прибыли», as finance_split.compute takes them (an import's own on
-  its days; the points' accrual of «Пункты выдачи» by itself — finance_split.period_expenses) and shares them: an account's own, the payments to the points by the tyres the points are paid for, the common ones by the
+  its days; the points' accrual of «Выплаты точкам» by itself — finance_split.period_expenses) and shares them: an account's own, the payments to the points by the tyres the points are paid for, the common ones by the
   tyres sold (finance_split.target, finance_split._ratio). A slice other than the account gets the expenses of each account by its share of
   that account's tyres sold (a brand that sold half the tyres of an account carries half of its expenses);
 - the net profit = «наценка» − the expenses + the corrections (= «чистая прибыль» of «Раздел прибыли» for the same days);

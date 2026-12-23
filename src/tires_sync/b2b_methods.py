@@ -5,9 +5,9 @@ lost):
 - «Покупает у нас» (`sells`, was «Продаёт»): the client buys at the B2B price — the level of «B2B → Программы» (a discount from the price
   of Avito) when the programs are on — plus its own conditions («Условия»: its % of the brands, its own prices); off, the client still
   orders by its own conditions, as before.
-- «Пункт выдачи» (`issues`, was «Выдаёт»): we bring the orders of our buyers to the client, it gives them out. The client works as one of
+- «Пункт B2B-партнёра» (`issues`, was «Выдаёт»): we bring the orders of our buyers to the client, it gives them out. The client works as one of
   our points: a point of the panel (table `point`) is made for it once and bound to its login (b2b_point), so the orders, «На точке»,
-  «Выдал», the returns, the fee of the issue — one fee for a chain, at its end — and «Пункты выдачи» are the points' own (order_report,
+  «Выдал», the returns, the fee of the issue — one fee for a chain, at its end — and «Выплаты точкам» are the points' own (order_report,
   point_payouts), not a second copy. The fee is the point's own rate «point_fee» (₽ for a tyre given out): empty — 0, nothing is counted.
   The other money of our points (the bonus of a tyre sold from ОТХ, a handed-over client, KPI) is 0 for such a point: the client has its
   own programs for that. The point is never offered to the clients nor the site (its name is the client's business).
@@ -26,7 +26,7 @@ from typing import Dict, List, Optional
 from . import b2b_program as program, users
 
 METHODS = (("sells", "Покупает у нас", "цена по уровню B2B (скидка от цены Авито) и по своим условиям клиента — всё ниже, в «Цены клиента»"),
-           ("issues", "Пункт выдачи", "мы привозим к нему заказы наших покупателей, он выдаёт; вознаграждение — ₽ за выданную шину"),
+           ("issues", "Пункт B2B-партнёра", "мы привозим к нему заказы наших покупателей, он выдаёт; вознаграждение — ₽ за выданную шину"),
            ("hands", "Передаёт клиентов", "кнопка «Передать клиента» в его панели; бонус за шину по уровням «B2B → Передачи»"))
 FEE_MAX = 100000                              # order_report.MAX_POINT_FEE: the same bound as a point's fee
 ZERO_FROM = "2000-01-01"                      # the own rates of a client's point: 0 from before any order (never the general 75 ₽)
@@ -44,7 +44,7 @@ class MethodError(ValueError):
 # ---- the point of a client ----------------------------------------------------------------------------------------------------------
 
 def point_of(conn, login: str) -> Optional[int]:
-    """The point bound to the client (made when «Пункт выдачи» was first switched on); None — never made."""
+    """The point bound to the client (made when «Пункт B2B-партнёра» was first switched on); None — never made."""
     row = conn.execute("SELECT b.point_id FROM b2b_point b JOIN point p ON p.id = b.point_id WHERE b.login = ?",
                        (users.normalize(login),)).fetchone()
     return int(row[0]) if row else None
@@ -61,7 +61,7 @@ def login_of_point(conn, point_id) -> str:
 
 
 def issues(conn, login: str) -> bool:
-    """«Пункт выдачи» is on and the client has its point: its panel shows «Выдача»."""
+    """«Пункт B2B-партнёра» is on and the client has its point: its panel shows «Выдача»."""
     return program.models(conn, login)["issues"] and point_of(conn, login) is not None
 
 
@@ -137,7 +137,7 @@ def state(conn, login: str, today: str) -> dict:
 
 
 def save(conn, login: str, form, today: str, now: str, author: str) -> dict:
-    """The switches and the fee of «Пункт выдачи» from the form (`sells`, `issues`, `hands` = "1"; `fee`). «Пункт выдачи» on makes the
+    """The switches and the fee of «Пункт B2B-партнёра» from the form (`sells`, `issues`, `hands` = "1"; `fee`). «Пункт B2B-партнёра» on makes the
     client's point once; the fee changes from today (a point's rate: the chains that end from today). Returns {changed, made, fee}."""
     from . import order_report
     login = users.normalize(login)

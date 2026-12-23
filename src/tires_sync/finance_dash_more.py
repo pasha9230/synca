@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 from . import finance
 
 # the working section of each signal of finance_dash.signals (the key before «:»)
-LINKS = {"drop": ("/analytics", "Аналитика продаж"), "refuse": ("/points/payouts", "Пункты выдачи"),
+LINKS = {"drop": ("/analytics", "Аналитика продаж"), "refuse": ("/points/payouts", "Выплаты точкам"),
          "avito": ("/economics/ads", "Аналитика рекламы"), "low_margin": ("/settings/channels/general", "Бренды и наценки"),
          "no_stock": ("/catalog", "Каталог"), "brand": ("/settings/channels/general", "Бренды и наценки")}
 MATRIX_SIZES = 12

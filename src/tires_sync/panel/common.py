@@ -488,7 +488,7 @@ NEEDS.update(order_autosend_add="send", order_autosend_update="send", order_auto
 NEEDS.update(order_receipt_send="send", order_receipt_file="money", orders_receipt_settings_save="money")   # «Товарный чек»
 # «Собрать фид сейчас» (feed_now, 2026-11-03): the owner and the partner (the lead's task) — exactly those who have «orders» to change and
 # the right «supplier»; the partner has no «publish» and only looks at the catalog
-# «Пункты выдачи» (ТЗ 95, routes_point_payouts): the ledger is the money's (analytics); «Рассчитан» writes: «orders» with the money right
+# «Выплаты точкам» (ТЗ 95, routes_point_payouts): the ledger is the money's (analytics); «Рассчитан» writes: «orders» with the money right
 SECTION_OF.update(points_payouts_page="analytics", points_analytics_page="analytics", points_payouts_settle="orders", points_payouts_unsettle="orders", points_payouts_adjust="orders",
                   points_payouts_request_close="orders", points_payouts_bulk="orders", order_arrival_back="orders")
 NEEDS.update(points_payouts_settle="money", points_payouts_unsettle="money", points_payouts_adjust="money", points_payouts_request_close="money",
@@ -548,7 +548,7 @@ NEEDS.update(settings_calc_terms_add="money")
 SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
 NEEDS.update(settings_calc_terms_recount="money")
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
-# money right, as «Пункты выдачи»; each view checks the role (owner, partner) itself as well
+# money right, as «Выплаты точкам»; each view checks the role (owner, partner) itself as well
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",
                   finance_card_save="orders", finance_card_delete="orders")
 NEEDS.update(finance_expense_save="money", finance_expense_delete="money", finance_card_save="money", finance_card_delete="money")

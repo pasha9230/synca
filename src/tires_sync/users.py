@@ -130,7 +130,7 @@ def verify(conn, login: str, password: str) -> Optional[str]:
 NONE, VIEW, EDIT = 0, 1, 2
 ROLES = {"owner": "Администратор", "partner": "Партнёр", "chats": "Менеджер чатов", "point": "Менеджер точки", "viewer": "Наблюдатель",
          "client": "Клиент", "driver": "Водитель"}
-SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "CRM", "alerts": "Уведомления", "catalog": "Товар и фид",
+SECTIONS = {"home": "Главная", "orders": "Заказы", "chats": "Чаты", "calls": "Звонки", "clients": "Клиенты (CRM)", "alerts": "Уведомления", "catalog": "Товар и фид",
             "analytics": "Аналитика (деньги)", "setup": "Настройка", "users": "Пользователи", "self": "Свой пароль",
             "mypoint": "Рабочее место", "shop": "Каталог для клиента", "team": "Команда",
             "driver": "Панель водителя"}

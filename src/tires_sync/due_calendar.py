@@ -15,8 +15,8 @@ lives, never copied into a table of its own, nothing written. The sources (TYPES
   partner with the money right, as «Финансы»);
 - field: the date of an own field of an order or a client («Настройки заказов → Поля и задачи», custom_fields; the office only, a hidden
   field not shown; a client's date falls out when a filter of a person, a point or an account is on);
-- payout, adjust: the payments to the points («Рассчитан», «Закрыть расчёт по дату») and the office's «Корректировка» of «Пункты выдачи»
-  (the money right, as «Пункты выдачи»);
+- payout, adjust: the payments to the points («Рассчитан», «Закрыть расчёт по дату») and the office's «Корректировка» of «Выплаты точкам»
+  (the money right, as «Выплаты точкам»);
 - wait: «Лист ожидания» (order_wait) of an order now on «Ожидает наличие», its current stay: the day the offer went to the client (the
   journal's TOLD / TOLD_ANALOG, or the words a manager sent from the form of its task) with «Ждём ответ клиента» that day while no answer came
   (the task «Клиент ответил…», or «Клиент ответил» of «Клиент молчит»; no term of an answer: the days since are said), else the day the task
@@ -55,7 +55,7 @@ TYPES = {
     "wait": ("Лист ожидания", "amber-dark"),
 }
 OFFICE_TYPES = frozenset({"stage", "autosend", "field"})     # never a point's («Свои поля» are the office's)
-MONEY_TYPES = frozenset({"payout", "adjust"})       # the money right («Пункты выдачи»)
+MONEY_TYPES = frozenset({"payout", "adjust"})       # the money right («Выплаты точкам»)
 FINANCE_TYPES = frozenset({"report"})               # «Финансы»: the owner and the partner with the money right
 CAN_BE_LATE = frozenset({"task", "delivery", "reserve", "oth", "return", "stage", "autosend", "report"})
 OVERDUE_DAYS = 365                                   # «Просрочено» looks back this far
@@ -67,7 +67,7 @@ NO_STAGE = ("new", "talk", "wait")                   # an order not placed yet: 
 @dataclass
 class Scope:
     """What the person may see. point: the point of a manager (or of the owner working as a point); office: «Задачи → Все» (may_take);
-    money / finance: as «Пункты выдачи» / «Финансы»."""
+    money / finance: as «Выплаты точкам» / «Финансы»."""
     login: str
     owner_login: str = "owner"
     point: Optional[int] = None

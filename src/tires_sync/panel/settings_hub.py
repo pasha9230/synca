@@ -125,7 +125,7 @@ INSIDE = (
     ("connections", "Telegram-уведомления", "/connections/telegram", "telegram"),
     ("connections", "ВКонтакте", "/connections/vk", "вк точки"),
     ("connections", "Google-таблица", "/connections/sheet", "таблица"),
-    ("connections", "Точки выдачи", "/connections/points", "точки адреса"),
+    ("connections", "Наши точки", "/connections/points", "точки адреса"),
 )
 
 

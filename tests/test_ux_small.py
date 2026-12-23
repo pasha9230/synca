@@ -103,7 +103,7 @@ def test_the_two_points_tabs_say_what_they_are(tmp_path, monkeypatch):
     client, _tok, _conn = setup(tmp_path, monkeypatch)
     page = client.get("/connections/points").get_data(as_text=True)
     nav = page[page.index('<nav class="tabs">'):page.index("</nav>", page.index('<nav class="tabs">'))]
-    assert ">4 точки (поставщик)</a>" in nav and ">Точки выдачи</a>" in nav and ">Точки</a>" not in nav
+    assert ">4 точки (поставщик)</a>" in nav and ">Наши точки</a>" in nav and ">Точки</a>" not in nav
 
 
 def test_the_chat_deal_link_leads_to_the_order_without_a_dead_tab():

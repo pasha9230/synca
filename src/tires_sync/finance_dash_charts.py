@@ -3,7 +3,7 @@
 Only an arrangement of the figures the panel already counts, never a formula of its own:
 - the sales, «наценка», the expenses and the net: finance_dash (`facts`, `summary`, `group`, `account_lines`, `weeks`), so a chart sums to
   the card above it;
-- «Начислено точкам» and «Выдано»: the items of «Пункты выдачи» (point_payouts.items on point_payouts.ledger_report — the same count);
+- «Начислено точкам» and «Выдано»: the items of «Выплаты точкам» (point_payouts.items on point_payouts.ledger_report — the same count);
 - «Деньги по неделям»: ДДС (finance_ledger.dds by week; its rows of the panel are counted for the look and not saved: read only);
 - «Путь заказа»: the orders created in the period (as analytics.funnel takes them) and the stages they reached by their journal, by the role
   of the stage (orders.ROLES); «Отмена» / «Невыкуп» of them by «Реализация» (order_sheet.realization, «О» / «Н»).
@@ -152,10 +152,10 @@ def waterfall(f: dict, d: dict) -> List[dict]:
     return steps + [{"name": "Чистая прибыль", "amount": now["net"], "total": True}]
 
 
-# ---- «Пункты выдачи» -------------------------------------------------------------------------------------------------------------------
+# ---- «Выплаты точкам» -------------------------------------------------------------------------------------------------------------------
 
 def point_items(conn, d: dict, first: str, today: str) -> Optional[List[dict]]:
-    """The items of «Пункты выдачи» from `first` to the end (one point in the slice «Точка»); None — a slice they cannot be cut by."""
+    """The items of «Выплаты точкам» from `first` to the end (one point in the slice «Точка»); None — a slice they cannot be cut by."""
     from . import point_payouts
     chosen = d["chosen"]
     if set(chosen) - {"point"}:
@@ -171,7 +171,7 @@ def point_items(conn, d: dict, first: str, today: str) -> Optional[List[dict]]:
 
 
 def points(d: dict, items: Optional[List[dict]]) -> dict:
-    """Per point: «Выдано, шт» and «Начислено» of «Пункты выдачи» of the period, «Невыкуп» of the dashboard (finance_dash.point_lines)."""
+    """Per point: «Выдано, шт» and «Начислено» of «Выплаты точкам» of the period, «Невыкуп» of the dashboard (finance_dash.point_lines)."""
     lines: Dict[str, dict] = {}
     for p in d["points"]:
         if p["name"] == fd.NONE:
@@ -359,7 +359,7 @@ def kpis(conn, f: dict, d: dict, items: Optional[List[dict]]) -> List[dict]:
         dict(cards.get("avito_per_tyre") or fd.change("avito_per_tyre", "Авито на 1 проданную шину", "money", False, None, None),
              extra=("всего " + fd._money(now["avito"])) if now.get("avito") is not None else "в срезе не считается",
              spark=_weekly_avito(conn, f, d) if now.get("avito") is not None else [None] * len(weeks)),
-        dict(fees, extra="из «Пунктов выдачи»" if items is not None else "в срезе не считается", spark=spark_fees),
+        dict(fees, extra="из раздела «Выплаты точкам»" if items is not None else "в срезе не считается", spark=spark_fees),
     ]
     for c, title in zip(out, ("Оборот", "Наценка", "Чистая прибыль", "Шин продано", "Средний заказ", "Невыкуп + отмена", "Авито на шину",
                               "Начислено точкам")):

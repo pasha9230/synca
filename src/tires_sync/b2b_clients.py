@@ -508,7 +508,7 @@ def _confirm(conn, login: str, a: dict, on: bool, now: str, author: str) -> None
 
 
 def set_confirmed(conn, login: str, address_id, on: bool, now: str, author: str) -> bool:
-    """«Подтвердить» / «Снять подтверждение» of an address: only a confirmed one is offered to the client (its checkout, «Пункт выдачи
+    """«Подтвердить» / «Снять подтверждение» of an address: only a confirmed one is offered to the client (its checkout, «Пункт B2B-партнёра
     по умолчанию»); the orders made before keep their address. True when it changed."""
     login = users.normalize(login)
     a = address(conn, login, address_id)

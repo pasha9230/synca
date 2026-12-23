@@ -1899,7 +1899,7 @@
 })();
 
 (function () {
-  // «Пункты выдачи → Корректировки» (the owner 2026-12-01): the form shows the sum OR the tyres (by «Как считать») and its total at once:
+  // «Выплаты точкам → Корректировки» (the owner 2026-12-01): the form shows the sum OR the tyres (by «Как считать») and its total at once:
   // the sum × the points checked, or the tyres × each point's rate (data-rate); the server counts it again in the window «было → станет».
   function money(v) { return (Math.round(v * 100) / 100).toLocaleString("ru-RU") + " ₽"; }
   function update(form) {

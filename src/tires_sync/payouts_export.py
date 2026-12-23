@@ -1,4 +1,4 @@
-"""«Пункты выдачи» as files («Выгрузить», export_any, the owner 2026-12-10): the rows of the tabs «К выплате» (the items of the payouts),
+"""«Выплаты точкам» as files («Выгрузить», export_any, the owner 2026-12-10): the rows of the tabs «К выплате» (the items of the payouts),
 «Корректировки», «Снятия с кассы» and «История расчётов» for the period, the point and the filters of the page. The page is the money
 right's only; the sums are MONEY fields all the same. Read only."""
 from __future__ import annotations
