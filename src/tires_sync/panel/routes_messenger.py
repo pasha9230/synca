@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
 
 from .. import messenger as ms, users
-from .common import can, current_user, get_conn, login_required, own_point
+from .common import _back_here, can, current_user, get_conn, login_required, own_point
 from .routes_orders import local_iso
 
 TABS = (("avito", "Авито", "/chats"), ("bot", "Бот", "/chats/bot"), ("point", "Точки", "/chats/points"), ("client", "Клиенты B2B", "/chats/clients"),
@@ -364,7 +364,8 @@ def register(app) -> None:
             ms.save_settings(get_conn(), f.get("from", ""), f.get("to", ""), f.get("phone", ""), f.get("tg") == "1", local_iso(), current_user()["login"])
         except ms.MessengerError as err:
             flash(str(err), "error")
-            return redirect(request.referrer if (request.referrer or "").split("?")[0].endswith(("/chats/points", "/chats/clients", "/chats/all")) else "/chats/points")
+            back = _back_here()                     # a page of this panel only (never another site's address in the Referer, audit 2026-12-23)
+            return redirect(back if back.split("?")[0] in ("/chats/points", "/chats/clients", "/chats/all") else "/chats/points")
         flash("Настройки чата сохранены.", "ok")
         return redirect("/chats/points")
 
