@@ -282,3 +282,17 @@ def test_the_pages_show_the_views_and_save_the_settings(tmp_path):
     journal = client.get("/finance/ledger?from=2026-11-01&to=2026-11-30").get_data(as_text=True)
     assert "считает панель по продаже заказа" in journal and 'data-entry="auto:o:1:cash"' in journal
     assert "её считает панель" in client.get("/finance/ledger?from=2026-11-01&to=2026-11-30&edit=auto:o:1:cash").get_data(as_text=True)
+
+
+def test_the_point_payments_table_shows_the_count_of_positions(tmp_path, monkeypatch):
+    """A point payment is a dict with the key «items»: the template once read p.items (the dict method) → 500 on the page (24.12)."""
+    app, conn = app_of(tmp_path)
+    client = app.test_client()
+    login(client)
+    payment = {"key": "pay:1", "point_id": 1, "day": "2026-11-20", "point": "Юнона", "items": ["order:1", "order:2", "order:3"],
+               "amount": 1500.0, "wallet": "points", "author": "owner", "cash": None}
+    monkeypatch.setattr(fl, "point_payments", lambda conn, end: [payment])
+    r = client.get("/finance/money/dds?from=2026-11-01&to=2026-11-30&v=opens")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200
+    assert 'data-point-payment="pay:1"' in page and "<td>3</td>" in page
