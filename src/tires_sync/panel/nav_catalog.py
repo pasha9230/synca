@@ -194,6 +194,9 @@ PLACES: Tuple[Place, ...] = (
           "ниже закупки убыток своя цена"),
     Place("prices_changes", "page", "Изменения цен", "/prices/changes", "Товар и фид", "goods", lambda: can("catalog") and _owner(),
           "изменения цен резкое изменение выгрузка цен"),
+    Place("avito_prices", "page", "Цены и наценки Авито", "/prices/avito", "Товар и цены", "goods", _yes,
+          "цены наценки авито аккаунт поправки бренды сезоны порог остатка адреса остатки на авито",
+          ("Подключения → Цены и наценки",)),   # the navigation step 6 (2026-12-23): the way in moved, the pages are the same
     Place("analytics", "page", "Продажи и воронка", "/analytics", "Аналитика", "money", lambda: can("home"),
           "аналитика продажи воронка конверсия"),
     Place("dashboard", "page", "Дашборд", "/dashboard", "Аналитика", "money", _finance, "дашборд цифры план месяца оборот"),
@@ -241,7 +244,7 @@ SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], .
                 ("orders_webmim", "", "refresh", ()), ("supplier_mail", "", "send", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
                 ("km", "", "check", ("/orders/km-mark",)), ("orders_deleted", "", "x-circle", ()))),
     ("goods", (("catalog", "", "tire", ("/draft", "/publish")), ("new", "", "sparkle", ()), ("mappings", "", "link", ("/pairs",)),
-               ("act_prices_bulk", "Своя цена", "edit", ()), ("act_sale", "Распродажи", "arrow-down", ()),
+               ("avito_prices", "", "plug", ()), ("act_prices_bulk", "Своя цена", "edit", ()), ("act_sale", "Распродажи", "arrow-down", ()),
                ("prices_changes", "", "arrow-up", ("/prices",)), ("own_below", "Ниже закупки", "warn", ()),
                ("photos", "", "image", ("/photos",)), ("feeds", "", "upload", ()))),
     ("stock", (("stock", "", "layers", ()), ("oth", "", "undo", ()), ("our_points", "", "home", ()))),

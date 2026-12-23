@@ -288,7 +288,7 @@ GEARS = {
     "sales": {"/orders/templates", "/settings/notify/channels", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/reviews?tab=settings"},
     "orders": {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/orders/templates/supplier",
                "/orders/km?tab=schedule"},
-    "goods": {"/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions"},
+    "goods": {"/prices/avito", "/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions"},
     "stock": {"/connections/points", "/settings/notify#points-notify", "/settings#distribution"},
     "money": {"/finance/money/dds?v=opens#recipients", "/orders/settings/money", "/finance/split/settings", "/dashboard/plan"},
     "team": {"/settings/notify"},
