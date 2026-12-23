@@ -58,6 +58,23 @@ def _processed(folder: Path, code: str, style: dict):
     return None
 
 
+_WHEELS = None                                                  # (path, inode, mtime_ns, size, territory, parsed): one parsed wheel file per process
+
+
+def _wheel_offers(path: Path, territory):
+    """The parsed wheel unload, kept while the file is the same (path, mtime, size) and the territory too: an unknown code under the wheel
+    feed's token must not parse the whole XML again on every request. Raises OSError / ET.ParseError as parsing does."""
+    global _WHEELS
+    st = path.stat()
+    key = (str(path), st.st_ino, st.st_mtime_ns, st.st_size, territory)
+    cached = _WHEELS
+    if cached is not None and cached[:5] == key:
+        return cached[5]
+    parsed = parse_wheels(path.read_bytes(), territory)
+    _WHEELS = key + (parsed,)
+    return parsed
+
+
 def _held_offer(conn, settings, base, parsed, account_id: int, code: str):
     """The position of an ad held on an old secondary WebMIM unload (the cycle keeps it as it was, its photo link stays) from the raw parse
     of that file, as before run tails4, so that Avito does not lose its photo while it is not in our cache. Only a code that the panel's
@@ -99,7 +116,7 @@ def register(app) -> None:
         if wheel_code:
             territory = connections.supplier_territory(conn, 1, settings)
             try:
-                offer = parse_wheels(wheel_snapshot_path(Path(app.config["UNLOAD_PATH"])).read_bytes(), territory).offers.get(code[2:])
+                offer = _wheel_offers(wheel_snapshot_path(Path(app.config["UNLOAD_PATH"])), territory).offers.get(code[2:])
             except (OSError, ET.ParseError):
                 offer = None
             urls = ([offer.image] if offer and offer.image else []) + wheel_images.sources(conn, code[2:])

@@ -347,6 +347,37 @@ def test_wheel_photo_is_separate_cached_and_only_for_primary_account(tmp_path):
     assert client.get('/img/%s/w-999.jpg' % token).status_code == 404
 
 
+def test_wheel_photo_unknown_codes_parse_the_unload_once_until_it_changes(tmp_path, monkeypatch):
+    """An unknown code under the wheel feed's token does not parse the XML again (audit 23.12, item 12); a new file is parsed anew."""
+    import os
+    from test_account_photo import JPEG
+    from test_catalog_filters import setup
+    from tires_sync import connections
+    from tires_sync.fetcher import wheel_snapshot_path
+    from tires_sync.panel import routes_img
+    from tires_sync.settings_store import active_settings
+    app, client, _, conn = setup(tmp_path)
+    app.config['PHOTO_FETCH'] = lambda url: (JPEG, 'jpg')
+    monkeypatch.setattr(routes_img, '_WHEELS', None)
+    parses = []
+    real = routes_img.parse_wheels
+    monkeypatch.setattr(routes_img, 'parse_wheels', lambda data, territory: (parses.append(1), real(data, territory))[1])
+    aid = connections.create_account(conn, 'Основной', '2026-11-27', 'owner')
+    conn.commit()
+    territory = connections.supplier_territory(conn, 1, active_settings(conn))
+    snapshot = wheel_snapshot_path(app.config['UNLOAD_PATH'])
+    snapshot.write_bytes(('<CATALOG>' + wheel(territory=territory) + '</CATALOG>').encode())
+    token = connections.get_account(conn, aid)['feed_token']
+    for n in range(5):
+        assert client.get('/img/%s/w-90%d.jpg' % (token, n)).status_code == 404
+    assert len(parses) == 1
+    assert client.get('/img/%s/w-42.jpg' % token).data == JPEG and len(parses) == 1      # the known code: the same answer from the kept parse
+    snapshot.write_bytes(('<CATALOG>' + wheel(territory=territory) + wheel(gid='43', territory=territory) + '</CATALOG>').encode())
+    stamp = snapshot.stat().st_mtime + 5
+    os.utime(str(snapshot), (stamp, stamp))
+    assert client.get('/img/%s/w-43.jpg' % token).data == JPEG and len(parses) == 2
+
+
 def test_mixed_gate_checks_wheel_without_tire_rules():
     from pathlib import Path
     import xml.etree.ElementTree as ET
