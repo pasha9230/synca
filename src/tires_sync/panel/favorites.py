@@ -123,3 +123,33 @@ def here() -> Optional[dict]:
     conn, login = get_conn(), current_user()["login"]
     shown = [row["key"] for row in items(conn, login)]
     return {"key": place.key, "title": place.title, "on": place.key in shown, "full": len(shown) >= MAX}
+
+
+BAR = 3                                                           # the bottom bar of a phone: «Главная», three, «Ещё»
+BAR_DEFAULT = ("orders", "chats", "catalog", "calls")             # «Избранное» empty: these, the ones the person may open
+
+
+def bar() -> List[dict]:
+    """The bottom bar of a phone (the owner 2026-12-23, the navigation step 8): «Главная», the first BAR of «Избранного» (empty — of
+    BAR_DEFAULT the ones the person may open), each {key, title, href, icon, on}; the one of this page lit (the longest address it falls
+    under, as the menu). Empty for a point, a driver, a client and the office working as one of them: their bars are their own."""
+    if not _office():
+        return []
+    picked = items()[:BAR]
+    if not picked:
+        icons = _icons()
+        for key in BAR_DEFAULT:
+            place = nav_catalog.BY_KEY[key]
+            if len(picked) < BAR and nav_catalog.visible(place):
+                picked.append({"key": key, "title": place.title, "href": place.href, "icon": icons.get(key, "sparkle")})
+    out = [{"key": "home", "title": "Главная", "href": "/", "icon": "home"}] + [dict(row) for row in picked]
+    path = request.path
+    best, lit = 0, None
+    for row in out:
+        row["on"] = False
+        score = nav_catalog._lit(path, row["href"])
+        if score > best:
+            best, lit = score, row
+    if lit:
+        lit["on"] = True
+    return out
