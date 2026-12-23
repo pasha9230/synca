@@ -67,6 +67,9 @@ def test_prepay_leads_to_the_money_of_the_order_card_and_to_the_recipients(app):
     action = [i for i in groups["actions"]["items"] if i["title"] == "Предоплата"]
     assert action and action[0]["subtitle"].startswith("Карточка заказа → Деньги")
     assert [i for i in groups["pages"]["items"] if i["title"] == "Получатели денег"]
+    assert "Оплатили" not in str(groups)                                 # no such button: paid by itself when the point hands over (the owner 2026-12-23)
+    refund = [i for i in found(owner(app), "вернуть деньги")["actions"]["items"] if i["title"] == "Вернуть деньги клиенту"]
+    assert refund and refund[0]["url"] == "/finance/money/refund"
     for word in ("аванс", "оплата", "предоплату"):                       # the other words and the forms of a word
         assert "Предоплата" in [i["title"] for i in found(owner(app), word).get("actions", {"items": []})["items"]], word
 
