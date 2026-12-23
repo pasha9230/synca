@@ -185,7 +185,7 @@ PLACES: Tuple[Place, ...] = (
     Place("feeds", "page", "Фиды Авито", "/feeds", "Товар и фид → Фиды", "goods", lambda: can("catalog"),
           "фид авито объявления история выгрузки", ("Фиды",)),
     Place("our_points", "page", "Наши точки", "/connections/points", "Склад и точки", "stock", _yes,
-          "точки адреса пункты выдачи наши точки", ("Точки выдачи",)),
+          "точки адреса наши точки шиномонтаж", ("Точки выдачи",)),   # «выдачи» only in the former name: shown «было: …»
     Place("oth", "page", "На ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
           "отх ответственное хранение на точке возврат поставщику"),
     Place("stock", "page", "Остатки по местам", "/stock", "Товар и фид", "stock", lambda: can("catalog"),
