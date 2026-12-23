@@ -606,6 +606,14 @@ ALERT_TITLES = {"late": "Доставка не выполнена в свой д
                 "car": "Остаток в машине водителя"}
 
 
+def _stage_point(conn, order_id) -> tuple:
+    """(the code of the order's stage, its point_id): what `alerts` reads of the card, without the whole get_card (its items, client, …)."""
+    row = conn.execute("SELECT s.code, c.point_id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE c.id = ?", (order_id,)).fetchone()
+    if row is None:
+        raise orders.OrderError("Такого этапа нет.")          # as get_card: no card or no stage
+    return row[0], row[1]
+
+
 def alerts(conn, today: str) -> List[dict]:
     """The alerts of the office, the oldest first: a row of a past day still not delivered («late»), «Частично / не принял» («partial»),
     «Не отдали» («money») — each until «Разобрался» (seen_at) or the row taken off the run. [{id, kind, title, text, order_id, day, at}]."""
@@ -621,12 +629,12 @@ def alerts(conn, today: str) -> List[dict]:
         elif r["money_note"]:
             kind, text = "money", "%s, %s: %s" % (who, _ru(r["day"]), r["money_note"])
         elif r["status"] == CAR:
-            card = orders.get_card(conn, r["order_id"])
-            if card["stage"].get("code") not in CARRY_ROLES or card.get("point_id"):   # the office moved it: not in the car any more
+            code, point_id = _stage_point(conn, r["order_id"])
+            if code not in CARRY_ROLES or point_id:   # the office moved it: not in the car any more
                 continue
             kind, text = "car", "%s: остаток в машине с %s — не оставлен на ОТХ точки" % (who, _ru(r["day"]))
         else:
-            if orders.get_card(conn, r["order_id"])["stage"].get("code") in ("at_point", "done", "shipped"):     # marked without the driver: it is there
+            if _stage_point(conn, r["order_id"])[0] in ("at_point", "done", "shipped"):     # marked without the driver: it is there
                 continue
             kind, text = "late", "%s, рейс %s: заказ не доставлен (%s)" % (who, _ru(r["day"]), STATUSES[r["status"]].lower())
         out.append({"id": r["id"], "kind": kind, "title": ALERT_TITLES[kind], "text": text, "order_id": r["order_id"], "day": r["day"],
@@ -637,14 +645,16 @@ def alerts(conn, today: str) -> List[dict]:
 BELL_ROLES = ("owner", "partner", "chats")
 
 
-def office_rows(conn, login: str, today: str) -> List[dict]:
-    """The rows of the bell of the owner, the partner and the operators: the alerts above (computed; the id stays, notify.js rings once)."""
+def office_rows(conn, login: str, today: str, alerts_of=None) -> List[dict]:
+    """The rows of the bell of the owner, the partner and the operators: the alerts above (computed; the id stays, notify.js rings once).
+    `alerts_of(conn, today)`: the alerts as `alerts` gives them (the panel's, counted once per request)."""
     from . import order_notify
     role = "owner" if login in order_notify.owner_logins(conn) else users.get_role(conn, login)["role"]
     if role not in BELL_ROLES:
         return []
     return [{"id": "delivery-%d-%s" % (a["id"], a["kind"]), "order_id": a["order_id"], "at": a["at"], "author": "", "kind": "delivery",
-             "level": "yellow", "more": 0, "href": "/deliveries?day=%s" % a["day"], "title": a["title"], "text": a["text"]} for a in alerts(conn, today)]
+             "level": "yellow", "more": 0, "href": "/deliveries?day=%s" % a["day"], "title": a["title"], "text": a["text"]}
+            for a in (alerts_of or alerts)(conn, today)]
 
 
 # ---- step 2 (the owner 2026-12-18): the money a driver takes, his expenses, the tyres in his car ----------------------------------------

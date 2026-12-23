@@ -9,7 +9,7 @@ from urllib.parse import quote
 from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
 
 from .. import team_chat as tc, users
-from .common import can, current_user, get_conn, login_required, own_point
+from .common import can, current_user, get_conn, login_required, once, own_point
 from .routes_orders import local_iso
 
 
@@ -49,7 +49,8 @@ def unread_total() -> int:
     try:
         if not can("team"):
             return 0
-        return tc.unread_total(get_conn(), _me(), _main())
+        me = _me()                                       # once per request (common.once): the menu and the phone's bar
+        return once(("team_unread", me), lambda: tc.unread_total(get_conn(), me, _main()))
     except Exception:                                    # the menu never breaks a page
         return 0
 

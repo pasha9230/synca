@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
 
 from .. import messenger as ms, users
-from .common import _back_here, can, current_user, get_conn, login_required, own_point
+from .common import _back_here, can, current_user, get_conn, login_required, once, own_point
 from .routes_orders import local_iso
 
 TABS = (("avito", "Авито", "/chats"), ("bot", "Бот", "/chats/bot"), ("point", "Точки", "/chats/points"), ("client", "Клиенты B2B", "/chats/clients"),
@@ -127,7 +127,8 @@ def office_counts() -> dict:
     try:
         if not _office():
             return {}
-        return ms.office_counts(get_conn(), current_user()["login"], local_iso())
+        login = current_user()["login"]                 # once per request (common.once): the menu, the phone's bar, the tabs of «Чаты»
+        return once(("msgr_counts", login), lambda: ms.office_counts(get_conn(), login, local_iso()))
     except Exception:
         return {}
 

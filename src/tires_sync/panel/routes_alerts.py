@@ -41,7 +41,7 @@ def _grouped(conn, login: str) -> list:
         if user["as_point"] is None:                              # «Водитель не забрал» (G): the owner's, the partner's, the operators'
             from .. import oth_point_return
             from .. import delivery                                   # «Доставки»: not delivered, «Частично», «Не отдали» (2026-12-17)
-            rows = sorted(oth_point_return.office_rows(conn, login) + delivery.office_rows(conn, login, now[:10]) + rows,
+            rows = sorted(oth_point_return.office_rows(conn, login) + delivery.office_rows(conn, login, now[:10], delivery_alerts) + rows,
                           key=lambda r: r["at"] or "", reverse=True)
         return rows
     account = point_account()                                     # the manager of a point: the orders of the point, the chats of its account
@@ -99,10 +99,23 @@ def point_rows(conn, point_id, now: str) -> list:
     return found
 
 
+def delivery_alerts(conn, today: str) -> list:
+    """delivery.alerts of the day, once per request (common.once): the bell's rows of the deliveries and the card of «Главная». Read only."""
+    from .. import delivery
+    from .common import once
+    return once(("delivery_alerts", today), lambda: delivery.alerts(conn, today))
+
+
+def grouped_once(conn, login: str) -> list:
+    """`grouped` for the counters (the menu's «Уведомления», the red card of «Главная»): once per request (common.once). Read only."""
+    from .common import once
+    return once(("alerts_grouped", login), lambda: grouped(conn, login))
+
+
 def nav_counts(conn, login: str) -> dict:
     """The menu counter: as many as rows on the page; red when one of them is red. A failure here never breaks the menu."""
     try:
-        rows = grouped(conn, login)
+        rows = grouped_once(conn, login)
     except Exception:
         log.exception("alerts counter failed")
         return {"alerts": 0, "alerts_red": False}

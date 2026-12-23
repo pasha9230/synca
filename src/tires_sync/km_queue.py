@@ -106,6 +106,15 @@ def _lines(conn, ids: List[int], today: date, migrated: Optional[Dict[int, str]]
     return out
 
 
+def count(conn) -> int:
+    """len(queue(conn, …)) without the lines (the counter of «Главная»): the sold orders of `_sold_ids` with a № MIM."""
+    records = oth_storage.record_ids(conn)
+    return sum(1 for card_id, number in conn.execute(
+        "SELECT c.id, c.webmim_number FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (?, ?) AND c.entered_at >= ?"
+        " AND c.codes_written_off_at = '' AND c.id NOT IN (SELECT order_id FROM km_skip)", WON + (FROM_DAY,))
+        if card_id not in records and (number or "").strip())
+
+
 def _sold_ids(conn) -> List[int]:
     """The sold orders of the queue's period without the mark, not taken out, not a record of storage (any № MIM)."""
     records = oth_storage.record_ids(conn)
