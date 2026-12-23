@@ -386,9 +386,11 @@ def add_lead(conn, data: dict, now: str) -> int:
 
 def find_order(conn, order_id: int, site_order_id: str) -> int:
     """The order of the panel the site means: by its id; a link of the site (site_order, stage 2) must agree; an unknown id is looked up
-    by the link. ApiError 404 when there is none."""
+    by the link. ApiError 404 when there is none.
+    Only an order of the site (the owner 2026-12-24 «сайт к сайту»): made by the site (site_order) or «Откуда» «Сайт» (the channel «Сайт»,
+    #339). Any other order of the panel is as one that is not there — the same 404, so the key never tells which numbers exist."""
     linked = conn.execute("SELECT site_order_id FROM site_order WHERE order_id = ?", (order_id,)).fetchone()
-    exists = conn.execute("SELECT 1 FROM order_card WHERE id = ?", (order_id,)).fetchone() is not None
+    exists = conn.execute("SELECT 1 FROM order_card WHERE id = ? AND (source = 'site' OR ?)", (order_id, int(linked is not None))).fetchone() is not None
     # a siteOrderId linked to another order never lands on this one (an unlinked order would get a notice of another order)
     elsewhere = site_order_id and linked is None and conn.execute(
         "SELECT 1 FROM site_order WHERE site_order_id = ? AND order_id != ?", (site_order_id, order_id)).fetchone() is not None
