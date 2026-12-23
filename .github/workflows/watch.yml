@@ -57,8 +57,7 @@ jobs:
           else
             key_args=()
             if [ -n "${HEALTH_KEY:-}" ]; then                                      # the key never in argv nor in the journal: a header file
-              umask 077
-              printf 'X-Health-Key: %s\n' "$HEALTH_KEY" > key.hdr
+              ( umask 077; printf 'X-Health-Key: %s\n' "$HEALTH_KEY" > key.hdr )
               key_args=(-H @key.hdr)
             fi
             code=$(curl -s -o body.txt -w '%{http_code}' -m 20 --retry 2 --retry-delay 20 --retry-all-errors "${key_args[@]}" "$URL" || true)
@@ -86,7 +85,7 @@ jobs:
               return 1
             fi
             took=0 refused=""
-            IFS=', ' read -r -a chats <<< "$TG_CHAT_ID"
+            IFS=', ' read -r -a chats <<< "$(printf '%s' "$TG_CHAT_ID" | tr '\n\r' ',,')"     # commas, spaces or new lines
             for chat in "${chats[@]}"; do
               [ -n "$chat" ] || continue
               sent=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \

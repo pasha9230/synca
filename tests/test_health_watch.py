@@ -151,7 +151,7 @@ def test_several_chats_each_get_the_message(watch):
     code, out, sent, changed = watch(code="503", body="fail db\n", chat="42, -100777")
     assert code == 0 and len(sent) == 2
     assert any("chat_id=42 " in line for line in sent) and any("chat_id=-100777 " in line for line in sent)
-    code, out, sent, changed = watch(chat="42,-100777")
+    code, out, sent, changed = watch(chat="42\n-100777\n")
     assert len(sent) == 2 and all("снова в порядке" in line for line in sent)
 
 
