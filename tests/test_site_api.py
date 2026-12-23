@@ -56,8 +56,9 @@ def request_body(**fields):
     return body
 
 
-def card(conn, point_id=None):
-    card_id = orders.create_card(conn, {"client_name": "Тест", "client_phone": PHONE, "point_id": str(point_id) if point_id else ""}, NOW, "owner")
+def card(conn, point_id=None, source="site"):
+    card_id = orders.create_card(conn, {"client_name": "Тест", "client_phone": PHONE, "point_id": str(point_id) if point_id else "", "source": source},
+                                 NOW, "owner", many_open=True)
     conn.commit()
     return card_id
 
@@ -260,8 +261,32 @@ def test_the_notices_are_kept_once_and_an_unknown_order_is_404(tmp_path):
     assert call(w, "POST", "/orders/555/notices", notices(siteOrderId="S-7")).get_json()["count"] == 2   # found by the link
     other = orders.create_card(w["conn"], {"client_name": "Другой", "client_phone": "+79990000002", "point_id": ""}, NOW, "owner")
     w["conn"].commit()                                         # an unlinked order never takes the notices of a siteOrderId linked elsewhere
-    assert call(w, "POST", "/orders/%d/notices" % other, notices(siteOrderId="S-7")).status_code == 404
+    assert call(w, "POST", "/orders/%d/notices" % other, notices(siteOrderId="S-7")).get_json()["count"] == 2   # not the site's: as 555
     assert site_api.notices_of(w["conn"], other) == []
+    unlinked = card(w["conn"])                                 # an order of the site not linked: the link elsewhere is refused
+    assert call(w, "POST", "/orders/%d/notices" % unlinked, notices(siteOrderId="S-7")).status_code == 404
+    assert site_api.notices_of(w["conn"], unlinked) == []
+
+
+def test_the_site_writes_only_its_own_orders_and_another_is_the_same_404_as_none(tmp_path):
+    """The owner 2026-12-24 «сайт к сайту»: the key of the site never writes «Уведомления клиенту» to an order of another channel, and its
+    answer is the one of a number that is not there (nobody can try the numbers)."""
+    w = world(tmp_path)
+    own = card(w["conn"])                                      # «Откуда» «Сайт» (an old order of the site, no link): works
+    made = card(w["conn"], source="")                          # made by the site's POST /orders: linked in site_order
+    w["conn"].execute("INSERT INTO site_order (order_id, site_order_id) VALUES (?, 'S-9')", (made,))
+    w["conn"].commit()
+    assert call(w, "POST", "/orders/%d/notices" % own, notices(siteOrderId="")).status_code == 200
+    assert call(w, "POST", "/orders/%d/notices" % made, notices(siteOrderId="S-9")).status_code == 200
+    assert call(w, "POST", "/orders/%d/notices" % made, notices(siteOrderId="")).status_code == 200
+    missing = call(w, "POST", "/orders/99999/notices", notices(siteOrderId=""))
+    for source in ("", "avito", "repeat", "pvz", "shop", "bot"):
+        alien = card(w["conn"], source=source)
+        r = call(w, "POST", "/orders/%d/notices" % alien, notices(siteOrderId=""))
+        assert (r.status_code, r.get_json()) == (missing.status_code, missing.get_json()) == (404, {"error": "not_found", "message": "нет заказа"})
+        r = call(w, "POST", "/orders/%d/notices" % alien, notices(siteOrderId="S-404"))
+        assert (r.status_code, r.get_json()) == (404, missing.get_json())
+        assert site_api.notices_of(w["conn"], alien) == []
 
 
 def test_the_card_shows_the_notices_and_the_call_button_to_the_office_never_to_a_point(tmp_path):
