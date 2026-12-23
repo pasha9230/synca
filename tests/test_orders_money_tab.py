@@ -25,8 +25,8 @@ def test_the_owner_has_the_tab_with_both_forms_and_the_report_has_none(tmp_path)
     app = make_app(tmp_path, NOW=lambda: datetime(2026, 10, 20, 9, 0, 0))
     client = app.test_client()
     tok = login(client)
-    tabs = client.get("/orders/settings").get_data(as_text=True)
-    assert 'href="/orders/settings/money">Расчёты с точками</a>' in tabs
+    tabs = client.get("/settings/section/money").get_data(as_text=True)          # «Деньги и отчёты» ⚙ (2026-12-23, step 5 of the navigation)
+    assert 'href="/orders/settings/money"><b>Расчёты с точками' in tabs
     page = client.get("/orders/settings/money").get_data(as_text=True)
     assert 'class="i on" href="/orders/settings/money" aria-current="page">Расчёты с точками</a>' in page and "<h2>Ставки</h2>" in page and "<h2>Подписи долей</h2>" in page
     assert page.count('action="/orders/report/rates"') == 4      # the same POST as on the report (+ «Доход точек», ТЗ 80; + порог «Сняли с кассы»)
@@ -48,7 +48,7 @@ def test_the_partner_sees_the_rates_without_the_forms(tmp_path):
     assert page.status_code == 200
     html = page.get_data(as_text=True)
     assert "Ставки не менялись" in html and 'action="/orders/report/rates"' not in html
-    assert 'href="/orders/settings/money">Расчёты с точками</a>' in client.get("/orders/settings").get_data(as_text=True)
+    assert 'href="/orders/settings/money"><b>Расчёты с точками' in client.get("/settings/section/money").get_data(as_text=True)
     assert client.post("/orders/report/rates", data={"csrf": "tok", "point_fee": "1", "valid_from": "2026-10-21"}).status_code == 403
 
 

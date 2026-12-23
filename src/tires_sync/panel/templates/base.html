@@ -8,7 +8,7 @@
 {# an item of the office's menu (nav_catalog.menu): its counter and the marks the scripts and the tour look for, by its key -#}
 {% macro nav_item(it) -%}
 {%- set k = it.key -%}
-<a class="sb-link{% if it.on %} is-active{% endif %}{% if k == 'handovers' and nav.handovers_new %} is-lit{% endif %}" href="{{ it.href }}"
+<a class="sb-link{% if it.gear %} sb-gear{% endif %}{% if it.on %} is-active{% endif %}{% if k == 'handovers' and nav.handovers_new %} is-lit{% endif %}" href="{{ it.href }}"{% if it.gear %} data-sb-gear{% endif %}
 {%- if k == "deliveries" %} data-deliveries-nav{% elif k == "supplier_mail" %} data-mim-mail-nav{% elif k == "handovers" %} data-handovers-nav{% elif k == "b2b" %} data-b2b-link{% elif k == "km" %} data-km-nav{% endif %}>{{ icon(it.icon) }}{{ it.title }}
 {%- if k == "orders" %}{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">B2B {{ nav.b2b_new }}</span>{% endif %}
 {%- elif k == "chats" %}{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}
@@ -72,7 +72,7 @@
 {% for it in sec.links %}{{ nav_item(it) }}
 {% endfor %}{% endcall %}
 {% endfor %}{% endif %}
-{% set settings_on = hubm.active or (path.startswith(('/connections', '/accounts', '/ui-new')) and not path.startswith('/connections/points')) %}
+{% set settings_on = (hubm.active and hubm.section == "general") or (path.startswith(('/connections', '/accounts', '/ui-new')) and not path.startswith('/connections/points')) %}
 {% if hubm.first %}<nav class="sb-group sb-under"><a class="sb-link{% if settings_on %} is-active{% endif %}" href="{{ hubm.first }}">{{ icon("sliders") }}Настройки (общие)</a></nav>{% endif %}{# «Настройки», «Настройки заказов», «Пользователи», «Подключения», «Новый вид» — its menu inside (settings_hub) #}
 <nav class="sb-group"><a class="sb-link{% if path.startswith('/whats-new') %} is-active{% endif %}" href="/whats-new">{{ icon("sparkle") }}Что нового{% if whatsnew_dot() %}<span class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></span>{% endif %}</a></nav>{# every role (routes_whatsnew) #}
 {% set me = current_user() %}
@@ -115,7 +115,8 @@
 {% set pf = page_filter() if page_filter is defined else {} %}{% if pf %}<div class="flash flash--info" data-filter-on><div class="flash-text">Фильтр включён: {{ pf.count }} · {% if pf.mine %}<a href="{{ pf.mine }}">Мои фильтры</a> <span class="muted xs">(открыто по ссылке; ваши сохранённые фильтры не тронуты)</span>{% else %}<a href="{{ pf.reset }}">Сбросить фильтры</a> <span class="muted xs">(фильтры запоминаются в вашем аккаунте)</span>{% endif %}</div></div>{% endif %}
 {% if hubm.active %}<div class="st" data-settings-hub>
 <nav class="snav" aria-label="Разделы настроек">
-<div class="seg">{% for d in hubm.directions %}<a href="{{ d.href }}"{% if d.on %} class="on" aria-current="true"{% endif %}>{{ d.title }}</a>{% endfor %}</div>
+{% if hubm.seg|length > 1 %}<div class="seg">{% for d in hubm.seg %}<a href="{{ d.href }}"{% if d.on %} class="on" aria-current="true"{% endif %}>{{ d.title }}</a>{% endfor %}</div>{% endif %}
+<div class="h h-place">{{ hubm.section_title }}</div>{% if hubm.gear %}<a class="i{% if hubm.active.key == 'gear' %} on{% endif %}" href="{{ hubm.gear }}"{% if hubm.active.key == 'gear' %} aria-current="page"{% endif %} data-hub-gear>⚙ Все настройки раздела</a>{% endif %}
 {% for heading, items in hubm.groups %}{% if heading %}<div class="h">{{ heading }}</div>{% endif %}{% for it in items %}<a class="i{% if it.key == hubm.active.key %} on{% endif %}" href="{{ it.href }}"{% if it.key == hubm.active.key %} aria-current="page"{% endif %}{% if it.outside %} title="Открывается отдельной страницей"{% endif %}>{{ it.title }}{% if it.outside %}<span class="snav-out" aria-hidden="true">↗</span>{% endif %}</a>{% endfor %}{% endfor %}
 </nav>
 <div class="st-main">

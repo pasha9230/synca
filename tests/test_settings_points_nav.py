@@ -21,7 +21,9 @@ def test_the_item_is_not_in_the_sales_menu_and_the_block_is_inside_settings(tmp_
     page = owner.get("/settings/notify").get_data(as_text=True)
     assert "data-points-notify-block" in page and 'data-notify-point="%d"' % a in page and "data-point-switches" in page
     assert "data-points-notify-link" not in page and "Утренняя сводка" in page
-    assert '<a class="i on" href="/settings/notify" aria-current="page">Уведомления</a>' in page and 'href="/history"' in page
+    assert '<a class="i on" href="/settings/notify" aria-current="page">Уведомления</a>' in page
+    assert 'href="/history"' in owner.get("/settings").get_data(as_text=True)          # «История»: «Настройки (общие)»
+    assert 'href="/settings/section/team"' in page                                 # «Задачи и команда» ⚙ (2026-12-23, step 5)
     post(owner, "/points/notify", tok, p=str(a), on="0", reason="ремонт", back="/settings/notify")
     assert not pn.enabled(conn, a)
     assert 'data-state="off"' in owner.get("/settings/notify").get_data(as_text=True)
@@ -152,12 +154,12 @@ def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_
             head = page[page.index('<nav class="snav"'):page.index("data-history-tabs")]       # the menu inside «Настройки» (2026-12-17)
             assert '<a class="i on" href="/history/ads" aria-current="page">История</a>' in head, (role, url)
             assert 'href="/settings"' not in head and 'href="/settings/channels/general"' not in head and 'href="/settings/calc-terms"' not in head
-            assert '<a class="i" href="/settings/notify">Уведомления</a>' in head, (role, url)
+            assert 'href="/settings/sections">Разделы</a>' in head, (role, url)       # «Уведомления»: «Задачи и команда» ⚙ since step 5
             tabs = page[page.index("data-history-tabs"):].split("</nav>")[0]
             assert 'href="/history"' not in tabs and 'href="/history/points"' not in tabs, (role, url)
             assert 'class="is-active" aria-current="page">%s</a>' % tab in tabs and 'href="/history/catalog"' in tabs, (role, url)
         page = user.get("/settings/notify").get_data(as_text=True)
-        assert 'href="/history/ads">История</a>' in page, role                         # the same head on its other tab
+        assert 'href="/history/ads">Общие</a>' in page, role                           # «Общие» of the head leads to what the role opens
     page = owner.get("/history/ads").get_data(as_text=True)
     assert '<a class="i on" href="/history" aria-current="page">История</a>' in page and ">Журнал и версии</a>" in page
 

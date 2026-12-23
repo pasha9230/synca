@@ -54,7 +54,7 @@ def sections(html):
     out = []
     for m in re.finditer(r'<nav class="sb-group" data-sec="(\w+)"[^>]*>.*?<span class="sb-label">([^<]+)</span>.*?</nav>', sidebar(html), re.S):
         links = [(a.group(2), re.sub(r"<[^>]+>", "", re.sub(r"<span class=\"sb-count.*?</span>", "", a.group(3))).strip(), "is-active" in a.group(1))
-                 for a in re.finditer(r'<a class="(sb-link[^"]*)" href="([^"]+)"[^>]*>(.*?)</a>', m.group(0), re.S)]
+                 for a in re.finditer(r'<a class="(sb-link[^"]*)" href="([^"]+)"[^>]*>(.*?)</a>', m.group(0), re.S) if "sb-gear" not in a.group(1)]
         out.append((m.group(1), m.group(2), links))
     return out
 
@@ -102,12 +102,40 @@ def test_the_item_of_the_page_is_lit_and_only_it(app):
         assert len(current) == 1, url
 
 
+def gears(html):
+    """{section: (href, lit)} of the ⚙ «Настройки раздела» of the sidebar (step 5)."""
+    return {m.group(1): (m.group(3), "is-active" in m.group(2)) for m in re.finditer(
+        r'<nav class="sb-group" data-sec="(\w+)".*?<a class="(sb-link sb-gear[^"]*)" href="([^"]+)" data-sb-gear>.*?</nav>', sidebar(html), re.S)}
+
+
 def test_a_page_of_the_settings_lights_the_settings_not_a_section(app):
-    html = owner(app).get("/orders/settings").get_data(as_text=True)
+    html = owner(app).get("/settings").get_data(as_text=True)
     assert not [href for _, _, links in sections(html) for href, _, on in links if on]
     assert re.search(r'<a class="sb-link is-active" href="/settings">[^<]*<svg[^>]*>.*?</svg>Настройки \(общие\)</a>', sidebar(html), re.S)
+    assert not [k for k, (_, lit) in gears(html).items() if lit]
     hub = owner(app).get("/settings").get_data(as_text=True)
     assert 'href="/connections"' in hub and 'href="/ui-new"' in hub  # reached from «Настройки (общие)» (↗)
+
+
+def test_a_setting_of_a_section_lights_its_gear_not_the_general_settings(app):
+    c = owner(app)
+    for url, section in (("/orders/settings", "orders"), ("/orders/settings/money", "money"), ("/settings/channels", "goods"),
+                         ("/b2b/terms", "sales"), ("/settings/notify", "team"), ("/settings/section/stock", "stock")):
+        html = c.get(url).get_data(as_text=True)
+        assert [k for k, (_, lit) in gears(html).items() if lit] == [section], url
+        assert not [href for _, _, links in sections(html) for href, _, on in links if on], url
+        assert not re.search(r'<a class="sb-link is-active" href="[^"]+">[^<]*<svg[^>]*>.*?</svg>Настройки \(общие\)', sidebar(html), re.S), url
+        assert len(re.findall(r'<nav class="sb-group" data-sec="(\w+)" data-current>', html)) == 1, url
+
+
+def test_every_section_with_settings_has_its_gear_last(app):
+    html = owner(app).get("/orders").get_data(as_text=True)
+    found = gears(html)
+    assert set(found) == {"sales", "orders", "goods", "stock", "money", "team"}
+    for key, (href, _) in found.items():
+        assert href == "/settings/section/" + key
+        sec = re.search(r'<nav class="sb-group" data-sec="%s".*?</nav>' % key, sidebar(html), re.S).group(0)
+        assert sec.rindex("data-sb-gear") > sec.rindex('class="sb-link"'), key       # the last item of its section
 
 
 def test_a_chat_manager_sees_only_his_and_no_empty_section(app):

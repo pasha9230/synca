@@ -26,7 +26,7 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
 
 
 # the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
-SETTING_OLD = {"/connections/points": ("Точки выдачи",)}
+SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/orders/templates/supplier": ("Письма поставщику",)}
 
 class Place(NamedTuple):
     key: str
@@ -223,7 +223,8 @@ PLACES: Tuple[Place, ...] = (
           _finance, "доли проценты партнёров настройки деления"),
     Place("money_report", "page", "Отчёт за период", "/finance/report", FIN, "money", _finance, "отчёт за период итоги месяца акт"),
     Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN + " → Деление прибыли", "money", _finance, "файл расчёт выгрузка mim"),
-    Place("ui_new", "page", "Новый вид", "/ui-new", "Настройки", "general", lambda: can("setup"), "внешний вид стиль оформление", ()),
+    Place("ui_new", "page", "Внешний вид", "/ui-new", "Настройки (общие)", "general", lambda: can("setup"), "внешний вид стиль оформление",
+          ("Новый вид",)),
     Place("whatsnew", "page", "Что нового", "/whats-new", "Меню, внизу", "general", _yes, "новости обновления что нового тур"),
 )
 
@@ -266,12 +267,15 @@ def _lit(path: str, pattern: str) -> int:
 
 def menu() -> List[dict]:
     """Once a request: the sections of the office's menu this person sees, [{key, title, links: [{key, title, href, icon, on}], on}];
-    the item of this page lit — the longest address it falls under; none on a page of «Настройки» (its own item lights there)."""
+    the item of this page lit — the longest address it falls under; on a page of «Настройки» none, or the ⚙ «Настройки раздела» of its
+    section (step 5, 2026-12-23: the last item of a section that has settings for the person; «Настройки (общие)» lights itself)."""
     cached = getattr(g, "_nav_menu", None)
     if cached is not None:
         return cached
     path, out = request.path, []
-    settings_page = bool(settings_hub.hub().get("active"))
+    hub = settings_hub.hub()
+    settings_page = bool(hub.get("active"))
+    gear_on = hub.get("section") if settings_page else None     # a page of the ⚙ of a section lights its «Настройки раздела»
     best, lit = 0, None
     for section, items in SECTIONS:
         shown = []
@@ -284,6 +288,12 @@ def menu() -> List[dict]:
             if score > best:
                 best, lit = score, item
             shown.append(item)
+        if shown and settings_hub.of_section(section):          # the ⚙ of the section (step 5): its settings, last in the section
+            gear = {"key": "gear_" + section, "title": "Настройки раздела", "href": settings_hub.gear_href(section), "icon": "sliders",
+                    "on": False, "gear": True}
+            shown.append(gear)
+            if gear_on == section:
+                best, lit = 10 ** 6, gear
         if shown:
             out.append({"key": section, "title": MENU[section], "links": shown, "on": False})
     if lit:
@@ -325,8 +335,8 @@ def entries() -> List[dict]:
     for row in settings_hub.index():
         if row["href"] in pages:                             # «Наши точки»: a page of the menu, not a second line of the settings
             continue
-        out.append({"key": "", "kind": "setting", "title": row["title"], "href": row["href"], "where": "Настройки → " + row["where"],
-                    "menu": "general", "words": row["words"], "old": list(SETTING_OLD.get(row["href"], ()))})
+        out.append({"key": "", "kind": "setting", "title": row["title"], "href": row["href"], "where": row["where"],
+                    "menu": row["section"], "words": "настройки " + row["words"], "old": list(SETTING_OLD.get(row["href"], ()))})
     return out
 
 
