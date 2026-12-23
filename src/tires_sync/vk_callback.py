@@ -290,7 +290,7 @@ def handle(conn, box, token: str, body: bytes, now: datetime, channel: Optional[
         return 404, ""
     try:
         data = json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):          # RecursionError: «[[[[…» nested deeper than Python goes (audit 2026-12-23)
         return 400, ""
     if not isinstance(data, dict):
         return 400, ""
