@@ -23,7 +23,7 @@ Tires Sync — система небольшого магазина шин. Он
   - `order_reserve.py` — резерв на точке, напоминание клиенту, разбор ответа («Забрал / Продлить / Отказ»);
   - `order_sheet.py` — Google-таблица заказов;
   - `panel/` — маршруты (`routes_*.py`) и шаблоны (`templates/`, новый вид — `templates/office2/` и `templates/point2/`); права — `panel/common.py` (`SECTION_OF`, `POINT_PAGES`); база и схема — `store.py` (`SCHEMA`, `CREATE TABLE IF NOT EXISTS`).
-- `tests/` — pytest; полный прогон на GitHub (проверка `pytest`, 4 части).
+- `tests/` — pytest; полный прогон на GitHub (проверка `pytest`, 6 частей).
 - `deploy/` — сервер: systemd, nginx, автовыкладка; `agent/` — агент фото на Rust.
 
 ## 3. Что работает (выложено)
