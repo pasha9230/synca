@@ -175,7 +175,7 @@
     function setPending(n) {
       document.querySelectorAll("[data-pend-count]").forEach(function (el) {
         el.textContent = n;
-        if (el.id === "navpend") el.hidden = !n;
+        if (el.id === "navpend" || el.hasAttribute("data-pend-hide")) el.hidden = !n;    // the menu and the bottom bar of a phone
       });
       document.querySelectorAll("[data-pend-title]").forEach(function (el) { el.textContent = "Неподтверждённых изменений: " + n; });
       var bar = document.getElementById("pendbar");
@@ -271,18 +271,19 @@
 
   // 8a) Меню телефона («бургер» в верхней полосе, office-mobile.css): выезжает слева, закрывается фоном, Esc и переходом
   (function () {
-    var app = document.querySelector(".app"), btn = document.querySelector("[data-mnav]");
+    //    «Ещё» нижней панели телефона (шаг 8, 2026-12-23) открывает то же меню
+    var app = document.querySelector(".app"), btns = document.querySelectorAll("[data-mnav]"), btn = btns[0];
     if (!app || !btn || !document.body.classList.contains("ofc")) return;
     var shade = document.createElement("div");
     shade.className = "mnav-shade"; shade.setAttribute("aria-hidden", "true"); app.appendChild(shade);
     var set = function (open) {
       app.classList.toggle("is-nav-open", open);
-      btn.setAttribute("aria-expanded", String(open));
+      btns.forEach(function (b) { b.setAttribute("aria-expanded", String(open)); });
       document.documentElement.classList.toggle("is-nav-lock", open);
     };
-    btn.addEventListener("click", function () { set(!app.classList.contains("is-nav-open")); });
+    btns.forEach(function (b) { b.addEventListener("click", function () { btn = b; set(!app.classList.contains("is-nav-open")); }); });
     shade.addEventListener("click", function () { set(false); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && app.classList.contains("is-nav-open")) { set(false); btn.focus(); } });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && app.classList.contains("is-nav-open")) { set(false); btn.focus(); } });   // focus back on the one that opened it
     app.querySelectorAll(".sidebar a.sb-link").forEach(function (a) { a.addEventListener("click", function () { set(false); }); });
   })();
 

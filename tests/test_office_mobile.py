@@ -88,7 +88,7 @@ def test_the_script_labels_the_cells_and_opens_the_menu():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert 'matchMedia("(max-width:760px)")' in js and 'setAttribute("data-mlabel"' in js and '"m-cards"' in js
     assert "data-m-scroll" in js                                                   # a table that cannot be cards keeps its own scroll
-    assert 'querySelector("[data-mnav]")' in js and '"is-nav-open"' in js and 'contains("ofc")' in js
+    assert 'querySelectorAll("[data-mnav]")' in js and '"is-nav-open"' in js and 'contains("ofc")' in js
 
 
 def test_the_office_gets_the_phone_frame_and_the_point_keeps_its_own(world):

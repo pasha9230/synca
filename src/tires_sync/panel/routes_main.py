@@ -34,6 +34,7 @@ def catalog_scope(app, conn, parsed):
 def register(app) -> None:
     from . import favorites
     app.jinja_env.globals["fav_here"] = favorites.here               # the star «В избранное» of the top bar (base.html)
+    app.jinja_env.globals["mobile_bar"] = favorites.bar              # the bottom bar of a phone (base.html, office-mobile.css)
 
     def _feed_data(conn, settings, parsed, ref):
         return service.dashboard_data(conn, settings, parsed, ref, app.config["UNLOAD_PATH"], app.config.get("FEED_ROOT", ""),
