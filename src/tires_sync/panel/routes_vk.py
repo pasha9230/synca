@@ -99,7 +99,11 @@ def register(app) -> None:
     # ---- public: VK calls it; no login, no cookie, no CSRF token (VK cannot have one)
     @app.route("/hook/vk/<token>", methods=["POST"])
     def vk_hook(token):
-        conn = get_conn()
-        status, text = vk_callback.handle(conn, app.config.get("SECRET_BOX"), token, request.get_data(cache=False, as_text=False)[:20000], now(),
-                                          channel=lambda db, local: channel(app, db, local), run=lambda job: after_answer(app, job))
+        try:
+            conn = get_conn()
+            status, text = vk_callback.handle(conn, app.config.get("SECRET_BOX"), token, request.get_data(cache=False, as_text=False)[:20000], now(),
+                                              channel=lambda db, local: channel(app, db, local), run=lambda job: after_answer(app, job))
+        except Exception as err:      # noqa: BLE001  Flask would log the failure with the address, that is with the secret (audit 2026-12-23)
+            logging.getLogger("tires_sync.vk").error("VK's callback: the request failed (%s)", type(err).__name__)
+            return app.response_class("", status=503, mimetype="text/plain")
         return app.response_class(text, status=status, mimetype="text/plain")

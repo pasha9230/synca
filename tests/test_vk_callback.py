@@ -102,3 +102,17 @@ def test_the_settings_page_is_saved_validated_and_never_shows_the_secrets(tmp_pa
 def test_the_access_log_hides_the_secret_path_of_the_hook():
     assert mask("POST /hook/vk/AbC_123-xyz HTTP/1.1") == "POST /hook/vk/*** HTTP/1.1"
     assert mask("GET /connections/vk HTTP/1.1") == "GET /connections/vk HTTP/1.1"
+
+
+def test_a_body_nested_too_deep_is_refused_and_a_failure_never_logs_the_secret_address(tmp_path, caplog, monkeypatch):
+    """Audit 2026-12-23: «[[[[…» is 400, not 500; any failure inside is 503 with the kind of error only, never the address (the secret)."""
+    app, client, tok, conn, box = setup(tmp_path)
+    token = token_of(conn)
+    assert hook(app, token, {}, raw="[" * 30000).status_code == 400
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(vk_callback, "handle", broken)
+    with caplog.at_level("DEBUG"):
+        assert hook(app, token, {"type": "message_new"}).status_code == 503
+    assert token not in caplog.text and "RuntimeError" in caplog.text
