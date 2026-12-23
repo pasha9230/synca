@@ -197,6 +197,26 @@ def test_the_partner_works_as_the_client_and_never_more_than_own(b):
     assert got["sections"] == roles.effective(conn, info)["sections"] and got["rights"] <= roles.effective(conn, info)["rights"]
 
 
+def test_view_only_says_it_once_and_greys_the_buttons(b):
+    """375 px (2026-12-23): «Только просмотр» is one bar at the top, never a word in place of every button; the buttons of a change stay,
+    greyed and not pressed; the server still turns a press back (the test above)."""
+    partner = b["app"].test_client()
+    sign_in(partner, b["conn"], "zaman1")
+    start(partner, "client", "buyer")
+    for url in ("/shop", "/shop/cart", "/shop/profile"):
+        html = page(partner, url)
+        assert html.count("Только просмотр") == 1 and 'class="as-ro-note"' in html, url
+    css = (store_root() / "src/tires_sync/panel/static/work-as.css").read_text(encoding="utf-8")
+    ro = css[css.index(".shop-ro"):]
+    assert "content:" not in ro and "display:none" not in ro
+    assert "pointer-events:none" in ro and "opacity:" in ro
+
+
+def store_root():
+    from pathlib import Path
+    return Path(__file__).resolve().parent.parent
+
+
 def test_the_owner_still_does_everything_as_the_client(b):
     conn, boss = b["conn"], b["boss"]
     start(boss, "client", "buyer")
