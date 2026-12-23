@@ -1,10 +1,15 @@
-"""«Настройки» — one section (the owner 2026-12-17, the mockup 1): the former «Настройки», «Настройки заказов», «Пользователи» and the
-general rules of «B2B» under two directions, «Компания и система» and «Заказы и продажи», with the menu inside and the search over all
-the settings. Only the place in the menu changes: the addresses, the forms, the values and the rights stay (a page opens with the same
-roles as before; the menu inside shows a page only to who may open it: the right of its route, common.check_access, plus the check the
-route or its former tab made).
+"""«Настройки»: the general ones and the settings of every section (the owner 2026-12-17, the mockup 1; the navigation step 5, 2026-12-23,
+plans/2026-12-23-nav-inventory.md §2.1–2.2). Every item belongs to one place: «Настройки (общие)» (the company, users and roles, security,
+connections, modules, history, the look, «Все настройки разделов») or the ⚙ of a section of the menu («Продажи и клиенты», «Заказы и
+доставка», «Товар и цены», «Склад и точки», «Деньги и отчёты», «Задачи и команда»). Only the place in the menu changes: the addresses, the
+forms, the values and the rights stay (a page opens with the same roles as before; the menu inside shows a page only to who may open it: the
+right of its route, common.check_access, plus the check the route or its former tab made).
 
-base.html draws the menu inside on every page an item matches (hub()); the search: /settings/search (routes_main) and settings_hub.js."""
+An item with paths is a page of «Настройки» (the menu inside is drawn on it); an item without paths is a link to a setting that lives on
+another page (↗: «Получатели денег» on «ДДС», «Наши точки», «Распределение по точкам» on «Компания»…).
+
+base.html draws the menu inside on every page an item matches (hub()); the ⚙ of a section: /settings/section/<key> (its settings with a
+line of what each is), «Все настройки разделов»: /settings/sections; the search: /settings/search and settings_hub.js."""
 from __future__ import annotations
 
 from typing import List, Optional
@@ -15,7 +20,12 @@ from werkzeug.exceptions import HTTPException
 from .common import SECTION_OF, can, current_user, has_right
 from .. import users
 
-DIRECTIONS = (("system", "Компания и система"), ("orders", "Заказы и продажи"))
+# the places of the settings: «Настройки (общие)» and the sections of the menu (nav_catalog.MENU, in its order)
+GENERAL = "general"
+PLACES = ((GENERAL, "Настройки (общие)"), ("sales", "Продажи и клиенты"), ("orders", "Заказы и доставка"), ("goods", "Товар и цены"),
+          ("stock", "Склад и точки"), ("money", "Деньги и отчёты"), ("team", "Задачи и команда"))
+TITLES = dict(PLACES)
+SECTIONS = tuple(key for key, _ in PLACES if key != GENERAL)
 
 
 def _role() -> str:
@@ -42,58 +52,125 @@ def _supplier() -> bool:                                    # «Письма п�
     return has_right("supplier")
 
 
+def _setup() -> bool:                                       # «Каналы уведомлений» (routes_main: «Настройка» only)
+    return can("setup")
+
+
+def _orders() -> bool:                                      # «Уведомления точек» (the block of «Уведомления»: who has «Заказы»)
+    return can("orders")
+
+
+def _km() -> bool:                                          # «Списание КМ» (nav_catalog: the menu's item)
+    return can("orders") and has_right(("supplier", "oth_return"))
+
+
+def _reviews() -> bool:                                     # «Отзывы» (nav_catalog: the owner and the partner)
+    return can("analytics") and _role() in ("owner", "partner")
+
+
+def _finance() -> bool:                                     # «Финансы», «Дашборд» (nav_catalog: the owner and the partner with «деньги»)
+    return can("analytics") and has_right("money") and _role() in ("owner", "partner")
+
+
 def _history_href() -> str:                                 # without «Настройка» (chats, viewer) «История» opens «События позиций»
     return "/history" if can("setup") else "/history/ads"
 
 
-# key, direction, group (None: no heading), title, href (or a function), the paths it is active on ("=" exact, else a prefix), the extra
-# check, the words the search knows it by
+# key, place (PLACES), group (None: no heading), title, href (or a function), the paths it is active on ("=" exact, else a prefix; none —
+# a link to a setting on another page), the extra check, the words the search knows it by
 ITEMS = (
-    ("general", "system", None, "Общие", "/settings", ("=/settings",), _yes,
-     "остатки отбор публикация распределение по точкам порог остатка"),
-    ("users", "system", None, "Пользователи", "/users", ("/users",), _yes,
+    # --- «Настройки (общие)» ----------------------------------------------------------------------------------------------------------
+    ("general", GENERAL, None, "Компания", "/settings", ("=/settings",), _yes,
+     "общие остатки отбор публикация порог остатка компания"),
+    ("users", GENERAL, None, "Пользователи", "/users", ("/users",), _yes,
      "сотрудники приглашение пароль сбросить вход выключить роль ответственный за заказы клиентов подпись в таблице имя основного входа"),
-    ("roles", "system", None, "Роли и права", "/settings/roles", ("/settings/roles",), _owner,
+    ("roles", GENERAL, None, "Роли и права", "/settings/roles", ("/settings/roles",), _owner,
      "права роль доступ функции галочки личные права"),
-    ("modules", "system", None, "Модули", "/settings/modules", ("/settings/modules",), _yes,
-     "включатели тумблеры модули выключить включить"),
-    ("notify", "system", None, "Уведомления", "/settings/notify", ("/settings/notify", "/points/notify"), _yes,
-     "уведомления telegram колокольчик звук уведомления точек каналы уведомлений"),
-    ("history", "system", None, "История", _history_href, ("/history", "/points/history"), _yes,
-     "журнал версии откат события позиций каталог по часам история точек"),
-    ("security", "system", None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
+    ("security", GENERAL, None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
      "входы сессии пароль неверный пароль ip устройство завершить сессию"),
-    ("connections", "system", None, "Подключения", "/connections", (), _yes,
-     "ключи пароли авито webmim mim почта боты сайт telegram вк таблица"),
-    ("ui_new", "system", None, "Новый вид", "/ui-new", (), _yes,                 # was an item of the menu (step 4 of the navigation, 2026-12-23)
+    ("connections", GENERAL, None, "Подключения", "/connections", (), _yes,
+     "ключи пароли доступы авито webmim mim почта боты сайт telegram вк таблица openai"),
+    ("modules", GENERAL, None, "Модули", "/settings/modules", ("/settings/modules",), _yes,
+     "включатели тумблеры модули выключить включить переключатели"),
+    ("history", GENERAL, None, "История", _history_href, ("/history", "/points/history"), _yes,
+     "журнал версии откат события позиций каталог по часам история точек"),
+    ("ui_new", GENERAL, None, "Внешний вид", "/ui-new", (), _yes,
      "внешний вид стиль оформление новый вид"),
+    # --- «Продажи и клиенты» ⚙ --------------------------------------------------------------------------------------------------------
+    ("templates", "sales", "Сообщения", "Шаблоны клиенту", "/orders/templates", ("/orders/templates",), _yes,
+     "шаблоны сообщений тексты лист ожидания автосообщения"),
+    ("notify_channels", "sales", "Сообщения", "Каналы уведомлений", "/settings/notify/channels", ("/settings/notify/channels",), _setup,
+     "каналы уведомлений telegram vk max whatsapp бот"),
+    ("b2b_terms", "sales", "B2B-клиенты", "Условия по умолчанию", "/b2b/terms", ("/b2b/terms",), _yes,
+     "условия клиентов b2b цены клиента"),
+    ("b2b_programs", "sales", "B2B-клиенты", "Уровни и программы", "/b2b/programs", ("=/b2b/programs",), _yes,
+     "уровни программы kpi бонус b2b"),
+    ("b2b_settings", "sales", "B2B-клиенты", "Витрина и лимит долга", "/b2b/settings", ("/b2b/settings",), _yes,
+     "витрина остатки рекомендованная цена страна производства лимит долга панель клиента телефон"),
+    ("reviews_ask", "sales", "Отзывы", "Запрос отзыва и аккаунты отзывов", "/reviews?tab=settings", (), _reviews,
+     "отзывы запрос отзыва шаблоны ответов аккаунты отзывов"),
+    # --- «Заказы и доставка» ⚙ --------------------------------------------------------------------------------------------------------
     ("stages", "orders", "Заказы", "Воронки и этапы", "/orders/settings", ("=/orders/settings",), _yes,
      "воронка этап ответственный по умолчанию дежурный задача на возврат резерв правила"),
     ("fields", "orders", "Заказы", "Поля и виды задач", "/orders/settings/fields", ("/orders/settings/fields",), _yes,
      "свои поля виды задач"),
     ("tiktak", "orders", "Заказы", "Тик-Так (автодействия)", "/orders/settings/tiktak", ("/orders/settings/tiktak",), _yes,
      "автодействия автоматизация тик-так"),
-    ("money", "orders", "Заказы", "Расчёты с точками", "/orders/settings/money", ("/orders/settings/money",), _money,
-     "ставки выплата точке доход точек подписи долей"),
     ("receipt", "orders", "Заказы", "Товарный чек", "/orders/settings/receipt", ("/orders/settings/receipt",), _money,
      "чек реквизиты продавца"),
-    ("templates", "orders", "Сообщения", "Шаблоны клиенту", "/orders/templates", ("/orders/templates",), _yes,
-     "шаблоны сообщений тексты лист ожидания автосообщения"),
-    ("supplier_mail", "orders", "Сообщения", "Письма поставщику", "/orders/templates/supplier", ("/orders/templates/supplier",), _supplier,
-     "письма поставщику заявка корректировка возврат"),
-    ("channels", "orders", "Товар и цены", "Каналы продаж", "/settings/channels", ("/settings/channels", "/settings/brands", "/settings/categories"), _yes,
-     "каналы продаж бренды наценки сайт авито аккаунт что выгружать цены"),
-    ("exclusions", "orders", "Товар и цены", "Исключения", "/settings/exclusions", ("/settings/exclusions",), _yes,
-     "исключения не выгружать"),
-    ("calc_terms", "orders", "Товар и цены", "Условия расчёта", "/settings/calc-terms", ("/settings/calc-terms",), _owner_partner,
+    ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/orders/templates/supplier", ("/orders/templates/supplier",), _supplier,
+     "письма поставщику заявка корректировка возврат шаблоны"),
+    ("km_schedule", "orders", "Поставщик", "Списание КМ: расписание и отправка", "/orders/km?tab=schedule", (), _km,
+     "маркировка км автофайл расписание отправка честный знак"),
+    # --- «Товар и цены» ⚙ (цены и наценки Авито — пока в «Подключениях», шаг 6) ----------------------------------------------------
+    ("brands", "goods", "Цены", "Общие бренды и наценки", "/settings/channels/general", ("/settings/channels/general", "/settings/brands"), _yes,
+     "бренды наценки сезоны общие"),
+    ("calc_terms", "goods", "Цены", "Условия расчёта", "/settings/calc-terms", ("/settings/calc-terms",), _owner_partner,
      "условия поставщика бонус еж скидка"),
-    ("b2b_terms", "orders", "B2B-клиенты", "Условия по умолчанию", "/b2b/terms", ("/b2b/terms",), _yes,
-     "условия клиентов b2b цены клиента"),
-    ("b2b_programs", "orders", "B2B-клиенты", "Уровни и программы", "/b2b/programs", ("=/b2b/programs",), _yes,
-     "уровни программы kpi бонус b2b"),
-    ("b2b_settings", "orders", "B2B-клиенты", "Витрина и лимит долга", "/b2b/settings", ("/b2b/settings",), _yes,
-     "витрина остатки рекомендованная цена страна производства лимит долга панель клиента телефон"),
+    ("channels", "goods", "Каналы и выгрузка", "Каналы продаж", "/settings/channels", ("/settings/channels",), _yes,
+     "каналы продаж сайт авито аккаунт что выгружать цены"),
+    ("categories", "goods", "Каналы и выгрузка", "Категории товаров", "/settings/categories", ("/settings/categories",), _yes,
+     "категории товаров поставщики каналы шины диски"),
+    ("exclusions", "goods", "Каналы и выгрузка", "Исключения", "/settings/exclusions", ("/settings/exclusions",), _yes,
+     "исключения не выгружать"),
+    # --- «Склад и точки» ⚙ ------------------------------------------------------------------------------------------------------------
+    ("points_addr", "stock", "Точки", "Наши точки: адреса", "/connections/points", (), _yes,
+     "точки адреса наши точки шиномонтаж"),
+    ("points_notify", "stock", "Точки", "Уведомления точек и что видят точки", "/settings/notify#points-notify", (), _orders,
+     "уведомления точек что видят точки другие точки доход точек"),
+    ("distribution", "stock", "Точки", "Распределение по точкам", "/settings#distribution", (), _yes,
+     "распределение по точкам по умолчанию адреса"),
+    # --- «Деньги и отчёты» ⚙ ----------------------------------------------------------------------------------------------------------
+    ("recipients", "money", "Деньги", "Получатели денег", "/finance/money/dds?v=opens#recipients", (), _finance,
+     "кто получил получатель предоплата принять деньги партнёр водитель точка кошелёк"),
+    ("money", "money", "Деньги", "Расчёты с точками", "/orders/settings/money", ("/orders/settings/money",), _money,
+     "ставки выплата точке доход точек подписи долей"),
+    ("split_shares", "money", "Деньги", "Деление прибыли: доли", "/finance/split/settings", (), _finance,
+     "доли проценты партнёров настройки деления прибыли"),
+    ("plan", "money", "Деньги", "План месяца", "/dashboard/plan", (), _finance,
+     "план оборот цель месяца дашборд"),
+    # --- «Задачи и команда» ⚙ ---------------------------------------------------------------------------------------------------------
+    ("notify", "team", None, "Уведомления", "/settings/notify", ("/settings/notify", "/points/notify"), _yes,
+     "уведомления мои уведомления звук задач колокольчик утренняя сводка telegram"),
 )
+
+# a line of what is inside, on the page of the ⚙ and «Все настройки разделов»
+NOTES = {
+    "general": "остатки и отбор для фида", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
+    "security": "журнал входов, сессии", "connections": "доступы и ключи: Авито, WebMIM, почта, боты, сайт", "modules": "все переключатели",
+    "history": "журнал и версии", "ui_new": "вид панели",
+    "templates": "тексты сообщений и лист ожидания", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
+    "b2b_programs": "скидки уровней, KPI", "b2b_settings": "остатки словами, лимит долга", "reviews_ask": "когда и как просить отзыв",
+    "stages": "этапы, ответственный по умолчанию, дежурный", "fields": "свои поля карточки", "tiktak": "что делать само при смене этапа",
+    "receipt": "реквизиты чека", "supplier_mail": "заявка, корректировка", "km_schedule": "автофайл и отправка",
+    "brands": "сезоны, наценки брендов", "calc_terms": "бонусы и скидки поставщика", "channels": "Авито, сайт, бот, B2B",
+    "categories": "шины и диски по каналам", "exclusions": "что не выгружать",
+    "points_addr": "адреса и данные точек", "points_notify": "что и куда приходит точкам, что они видят",
+    "distribution": "по умолчанию для новых заказов",
+    "recipients": "кто может принять оплату: участники, точки, водитель", "money": "ставки выплат точкам",
+    "split_shares": "доли участников", "plan": "для Дашборда",
+    "notify": "мои уведомления, утренняя сводка",
+}
 
 # what the search finds inside a page (the item's own check applies): the parent item, the title, the address, the words; OWNER_ONLY:
 # the blocks only the administrator sees on their page
@@ -104,17 +181,13 @@ INSIDE = (
     ("users", "Сбросить вход", "/users", "пароль забыл"),
     ("users", "Имя основного входа", "/users", "имя администратор"),
     ("general", "Остатки и отбор", "/settings", "порог остатка"),
-    ("general", "Распределение по точкам по умолчанию", "/settings", "точки адреса"),
     ("stages", "Ответственный по умолчанию для новых заказов", "/orders/settings", "ответственный"),
     ("stages", "Клиенты с точек: дежурный", "/orders/settings", "дежурный"),
     ("stages", "Задача на возврат", "/orders/settings", "возврат поставщику"),
     ("stages", "Ответ клиента на напоминание о резерве", "/orders/settings", "резерв слова"),
     ("notify", "Мои уведомления", "/settings/notify#mine-notify", "звук задач"),
-    ("notify", "Каналы уведомлений", "/settings/notify/channels", "telegram vk max whatsapp"),
     ("templates", "Лист ожидания: предложения клиентам", "/orders/templates#wait-auto", "автоотправка"),
     ("money", "Ставки выплат точкам", "/orders/settings/money", "75 за шину"),
-    ("channels", "Общие бренды и наценки", "/settings/channels/general", "бренды наценки сезоны"),
-    ("channels", "Категории товаров", "/settings/categories", "категории товаров поставщики каналы шины диски"),
     ("b2b_settings", "Лимит долга клиентов", "/b2b/settings#credit", "лимит долг"),
     ("b2b_settings", "Остатки в каталоге клиента", "/b2b/settings#stock", "остатки словами"),
     ("b2b_settings", "Рекомендованная цена клиенту", "/b2b/settings#rec", "рекомендованная"),
@@ -127,8 +200,14 @@ INSIDE = (
     ("connections", "Telegram-уведомления", "/connections/telegram", "telegram"),
     ("connections", "ВКонтакте", "/connections/vk", "вк точки"),
     ("connections", "Google-таблица", "/connections/sheet", "таблица"),
-    ("connections", "Наши точки", "/connections/points", "точки адреса"),
 )
+
+SECTIONS_HREF = "/settings/sections"                       # «Все настройки разделов»
+
+
+def gear_href(section: str) -> str:
+    """The ⚙ of a section of the menu: the page of its settings."""
+    return "/settings/section/" + section
 
 
 def _endpoint(path: str) -> Optional[str]:
@@ -149,7 +228,7 @@ def opens(path: str) -> bool:
         return False
     user = current_user()
     role, perms = user["role"], user["perms"]
-    if role in ("point", "client"):                          # the panels of a point and of a client are not touched
+    if role in ("point", "client", "driver"):                # the panels of a point, a driver and a client are not touched
         return False
     if users.level(perms, section) < users.VIEW:
         return False
@@ -173,23 +252,44 @@ def allowed(href: str) -> bool:
     return extra is None or bool(extra())
 
 
-# the items that open a page of their own (not inside «Настройки»): ↗ in its menu; since the menu of seven sections (2026-12-23) not items
-# of the main menu any more — reached from here
-OUTSIDE = frozenset({"connections", "ui_new"})
-
-
 def _href(item) -> str:
     return item[4]() if callable(item[4]) else item[4]
 
 
 def _visible() -> List[dict]:
+    """Once a request: the items this person may open, in the order of ITEMS; «Все настройки разделов» at the end of the general ones when
+    any section has a setting for the person."""
+    cached = getattr(g, "_hub_rows", None)
+    if cached is not None:
+        return cached
     rows = []
-    for key, direction, group, title, href, paths, extra, words in ITEMS:
-        link = _href((key, direction, group, title, href))
+    for key, place, group, title, href, paths, extra, words in ITEMS:
+        link = _href((key, place, group, title, href))
         if extra() and opens(link):
-            rows.append({"key": key, "direction": direction, "group": group, "title": title, "href": link, "paths": paths, "words": words,
-                         "outside": key in OUTSIDE})
+            rows.append({"key": key, "section": place, "group": group, "title": title, "href": link, "paths": paths, "words": words,
+                         "note": NOTES.get(key, ""), "outside": not paths})
+    if any(r["section"] != GENERAL for r in rows):
+        at = max((i for i, r in enumerate(rows) if r["section"] == GENERAL), default=-1) + 1
+        rows.insert(at, {"key": "sections", "section": GENERAL, "group": None, "title": "Все настройки разделов", "href": SECTIONS_HREF,
+                         "paths": ("=" + SECTIONS_HREF,), "words": "все настройки разделов шестерёнка настройки раздела список",
+                         "note": "ссылки на ⚙ каждого раздела", "outside": False})
+    g._hub_rows = rows
     return rows
+
+
+def of_section(section: str) -> List[dict]:
+    """The settings of a section this person may open (its ⚙; [] — no ⚙ for the person)."""
+    return [r for r in _visible() if r["section"] == section]
+
+
+def groups(rows: List[dict]) -> List[tuple]:
+    """[(heading, [rows])] in their order."""
+    out: List[tuple] = []
+    for row in rows:
+        if not out or out[-1][0] != row["group"]:
+            out.append((row["group"], []))
+        out[-1][1].append(row)
+    return out
 
 
 def _matches(path: str, pattern: str) -> int:
@@ -199,8 +299,10 @@ def _matches(path: str, pattern: str) -> int:
 
 
 def hub() -> dict:
-    """Once a request (g: the menu of base.html and the head of the page). What base.html draws: {active (the item of this page or None), direction, directions [{key, title, href, on}], groups of the
-    direction [(heading, [items])], first (where «Настройки» of the menu leads; "" — nothing to open)}."""
+    """Once a request (g: the menu of base.html and the head of the page). What base.html draws: {active (the item of this page or None),
+    section (its place: "general" or a section of the menu), section_title, crumb, seg [{title, href, on}] («Общие» / «Разделы»),
+    groups of the place [(heading, [items])], gear (the ⚙ of the section, "" for the general ones), first (where «Настройки (общие)» of
+    the menu leads; "" — nothing to open)}."""
     cached = getattr(g, "_hub", None)
     if cached is not None:
         return cached
@@ -209,7 +311,7 @@ def hub() -> dict:
 
 
 def _hub() -> dict:
-    if not current_user() or _role() in ("point", "client"):
+    if not current_user() or _role() in ("point", "client", "driver"):
         return {"active": None, "first": ""}
     rows = _visible()
     path = request.path
@@ -219,52 +321,59 @@ def _hub() -> dict:
             score = _matches(path, pattern)
             if score > best:
                 best, active = score, row
+    general = [r for r in rows if r["section"] == GENERAL and not r["outside"]]
+    first = general[0]["href"] if general else ""
     if path == "/settings/search" and rows:                    # the results of the search: inside «Настройки», no item lit
-        active = {"key": "search", "direction": "system", "group": None, "title": "Поиск по настройкам"}
-    direction = active["direction"] if active else "system"
-    directions = []
-    for key, title in DIRECTIONS:
-        own = [r for r in rows if r["direction"] == key and not r["outside"]]
-        if own:
-            directions.append({"key": key, "title": title, "href": own[0]["href"], "on": key == direction})
-    groups: List[tuple] = []
-    for row in rows:
-        if row["direction"] != direction:
-            continue
-        if not groups or groups[-1][0] != row["group"]:
-            groups.append((row["group"], []))
-        groups[-1][1].append(row)
-    first = next((r["href"] for r in rows if not r["outside"]), "")
-    return {"active": active, "direction": direction, "directions": directions, "groups": groups, "first": first,
-            "direction_title": dict(DIRECTIONS)[direction]}
+        active = {"key": "search", "section": GENERAL, "group": None, "title": "Поиск по настройкам"}
+    if path.startswith("/settings/section/"):                  # the ⚙ of a section: its own page
+        section = path[len("/settings/section/"):]
+        if section in SECTIONS and of_section(section):
+            active = {"key": "gear", "section": section, "group": None, "title": TITLES[section] + ": настройки раздела"}
+    if not active:
+        return {"active": None, "first": first or (SECTIONS_HREF if rows else "")}
+    section = active["section"]
+    own = [r for r in rows if r["section"] == section]
+    seg = []
+    if general:
+        seg.append({"title": "Общие", "href": first, "on": section == GENERAL})
+    if any(r["key"] == "sections" for r in rows):
+        seg.append({"title": "Разделы", "href": SECTIONS_HREF, "on": section != GENERAL})
+    return {"active": active, "section": section, "section_title": TITLES[section], "groups": groups(own), "seg": seg,
+            "crumb": "Общие" if section == GENERAL else TITLES[section] + " ⚙", "gear": "" if section == GENERAL else gear_href(section),
+            "first": first or SECTIONS_HREF}
 
 
 def index() -> List[dict]:
-    """Everything the search knows for this person: [{title, where, href, words}] — the pages, what is inside them, the switches of
-    «Модули» (who opens «Модули»)."""
+    """Everything the search knows for this person: [{title, where, href, words, section}] — the pages, the ⚙ of the sections, what is
+    inside them, the switches of «Модули» (who opens «Модули»)."""
     rows = _visible()
     by_key = {r["key"]: r for r in rows}
     out = []
+    for section in SECTIONS:
+        if of_section(section):
+            out.append({"title": "Настройки раздела «%s»" % TITLES[section], "where": TITLES[section] + " ⚙", "href": gear_href(section),
+                        "words": "шестерёнка настройки раздела " + " ".join(r["title"] for r in of_section(section)), "section": section})
     for row in rows:
-        out.append({"title": row["title"], "where": _where(row), "href": row["href"], "words": row["words"]})
+        out.append({"title": row["title"], "where": _where(row), "href": row["href"], "words": row["words"], "section": row["section"]})
     for parent, title, href, words in INSIDE:
         own = by_key.get(parent)
         if own is None or not allowed(href) or (title in OWNER_ONLY and not _owner()):
             continue
-        out.append({"title": title, "where": _where(own) + " → " + own["title"], "href": href, "words": words})
+        out.append({"title": title, "where": _where(own) + " → " + own["title"], "href": href, "words": words, "section": own["section"]})
     if "modules" in by_key:
         from .common import get_conn
         from . import modules_hub
         for row in modules_hub.items(get_conn()):
             if row["href"] and not allowed(row["href"]):         # a switch whose own page the person may not open: not found
                 continue
-            out.append({"title": row["title"], "where": "Компания и система → Модули → " + row["group"], "href": row["href"] or "/settings/modules",
-                        "words": row.get("what") or ""})
+            out.append({"title": row["title"], "where": TITLES[GENERAL] + " → Модули → " + row["group"],
+                        "href": row["href"] or "/settings/modules", "words": row.get("what") or "", "section": GENERAL})
     return out
 
 
 def _where(row) -> str:
-    return dict(DIRECTIONS)[row["direction"]] + (" → " + row["group"] if row["group"] else "")
+    place = TITLES[row["section"]] + ("" if row["section"] == GENERAL else " ⚙")
+    return place + (" → " + row["group"] if row["group"] else "")
 
 
 def _norm(text: str) -> str:
@@ -290,19 +399,43 @@ def register(app) -> None:
     from . import nav_catalog
     app.jinja_env.globals["nav_menu"] = nav_catalog.menu            # the office's menu of seven sections (base.html, 2026-12-23)
 
+    def _office_only():
+        from flask import abort
+        if _role() in ("point", "client", "driver"):
+            abort(403)
+
     @app.route("/settings/search")
     def settings_search():
         """The search over all the settings without a script (settings_hub.js finds the same as you type)."""
-        from flask import abort, render_template
-        if _role() in ("point", "client"):
-            abort(403)
+        from flask import render_template
+        _office_only()
         query = (request.args.get("q") or "").strip()[:100]
         return render_template("settings_search.html", q=query, found=search(query))
 
     @app.route("/settings/search.json")
     def settings_search_json():
         """The index for settings_hub.js: only what the person may open."""
-        from flask import abort, jsonify
-        if _role() in ("point", "client"):
-            abort(403)
+        from flask import jsonify
+        _office_only()
         return jsonify([{k: row[k] for k in ("title", "where", "href", "words")} for row in index()])
+
+    @app.route("/settings/section/<section>")
+    def settings_section(section):
+        """The ⚙ of a section of the menu (the owner 2026-12-23): its settings, each with a line of what is inside; links to the pages
+        where they live (nothing is saved here)."""
+        from flask import abort, render_template
+        _office_only()
+        own = of_section(section) if section in SECTIONS else []
+        if not own:
+            abort(404)
+        return render_template("settings_section.html", blocks=[{"key": section, "title": TITLES[section], "href": "", "groups": groups(own)}])
+
+    @app.route("/settings/sections")
+    def settings_sections():
+        """«Все настройки разделов» of «Настройки (общие)»: the ⚙ of every section the person has, with their settings."""
+        from flask import abort, render_template
+        _office_only()
+        blocks = [{"key": s, "title": TITLES[s], "href": gear_href(s), "groups": groups(of_section(s))} for s in SECTIONS if of_section(s)]
+        if not blocks:
+            abort(404)
+        return render_template("settings_section.html", blocks=blocks)

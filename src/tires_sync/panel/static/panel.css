@@ -136,6 +136,7 @@ svg.sb-chev{width:14px;height:14px;margin-right:var(--s-3);color:var(--gray-400)
 .sb-link{display:flex;align-items:center;gap:var(--s-3);padding:9px var(--s-3);border-radius:var(--r-md);color:var(--gray-700);font-weight:500}
 .sb-link svg{color:var(--gray-500)}
 .sb-link:hover{background:var(--gray-50);color:var(--gray-900);text-decoration:none}
+.sb-link.sb-gear{color:var(--gray-500);font-size:13px}/* the ⚙ «Настройки раздела» (navigation step 5): quieter than the items */
 .sb-link.is-active{background:var(--primary-50);color:var(--primary-700)}
 .sb-link.is-active svg{color:var(--primary-600)}
 .sb-link:focus-visible,.tabs a:focus-visible,.tabs2 a:focus-visible,.icon-btn:focus-visible,.menu-item:focus-visible{outline:0;box-shadow:var(--ring)}

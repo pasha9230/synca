@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{# The ⚙ of a section of the menu (/settings/section/<key>) and «Все настройки разделов» (/settings/sections) — settings_hub, the owner
+   2026-12-23 (the navigation step 5): only links to the settings where they live, each with a line of what is inside; nothing is saved here #}
+{% block title %}{{ blocks[0].title if blocks|length == 1 else "Все настройки разделов" }} · Настройки · Tires Sync{% endblock %}
+{% block content %}
+{% include "_settings_head.html" %}
+{% if blocks|length > 1 %}<p class="muted">Настройки каждого раздела открываются и кнопкой «Настройки раздела» в его меню.</p>{% endif %}
+{% for b in blocks %}<section class="card gear-card" data-gear-section="{{ b.key }}">
+{% if b.href %}<div class="card-head"><h3><a href="{{ b.href }}">{{ b.title }} ⚙</a></h3></div>{% endif %}
+<div class="card-body gear-list">{% for heading, items in b.groups %}{% if heading %}<div class="gear-h">{{ heading }}</div>{% endif %}
+{% for it in items %}<a class="gear-row" href="{{ it.href }}"><b>{{ it.title }}{% if it.outside %} <span class="snav-out" title="Открывается на своей странице">↗</span>{% endif %}</b>{% if it.note %}<small>{{ it.note }}</small>{% endif %}</a>
+{% endfor %}{% endfor %}</div></section>
+{% endfor %}
+{% if blocks|length == 1 %}<p class="small muted">Пользователи, подключения, модули и другое общее — <a href="{{ settings_hub().first }}">Настройки (общие)</a>.</p>{% endif %}
+{% endblock %}
