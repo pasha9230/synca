@@ -58,7 +58,7 @@ def _processed(folder: Path, code: str, style: dict):
     return None
 
 
-_WHEELS = None                                                  # (path, mtime_ns, size, territory, parsed): one parsed wheel file per process
+_WHEELS = None                                                  # (path, inode, mtime_ns, size, territory, parsed): one parsed wheel file per process
 
 
 def _wheel_offers(path: Path, territory):
@@ -66,10 +66,10 @@ def _wheel_offers(path: Path, territory):
     feed's token must not parse the whole XML again on every request. Raises OSError / ET.ParseError as parsing does."""
     global _WHEELS
     st = path.stat()
-    key = (str(path), st.st_mtime_ns, st.st_size, territory)
+    key = (str(path), st.st_ino, st.st_mtime_ns, st.st_size, territory)
     cached = _WHEELS
-    if cached is not None and cached[:4] == key:
-        return cached[4]
+    if cached is not None and cached[:5] == key:
+        return cached[5]
     parsed = parse_wheels(path.read_bytes(), territory)
     _WHEELS = key + (parsed,)
     return parsed
