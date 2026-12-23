@@ -414,7 +414,7 @@ def test_the_list_of_the_menu_and_the_search_of_many(b):
     conn, boss = b["conn"], b["boss"]
     menu = boss.get("/orders").get_data(as_text=True)
     box = menu[menu.index('<details class="as-point">'):]
-    box = box[:box.index('<div class="sb-foot">')]
+    box = box[:box.index('<div class="bell"')]                                    # in the top bar, left of the bell (2026-12-23)
     assert "Работать как … ▾" in box and box.index("Наши точки") < box.index("Как B2B…") < box.index("Как водитель")
     assert "open" not in re.findall(r"<details[^>]*>", box)[1] and "Бета" in box and "Шиномонтаж «Круг»" in box
     assert "водитель ещё не добавлен" in box and 'href="/users"' in box and "disabled" in box and 'action="/as-driver"' not in box

@@ -33,9 +33,13 @@ def event(conn, cid, kind, text, level=""):
 
 
 def counter(html):
-    found = re.search(r'href="/alerts">.*?Уведомления(?:<span class="sb-count([^"]*)">(\d+)</span>)?</a>', html)
-    assert found, "no menu entry"
-    return int(found.group(2) or 0), "sb-count--red" in (found.group(1) or "")
+    """The number of «Уведомления» and whether it is red: the bell's badge (the menu's item went to the bell, the menu of seven sections
+    2026-12-23; the same nav.alerts / nav.alerts_red)."""
+    found = re.search(r'<span class="bell-badge( bell-badge--red)?" id="bell-badge" aria-hidden="true"( hidden)?>([^<]*)</span>', html)
+    assert found, "no bell"
+    if found.group(2):
+        return 0, False
+    return int(found.group(3)), bool(found.group(1))
 
 
 def as_user(app, conn, login_name):

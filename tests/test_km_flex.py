@@ -52,9 +52,9 @@ def test_the_section_is_in_the_menu_organization_and_its_address_works(tmp_path)
     client = app.test_client()
     login(client)
     page = client.get("/orders/km").get_data(as_text=True)
-    org, link, goods = page.index("Организация"), page.index("data-km-nav"), page.index("Товар и фид")
-    assert org < link < goods and page.count("data-km-nav") == 1
-    assert page.index("Продажи") < org                                                 # no more in «Продажи»
+    org, link, goods = page.index("Заказы и доставка"), page.index("data-km-nav"), page.index("Товар и цены")
+    assert org < link < goods and page.count("data-km-nav") == 1                       # «Заказы и доставка» since the menu of seven sections
+    assert page.index("Продажи и клиенты") < org
     chats, _ = person(app, "chats")
     assert "data-km-nav" in chats.get("/orders").get_data(as_text=True) and chats.get("/orders/km").status_code == 200
     point, _ = person(app, "point", point_id=orders.get_card(conn, done(conn))["point_id"])

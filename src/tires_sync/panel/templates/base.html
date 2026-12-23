@@ -5,6 +5,23 @@
 <nav class="sb-group" data-sec="{{ key }}"{% if "is-active" in items %} data-current{% endif %}><button type="button" class="sb-fold" aria-expanded="true" aria-controls="sb-sec-{{ key }}"><span class="sb-label">{{ label }}</span>{{ icon("chev", "sb-chev") }}</button>
 <div class="sb-items" id="sb-sec-{{ key }}">{{ items }}</div></nav>
 {%- endmacro -%}
+{# an item of the office's menu (nav_catalog.menu): its counter and the marks the scripts and the tour look for, by its key -#}
+{% macro nav_item(it) -%}
+{%- set k = it.key -%}
+<a class="sb-link{% if it.on %} is-active{% endif %}{% if k == 'handovers' and nav.handovers_new %} is-lit{% endif %}" href="{{ it.href }}"
+{%- if k == "deliveries" %} data-deliveries-nav{% elif k == "supplier_mail" %} data-mim-mail-nav{% elif k == "handovers" %} data-handovers-nav{% elif k == "b2b" %} data-b2b-link{% elif k == "km" %} data-km-nav{% endif %}>{{ icon(it.icon) }}{{ it.title }}
+{%- if k == "orders" %}{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">B2B {{ nav.b2b_new }}</span>{% endif %}
+{%- elif k == "chats" %}{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}
+{%- elif k == "handovers" %}{% if nav.handovers_new %}<span class="sb-count sb-count--red">{{ nav.handovers_new }}</span>{% endif %}
+{%- elif k == "b2b" %}{% set b2b_n = b2b_pending() %}{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}
+{%- elif k == "catalog" %}<span class="sb-count sb-count--pend" id="navpend" title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span>
+{%- elif k == "new" %}{% if nav.new_count %}<span class="sb-count">{{ nav.new_count }}</span>{% endif %}
+{%- elif k == "mappings" %}{% if nav.pending_pairs %}<span class="sb-count">{{ nav.pending_pairs }}</span>{% endif %}
+{%- elif k == "tasks" %}{% if nav.tasks %}<span class="sb-count{% if nav.tasks_late %} sb-count--red{% endif %}" title="Мои: просроченные и на сегодня">{{ nav.tasks }}</span>{% endif %}
+{%- elif k == "team" %}{% set tu = team_unread() %}<span class="sb-count sb-count--red" data-team-count title="Непрочитанные сообщения"{% if not tu %} hidden{% endif %}>{{ tu }}</span>
+{%- endif %}</a>
+{%- endmacro -%}
+
 <!doctype html>
 <html lang="ru">
 <head>
@@ -44,53 +61,20 @@
 {% if can("home") %}<nav class="sb-group">
 <a class="sb-link{% if path == '/' %} is-active{% endif %}" href="/">{{ icon("home") }}Главная</a>
 </nav>{% endif %}
-{% if can("orders") or can("chats") or can("calls") or can("alerts") %}{% call sb_section("sales", "Продажи") %}
-{% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/orders') and not path.startswith(('/orders/report', '/orders/settings', '/orders/templates', '/orders/km')) %} is-active{% endif %}" href="/orders">{{ icon("clipboard") }}Заказы{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">B2B {{ nav.b2b_new }}</span>{% endif %}</a>{% endif %}{# the point: hidden (the owner 2026-11-02) #}
-{% if can("orders") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/deliveries') %} is-active{% endif %}" href="/deliveries" data-deliveries-nav>{{ icon("send") }}Доставки</a>{% endif %}{# «Доставки» (routes_delivery, 2026-12-17) #}
-{% if can("orders") and current_user().role != "point" and has_right("supplier") %}<a class="sb-link{% if path.startswith('/supplier-mail') %} is-active{% endif %}" href="/supplier-mail" data-mim-mail-nav>{{ icon("send") }}Письма поставщику</a>{% endif %}{# «Письма поставщику» (routes_supplier_mail, 2026-12-08) #}
-{% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% if current_user().role != "point" %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}{% endif %}</a>{% endif %}
+{% if current_user().role == "point" and (can("chats") or can("calls") or can("alerts")) %}{% call sb_section("sales", "Продажи") %}{# a point's own: «Чаты», «Звонки», «Уведомления» as before the menu of seven sections #}
+{% if can("chats") %}<a class="sb-link{% if path.startswith('/chats') %} is-active{% endif %}" href="/chats">{{ icon("chat") }}Чаты{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}</a>{% endif %}
 {% if can("calls") %}<a class="sb-link{% if path.startswith('/calls') %} is-active{% endif %}" href="/calls">{{ icon("clock") }}Звонки</a>{% endif %}
-{% if can("chats") and can("orders", "edit") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/handovers') %} is-active{% endif %}{% if nav.handovers_new %} is-lit{% endif %}" href="/handovers" data-handovers-nav>{{ icon("users") }}Переданные точками{% if nav.handovers_new %}<span class="sb-count sb-count--red">{{ nav.handovers_new }}</span>{% endif %}</a>{% endif %}
-{% if can("clients") %}<a class="sb-link{% if path.startswith('/clients') %} is-active{% endif %}" href="/clients">{{ icon("users") }}Клиенты (CRM)</a>{% endif %}
-{% if can("users") %}{% set b2b_n = b2b_pending() %}<a class="sb-link{% if path.startswith('/b2b') and not hubm.active %} is-active{% endif %}" href="/b2b" data-b2b-link>{{ icon("layers") }}B2B{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}</a>{% endif %}{# «B2B» (the owner 2026-12-07): workshops, masters, tyre services #}
-{% if can("alerts") and current_user().role == "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
-{% if can("chats") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/shares') %} is-active{% endif %}" href="/shares">{{ icon("send") }}Ссылки для клиентов</a>{% endif %}
+{% if can("alerts") %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
 {% endcall %}{% endif %}
-{% if current_user().role != "point" and (can("orders") or can("alerts") or can("analytics") or can("team")) %}{% call sb_section("org", "Организация") %}{# «Организация» (the owner 2026-12-02): the office's own work, apart from «Продажи»; a point keeps «Уведомления» in «Продажи» #}
-{% if current_user().role != "point" %}{% include "_nav_tasks.html" %}{% include "_nav_calendar.html" %}{% include "_nav_team.html" %}{% endif %}
-{% if can("alerts") and current_user().role != "point" %}<a class="sb-link{% if path.startswith('/alerts') %} is-active{% endif %}" href="/alerts">{{ icon("alert") }}Уведомления{% if nav.alerts %}<span class="sb-count{% if nav.alerts_red %} sb-count--red{% endif %}">{{ nav.alerts }}</span>{% endif %}</a>{% endif %}
-{% if can("orders") and has_right(("supplier", "oth_return")) %}<a class="sb-link{% if path.startswith('/orders/km') %} is-active{% endif %}" href="/orders/km" data-km-nav>{{ icon("check") }}Списание КМ</a>{% endif %}{# «Списание КМ» (routes_km): in «Организация» since 2026-12-08 #}
-{% if can("analytics") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/reviews') %} is-active{% endif %}" href="/reviews">{{ icon("sparkle") }}Отзывы</a>{% endif %}{# «Отзывы» (routes_reviews, 2026-12-01) #}
-{% endcall %}{% endif %}
-{% if can("catalog") %}{% call sb_section("goods", "Товар и фид") %}
-<a class="sb-link{% if path.startswith('/catalog') or path.startswith('/draft') or path.startswith('/publish') %} is-active{% endif %}" href="/catalog">{{ icon("tire") }}Каталог<span class="sb-count sb-count--pend" id="navpend" title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span></a>
-<a class="sb-link{% if path.startswith('/new') %} is-active{% endif %}" href="/new">{{ icon("sparkle") }}Новые позиции{% if nav.new_count %}<span class="sb-count">{{ nav.new_count }}</span>{% endif %}</a>
-<a class="sb-link{% if path.startswith('/mappings') or path.startswith('/pairs') %} is-active{% endif %}" href="/mappings">{{ icon("link") }}Сопоставления{% if nav.pending_pairs %}<span class="sb-count">{{ nav.pending_pairs }}</span>{% endif %}</a>
-<a class="sb-link{% if path.startswith('/photos') %} is-active{% endif %}" href="/photos/review">{{ icon("image") }}Фото шин</a>
-<a class="sb-link{% if path.startswith('/feeds') %} is-active{% endif %}" href="/feeds">{{ icon("upload") }}Фиды</a>
-<a class="sb-link{% if path.startswith('/oth') %} is-active{% endif %}" href="/oth">{{ icon("undo") }}На ОТХ</a>
-<a class="sb-link{% if path.startswith('/stock') %} is-active{% endif %}" href="/stock">{{ icon("layers") }}Остатки по местам</a>
-{% if sees("purchase") %}<a class="sb-link{% if path.startswith('/catalog/own-below') %} is-active{% endif %}" href="/catalog/own-below">{{ icon("warn") }}Цена ниже закупки</a>{% endif %}
-{% if current_user().role == "owner" %}<a class="sb-link{% if path.startswith('/prices') %} is-active{% endif %}" href="/prices/changes">{{ icon("arrow-up") }}Изменения цен</a>{% endif %}
-{% endcall %}{% endif %}
-{% if can("home") %}{% call sb_section("analytics", "Аналитика") %}
-<a class="sb-link{% if path.startswith('/analytics') %} is-active{% endif %}" href="/analytics">{{ icon("arrow-up") }}Продажи и воронка</a>
-{% if can("analytics") and has_right("money") and current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/dashboard') %} is-active{% endif %}" href="/dashboard">{{ icon("chart") }}Дашборд</a>{% endif %}
-{% if can("analytics") and has_right("money") %}<a class="sb-link{% if path.startswith('/economics') and not path.startswith('/economics/ads') %} is-active{% endif %}" href="/economics">{{ icon("chart") }}Юнит-экономика</a>
-<a class="sb-link{% if path.startswith('/economics/ads') %} is-active{% endif %}" href="/economics/ads">{{ icon("chart") }}Аналитика рекламы</a>
-<a class="sb-link{% if path.startswith('/orders/report') %} is-active{% endif %}" href="/orders/report">{{ icon("report") }}Отчёт по заказам</a>
-<a class="sb-link{% if path.startswith('/points/payouts') %} is-active{% endif %}" href="/points/payouts">{{ icon("layers") }}Выплаты точкам</a>
-{% if current_user().role in ("owner", "partner") %}<a class="sb-link{% if path.startswith('/finance') %} is-active{% endif %}" href="/finance">{{ icon("report") }}Финансы</a>{% endif %}{% endif %}
-{% endcall %}{% endif %}
-{% set notify_office = can("orders") and current_user().role != "point" %}{# «Настройки → Уведомления» holds «Уведомления точек» (2026-11-26) #}
-{% if can("setup") or can("users") or notify_office or hubm.first %}{% call sb_section("setup", "Настройка") %}
-{% if can("setup") %}<a class="sb-link{% if path.startswith('/connections') or path.startswith('/accounts') %} is-active{% endif %}" href="/connections">{{ icon("plug") }}Подключения</a>{% endif %}
-{% if hubm.first %}<a class="sb-link{% if hubm.active %} is-active{% endif %}" href="{{ hubm.first }}">{{ icon("sliders") }}Настройки</a>{% endif %}{# one item since 2026-12-17 (the mockup 1): «Настройки», «Настройки заказов», «Пользователи» — its menu inside (settings_hub) #}
-{% if can("setup") %}<a class="sb-link{% if path.startswith('/ui-new') %} is-active{% endif %}" href="/ui-new">{{ icon("sparkle") }}Новый вид</a>{% endif %}
-{% endcall %}{% endif %}
+{# the office: seven sections by the work (the owner 2026-12-23, step 4 of the navigation): nav_catalog.SECTIONS — only what the person may
+   open, an empty section is not drawn; «Уведомления» is the bell, «Подключения» and «Новый вид» are in «Настройки (общие)» #}
+{% if current_user().role not in ("point", "client", "driver") %}{% for sec in nav_menu() %}{% call sb_section(sec.key, sec.title) %}
+{% for it in sec.links %}{{ nav_item(it) }}
+{% endfor %}{% endcall %}
+{% endfor %}{% endif %}
+{% set settings_on = hubm.active or (path.startswith(('/connections', '/accounts', '/ui-new')) and not path.startswith('/connections/points')) %}
+{% if hubm.first %}<nav class="sb-group sb-under"><a class="sb-link{% if settings_on %} is-active{% endif %}" href="{{ hubm.first }}">{{ icon("sliders") }}Настройки (общие)</a></nav>{% endif %}{# «Настройки», «Настройки заказов», «Пользователи», «Подключения», «Новый вид» — its menu inside (settings_hub) #}
 <nav class="sb-group"><a class="sb-link{% if path.startswith('/whats-new') %} is-active{% endif %}" href="/whats-new">{{ icon("sparkle") }}Что нового{% if whatsnew_dot() %}<span class="wn-dot" title="Есть новое"><span class="sr-only">есть новое</span></span>{% endif %}</a></nav>{# every role (routes_whatsnew) #}
-{% set wa = work_as_menu() %}{% if wa %}<details class="as-point"><summary class="sb-link" title="Работать как …">{{ icon("users") }}Работать как … ▾</summary>
-<div class="as-point-pop">{% include "_work_as_list.html" %}</div></details>{% endif %}
 {% set me = current_user() %}
 <div class="sb-foot">{{ icon("lock", "i-sm") }}{% if me.acting == "driver" %}<span>{{ me.acting_name }}</span>{% else %}<a href="/account/password" title="Свой пароль">{{ me.display_name or (me.login if me.login != config.AUTHOR else "Администратор") }}</a>{% endif %}
 <form method="post" action="/tour/again" class="inline ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Пройти обзор заново" aria-label="Пройти обзор заново" data-tour="again">{{ icon("info") }}</button></form>
@@ -101,7 +85,8 @@
 <main class="main">
 <div class="topbar">{% if current_user().role != "point" %}<button type="button" class="mnav-btn" data-mnav aria-label="Меню" aria-expanded="false" aria-controls="sidebar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>{% endif %}{# the menu of a phone (office-mobile.css): hidden on a computer, never a point's #}{% if current_user().role not in ("point", "client", "driver") %}<form class="navq" action="/search" method="get" role="search" data-navq>{# «Найти» (Ctrl+K, the owner 2026-12-23): the places of the panel (nav_catalog) and the data (/search); without the script Enter opens /search #}
 <input class="input navq-in" type="search" name="q" value="{{ request.args.get('q', '') if request.path == '/search' else '' }}" placeholder="Найти: заказ, клиент, раздел…" aria-label="Найти в панели" autocomplete="off" enterkeyhint="search" maxlength="100" data-navq-in><kbd class="navq-kbd" aria-hidden="true">Ctrl K</kbd>
-<div class="navq-drop" hidden data-navq-drop></div></form>{% endif %}{% if can("alerts") %}<div class="bell" id="bell">
+<div class="navq-drop" hidden data-navq-drop></div></form>{% endif %}{% set wa = work_as_menu() %}{% if wa %}<details class="as-point"><summary class="as-point-btn" title="Работать как …">{{ icon("users") }}<span class="as-point-lbl">Работать как … ▾</span></summary>{# in the top bar since the menu of seven sections (2026-12-23); was at the foot of the menu #}
+<div class="as-point-pop">{% include "_work_as_list.html" %}</div></details>{% endif %}{% if can("alerts") %}<div class="bell" id="bell">
 <button type="button" class="bell-btn" id="bell-btn" aria-label="Уведомления" aria-haspopup="dialog" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>{% set bell_n = nav.alerts or 0 %}<span class="bell-badge{{ ' bell-badge--red' if nav.alerts_red else '' }}" id="bell-badge" aria-hidden="true"{% if not bell_n %} hidden{% endif %}>{{ bell_n if bell_n < 100 else "99+" }}</span></button>{# the number on the bell (the owner 2026-12-04; was in the menu only, П5 of 2026-11-08): the rows of «Уведомления», as the menu counts; tasks keep their own counter in «Задачи». 0: no badge #}
 <div class="bell-pop" id="bell-pop" role="dialog" aria-label="Уведомления" hidden>
 <div class="bell-head"><strong>Уведомления</strong><button type="button" class="bell-close" id="bell-close" aria-label="Закрыть">{{ icon("x") }}</button></div>
@@ -131,7 +116,7 @@
 {% if hubm.active %}<div class="st" data-settings-hub>
 <nav class="snav" aria-label="Разделы настроек">
 <div class="seg">{% for d in hubm.directions %}<a href="{{ d.href }}"{% if d.on %} class="on" aria-current="true"{% endif %}>{{ d.title }}</a>{% endfor %}</div>
-{% for heading, items in hubm.groups %}{% if heading %}<div class="h">{{ heading }}</div>{% endif %}{% for it in items %}<a class="i{% if it.key == hubm.active.key %} on{% endif %}" href="{{ it.href }}"{% if it.key == hubm.active.key %} aria-current="page"{% endif %}{% if it.outside %} title="Отдельный пункт меню: ключи и пароли"{% endif %}>{{ it.title }}{% if it.outside %}<span class="snav-out" aria-hidden="true">↗</span>{% endif %}</a>{% endfor %}{% endfor %}
+{% for heading, items in hubm.groups %}{% if heading %}<div class="h">{{ heading }}</div>{% endif %}{% for it in items %}<a class="i{% if it.key == hubm.active.key %} on{% endif %}" href="{{ it.href }}"{% if it.key == hubm.active.key %} aria-current="page"{% endif %}{% if it.outside %} title="Открывается отдельной страницей"{% endif %}>{{ it.title }}{% if it.outside %}<span class="snav-out" aria-hidden="true">↗</span>{% endif %}</a>{% endfor %}{% endfor %}
 </nav>
 <div class="st-main">
 <form class="st-search" action="/settings/search" method="get" role="search" data-hub-search><input class="input" type="search" name="q" value="{{ request.args.get('q', '') if request.path == '/settings/search' else '' }}" placeholder="Поиск по всем настройкам" aria-label="Поиск по всем настройкам" autocomplete="off" data-hub-q><div class="st-drop" hidden data-hub-drop></div></form>

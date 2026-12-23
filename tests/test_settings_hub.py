@@ -269,8 +269,8 @@ def test_one_item_in_the_menu_and_the_two_directions_inside(tmp_path):
     client = client_of(app, "owner")
     html = client.get("/orders/settings").get_data(as_text=True)
     side = _menu(html)
-    assert side.count(">Настройки</a>") == 1 and "Настройки заказов" not in side and ">Пользователи</a>" not in side
-    assert 'href="/connections"' in side                                   # «Подключения» stay a separate item
+    assert side.count(">Настройки (общие)</a>") == 1 and "Настройки заказов" not in side and ">Пользователи</a>" not in side
+    assert 'href="/connections"' not in side                               # «Подключения»: inside «Настройки (общие)» since 2026-12-23 (below)
     links = _hub_links(html)
     assert "/settings" in links and "/settings/roles" not in links         # the direction «Заказы и продажи» is open: its groups only
     assert {"/orders/settings", "/orders/settings/fields", "/orders/templates", "/settings/channels", "/b2b/programs"} <= set(links)

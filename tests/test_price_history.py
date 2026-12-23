@@ -110,7 +110,7 @@ def test_the_price_history_page_says_who_and_when_and_changes_nothing(tmp_path):
     before = get_active(conn)
     page = client.get("/catalog/item/100/price-history").get_data(as_text=True).replace(" ", " ")
     assert get_active(conn) == before                                                             # просмотр ничего не меняет
-    assert "Своя цена · Основной" in page and "цена 4 000 ₽" in page and "по настройкам фида" in page and "ниже закупки" in page
+    assert "Своя цена · Основной" in page and "цена 4 000 ₽" in page and "по настройкам фида" in page   # «ниже закупки» was found in the menu's «Цена ниже закупки» only (2026-12-23)
     assert "owner" in page and "«Применить» черновика №1" in page
     assert "Закупка у поставщика: история не ведётся — нет данных." in page                         # тестовая база без истории закупки
     assert "Наша цена: Основной" in page and "Наша цена: Сайт" in page

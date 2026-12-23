@@ -1,14 +1,17 @@
 """The one description of the panel's places (the owner 2026-12-23, the navigation, step 2): every page and action of the office with its
 title, address, who may open it, the words the search knows it by and its former names. The search «Найти» (Ctrl+K) reads it now; the
-renamings (step 3) and the new menu of seven sections (step 4) are to be built from it, so it is not the search's own list.
+renamings (step 3) and the menu of seven sections (step 4) are built from it, so it is not the search's own list.
 
 The settings stay described in settings_hub.ITEMS / INSIDE (its menu inside reads them); `entries()` gives them too, as the kind «setting».
+
+The office's menu (step 4) is built from here too: SECTIONS put the places in its seven sections, `menu()` gives what base.html draws.
 
 A place is shown only to who may open it: the right of its route (settings_hub.opens — the tables of common.check_access) and the place's
 own check (the same as the menu of base.html: «Финансы» the owner and the partner with «деньги», «Изменения цен» the owner…). The panels of a
 point, a driver and a client are not touched: nothing here for them."""
 from __future__ import annotations
 
+from flask import g, request
 from urllib.parse import urlencode
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
@@ -17,7 +20,7 @@ from .common import AS_POINT_PAGES, AS_POINT_ROLES, NEEDS, OPEN, can, current_us
 
 KINDS = (("action", "Действия"), ("page", "Страницы"), ("setting", "Настройки"))
 
-# the sections of the new menu (the owner 2026-12-23, plans/2026-12-23-nav-inventory.md §2.1): where a place is to stand in step 4
+# the sections of the menu (the owner 2026-12-23, plans/2026-12-23-nav-inventory.md §2.1)
 MENU = {"home": "Главная", "sales": "Продажи и клиенты", "orders": "Заказы и доставка", "goods": "Товар и цены", "stock": "Склад и точки",
         "money": "Деньги и отчёты", "team": "Задачи и команда", "general": "Настройки"}
 
@@ -99,8 +102,8 @@ def _bulk() -> bool:
 
 ORDER = "Карточка заказа"
 DEALS = "Карточка заказа → Деньги"
-FIN = "Аналитика → Финансы"
-FIN_MONEY = FIN + " → Деньги"
+FIN = "Деньги и отчёты"
+FIN_MONEY = FIN
 
 PLACES: Tuple[Place, ...] = (
     # --- actions: what is done, not where it lies ----------------------------------------------------------------------------------
@@ -110,7 +113,7 @@ PLACES: Tuple[Place, ...] = (
           "возврат денег вернуть деньги отказ возврат предоплаты вернули клиенту"),
     Place("act_rest", "action", "Получили остаток от клиента", "/orders", ORDER + " → Выдано", "orders", _orders_edit,
           "остаток доплата при выдаче выдано деньги оплачено оплатили оплата сама когда точка выдала"),
-    Place("act_new_order", "action", "Новый заказ", "/orders/new", "Продажи → Заказы", "orders", _orders_edit,
+    Place("act_new_order", "action", "Новый заказ", "/orders/new", "Заказы и доставка → Заказы", "orders", _orders_edit,
           "создать заказ оформить заказ добавить заказ"),
     Place("act_webmim", "action", "Оформить в WebMIM", "/orders", ORDER + " → WebMIM", "orders", _orders_edit,
           "mim вебмим поставщик заказать у поставщика оформить у поставщика"),
@@ -118,17 +121,17 @@ PLACES: Tuple[Place, ...] = (
           "выдал часть получил частично невыкуп отмена возврат завершить заказ"),
     Place("act_merge", "action", "Объединить или разъединить заказы", "/orders", ORDER, "orders", _orders_edit,
           "объединить разъединить склеить заказы"),
-    Place("act_bulk", "action", "Закрыть заказы разом", "/orders/bulk", "Продажи → Заказы → Ещё", "orders", _bulk,
+    Place("act_bulk", "action", "Закрыть заказы разом", "/orders/bulk", "Заказы и доставка → Заказы → Ещё", "orders", _bulk,
           "массово закрыть много заказов разом"),
-    Place("act_cleanup", "action", "Убрать пустые карточки", "/orders/cleanup", "Продажи → Заказы", "orders", _bulk,
+    Place("act_cleanup", "action", "Убрать пустые карточки", "/orders/cleanup", "Заказы и доставка → Заказы", "orders", _bulk,
           "пустые карточки очистить удалить пустые"),
-    Place("act_km_mark", "action", "Отметить списание КМ", "/orders/km-mark", "Продажи → Заказы → Ещё", "orders", _km,
+    Place("act_km_mark", "action", "Отметить списание КМ", "/orders/km-mark", "Заказы и доставка → Заказы → Ещё", "orders", _km,
           "маркировка коды списать км честный знак"),
-    Place("act_sale", "action", "Распродажа поставщика", "/prices/sale", "Товар и фид → Изменения цен → Распродажа", "goods", _owner,
+    Place("act_sale", "action", "Распродажа поставщика", "/prices/sale", "Товар и цены → Изменения цен → Распродажа", "goods", _owner,
           "распродажа скидка поставщика акция пока есть остаток"),
-    Place("act_prices_bulk", "action", "Массовая правка цен", "/prices/bulk", "Товар и фид → Изменения цен", "goods", _owner,
+    Place("act_prices_bulk", "action", "Массовая правка цен", "/prices/bulk", "Товар и цены → Изменения цен", "goods", _owner,
           "своя цена массово поменять цены много цен"),
-    Place("act_work_as", "action", "Работать как …", "/work-as", "Меню, внизу", "general", _yes,
+    Place("act_work_as", "action", "Работать как …", "/work-as", "Вверху, рядом с колокольчиком", "general", _yes,
           "войти как точка клиент b2b водитель за другого посмотреть глазами"),
     Place("act_feed", "action", "Обновить фид", "/feed/update", "Главная", "goods", _yes,
           "фид обновить авито выгрузить сейчас"),
@@ -156,19 +159,19 @@ PLACES: Tuple[Place, ...] = (
           "b2b шиномонтаж мастера оптовые партнёры клиенты b2b", ("B2B",)),
     Place("b2b_requests", "page", "Заявки B2B", "/b2b/requests", "Продажи → B2B → Заявки", "sales", lambda: can("users"),
           "заявки b2b новые клиенты стать партнёром"),
-    Place("b2b_points", "page", "Пункты B2B-партнёров", "/b2b", "Продажи → B2B → карточка клиента → «Как работает»", "sales",
+    Place("b2b_points", "page", "Пункты B2B-партнёров", "/b2b", "Продажи и клиенты → Клиенты B2B → карточка клиента → «Как работает»", "sales",
           lambda: can("users"), "b2b партнёр раздаёт наши заказы вознаграждение за шину наличные покупателей у партнёра",
           ("Пункт выдачи B2B",)),
     Place("b2b_referrals", "page", "Передачи клиентов B2B", "/b2b/referrals", "Продажи → B2B → Передачи", "sales", lambda: can("users"),
           "передаёт клиентов бонус за клиента"),
-    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Продажи → B2B → Аналитика", "money", lambda: can("users"),
+    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Продажи и клиенты → Клиенты B2B → Аналитика", "money", lambda: can("users"),
           "отчёт b2b продажи клиентов"),
     Place("shares", "page", "Ссылки для клиентов", "/shares", "Продажи", "sales", lambda: can("chats"),
           "ссылка подборка поделиться отправить клиенту"),
     Place("tasks", "page", "Задачи", "/tasks", "Организация", "team", _orders, "задачи дела напоминания поручения"),
     Place("calendar", "page", "Календарь", "/calendar", "Организация", "team", _orders, "календарь сроки дни"),
     Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы"),
-    Place("alerts", "page", "Уведомления", "/alerts", "Организация (и колокольчик)", "team", lambda: can("alerts"),
+    Place("alerts", "page", "Уведомления", "/alerts", "Колокольчик вверху", "team", lambda: can("alerts"),
           "уведомления тревоги колокольчик"),
     Place("km", "page", "Списание КМ", "/orders/km", "Организация", "orders", lambda: _orders() and _km(),
           "маркировка коды км честный знак списание файлы"),
@@ -181,6 +184,8 @@ PLACES: Tuple[Place, ...] = (
           "фото картинки сгенерировать изображения", ("Генерация",)),
     Place("feeds", "page", "Фиды Авито", "/feeds", "Товар и фид → Фиды", "goods", lambda: can("catalog"),
           "фид авито объявления история выгрузки", ("Фиды",)),
+    Place("our_points", "page", "Наши точки", "/connections/points", "Склад и точки", "stock", _yes,
+          "точки адреса наши точки шиномонтаж", ("Точки выдачи",)),   # «выдачи» only in the former name: shown «было: …»
     Place("oth", "page", "На ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
           "отх ответственное хранение на точке возврат поставщику"),
     Place("stock", "page", "Остатки по местам", "/stock", "Товар и фид", "stock", lambda: can("catalog"),
@@ -192,7 +197,7 @@ PLACES: Tuple[Place, ...] = (
     Place("analytics", "page", "Продажи и воронка", "/analytics", "Аналитика", "money", lambda: can("home"),
           "аналитика продажи воронка конверсия"),
     Place("dashboard", "page", "Дашборд", "/dashboard", "Аналитика", "money", _finance, "дашборд цифры план месяца оборот"),
-    Place("dashboard_plan", "page", "План месяца", "/dashboard/plan", "Аналитика → Дашборд → План", "money", _finance,
+    Place("dashboard_plan", "page", "План месяца", "/dashboard/plan", "Деньги и отчёты → Дашборд → План", "money", _finance,
           "план оборот цель месяца"),
     Place("economics", "page", "Юнит-экономика", "/economics", "Аналитика", "money", _analytics_money,
           "юнит экономика маржа прибыль условия поставщика"),
@@ -201,7 +206,7 @@ PLACES: Tuple[Place, ...] = (
     Place("orders_report", "page", "Отчёт по заказам", "/orders/report", "Аналитика", "money", _analytics_money, "отчёт заказы выгрузка"),
     Place("payouts", "page", "Выплаты точкам", "/points/payouts", "Аналитика", "money", _analytics_money,
           "выплаты точкам к выплате расчёт с точками начисления снятия с кассы корректировки", ("Пункты выдачи",)),
-    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Аналитика → Выплаты точкам", "money", _analytics_money,
+    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Деньги и отчёты → Выплаты точкам", "money", _analytics_money,
           "точки аналитика выдачи по точкам"),
     Place("money_cash", "page", "Касса и долги", "/finance/money", FIN_MONEY, "money", _finance,
           "касса долги деньги наличные кошельки остаток денег", ("Финансы",)),
@@ -209,18 +214,84 @@ PLACES: Tuple[Place, ...] = (
           "ддс движение денег приход расход кошельки"),
     Place("money_card", "page", "Получено на карту", "/finance/money/card", FIN_MONEY, "money", _finance,
           "перевели на карту оплата на карту оплатили оплачено деньги пришли поступления"),
-    Place("money_recipients", "page", "Получатели денег", "/finance/money/dds?v=opens#recipients", FIN_MONEY + " → ДДС", "money", _finance,
+    Place("money_recipients", "page", "Получатели денег", "/finance/money/dds?v=opens#recipients", FIN + " → Движение денег (ДДС)", "money", _finance,
           "кто получил получатель предоплата принять деньги партнёр водитель точка кошелёк"),
-    Place("money_ops", "page", "Операции", "/finance/ledger", FIN, "money", _finance, "операции проводки журнал денег"),
+    Place("money_ops", "page", "Операции", "/finance/ledger", FIN + " → Движение денег (ДДС)", "money", _finance, "операции проводки журнал денег"),
     Place("money_expenses", "page", "Расходы", "/finance", FIN, "money", _finance, "расходы траты затраты бензин аренда"),
     Place("money_split", "page", "Деление прибыли", "/finance/split", FIN, "money", _finance, "деление прибыли доли партнёров закрыть период"),
     Place("money_split_settings", "page", "Доли в делении прибыли", "/finance/split/settings", FIN + " → Деление прибыли → Настройки", "money",
           _finance, "доли проценты партнёров настройки деления"),
     Place("money_report", "page", "Отчёт за период", "/finance/report", FIN, "money", _finance, "отчёт за период итоги месяца акт"),
-    Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN, "money", _finance, "файл расчёт выгрузка mim"),
-    Place("ui_new", "page", "Новый вид", "/ui-new", "Настройка", "general", lambda: can("setup"), "внешний вид стиль оформление", ()),
+    Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN + " → Деление прибыли", "money", _finance, "файл расчёт выгрузка mim"),
+    Place("ui_new", "page", "Новый вид", "/ui-new", "Настройки", "general", lambda: can("setup"), "внешний вид стиль оформление", ()),
     Place("whatsnew", "page", "Что нового", "/whats-new", "Меню, внизу", "general", _yes, "новости обновления что нового тур"),
 )
+
+
+# the office's menu (the owner 2026-12-23, step 4; the mockup plans/2026-12-23-nav-mockup.html): the sections in order and their items —
+# the key of a place of PLACES, the menu's own short name ("" — the place's title), the icon (_ui.html ICONS), the other paths the item is
+# lit on (its own address always). An item stands in the menu when the person may open it (visible); an empty section is not drawn.
+# «Главная» is one link above the sections; «Настройки (общие)» and «Что нового» stand under them (base.html).
+SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], ...] = (
+    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("clients", "", "users", ()),
+               ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
+               ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
+    ("orders", (("orders", "", "clipboard", ()), ("orders_inbox", "Входящие", "inbox", ()), ("deliveries", "", "send", ()),
+                ("orders_webmim", "", "refresh", ()), ("supplier_mail", "", "send", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
+                ("km", "", "check", ("/orders/km-mark",)), ("orders_deleted", "", "x-circle", ()))),
+    ("goods", (("catalog", "", "tire", ("/draft", "/publish")), ("new", "", "sparkle", ()), ("mappings", "", "link", ("/pairs",)),
+               ("act_prices_bulk", "Своя цена", "edit", ()), ("act_sale", "Распродажи", "arrow-down", ()),
+               ("prices_changes", "", "arrow-up", ("/prices",)), ("own_below", "Ниже закупки", "warn", ()),
+               ("photos", "", "image", ("/photos",)), ("feeds", "", "upload", ()))),
+    ("stock", (("stock", "", "layers", ()), ("oth", "", "undo", ()), ("our_points", "", "home", ()))),
+    ("money", (("money_cash", "", "report", ("/finance/money",)), ("money_card", "", "download", ("/finance/card",)),
+               ("money_dds", "", "list", ("/finance/ledger",)), ("money_expenses", "", "minus-circle", ()),
+               ("payouts", "", "layers", ()), ("money_split", "", "users", ("/finance/file",)), ("money_report", "", "report", ()),
+               ("dashboard", "", "chart", ()), ("analytics", "", "arrow-up", ()), ("economics", "", "chart", ()),
+               ("ads", "Реклама", "chart", ()), ("orders_report", "", "report", ()))),
+    ("team", (("tasks", "", "check", ()), ("calendar", "", "calendar", ()), ("team", "", "chat", ()))),
+)
+BY_KEY = {p.key: p for p in PLACES}
+IN_MENU = {key: section for section, items in SECTIONS for key, _, _, _ in items}
+assert set(IN_MENU) <= set(BY_KEY), "an item of the menu that is not a place"
+
+
+def _lit(path: str, pattern: str) -> int:
+    """How well the path falls under the item's address (its length; 0 — not): the address itself or a page under it."""
+    pattern = pattern.split("?", 1)[0].split("#", 1)[0].rstrip("/") or "/"
+    if pattern == "/":
+        return 1 if path == "/" else 0
+    return len(pattern) if path == pattern or path.startswith(pattern + "/") else 0
+
+
+def menu() -> List[dict]:
+    """Once a request: the sections of the office's menu this person sees, [{key, title, links: [{key, title, href, icon, on}], on}];
+    the item of this page lit — the longest address it falls under; none on a page of «Настройки» (its own item lights there)."""
+    cached = getattr(g, "_nav_menu", None)
+    if cached is not None:
+        return cached
+    path, out = request.path, []
+    settings_page = bool(settings_hub.hub().get("active"))
+    best, lit = 0, None
+    for section, items in SECTIONS:
+        shown = []
+        for key, short, icon, also in items:
+            place = BY_KEY[key]
+            if not visible(place):
+                continue
+            item = {"key": key, "title": short or place.title, "href": place.href, "icon": icon, "on": False}
+            score = 0 if settings_page else max(_lit(path, pattern) for pattern in (place.href,) + also)
+            if score > best:
+                best, lit = score, item
+            shown.append(item)
+        if shown:
+            out.append({"key": section, "title": MENU[section], "links": shown, "on": False})
+    if lit:
+        lit["on"] = True
+        for section in out:
+            section["on"] = section["on"] or any(item is lit for item in section["links"])
+    g._nav_menu = out
+    return out
 
 
 def _endpoint(path: str) -> Optional[str]:
@@ -247,9 +318,13 @@ def visible(place: Place) -> bool:
 def entries() -> List[dict]:
     """Every place this person may open: [{key, kind, title, href, where, menu, words, old}] — the pages and the actions, then the
     settings (settings_hub.index: the items, what is inside them, the switches of «Модули»)."""
-    out = [{"key": p.key, "kind": p.kind, "title": p.title, "href": p.href, "where": p.where, "menu": p.menu, "words": p.words,
-            "old": list(p.old)} for p in PLACES if visible(p)]
+    # a place of the menu is shown where it stands in it; where it stood before is still found (its words)
+    out = [{"key": p.key, "kind": p.kind, "title": p.title, "href": p.href, "where": MENU[IN_MENU[p.key]] if p.key in IN_MENU else p.where,
+            "menu": p.menu, "words": p.words + (" " + p.where if p.key in IN_MENU else ""), "old": list(p.old)} for p in PLACES if visible(p)]
+    pages = {row["href"] for row in out}
     for row in settings_hub.index():
+        if row["href"] in pages:                             # «Наши точки»: a page of the menu, not a second line of the settings
+            continue
         out.append({"key": "", "kind": "setting", "title": row["title"], "href": row["href"], "where": "Настройки → " + row["where"],
                     "menu": "general", "words": row["words"], "old": list(SETTING_OLD.get(row["href"], ()))})
     return out
