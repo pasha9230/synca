@@ -723,7 +723,9 @@ def register(app) -> None:
                 linked = conn.execute("SELECT order_id FROM avito_chat WHERE id = ?", (chat_row,)).fetchone()
                 order_id = linked[0] if linked and linked[0] and linked[0] > 0 else None
                 card = conn.execute("SELECT point_id FROM order_card WHERE id = ?", (order_id,)).fetchone() if order_id is not None else None
-                if card is not None and card[0] != own_point() and order_id not in points.own_sales(conn, own_point()):
+                if card is not None and card[0] is not None and card[0] != own_point():
+                    raise orders.OrderError("Заказ №%d не вашей точки: отвязать от него чат нельзя." % order_id)
+                if card is not None and card[0] is None:
                     raise orders.OrderError("Заказ №%d ведёт менеджер: отвязать от него чат может только он." % order_id)
             deals.unlink_chat(conn, chat_row, local_iso(), author())
             flash("Чат отвязан. Автоматически он больше не привязывается.")
