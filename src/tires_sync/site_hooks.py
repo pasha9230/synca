@@ -65,6 +65,34 @@ def _outside(text: str) -> bool:
     return ip.is_global
 
 
+class InnerAddress(OSError):
+    """The name of the site's address leads inside our network (or is not found) at the moment of the send."""
+
+
+ANSWER_MAX = 64 * 1024                       # the site's answer is never read: only its status counts
+
+
+def pinned_transport(method: str, target: str, headers: dict, body: Optional[bytes], timeout: float = TIMEOUT):
+    """(status, headers, body) of the site's answer, sent to the address the name has NOW, checked public and then pinned (audit 2026-12-23):
+    a name that leads to 127.0.0.1 / 169.254.169.254, or changes to one between the check and the connection (DNS rebinding), is never
+    posted to; the certificate is still checked for the name; a redirect is never followed."""
+    import http.client
+    from .share_photos import PhotoError, _PinnedHTTPS, resolve_public
+    try:
+        host, port, path, ip = resolve_public(target)
+    except PhotoError:
+        raise InnerAddress("адрес вебхука не найден или ведёт во внутреннюю сеть") from None
+    connection = _PinnedHTTPS(host, port, ip, timeout)
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read(ANSWER_MAX)
+    except http.client.HTTPException as cut:
+        raise OSError("обрыв ответа сайта (%s)" % type(cut).__name__) from None
+    finally:
+        connection.close()
+
+
 def has_secret(conn) -> bool:
     return conn.execute("SELECT 1 FROM secret WHERE kind = ? AND owner_id = 0 AND name = ?", (SECRET_KIND, SECRET_NAME)).fetchone() is not None
 
