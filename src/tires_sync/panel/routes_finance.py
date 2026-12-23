@@ -143,6 +143,26 @@ def register(app) -> None:
         return order_prepay.rests(get_conn(), [card_id]).get(int(card_id))
     app.jinja_env.globals["prepay_rest"] = prepay_rest
 
+    def order_money(card_id, total):
+        """The block «Деньги» of the order's card (order_money.summary, read only); the money of the business for the owner and the partner."""
+        from .. import order_money as om
+        conn = get_conn()
+        money = current_user()["role"] in ROLES
+        info = om.summary(conn, card_id, total, money)
+        names = _names(conn)
+        info["prepay_by"] = names(info["prepay_by"]) if info["prepay_by"] else ""
+        info["prepay_receiver"] = ""
+        if money and info["prepay"] and info["prepay_way"] == "card":
+            from .. import order_prepay
+            receiver = order_prepay.get(conn, int(card_id))["receiver"]
+            info["prepay_receiver"] = names(receiver) if receiver else ""
+        if info["sale"]:
+            info["sale"]["by"] = names(info["sale"]["by"]) if info["sale"]["by"] else ""
+        for e in (info["b2b"] or {}).get("entries", []):
+            e["by"] = names(e["by"]) if e["by"] else ""
+        return info
+    app.jinja_env.globals["order_money"] = order_money
+
     def prepay_full(card_id):
         """Whole («Частичная оплата» not ticked, order_prepay) — for the window of those who do not choose the way (the operator, 2026-12-14)."""
         from .. import order_prepay
