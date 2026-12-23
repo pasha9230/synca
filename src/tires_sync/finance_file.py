@@ -121,9 +121,9 @@ def read_xlsx(data: bytes) -> dict:
         import openpyxl
     except ImportError:                                                 # pragma: no cover - a dependency of the project
         raise FileError("На сервере нет библиотеки openpyxl: файл не прочитать.")
-    from .km_files import unzip_too_big
-    if unzip_too_big(data):                                    # before openpyxl (audit 2026-12-23)
-        raise FileError("Файл распаковывается больше чем в 30 МБ: это не таблица выгрузки, файл не принят.")
+    from .km_files import TABLE_UNZIP_MAX, unzip_too_big
+    if unzip_too_big(data, TABLE_UNZIP_MAX):                                    # before openpyxl (audit 2026-12-23)
+        raise FileError("Файл распаковывается больше чем в 400 МБ: это не таблица выгрузки, файл не принят.")
     try:
         book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception:                                                   # zipfile, xml, openpyxl errors: not a table of Excel

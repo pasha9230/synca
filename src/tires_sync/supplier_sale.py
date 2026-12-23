@@ -67,9 +67,9 @@ def file_text(data: bytes, name: str) -> str:
     lower = str(name or "").lower()
     if lower.endswith((".xlsx", ".xlsm")):
         import io
-        from .km_files import unzip_too_big
-        if unzip_too_big(data):                                    # before openpyxl (audit 2026-12-23)
-            raise ValueError("Файл распаковывается больше чем в 30 МБ: это не таблица выгрузки, файл не принят.") from None
+        from .km_files import TABLE_UNZIP_MAX, unzip_too_big
+        if unzip_too_big(data, TABLE_UNZIP_MAX):                                    # before openpyxl (audit 2026-12-23)
+            raise ValueError("Файл распаковывается больше чем в 400 МБ: это не таблица выгрузки, файл не принят.") from None
         try:
             import openpyxl
             book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)

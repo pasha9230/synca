@@ -66,31 +66,67 @@ def _outside(text: str) -> bool:
 
 
 class InnerAddress(OSError):
-    """The name of the site's address leads inside our network (or is not found) at the moment of the send."""
+    """The name of the site's address leads inside our network at the moment of the send."""
+
+
+class NameNotFound(OSError):
+    """The name of the site's address is not found now (DNS): a network trouble, tried again later."""
 
 
 ANSWER_MAX = 64 * 1024                       # the site's answer is never read: only its status counts
+DNS_SECONDS = 5
+
+
+def _public_addresses(host: str, port: int) -> list:
+    """Every address of the name, each of the internet (one inner — none is used)."""
+    import concurrent.futures
+    import socket
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        found = pool.submit(socket.getaddrinfo, host, port, proto=socket.IPPROTO_TCP).result(timeout=DNS_SECONDS)
+    except (OSError, UnicodeError, concurrent.futures.TimeoutError):
+        raise NameNotFound("адрес вебхука не найден") from None
+    finally:
+        pool.shutdown(wait=False)
+    addresses = list(dict.fromkeys(info[4][0] for info in found))
+    if not addresses:
+        raise NameNotFound("адрес вебхука не найден")
+    if any(not ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+        raise InnerAddress("адрес вебхука ведёт во внутреннюю сеть")
+    return addresses
 
 
 def pinned_transport(method: str, target: str, headers: dict, body: Optional[bytes], timeout: float = TIMEOUT):
-    """(status, headers, body) of the site's answer, sent to the address the name has NOW, checked public and then pinned (audit 2026-12-23):
-    a name that leads to 127.0.0.1 / 169.254.169.254, or changes to one between the check and the connection (DNS rebinding), is never
-    posted to; the certificate is still checked for the name; a redirect is never followed."""
+    """(status, headers, body) of the site's answer, sent to an address the name has NOW, every one checked public and then pinned (audit
+    2026-12-23): a name that leads to 127.0.0.1 / 169.254.169.254, or changes to one between the check and the connection (DNS rebinding),
+    is never posted to; the addresses are tried in turn (IPv6 first without a route: the IPv4 one); the certificate is still checked for the
+    name; a redirect is never followed (its status is the answer)."""
     import http.client
-    from .share_photos import PhotoError, _PinnedHTTPS, resolve_public
-    try:
-        host, port, path, ip = resolve_public(target)
-    except PhotoError:
-        raise InnerAddress("адрес вебхука не найден или ведёт во внутреннюю сеть") from None
-    connection = _PinnedHTTPS(host, port, ip, timeout)
-    try:
-        connection.request(method, path, body=body, headers=headers)
-        response = connection.getresponse()
-        return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read(ANSWER_MAX)
-    except http.client.HTTPException as cut:
-        raise OSError("обрыв ответа сайта (%s)" % type(cut).__name__) from None
-    finally:
-        connection.close()
+    from .share_photos import _PinnedHTTPS
+    parts = urlsplit(target)
+    if parts.scheme != "https" or not parts.hostname or not _outside(target):
+        raise InnerAddress("адрес вебхука не внешний https")
+    port = parts.port or 443
+    path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+    sent = dict({"User-Agent": "tires-sync/1"}, **headers)
+    failure: Optional[OSError] = None
+    for ip in _public_addresses(parts.hostname, port):
+        connection = _PinnedHTTPS(parts.hostname, port, ip, timeout)
+        try:
+            connection.connect()
+        except OSError as err:                          # no route to this address: the next one
+            failure = err
+            connection.close()
+            continue
+        try:
+            connection.request(method, path, body=body, headers=sent)
+            response = connection.getresponse()
+            return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read(ANSWER_MAX)
+        except http.client.HTTPException as cut:
+            raise OSError("обрыв ответа сайта (%s)" % type(cut).__name__) from None
+        finally:
+            connection.close()
+    raise failure or OSError("адрес вебхука не отвечает")
 
 
 def has_secret(conn) -> bool:

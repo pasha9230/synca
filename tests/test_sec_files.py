@@ -40,8 +40,42 @@ def test_a_public_name_is_posted_to_the_address_it_was_checked_at(monkeypatch):
     assert seen == [("93.184.216.34", 8443)]
 
 
-def test_the_failure_of_an_inner_address_is_a_retry_of_the_event_not_a_send():
-    assert issubclass(site_hooks.InnerAddress, OSError)                                 # flush: «not HTTP» — the run stops, tried again later
+def test_the_addresses_are_tried_in_turn_and_a_missing_name_is_a_network_trouble(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:2800:220:1:248:1893:25c8:1946", port, 0, 0)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))])
+    seen = []
+
+    def connect(address, timeout=None, *a, **k):
+        seen.append(address[0])
+        raise OSError("no route")
+    monkeypatch.setattr(socket, "create_connection", connect)
+    with pytest.raises(OSError):
+        site_hooks.pinned_transport("POST", "https://site.example.com/hook", {}, b"{}")
+    assert seen == ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"]           # IPv6 without a route: the IPv4 one is tried
+
+    def nothing(*a, **k):
+        raise socket.gaierror("no such name")
+    monkeypatch.setattr(socket, "getaddrinfo", nothing)
+    with pytest.raises(site_hooks.NameNotFound):
+        site_hooks.pinned_transport("POST", "https://site.example.com/hook", {}, b"{}")
+
+
+def test_an_inner_address_leaves_the_event_waiting_for_a_retry_and_nothing_is_sent(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from tires_sync import store
+    from tires_sync.secretbox import SecretBox
+    conn = store.connect(tmp_path / "t.db")
+    box = SecretBox(Fernet.generate_key())
+    store.set_state(conn, site_hooks.URL_KEY, "https://site.example.com/hook")
+    site_hooks.issue_secret(conn, box, "2026-12-23T10:00:00", "o")
+    assert site_hooks.enqueue(conn, "catalog.changed", {}, "2026-12-23T10:00:00")
+    _names(monkeypatch, "169.254.169.254")
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: (_ for _ in ()).throw(AssertionError("connected")))
+    done = site_hooks.flush(conn, box, site_hooks.pinned_transport, "2026-12-23T10:01:00", lambda: 1700000000)
+    assert done == {"sent": 0, "failed": 0, "retry": 1}
+    assert conn.execute("SELECT status, attempts, last_error FROM site_outbox").fetchone() == ("pending", 1, "InnerAddress")
 
 
 def _bomb() -> bytes:
@@ -59,6 +93,7 @@ def _bomb() -> bytes:
 
 
 def test_a_zip_bomb_is_refused_by_every_reader_of_a_table_before_it_is_unpacked(monkeypatch):
+    monkeypatch.setattr(km_files, "TABLE_UNZIP_MAX", km_files.UNZIP_MAX)                   # the same check, a smaller bomb for the test
     bomb = _bomb()
     monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: (_ for _ in ()).throw(AssertionError("unpacked")))
     with pytest.raises(finance_file.FileError, match="распаковывается"):
@@ -75,3 +110,7 @@ def test_an_ordinary_table_and_a_non_zip_are_not_taken_for_a_bomb():
     plain = io.BytesIO()
     book.save(plain)
     assert not km_files.unzip_too_big(plain.getvalue()) and not km_files.unzip_too_big(b"not a zip")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:                       # a big real export of the money (60 MB unpacked)
+        dst.writestr("xl/worksheets/sheet1.xml", b"<row/>" * (10 * 1024 * 1024))
+    assert km_files.unzip_too_big(out.getvalue()) and not km_files.unzip_too_big(out.getvalue(), km_files.TABLE_UNZIP_MAX)
