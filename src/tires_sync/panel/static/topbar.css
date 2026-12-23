@@ -1,5 +1,24 @@
-/* The top bar: the bell and «Работать как точка» (no search field since 2026-11-08); the page of the search (search.html). */
+/* The top bar: «Найти» (Ctrl+K, nav_search.js, the owner 2026-12-23), the bell and «Работать как точка»; the page of the search (search.html). */
 .topbar{height:40px}
+.navq{position:relative;max-width:440px;margin:4px 64px 0 var(--s-5,20px)}
+.navq-in{width:100%;height:34px;padding-right:64px}
+.navq-kbd{position:absolute;right:8px;top:8px;font:600 11px/18px inherit;padding:0 6px;border:1px solid var(--gray-200,#EAECF0);border-radius:4px;color:var(--gray-500,#667085);background:var(--gray-50,#F9FAFB);pointer-events:none}
+.navq-in:focus+.navq-kbd{display:none}
+.navq-drop{position:absolute;left:0;right:0;top:calc(100% + 4px);min-width:320px;background:#fff;border:1px solid var(--gray-200,#EAECF0);border-radius:8px;box-shadow:0 12px 24px rgba(16,24,40,.14);z-index:60;padding:6px;max-height:70vh;overflow:auto;overscroll-behavior:contain}
+.navq-h{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--gray-400,#98A2B3);padding:8px 10px 2px}
+.navq-hit{display:block;padding:7px 10px;border-radius:6px;color:var(--gray-900,#101828);text-decoration:none}
+.navq-hit:hover,.navq-hit.is-on{background:var(--primary-50,#EFF8FF);text-decoration:none}
+.navq-hit b{display:block;font-weight:600}
+.navq-hit small{display:block;color:var(--gray-500,#667085);font-size:12px}
+.navq-none{padding:8px 10px;color:var(--gray-500,#667085)}
+.navq-all{display:block;padding:8px 10px;margin-top:4px;border-top:1px solid var(--gray-100,#F2F4F7);font-size:13px}
+@media (max-width:760px){
+  body.ofc .navq{order:1;flex:1 1 auto;min-width:0;max-width:none;margin:0}
+  body.ofc .navq-in{height:44px;font-size:16px;padding-right:12px}
+  body.ofc .navq-kbd{display:none}
+  body.ofc .navq-drop{position:fixed;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));min-width:0;max-height:calc(100vh - 120px)}
+  body.ofc .navq-hit,body.ofc .navq-all{min-height:44px;display:flex;flex-direction:column;justify-content:center}
+}
 /* the page of Enter */
 .search-group-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);margin-bottom:var(--s-2)}
 .search-group-head h2{margin:0;font-size:var(--fs-lg)}
