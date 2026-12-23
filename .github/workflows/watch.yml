@@ -3,7 +3,8 @@
 # публичные фиды live-аккаунтов не старше 3 часов, чаты читались за 15 минут).
 # Сбой: сообщение в Telegram через секреты репозитория TG_BOT_TOKEN и TG_CHAT_ID, тот же сбой не чаще раза в час,
 # после восстановления одно сообщение «снова в порядке». Без секретов только предупреждение в журнале, запуск не красный.
-# TG_CHAT_ID — один chat_id или несколько через запятую (каждому получателю то же сообщение; красный запуск — только если
+# TG_CHAT_ID — один chat_id или несколько через запятую; TG_CHAT_ID_2 (необязательный) — ещё получатели, не трогая первый
+# (каждому получателю то же сообщение; красный запуск — только если
 # не принял никто). Что именно сломано, панель говорит лишь тому, кто прислал заголовок X-Health-Key с ключом
 # PANEL_HEALTH_KEY (тот же в panel.env на сервере, аудит 23.12 п.9); без ключа — общий текст «панель сообщила о сбое».
 # Раз в 30 минут. Включено при открытии кода (2026-10-26).
@@ -39,6 +40,7 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}                      # один chat_id или несколько через запятую
+          TG_CHAT_ID_2: ${{ secrets.TG_CHAT_ID_2 }}                  # необязательный: ещё получатели (владелец), не трогая TG_CHAT_ID
           HEALTH_KEY: ${{ secrets.PANEL_HEALTH_KEY }}                # необязательный: с ним панель называет, что сломано
           URL: ${{ secrets.PANEL_HEALTH_URL }}                       # https://<панель>/health; секрет, не переменная: журналы публичного репозитория видны всем
           REPEAT_SECONDS: "3600"
@@ -80,12 +82,13 @@ jobs:
             fi
           fi
           send() {
-            if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            local all="${TG_CHAT_ID}${TG_CHAT_ID_2:+,${TG_CHAT_ID_2}}"   # local: send() runs twice per job (fault, recovery)
+            if [ -z "$TG_BOT_TOKEN" ] || [ -z "${all#,}" ]; then
               echo "::warning::Секреты TG_BOT_TOKEN и TG_CHAT_ID не заведены, сообщение не отправлено: $1"
               return 1
             fi
             took=0 refused=""
-            IFS=', ' read -r -a chats <<< "$(printf '%s' "$TG_CHAT_ID" | tr '\n\r' ',,')"     # commas, spaces or new lines
+            IFS=', ' read -r -a chats <<< "$(printf '%s' "$all" | tr '\n\r' ',,')"     # commas, spaces or new lines
             for chat in "${chats[@]}"; do
               [ -n "$chat" ] || continue
               sent=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \

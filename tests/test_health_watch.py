@@ -48,7 +48,7 @@ def watch(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
 
-    def run(code="200", body="ok\n", secrets=True, down=False, tg="200", now_shift=0, chat="42", key=""):
+    def run(code="200", body="ok\n", secrets=True, down=False, tg="200", now_shift=0, chat="42", key="", chat2=""):
         (tmp_path / "code").write_text(code)
         (tmp_path / "body").write_text(body)
         (tmp_path / "tg_code").write_text(tg)
@@ -67,7 +67,7 @@ def watch(tmp_path):
         output.write_text("")
         env = dict(os.environ, PATH="%s:%s" % (bindir, os.environ["PATH"]), FAKE_DIR=str(tmp_path), GITHUB_OUTPUT=str(output),
                    URL="https://panel.example.com/health", REPEAT_SECONDS="3600",
-                   TG_BOT_TOKEN="123:tok" if secrets else "", TG_CHAT_ID=chat if secrets else "", HEALTH_KEY=key)
+                   TG_BOT_TOKEN="123:tok" if secrets else "", TG_CHAT_ID=chat if secrets else "", TG_CHAT_ID_2=chat2, HEALTH_KEY=key)
         done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)], cwd=str(work), env=env,
                               capture_output=True, text=True, timeout=30)
         log = tmp_path / "telegram.log"
@@ -165,3 +165,12 @@ def test_one_chat_refusing_is_a_warning_when_another_took_it(watch, tmp_path):
 def test_all_chats_refusing_makes_the_run_red(watch):
     code, out, sent, changed = watch(code="503", body="fail db\n", chat="42,43", tg="401")
     assert code != 0 and len(sent) == 2 and "Telegram не принял сообщение (код 401 401)" in out
+
+
+def test_a_second_secret_adds_recipients_without_touching_the_first(watch):
+    """TG_CHAT_ID_2: the owner is added without reading or rewriting TG_CHAT_ID (a secret cannot be read back)."""
+    code, out, sent, changed = watch(code="503", body="fail db\n", chat="42", chat2="777")
+    assert code == 0 and len(sent) == 2
+    assert any("chat_id=42 " in line for line in sent) and any("chat_id=777 " in line for line in sent)
+    code, out, sent, changed = watch(chat="42", chat2="777")                       # recovery: once each, not doubled
+    assert len(sent) == 2 and all("снова в порядке" in line for line in sent)
