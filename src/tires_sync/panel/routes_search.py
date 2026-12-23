@@ -6,7 +6,7 @@ from flask import jsonify, redirect, render_template, request
 from .. import search, store, tochki_feed
 from ..catalog import resolve_brand
 from ..settings_store import get_active
-from . import service
+from . import nav_catalog, service
 from .common import current_user, get_conn, login_required, point_account
 from .routes_catalog import _gone_view
 from .routes_main import context
@@ -47,7 +47,14 @@ def register(app) -> None:
                 yield offer, info
 
     def answer(limit):
-        return search.run(get_conn(), request.args.get("q", ""), scope(), local_now().replace(tzinfo=None), positions, limit)
+        """The places of the panel first (nav_catalog: the actions, the pages, the settings the person may open — words only, not a
+        number nor a phone), then the data (tires_sync.search): one answer of the field «Найти» (the owner 2026-12-23)."""
+        q = request.args.get("q", "")
+        result = search.run(get_conn(), q, scope(), local_now().replace(tzinfo=None), positions, limit)
+        p = search.parse(q)
+        if p["kind"] == "text" and len(p["text"]) >= 2:
+            result["groups"] = nav_catalog.find(p["text"], limit) + result["groups"]
+        return result
 
     @app.route("/search.json")
     @login_required
