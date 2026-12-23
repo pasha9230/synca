@@ -56,8 +56,9 @@ def _setup() -> bool:                                       # «Каналы у�
     return can("setup")
 
 
-def _orders() -> bool:                                      # «Уведомления точек» (the block of «Уведомления»: who has «Заказы»)
-    return can("orders")
+def _orders() -> bool:                                      # «Уведомления точек» (the block of «Уведомления»: who has «Заказы», not of a point)
+    from .common import own_point
+    return can("orders") and own_point() is None
 
 
 def _km() -> bool:                                          # «Списание КМ» (nav_catalog: the menu's item)
@@ -336,7 +337,7 @@ def _hub() -> dict:
     seg = []
     if general:
         seg.append({"title": "Общие", "href": first, "on": section == GENERAL})
-    if any(r["key"] == "sections" for r in rows):
+    if any(r["key"] == "sections" for r in rows) and first != SECTIONS_HREF:
         seg.append({"title": "Разделы", "href": SECTIONS_HREF, "on": section != GENERAL})
     return {"active": active, "section": section, "section_title": TITLES[section], "groups": groups(own), "seg": seg,
             "crumb": "Общие" if section == GENERAL else TITLES[section] + " ⚙", "gear": "" if section == GENERAL else gear_href(section),

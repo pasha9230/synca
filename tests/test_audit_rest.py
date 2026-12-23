@@ -87,7 +87,7 @@ def test_no_search_on_top_and_no_templates_in_the_menu(tmp_path):
         assert 'id="topsearch"' not in page, url             # the bell has its number since 2026-12-04 (test_bell_clear)
         assert 'href="/orders/templates">' not in page.split("</aside>")[0], url   # «Шаблоны сообщений» is a tab of «Настройки заказов» (п. 19)
     menu = client.get("/orders/templates").get_data(as_text=True).split("</aside>")[0]
-    assert re.search(r'class="sb-link is-active" href="/settings"', menu)
+    assert re.search(r'class="sb-link sb-gear is-active" href="/settings/section/sales"', menu)   # «Продажи и клиенты» ⚙ (2026-12-23)
 
 
 def test_the_main_page_of_a_chats_manager_has_no_feed_and_no_line_to_a_closed_page(tmp_path):
@@ -108,11 +108,11 @@ def test_the_main_page_of_a_chats_manager_has_no_feed_and_no_line_to_a_closed_pa
 def test_the_templates_are_a_tab_of_the_order_settings_text_left_variables_right(tmp_path):
     app, client, tok, conn, account = setup(tmp_path)
     page = client.get("/orders/templates").get_data(as_text=True)
-    assert "<h1>Шаблоны клиенту" in page and 'href="/orders/settings">Воронки и этапы</a>' in page and "Шаблоны клиенту</a>" in page   # «Настройки» (2026-12-17)
+    assert "<h1>Шаблоны клиенту" in page and 'href="/b2b/terms">Условия по умолчанию</a>' in page and "Шаблоны клиенту</a>" in page   # «Продажи и клиенты» ⚙ (2026-12-23)
     assert page.count('class="tpl2-grid"') >= 5 and 'class="tpl-var" data-insert="{client_name}"' in page
     assert "<strong>Клиенту:" not in page and "<strong>Менеджеру:" not in page
     settings = client.get("/orders/settings").get_data(as_text=True)
-    assert "<h1>Воронки и этапы" in settings and 'href="/orders/templates">Шаблоны клиенту</a>' in settings
+    assert "<h1>Воронки и этапы" in settings and 'href="/orders/templates">Шаблоны клиенту</a>' not in settings   # another section's ⚙
 
 
 def test_the_catalog_tab_all_counts_what_is_found(tmp_path):
