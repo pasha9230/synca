@@ -34,10 +34,14 @@ body.wa-page{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,s
   .as-point-exit{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
   .as-point-item,.wa-line,.wa-group>summary,.wa-search input,.wa-go{min-height:44px}
 }
-/* as a client with «B2B» «смотреть» (common.view_only, the owner 2026-12-22): every form of a change shows «Только просмотр» in place of its
-   button; the view of the table and the way out stay. The server turns a press back anyway (check_access) */
+/* as a client with «B2B» «смотреть» (common.view_only, the owner 2026-12-22): the bar at the top says it once; every button of a change stays
+   where it is, greyed and not pressed (no word on each of them: on 375 px it was noise — 2026-12-23); the view of the table and the way
+   out stay. The server turns a press back anyway (check_access) */
 .as-ro-note{flex-basis:100%;font-weight:400;color:var(--gray-700,#344054)}
-.shop-ro form[method="post" i]:not([action="/shop/columns"]):not([action="/shop/filters-view"]):not([action="/as-point/stop"]) :is(button,input[type="submit" i]),
-.shop-ro [formaction]{display:none!important}
-.shop-ro form[method="post" i]:not([action="/shop/columns"]):not([action="/shop/filters-view"]):not([action="/as-point/stop"]) :is(input,select,textarea){pointer-events:none;opacity:.6}
-.shop-ro form[method="post" i]:not([action="/shop/columns"]):not([action="/shop/filters-view"]):not([action="/as-point/stop"])::after{content:"Только просмотр";display:inline-block;padding:4px 0;color:var(--gray-500,#667085);font-size:13px;font-weight:400}
+.shop-ro form[method="post" i]:not([action="/shop/columns"]):not([action="/shop/filters-view"]):not([action="/as-point/stop"]):not([action="/logout"]) :is(button,input[type="submit" i]),
+.shop-ro [formaction]{opacity:.4;filter:grayscale(1);pointer-events:none;cursor:not-allowed;box-shadow:none}
+.shop-ro form[method="post" i]:not([action="/shop/columns"]):not([action="/shop/filters-view"]):not([action="/as-point/stop"]):not([action="/logout"]) :is(input,select,textarea){pointer-events:none;opacity:.6}
+@media (max-width:720px){
+  .shop .as-point-bar{font-size:14px;line-height:1.35;column-gap:4px;row-gap:0}
+  .shop .as-ro-note{font-size:13px;padding-bottom:6px}
+}
