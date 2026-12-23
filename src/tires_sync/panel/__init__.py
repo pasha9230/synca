@@ -46,15 +46,47 @@ MOSCOW_AUDIT = frozenset({
 
 
 def _handovers_new(conn) -> int:
-    """«Переданные точками»: the requests nobody of the office took yet (the item of the menu lights with them; chat_handover.counts)."""
+    """«Переданные точками»: the requests nobody of the office took yet (the item of the menu lights with them; chat_handover.counts).
+    Counted once per request (common.once): the menu and «Главная» show the same number."""
+    from .common import once
     try:
         from .. import chat_handover
-        return chat_handover.counts(conn)["new"]
+        return once("handovers_new", lambda: chat_handover.counts(conn)["new"])
     except Exception:                                                  # noqa: BLE001 - a counter is never worth the page
         return 0
 
 
+def tasks_counter(conn, login: str, author: str, point: bool, as_point=None) -> dict:
+    """The number of «Задачи» (tasks.counter: mine, late or due today), once per request for the same person and view (common.once)."""
+    from .. import order_notify, tasks
+    from .common import once
+    from .routes_orders import local_iso
+    task_login = order_notify.task_login(conn, login, author)
+    return once(("tasks", task_login, point, as_point),
+                lambda: tasks.counter(conn, task_login, order_notify.get_owner_login(conn), local_iso(), point, as_point=as_point))
+
+
+def b2b_new(conn) -> int:
+    """The new B2B orders (b2b_orders.fresh) of «Заказы» in the menu and of «Главная», once per request (common.once)."""
+    from .. import b2b_orders
+    from .common import once
+    return once("b2b_new", lambda: len(b2b_orders.fresh(conn)))
+
+
+def b2b_requests(conn) -> int:
+    """The B2B requests waiting (b2b_clients.pending_count) of «B2B» in the menu and of «Главная», once per request (common.once)."""
+    from .. import b2b_clients
+    from .common import once
+    return once("b2b_requests", lambda: b2b_clients.pending_count(conn))
+
+
 def _chat_wait(conn) -> int:
+    """The menu counter of «Чаты», counted once per request (common.once): the menu and «Главная» show the same number."""
+    from .common import once
+    return once("chat_wait", lambda: _chat_wait_count(conn))
+
+
+def _chat_wait_count(conn) -> int:
     """The menu counter of «Чаты»: «Ждут ответа» (chats.waiting, the same as the filter of the chats; п. 7 of the audit, 2026-11-08) — the
     whole panel's but the points' accounts (the owner 2026-10-26); for the manager of a point, the chats of its account only (none without one)."""
     from flask import g
@@ -313,45 +345,45 @@ def create_app(config: dict) -> Flask:
 
         def _load(self):
             if self._data is None:
-                from .common import get_conn
-                from .. import chats as chats_store, staging, store
-                conn = get_conn()
-                staged = staging.summary(conn)
-                pairs = store.get_state(conn, "nav_pending_pairs")
-                if pairs is None:
-                    from .routes_main import context
-                    from . import service
-                    try:
-                        _, settings, parsed, ref = context(app)
-                        pairs = str(service.unmatched_models(conn, parsed, ref)[0])
-                        store.set_state(conn, "nav_pending_pairs", pairs)
-                    except Exception:
-                        pairs = "0"
-                from .service import draft_rev
-                self._data = {
-                    "staged": staged["count"] if not staged["stale"] else 0, "stale": staged["stale"],
-                    "draft_id": staged["draft_id"], "rev": draft_rev(staged["changes"]),
-                    "new_count": _visible_new_count(conn),
-                    "pending_pairs": int(pairs) if pairs.isdigit() else 0,
-                    "chat_wait": _chat_wait(conn), "handovers_new": _handovers_new(conn)}
-                from flask import session
-                from .routes_alerts import nav_counts
-                self._data.update(nav_counts(conn, session["user"]))
-                from .. import order_notify, tasks
-                from .common import current_user, own_point
-                from .routes_orders import local_iso
-                counted = tasks.counter(conn, order_notify.task_login(conn, session["user"], app.config["AUTHOR"]),
-                                        order_notify.get_owner_login(conn), local_iso(), own_point() is not None,
-                                        as_point=current_user()["as_point"])
-                self._data.update(tasks=counted["count"], tasks_late=counted["late"])
-                self._data["b2b_new"] = 0                                  # «Заказы»: the new B2B orders (b2b_orders, 2026-12-07); the office only
-                if own_point() is None and current_user()["role"] not in ("point", "client"):
-                    try:
-                        from .. import b2b_orders
-                        self._data["b2b_new"] = len(b2b_orders.fresh(conn))
-                    except Exception:                              # noqa: BLE001 - the menu must stay
-                        logging.getLogger(__name__).exception("the count of the new B2B orders failed")
+                from .common import once
+                self._data = once("nav", self._count)                 # one LazyNav per render_template: the numbers once per request
             return self._data
+
+        def _count(self):
+            from .common import get_conn
+            from .. import chats as chats_store, staging, store
+            conn = get_conn()
+            staged = staging.summary(conn)
+            pairs = store.get_state(conn, "nav_pending_pairs")
+            if pairs is None:
+                from .routes_main import context
+                from . import service
+                try:
+                    _, settings, parsed, ref = context(app)
+                    pairs = str(service.unmatched_models(conn, parsed, ref)[0])
+                    store.set_state(conn, "nav_pending_pairs", pairs)
+                except Exception:
+                    pairs = "0"
+            from .service import draft_rev
+            data = {
+                "staged": staged["count"] if not staged["stale"] else 0, "stale": staged["stale"],
+                "draft_id": staged["draft_id"], "rev": draft_rev(staged["changes"]),
+                "new_count": _visible_new_count(conn),
+                "pending_pairs": int(pairs) if pairs.isdigit() else 0,
+                "chat_wait": _chat_wait(conn), "handovers_new": _handovers_new(conn)}
+            from flask import session
+            from .routes_alerts import nav_counts
+            data.update(nav_counts(conn, session["user"]))
+            from .common import current_user, own_point
+            counted = tasks_counter(conn, session["user"], app.config["AUTHOR"], own_point() is not None, current_user()["as_point"])
+            data.update(tasks=counted["count"], tasks_late=counted["late"])
+            data["b2b_new"] = 0                                  # «Заказы»: the new B2B orders (b2b_orders, 2026-12-07); the office only
+            if own_point() is None and current_user()["role"] not in ("point", "client"):
+                try:
+                    data["b2b_new"] = b2b_new(conn)
+                except Exception:                              # noqa: BLE001 - the menu must stay
+                    logging.getLogger(__name__).exception("the count of the new B2B orders failed")
+            return data
 
         def __getattr__(self, name):
             return self._load().get(name)

@@ -835,6 +835,19 @@ def drop_session(why: str = "signed_out") -> None:
     session.clear()
 
 
+def once(key, compute):
+    """A counter of the menu, the phone's bar and «Главная» counted once per request (2026-12-23): kept with this request only (its
+    environ, not flask.g, which an app context of a test may share between requests), so the next request counts afresh; a failure is
+    not kept (the caller has its own fallback). Outside a request it is simply computed."""
+    from flask import has_request_context
+    if not has_request_context():
+        return compute()
+    memo = request.environ.setdefault("tires_sync.counted_once", {})
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
+
+
 def can(section: str, need: str = "view") -> bool:
     return users.level(current_user()["perms"], section) >= (users.EDIT if need == "edit" else users.VIEW)
 

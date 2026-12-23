@@ -87,7 +87,8 @@ def register(app) -> None:
     def b2b_pending() -> int:
         """The digit at «B2B» of the menu: the requests waiting (the owner and the partner)."""
         try:
-            return b2b.pending_count(get_conn()) if can("users") else 0
+            from . import b2b_requests                          # once per request: the menu, the phone's bar, «Главная»
+            return b2b_requests(get_conn()) if can("users") else 0
         except Exception:
             return 0
     app.jinja_env.globals.update(b2b_pending=b2b_pending)
