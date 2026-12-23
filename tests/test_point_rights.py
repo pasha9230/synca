@@ -212,3 +212,24 @@ def test_the_point_moves_no_stage_of_an_order_without_a_point_through_the_chat(t
     target = next(s["id"] for s in orders.list_stages(conn) if s["id"] != before and s["kind"] == "open")
     manager.post("/chats/%d/stage" % w["petr"]["id"], data={"csrf": "tok", "stage_id": str(target)})
     assert orders.get_card(conn, nowhere)["stage_id"] == before                              # the owner's order: not the point's to move
+
+
+def test_the_point_unlinks_no_chat_from_an_order_the_manager_keeps(tmp_path):
+    """As «Привязать» (audit 2026-12-23): the chat of the point's account stays on the order without a point; its own order unlinks."""
+    w = world(tmp_path)
+    bind(w)
+    manager, conn = person(w["app"], "point", w["rust"])
+    nowhere = orders.create_card(conn, {"client_name": "Без Точки"}, NOW, "o")
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (nowhere, w["petr"]["id"]))
+    conn.commit()
+    r = manager.post("/chats/%d/unlink" % w["petr"]["id"], data={"csrf": "tok"}, follow_redirects=True)
+    assert "отвязать от него чат может только он" in r.get_data(as_text=True)
+    assert chats.get_chat(conn, w["petr"]["id"])["order_id"] == nowhere and not chats.get_chat(conn, w["petr"]["id"])["unlinked"]
+    conn.execute("UPDATE avito_chat SET order_id = ? WHERE id = ?", (w["mine"], w["petr"]["id"]))
+    conn.commit()
+    assert manager.post("/chats/%d/unlink" % w["petr"]["id"], data={"csrf": "tok"}).status_code == 302
+    assert chats.get_chat(conn, w["petr"]["id"])["order_id"] is None                            # the point's own order: as before
+    conn.execute("UPDATE avito_chat SET order_id = ?, unlinked = 0 WHERE id = ?", (nowhere, w["petr"]["id"]))
+    conn.commit()
+    post(w["owner"], "/chats/%d/unlink" % w["petr"]["id"], w["tok"])
+    assert chats.get_chat(conn, w["petr"]["id"])["order_id"] is None                            # the office unlinks it as before

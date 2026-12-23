@@ -184,6 +184,22 @@ def _book(data: bytes, read_only: bool = True):
 _NO_TABLE = "Не удалось прочитать файл: нужен .xlsx (Excel). Старый .xls сохраните в Excel как .xlsx."
 
 
+TABLE_UNZIP_MAX = 400 * 1024 * 1024   # the bigger tables (money: up to 16 MB packed, the sale: 5 MB): a real export, never gigabytes
+
+
+def unzip_too_big(data: bytes, limit: int = UNZIP_MAX) -> bool:
+    """An .xlsx that would unpack past `limit` or holds more than ZIP_PARTS parts, by the sizes the zip declares (zipfile never reads a
+    part past its declared size); not a zip at all: False — the reader of the table says it is no table. Every upload of a table asks it
+    before openpyxl (audit 2026-12-23: a «zip bomb» of 2 MB unpacks to gigabytes in the memory of the panel)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as box:
+            parts = box.infolist()
+    except Exception:
+        return False
+    return len(parts) > ZIP_PARTS or sum(p.file_size for p in parts) > limit
+
+
 def _unzip_size(data: bytes) -> None:
     """The sizes the zip itself declares, before anything is unpacked: too much — refused."""
     import zipfile

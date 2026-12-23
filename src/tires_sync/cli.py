@@ -3232,7 +3232,7 @@ def _site_tick(conn, box) -> None:
         if not site_api.has_key(conn):
             return
         site_orders.sync(conn, moscow_now().isoformat(timespec="seconds"))
-        done = site_hooks.flush(conn, box, lambda m, u, h, b: urllib_transport(m, u, h, b, timeout=site_hooks.TIMEOUT),
+        done = site_hooks.flush(conn, box, site_hooks.pinned_transport,                     # the name checked public at the send (audit 2026-12-23)
                                 moscow_now().isoformat(timespec="seconds"), time.time)
         if done["sent"] or done["failed"]:
             print("вебхуки сайта: доставлено %d, не дошло %d" % (done["sent"], done["failed"]))

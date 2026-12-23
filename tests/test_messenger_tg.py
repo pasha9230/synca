@@ -85,6 +85,10 @@ def test_hours_and_urgent_phone(tmp_path):
     assert "Отвечаем с 9 до 20." in page and "tel:+79000000002" in page
     post(owner, "/chats/settings", tok, **{"from": "18", "to": "10"})                 # refused: nothing changes
     assert ms.settings(conn)["from"] == 9
+    r = owner.post("/chats/settings", data={"csrf": tok, "from": "18", "to": "10"}, headers={"Referer": "https://evil.example.com/chats/all"})
+    assert r.headers["Location"].endswith("/chats/points")                          # another site's address is never followed (audit 2026-12-23)
+    r = owner.post("/chats/settings", data={"csrf": tok, "from": "18", "to": "10"}, headers={"Referer": "http://localhost/chats/all?x=1"})
+    assert r.headers["Location"].endswith("/chats/all?x=1")                         # the page of the panel it came from: as before
     assert "Настройки чата" in owner.get("/chats/points").get_data(as_text=True)
 
 

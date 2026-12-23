@@ -719,6 +719,14 @@ def register(app) -> None:
         conn = get_conn()
         _chat_or_404(conn, chat_row)
         try:
+            if own_point() is not None:                 # as chat_link: the point never takes the chat off an order the manager keeps (audit 2026-12-23)
+                linked = conn.execute("SELECT order_id FROM avito_chat WHERE id = ?", (chat_row,)).fetchone()
+                order_id = linked[0] if linked and linked[0] and linked[0] > 0 else None
+                card = conn.execute("SELECT point_id FROM order_card WHERE id = ?", (order_id,)).fetchone() if order_id is not None else None
+                if card is not None and card[0] is not None and card[0] != own_point():
+                    raise orders.OrderError("Заказ №%d не вашей точки: отвязать от него чат нельзя." % order_id)
+                if card is not None and card[0] is None:
+                    raise orders.OrderError("Заказ №%d ведёт менеджер: отвязать от него чат может только он." % order_id)
             deals.unlink_chat(conn, chat_row, local_iso(), author())
             flash("Чат отвязан. Автоматически он больше не привязывается.")
         except orders.OrderError as err:
