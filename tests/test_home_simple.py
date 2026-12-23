@@ -22,7 +22,7 @@ def home(client):
 
 
 def attention_of(html):
-    return html.split("Требует внимания")[1].split('<div class="tiles">')[0]
+    return html.split("<h1>Что сделать</h1>")[1].split('<div class="home-h">')[0]
 
 
 def test_the_home_header_keeps_the_feed_button_and_has_no_catalog_button(tmp_path):
@@ -239,7 +239,7 @@ def test_history_without_a_publication_has_no_publication_block(tmp_path):
 
 
 def _home_problem_count(client):
-    found = re.search(r"Позиции с проблемами</div><div class=\"cl-text\">(\d+):", home(client))
+    found = re.search(r"Позиции с проблемами</span><span class=\"todo-d\">(\d+):", home(client))
     return int(found.group(1)) if found else 0
 
 

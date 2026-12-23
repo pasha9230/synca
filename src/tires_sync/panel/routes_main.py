@@ -32,6 +32,9 @@ def catalog_scope(app, conn, parsed):
 
 
 def register(app) -> None:
+    from . import favorites
+    app.jinja_env.globals["fav_here"] = favorites.here               # the star «В избранное» of the top bar (base.html)
+
     def _feed_data(conn, settings, parsed, ref):
         return service.dashboard_data(conn, settings, parsed, ref, app.config["UNLOAD_PATH"], app.config.get("FEED_ROOT", ""),
                                       now().replace(tzinfo=None), catalog=catalog_scope(app, conn, parsed), login=current_user()["login"],
@@ -40,32 +43,50 @@ def register(app) -> None:
     @app.route("/")
     @login_required
     def index():
-        """The day dashboard: the figures of the day (analytics.day_numbers), what needs attention (the feed, the orders, the chats, the
-        alerts) and the person's own work; the state of the feeds is on «Фиды»."""
+        """«Главная» = «Что сделать» (the owner 2026-12-23, the navigation, step 7): the cards of what waits for an action for this role
+        (home_todo: the counters the panel has already), a few figures of the day (analytics.day_numbers; the money only with «деньги»),
+        «Избранное» (favorites) and the person's own orders. The full «Дашборд» is in «Деньги и отчёты» (a link for who may open it)."""
+        from . import favorites, home_todo, nav_catalog
         conn, settings, parsed, ref = context(app)
         local = (now() + timedelta(hours=3)).replace(tzinfo=None)                  # Moscow, as the times of the base
         day = analytics.day_numbers(conn, local, with_money=has_right("money"), without_points=True)   # the staff's page: not the points' chats
         login = current_user()["login"]
-        extra = []
-        try:
-            from .routes_alerts import grouped                            # the red ROWS of «Уведомления» (one per order, п. 31): as the page
-            reds = sum(1 for r in grouped(conn, login) if r["level"] == "red")
-        except Exception:                                                 # a broken counter never breaks the page (as the menu's nav_counts)
-            reds = 0
-        if reds and can("alerts"):
-            extra.append({"level": "bad", "title": "Красные уведомления: %d" % reds, "detail": "Сбой или срок: кто-то должен разобраться.",
-                          "href": "/alerts", "action": "Открыть"})
-        if day["orders_overdue"] and can("orders"):
-            extra.append({"level": "warn", "title": "Просроченные заказы: %d" % day["orders_overdue"], "detail": "Заказы дольше срока своего этапа.",
-                          "href": "/orders", "action": "Открыть"})
-        # no line of the waiting chats: the waiting time is shown nowhere (the owner 2026-11-08, п. 8), «Чаты» in the menu counts them
+        todo = home_todo.cards(conn, login, local, day, app.config["AUTHOR"])
         d = _feed_data(conn, settings, parsed, ref)
         for a in d["attention"]:                                         # «#readiness» of «Фиды»: the block is on «Фиды» only (п. 13)
             if a["href"].startswith("#"):
                 a["href"] = "/feeds" + a["href"]
         d["attention"] = [a for a in d["attention"] if _opens(a["href"])]      # no «Включить» to a closed page (Б1, П4 of the audit 08.11)
-        return render_template("dashboard.html", d=d, day=day, mine=analytics.my_day(conn, login, local),
-                               extra=extra)
+        fav = favorites.items(conn, login)
+        pinned = {row["key"] for row in fav}
+        return render_template("dashboard.html", d=d, day=day, mine=analytics.my_day(conn, login, local), todo=todo, fav=fav,
+                               fav_max=favorites.MAX, fav_choice=[p for p in favorites.pinnable() if p.key not in pinned and p.key != "home"],
+                               full_dash=nav_catalog.visible(nav_catalog.BY_KEY["dashboard"]))
+
+    @app.route("/favorites", methods=["POST"])
+    @login_required
+    def home_favorite():
+        """«Избранное»: «В избранное» (the star of the top bar, «Добавить» of «Главной»), «Убрать», «Выше» — one's own setting (favorites)."""
+        from . import favorites
+        from .common import safe_path
+        if current_user()["role"] in ("point", "client", "driver") or current_user().get("acting"):
+            abort(403)
+        conn, login = get_conn(), current_user()["login"]
+        key, what = str(request.form.get("key") or ""), request.form.get("do")
+        try:
+            if what == "add":
+                favorites.add(conn, login, key)
+                flash("Добавлено в избранное: «%s»." % favorites.nav_catalog.BY_KEY[key].title, "ok")
+            elif what == "remove":
+                favorites.remove(conn, login, key)
+                flash("Убрано из избранного.", "ok")
+            elif what == "up":
+                favorites.up(conn, login, key)
+            else:
+                abort(400)
+        except favorites.FavoriteError as err:
+            flash(str(err), "error")
+        return redirect(safe_path(request.form.get("next") or "") or "/")
 
     @app.route("/settings/notify")
     @login_required

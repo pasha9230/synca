@@ -362,6 +362,7 @@ for _section, _endpoints in {
              "search", "search_json",                   # the search of the top bar: every role; search.scope_for narrows what it finds
              "tour_done", "tour_again",                 # «Обзор» (panel/tour.py): one's own mark «пройден», every role
              "whatsnew_page",                           # «Что нового» (routes_whatsnew): every role, its own items
+             "home_favorite",                           # «Избранное» (favorites, 2026-12-23): one's own setting, the office only
              "tasks_feed",                              # the sound of one's own tasks «Позвонить…» (order_call.sounds): read-only
              "settings_notify_mine",                    # «Мои уведомления» of «Настройки → Уведомления» (office_notify): one's own setting
              "settings_search", "settings_search_json",   # the search of «Настройки» (settings_hub): only what the person may open; a point and a client — 403

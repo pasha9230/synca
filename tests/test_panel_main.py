@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from tires_sync import store
@@ -106,12 +107,12 @@ def test_dashboard_leads_with_what_needs_attention_and_links_to_where_it_is_solv
     client = app.test_client()
     login(client)
     html = client.get("/").get_data(as_text=True)
-    assert html.index("Требует внимания") < html.index("Мои дела на сегодня")             # the tile «Ждут сопоставления» is on «Фиды» (2026-11-08)
-    assert "Модели ждут сопоставления" in html and 'href="/mappings">Сопоставить<' in html
+    assert html.index("<h1>Что сделать</h1>") < html.index("Мои дела на сегодня")             # the tile «Ждут сопоставления» is on «Фиды» (2026-11-08)
+    assert "Модели ждут сопоставления" in html and re.search(r'href="/mappings"[^>]*>.*?Сопоставить ›', html)
     assert "Есть неподтверждённые изменения" not in html
     staging.set_override(store.connect(app.config["DB_PATH"]), "100", "off", "2026-10-07T10:00:00")
     html = client.get("/").get_data(as_text=True)
-    assert "Есть неподтверждённые изменения" in html and 'href="/catalog/review">Посмотреть и применить<' in html
+    assert "Есть неподтверждённые изменения" in html and re.search(r'href="/catalog/review"[^>]*>.*?Посмотреть и применить ›', html)
 
 
 def test_dashboard_shows_ads_in_the_feed_per_account(tmp_path):
@@ -140,7 +141,7 @@ def test_one_unmatched_model_is_one_item_not_three(tmp_path):
     client = app.test_client()
     login(client)
     html = client.get("/").get_data(as_text=True)
-    attention = html.split("Требует внимания")[1].split("Мои дела на сегодня")[0]
+    attention = html.split("<h1>Что сделать</h1>")[1].split("Мои дела на сегодня")[0]
     assert attention.count("Модели ждут сопоставления") == 1 and "Позиции с проблемами" not in attention
     assert attention.count("Подготовка к публикации") <= 1 and 'href="/feeds#readiness"' in attention     # the block is on «Фиды»
 

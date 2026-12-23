@@ -47,3 +47,9 @@
   body.ofc .as-point-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   body.ofc .as-point-pop{position:fixed;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));width:auto;max-width:none;max-height:calc(100vh - 120px)}
 }
+/* «Избранное»: the star of a page (favorites, the navigation step 7) */
+.fav-star-form{display:inline-flex;margin:4px 0 0}
+.fav-star{width:36px;height:34px;border:1px solid var(--gray-200,#EAECF0);border-radius:8px;background:#fff;color:var(--gray-500,#667085);font-size:18px;line-height:1;cursor:pointer}
+.fav-star:hover{border-color:var(--gray-300,#D0D5DD);color:var(--warn-600,#DC6803)}
+.fav-star.is-on{color:var(--warn-500,#F79009)}
+@media (max-width:760px){body.ofc .fav-star-form{order:2;margin:0}body.ofc .fav-star{width:44px;height:44px}}
