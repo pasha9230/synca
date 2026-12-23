@@ -30,7 +30,7 @@
 .search-item-sub{display:block;color:var(--gray-500);font-size:var(--fs-sm)}
 /* «Работать как …» (routes_design): in the top bar left of the bell since the menu of seven sections (2026-12-23; was at the foot of the
    menu); the list drops under it (one scroll, the search stays on top); its items and the bar of the mode above every page: work-as.css */
-.navq{margin-right:250px}
+.topbar:has(.as-point) .navq{margin-right:250px}
 .as-point{position:absolute;top:6px;right:80px}
 .as-point summary{list-style:none;cursor:pointer}
 .as-point summary::-webkit-details-marker{display:none}
@@ -38,9 +38,11 @@
 .as-point-btn:hover{border-color:var(--gray-400,#98A2B3)}
 .as-point-btn:focus-visible{outline:2px solid var(--primary-700,#175cd3);outline-offset:1px}
 .as-point-pop{position:absolute;right:0;top:calc(100% + 4px);width:320px;max-width:calc(100vw - 16px);display:flex;flex-direction:column;max-height:70vh;overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;border:1px solid var(--gray-200,#EAECF0);border-radius:8px;box-shadow:0 12px 24px rgba(16,24,40,.14);z-index:60}
-@media (max-width:760px){
-  body.ofc .navq{margin-right:0}
+@media (max-width:1023px){                                   /* the top strip is a row there (office-mobile.css) */
+  body.ofc .topbar .navq{margin-right:0}
   body.ofc .as-point{position:static;right:auto;top:auto;order:2;flex:none}
+}
+@media (max-width:760px){
   body.ofc .as-point-btn{width:44px;height:44px;padding:0;justify-content:center}
   body.ofc .as-point-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   body.ofc .as-point-pop{position:fixed;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));width:auto;max-width:none;max-height:calc(100vh - 120px)}
