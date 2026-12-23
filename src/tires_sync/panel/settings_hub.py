@@ -65,6 +65,8 @@ ITEMS = (
      "входы сессии пароль неверный пароль ip устройство завершить сессию"),
     ("connections", "system", None, "Подключения", "/connections", (), _yes,
      "ключи пароли авито webmim mim почта боты сайт telegram вк таблица"),
+    ("ui_new", "system", None, "Новый вид", "/ui-new", (), _yes,                 # was an item of the menu (step 4 of the navigation, 2026-12-23)
+     "внешний вид стиль оформление новый вид"),
     ("stages", "orders", "Заказы", "Воронки и этапы", "/orders/settings", ("=/orders/settings",), _yes,
      "воронка этап ответственный по умолчанию дежурный задача на возврат резерв правила"),
     ("fields", "orders", "Заказы", "Поля и виды задач", "/orders/settings/fields", ("/orders/settings/fields",), _yes,
@@ -171,6 +173,11 @@ def allowed(href: str) -> bool:
     return extra is None or bool(extra())
 
 
+# the items that open a page of their own (not inside «Настройки»): ↗ in its menu; since the menu of seven sections (2026-12-23) not items
+# of the main menu any more — reached from here
+OUTSIDE = frozenset({"connections", "ui_new"})
+
+
 def _href(item) -> str:
     return item[4]() if callable(item[4]) else item[4]
 
@@ -181,7 +188,7 @@ def _visible() -> List[dict]:
         link = _href((key, direction, group, title, href))
         if extra() and opens(link):
             rows.append({"key": key, "direction": direction, "group": group, "title": title, "href": link, "paths": paths, "words": words,
-                         "outside": key == "connections"})
+                         "outside": key in OUTSIDE})
     return rows
 
 
@@ -280,6 +287,8 @@ def search(query: str, limit: int = 60) -> List[dict]:
 
 def register(app) -> None:
     app.jinja_env.globals["settings_hub"] = hub
+    from . import nav_catalog
+    app.jinja_env.globals["nav_menu"] = nav_catalog.menu            # the office's menu of seven sections (base.html, 2026-12-23)
 
     @app.route("/settings/search")
     def settings_search():

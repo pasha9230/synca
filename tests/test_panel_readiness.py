@@ -87,5 +87,5 @@ def test_menu_is_grouped_and_links_to_connections(tmp_path):
     client = make_app(tmp_path).test_client()
     login(client)
     html = home(client)
-    assert all('class="sb-label">%s<' % group in html for group in ("Продажи", "Товар и фид", "Аналитика", "Настройка"))   # UX 2.11 (run3a)
-    assert 'href="/connections"' in html
+    assert all('class="sb-label">%s<' % group in html for group in ("Продажи и клиенты", "Товар и цены", "Деньги и отчёты"))   # UX 2.11 (run3a); seven sections 2026-12-23
+    assert 'Настройки (общие)' in html and 'href="/connections"' in client.get("/settings").get_data(as_text=True)   # «Подключения» inside «Настройки»

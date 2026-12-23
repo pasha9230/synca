@@ -143,7 +143,7 @@ def test_the_partner_looks_nobody_else_sets(w):
 
 
 def test_the_menu_shows_it_to_the_owner(w):
-    assert 'href="/ui-new"' in client_of(w, "owner").get("/orders").get_data(as_text=True)
+    assert 'href="/ui-new"' in client_of(w, "owner").get("/settings").get_data(as_text=True)     # inside «Настройки (общие)» since 2026-12-23
     assert 'href="/ui-new"' not in client_of(w, "chat1").get("/orders").get_data(as_text=True)
 
 

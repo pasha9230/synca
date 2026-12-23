@@ -6,7 +6,8 @@ from pathlib import Path
 
 from panel_helpers import login, make_app
 
-SECTIONS = {"sales": "Продажи", "org": "Организация", "goods": "Товар и фид", "analytics": "Аналитика", "setup": "Настройка"}
+SECTIONS = {"sales": "Продажи и клиенты", "orders": "Заказы и доставка", "goods": "Товар и цены", "stock": "Склад и точки",
+            "money": "Деньги и отчёты", "team": "Задачи и команда"}        # the menu of seven sections (2026-12-23, nav_catalog.SECTIONS)
 NAVFOLD = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static" / "navfold.js"
 
 
@@ -36,9 +37,9 @@ def test_every_section_has_a_fold_button_tied_to_its_links(tmp_path):
 def test_the_section_of_the_current_page_is_marked_open(tmp_path):
     client = make_app(tmp_path).test_client()
     login(client)
-    for url, current in (("/feeds", "goods"), ("/settings", "setup"), ("/analytics", "analytics"), ("/chats", "sales")):
+    for url, current in (("/feeds", ["goods"]), ("/settings", []), ("/analytics", ["money"]), ("/chats", ["sales"]), ("/stock", ["stock"])):
         tags = section_tags(page(tmp_path, url, client))
-        assert [k for k, tag in tags.items() if " data-current" in tag] == [current], url
+        assert [k for k, tag in tags.items() if " data-current" in tag] == current, url   # «Настройки (общие)» is its own item, no section
 
 
 def test_the_home_page_marks_no_section_current(tmp_path):

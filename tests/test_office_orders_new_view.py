@@ -508,4 +508,5 @@ def test_the_inbox_stays_in_more(w, monkeypatch):
     text = html(client_of(w, "owner"), "/orders")
     menu = text[text.index('<details class="menu orders-more">'):text.index("</details>", text.index('<details class="menu orders-more">'))]
     assert '<a class="menu-item" href="/orders/inbox">Входящие (3)</a>' in menu
-    assert text.count('href="/orders/inbox"') == 1                         # no button on the head (the owner 08.11)
+    main = text[text.index('<main class="main">'):]
+    assert main.count('href="/orders/inbox"') == 1                         # no button on the head (the owner 08.11); the menu has its item since 23.12
