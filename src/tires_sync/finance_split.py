@@ -1503,6 +1503,9 @@ def _sheet(book, name: str):
 def read_checked(data: bytes) -> dict:
     """The owner's file of a checked period: {"rows": [...], "expenses": [...], "payers": [names], "advance": {...} | None,
     "hand": {name: amount}, "accounts": [labels], "start", "end", "warnings": [...]}; SplitError when it cannot be read."""
+    from .km_files import TABLE_UNZIP_MAX, unzip_too_big
+    if unzip_too_big(data, TABLE_UNZIP_MAX):                                    # before openpyxl (audit 2026-12-23)
+        raise SplitError("Файл распаковывается больше чем в 400 МБ: это не таблица выгрузки, файл не принят.")
     try:
         import openpyxl
         book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
