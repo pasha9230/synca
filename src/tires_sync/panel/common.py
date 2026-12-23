@@ -386,6 +386,7 @@ for _section, _endpoints in {
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
 SECTION_OF.update(tasks_page="orders", task_new="orders", task_close="orders", tasks_bulk="orders")
+SECTION_OF["avito_prices_page"] = "setup"     # «Товар и цены → Цены и наценки Авито» (2026-12-23, step 6): as «Каналы продаж»; links only
 SECTION_OF.update(handovers_page="chats", handover_take="chats", handover_order="chats", handover_nothing="chats")   # «Переданные точками» (2026-12-05)      # «Задачи» (routes_tasks, 2026-10-31): «менять» to set
 SECTION_OF.update(orders_km_page="orders", orders_km_export="orders", orders_km_mark_ids="orders", orders_km_skip="orders", orders_km_unskip="orders")   # «Списание КМ» (routes_km, 2026-12-07)
 SECTION_OF.update(orders_km_file_make="orders", orders_km_answer_upload="orders", orders_km_file_page="orders", orders_km_file_layout="orders",

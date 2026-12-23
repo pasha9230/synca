@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{# «Товар и цены → Цены и наценки Авито» (routes_connections.avito_prices_page, the navigation step 6, 2026-12-23): only the way in to the
+   prices of every Avito account; the pages, their forms and their rights are as before, nothing is saved here #}
+{% block title %}Цены и наценки Авито · Товар и цены{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Цены и наценки Авито</h1></div>
+<p class="muted">Раньше это было в «Подключения → аккаунт Авито → Цены и наценки, Бренды». Сами настройки не менялись — здесь вход к ним по каждому аккаунту.</p>
+{% for a in accounts %}<section class="card gear-card" data-avito-prices="{{ a.id }}">
+<div class="card-head"><h3>{{ a.label }}</h3>{% if not a.feed %}<span class="small muted">фид не выгружается</span>{% elif not a.live %}<span class="small muted">публикация выключена</span>{% endif %}</div>
+<div class="card-body gear-list">
+<a class="gear-row" href="/settings/channels/avito-{{ a.id }}?tab=terms"><b>Наценки по брендам и сезонам</b><small>поправки к общим наценкам, «Действует с»</small></a>
+<a class="gear-row" href="/settings/channels/avito-{{ a.id }}?tab=export"><b>Бренды: что выгружать</b><small>бренды, сезоны, радиусы этого аккаунта</small></a>
+<a class="gear-row" href="/connections/avito/{{ a.id }}#tab-price"><b>Порог остатка и цены сразу через API</b><small>в карточке аккаунта</small></a>
+<a class="gear-row" href="/connections/avito/{{ a.id }}#tab-addr"><b>Адреса</b><small>откуда отгружаем</small></a>
+<a class="gear-row" href="/connections/avito/{{ a.id }}#tab-stock"><b>Остатки на Авито</b><small>число «в наличии» в объявлениях</small></a>
+</div></section>
+{% else %}<section class="card card-body"><p class="muted">Аккаунтов Авито пока нет. Добавить — <a href="/connections/avito">Подключения → Авито</a>.</p></section>
+{% endfor %}
+<p class="small muted">Общие наценки для всех каналов — <a href="/settings/channels/general">Общие бренды и наценки</a>.</p>
+{% endblock %}

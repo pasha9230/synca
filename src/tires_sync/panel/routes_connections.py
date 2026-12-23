@@ -339,6 +339,18 @@ def register(app) -> None:
             return redirect("/connections/avito/%d" % accounts[0]["id"])
         return render_template("conn_account_none.html", tabs=tabs(conn, "avito"), box_ok=app.config.get("SECRET_BOX") is not None)
 
+    @app.route("/prices/avito")
+    @login_required
+    def avito_prices_page():
+        """«Товар и цены → Цены и наценки Авито» (the navigation step 6, 2026-12-23): only the way in. Every account of Avito with links
+        to where its prices live — «Бренды и условия», «Что выгружать» of «Каналы продаж» and the tabs of the account (the threshold and the
+        prices through API, the addresses, the stock on Avito; the same right «Настройка» opens them, their forms check their own). Nothing is saved here; the pages, their
+        forms and their rights are as before."""
+        conn = get_conn()
+        accounts = [{"id": a["id"], "label": _tab_label(conn, a["id"]), "feed": a["feed_enabled"], "live": a["live"]}
+                    for a in connections.list_accounts(conn)]
+        return render_template("avito_prices.html", accounts=accounts)
+
     @app.route("/connections/avito/<int:account_id>")
     @login_required
     def connections_account_page(account_id):

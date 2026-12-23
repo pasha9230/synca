@@ -40,7 +40,7 @@ def pinnable() -> List[nav_catalog.Place]:
     """The places that may be pinned, in the order of the description: the pages and the actions with an address of their own (not
     «Предоплата», which is a button of an order's card and opens «Заказы»), the person may open."""
     pages = {p.href for p in nav_catalog.PLACES if p.kind == "page"}
-    return [p for p in nav_catalog.PLACES if (p.kind == "page" or p.href not in pages) and nav_catalog.visible(p)]
+    return [p for p in nav_catalog.PLACES if p.key != "home" and (p.kind == "page" or p.href not in pages) and nav_catalog.visible(p)]
 
 
 def keys(conn, login: str) -> List[str]:
@@ -85,9 +85,11 @@ def add(conn, login: str, key: str) -> None:
     if key in saved:
         raise FavoriteError("«%s» уже в избранном." % place.title)
     shown = {row["key"] for row in items(conn, login)}
-    if len([k for k in saved if k in shown]) >= MAX:
+    visible_saved = [k for k in saved if k in shown]
+    if len(visible_saved) >= MAX:
         raise FavoriteError("В избранном уже %d пунктов — уберите один, чтобы добавить новый." % MAX)
-    _save(conn, login, [k for k in saved if k in shown] + [key])   # a place the person lost the right to makes room
+    # the hidden ones (a right taken away) are kept; only when no room is left for the new one they make it
+    _save(conn, login, (saved if len(saved) < MAX else visible_saved) + [key])
 
 
 def remove(conn, login: str, key: str) -> None:
@@ -97,11 +99,11 @@ def remove(conn, login: str, key: str) -> None:
 def up(conn, login: str, key: str) -> None:
     """One place up (the first ones go to the bottom bar of a phone, step 8)."""
     saved = keys(conn, login)
-    if key in saved:
-        i = saved.index(key)
-        if i > 0:
-            saved[i - 1], saved[i] = saved[i], saved[i - 1]
-            _save(conn, login, saved)
+    shown = [row["key"] for row in items(conn, login)]
+    if key in shown and shown.index(key) > 0:                     # above the visible neighbour, never a hidden one
+        i, j = saved.index(key), saved.index(shown[shown.index(key) - 1])
+        saved[i], saved[j] = saved[j], saved[i]
+        _save(conn, login, saved)
 
 
 def here() -> Optional[dict]:
@@ -109,7 +111,11 @@ def here() -> Optional[dict]:
     if not _office() or request.method != "GET":
         return None
     path = request.path.rstrip("/") or "/"
-    found = [p for p in pinnable() if (p.href.split("?", 1)[0].split("#", 1)[0].rstrip("/") or "/") == path]
+    near = [p for p in nav_catalog.PLACES if (p.href.split("?", 1)[0].split("#", 1)[0].rstrip("/") or "/") == path]
+    if not near:                                                  # most pages: no place, no check of the rights at all
+        return None
+    allowed = {p.key for p in pinnable()}
+    found = [p for p in near if p.key in allowed]
     if not found:
         return None
     found.sort(key=lambda p: (p.key not in nav_catalog.IN_MENU, p.kind != "page"))     # «/b2b»: «Клиенты B2B», not its tab

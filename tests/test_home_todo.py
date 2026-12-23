@@ -149,3 +149,38 @@ def test_a_point_has_no_favorites(app):
     conn.close()
     c = as_role(app, "pt1", "point", point_id=pid)
     assert c.post("/favorites", data={"csrf": "tok", "do": "add", "key": "chats"}).status_code == 403
+
+
+def test_adding_keeps_the_hidden_ones_and_home_is_not_pinned(app):
+    conn = store.connect(app.config["DB_PATH"])
+    user_prefs.put(conn, "olya", favorites.KEY, ["money_cash", "chats"], "2026-12-23T10:00:00")
+    c = as_role(app, "olya", "chats")
+    c.post("/favorites", data={"csrf": "tok", "do": "add", "key": "calls"})
+    assert user_prefs.get(conn, "olya", favorites.KEY) == ["money_cash", "chats", "calls"]
+    c.post("/favorites", data={"csrf": "tok", "do": "up", "key": "chats"})              # the hidden one above: nothing to swap with
+    assert user_prefs.get(conn, "olya", favorites.KEY) == ["money_cash", "chats", "calls"]
+    c.post("/favorites", data={"csrf": "tok", "do": "up", "key": "calls"})
+    assert favs(c.get("/").get_data(as_text=True)) == ["/calls", "/chats"]
+    assert "data-fav-star" not in c.get("/").get_data(as_text=True)                     # «Главная» itself is not pinned
+    r = c.post("/favorites", data={"csrf": "tok", "do": "add", "key": "home"}, follow_redirects=True)
+    assert "нельзя добавить" in r.get_data(as_text=True)
+
+
+def test_next_never_leads_off_the_panel(app):
+    c = owner(app)
+    for bad in ("//evil.example.com/x", "https://evil.example.com/", "/\\evil.example.com"):
+        r = c.post("/favorites", data={"csrf": "tok", "do": "add", "key": "chats", "next": bad})
+        assert r.status_code == 302 and r.headers["Location"] in ("/", "http://localhost/"), bad
+        c.post("/favorites", data={"csrf": "tok", "do": "remove", "key": "chats"})
+
+
+def test_no_csrf_no_change(app):
+    c = owner(app)
+    assert c.post("/favorites", data={"do": "add", "key": "chats"}).status_code in (400, 403)
+    assert favs(c.get("/").get_data(as_text=True)) == []
+
+
+@pytest.mark.parametrize("role", ["client", "driver"])
+def test_a_client_or_a_driver_has_no_favorites(app, role):
+    c = as_role(app, "someone", role)
+    assert c.post("/favorites", data={"csrf": "tok", "do": "add", "key": "chats"}).status_code == 403
