@@ -326,7 +326,8 @@ for _section, _endpoints in {
               "orders_pipeline_add", "orders_pipeline_rename", "orders_pipeline_delete",     # «Воронки и этапы» (the owner 2026-12-01)
               "orders_templates_page", "orders_template_delete", "orders_template_samples", "orders_template_save",
               "orders_wait_autosend",                     # «Автоотправка предложений из листа ожидания»: the route lets the owner only
-              "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates"),
+              "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates",
+              "orders_bot_answers_page"),     # «Автоответы бота точкам» (⚙ «Продажи», 2026-12-24): as its forms
     "users": ("users_page", "users_invite", "users_role", "users_active", "users_invite_revoke",
               "users_login_reset", "users_login_reset_revoke",     # «Сбросить вход»: the owner only (EDIT of «Пользователи»)
               "users_shop_responsible",                 # «Ответственный за заказы клиентов» (shop_cart.RESPONSIBLE_KEY)
