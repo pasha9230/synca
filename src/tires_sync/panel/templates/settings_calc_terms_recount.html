@@ -6,13 +6,13 @@
    the list shown (its token), November and closed periods are never touched #}
 <section class="card" data-terms-recount>
 <div class="card-head"><div><h3>Пересчёт продаж с {{ found.start|day }} по новому правилу</h3>
-<span class="sub">Бренды с наценкой в «Брендах и наценках»: скидка поставщика уже в цене MIM, к прибыли прибавляется только ЁЖ %. Ноябрь и закрытые периоды не меняются.</span></div></div>
+<span class="sub">Бренды с наценкой в «Брендах и наценках»: скидка поставщика уже в цене MIM, к прибыли прибавляется только ЁЖ %. Бренды без условия: к прибыли прибавляется общий ЕЖ, бонус 0. Проверенный импорт, ноябрь и закрытые периоды не меняются.</span></div></div>
 <div class="card-body stack">
 {% if found.rows %}
 <p><b>Продаж: {{ found.rows|length }}.</b> Прибыль было {{ found.was|money }} → станет {{ found.will|money }} (изменение {{ found.diff|money }}).</p>
 <div class="table-wrap table-x"><table class="table table--plain" data-terms-recount-rows>
-<thead><tr><th>Дата</th><th>Заказ</th><th>Позиция</th><th class="num">Шт</th><th class="num">Было ₽</th><th class="num">Станет ₽</th><th class="num">Разница</th></tr></thead>
-<tbody>{% for r in found.rows %}<tr><td>{{ r.day|day }}</td><td>{{ r.order }}</td><td>{{ r.name }}</td><td class="num">{{ r.pieces }}</td>
+<thead><tr><th>Дата</th><th>Заказ</th><th>Позиция</th><th>Что меняется</th><th class="num">Шт</th><th class="num">Было ₽</th><th class="num">Станет ₽</th><th class="num">Разница</th></tr></thead>
+<tbody>{% for r in found.rows %}<tr><td>{{ r.day|day }}</td><td>{{ r.order }}</td><td>{{ r.name }}</td><td class="small">{{ r.kind }}</td><td class="num">{{ r.pieces }}</td>
 <td class="num">{{ r.was.margin|money }}</td><td class="num"><b>{{ r.will.margin|money }}</b></td><td class="num">{{ r.diff|money }}</td></tr>{% endfor %}</tbody></table></div>
 <form method="post" action="/settings/calc-terms/recount" data-once data-confirm-title="Пересчитать продажи?" data-confirm="Прибыль {{ found.rows|length }} продаж будет переписана: {{ found.was|money }} → {{ found.will|money }}. Запись попадёт в журнал." data-confirm-ok="Пересчитать">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ found.token }}"><input type="hidden" name="confirm" value="1">

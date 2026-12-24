@@ -15,6 +15,8 @@ from tires_sync import finance_dash as fd, finance_dash_charts as fc, finance_le
 from test_finance import app_of, as_user
 from test_finance_dash import NOW, base, card, db, labels, two_accounts
 
+GENERAL_EZH = False         # figures of the positions without a term before «ЕЖ для всех» (conftest.general_ezh_of_the_module)
+
 PERIOD = "/dashboard?p=custom&from=2026-11-16&to=2026-11-30"
 
 
