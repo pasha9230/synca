@@ -119,6 +119,10 @@ def test_the_recount_shows_was_and_will_and_leaves_closed_and_november(app_conn)
     assert money(conn, old["2026-11-25"])["margin"] == 1000.0                  # before 27.11: not a rouble
     assert money(conn, closed_sid)["margin"] == 1000.0                         # a closed period: not a rouble
     assert terms_recount.plan(conn)["rows"] == []
+    calc_terms.add_general_ezh(conn, "12", "2026-12-08", NOW, "owner")          # a new ЕЖ from a past day: the recount shows it
+    rows = terms_recount.plan(conn)["rows"]
+    assert [(r["id"], r["was"]["margin"], r["will"]["margin"]) for r in rows] == [(old["2026-12-10"], 2000.0, 2200.0)]
+    assert "ЕЖ 12 %" in rows[0]["kind"]
 
 
 def test_the_recount_leaves_a_brand_with_a_term(app_conn):

@@ -13,7 +13,8 @@ nothing written), each row only if it is still as it was read. Never: November (
 the journal gets «sales_terms_recount» with the list.
 
 Also (the owner 2026-12-24, «ЕЖ есть для всех», calc_terms.general_on): the live sales of a position with no term of «Условия расчёта» on
-its day, written with no bonus and no ЕЖ, get the general ЕЖ (the purchase × ЕЖ % added to the profit) — only on the days the general ЕЖ
+its day, written with no bonus, get the general ЕЖ of that day (the purchase × ЕЖ %; an older ЕЖ written is replaced: a new version
+or «Отменить» of ⚙) — only on the days the general ЕЖ
 counts (its version in force on the day; never the verified import nor a closed period)."""
 from __future__ import annotations
 
@@ -67,11 +68,12 @@ def plan(conn) -> dict:
         terms_day = days.get(sid) or day
         new_monthly, kind = float(monthly), calc_terms.KIND_NAMES[calc_terms.DISCOUNT]
         general = calc_terms.general_on(pricing, terms_day)
-        if (general is not None and abs(float(bonus)) < EPS and abs(float(monthly)) < EPS
-                and calc_terms.pick(terms, brand, season, diameter, terms_day) is None):       # no term of its own: + the general ЕЖ
-            new_cost, new_bonus, kind = round(float(cost), 2), 0.0, "бонус не задан: + ЕЖ %s %%" % general
+        if (general is not None and abs(float(bonus)) < EPS
+                and calc_terms.pick(terms, brand, season, diameter, terms_day) is None):       # no term of its own: the general ЕЖ of its day
+            new_cost, new_bonus = round(float(cost), 2), 0.0
             new_monthly = round(float(price) * general / 100.0, 2)
-            new_margin = round(float(margin) + new_monthly, 2)
+            new_margin = round(float(margin) - float(monthly) + new_monthly, 2)
+            kind = "бонус не задан: ЕЖ %s %%" % ("%g" % general).replace(".", ",")
         elif day < START or calc_terms.kind_of(pricing, brand, season, diameter, terms_day) != calc_terms.DISCOUNT:    # % on the order's / sale's day
             continue
         else:

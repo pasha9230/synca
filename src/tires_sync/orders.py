@@ -1121,7 +1121,8 @@ def _order_days(conn, ids) -> Dict[int, str]:
 
 def list_items(conn, card_id) -> List[dict]:
     pricing = calc_terms.pricing_of(conn)
-    days = _order_days(conn, [card_id]) if card_id is not None and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
+    days = _order_days(conn, [card_id]) if card_id is not None and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)
+                                                                  or getattr(pricing, calc_terms.GENERAL_ATTR, None)) else {}
     return [_item(row, pricing, days) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
@@ -1130,7 +1131,8 @@ def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
     pricing = calc_terms.pricing_of(conn) if ids else {}
-    days = _order_days(conn, ids) if ids and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
+    days = _order_days(conn, ids) if ids and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)
+                                                                  or getattr(pricing, calc_terms.GENERAL_ATTR, None)) else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):
