@@ -301,7 +301,7 @@ def test_the_roles_page_is_the_built_in_owners_only(tmp_path):
     users.add_user(conn, "zam", PASSWORD, NOW, role="partner")
     owner = _owner_client(app)
     assert owner.get("/settings/roles").status_code == 200
-    assert "Роли и права" in owner.get("/settings").get_data(as_text=True)
+    assert "Роли и права" in owner.get("/history").get_data(as_text=True)   # step 4: «Настройки (общие)» open «Журнал»
     zam = app.test_client()
     with zam.session_transaction() as s:
         s["user"], s["epoch"], s["csrf"] = "zam", 0, "tok"

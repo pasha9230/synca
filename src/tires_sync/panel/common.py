@@ -294,7 +294,7 @@ for _section, _endpoints in {
                 "feed_update_page", "feed_update_confirm", "feed_update_fetch",
                 "history_ads", "history_catalog", "photos_feed", "photos_frame_action", "photos_generate", "photos_priority", "photos_queue_switch", "photos_ref", "photos_review", "photos_switch"),
     "analytics": ("economics_page", "economics_brand", "economics_params", "economics_sales", "economics_sale_add", "economics_sales_export",
-                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_funnel", "orders_report", "orders_settings_money",
+                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_avito_costs", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",

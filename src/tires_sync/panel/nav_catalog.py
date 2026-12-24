@@ -26,7 +26,9 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
 
 
 # the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
-SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/supplier/templates": ("Письма поставщику",),
+SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие", "Компания"),   # «Компания» → the feed's (step 4)
+               "/orders/settings/receipt": ("Реквизиты компании",),
+               "/economics/avito-costs": ("Условия поставщика",), "/settings#distribution": ("Распределение по точкам",), "/supplier/templates": ("Письма поставщику",),
                "/history": ("История",), "/history/ads": ("История",)}            # «Журнал» (the structure step 2, 2026-12-24)
 
 class Place(NamedTuple):
