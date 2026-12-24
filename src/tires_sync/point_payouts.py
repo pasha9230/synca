@@ -97,7 +97,9 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
         counted |= {(key[1], p["item"]) for p in report["kpi"]["premiums"].get(key, [])}
 
     from . import import_link
-    in_import = import_link.repeats(conn)["fees"]          # the orders the checked import paid the points for (import_link)
+    found_repeats = import_link.repeats(conn)
+    in_import = found_repeats["fees"]                      # the orders the checked import paid the points for (import_link)
+    in_import_part = set(found_repeats.get("taken", {}))  # the orders with tyres taken from «На ОТХ» of such an order
 
     def add(pid: int, item: str, day: str, total: float, **parts) -> None:
         seen.add((pid, item))
@@ -108,6 +110,8 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
         if not total and not mark and not parts.get("fixed"):          # a sum the office set to 0 stays in sight: it can be taken back
             return
         due, status = _status(total, mark)
+        if mark and due < 0 and _parts(item)["order"] in (set(in_import) | in_import_part):
+            due, status = 0.0, "paid"                          # «списать» (2026-12-24): the part paid in the import is not held back
         entry = dict(point_id=pid, point=names[pid], item=item, day=day, total=round(total, 2), paid_sum=mark["amount"] if mark else 0.0,
                      due=due, status=status, status_name=STATUSES[status], paid=mark, issue=0.0, handoff=0.0, handoff_pieces=0, oth=0.0,
                      oth_pieces=0, kpi=0.0, adj=0.0, reason="", issue_pieces=0, arrived=False, fixed={}, counted={})
