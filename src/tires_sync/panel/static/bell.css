@@ -46,3 +46,9 @@
 .notify-ask{position:fixed;left:16px;right:16px;bottom:16px;z-index:60;max-width:480px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);padding:var(--s-3);background:var(--gray-0);border:1px solid var(--primary-300);border-radius:var(--r-lg);box-shadow:var(--sh-xl)}
 .notify-ask p{flex:1 1 220px;margin:0;color:var(--gray-800)}
 .notice-urgent{background:var(--err-600)!important;color:var(--gray-0)!important}
+/* «Включить звук уведомлений» (notify.js, 2026-12-24): small, in the corner, above the phone's bottom bar; gone after any press on the page */
+.snd-hint{position:fixed;right:16px;bottom:16px;z-index:60;min-height:44px;padding:0 14px;border:1px solid var(--gray-200);border-radius:var(--r-full);background:var(--gray-0);color:var(--gray-700);font:inherit;font-size:var(--fs-sm);box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer}
+.snd-hint:hover{color:var(--gray-900)}
+.snd-hint[hidden]{display:none}
+@media (max-width:760px){.snd-hint{bottom:76px}}
+.sb-sec-count{margin-left:6px;margin-right:4px}
