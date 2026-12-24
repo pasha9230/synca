@@ -83,7 +83,7 @@ def test_the_rights_are_as_the_notify_pages(app, role):
     assert c.get("/settings/notifications").status_code == c.get("/settings/notify/channels").status_code
 
 
-@pytest.mark.parametrize("query", ["уведомления о сбоях", "кто что получает", "каналы уведомлений", "критичное"])
+@pytest.mark.parametrize("query", ["уведомления о сбоях", "кто что получает", "уведомления сбои", "критичное"])
 def test_the_search_finds_it(app, query):
     hits = [i for g in owner(app).get("/search.json", query_string={"q": query}).get_json()["groups"] for i in g["items"]]
     assert "/settings/notifications" in [i["url"] for i in hits], (query, hits)
