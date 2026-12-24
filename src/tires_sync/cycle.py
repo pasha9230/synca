@@ -112,7 +112,7 @@ def gate(conn, account, mode, eff, parsed, ref, feed_root, today=None, held=(), 
                    **(id_codes or {}))       # Ids that do not carry their code (alias scheme, inherited Ids): from the account's bindings, so `feed-check` reads them too
     tochki = _tochki_context(conn, account, ads, id_code, getattr(parsed, "offers", {}) or {}, folder, source)
     wheel_stocks, wheel_addresses, wheel_texts, wheel_tags = {}, set(), set(), frozenset()
-    if account["id"] == connections.PRIMARY_ACCOUNT and any((a.findtext("Id") or "").startswith("wheel_") for a in ads):
+    if any((a.findtext("Id") or "").startswith("wheel_") for a in ads):      # the discs of any account (2026-12-24: not only the main one)
         wheel_stocks = wheel_manifest.load(conn, account["id"], feed_bytes) or {}
         wheel_tags, _problem = feed_check.read_template(Path(__file__).parent / "data/avito-templates/diski-2026-11-26.xml")
         selected = set(get_active(conn)[1].get("wheel_accounts", {}).get(str(account["id"]), []))
@@ -384,14 +384,12 @@ def run_for_accounts(
                 account_id=account["id"], record_seen=(index == 0), expected_removals=expected,
                 parsed=account_parsed, input_sha=input_sha, now=now,
                 removed_before=lately)                                 # an hour holds at most one threshold of removals, passes included
-            wheel_stocks, wheel_codes, wheel_note = {}, {}, ""
-            if account["id"] == connections.PRIMARY_ACCOUNT:
-                from . import wheel_runtime
-                wheel_stocks, wheel_codes, wheel_note = wheel_runtime.append_candidate(
-                    conn, account, Path(feed_root) / account["feed_token"],
-                    connections.effective_settings(conn, account["id"], settings), identity, wheel_path)
-                report.id_codes.update(wheel_codes)
-                report.feed_count += len(wheel_stocks)
+            from . import wheel_runtime                               # every account (2026-12-24): nothing where «Диски» is off
+            wheel_stocks, wheel_codes, wheel_note = wheel_runtime.append_candidate(
+                conn, account, Path(feed_root) / account["feed_token"],
+                connections.effective_settings(conn, account["id"], settings), identity, wheel_path)
+            report.id_codes.update(wheel_codes)
+            report.feed_count += len(wheel_stocks)
             result = AccountResult(account["id"], connections.display_name(conn, account["id"]), True, wheel_note, report.counts, report.feed_count,
                                    report.guard_tripped,
                                    tuple(sorted({"%s / %s" % (u["brand"], u["model"]) for u in report.unmatched})),

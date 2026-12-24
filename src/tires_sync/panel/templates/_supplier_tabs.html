@@ -1,0 +1,3 @@
+{# «Работа с поставщиком» (routes_supplier_work, the owner 2026-12-24): the tabs of the group above «Списание КМ», «Возвраты», «Письма», «Шаблоны». #}
+{% set sup_tabs = supplier_tabs(supplier_active) %}{% if sup_tabs %}<div class="small muted" style="margin:0 0 4px">Работа с поставщиком</div>
+<nav class="tabs" aria-label="Работа с поставщиком" data-supplier-tabs style="margin-bottom:var(--s-3,12px)">{% for t in sup_tabs %}<a class="tab{% if t.on %} is-active{% endif %}" href="{{ t.href }}"{% if t.on %} aria-current="page"{% endif %} style="min-height:44px;display:inline-flex;align-items:center">{{ t.title }}</a>{% endfor %}</nav>{% endif %}

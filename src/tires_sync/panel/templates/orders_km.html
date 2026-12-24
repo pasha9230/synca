@@ -6,6 +6,7 @@
 {% block title %}Списание КМ · Tires Sync{% endblock %}
 {% macro qs(p=f.point_id, st=f.code, old=f.old, q=f.query) %}tab=queue{% if p %}&amp;p={{ p }}{% endif %}{% if st %}&amp;st={{ st }}{% endif %}{% if old %}&amp;old=1{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% endmacro %}
 {% block content %}
+{% set supplier_active = "km" %}{% include "_supplier_tabs.html" %}
 <header class="page-head"><div><h1>Списание КМ<span class="help-q" tabindex="0" data-tip="Коды маркировки проданных шин списывает поставщик (MIM). Заказ с № MIM, ставший «Выполнено» или «Отправлен в ТК» с {{ from_day|day }}, сам встаёт в очередь «К списанию» и уходит из неё, когда у заказа отмечено «Списание». Шины на ОТХ, на возврате и отменённые после приезда — в «Не реализовано»: их MIM не списывает.">?</span></h1></div>
 <div class="actions"><a class="btn btn--secondary" href="/orders">К заказам</a></div></header>
 <nav class="tabs" aria-label="Списание КМ">{% for key, name in tabs.items() %}<a class="tab{% if key == tab %} is-active{% endif %}" href="/orders/km?tab={{ key }}"{% if key == tab %} aria-current="page"{% endif %}>{{ name }}{% if key == "queue" and rows is not none and not nonum %} <span class="sb-count">{{ rows|length }}</span>{% elif key == "unreal" and unreal is not none %} <span class="sb-count">{{ unreal|length }}</span>{% endif %}</a>{% endfor %}</nav>

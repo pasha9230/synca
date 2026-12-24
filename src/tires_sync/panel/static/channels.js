@@ -156,4 +156,13 @@
       });
     });
   });
+
+  // «Разделы поставщика → Диски»: «Включить все» / «Выключить все» of the brands and diameters (saving: «Проверить и сохранить»).
+  all(document, "[data-wheel-choice]").forEach(function (box) {
+    all(box, "[data-wheel-all]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        all(box, "[data-wheel-on]").forEach(function (c) { c.checked = b.getAttribute("data-wheel-all") === "1"; });
+      });
+    });
+  });
 })();

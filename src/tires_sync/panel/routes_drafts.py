@@ -286,15 +286,16 @@ def register(app) -> None:
     @app.route("/settings/channels/general")
     @login_required
     def settings_brands_page():
-        from .. import wheel_templates
+        from .. import categories, channels, wheel_templates
         conn = get_conn()
         wheel_brands = _wheel_brands(conn)
         wheel_settings = staging.effective_raw(conn)
         wheel_rules = wheel_settings.get("wheel_pricing", {})
         wheel_accounts = [{"id": a["id"], "name": connections.display_name(conn, a["id"]),
                            "addresses": connections.list_addresses(conn, a["id"]),
-                           "selected": wheel_settings.get("wheel_accounts", {}).get(str(a["id"]), [])}
-                          for a in connections.list_feed_accounts(conn) if a["id"] == connections.PRIMARY_ACCOUNT]
+                           "selected": wheel_settings.get("wheel_accounts", {}).get(str(a["id"]), []),
+                           "on": categories.wheels_on(conn, a["id"]), "key": channels.avito(a["id"]).replace(":", "-")}
+                          for a in connections.list_feed_accounts(conn)]     # every account (2026-12-24); «Диски» is switched per channel
         return render_template("settings_brands.html", wheel_brands=wheel_brands, wheel_rules=wheel_rules, wheel_accounts=wheel_accounts, wheel_rev=staging.rev(staging.summary(conn)["changes"]),
                                wheel_templates=wheel_settings.get("wheel_templates") or {}, wheel_template_help=wheel_templates.PLACEHOLDERS,
                                wheel_default_title=wheel_templates.DEFAULT_TITLE, wheel_default_description=wheel_templates.DEFAULT_DESCRIPTION,
@@ -378,8 +379,8 @@ def register(app) -> None:
             try:
                 account_id = int(form.get("account", ""))
                 account = connections.get_account(conn, account_id)
-                if account_id != connections.PRIMARY_ACCOUNT or account is None or not account["feed_enabled"]:
-                    raise ValueError("Диски можно публиковать только на основном аккаунте с фидом.")
+                if account is None or not account["feed_enabled"]:
+                    raise ValueError("Диски можно публиковать только на аккаунте с включённым фидом.")
                 valid = {a["address_id"] for a in connections.list_addresses(conn, account_id) if a["address_id"]}
                 addresses = form.getlist("address")
                 if any(a not in valid for a in addresses):
