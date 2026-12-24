@@ -84,7 +84,7 @@ def test_the_rights_are_as_before(app, role):
 
 
 @pytest.mark.parametrize("query, href", [("компания", "/settings"), ("порог остатка", "/settings"), ("распределение по точкам", "/settings#distribution"),
-                                         ("расходы авито", "/economics/avito-costs"), ("реквизиты компании", "/orders/settings/receipt"), ("условия поставщика", "/economics/avito-costs")])
+                                         ("расходы авито", "/economics/avito-costs"), ("реквизиты компании", "/orders/settings/receipt"), ("условия поставщика", "/settings/calc-terms")])
 def test_the_search_finds_them_by_the_old_names(app, query, href):
     hits = [i for g in owner(app).get("/search.json", query_string={"q": query}).get_json()["groups"] for i in g["items"]]
     assert href in [i["url"] for i in hits], (query, hits)

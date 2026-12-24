@@ -516,7 +516,7 @@ def register(app) -> None:
         except ValueError:
             abort(404)
         back_url = return_page("/catalog", keep=True)
-        labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Настройки"),
+        labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Остатки и публикация фида"),
                   ("/mappings", "Сопоставления"))
         back_label = next((label for prefix, label in labels if back_url.startswith(prefix)), "Каталог")
         return render_template("draft.html", r=review, back_url=back_url, back_label=back_label)
