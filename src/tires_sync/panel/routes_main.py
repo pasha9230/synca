@@ -107,6 +107,39 @@ def register(app) -> None:
         return render_template("settings_notify.html", tab="notify", ntab="main", summary_on=daily_summary.is_on(conn), mine=mine,
                                news=telegram_news.switches(conn), **values)
 
+    @app.route("/settings/notifications")
+    @login_required
+    def settings_notifications_page():
+        """«Настройки (общие) → Уведомления» (the owner 2026-12-24, the structure step 3; plans/2026-12-24-structure-audit.md, finding 2):
+        one page of who gets what and where it is set — the critical news (the main Telegram chat of «Подключения → Telegram», the bell and
+        VK of the owners, the channels with «Критичное», the server's watchdog), the news of orders, mine, the points', the bots. Only shown:
+        every value is read as the sending code reads it and changed on its own page (the addresses, the forms and the rights as before)."""
+        from .. import connections, critical, notify_channels as nc, office_notify, order_notify, telegram_news, users as panel_users
+        from . import settings_hub
+        conn = get_conn()
+        box = app.config.get("SECRET_BOX")
+        tg = connections.get_config(conn, "telegram", 0)
+        vk = critical.vk_peers(conn)
+        chats = order_notify.user_chats(conn)
+        active = {u["login"] for u in panel_users.list_users(conn) if u["active"] and u["role"] != "client"}
+        owners = order_alerts.owner_people(conn)
+        channels = [c for c in nc.channel_rows(conn, box) if c["name"] != "whatsapp" or c["on"]]
+        links = ("/connections/telegram", "/settings/notify/channels", "/settings/notify", "/connections/bots", "/connections/vk")
+        return render_template(
+            "settings_notifications.html",
+            tg_chat=_tail(tg.get("chat_id")), tg_token=bool(connections.secret_status(conn, box, "telegram", 0).get("bot_token")),
+            tg_check=connections.get_check(conn, "telegram", 0),
+            owners=[{"login": o, "vk": bool(vk.get(o)), "chat": bool(chats.get(o))} for o in owners],
+            critical_channels=[c for c in channels if c["on"] and c["kinds"].get("critical")], channels=channels,
+            news=telegram_news.switches(conn), managers=sorted(login for login in chats if login in active and login not in owners),
+            summary_on=daily_summary.is_on(conn), mine=office_notify.get(conn, current_user()["login"]),
+            may={href: settings_hub.allowed(href) for href in links})
+
+    def _tail(chat) -> str:
+        """A chat shown by its last digits («…4567»): enough to tell which, not the whole number on the screen."""
+        chat = str(chat or "").strip()
+        return ("…" + chat[-4:]) if len(chat) > 4 else chat
+
     @app.route("/settings/notify/telegram", methods=["POST"])
     @login_required
     def telegram_news_toggle():
