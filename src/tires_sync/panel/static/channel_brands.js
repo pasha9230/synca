@@ -108,15 +108,18 @@
       if (found.length) { found[0].i.input.checked = true; count(); show(); }
     });
     form.addEventListener("submit", function () {
-      // a name typed exactly: ticked; then the field was only a search — cleared, unless nothing is ticked (the server answers what is near)
-      var exactAll = true;
+      // a name typed exactly: ticked; a part that was only a search for a brand already ticked: dropped; any other part stays —
+      // the server answers what is near («похожие: …»)
+      var keep = [];
       find.value.split(/[,;]/).forEach(function (part) {
         var q = norm(part);
         if (!q) return;
         var exact = items.filter(function (i) { return score(i, q) === 0; });
-        if (exact.length) exact.forEach(function (i) { i.input.checked = true; }); else exactAll = false;
+        if (exact.length) { exact.forEach(function (i) { i.input.checked = true; }); return; }
+        if (items.some(function (i) { return i.input.checked && score(i, q) >= 0; })) return;
+        keep.push(part.trim());
       });
-      if (exactAll || items.some(function (i) { return i.input.checked; })) find.value = "";
+      find.value = keep.join(", ");
     });
     if (find.value) show();
   }

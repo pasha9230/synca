@@ -138,8 +138,9 @@ def parse(conn, channel: str, settings, offers, form, all_channels: Iterable[str
         keys = resolve(typed, addable)
         if keys:
             for k in keys:
-                if k not in table:
-                    added.setdefault(k, None)
+                if k not in table and k not in added:     # a brand of another channel: its percent, as ticking it in that block
+                    src = next((c for c in sorted(others) if any(b == k for b, _s in channels.own_rows(conn, c))), None)
+                    added[k] = {s: (a, z) for (b, s), (a, z, _on) in channels.own_rows(conn, src).items() if b == k} if src else None
             continue
         if resolve(typed, {b: account_brands.label(b, suppliers) for b in table}):
             continue                                                          # already here: nothing to add, no refusal
@@ -218,7 +219,7 @@ def view(conn, channel: str, settings, offers, all_channels: Iterable[str], name
         waits = sorted({channels.own_waits(settings, brand, s) for s, v in seasons.items() if v} - {""})
         rows.append({"brand": brand, "label": account_brands.label(brand, suppliers), "positions": positions.get(brand, 0),
                      "seasons": seasons, "on": need or any(v and v[2] for v in seasons.values()), "need": need, "waits": waits,
-                     "removed": removed, "new": brand not in saved})
+                     "removed": removed, "new": brand not in saved, "has_rows": any(b == brand for b, _s in stored)})
     taken = shown | saved
     others, in_others = [], set()
     for src in other_channels(conn, channel, all_channels):

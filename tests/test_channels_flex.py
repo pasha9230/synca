@@ -261,6 +261,12 @@ def test_brands_of_other_channels_are_copied_with_their_percent(panel):
     assert channels.own_rows(conn, "avito:1") == {("NORDMAN", "winter"): (12.0, 14.0, True)}
     assert channels.pending(conn, "avito:1") == {"KUMHO"}
     assert channels.own_rows(conn, "site") == {("NORDMAN", "winter"): (12.0, 14.0, True)}       # the source untouched
+    # typed by hand, a brand of another channel comes with that channel's percent too (as ticked in its block)
+    channels.set_own(conn, "avito:1", {}, NOW, "owner")
+    channels.set_pending(conn, "avito:1", set(), NOW, "owner")
+    conn.commit()
+    _save(client, tok, "/settings/channels/avito-1/brands", {"new_brand": "nordman"})
+    assert channels.own_rows(conn, "avito:1") == {("NORDMAN", "winter"): (12.0, 14.0, True)}
 
 
 def test_a_typed_name_is_matched_loosely_and_near_names_are_offered(panel):
