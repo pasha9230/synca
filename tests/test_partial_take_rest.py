@@ -96,3 +96,25 @@ def test_the_office_and_the_point_press_it(base):
     other = points.save_point(conn, {"name": "Бета", "channel": ""})
     stranger = manager(app, conn, other, login_="delta")
     assert stranger.get("/my-point/%d/take-rest" % a).status_code == 403
+
+
+def test_a_failure_in_the_middle_changes_nothing_the_sale_stays(base, monkeypatch):
+    _app, conn, _pid, a, rest = base
+    monkeypatch.setattr(orders, "move_card", lambda *args, **kw: False)
+    with pytest.raises(order_partial.PartialError):
+        order_partial.take_rest(conn, a, LATER, "менеджер")
+    monkeypatch.undo()
+    assert [(r["pieces"], r["sale_total"]) for r in live(conn, a)] == [(2, 10000.0)] and orders.get_card(conn, a)["sale_ids"] != []
+    assert [i["qty"] for i in orders.get_card(conn, a)["items"]] == [2] and order_partial.pair(conn, a) is not None
+    order_partial.take_rest(conn, a, LATER, "менеджер")                                     # the next press does it whole
+    assert [r["pieces"] for r in live(conn, a)] == [4] and cash(conn) == {a: 20000.0}
+
+
+def test_the_sale_not_written_again_is_told_in_the_order(base, monkeypatch):
+    _app, conn, _pid, a, rest = base
+
+    def broken(*args, **kw):
+        raise orders.OrderError("нет связи")
+    monkeypatch.setattr(orders, "record_sales", broken)
+    order_partial.take_rest(conn, a, LATER, "менеджер")
+    assert any("не записалась" in e["text"] for e in orders.list_events(conn, a))

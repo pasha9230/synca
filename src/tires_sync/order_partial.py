@@ -464,42 +464,44 @@ def _take_why(conn, a: int, b: int, today: str = "") -> Optional[str]:
     return None
 
 
-def _reverse(conn, card: dict, now: str, author: str) -> List[str]:
-    """The live sales of the order reversed (sales.reverse_sale, each in its own commit as orders.reverse_sales); their days."""
-    from . import sales as sales_store
-    ids = [i for i in card["sale_ids"] if i > 0]
-    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)] if ids else []
-    for sid in ids:
-        try:
-            sales_store.reverse_sale(conn, sid, now, author, from_order=True)
-        except ValueError:
-            pass
-    if card["sale_ids"]:
-        conn.execute("UPDATE order_card SET sale_ids = '[]', updated_at = ? WHERE id = ?", (now, card["id"]))
-        conn.commit()
+def _reverse(conn, card: dict, now: str, author: str, why: str) -> List[str]:
+    """The live sales of the order reversed in the caller's transaction (orders._reverse_in_move: a failure rolls them back too); their days."""
+    ids = orders._sale_ids_of(conn, card)
+    if not ids:
+        return []
+    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)]
+    count = 0
+    for sale_id in ids:
+        if conn.execute("UPDATE sale SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL", (now, author, sale_id)).rowcount:
+            count += 1
+            conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "sale_reversed", json.dumps({"id": sale_id})))
+    conn.execute("UPDATE order_card SET sale_ids = '[]', updated_at = ? WHERE id = ?", (now, card["id"]))
+    orders.add_event(conn, card["id"], now, author, "sale", "Продажа сторнирована: %d поз. (%s)" % (count, why))
     return days
 
 
 def take_rest(conn, card_id, now: str, author: str) -> dict:
     """«Клиент забрал остаток»: the pieces of the rest that the first order does not hold yet go back into it (the same position: + pieces;
     else a copy), the rest is closed with no sale (its stage «Отмена» with the reason, its sale reversed, its arrival gone: the point is
-    paid once a tyre, on the first order); the first order's sale is written again on all its tyres (the day of its sale before). The
-    journal of both, the audit. Returns take_plan; PartialError says why not (nothing changed)."""
+    paid once a tyre, on the first order); the first order's sale is written again on all its tyres (the day of its sale before). All of it
+    in one transaction (the plan read again inside it: a double press finds the rest taken); the sale written again after it — a failure
+    of that is told in the order (red) and kept in the mark (`resale`). Returns take_plan; PartialError says why not (nothing changed)."""
     from . import order_sheet, point_arrival
-    plan = take_plan(conn, card_id, now[:10])
-    if plan.get("why"):
-        raise PartialError(plan["why"])
-    a, b = plan["first"], plan["rest"]
-    ca, cb = orders.get_card(conn, a), orders.get_card(conn, b)
-    cancel = orders.role_stage(conn, "cancel", cb)
-    if cancel is None:
-        raise PartialError("В воронке нет этапа «Отмена».")
-    _reverse(conn, cb, now, author)                                      # the rest's sale: the tyres are the first order's now
-    sold_days = _reverse(conn, ca, now, author) if plan["moved"] and ca["sale_ids"] else []
     if conn.in_transaction:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        plan = take_plan(conn, card_id, now[:10])
+        if plan.get("why"):
+            raise PartialError(plan["why"])
+        a, b = plan["first"], plan["rest"]
+        ca, cb = orders.get_card(conn, a), orders.get_card(conn, b)
+        cancel = orders.role_stage(conn, "cancel", cb)
+        if cancel is None:
+            raise PartialError("В воронке нет этапа «Отмена».")
+        label = _label(ca)
+        _reverse(conn, cb, now, author, "%s в заказе №%s" % (TAKE_WORDS, label))      # the rest's sale: the tyres are the first order's now
+        sold_days = _reverse(conn, ca, now, author, "%s: продажа запишется заново на все шины" % TAKE_WORDS) if plan["moved"] else []
         left = plan["moved"]
         columns = _columns(conn)
         for item in orders.get_card(conn, b)["items"]:
@@ -520,15 +522,18 @@ def take_rest(conn, card_id, now: str, author: str) -> dict:
             conn.execute("UPDATE order_item SET qty = 0 WHERE id = ?", (item["id"],))
         point_arrival.recount(conn, a)
         conn.execute("DELETE FROM order_arrival WHERE order_id = ?", (b,))   # the rest's tyres are paid on the first order, once
-        label = _label(ca)
         if not orders.move_card(conn, b, cancel["id"], now, author, changes={"cancel_reason": CLOSE_REASON % label}, fire_rules=False,
                                 commit=False, oth_split=False):
             raise PartialError("Заказ остатка только что перенесли: обновите страницу.")
+        resale = min(sold_days) if sold_days else ""
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (TAKEN_KEY % b, json.dumps(
-            {"into": a, "pieces": plan["was"]["rest"], "moved": plan["moved"], "at": now, "by": author}, ensure_ascii=False)))
+            {"into": a, "pieces": plan["was"]["rest"], "moved": plan["moved"], "resale": resale, "at": now, "by": author}, ensure_ascii=False)))
         orders.add_event(conn, a, now, author, "field", "%s: %d шт из заказа №%d вернулись в этот заказ (было %d шт, стало %d шт)%s." % (
             TAKE_WORDS, plan["moved"], b, plan["was"]["first"], plan["will"]["first"],
             "; %d шт уже были в этом заказе" % plan["dropped"] if plan["dropped"] else ""), level="yellow")
+        if plan["moved"] and (ca.get("codes_written_off_at") or ""):
+            orders.add_event(conn, a, now, author, "field", "КМ по заказу уже списаны: допишите КМ ещё на %d шт (вернулись из остатка)."
+                             % plan["moved"], level="red")
         orders.add_event(conn, b, now, author, "field", "%s в заказе №%s: заказ закрыт без продажи, шины — в заказе №%s." % (TAKE_WORDS, label, label),
                          level="yellow")
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_partial_take_rest", json.dumps(
@@ -537,15 +542,21 @@ def take_rest(conn, card_id, now: str, author: str) -> dict:
     except orders.OrderError as err:
         if conn.in_transaction:
             conn.rollback()
-        raise PartialError(str(err)) from None
+        raise err if isinstance(err, PartialError) else PartialError(str(err)) from None
     except Exception:
         if conn.in_transaction:
             conn.rollback()
         raise
     conn.commit()
-    fresh = orders.get_card(conn, a)
-    if sold_days and fresh["stage"].get("kind") == "won" and not fresh["sale_ids"]:
-        orders.record_sales(conn, a, min(sold_days), now, author, now[:10])     # the sale again, on all the tyres, its day as before
+    if resale:
+        try:
+            orders.record_sales(conn, a, resale, now, author, now[:10])     # the sale again, on all the tyres, its day as before
+        except Exception as err:                                          # noqa: BLE001 - B is closed already: told, never silent
+            if conn.in_transaction:
+                conn.rollback()
+            orders.add_event(conn, a, now, author, "sale", "Продажа после «%s» не записалась: %s Запишите её вручную." % (TAKE_WORDS, err),
+                             level="red")
+            conn.commit()
     return plan
 
 
