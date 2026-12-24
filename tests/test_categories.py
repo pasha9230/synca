@@ -79,8 +79,9 @@ def test_the_page_shows_both_tables_and_saves_through_was_will(tmp_path):
     html = client.get("/settings/categories").get_data(as_text=True)
     assert "Шаг 1. Что берём у поставщиков" in html and "Шаг 2. Куда продаём" in html and "Легковые шины" in html and "Диски" in html
     cells = re.findall(r'name="cell" value="([^"]+)"', html)
-    assert "s|passenger|1" in cells and "c|truck|avito-1" in cells and "c|wheels|avito-1" in cells and "c|wheels|site" not in cells
-    ticked = [c for c in cells if c != "c|truck|site"]
+    assert "s|passenger|1" in cells and "c|truck|avito-1" in cells and "c|wheels|avito-1" in cells and "c|wheels|site" in cells
+    assert "c|wheels|site" not in re.findall(r'name="on" value="([^"]+)" checked', html)               # the site: discs off by default
+    ticked = [c for c in cells if c not in ("c|truck|site", "c|wheels|site")]
     data = {"csrf": tok, "cell": cells, "on": ticked, "do": "preview"}
     page = client.post("/settings/categories", data=data).get_data(as_text=True)
     assert "Проверьте перед сохранением" in page
