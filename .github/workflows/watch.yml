@@ -3,6 +3,10 @@
 # публичные фиды live-аккаунтов не старше 3 часов, чаты читались за 15 минут).
 # Сбой: сообщение в Telegram через секреты репозитория TG_BOT_TOKEN и TG_CHAT_ID, тот же сбой не чаще раза в час,
 # после восстановления одно сообщение «снова в порядке». Без секретов только предупреждение в журнале, запуск не красный.
+# TG_CHAT_ID — один chat_id или несколько через запятую; TG_CHAT_ID_2 (необязательный) — ещё получатели, не трогая первый
+# (каждому получателю то же сообщение; красный запуск — только если
+# не принял никто). Что именно сломано, панель говорит лишь тому, кто прислал заголовок X-Health-Key с ключом
+# PANEL_HEALTH_KEY (тот же в panel.env на сервере, аудит 23.12 п.9); без ключа — общий текст «панель сообщила о сбое».
 # Раз в 30 минут. Включено при открытии кода (2026-10-26).
 # Расписание GitHub не точное: запуск может опоздать на 5–20 минут.
 name: watch
@@ -35,7 +39,9 @@ jobs:
         shell: bash
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}                      # один chat_id или несколько через запятую
+          TG_CHAT_ID_2: ${{ secrets.TG_CHAT_ID_2 }}                  # необязательный: ещё получатели (владелец), не трогая TG_CHAT_ID
+          HEALTH_KEY: ${{ secrets.PANEL_HEALTH_KEY }}                # необязательный: с ним панель называет, что сломано
           URL: ${{ secrets.PANEL_HEALTH_URL }}                       # https://<панель>/health; секрет, не переменная: журналы публичного репозитория видны всем
           REPEAT_SECONDS: "3600"
         run: |
@@ -51,7 +57,13 @@ jobs:
           if [ -z "$URL" ]; then                                                   # the secret is not set: a loud failure, never a silent skip
             status=fail reasons="не задан адрес проверки (секрет репозитория PANEL_HEALTH_URL)"
           else
-            code=$(curl -s -o body.txt -w '%{http_code}' -m 20 --retry 2 --retry-delay 20 --retry-all-errors "$URL" || true)
+            key_args=()
+            if [ -n "${HEALTH_KEY:-}" ]; then                                      # the key never in argv nor in the journal: a header file
+              ( umask 077; printf 'X-Health-Key: %s\n' "$HEALTH_KEY" > key.hdr )
+              key_args=(-H @key.hdr)
+            fi
+            code=$(curl -s -o body.txt -w '%{http_code}' -m 20 --retry 2 --retry-delay 20 --retry-all-errors "${key_args[@]}" "$URL" || true)
+            rm -f key.hdr
             body=$(head -c 100 body.txt 2>/dev/null | tr -cd 'a-z ' || true)
             if [ "$code" = 200 ] && [ "$body" = ok ]; then
               status=ok
@@ -62,21 +74,32 @@ jobs:
               case " $body " in *" feed "*) reasons="$reasons; публичный фид не обновлялся больше 3 часов" ;; esac
               case " $body " in *" chats "*) reasons="$reasons; чаты Авито не читались больше 15 минут" ;; esac
               case " $body " in *" db "*) reasons="$reasons; панель не читает базу" ;; esac
+              if [ -z "$reasons" ] && [ "$code" = 503 ] && [ "$body" = fail ]; then       # the panel answers, but tells no details without the key
+                reasons="; панель сообщила о сбое (подробности — в панели, «Уведомления»)"
+              fi
               [ -n "$reasons" ] || reasons="; панель не отвечает (код ${code:-нет})"
               reasons=${reasons#; }
             fi
           fi
           send() {
-            if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            local all="${TG_CHAT_ID}${TG_CHAT_ID_2:+,${TG_CHAT_ID_2}}"   # local: send() runs twice per job (fault, recovery)
+            if [ -z "$TG_BOT_TOKEN" ] || [ -z "${all#,}" ]; then
               echo "::warning::Секреты TG_BOT_TOKEN и TG_CHAT_ID не заведены, сообщение не отправлено: $1"
               return 1
             fi
-            sent=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
-              --data-urlencode "chat_id=${TG_CHAT_ID}" --data-urlencode "text=$1" || true)
-            if [ "$sent" != 200 ]; then
-              echo "::error::Telegram не принял сообщение (код ${sent:-нет}): $1"
+            took=0 refused=""
+            IFS=', ' read -r -a chats <<< "$(printf '%s' "$all" | tr '\n\r' ',,')"     # commas, spaces or new lines
+            for chat in "${chats[@]}"; do
+              [ -n "$chat" ] || continue
+              sent=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+                --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" || true)
+              if [ "$sent" = 200 ]; then took=$(( took + 1 )); else refused="$refused ${sent:-нет}"; fi
+            done
+            if [ "$took" = 0 ]; then
+              echo "::error::Telegram не принял сообщение (код${refused:- нет}): $1"
               exit 1
             fi
+            [ -z "$refused" ] || echo "::warning::Telegram не принял сообщение у части получателей (код$refused): $1"
           }
           alerted=$prev_alerted told=$prev_told                                      # alerted: the time of the last alert, never reset
           if [ "$status" = fail ]; then

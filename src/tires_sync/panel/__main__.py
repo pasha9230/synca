@@ -24,6 +24,7 @@ def build_app(env: dict, db: str, unload: str, reference: str):
         "SECRET_KEY_FILE": env.get("TIRES_SECRET_KEY_FILE", ""),
         "FEED_ROOT": env.get("TIRES_FEED_ROOT", ""),
         "SHARE_ROOT": env.get("TIRES_SHARE_ROOT", ""),
+        "HEALTH_KEY": env.get("PANEL_HEALTH_KEY", ""),                               # /health details only with this key (routes_health)
     })
 
 
