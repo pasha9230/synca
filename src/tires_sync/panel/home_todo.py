@@ -79,7 +79,7 @@ def cards(conn, login: str, local: datetime, day: dict, app_author: str) -> List
         def inbox():
             from .. import order_manager
             return order_manager.new_count(conn)
-        card("inbox", "amber", _safe(inbox), "Входящие", "вопросы точек и сообщения, которые не ушли", "/orders/inbox")
+        card("inbox", "amber", _safe(inbox), "Вопросы точек", "вопросы точек боту и сообщения, которые не ушли", "/orders/inbox")
     if _may("deliveries"):
         def delivery_alerts():
             from .routes_alerts import delivery_alerts          # the same list as the bell's rows of the deliveries (once per request)

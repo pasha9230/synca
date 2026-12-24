@@ -142,8 +142,9 @@ PLACES: Tuple[Place, ...] = (
     Place("home", "page", "Главная", "/", "Меню", "home", _yes, "сводка обзор дня старт что сделать избранное закрепить"),
     Place("orders", "page", "Заказы", "/orders", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "заказы доска список воронка b2c b2b"),
-    Place("orders_inbox", "page", "Входящие заказы", "/orders/inbox", "Продажи → Заказы → Ещё", "orders", _orders,
-          "входящие заявки новые сайт бот"),
+    Place("orders_inbox", "page", "Вопросы точек и бота", "/orders/inbox", "Продажи и клиенты", "sales", _orders,   # the structure step 1
+          "вопросы точек менеджеры точек вк бот спорные команды выдал забрал не ушло клиенту не дошло отправьте вручную входящие",
+          ("Входящие", "Входящие заказы", "Входящие от менеджеров")),
     Place("orders_webmim", "page", "Сверка с WebMIM", "/orders/webmim", "Продажи → Заказы → Ещё", "orders", _orders,
           "сверка mim вебмим поставщик статусы"),
     Place("orders_deleted", "page", "Удалённые", "/deleted", "Продажи → Заказы → Ещё", "orders", _orders,
@@ -246,10 +247,11 @@ PLACES: Tuple[Place, ...] = (
 # lit on (its own address always). An item stands in the menu when the person may open it (visible); an empty section is not drawn.
 # «Главная» is one link above the sections; «Настройки (общие)» and «Что нового» stand under them (base.html).
 SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], ...] = (
-    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("clients", "", "users", ()),
+    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("orders_inbox", "Вопросы точек", "inbox", ()),
+               ("clients", "", "users", ()),
                ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
                ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
-    ("orders", (("orders", "", "clipboard", ()), ("orders_inbox", "Входящие", "inbox", ()), ("deliveries", "", "send", ()),
+    ("orders", (("orders", "", "clipboard", ()), ("deliveries", "", "send", ()),
                 ("orders_webmim", "", "refresh", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
                 ("supplier_work", "", "send", ("/orders/km", "/orders/km-mark", "/supplier-mail", "/orders/templates/supplier")),
                 ("orders_deleted", "", "x-circle", ()))),
