@@ -102,13 +102,14 @@
   // --- one ring for all the tabs (2026-12-24): the keys are remembered before the ring, so a tab that looks later sees them as known;
   // two tabs that looked at the same moment — the one that marked the ring first in the browser's storage sounds, the other keeps quiet.
   var RANG = "tires.notify.rang";
-  function otherTabRang() {
+  function otherTabRang(keys) {                           // true: every one of these keys was rung by another tab in the last minute
     try {
-      var now = Date.now(), last = Number(window.localStorage.getItem(RANG)) || 0;
-      if (now - last < 5000) return true;
-      window.localStorage.setItem(RANG, String(now));
-    } catch (e) { /* no storage: this tab rings */ }
-    return false;
+      var now = Date.now(), rang = JSON.parse(window.localStorage.getItem(RANG) || "{}") || {}, fresh = {}, mine = false;
+      Object.keys(rang).forEach(function (k) { if (now - rang[k] < 60000) fresh[k] = rang[k]; });
+      keys.forEach(function (k) { if (!fresh[k]) { mine = true; fresh[k] = now; } });
+      window.localStorage.setItem(RANG, JSON.stringify(fresh));
+      return !mine;
+    } catch (e) { return false; }                         // no storage: this tab rings
   }
 
   // --- the office's hot counters (nav_hot): the clients handed over, the questions of the points, B2B, the messages — on their items of the
@@ -138,7 +139,7 @@
       if (fold) badge(fold, "sec-" + sec, Number(data.hot_sec[sec]) || 0, "sb-count sb-count--red sb-sec-count", fold.querySelector(".sb-chev"));
     });
     document.title = (total ? "(" + total + ") " : "") + TITLE;
-    soundHint(data.sound !== false && total > 0);
+    soundHint(data.sound !== false && (Number(data.hot.handovers) || 0) + (Number(data.hot.b2b_referrals) || 0) > 0);   // only what rings
   }
 
   // «Включить звук» (2026-12-24): the browser lets a page sound only after a press on it — a small quiet button in the corner, while the
@@ -191,7 +192,7 @@
       if (quiet) return;                                  // no sound, no notification: the page and the bell still show it
       added = added.filter(function (it) { return !it.quiet; });              // an item the server keeps quiet (office_notify, a stage for the office)
       if (!added.length) return;
-      if (otherTabRang()) return;                         // two tabs of one login: one sound and one notification (the first tab)
+      if (otherTabRang(added.map(function (it) { return it.key; }))) return;                         // two tabs of one login: one sound and one notification (the first tab)
       ring();
       added.slice(0, MAX_SHOWN).forEach(tell);
       if (added.length > MAX_SHOWN) tell({key: "more", title: "Ещё " + (added.length - MAX_SHOWN), text: FEED === "/my-point/feed" ? "Новое на «Рабочем месте»" : "Новые задачи и сообщения", href: FEED === "/my-point/feed" ? "/my-point" : "/tasks"});

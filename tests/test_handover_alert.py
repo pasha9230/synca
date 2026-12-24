@@ -49,7 +49,8 @@ def test_the_feed_gives_the_counters_and_one_item_per_handover(w):
     items = [i for i in got["items"] if i["key"] == "handover-%d" % rid]
     assert len(items) == 1 and items[0]["href"] == "/handovers" and not items[0].get("quiet")
     assert "Точка передала клиента" in items[0]["title"]
-    manager = w["manager"].get("/tasks/feed").get_json() if w["manager"].get("/tasks/feed").status_code == 200 else {}
+    got = w["manager"].get("/tasks/feed")
+    manager = got.get_json() if got.status_code == 200 else {}
     assert not any(str(i.get("key", "")).startswith("handover-") for i in manager.get("items", []))   # never a point
 
 
