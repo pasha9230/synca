@@ -94,6 +94,10 @@ ITEMS = (
      "права роль доступ функции галочки личные права"),
     ("security", GENERAL, None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
      "входы сессии пароль неверный пароль ip устройство завершить сессию"),
+    # «Уведомления» (the owner 2026-12-24, the structure step 3): who gets what — critical, orders, mine, points — on one page; each value
+    # is still set on its own page (⚙ «Продажи» → «Каналы уведомлений», ⚙ «Задачи» → «Уведомления», «Подключения → Telegram»)
+    ("notifications", GENERAL, None, "Уведомления", "/settings/notifications", ("=/settings/notifications",), _yes,
+     "уведомления кто что получает куда приходят сбои критичное telegram вк max колокольчик сторож чат администратора уведомления точек уведомления о сбоях каналы уведомлений мои уведомления"),
     ("connections", GENERAL, None, "Подключения", "/connections", (), _yes,
      "ключи пароли доступы авито webmim mim почта боты сайт telegram вк таблица openai"),
     ("modules", GENERAL, None, "Модули", "/settings/modules", ("/settings/modules",), _yes,
@@ -168,7 +172,7 @@ ITEMS = (
 NOTES = {
     "general": "остатки и отбор для фида", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
     "security": "журнал входов, сессии", "connections": "доступы и ключи: Авито, WebMIM, почта, боты, сайт", "modules": "все переключатели",
-    "history": "что произошло: кто что сделал, версии и откат, состояние системы", "ui_new": "вид панели",
+    "history": "что произошло: кто что сделал, версии и откат, состояние системы", "notifications": "кто что получает: сбои, заказы, мне, точкам", "ui_new": "вид панели",
     "templates": "тексты сообщений и лист ожидания", "bot_answers": "бот ВК отвечает точкам сам по словам", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
     "b2b_programs": "скидки уровней, KPI", "b2b_settings": "остатки словами, лимит долга", "reviews_ask": "когда и как просить отзыв",
     "stages": "этапы, ответственный по умолчанию, дежурный", "fields": "свои поля карточки", "tiktak": "что делать само при смене этапа",
