@@ -5,7 +5,7 @@
 {% block content %}
 {# «Настройки → Общие → Безопасность и входы» (the mockup 1/2, 2026-12-17): the open sessions of everybody, the sign-ins #}
 {% set here = "/users/security" ~ ("?failed=1" if only_failed else "") %}
-<header class="page-head"><div><div class="crumbs"><a href="/settings">Настройки</a>{{ icon("chev", "i-sm") }}<span>Общие</span></div><h1>Безопасность и входы<span class="help-q" tabindex="0" data-tip="Все входы в панель и открытые сессии. Три неверных пароля подряд для одного логина — строка в колокольчике администратора. Часть адреса скрыта; город не показываем — для него нужен внешний сервис.">?</span></h1></div></header>
+<header class="page-head"><div><div class="crumbs"><a href="{{ settings_hub().first or '/history' }}">Настройки</a>{{ icon("chev", "i-sm") }}<span>Общие</span></div><h1>Безопасность и входы<span class="help-q" tabindex="0" data-tip="Все входы в панель и открытые сессии. Три неверных пароля подряд для одного логина — строка в колокольчике администратора. Часть адреса скрыта; город не показываем — для него нужен внешний сервис.">?</span></h1></div></header>
 <div class="uh-grid">
 <section class="card card-body"><h2>Открытые сессии</h2>
 <ul class="uh-log">{% for s in sessions %}<li><time>{{ s.seen|dt_utc }}</time> <a href="{{ '/users/u/' ~ s.login if s.login != main_login else '#' }}">{{ (main_name or "Основной вход") if s.login == main_login else (names.get(s.login) or s.login) }}</a> · {{ s.device or "устройство не определено" }}{% if s.ip %} · {{ s.ip }}{% endif %}{% if s.online %} <span class="badge badge--ok">в сети</span>{% endif %}

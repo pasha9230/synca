@@ -272,12 +272,12 @@ def test_one_item_in_the_menu_and_the_settings_of_the_section_inside(tmp_path):
     assert side.count(">Настройки (общие)</a>") == 1 and "Настройки заказов" not in side and ">Пользователи</a>" not in side
     assert 'href="/connections"' not in side                               # «Подключения»: inside «Настройки (общие)» since 2026-12-23 (below)
     links = _hub_links(html)
-    assert "/settings" in links and "/settings/roles" not in links         # «Заказы и доставка» ⚙ is open: its settings, «Общие» / «Разделы»
+    assert "/history" in links and "/settings/roles" not in links          # «Заказы и доставка» ⚙ is open (step 4: «Общие» open «Журнал»): its settings, «Общие» / «Разделы»
     assert {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/supplier/templates",
-            "/supplier/returns#schedule", "/orders/km?tab=schedule", "/settings/section/orders", "/settings/sections"} == set(links) - {"/settings"}
+            "/supplier/returns#schedule", "/orders/km?tab=schedule", "/settings/section/orders", "/settings/sections"} == set(links) - {"/history"}
     assert 'class="i on" href="/orders/settings"' in html and "<h1>Воронки и этапы" in html
     assert 'href="/settings/section/orders">Заказы и доставка ⚙</a>' in html          # the crumbs lead to the ⚙ of the section
-    system = _hub_links(client.get("/settings").get_data(as_text=True))
+    system = _hub_links(client.get("/history").get_data(as_text=True))
     assert {"/users", "/settings/roles", "/settings/modules", "/settings/sections", "/history", "/connections", "/ui-new",
             "/users/security"} <= set(system)
     assert not {"/settings/notify", "/orders/settings", "/settings/channels", "/b2b/terms"} & set(system)   # only the general ones
@@ -288,9 +288,10 @@ GEARS = {
     "sales": {"/orders/templates", "/orders/inbox/answers", "/settings/notify/channels", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/reviews?tab=settings"},
     "orders": {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/supplier/templates",
                "/supplier/returns#schedule", "/orders/km?tab=schedule"},
-    "goods": {"/prices/avito", "/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions"},
-    "stock": {"/connections/points", "/settings/notify#points-notify", "/settings#distribution"},
-    "money": {"/finance/money/dds?v=opens#recipients", "/orders/settings/money", "/finance/split/settings", "/dashboard/plan"},
+    "goods": {"/prices/avito", "/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions",
+              "/settings", "/settings#distribution"},                   # step 4: the former «Компания»
+    "stock": {"/connections/points", "/settings/notify#points-notify"},
+    "money": {"/economics/avito-costs", "/finance/money/dds?v=opens#recipients", "/orders/settings/money", "/finance/split/settings", "/dashboard/plan"},
     "team": {"/settings/notify"},
 }
 

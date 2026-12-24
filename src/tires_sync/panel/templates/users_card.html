@@ -6,7 +6,7 @@
 {# The card of a person (the mockup 2, 2026-12-17): «Профиль» (name, role, point, the signature of the sheet, the open work, the management),
    «Права» (the role and the own ticks), «Журнал» (the actions of the journal), «Входы» (the sign-ins and the sessions) #}
 {% set here = "/users/u/" ~ u.login ~ "?tab=" ~ tab %}
-<header class="page-head"><div><div class="crumbs"><a href="/settings">Настройки</a>{{ icon("chev", "i-sm") }}<a href="/users{% if u.kind == 'point' %}?tab=points{% elif u.kind == 'client' %}?tab=clients{% elif u.kind == 'driver' %}?tab=drivers{% endif %}">Пользователи</a></div>
+<header class="page-head"><div><div class="crumbs"><a href="{{ settings_hub().first or '/history' }}">Настройки</a>{{ icon("chev", "i-sm") }}<a href="/users{% if u.kind == 'point' %}?tab=points{% elif u.kind == 'client' %}?tab=clients{% elif u.kind == 'driver' %}?tab=drivers{% endif %}">Пользователи</a></div>
 <h1 class="uh-card-title"><span class="uh-av uh-av--lg" aria-hidden="true">{{ (u.display_name or u.login)[:2]|upper }}</span>{{ u.display_name or u.login }}
 {% if u.deleted_at %}<span class="badge badge--neutral">удалён</span>{% elif not u.active %}<span class="badge badge--neutral">выключен</span>{% elif u.last and u.last.online %}<span class="badge badge--ok">в сети</span>{% else %}<span class="badge badge--ok">активен</span>{% endif %}</h1>
 <p class="sub">{{ u.login }} · {{ roles.get(u.role_key, u.role|role_label) }} · создан {{ u.created|dt_utc }}</p></div></header>

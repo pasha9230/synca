@@ -222,7 +222,7 @@ def register(app) -> None:
     app.jinja_env.globals["plural"] = service.plural
     # the pages whose bar «Не применено: N» applies the working draft in place (the owner 2026-10-29); the other pages keep «Посмотреть и применить»
     app.jinja_env.globals["SETTINGS_BAR_PAGES"] = ("settings_page", "settings_brands_page", "settings_brand_card", "settings_exclusions_page",
-                                                   "economics_terms", "catalog")      # the catalog: its brands go off and on the feed there too
+                                                   "economics_terms", "economics_avito_costs", "catalog")      # the catalog: its brands go off and on the feed there too
 
     @app.route("/brands")
     @login_required
@@ -516,7 +516,7 @@ def register(app) -> None:
         except ValueError:
             abort(404)
         back_url = return_page("/catalog", keep=True)
-        labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Настройки"),
+        labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Остатки и публикация фида"),
                   ("/mappings", "Сопоставления"))
         back_label = next((label for prefix, label in labels if back_url.startswith(prefix)), "Каталог")
         return render_template("draft.html", r=review, back_url=back_url, back_label=back_label)

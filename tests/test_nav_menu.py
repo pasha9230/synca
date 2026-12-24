@@ -110,11 +110,11 @@ def gears(html):
 
 
 def test_a_page_of_the_settings_lights_the_settings_not_a_section(app):
-    html = owner(app).get("/settings").get_data(as_text=True)
+    html = owner(app).get("/history").get_data(as_text=True)          # step 4: /settings is «Товар и цены ⚙», «Журнал» is first
     assert not [href for _, _, links in sections(html) for href, _, on in links if on]
-    assert re.search(r'<a class="sb-link is-active" href="/settings">[^<]*<svg[^>]*>.*?</svg>Настройки \(общие\)</a>', sidebar(html), re.S)
+    assert re.search(r'<a class="sb-link is-active" href="/history">[^<]*<svg[^>]*>.*?</svg>Настройки \(общие\)</a>', sidebar(html), re.S)
     assert not [k for k, (_, lit) in gears(html).items() if lit]
-    hub = owner(app).get("/settings").get_data(as_text=True)
+    hub = owner(app).get("/history").get_data(as_text=True)   # step 4: «Настройки (общие)» open «Журнал»
     assert 'href="/connections"' in hub and 'href="/ui-new"' in hub  # reached from «Настройки (общие)» (↗)
 
 
