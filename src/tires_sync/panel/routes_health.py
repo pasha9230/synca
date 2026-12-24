@@ -34,10 +34,30 @@ def _stale(last: Optional[datetime], current: datetime, limit: timedelta) -> boo
     return last is None or current - last > limit
 
 
-def problems(conn, utc_now: datetime) -> List[str]:
-    found = []
-    if _stale(_stamp(conn.execute("SELECT MAX(started) FROM run").fetchone()[0]), utc_now, CYCLE_MAX):
-        found.append("cycle")
+def _check(code: str, label: str, last: Optional[datetime], current: datetime, limit: timedelta, what: str, shift: timedelta = MOSCOW) -> dict:
+    """One line of «Состояние системы»: `last` and `current` in the same clock (`shift` to Moscow time: UTC + 3 h, or 0 for a Moscow stamp);
+    the times it gives are Moscow ones. `since`: the moment the check turned red (the last success + its limit), None while it is fine or
+    when there never was a success."""
+    def _moscow(value: Optional[datetime]) -> Optional[datetime]:
+        return value + shift if value else None
+    bad = _stale(last, current, limit)
+    hours = int(limit.total_seconds() // 3600)
+    allowed = ("%d ч" % hours) if hours else ("%d мин" % (limit.total_seconds() // 60))
+    if not bad:
+        reason = ""
+    elif last is None:
+        reason = "%s: ни разу не было" % what
+    else:
+        reason = "%s: последний раз %s, а должно быть не реже чем раз в %s" % (what, _moscow(last).strftime("%d.%m %H:%M"), allowed)
+    return {"code": code, "label": label, "ok": not bad, "last": _moscow(last), "since": _moscow(last + limit) if bad and last else None,
+            "reason": reason, "limit": allowed}
+
+
+def checks(conn, utc_now: datetime) -> List[dict]:
+    """What /health checks, line by line, for «Настройки → История → Состояние системы» (the owner 2026-12-24: «заходя, понимать, что не
+    работает»). The same rules as the watchdog's codes: problems() is made from it."""
+    found = [_check("cycle", "Часовой цикл обновления: цены, остатки и фиды пересчитываются", _stamp(
+        conn.execute("SELECT MAX(started) FROM run").fetchone()[0]), utc_now, CYCLE_MAX, "цикл")]
     feed_root = current_app.config.get("FEED_ROOT")
     if feed_root:
         for account in connections.list_feed_accounts(conn):
@@ -48,23 +68,43 @@ def problems(conn, utc_now: datetime) -> List[str]:
                 published = datetime.utcfromtimestamp(path.stat().st_mtime)
             except OSError:
                 published = None
-            if _stale(published, utc_now, FEED_MAX):
-                found.append("feed")
-                break
+            try:
+                name = connections.display_name(conn, account["id"])
+            except Exception:                                   # noqa: BLE001 - a broken name never turns /health into 500
+                name = "ID %s" % account["id"]
+            found.append(dict(_check("feed", "Фид для Авито «%s» обновляется" % name,
+                                     published, utc_now, FEED_MAX, "файл фида"), account=account["id"]))
     accounts = [a["id"] for a in connections.list_chat_accounts(conn)]
     if accounts:
         last = conn.execute("SELECT MAX(synced_at) FROM avito_chat WHERE synced_at != '' AND account_id IN (%s)"
                             % ",".join("?" for _ in accounts), accounts).fetchone()[0]
-        if _stale(_stamp(last), utc_now + MOSCOW, CHATS_MAX):
-            found.append("chats")
+        found.append(_check("chats", "Чаты Авито читаются (новые сообщения клиентов)", _stamp(last), utc_now + MOSCOW, CHATS_MAX, "чаты",
+                            shift=timedelta(0)))                                    # synced_at is Moscow time already
     return found
+
+
+def codes(lines: List[dict]) -> List[str]:
+    """The watchdog's codes of what is wrong (one «feed» for any number of stale feeds)."""
+    found: List[str] = []
+    for line in lines:
+        if not line["ok"] and line["code"] not in found:
+            found.append(line["code"])
+    return found
+
+
+def problems(conn, utc_now: datetime) -> List[str]:
+    return codes(checks(conn, utc_now))
 
 
 def register(app) -> None:
     @app.route("/health")
     def health():
         try:
-            found = problems(get_conn(), now())
+            conn, utc_now = get_conn(), now().replace(tzinfo=None)
+            lines = checks(conn, utc_now)
+            found = codes(lines)
+            from .system_status import record
+            record(conn, lines, utc_now)                                  # «Состояние системы»: the turns of the checks into the journal
         except sqlite3.Error:                                            # a busy or broken base: the watchdog only needs to know
             found = ["db"]
         text = "ok\n"

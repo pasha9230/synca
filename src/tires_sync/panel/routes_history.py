@@ -25,6 +25,22 @@ def register(app) -> None:
         return render_template("history.html", versions=list_versions(conn), chips=chips, kind=kind,
                                audit=store.list_audit(conn, 50, kind=kind, author=author()), last_publish=_last_publish(conn))
 
+    @app.route("/history/system")
+    @login_required
+    def system_status():
+        """«Состояние системы» (the owner 2026-12-24): what works now, the background exchanges, the journal of failures (system_status)."""
+        from . import system_status as sys_status
+        conn, utc_now = get_conn(), now().replace(tzinfo=None)
+        lights = sys_status.lights(conn, utc_now)
+        sys_status.record(conn, lights, utc_now)
+        only_fail = request.args.get("f") == "fail"
+        chips = [{"label": label, "on": key == ("fail" if only_fail else ""), "url": "/history/system" + ("?f=" + key if key else "") + "#journal"}
+                 for key, label in (("", "Все события"), ("fail", "Только сбои"))]
+        return render_template("system_status.html", lights=lights, red=sys_status.alarm_count(conn, utc_now),
+                               exchanges=sys_status.exchanges(app, conn, utc_now), journal=sys_status.journal(conn, utc_now, only_fail),
+                               chips=chips, only_fail=only_fail, days=sys_status.JOURNAL_DAYS,
+                               checked=(utc_now + sys_status.MOSCOW).strftime("%d.%m %H:%M"))
+
     def _last_publish(conn):
         """«Последняя публикация»: the feeds as the main page and «Фиды» show them (service.feed_status, feed_tiles: the files Avito reads,
         updated by the hourly cycle too), not the state of the last publish by hand (the owner 2026-11-08: «07.11 16:36» after the cycle
