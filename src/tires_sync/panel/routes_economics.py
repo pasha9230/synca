@@ -180,15 +180,20 @@ def register(app) -> None:
     @app.route("/economics/terms")
     @login_required
     def economics_terms():
-        """The terms themselves are «Настройки → Условия расчёта» since 2026-11-30 (calc_terms, the one table, typed by hand only: the owner
-        2026-12-01 — no table upload, no «Применить уценки к ценам»; the brand percents are typed in «Бренды и наценки»): here the link and
-        the costs of Avito."""
+        """The former tab «Условия поставщика» (the structure step 4, 2026-12-24): only a link to «Условия расчёта» and the form «Расходы
+        Авито» were left — the form is «Деньги и отчёты ⚙ → Расходы Авито (%)» now, the old address leads there."""
+        return redirect("/economics/avito-costs")
+
+    @app.route("/economics/avito-costs")
+    @login_required
+    def economics_avito_costs():
+        """«Расходы Авито (%)» (the structure step 4, 2026-12-24): the setting that changes the profit of «Юнит-экономика», in ⚙ «Деньги и
+        отчёты»; the same form, address and right as on the former tab (section «analytics», common)."""
         conn = get_conn()
-        return render_template("economics_terms.html", params=terms_store.get_params(conn), today=local_today().isoformat(),
-                               has_terms=bool(terms_store.list_terms(conn)))
+        return render_template("economics_terms.html", params=terms_store.get_params(conn), has_terms=bool(terms_store.list_terms(conn)))
 
     def back_to_terms():
-        return redirect("/economics/terms")
+        return redirect("/economics/avito-costs")
 
     @app.route("/economics/params", methods=["POST"])
     @login_required

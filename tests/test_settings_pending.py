@@ -40,7 +40,7 @@ def test_several_changes_of_several_settings_pages_pile_up_in_one_draft_without_
     staged = staging.summary(conn)
     assert staged["count"] == 3 and staged["changes"]["min_stock"] == 5 and staged["changes"]["excluded_sizes"]
     assert conn.execute("SELECT COUNT(*) FROM draft WHERE status = 'open'").fetchone()[0] == 1
-    for page in ("/settings", "/settings/channels/general", "/settings/exclusions", "/settings/channels/general/card?supplier=1&brand=IKON%20TYRES", "/economics/terms"):
+    for page in ("/settings", "/settings/channels/general", "/settings/exclusions", "/settings/channels/general/card?supplier=1&brand=IKON%20TYRES", "/economics/avito-costs"):
         html = client.get(page).get_data(as_text=True)
         assert "data-settings-bar" in html and "Не применено: 3 правки" in html and ">Применить</button>" in html, page
         assert 'action="/catalog/cancel"' in html and 'href="/catalog/review">Подробнее' in html
