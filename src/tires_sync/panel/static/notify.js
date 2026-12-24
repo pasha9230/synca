@@ -154,7 +154,7 @@
       hint.className = "snd-hint";
       hint.setAttribute("data-sound-hint", "");
       hint.textContent = "Включить звук уведомлений";
-      hint.title = "Браузер даёт звук только после нажатия на страницу. Выключить звук: «Настройки → Уведомления → Мои уведомления»";
+      hint.title = "Браузер даёт звук только после нажатия на страницу. Выключить звук: «Настройки (общие) → Уведомления → Мои уведомления»";
       hint.addEventListener("click", function () { unlock(); hint.hidden = true; });
       document.body.appendChild(hint);
     }
