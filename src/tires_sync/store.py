@@ -926,6 +926,13 @@ CREATE TABLE IF NOT EXISTS finance_verified_row (
     code TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', sold_qty INTEGER NOT NULL DEFAULT 0, pay_qty INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS finance_verified_row_batch ON finance_verified_row (batch_id, day);
+-- a row of an import tied by the owner to an order of the panel (import_link, the owner 2026-12-24); order_id NULL: «нет в панели»;
+-- a choice is never deleted: undone_at marks the one replaced or cancelled
+CREATE TABLE IF NOT EXISTS finance_import_link (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, row_id INTEGER NOT NULL, order_id INTEGER, at TEXT NOT NULL, by TEXT NOT NULL DEFAULT '',
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS finance_import_link_row ON finance_import_link (row_id, undone_at);
 -- a closed period: the count as it was (result_json) and the settings it used; never changed, never deleted
 CREATE TABLE IF NOT EXISTS finance_period (
     id INTEGER PRIMARY KEY AUTOINCREMENT, start_day TEXT NOT NULL, end_day TEXT NOT NULL, result_json TEXT NOT NULL,

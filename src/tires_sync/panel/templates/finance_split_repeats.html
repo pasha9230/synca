@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{# «Повтор импорта» (import_link.py, the owner 2026-12-24): the rows of a checked import tied to the orders of the panel; an order counted
+   in the import is not counted again after it (the profit, the tyres, the points' fee; «Касса» keeps its money). The owner chooses where
+   the panel cannot tell (two orders fit), every choice is in the journal and can be undone. #}
+{% block title %}Повтор импорта · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Повтор импорта</h1></div></header>
+<p><a class="btn btn--secondary" href="/finance/split" style="min-height:44px">← Раздел прибыли</a></p>
+<p class="small">Проверенный импорт считает заказ по дате счёта, а панель — по дню, когда клиент забрал шины («Выполнено»). Заказ, который есть в импорте, панель после импорта второй раз не считает: ни прибыль, ни шины, ни оплату точке. Деньги в «Кассе» остаются — они пришли после импорта. Заказ находится по дате счёта, размеру, количеству и сумме.</p>
+
+<section class="card" data-repeats-open><div class="card-head"><div><h3>Требует решения: {{ found.open|length }}</h3><span class="sub">Подходит больше одного заказа — выберите, какой из них в этой строке импорта</span></div></div>
+<div class="card-body stack">{% for o in found.open %}{% set r = o.row %}
+<form method="post" action="/finance/split/repeats/{{ r.id }}" class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end" data-repeat-row="{{ r.id }}" data-confirm-title="Связать строку импорта с заказом?" data-confirm="Этот заказ после импорта не будет посчитан второй раз: прибыль и оплата точке уменьшатся. Отменить можно на этой странице." data-confirm-ok="Связать"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div><b>{{ r.day|day }}</b> · {{ r.brand }} {{ r.size }} · {{ r.qty }} шт · {{ r.sum_sale|money }} · {{ r.result }}{% if r.point %} · {{ r.point }}{% endif %}</div>
+<label class="field"><span class="label">Заказ панели</span><select class="select" name="order" style="min-height:44px">{% for c in o.candidates %}<option value="{{ c.id }}">№{{ c.label }} (заказ {{ c.id }})</option>{% endfor %}<option value="">Такого заказа нет в панели</option></select></label>
+<button class="btn btn--primary" style="min-height:44px">Сохранить</button></form>
+{% else %}<p class="muted">Вопросов нет.</p>{% endfor %}</div></section>
+
+<section class="card" data-repeats-tied><div class="card-head"><div><h3>Связано: {{ found.tied|length }}</h3><span class="sub">После импорта эти заказы второй раз не считаются</span></div></div>
+<div class="card-body"><div class="table-wrap"><table class="table table--plain"><thead><tr><th>Дата счёта</th><th>Строка импорта</th><th>Заказ</th><th>Что не считаем второй раз</th><th>Как связан</th><th></th></tr></thead>
+<tbody>{% for t in found.tied %}<tr data-repeat-tied="{{ t.row.id }}"><td>{{ t.row.day|day }}</td><td class="small">{{ t.row.brand }} {{ t.row.size }} · {{ t.row.qty }} шт · {{ t.row.result }}</td>
+<td><a href="/orders/{{ t.order }}">№{{ t.label }}</a></td><td class="small">{{ "продажу и оплату точке" if t.sold else "оплату точке (продажа считается)" if t.fee else "ничего" }}</td><td class="small">{{ t.how }}</td>
+<td>{% if t.how != "само" %}<form method="post" action="/finance/split/repeats/{{ t.row.id }}/undo"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm" style="min-height:44px">Отменить выбор</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Нет связанных заказов.</td></tr>{% endfor %}</tbody></table></div>
+{% if found.none %}<p class="small muted">Отмечено «такого заказа нет в панели»: {{ found.none|length }}.{% for r in found.none %} <span>{{ r.day|day }} {{ r.size }}</span><form method="post" action="/finance/split/repeats/{{ r.id }}/undo" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm" style="min-height:44px">отменить</button></form>{% endfor %}</p>{% endif %}
+</div></section>
+{% endblock %}

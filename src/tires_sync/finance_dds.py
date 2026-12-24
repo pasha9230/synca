@@ -103,7 +103,7 @@ def _orders(conn, cfg: dict) -> Dict[int, dict]:
     from . import oth_sale, order_report, sales as sales_store
     rows = [r for r in sales_store.list_sales(conn, cfg["auto_from"], "") if r["source"] == "order"]
     from_oth = oth_sale.sale_ids(conn)
-    counted = sorted(order_report._counted(conn, rows), key=lambda x: (x["day"], x["id"]))
+    counted = sorted(order_report._counted(conn, rows, repeats=False), key=lambda x: (x["day"], x["id"]))
     # an order sold from «На ОТХ» whole («Продать» of the order or of its record of storage, by the point or the office; «Новый клиент» of
     # all its tyres): they came from ОТХ, as a take does — the same orders order_report.oth_pieces pays the points for (the audit
     # 2026-12-16: such a sale was counted as an ordinary one, the debt for ОТХ missed it). Marked by the journal: a sale written again
