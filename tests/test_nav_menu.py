@@ -68,7 +68,7 @@ def test_the_administrator_sees_seven_sections_in_order(app):
     for gone in ("Организация", "Товар и фид", ">Аналитика<", ">Настройка<", ">Подключения<", ">Новый вид<", ">Уведомления<"):
         assert gone not in side, gone                     # «Уведомления» — the bell; «Подключения», «Новый вид» — in «Настройки (общие)»
     names = {key: [text for _, text, _ in links] for key, _, links in sections(html)}
-    assert names["orders"][:3] == ["Заказы", "Входящие", "Доставки"] and "Работа с поставщиком" in names["orders"]
+    assert names["orders"][:2] == ["Заказы", "Доставки"] and "Вопросы точек" not in names["orders"] and "Работа с поставщиком" in names["orders"]
     assert names["goods"][:3] == ["Каталог", "Новые позиции", "Сопоставления"] and "Распродажи" in names["goods"]
     assert names["stock"] == ["Остатки по местам", "На ОТХ", "Наши точки"]
     assert names["money"][0] == "Касса и долги" and "Реклама" in names["money"] and "Выплаты точкам" in names["money"]
