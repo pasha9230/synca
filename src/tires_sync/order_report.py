@@ -291,6 +291,8 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
     oth_sold = oth_sold_orders(conn, sold_ids)
     whole, taken = oth_pieces(conn, sold_ids)                                           # the tyres of a sale from «На ОТХ», by its point
     fixed = fixes(conn)
+    from . import import_link
+    again = import_link.repeats(conn)                                                   # paid in the checked import already (2026-12-24)
     point_names = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
     issues: Dict[tuple, List[tuple]] = {}                                               # point → (share, sum) of its fees for the issue
     adjs: Dict[tuple, List[tuple]] = {}                                                 # point → (share, sum) of the office's corrections
@@ -307,6 +309,9 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
             got = fee_parts(rates, by_point, key, day, pieces, order_id in handed, handed.get(order_id), order_id in oth_sold,
                             from_oth(order_id, key, pieces, whole, taken))
             mine = _payout(payouts, key, note, day)
+            if import_link.fee_repeat(again, order_id, day):                            # the import paid the point for these tyres: the
+                got["issue"], got["issue_pieces"] = 0.0, 0                              # sale counts, the issue is not paid twice
+                mine["repeat"] = True
             mine["issue"], mine["issue_pieces"], mine["oth"], mine["oth_pieces"] = got["issue"], got["issue_pieces"], got["oth"], got["oth_pieces"]
             mine["oth_sold"] = order_id in oth_sold
             if got["handoff_to"] is not None:
@@ -315,6 +320,8 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
     for found in point_arrival.unsold(conn, start, end):                               # a chain ended with no sale: the arrival pays
         if not kept_order(found["order"]) or found["day"] < POINT_FEE_PER_TYRE_FROM:
             continue                                                                    # the end before 23.10: settled with the points
+        if import_link.fee_repeat(again, found["order"], found["day"]):
+            continue                                                                    # paid in the checked import already (2026-12-24)
         key = ("id", found["point_id"])
         names.setdefault(key, point_names.get(found["point_id"]) or NO_POINT)
         mine = _payout(payouts, key, "Заказ №%d" % found["order"], found["day"])
@@ -791,9 +798,14 @@ def point_income(conn, start: str, end: str, point_id: int) -> dict:
     return out
 
 
-def _counted(conn, rows: List[dict]) -> List[dict]:
+def _counted(conn, rows: List[dict], repeats: bool = True) -> List[dict]:
     """The sales as the analytics counts them: those of the orders from WEBMIM_FROM on at WebMIM's price where there is one (the one rule of
-    the report and of the order's page)."""
+    the report and of the order's page). `repeats` (the owner 2026-12-24, import_link): the sales of an order the checked import counted
+    already («Продано» there, the sale after its last day) are left out — the profit, the tyres, the split, the Dashboard; only «Касса»
+    (finance_dds: the money did come after the import) and the order's own page keep them (repeats=False)."""
+    if repeats:
+        from . import import_link
+        rows = import_link.drop_sales(conn, rows)
     from . import oth_sale
     from_oth = oth_sale.sale_ids(conn)                     # the tyres taken from «На ОТХ»: at the old order's purchase, as written
 
@@ -809,7 +821,7 @@ def order_webmim(conn, card_id: int) -> Optional[dict]:
     names = [c.strip() for c in sales_store.COLUMNS.split(",")]
     rows = [dict(zip(names, r)) for r in conn.execute("SELECT %s FROM sale WHERE source = 'order' AND note = ? AND reversed_at IS NULL ORDER BY id"
                                                       % sales_store.COLUMNS, ("Заказ №%d" % int(card_id),))]
-    taken = [r for r in _counted(conn, rows) if r.get("webmim")]
+    taken = [r for r in _counted(conn, rows, repeats=False) if r.get("webmim")]
     if not taken:
         return None
     return {"cost": round(sum(r["cost_total"] for r in taken), 2), "count": len(taken), "positions": len(rows)}

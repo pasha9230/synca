@@ -29,6 +29,14 @@ def _fail(err) -> Response:
     return redirect(_back())
 
 
+def _repeats_open(conn) -> int:
+    from .. import import_link
+    try:
+        return len(import_link.links(conn)["open"])
+    except Exception:                    # noqa: BLE001 - the page opens whatever the tie says
+        return 0
+
+
 def register(app) -> None:
     def roomy_body():
         """The owner's file and what it holds, sent back with the form, may be bigger than the panel's limit of a form."""
@@ -53,7 +61,8 @@ def register(app) -> None:
         return render_template("finance_split.html", tab="split", start=start, end=end, today=today, result=result, error=error,
                                closed=closed, data=fs.settings(conn), periods=fs.periods(conn), imports=fs.imports(conn),
                                adjusts=fs.list_adjusts(conn, start, end), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
-                               events=[e for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40])
+                               events=[e for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
+                               repeats_open=_repeats_open(conn))
 
     @app.route(PAGE + "/settings")
     @login_required
@@ -245,6 +254,43 @@ def register(app) -> None:
             abort(404)
         return render_template("finance_split_import.html", tab="split", batch=batch, rows=fs.verified_rows(conn, batch_id),
                                data=fs.settings(conn), names=_names(conn))
+
+    # «Повтор импорта» (import_link, the owner 2026-12-24): the page for the owner and the partner, a choice by the owner only (money)
+    @app.route(PAGE + "/repeats")
+    @login_required
+    def finance_split_repeats():
+        _who()
+        from .. import import_link
+        return render_template("finance_split_repeats.html", tab="split", found=import_link.overview(get_conn()))
+
+    def _owner_only() -> None:
+        from .common import current_user
+        if current_user()["role"] != "owner":
+            abort(403)
+
+    @app.route(PAGE + "/repeats/<int:row_id>", methods=["POST"])
+    @login_required
+    def finance_split_repeat_choose(row_id):
+        _owner_only()
+        from .. import import_link
+        try:
+            import_link.choose(get_conn(), row_id, request.form.get("order", ""), local_iso(), author())
+            flash("Сохранено. Запись в журнале, отменить можно здесь же.")
+        except ValueError as err:
+            flash(str(err))
+        return redirect(PAGE + "/repeats")
+
+    @app.route(PAGE + "/repeats/<int:row_id>/undo", methods=["POST"])
+    @login_required
+    def finance_split_repeat_undo(row_id):
+        _owner_only()
+        from .. import import_link
+        try:
+            import_link.unchoose(get_conn(), row_id, local_iso(), author())
+            flash("Выбор отменён.")
+        except ValueError as err:
+            flash(str(err))
+        return redirect(PAGE + "/repeats")
 
     @app.route(PAGE + "/import/<int:batch_id>/cancel", methods=["POST"])
     @login_required

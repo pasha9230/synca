@@ -1,0 +1,122 @@
+"""«Повтор импорта» (import_link, the owner 2026-12-24): an order of the checked import (by the day of its invoice) given after it is not
+counted a second time — the profit, the tyres, the split, the Dashboard, the points' fee; «Касса» keeps its money. «Невыкуп» paid at the
+point in the import: a later sale from «На ОТХ» counts, the point is not paid again. Two orders that fit: «Требует решения», the owner
+chooses, the choice can be undone. The import itself never changes."""
+from __future__ import annotations
+
+import pytest
+
+from panel_helpers import make_app
+from tires_sync import finance_dds, finance_split, import_link, order_report, orders, sales, store, users
+from tires_sync import order_points as points
+from test_calc_terms import as_user
+
+MADE = "2026-11-26T10:00:00"
+GIVEN = "2026-11-28T12:00:00"
+
+
+@pytest.fixture(autouse=True)
+def cheap_hashes(monkeypatch):
+    monkeypatch.setattr(users, "HASH_METHOD", "pbkdf2:sha256:1000")
+
+
+def stage(conn, code):
+    return next(s["id"] for s in orders.list_stages(conn) if s["code"] == code)
+
+
+def make_order(conn, pid, qty=4, sale=5000.0, phone="+7 900 000 00 01", size="205/55 R16"):
+    cid = orders.create_card(conn, dict(client_name="Иван", client_phone=phone, point_id=pid, delivery_date="2026-11-27"), MADE, "o",
+                             many_open=True)
+    orders.add_item(conn, cid, goods_id="1", name="Nokian %s" % size, brand_key="nokian", season="winter", diameter=16, territory="1",
+                    qty=qty, sale_unit=sale, supplier_price=4000, terms=None, fee_pct=0, promo_pct=0, now=MADE, author="o")
+    for code in ("placed", "moving", "at_point"):
+        assert orders.move_card(conn, cid, stage(conn, code), "2026-11-27T10:00:00", "o", oth_split=False), code
+    return cid
+
+
+def give(conn, cid, when=GIVEN):
+    assert orders.move_card(conn, cid, stage(conn, "done"), when, "o")
+
+
+def add_import(conn, rows):
+    cur = conn.execute("INSERT INTO finance_import (title, start_day, end_day, verified, created_at) VALUES "
+                       "('Проверенный период', '2026-10-23', '2026-11-26', 'owner', ?)", (MADE,))
+    for i, r in enumerate(rows, start=1):
+        conn.execute("INSERT INTO finance_verified_row (batch_id, line, day, account, brand, size, qty, sum_mim, sum_sale, profit, point, result,"
+                     " sold_qty, pay_qty) VALUES (?, ?, ?, 'A', 'Nokian', ?, ?, ?, ?, ?, 'Альфа', ?, ?, ?)",
+                     (cur.lastrowid, i, r.get("day", "2026-11-26"), r.get("size", "205/55R16"), r.get("qty", 4), r.get("mim", 16000.0),
+                      r.get("sale", 20000.0), r.get("profit", 4000.0), r.get("result", "Продано"), r.get("sold", 4), r.get("pay", 4)))
+    conn.commit()
+
+
+@pytest.fixture
+def base(tmp_path):
+    app = make_app(tmp_path)
+    conn = store.connect(app.config["DB_PATH"])
+    orders.ensure_pipeline(conn, "2026-11-01T10:00:00")
+    pid = points.save_point(conn, {"name": "Альфа", "channel": ""})
+    return app, conn, pid
+
+
+def panel_sold(conn):
+    got = finance_split.compute(conn, "2026-11-27", "2026-12-31")
+    return sum(a["sold"] for a in got["accounts"]), round(sum(a["profit"] for a in got["accounts"]), 2)
+
+
+def test_an_order_sold_in_the_import_is_not_counted_again_but_its_money_stays(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid)
+    give(conn, a)
+    other = make_order(conn, pid, phone="+7 900 000 00 02", size="195/65 R15")    # not in the import: counted as always
+    give(conn, other)
+    before_sold, before_profit = panel_sold(conn)
+    before_fee = order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"]
+    add_import(conn, [{}])
+    assert import_link.repeats(conn)["sales"] == {a: "2026-11-26"}
+    sold, profit = panel_sold(conn)
+    assert (before_sold, sold) == (8, 4) and profit == round(before_profit - 4000.0, 2)          # было → станет: 8 → 4 шины
+    assert order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"] == before_fee - 4 * 75
+    assert a in finance_dds._orders(conn, dict(finance_dds.settings(conn), auto_from="2026-11-27"))   # «Касса»: the money came, kept
+    assert [r["pieces"] for r in sales.list_sales(conn) if r["note"] == "Заказ №%d" % a] == [4]      # the sale itself is not changed
+    rows = conn.execute("SELECT COUNT(*), SUM(profit) FROM finance_verified_row").fetchone()
+    assert rows == (1, 4000.0)                                                                       # the import: not a rouble
+
+
+def test_not_bought_and_paid_in_the_import_its_later_sale_counts_the_point_is_not_paid_twice(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid)
+    give(conn, a)
+    add_import(conn, [{"result": "Невыкуп", "sold": 0, "pay": 4}])
+    assert import_link.repeats(conn) == {"sales": {}, "fees": {a: "2026-11-26"}}
+    assert panel_sold(conn)[0] == 4                                                                  # the sale counts
+    assert order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"] == 0               # no second issue fee
+
+
+def test_two_orders_fit_the_owner_chooses_and_can_undo(base):
+    app, conn, pid = base
+    a = make_order(conn, pid)
+    b = make_order(conn, pid, phone="+7 900 000 00 02")
+    give(conn, a)
+    give(conn, b)
+    add_import(conn, [{}])
+    got = import_link.links(conn)
+    assert got["tied"] == {} and [sorted(c["id"] for c in o["candidates"]) for o in got["open"]] == [sorted([a, b])]
+    assert panel_sold(conn)[0] == 8                                                                  # never guessed
+    owner = as_user(app, conn, "owner1", "owner")
+    row = got["open"][0]["row"]["id"]
+    assert "Требует решения: 1" in owner.get("/finance/split/repeats").get_data(as_text=True)
+    partner = as_user(app, conn, "partner1", "partner")
+    assert partner.post("/finance/split/repeats/%d" % row, data={"csrf": "tok", "order": str(b)}).status_code == 403
+    assert owner.post("/finance/split/repeats/%d" % row, data={"csrf": "tok", "order": str(b)}).status_code == 302
+    assert import_link.links(conn)["tied"] == {row: b} and panel_sold(conn)[0] == 4
+    assert "finance_import_link" in str(conn.execute("SELECT action FROM audit").fetchall())
+    assert owner.post("/finance/split/repeats/%d/undo" % row, data={"csrf": "tok"}).status_code == 302
+    assert import_link.links(conn)["tied"] == {} and panel_sold(conn)[0] == 8
+
+
+def test_another_size_or_sum_does_not_tie(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid)
+    give(conn, a)
+    add_import(conn, [{"size": "195/65R15"}, {"qty": 2}, {"sale": 1.0, "mim": 1.0}, {"day": "2026-11-25"}])
+    assert import_link.links(conn)["tied"] == {} and import_link.links(conn)["open"] == []

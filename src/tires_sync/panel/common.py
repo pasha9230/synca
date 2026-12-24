@@ -567,7 +567,9 @@ SECTION_OF.update(finance_split_page="analytics", finance_split_settings="analyt
                   finance_split_act="analytics", finance_split_import_open="analytics", finance_split_settings_save="orders",
                   finance_split_close="orders", finance_split_adjust="orders", finance_split_adjust_delete="orders",
                   finance_split_import="orders", finance_split_import_apply="orders", finance_split_import_cancel="orders",
-                  finance_advance_save="orders", finance_advance_delete="orders")
+                  finance_advance_save="orders", finance_advance_delete="orders", finance_split_repeats="analytics",
+                  finance_split_repeat_choose="orders", finance_split_repeat_undo="orders")      # «Повтор импорта» (2026-12-24)
+NEEDS.update(finance_split_repeat_choose="money", finance_split_repeat_undo="money")
 NEEDS.update(finance_split_settings_save="money", finance_split_close="money", finance_split_adjust="money", finance_split_adjust_delete="money",
              finance_split_import="money", finance_split_import_apply="money", finance_split_import_cancel="money", finance_advance_save="money",
              finance_advance_delete="money")
