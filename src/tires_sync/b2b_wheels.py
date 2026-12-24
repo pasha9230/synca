@@ -140,13 +140,15 @@ def visible(conn, login: str, discs, today: str) -> List[Item]:
     rules, own = raw.get("wheel_pricing") or {}, raw.get("price_overrides") or {}
     flags = client_flags(conn, login)
     program = b2b_program.pricer(conn, login, today)
+    from . import channels, wheel_channel
+    chan_off = channels.offs(conn, channels.B2B)        # the channel's brands / diameters of discs (2026-12-24; none chosen: every one)
     least = max(1, shop_stock.rules(conn)["min_show"])
     out = []
     for disc in discs:
         label = " ".join((disc.brand or "").split())
         key = brand_key(label) if label else ""
         brand = bare_brand(key)
-        if not brand or int(disc.stock) < least:
+        if not brand or int(disc.stock) < least or not wheel_channel.passes(chan_off, disc):
             continue
         if flags.get(brand, "") == "off":                  # this client's «Скрыть»; the Avito feed («Опубликовать», taken off by hand)
             continue                                       # never hides a disc here (the owner 2026-12-18): our conditions price it

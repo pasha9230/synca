@@ -1,23 +1,46 @@
-{# «Настройки заказов → Письма поставщику» (routes_supplier_mail, the owner 2026-12-08): the subject and the text of each letter, on/off. #}
+{# «Работа с поставщиком → Шаблоны» (routes_supplier_mail; the owner 2026-12-08, own templates 2026-12-24): the subject and the text of each
+   letter, on/off; an own template is made, changed and deleted here, a built-in one is changed or reset. #}
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{% block title %}Письма поставщику · Настройка · Tires Sync{% endblock %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Шаблоны писем поставщику · Tires Sync{% endblock %}
 {% block content %}
-{% set tab = "supplier_mail" %}{% include "_orders_settings_head.html" %}
+{% set supplier_active = "templates" %}{% include "_supplier_tabs.html" %}
+<header class="page-head"><div><h1>Шаблоны писем поставщику</h1><p class="sub">Письма менеджеру MIM с вашей почты Gmail. Сами не уходят: в заказе «Написать поставщику» → выбрать шаблон → проверить текст (можно поправить) → «Отправить». Выключенный шаблон не отправляется.</p></div>
+{% if can_post("supplier_mail_template_new") %}<div class="actions"><a class="btn btn--primary" href="#new">Новый шаблон</a></div>{% endif %}</header>
 <section class="card" style="margin-bottom:var(--s-4)"><div class="card-body stack">
-<p class="sub" style="margin:0">Письма менеджеру MIM с вашей почты Gmail. Сами не уходят: в заказе «Написать поставщику» → выбрать шаблон → проверить текст (можно поправить) → «Отправить». Выключенный шаблон не отправляется.</p>
 {% if lacking %}<p class="small text-err" style="margin:0" data-mail-lacking>Почта не настроена: не хватает — {{ lacking|join(", ") }}. Настраивает администратор в <a href="/connections/mail">«Подключения → Почта»</a>.</p>{% endif %}
-<p class="small muted" style="margin:0">В тему и текст можно вставить данные заказа: {% for k, label in variables.items() %}<code title="{{ label }}">{{ "{" ~ k ~ "}" }}</code> — {{ label }}{% if not loop.last %}; {% endif %}{% endfor %}. Нет значения у заказа — в письме будет «[что это]», такое письмо не отправится, пока не впишете.</p>
+<p class="small muted" style="margin:0">В тему и текст письма по заказу можно вставить данные заказа: {% for k, label in variables.items() %}<code title="{{ label }}">{{ "{" ~ k ~ "}" }}</code> — {{ label }}{% if not loop.last %}; {% endif %}{% endfor %}. Нет значения у заказа — в письме будет «[что это]», такое письмо не отправится, пока не впишете.</p>
+<p class="small muted" style="margin:0">Свой шаблон появляется в карточке заказа («Написать поставщику») и в <a href="/orders/settings/tiktak">«Тик-Так»</a>: действие «Письмо поставщику», событие выбирается там же. Письма автодействий уходят только в рабочее время писем.</p>
 </div></section>
-{% for t in items %}<section class="card" id="m-{{ t.key }}" data-mail-template="{{ t.key }}"><div class="card-head"><h3>{{ t.name }}</h3>{% if t.changed %}<span class="badge badge--warn">Изменён</span>{% endif %}{% if not t.enabled %}<span class="badge badge--neutral" data-off>Выключено</span>{% endif %}<span class="sub">{{ t.when }}</span></div>
+{% for t in items %}<section class="card" id="m-{{ t.key }}" data-mail-template="{{ t.key }}"><div class="card-head"><h3>{{ t.name }}</h3>{% if t.custom %}<span class="badge badge--neutral" data-own>Свой</span>{% endif %}{% if t.changed %}<span class="badge badge--warn">Изменён</span>{% endif %}{% if not t.enabled %}<span class="badge badge--neutral" data-off>Выключено</span>{% endif %}<span class="sub">{{ t.when }}</span></div>
 <div class="card-body stack">
 {% if t.km %}<div><b>Тема:</b> {{ t.subject }}</div><pre style="white-space:pre-wrap;margin:0">{{ t.body }}</pre>
 <p class="small muted" style="margin:0">Это тот же шаблон, что в «Списание КМ → Расписание и отправка»: <a href="/orders/km?tab=schedule">изменить там</a>. Файл прикладывается к письму сам.</p>
-{% elif can_post("supplier_mail_template_save") %}<form method="post" action="/orders/templates/supplier" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}">
+{% elif can_post("supplier_mail_template_save") %}<form method="post" action="/supplier/templates" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}">
+{% if t.custom %}<label class="field"><span class="label">Название</span><input class="input" name="name" maxlength="{{ name_max }}" value="{{ t.name }}" required></label>{% endif %}
+{% if t.group %}<p class="small muted" style="margin:0">Подстановки этого письма: {% for k, label in returns_vars.items() %}<code title="{{ label }}">{{ "{" ~ k ~ "}" }}</code> — {{ label }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 <label class="field"><span class="label">Тема</span><input class="input" name="subject" maxlength="200" value="{{ t.subject }}" required></label>
 <label class="field"><span class="label">Текст</span><textarea class="textarea" name="body" rows="{{ [[t.body.count('\n') + 2, 5]|max, 16]|min }}" maxlength="5000" required>{{ t.body }}</textarea></label>
-<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary btn--sm">Сохранить</button>{% if t.changed %}<button class="btn btn--secondary btn--sm" formaction="/orders/templates/supplier/reset">Вернуть исходный текст</button>{% endif %}</div></form>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary btn--sm">Сохранить</button>{% if t.changed %}<button class="btn btn--secondary btn--sm" formaction="/supplier/templates/reset">Вернуть исходный текст</button>{% endif %}</div></form>
 {% else %}<div><b>Тема:</b> {{ t.subject }}</div><pre style="white-space:pre-wrap;margin:0">{{ t.body }}</pre>{% endif %}
-{% if can_post("supplier_mail_template_switch") %}<form method="post" action="/orders/templates/supplier/switch" class="row" style="gap:var(--s-2);align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}"><input type="hidden" name="on" value="{{ '0' if t.enabled else '1' }}"><span class="small">{{ "Отправляется" if t.enabled else "Выключено: не отправляется" }}</span><button class="btn btn--secondary btn--sm" data-switch>{{ "Выключить" if t.enabled else "Включить" }}</button></form>{% endif %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center">
+{% if can_post("supplier_mail_template_switch") %}<form method="post" action="/supplier/templates/switch" class="row" style="gap:var(--s-2);align-items:center" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}"><input type="hidden" name="on" value="{{ '0' if t.enabled else '1' }}"><span class="small">{{ "Отправляется" if t.enabled else "Выключено: не отправляется" }}</span><button class="btn btn--secondary btn--sm" data-switch>{{ "Выключить" if t.enabled else "Включить" }}</button></form>{% endif %}
+{% if t.custom and can_post("supplier_mail_template_delete") %}<form method="post" action="/supplier/templates/delete" data-once data-confirm-title="Удалить шаблон «{{ t.name }}»?" data-confirm="Отправленные письма сохранят его название. Автодействие «Тик-Так» с этим шаблоном больше не отправит письмо — поменяйте в нём шаблон." data-confirm-ok="Удалить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ t.key }}"><button class="btn btn--secondary btn--sm" data-delete>Удалить</button></form>{% endif %}
+</div>
 </div></section>{% endfor %}
+{% if can_post("supplier_mail_template_new") %}<section class="card" id="new" data-mail-new><div class="card-head"><h3>Новый шаблон письма по заказу</h3></div><div class="card-body">
+<form method="post" action="/supplier/templates/new" class="stack" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Название (видно в карточке заказа и в «Тик-Так»)</span><input class="input" name="name" maxlength="{{ name_max }}" placeholder="Например: Перенос даты доставки" required></label>
+<label class="field"><span class="label">Тема</span><input class="input" name="subject" maxlength="200" placeholder="По заказу {order_label}" required></label>
+<label class="field"><span class="label">Текст</span><textarea class="textarea" name="body" rows="6" maxlength="5000" required>Добрый день!
+
+По заказу {order_label}:
+
+{items_supplier}
+
+Спасибо!</textarea></label>
+<label class="row" style="gap:var(--s-2);align-items:center;min-height:44px"><input type="checkbox" name="on" value="1" checked> Отправляется (включён)</label>
+<div><button class="btn btn--primary">Создать шаблон</button></div>
+</form></div></section>{% endif %}
 {% endblock %}

@@ -253,6 +253,10 @@ CREATE TABLE IF NOT EXISTS sales_channel (id INTEGER PRIMARY KEY AUTOINCREMENT, 
     enabled INTEGER NOT NULL DEFAULT 1, token TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_brand (channel TEXT NOT NULL, brand_key TEXT NOT NULL, season TEXT NOT NULL, pct_small REAL NOT NULL,
     pct_large REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (channel, brand_key, season));
+-- channel_brand_pending (the owner 2026-12-24): a brand added to a channel's «Свои бренды» without a percent yet — «нужна наценка»; it goes
+-- nowhere until a percent of some season is set (then its rows are in channel_brand and this row goes). Nothing of the feed reads it.
+CREATE TABLE IF NOT EXISTS channel_brand_pending (channel TEXT NOT NULL, brand_key TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL,
+    PRIMARY KEY (channel, brand_key));
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.
@@ -1226,6 +1230,18 @@ CREATE TABLE IF NOT EXISTS supplier_mail (
     tries INTEGER NOT NULL DEFAULT 1, auto INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS supplier_mail_order ON supplier_mail (order_id);
+-- «Работа с поставщиком → Возвраты» (supplier_returns, the owner 2026-12-24): one letter of a point names several orders (supplier_mail_link:
+-- which orders a letter was about), and the drafts of these letters (made by the schedule or by a person; sent only by a person).
+CREATE TABLE IF NOT EXISTS supplier_mail_link (
+    mail_id INTEGER NOT NULL, order_id INTEGER NOT NULL, PRIMARY KEY (mail_id, order_id)
+);
+CREATE INDEX IF NOT EXISTS supplier_mail_link_order ON supplier_mail_link (order_id);
+CREATE TABLE IF NOT EXISTS supplier_return_draft (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, point_id INTEGER NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL, orders TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft', mail_id INTEGER,
+    done_at TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS supplier_return_draft_point ON supplier_return_draft (point_id, status);
 -- Several senders (Gmail boxes, the app password of each — a secret kind «mail_sender», owner = id) and the book of recipients (name, e-mail,
 -- role) of «Подключения → Почта» (the owner 2026-12-09); a row is switched off, never deleted (the letters keep their addresses).
 CREATE TABLE IF NOT EXISTS mail_sender (
@@ -1567,6 +1583,11 @@ def _migrate(conn) -> None:
     # «Письма поставщику»: the sender of each letter (several Gmail boxes, the owner 2026-12-09)
     _add_column(conn, "supplier_mail", "from_addr", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "supplier_mail", "sender_id", "INTEGER")
+    # «Шаблоны писем поставщику»: the owner's own templates (the owner 2026-12-24) — a name, made by whom; deleted ones stay (the letters
+    # and the automatic actions keep their names)
+    _add_column(conn, "supplier_mail_template", "name", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "supplier_mail_template", "custom", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "supplier_mail_template", "deleted", "INTEGER NOT NULL DEFAULT 0")
     # «Списание КМ»: the seen № of a file (№1, №2… in the order the files were made, never given again after a delete; a draft gets it
     # when its answer is made — the owner 2026-12-09). The files with none (those there before; a start killed half-way) get the next ones
     # after the highest, in the order of their id, in one transaction: a file made meanwhile by another process never shares a №.

@@ -191,6 +191,14 @@ def _more_data(app, conn, ids):
                                      NOW_DT.date(), NOW, "owner")
     conn.execute("UPDATE order_card SET codes_written_off_at = ? WHERE id = ?", (TODAY, done))
     ids["act"], _ = oth_return_act.save(conn, pid, "2026-12-05", "act.pdf", PDF, NOW, "owner")
+    from tires_sync import supplier_returns                         # «Работа с поставщиком → Возвраты»: a draft and a letter of a point
+    back = supplier_returns.rows(conn, TODAY)
+    ids["return_draft"] = next(filter(None, (supplier_returns.make_draft(conn, back, r["point_id"], NOW, "owner") for r in back
+                                             if r["point_id"] and r["state"] == supplier_returns.WAIT)), None)
+    letter = conn.execute("INSERT INTO supplier_mail (created_at, author, template, to_addr, subject, body, status, sent_at) VALUES "
+                          "(?, 'owner', 'returns', 'manager@example.com', 'Возвраты', 'Текст', 'sent', ?)", (NOW, NOW)).lastrowid
+    for r in back[:2]:
+        conn.execute("INSERT INTO supplier_mail_link (mail_id, order_id) VALUES (?, ?)", (letter, r["card"]["id"]))
     ids["receipt"] = conn.execute("INSERT INTO order_receipt (order_id, token, title, total, chat_row, image, pdf, made_at, made_by) "
                                   "VALUES (?, 't1', 'Товарный чек', 1000, NULL, ?, ?, ?, 'owner')", (card, b"\xff\xd8jpg", PDF, NOW)).lastrowid
     ids["label"] = conn.execute("INSERT INTO order_label (order_id, name, size, data, uploaded_at, uploaded_by) VALUES (?, 'labels.pdf', ?, ?, ?, "
@@ -207,6 +215,9 @@ def _more_data(app, conn, ids):
                                 actions=[{"kind": "tag_add", "tag": "Новый"}], now=NOW, who="owner")
     ids["draft"] = create_draft(conn, {"overrides": {"1:999": "on"}}, NOW)
     ids["channel"] = channels.add_extra(conn, "custom", "Дром", NOW, "owner")
+    conn.execute("INSERT OR IGNORE INTO seen_brand (brand_key, first_run) VALUES ('NORDMAN', 1), ('KUMHO', 1)")
+    channels.set_own(conn, "site", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")      # «Свои бренды»: rows, a brand
+    channels.set_pending(conn, "ch:%d" % ids["channel"], {"KUMHO"}, NOW, "owner")                     # waiting, another channel's block
     conn.execute("UPDATE account SET feed_enabled = 1 WHERE id = ?", (account,))
     conn.execute("INSERT INTO avito_ad (account_id, avito_id, ad_id, title, seen_at) VALUES (?, 4242, '100', 'IKON', ?)", (account, TODAY))
     conn.commit()
@@ -294,6 +305,7 @@ def _value(endpoint: str, arg: str, ids: dict):
         ("order_label_file", "label_id"): ids["label"],
         ("orders_km_file_page", "file_id"): ids["km_file"], ("orders_km_edited_page", "file_id"): ids["km_file"],
         ("orders_km_file_mail_page", "file_id"): ids["km_file"],
+        ("supplier_returns_draft_page", "draft_id"): ids["return_draft"],
         ("msgr_file", "file_id"): ids.get("msgr_file"), ("mypoint_msgr_file", "file_id"): ids.get("msgr_file"),
         ("shop_msgr_file", "file_id"): ids["shop_file"], ("team_file", "file_id"): ids["team_file"],
         ("finance_ledger_file", "file_id"): ids["ledger_file"], ("shop_photo", "token"): ids["shop_photo"],
@@ -355,7 +367,8 @@ def addresses(app, ids):
               "/users/u/office2?tab=rights", "/users/u/office2?tab=journal", "/users/u/office2?tab=logins",
               "/handovers?tab=work", "/handovers?tab=closed", "/handovers?tab=all",
               "/orders/km?tab=queue", "/orders/km?tab=done", "/orders/km?tab=unreal", "/orders/km?tab=files", "/orders/km?tab=schedule",
-              "/oth?tab=returned", "/oth?tab=agree", "/oth?tab=return",
+              "/oth?tab=returned", "/oth?tab=agree", "/oth?tab=return", "/supplier/returns?st=wait", "/supplier/returns?st=taken",
+              "/supplier/mail?st=error",
               "/my-point?tab=here", "/my-point?tab=oth", "/my-point?tab=agree", "/my-point?tab=return", "/my-point/notices?tab=others",
               "/history/points?period=week", "/points/payouts?tab=waiting", "/points/payouts?tab=history", "/points/payouts?tab=adjust",
               "/points/payouts?tab=cash", "/points/payouts?from=2026-12-01&to=2026-12-31",
@@ -364,7 +377,8 @@ def addresses(app, ids):
               "/orders/settings/tiktak?tab=journal", "/whats-new?tab=tour", "/b2b/analytics?g=week", "/b2b/c/buyer/orders?g=week",
               "/settings/channels/site?tab=terms", "/settings/channels/b2b?tab=terms",
               "/settings/channels/avito-%d?tab=export" % ids["account"], "/settings/channels/avito-%d?tab=brands" % ids["account"],
-              "/settings/channels/ch-%d?tab=feed" % ids["channel"], "/settings/channels/ch-%d?tab=history" % ids["channel"]]
+              "/settings/channels/ch-%d?tab=feed" % ids["channel"], "/settings/channels/ch-%d?tab=history" % ids["channel"],
+              "/settings/channels/site?tab=brands", "/settings/channels/site?tab=history", "/settings/channels/ch-%d?tab=brands" % ids["channel"]]
     extra += ["/settings/section/%s" % s for s in ("sales", "orders", "goods", "stock", "team")]
     extra += ["/orders?p=%d" % ids["point"], "/orders?q=Клиент", "/orders?v=list&q=500101", "/search?q=Клиент", "/search?q=500101",
               "/clients?q=Иван", "/chats?q=Покупатель", "/reviews?view=bad", "/reviews?view=noans", "/economics/ads?l=1",

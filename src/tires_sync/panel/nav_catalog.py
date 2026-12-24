@@ -26,7 +26,7 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
 
 
 # the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
-SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/orders/templates/supplier": ("Письма поставщику",)}
+SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/supplier/templates": ("Письма поставщику",)}
 
 class Place(NamedTuple):
     key: str
@@ -82,6 +82,9 @@ def _supplier() -> bool:
 
 def _km() -> bool:
     return has_right(("supplier", "oth_return"))
+
+
+SUPPLIER = "Заказы и доставка → Работа с поставщиком"
 
 
 def _handovers() -> bool:
@@ -148,7 +151,11 @@ PLACES: Tuple[Place, ...] = (
           "корзина удалённые восстановить"),
     Place("deliveries", "page", "Доставки", "/deliveries", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "доставка водитель рейс отвезти машина"),
-    Place("supplier_mail", "page", "Письма поставщику", "/supplier-mail", "Продажи", "orders", lambda: _orders() and _supplier(),
+    Place("supplier_work", "page", "Работа с поставщиком", "/supplier", "Заказы и доставка", "orders",
+          lambda: _orders() and (_km() or _supplier()), "поставщик mim списание км возвраты письма шаблоны регулярные задачи"),
+    Place("supplier_returns", "page", "Возвраты поставщику", "/supplier/returns", SUPPLIER + " → Возвраты", "orders",
+          lambda: _orders() and _supplier(), "возврат поставщику согласование забор письмо менеджеру mim черновик расписание отх"),
+    Place("supplier_mail", "page", "Письма поставщику", "/supplier/mail", SUPPLIER + " → Письма", "orders", lambda: _orders() and _supplier(),
           "письма почта поставщик журнал писем заявка gmail"),
     Place("chats", "page", "Чаты", "/chats", "Продажи", "sales", lambda: can("chats"), "чаты авито переписка сообщения бот точки"),
     Place("calls", "page", "Звонки", "/calls", "Продажи", "sales", lambda: can("calls"), "звонки телефон позвонить"),
@@ -174,7 +181,7 @@ PLACES: Tuple[Place, ...] = (
     Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы"),
     Place("alerts", "page", "Уведомления", "/alerts", "Колокольчик вверху", "team", lambda: can("alerts"),
           "уведомления тревоги колокольчик"),
-    Place("km", "page", "Списание КМ", "/orders/km", "Организация", "orders", lambda: _orders() and _km(),
+    Place("km", "page", "Списание КМ", "/orders/km", SUPPLIER + " → Списание КМ", "orders", lambda: _orders() and _km(),
           "маркировка коды км честный знак списание файлы"),
     Place("reviews", "page", "Отзывы", "/reviews", "Организация", "sales", _reviews, "отзывы репутация яндекс авито запрос отзыва"),
     Place("catalog", "page", "Каталог", "/catalog", "Товар и фид", "goods", lambda: can("catalog"), "каталог шины позиции товар остатки диски"),
@@ -245,8 +252,9 @@ SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], .
                ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
                ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
     ("orders", (("orders", "", "clipboard", ()), ("deliveries", "", "send", ()),
-                ("orders_webmim", "", "refresh", ()), ("supplier_mail", "", "send", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
-                ("km", "", "check", ("/orders/km-mark",)), ("orders_deleted", "", "x-circle", ()))),
+                ("orders_webmim", "", "refresh", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
+                ("supplier_work", "", "send", ("/orders/km", "/orders/km-mark", "/supplier-mail", "/orders/templates/supplier")),
+                ("orders_deleted", "", "x-circle", ()))),
     ("goods", (("catalog", "", "tire", ("/draft", "/publish")), ("new", "", "sparkle", ()), ("mappings", "", "link", ("/pairs",)),
                ("avito_prices", "", "plug", ()), ("act_prices_bulk", "Своя цена", "edit", ()), ("act_sale", "Распродажи", "arrow-down", ()),
                ("prices_changes", "", "arrow-up", ("/prices",)), ("own_below", "Ниже закупки", "warn", ()),

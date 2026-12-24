@@ -58,7 +58,7 @@ def ad_id(goods_id: str, account_id: int, address_id: str) -> str:
 def build_ads(wheels, rules, enabled_brands, *, account_id, address_id, phone, category, product_type, rim_types,
               photo_for=None, photo_prefix="", address_text="", overrides=None, publication_overrides=None, templates=None):
     """Build only ads with approved account photo URLs; supplier URLs are not published."""
-    if account_id != PRIMARY_ACCOUNT or not str(address_id).strip():
+    if isinstance(account_id, bool) or not isinstance(account_id, int) or account_id < PRIMARY_ACCOUNT or not str(address_id).strip():
         raise ValueError('Укажите аккаунт и адрес для дисков.')
     if not all((str(phone).strip(), str(category).strip(), str(product_type).strip())):
         raise ValueError('Для фида дисков нужны телефон и категории Авито.')

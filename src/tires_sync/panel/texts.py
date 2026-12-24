@@ -765,7 +765,8 @@ _MORE_TEXTS = {
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
     "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (_base(d, "was"), _base(d, "mode")),
     "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (_base(d, "was"), _base(d, "mode")),
-    "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
+    "channel_brand": lambda d: ("Каналы продаж · %s · свой бренд %s: %s" % (d.get("channel", "?"), d.get("brand", "?"),
+                                "добавлен без наценки (не выгружается)" if d["pending"] else "больше не ждёт наценку")) if "pending" in d else "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
         d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
         ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),
     "sales_channel": lambda d: "Каналы продаж · %s · %s" % (d.get("channel", "?"), {
@@ -942,7 +943,12 @@ _MORE_TEXTS = {
                                          "Почта для писем поставщику: адрес %s, менеджер MIM %s, копия себе — %s" % (
                                              _q(d.get("address") or "—"), _q(d.get("to") or "—"), "да" if d.get("cc_self") else "нет")),
     "supplier_mail_template": lambda d: "Шаблон письма поставщику «%s»: %s" % (_q(d.get("name")), {
-        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен"}.get(d.get("do"), _q(d.get("do")))),
+        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен", "new": "создан",
+        "delete": "удалён"}.get(d.get("do"), _q(d.get("do")))),
+    "supplier_returns_schedule": lambda d: "Возвраты поставщику: черновики писем — %s (было: %s)" % (_q(d.get("to")), _q(d.get("from"))),
+    "supplier_returns_draft": lambda d: ("Возвраты поставщику: собран черновик письма по точке №%s, заказы %s" % (
+        d.get("point", ""), ", ".join("№%s" % i for i in d.get("orders") or [])) if d.get("do") == "make" else
+        "Возвраты поставщику: черновик письма №%s убран" % d.get("id", "")),
     "mail_book": lambda d: "Почта для писем поставщику: %s" % ({
         "sender_add": "добавлен ящик %s", "sender_save": "ящик %s изменён", "sender_on": "ящик %s включён", "sender_off": "ящик %s выключен",
         "sender_password_removed": "у ящика %s удалён пароль приложения"}.get(d.get("do"), "") % _q(d.get("address"))
@@ -966,7 +972,8 @@ _MORE_TEXTS = {
     "b2b_cash_driver": lambda d: "Водитель %s забрал у клиента %s %s ₽ (%s)" % (_q(d.get("driver")), _q(d.get("login")), d.get("amount", ""),
                                                                            d.get("day", "")),
     "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
-        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
+        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else (
+            " по заказам %s" % ", ".join("№%s" % i for i in d["orders"]) if d.get("orders") else ""),
         " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),
 }

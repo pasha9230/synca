@@ -9,8 +9,8 @@ from .connections import PRIMARY_ACCOUNT
 
 
 def _key(account_id, feed_bytes):
-    if account_id != PRIMARY_ACCOUNT:
-        raise ValueError('Диски разрешены только в основном аккаунте.')
+    if isinstance(account_id, bool) or not isinstance(account_id, int) or account_id < PRIMARY_ACCOUNT:
+        raise ValueError('Некорректный аккаунт для дисков.')
     return 'wheel_manifest:%d:%s' % (account_id, hashlib.sha256(feed_bytes).hexdigest())
 
 
