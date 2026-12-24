@@ -3640,7 +3640,16 @@ def register(app) -> None:
         conn = get_conn()
         from .. import vk_callback
         vk_callback.safe_sweep(conn, now())                           # what a restart of the panel cut off shows here
-        return render_template("orders_inbox.html", messages=manager.list_inbox(conn), answers=manager.list_bot_answers(conn))
+        from . import settings_hub
+        return render_template("orders_inbox.html", messages=manager.list_inbox(conn), answers=manager.list_bot_answers(conn),
+                               may_answers=settings_hub.opens("/orders/inbox/answers"))
+
+    @app.route("/orders/inbox/answers")
+    @login_required
+    def orders_bot_answers_page():
+        """«Автоответы бота точкам» (the structure step 1, 2026-12-24): moved from «Вопросы точек и бота» to ⚙ «Продажи и клиенты»;
+        the forms post to the same addresses with the same rights (common: «setup»)."""
+        return render_template("orders_bot_answers.html", answers=manager.list_bot_answers(get_conn()))
 
     from .routes_vk import channel as inbox_channel                  # the bot's channel: VK to the points, Avito to the clients
 
@@ -3712,7 +3721,7 @@ def register(app) -> None:
             flash("Автоответ добавлен (выключен: включите его, когда проверите текст).")
         except orders.OrderError as err:
             flash(str(err))
-        return redirect("/orders/inbox")
+        return redirect("/orders/inbox/answers")
 
     @app.route("/orders/inbox/answers/<int:answer_id>/toggle", methods=["POST"])
     @login_required
@@ -3722,10 +3731,10 @@ def register(app) -> None:
         if current is None:
             abort(404)
         manager.set_bot_answer_enabled(conn, answer_id, not current["enabled"])
-        return redirect("/orders/inbox")
+        return redirect("/orders/inbox/answers")
 
     @app.route("/orders/inbox/answers/<int:answer_id>/delete", methods=["POST"])
     @login_required
     def orders_bot_answer_delete(answer_id):
         manager.delete_bot_answer(get_conn(), answer_id)
-        return redirect("/orders/inbox")
+        return redirect("/orders/inbox/answers")

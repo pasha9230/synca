@@ -93,14 +93,14 @@ def test_the_inbox_lists_questions_answers_them_and_keeps_auto_answers(tmp_path)
     mgr.handle_message(conn, "q1", "111", "Когда завоз?", "2026-10-12T12:00:00")
     page = client.get("/orders/inbox").get_data(as_text=True)
     assert "Когда завоз?" in page and "Бета" in page
-    assert "Входящие" in client.get("/orders").get_data(as_text=True)
+    assert "Вопросы точек" in client.get("/orders").get_data(as_text=True)
     [m] = mgr.list_inbox(conn)
     post(client, "/orders/inbox/%d/answer" % m["id"], tok, text="Завтра")
     assert mgr.list_inbox(conn)[0]["answer"] == "Завтра"
     post(client, "/orders/inbox/%d/answer" % m["id"], tok, text="")                      # refused
     post(client, "/orders/inbox/answers/add", tok, keywords="график", answer="С 10 до 20")
     [a] = mgr.list_bot_answers(conn)
-    assert a["enabled"] == 0 and "график" in client.get("/orders/inbox").get_data(as_text=True)
+    assert a["enabled"] == 0 and "график" in client.get("/orders/inbox/answers").get_data(as_text=True)   # ⚙ «Продажи» since 2026-12-24
     post(client, "/orders/inbox/answers/%d/toggle" % a["id"], tok)
     assert mgr.list_bot_answers(conn)[0]["enabled"] == 1
     post(client, "/orders/inbox/answers/%d/delete" % a["id"], tok)

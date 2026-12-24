@@ -597,7 +597,7 @@ def missing_rows(conn, login: str) -> List[dict]:
     if login not in order_notify.missing_order_people(conn):
         return []
     return [{"id": "inbox-%d" % item["id"], "order_id": None, "chat_row": None, "client": "", "at": item["at"], "author": "", "kind": "inbox",
-             "level": "yellow", "more": 0, "title": "Входящие", "href": "/orders/inbox", "text": item["text"]} for item in order_manager.missing_orders(conn)]
+             "level": "yellow", "more": 0, "title": "Вопросы точек", "href": "/orders/inbox", "text": item["text"]} for item in order_manager.missing_orders(conn)]
 
 
 HANDOVER_TITLE = "Точка передала клиента"
