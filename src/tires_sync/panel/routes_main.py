@@ -121,17 +121,19 @@ def register(app) -> None:
         tg = connections.get_config(conn, "telegram", 0)
         vk = critical.vk_peers(conn)
         chats = order_notify.user_chats(conn)
-        active = {u["login"] for u in panel_users.list_users(conn) if u["active"] and u["role"] != "client"}
+        staff = {u["login"] for u in panel_users.list_users(conn) if u["active"] and u["role"] not in ("client", "point", "driver")}
         owners = order_alerts.owner_people(conn)
+        written = order_notify.written_owner_login(conn)                # its chat is the main one (order_notify.owner_others)
+        readable = bool(box is not None and connections.secret_status(conn, box, "telegram", 0).get("bot_token", {}).get("readable"))
         channels = [c for c in nc.channel_rows(conn, box) if c["name"] != "whatsapp" or c["on"]]
         links = ("/connections/telegram", "/settings/notify/channels", "/settings/notify", "/connections/bots", "/connections/vk")
         return render_template(
             "settings_notifications.html",
-            tg_chat=_tail(tg.get("chat_id")), tg_token=bool(connections.secret_status(conn, box, "telegram", 0).get("bot_token")),
-            tg_check=connections.get_check(conn, "telegram", 0),
-            owners=[{"login": o, "vk": bool(vk.get(o)), "chat": bool(chats.get(o))} for o in owners],
+            tg_chat=_tail(tg.get("chat_id")), tg_token=readable, tg_main_ok=bool(tg.get("chat_id")) and readable,   # notify._owner_telegram
+            tg_check=connections.get_check(conn, "telegram", 0), vk_always=critical.VK_ALWAYS,
+            owners=[{"login": o, "vk": bool(vk.get(o)), "chat": bool(chats.get(o)), "main": o == written} for o in owners],
             critical_channels=[c for c in channels if c["on"] and c["kinds"].get("critical")], channels=channels,
-            news=telegram_news.switches(conn), managers=sorted(login for login in chats if login in active and login not in owners),
+            news=telegram_news.switches(conn), managers=sorted(login for login in chats if login in staff and login not in owners),   # a point never gets Telegram
             summary_on=daily_summary.is_on(conn), mine=office_notify.get(conn, current_user()["login"]),
             may={href: settings_hub.allowed(href) for href in links})
 

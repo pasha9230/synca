@@ -45,7 +45,8 @@ def block(html, key):
 def test_an_empty_panel_says_the_critical_news_reach_no_telegram(app):
     html = owner(app).get("/settings/notifications").get_data(as_text=True)
     crit = block(html, "critical")
-    assert "чат не указан — критичное в Telegram не приходит" in crit and 'href="/connections/telegram"' in crit
+    assert "чат не указан" in crit and "в главный чат критичное не приходит" in crit and 'href="/connections/telegram"' in crit
+    assert "Сбои по заказу" in crit and "ответственного за заказ" in crit                         # forward_red: the person's own chat
     assert html.index('data-notif="critical"') < html.index('data-notif="orders"')                  # the critical news first
     for href in ("/settings/notify/channels", "/settings/notify#mine-notify", "/settings/notify#points-notify", "/connections/bots",
                  "/connections/vk"):
@@ -61,8 +62,8 @@ def test_it_shows_who_gets_the_critical_news(app):
     conn.close()
     crit = block(owner(app).get("/settings/notifications").get_data(as_text=True), "critical")
     assert "чат …0300" in crit and "100200300" not in crit                                          # only the last digits
-    assert "не приходит" not in crit
-    assert re.search(r"<li>owner — ВК <span class=\"badge badge--ok\">указан</span>", crit)
+    assert "в главный чат критичное не приходит" in crit                                         # a chat without a readable bot: nothing goes
+    assert re.search(r"<li>owner — Telegram: .*?ВК <span class=\"badge badge--ok\">указан</span>", crit)
     assert "555666" not in crit
 
 
@@ -94,3 +95,19 @@ def test_the_old_addresses_open(app):
     for url in ("/settings/notify", "/settings/notify/channels", "/connections/telegram", "/connections/bots", "/connections/vk",
                 "/settings/notifications"):
         assert c.get(url).status_code == 200, url
+
+
+def test_a_chat_and_a_readable_bot_reach_the_main_chat(app, monkeypatch):
+    conn = store.connect(app.config["DB_PATH"])
+    connections.set_config(conn, "telegram", 0, {"chat_id": "100200300"}, "2026-12-24T10:00:00", "owner")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(connections, "secret_status", lambda *a, **k: {"bot_token": {"readable": True, "mask": "", "updated": ""}})
+    app.config["SECRET_BOX"] = object()
+    crit = block(owner(app).get("/settings/notifications").get_data(as_text=True), "critical")
+    assert "чат …0300" in crit and "не приходит" not in crit and "задан</span>" in crit
+
+
+def test_the_morning_summary_is_said_to_go_to_the_bell(app):
+    mine = block(owner(app).get("/settings/notifications").get_data(as_text=True), "mine")
+    assert "в колокольчик администраторов" in mine and "Telegram" not in mine

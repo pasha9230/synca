@@ -8,12 +8,14 @@
 {% macro edit(href, title="Изменить") %}{% if may.get(href.split("#")[0]) %}<a class="btn btn--secondary btn--sm" href="{{ href }}">{{ title }}</a>{% endif %}{% endmacro %}
 {% macro yes(ok, on="да", off="нет") %}<span class="badge {{ 'badge--ok' if ok else 'badge--neutral' }}">{{ on if ok else off }}</span>{% endmacro %}
 
-<section class="card" data-notif="critical"><div class="card-head"><h3>Сбои и критичное</h3><span class="sub">Изменение закупки, не ушло клиенту, фид не принят или остановлен, сбой выкладки или службы, красные сбои правил</span></div>
+<section class="card" data-notif="critical"><div class="card-head"><h3>Сбои и критичное</h3><span class="sub">Изменение закупки, фид не принят или остановлен, сбой выкладки или службы, поставщик не отвечает</span></div>
 <div class="card-body stack">
-<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span><b>Telegram, главный чат</b> («Подключения → Telegram → Уведомления о сбоях»): {% if tg_chat %}чат {{ tg_chat }}{% else %}<span class="text-err">чат не указан — критичное в Telegram не приходит</span>{% endif %} · бот {{ yes(tg_token, "задан", "не задан") }}{% if tg_check %} · проверка: <span class="{{ 'text-ok' if tg_check.status.startswith('ok') else 'text-err' }}">{{ tg_check.status }}</span>{% endif %}</span>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span><b>Telegram, главный чат</b> («Подключения → Telegram → Уведомления о сбоях»): {% if tg_chat %}чат {{ tg_chat }}{% else %}чат не указан{% endif %} · бот {{ yes(tg_token, "задан", "не задан или не читается") }}{% if not tg_main_ok %} · <span class="text-err">в главный чат критичное не приходит</span>{% endif %}{% if tg_check %} · проверка: <span class="{{ 'text-ok' if tg_check.status.startswith('ok') else 'text-err' }}">{{ tg_check.status }}</span>{% endif %}</span>
 <span class="ml-auto">{{ edit("/connections/telegram") }}</span></div>
-<div><b>Колокольчик и ВК администраторов</b> — критичное всегда приходит им в колокольчик, а в ВК — тем, у кого указан номер страницы ВК:
-<ul class="small" style="margin:var(--s-1) 0 0">{% for o in owners %}<li>{{ o.login }} — ВК {{ yes(o.vk, "указан", "не указан") }}</li>{% else %}<li class="muted">администраторов нет</li>{% endfor %}</ul></div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-start"><div><b>Администраторы</b> — критичное всегда приходит им в колокольчик, в ВК — тем, у кого указан номер страницы ВК{% if not vk_always %} (только если Telegram не принял){% endif %}:
+<ul class="small" style="margin:var(--s-1) 0 0">{% for o in owners %}<li>{{ o.login }} — Telegram: {% if o.main %}главный чат{% else %}свой чат {{ yes(o.chat, "указан", "не указан") }}{% endif %} · ВК {{ yes(o.vk, "указан", "не указан") }}</li>{% else %}<li class="muted">администраторов нет</li>{% endfor %}</ul></div>
+<span class="ml-auto">{{ edit("/connections/telegram") }}</span></div>
+<p class="small" style="margin:0"><b>Сбои по заказу</b> (не ушло клиенту, красные сбои правил) — в личный Telegram ответственного за заказ; если ответственного нет — администраторам. Чаты людей — в «Подключения → Telegram».</p>
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span><b>Каналы с отметкой «Критичное»</b>: {% for c in critical_channels %}{{ c.title }} ({{ c.to|length }} получ.){{ ", " if not loop.last }}{% else %}<span class="muted">ни одного</span>{% endfor %}</span>
 <span class="ml-auto">{{ edit("/settings/notify/channels") }}</span></div>
 <p class="small muted" style="margin:0">Если панель целиком перестала отвечать, сообщение «панель сообщила о сбое» присылает внешний сторож. Его получатели задаются не в панели, а в настройках репозитория на GitHub.</p>
@@ -22,13 +24,13 @@
 <section class="card" data-notif="orders"><div class="card-head"><h3>Новости по заказам</h3><span class="sub">В Telegram сотрудникам</span></div>
 <div class="card-body stack">
 <ul class="small" style="margin:0">{% for n in news %}<li>{{ n.name }} — {{ yes(n.on, "включено", "выключено") }}, {{ n.who }}</li>{% endfor %}</ul>
-<div><b>Чаты менеджеров</b> (оповещения по заказам, за которые отвечает человек): {% for m in managers %}{{ m }}{{ ", " if not loop.last }}{% else %}<span class="muted">ни у кого не указан</span>{% endfor %}</div>
+<div><b>Чаты сотрудников</b> (в личный Telegram — только красные сбои их заказов и новости выше; остальное — в колокольчик): {% for m in managers %}{{ m }}{{ ", " if not loop.last }}{% else %}<span class="muted">ни у кого не указан</span>{% endfor %}</div>
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap">{{ edit("/settings/notify", "Изменить новости") }}{{ edit("/connections/telegram", "Чаты менеджеров") }}{{ edit("/settings/notify/channels", "Каналы: Telegram-бот, ВК, Max") }}</div>
 {% if channels %}<p class="small muted" style="margin:0">Каналы: {% for c in channels %}{{ c.title }} — {{ "включён" if c.on else "выключен" }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
 </div></section>
 
 <section class="card" data-notif="mine"><div class="card-head"><h3>Мне</h3></div>
-<div class="card-body row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span>Звук уведомлений {{ yes(mine.sound, "включён", "выключен") }} · утренняя сводка в Telegram {{ yes(summary_on, "включена", "выключена") }}</span>
+<div class="card-body row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span>Звук уведомлений {{ yes(mine.sound, "включён", "выключен") }} · утренняя сводка (в колокольчик администраторов) {{ yes(summary_on, "включена", "выключена") }}</span>
 <span class="ml-auto">{{ edit("/settings/notify#mine-notify") }}</span></div></section>
 
 <section class="card" data-notif="points"><div class="card-head"><h3>Точкам</h3></div>
