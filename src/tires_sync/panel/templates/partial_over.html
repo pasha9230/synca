@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# «Частично продан»: the pairs whose two orders hold more tyres than the client ordered (order_partial.over_list, the owner 2026-12-24).
+   Shown only: the client may have bought more; «Клиент забрал остаток» opens «было → станет» with the confirmation. #}
+{% block title %}Частичная выдача: шин больше, чем заказано · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Частичная выдача: шин больше, чем заказано</h1></div></header>
+<p class="small">Два заказа (выданный частично и остаток) вместе больше, чем заказал клиент. Если клиент купил ещё — ничего не делайте. Если он забрал остаток — «Клиент забрал остаток»: покажем «было → станет» и попросим подтвердить.</p>
+<div class="table-wrap"><table class="table table--plain"><thead><tr><th>Заказ</th><th>Остаток</th><th>Заказано</th><th>Сейчас</th><th></th></tr></thead><tbody>
+{% for p in rows %}<tr data-over="{{ p.first }}"><td><a href="/orders/{{ p.first }}">№{{ p.first }}</a> · {{ p.was.first }} шт</td><td><a href="/orders/{{ p.rest }}">№{{ p.rest }}</a> · {{ p.was.rest }} шт</td>
+<td>{{ p.total }} шт</td><td>{{ p.was.first + p.was.rest }} шт</td><td><a class="btn btn--secondary btn--sm" style="min-height:44px" href="/orders/{{ p.first }}/take-rest">Клиент забрал остаток</a></td></tr>
+{% else %}<tr><td colspan="5" class="muted">Таких заказов нет.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

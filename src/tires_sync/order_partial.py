@@ -352,3 +352,216 @@ def sheet_note(conn, card_id: int) -> str:
         out.append(NOTE_GIVEN % (int(given.get("given") or 0), int(given.get("total") or 0),
                                  int(given.get("total") or 0) - int(given.get("given") or 0), int(given["rest"])))
     return "; ".join(out)
+
+
+# ---- «Клиент забрал остаток» (the owner 2026-12-24) ---------------------------------------------------------------------------------------
+# The client of an order given (or come) in part takes the rest later: the rest goes back into the first order, the order of the rest is
+# closed with no sale — the sale, «Касса», the point's fee, КМ and the row of the table count the tyres once, on the first order. The owner
+# 24.12: a client may also buy more than he ordered — a raise of the pieces of such an order is never refused, it asks «забрал остаток или
+# купил ещё?» (`more_than_ordered`): «Клиент забрал остаток» or «Купил дополнительно» (kept as typed).
+
+TAKEN_KEY = "partial_taken:%d"       # app_state: the order of a rest closed by «Клиент забрал остаток» → {"into", "pieces", "at", "by"}
+TAKE_WORDS = "Клиент забрал остаток"
+MORE_WORDS = "Купил дополнительно"
+CLOSE_REASON = "Клиент забрал остаток в заказе №%s"
+
+
+class MoreThanOrdered(PartialError):
+    """The raise of the pieces of an order given in part: «забрал остаток или купил ещё?»; `info` for the card's question."""
+
+    def __init__(self, text: str, info: dict):
+        super().__init__(text)
+        self.info = info
+
+
+def pair(conn, card_id) -> Optional[dict]:
+    """The order given / come in part and its rest the order belongs to: {"first", "rest", "total" (the pieces of the first order before
+    the split), "kind": "issue" | "arrive"}; None: none, or the rest is closed by «Клиент забрал остаток» already."""
+    cid = int(card_id)
+    found = None
+    given = _state(conn, KEY % cid)
+    if given and str(given.get("rest", "")).isdigit():
+        found = {"first": cid, "rest": int(given["rest"]), "total": int(given.get("total") or 0), "kind": "issue"}
+    up = _state(conn, REST_KEY % cid)
+    if found is None and up and str(up.get("from", "")).isdigit():
+        first = int(up["from"])
+        top = _state(conn, KEY % first) or {}
+        found = {"first": first, "rest": cid, "total": int(top.get("total") or 0), "kind": "issue"}
+    if found is None:
+        came = (_state(conn, "partial_arrive:%d" % cid) or {}).get("rests") or []
+        live = [r for r in came if _state(conn, TAKEN_KEY % int(r["rest"])) is None
+                and conn.execute("SELECT 1 FROM order_card WHERE id = ?", (int(r["rest"]),)).fetchone()]
+        if live:
+            found = {"first": cid, "rest": int(live[-1]["rest"]), "total": int(live[-1]["total"]), "kind": "arrive"}
+    if found is None:
+        up = _state(conn, ARRIVE_REST_KEY % cid)
+        if up and str(up.get("from", "")).isdigit():
+            first = int(up["from"])
+            mine = [r for r in (_state(conn, "partial_arrive:%d" % first) or {}).get("rests") or [] if int(r["rest"]) == cid]
+            found = {"first": first, "rest": cid, "total": int(mine[-1]["total"]) if mine else 0, "kind": "arrive"}
+    if found is None or not found["total"] or _state(conn, TAKEN_KEY % found["rest"]) is not None:
+        return None
+    if not conn.execute("SELECT 1 FROM order_card WHERE id = ?", (found["rest"],)).fetchone():
+        return None
+    return found
+
+
+def _pieces(conn, order_id: int) -> int:
+    return int(conn.execute("SELECT COALESCE(SUM(qty), 0) FROM order_item WHERE order_id = ? AND qty > 0", (int(order_id),)).fetchone()[0])
+
+
+def more_than_ordered(conn, item_id, qty) -> None:
+    """orders.update_item: a raise of the pieces of an order of a pair that, with the other order, is more than the client ordered —
+    MoreThanOrdered with the question (never a refusal: «Купил дополнительно» saves it as typed)."""
+    row = conn.execute("SELECT order_id, qty FROM order_item WHERE id = ?", (int(item_id),)).fetchone()
+    if row is None or int(qty) <= int(row[1]):
+        return
+    found = pair(conn, row[0])
+    if found is None:
+        return
+    other = found["rest"] if int(row[0]) == found["first"] else found["first"]
+    after = _pieces(conn, row[0]) - int(row[1]) + int(qty) + _pieces(conn, other)
+    if after <= found["total"]:
+        return
+    there = _pieces(conn, other)
+    label = conn.execute("SELECT COALESCE(NULLIF(webmim_number, ''), id) FROM order_card WHERE id = ?", (other,)).fetchone()[0]
+    text = ("%d шт этого заказа уже в заказе №%s (остаток). Клиент забрал остаток или купил ещё? «%s» — шины остатка перейдут сюда, "
+            "заказ №%s закроется без продажи. «%s» — сохранить как есть." % (there, other, TAKE_WORDS, other, MORE_WORDS))
+    raise MoreThanOrdered(text, {"item": int(item_id), "qty": int(qty), "other": int(other), "label": str(label), "there": there})
+
+
+def take_plan(conn, card_id, today: str = "") -> dict:
+    """«было → станет» of «Клиент забрал остаток» (reading only): {"first", "rest", "total", "was": {first, rest}, "will": {first},
+    "moved" (pieces into the first order), "dropped" (pieces of the rest already in the first: not added again), "why" (refused: the
+    text) }."""
+    found = pair(conn, card_id)
+    if found is None:
+        return {"why": "У заказа нет остатка частичной выдачи (или он уже закрыт)."}
+    a, b = found["first"], found["rest"]
+    have, there = _pieces(conn, a), _pieces(conn, b)
+    moved = max(0, min(there, found["total"] - have))
+    out = dict(found, was={"first": have, "rest": there}, will={"first": have + moved}, moved=moved, dropped=there - moved, why=None)
+    out["why"] = _take_why(conn, a, b, today)
+    return out
+
+
+def _take_why(conn, a: int, b: int, today: str = "") -> Optional[str]:
+    from . import b2b_money
+    ca, cb = orders.get_card(conn, a), orders.get_card(conn, b)
+    for c in (ca, cb):
+        if (c["stage"].get("code") or "") in ("return_agree", "return_given", "return"):
+            return "Заказ №%d на возврате поставщику: остаток не забрать." % c["id"]
+    if cb.get("prepay") or float(cb.get("prepay_amount") or 0) > 0 or conn.execute(
+            "SELECT 1 FROM finance_card_receipt WHERE order_id = ? AND deleted_at = ''", (b,)).fetchone() or b in b2b_money.counted_orders(conn):
+        return "По заказу остатка №%d есть предоплата или оплата: перенесите её вручную, затем «%s»." % (b, TAKE_WORDS)
+    if conn.execute("SELECT 1 FROM order_item_oth WHERE from_order = ? AND undone_at = ''", (b,)).fetchone():
+        return "Шины остатка №%d взяты в другой заказ («Взять с ОТХ»): верните их, затем «%s»." % (b, TAKE_WORDS)
+    today = today or "9999-12-31"
+    for c in (ca, cb):
+        text = orders.closed_sale_text(conn, c, today) if c["sale_ids"] else None
+        if text:
+            return text
+    return None
+
+
+def _reverse(conn, card: dict, now: str, author: str) -> List[str]:
+    """The live sales of the order reversed (sales.reverse_sale, each in its own commit as orders.reverse_sales); their days."""
+    from . import sales as sales_store
+    ids = [i for i in card["sale_ids"] if i > 0]
+    days = [r[0] for r in conn.execute("SELECT day FROM sale WHERE id IN (%s) AND reversed_at IS NULL" % ",".join("?" * len(ids)), ids)] if ids else []
+    for sid in ids:
+        try:
+            sales_store.reverse_sale(conn, sid, now, author, from_order=True)
+        except ValueError:
+            pass
+    if card["sale_ids"]:
+        conn.execute("UPDATE order_card SET sale_ids = '[]', updated_at = ? WHERE id = ?", (now, card["id"]))
+        conn.commit()
+    return days
+
+
+def take_rest(conn, card_id, now: str, author: str) -> dict:
+    """«Клиент забрал остаток»: the pieces of the rest that the first order does not hold yet go back into it (the same position: + pieces;
+    else a copy), the rest is closed with no sale (its stage «Отмена» with the reason, its sale reversed, its arrival gone: the point is
+    paid once a tyre, on the first order); the first order's sale is written again on all its tyres (the day of its sale before). The
+    journal of both, the audit. Returns take_plan; PartialError says why not (nothing changed)."""
+    from . import order_sheet, point_arrival
+    plan = take_plan(conn, card_id, now[:10])
+    if plan.get("why"):
+        raise PartialError(plan["why"])
+    a, b = plan["first"], plan["rest"]
+    ca, cb = orders.get_card(conn, a), orders.get_card(conn, b)
+    cancel = orders.role_stage(conn, "cancel", cb)
+    if cancel is None:
+        raise PartialError("В воронке нет этапа «Отмена».")
+    _reverse(conn, cb, now, author)                                      # the rest's sale: the tyres are the first order's now
+    sold_days = _reverse(conn, ca, now, author) if plan["moved"] and ca["sale_ids"] else []
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        left = plan["moved"]
+        columns = _columns(conn)
+        for item in orders.get_card(conn, b)["items"]:
+            qty = int(item["qty"])
+            if qty < 1:
+                continue
+            put = min(qty, left)
+            if put:
+                same = conn.execute("SELECT id FROM order_item WHERE order_id = ? AND goods_id = ? AND ABS(sale_unit - ?) < 0.005 "
+                                    "AND ABS(supplier_price - ?) < 0.005 ORDER BY id LIMIT 1",
+                                    (a, item["goods_id"], float(item["sale_unit"]), float(item["supplier_price"]))).fetchone()
+                if same:
+                    conn.execute("UPDATE order_item SET qty = qty + ? WHERE id = ?", (put, same[0]))
+                else:
+                    conn.execute("INSERT INTO order_item (order_id, qty, %s) SELECT ?, ?, %s FROM order_item WHERE id = ?" % (
+                        ", ".join(columns), ", ".join(columns)), (a, put, item["id"]))
+                left -= put
+            conn.execute("UPDATE order_item SET qty = 0 WHERE id = ?", (item["id"],))
+        point_arrival.recount(conn, a)
+        conn.execute("DELETE FROM order_arrival WHERE order_id = ?", (b,))   # the rest's tyres are paid on the first order, once
+        label = _label(ca)
+        if not orders.move_card(conn, b, cancel["id"], now, author, changes={"cancel_reason": CLOSE_REASON % label}, fire_rules=False,
+                                commit=False, oth_split=False):
+            raise PartialError("Заказ остатка только что перенесли: обновите страницу.")
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (TAKEN_KEY % b, json.dumps(
+            {"into": a, "pieces": plan["was"]["rest"], "moved": plan["moved"], "at": now, "by": author}, ensure_ascii=False)))
+        orders.add_event(conn, a, now, author, "field", "%s: %d шт из заказа №%d вернулись в этот заказ (было %d шт, стало %d шт)%s." % (
+            TAKE_WORDS, plan["moved"], b, plan["was"]["first"], plan["will"]["first"],
+            "; %d шт уже были в этом заказе" % plan["dropped"] if plan["dropped"] else ""), level="yellow")
+        orders.add_event(conn, b, now, author, "field", "%s в заказе №%s: заказ закрыт без продажи, шины — в заказе №%s." % (TAKE_WORDS, label, label),
+                         level="yellow")
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_partial_take_rest", json.dumps(
+            {"first": a, "rest": b, "было": plan["was"], "станет": plan["will"], "moved": plan["moved"]}, ensure_ascii=False)))
+        order_sheet.enroll(conn, a, now)
+    except orders.OrderError as err:
+        if conn.in_transaction:
+            conn.rollback()
+        raise PartialError(str(err)) from None
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    conn.commit()
+    fresh = orders.get_card(conn, a)
+    if sold_days and fresh["stage"].get("kind") == "won" and not fresh["sale_ids"]:
+        orders.record_sales(conn, a, min(sold_days), now, author, now[:10])     # the sale again, on all the tyres, its day as before
+    return plan
+
+
+def over_list(conn, today: str = "") -> List[dict]:
+    """The orders «Частично продан» whose two orders hold more than the client ordered (shown; the client may have bought more — the
+    office decides: «Клиент забрал остаток» or leaves it). [take_plan of each pair]."""
+    out, seen = [], set()
+    for (key,) in conn.execute("SELECT key FROM app_state WHERE key LIKE 'partial_issue:%' OR key LIKE 'partial_arrive:%'"):
+        try:
+            cid = int(key.rsplit(":", 1)[1])
+        except ValueError:
+            continue
+        found = pair(conn, cid)
+        if found is None or (found["first"], found["rest"]) in seen:
+            continue
+        seen.add((found["first"], found["rest"]))
+        if _pieces(conn, found["first"]) + _pieces(conn, found["rest"]) > found["total"]:
+            out.append(take_plan(conn, found["first"], today))
+    return out

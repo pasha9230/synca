@@ -373,7 +373,8 @@ for _section, _endpoints in {
                 "mypoint_not_taken",                    # «Водитель не забрал» of «Сегодня возврат!» (oth_point_return, 2026-11-12)
                 "mypoint_oth_sale",                     # the window of «Продать» of a record on «На ОТХ» (oth_point_sale, ТЗ part D)
                 "mypoint_partial_arrive",               # «Получил частично» (order_arrive, 2026-12-20)
-                "mypoint_partial"),                     # «Частично»: the partial issue (order_partial, №78)
+                "mypoint_partial",                      # «Частично»: the partial issue (order_partial, №78)
+                "mypoint_take_rest"),                   # «Клиент забрал остаток» (order_partial.take_rest, 2026-12-24)
     "shop": ("shop_page", "shop_photo", "shop_export_file", "shop_orders_export",         # «Каталог для клиента»: the client's only (its photos through our server)
              "shop_cart_add", "shop_cart_page", "shop_cart_set", "shop_checkout", "shop_orders_page", "shop_order_page",   # its cart, its orders,
              "shop_profile_page", "shop_profile_save",                                                               # its profile,
@@ -442,7 +443,8 @@ SECTION_OF.update(stock_page="catalog", stock_own_place="catalog", stock_own_mov
 SECTION_OF.update(settings_modules_switch="setup")               # «Модули» (modules_hub, 2026-12-12): the switch checks the right of its own form
 SECTION_OF.update(catalog_oth_manual="orders")                   # «Свой остаток (ОТХ)» of the catalog card (2026-11-03): stock of OTH, NEEDS below
 SECTION_OF.update(tire_spec_save="orders")                       # «Вес и объём» of the catalog card (tire_spec, 2026-12-04): the office
-SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders", order_tk_pay="orders")                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
+SECTION_OF.update(order_partial_issue="orders", order_rest_confirm="orders", order_tk_pay="orders", order_take_rest="orders",
+                  order_partial_over="orders")                     # «Клиент забрал остаток», the list «больше, чем заказано» (2026-12-24)                  # «Частичная выдача» of the card (order_partial, №78, 2026-12-03)
 SECTION_OF.update(order_pipeline_move="orders")                    # «Перенести в воронку» of the card (2026-12-01)
 SECTION_OF.update(order_channel_set="orders", orders_bulk_channel="orders", orders_bulk_pipeline="orders")   # «Канал продажи», «B2B» (2026-12-04)
 SECTION_OF.update(order_unsent_by_hand="orders")                 # «Не дошло клиенту» → «Отправил вручную» (routes_unsent, 2026-10-31)
@@ -637,6 +639,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_oth_sale",                           # the window of «Продать» of its own record on «На ОТХ» (ТЗ part D)
                          "mypoint_partial_arrive",                     # «Получил частично»: its own order on the way (2026-12-20)
                          "mypoint_partial",                            # «Частично»: the partial issue of its own order (№78)
+                         "mypoint_take_rest",                          # «Клиент забрал остаток» of its own order (2026-12-24)
                          "mypoint_income",                             # «Доход»: its own sums, while the owner's switch is on (ТЗ 80)
                          "mypoint_income_request",                     # «Вычли с кассы и получили бонусы»: a request to the office (ТЗ 95)
                          "mypoint_income_cash",                        # «Сняли с кассы»: its own withdrawal (point_cash, ТЗ стр. 107)

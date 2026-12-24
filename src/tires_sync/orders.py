@@ -1200,11 +1200,16 @@ def _purchase_audit(conn, now: str, author: str, card_id, item_id, before: float
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_item_purchase", json.dumps(detail)))
 
 
-def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_price=None) -> None:
-    """supplier_price: the purchase typed by hand (only with the money right; None keeps it). A changed one is marked «вручную»: WebMIM then keeps off it."""
+def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_price=None, more: bool = False) -> None:
+    """supplier_price: the purchase typed by hand (only with the money right; None keeps it). A changed one is marked «вручную»: WebMIM then keeps off it.
+    An order given / come in part whose pieces with its rest go over what the client ordered: order_partial.MoreThanOrdered asks «забрал
+    остаток или купил ещё?» (the owner 2026-12-24); `more` — «Купил дополнительно»: saved as typed."""
     old = _item_row(conn, item_id)
     _no_sale(conn, old["order_id"])
     qty = _qty(qty)
+    if not more:
+        from . import order_partial
+        order_partial.more_than_ordered(conn, item_id, qty)
     if qty != int(old["qty"]) and _from_oth(conn, item_id):
         raise OrderError("Это шины с ОТХ: их количество не меняется. Нажмите «Вернуть на ОТХ» и возьмите снова сколько нужно.")
     sale = _number(sale_unit, "Цена продажи", 0, 1_000_000, low_open=True)
