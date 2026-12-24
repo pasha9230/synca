@@ -8,7 +8,6 @@ method printed on a page («<built-in method items of dict object>» — a key o
 from __future__ import annotations
 
 import importlib.util
-import io
 import re
 import traceback
 from datetime import datetime
@@ -58,10 +57,6 @@ def _seed_module():
     return module
 
 
-def _commit(conn):
-    conn.commit()
-
-
 def build_world(root: Path):
     from tires_sync.panel import create_app
     seed = _seed_module()
@@ -76,15 +71,15 @@ def build_world(root: Path):
     conn = store.connect(made["db"])
     ids = {"card": made["own_orders"][0], "point": made["points"][0], "account": made["accounts"][0], "chat": made["chats"][0],
            "orders": made["orders"]}
-    _more_data(app, conn, ids, root)
+    _more_data(app, conn, ids)
     conn.close()
     return app, ids
 
 
-def _more_data(app, conn, ids, root):
+def _more_data(app, conn, ids):
     from tires_sync import (b2b_methods, b2b_money, b2b_program, b2b_referral, b2b_clients, calls, channels, client_terms, clients,
-                            connections, custom_fields, delivery, finance, finance_ledger, finance_split as fs, inquiry, km_files,
-                            money_cash, money_refund, oth_return_act, order_alerts, orders, point_cash, point_payouts, roles, sales,
+                            connections, custom_fields, delivery, finance, finance_ledger, inquiry, km_files, oth_return_act, orders,
+                            point_cash, point_payouts, roles, sales,
                             tasks, team_chat, messenger, tiktak, yandex_reviews)
     from tires_sync.settings_store import create_draft
     card, pid, account = ids["card"], ids["point"], ids["account"]
@@ -110,6 +105,7 @@ def _more_data(app, conn, ids, root):
                    pieces=4, sale_total=20000.0, supplier_price=4000, terms=None, fee_pct=0, promo_pct=0, account_id=None, point="", point_id=pid,
                    note="Заказ №%d" % done, now=NOW, author="owner", today=TODAY, source="order")
     point_payouts.settle(conn, [(pid, "order:%d" % done)], "2026-12-01", "2026-12-31", NOW, "owner", today=TODAY)
+    point_payouts.fix_items(conn, [(pid, "order:%d" % done)], "issue", 100, "сверка", NOW, "owner", today=TODAY)
     point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
     conn.commit()
     # --- expenses, ДДС, the cash desk, the profit split --------------------------------------------------------------------------
@@ -143,7 +139,9 @@ def _more_data(app, conn, ids, root):
     import test_b2b_program
     b2b_program.save_settings(conn, test_b2b_program.FORM_ON, NOW, "owner")
     b2b_program.set_models(conn, "buyer", {"sells": "1", "hands": "1"}, NOW, "owner")
-    b2b_referral.add(conn, "buyer", {"name": "Сергей", "phone": "+7 900 123-45-67", "need": "зимние R16"}, NOW)
+    referral = b2b_referral.add(conn, "buyer", {"name": "Сергей", "phone": "+7 900 123-45-67", "need": "зимние R16"}, NOW)
+    b2b_referral.add(conn, "buyer", {"name": "Олег", "phone": "+7 900 123-45-68", "need": "летние R17"}, NOW)
+    b2b_referral.make_order(conn, referral, "owner", NOW)
     b2b_methods.save(conn, "buyer", {"issues": "1", "fee": "100"}, TODAY, NOW, "owner")
     conn.commit()
 
@@ -241,6 +239,12 @@ def _more_data(app, conn, ids, root):
     r = post(owner, "/orders/%d/save" % ids["orders"]["в работе"], tok, prepay="1", prepay_amount="1500", prepay_opts="1", prepay_way="card",
              prepay_receiver="owner", prepay_partial="1")
     assert r.status_code == 302, r.status_code
+    import test_supplier_sale                                       # «Распродажа» of the supplier: preview, then apply
+    page = post(owner, "/prices/sale/preview", tok, until_stock="1", text=test_supplier_sale.LIST, valid_from=TODAY, goods_2="100").get_data(as_text=True)
+    plan = re.search(r'name="plan" value="([0-9a-f]+)"', page)
+    assert plan, page[:500]
+    assert post(owner, "/prices/sale/apply", tok, until_stock="1", text=test_supplier_sale.LIST, valid_from=TODAY, goods_2="100",
+                plan=plan.group(1)).status_code in (200, 302)
     assert owner.post("/favorites", data={"csrf": tok, "do": "add", "key": "chats", "next": "/chats"}).status_code in (200, 302)
     _last_steps(app, conn, ids)
 
@@ -265,6 +269,9 @@ def _last_steps(app, conn, ids):
     sign = order_bulk.check(conn, [victim], cancel, "x")["sign"]
     post(owner, "/orders/bulk/run", tok, ids=str(victim), to=str(cancel), reason="x", expected=sign)
     ids["bulk"] = order_bulk.runs(conn)[0]["id"]
+    from tires_sync import money_refund                              # the cancelled order had «Получено на карту»: «Вернули клиенту»
+    money_refund.add_refund(conn, victim, "owner", "2026-12-16", "500", False, "", NOW, "owner", TODAY)
+    conn.commit()
     # a closed report of the first week of December (a closed period of the profit split with it)
     for issue in pr.issues(conn, "2026-12-01", "2026-12-07"):
         pr.set_done(conn, issue["key"], issue["title"], True, NOW, "owner")
@@ -399,6 +406,21 @@ def client_of(app, role, ids):
     return c
 
 
+class NoNetwork(Exception):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """The crawl reaches nothing outside: a page that would call Avito, MIM, Telegram ... meets an error here (and must not fall with it)."""
+    import socket
+
+    def refuse(*args, **kwargs):
+        raise NoNetwork("the crawl does not go to the network")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+
+
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     saved = users.HASH_METHOD
@@ -413,7 +435,8 @@ METHOD_ON_PAGE = re.compile(r"&lt;(?:built-in method|bound method|function) |<(?
 
 
 def crawl(app, client, pages):
-    broken = []
+    """[what fell] and how many pages answered 200."""
+    broken, opened = [], 0
     for url, endpoint in pages:
         try:
             r = client.get(url)
@@ -431,18 +454,25 @@ def crawl(app, client, pages):
         if r.status_code >= 500:
             broken.append("%s [%s] → %d" % (url, endpoint, r.status_code))
         elif r.status_code == 200 and (r.mimetype or "").startswith("text/html"):
+            opened += 1
             found = METHOD_ON_PAGE.search(r.get_data(as_text=True))
             if found:
                 broken.append("%s [%s]: a Python method on the page: %s" % (url, endpoint, found.group(0)))
-    return broken
+    return broken, opened
+
+
+# at least so many pages open (200) for the role: the session is real, the crawl is not a row of redirects to «Вход»
+OPENED_AT_LEAST = {"owner": 250, "partner": 150, "office": 150, "chats": 60, "viewer": 60, "point": 25, "as_point": 25, "driver": 4,
+                   "as_driver": 4, "client": 15, "as_client": 15}
 
 
 @pytest.mark.parametrize("role", ROLES)
 def test_no_page_answers_500(world, role):
     app, ids = world
     pages, _skipped = addresses(app, ids)
-    broken = crawl(app, client_of(app, role, ids), pages)
+    broken, opened = crawl(app, client_of(app, role, ids), pages)
     assert not broken, "role %s:\n" % role + "\n\n".join(broken)
+    assert opened >= OPENED_AT_LEAST[role], (role, opened)
 
 
 def test_the_crawl_opens_almost_every_page(world):
