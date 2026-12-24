@@ -29,7 +29,7 @@ def _size(text) -> str:
     """The key of a size: a tyre «205/55 R16», «205/55R16 94V», «205/55/16» (the import and the names of WebMIM, 2026-12-24) → «2055516»;
     a disc (no tyre size: «R16» of the import, «6,5\\R16 5*139,7» of a name) → «R16»; "" when none."""
     text = str(text or "")
-    m = re.search(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|Z?R)?\s*-?\s*(\d{2}(?:[.,]5)?)\b", text, re.I)
+    m = re.search(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|Z?R)?\s*-?\s*(\d{2}(?:[.,]5)?)(?!\d)", text, re.I)
     if m:
         return "%s%s%s" % (m.group(1), m.group(2), m.group(3).replace(",", "."))
     d = re.search(r"(?:^|[\s\\/])R\s?(\d{2})\b", text, re.I)
@@ -122,6 +122,7 @@ def links(conn) -> dict:
             if all(len(x) == 1 for x in singles) and len({x[0]["id"] for x in singles}) == len(group):
                 for r, x in zip(group, singles):
                     tied[r["id"]] = x[0]["id"]
+                    taken.add((x[0]["id"], size))
                 continue
         if not fit:
             fit = [o for o in have if any(_sum_fits([r], o, size) for r in group)]   # one row of the group is the whole order
