@@ -13,13 +13,18 @@ import pytest
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "watch.yml"
 
 FAKE_CURL = """#!/bin/bash
-out=""; url=""; args=("$@")
+out=""; url=""; hdr=""; chat=""; args=("$@")
 for ((i=0; i<${#args[@]}; i++)); do
-  case "${args[$i]}" in -o) out=${args[$((i+1))]} ;; https://*) url=${args[$i]} ;; esac
+  case "${args[$i]}" in
+    -o) out=${args[$((i+1))]} ;; -H) hdr=${args[$((i+1))]} ;; chat_id=*) chat=${args[$i]#chat_id=} ;; https://*) url=${args[$i]} ;;
+  esac
 done
 case "$url" in
-  *api.telegram.org*) printf '%s\\n' "$*" >> "$FAKE_DIR/telegram.log"; printf '%s' "$(cat "$FAKE_DIR/tg_code")" ;;
+  *api.telegram.org*) printf '%s\\n' "$*" >> "$FAKE_DIR/telegram.log"
+     if [ -f "$FAKE_DIR/tg_code_$chat" ]; then cat "$FAKE_DIR/tg_code_$chat"; else printf '%s' "$(cat "$FAKE_DIR/tg_code")"; fi ;;
   *) [ -f "$FAKE_DIR/down" ] && exit 7
+     printf '%s\\n' "$*" > "$FAKE_DIR/panel_args"
+     case "$hdr" in @*) cat "${hdr#@}" > "$FAKE_DIR/panel_header" ;; *) rm -f "$FAKE_DIR/panel_header" ;; esac
      printf '%s' "$(cat "$FAKE_DIR/body")" > "$out"; printf '%s' "$(cat "$FAKE_DIR/code")" ;;
 esac
 """
@@ -43,7 +48,7 @@ def watch(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
 
-    def run(code="200", body="ok\n", secrets=True, down=False, tg="200", now_shift=0):
+    def run(code="200", body="ok\n", secrets=True, down=False, tg="200", now_shift=0, chat="42", key="", chat2=""):
         (tmp_path / "code").write_text(code)
         (tmp_path / "body").write_text(body)
         (tmp_path / "tg_code").write_text(tg)
@@ -62,7 +67,7 @@ def watch(tmp_path):
         output.write_text("")
         env = dict(os.environ, PATH="%s:%s" % (bindir, os.environ["PATH"]), FAKE_DIR=str(tmp_path), GITHUB_OUTPUT=str(output),
                    URL="https://panel.example.com/health", REPEAT_SECONDS="3600",
-                   TG_BOT_TOKEN="123:tok" if secrets else "", TG_CHAT_ID="42" if secrets else "")
+                   TG_BOT_TOKEN="123:tok" if secrets else "", TG_CHAT_ID=chat if secrets else "", TG_CHAT_ID_2=chat2, HEALTH_KEY=key)
         done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)], cwd=str(work), env=env,
                               capture_output=True, text=True, timeout=30)
         log = tmp_path / "telegram.log"
@@ -124,3 +129,48 @@ def test_a_flapping_panel_is_not_told_more_than_once_an_hour(watch):
     assert watch(code="503", body="fail chats\n")[2] == []                    # fails again within the hour: quiet
     assert watch()[2] == []                                                   # nothing was told about it, so no recovery message
     assert len(watch(code="503", body="fail chats\n", now_shift=3601)[2]) == 1
+
+
+def test_without_the_key_the_panel_s_bare_fail_is_a_general_text(watch):
+    code, out, sent, changed = watch(code="503", body="fail\n")
+    assert code == 0 and len(sent) == 1 and "панель сообщила о сбое" in sent[0] and "не отвечает" not in sent[0]
+
+
+def test_the_key_goes_in_a_header_file_never_in_the_command_line(watch, tmp_path):
+    code, out, sent, changed = watch(code="503", body="fail chats\n", key="s3cret-key")
+    assert len(sent) == 1 and "чаты Авито не читались" in sent[0]
+    assert (tmp_path / "panel_header").read_text() == "X-Health-Key: s3cret-key\n"
+    assert "s3cret-key" not in (tmp_path / "panel_args").read_text() and "s3cret-key" not in out
+    assert not list((tmp_path / "work").glob("*.hdr"))                         # the header file does not stay
+    watch()
+    assert not (tmp_path / "panel_header").exists()                            # no key: no header at all
+    assert watch()[0] == 0
+
+
+def test_several_chats_each_get_the_message(watch):
+    code, out, sent, changed = watch(code="503", body="fail db\n", chat="42, -100777")
+    assert code == 0 and len(sent) == 2
+    assert any("chat_id=42 " in line for line in sent) and any("chat_id=-100777 " in line for line in sent)
+    code, out, sent, changed = watch(chat="42\n-100777\n")
+    assert len(sent) == 2 and all("снова в порядке" in line for line in sent)
+
+
+def test_one_chat_refusing_is_a_warning_when_another_took_it(watch, tmp_path):
+    (tmp_path / "tg_code_-100777").write_text("400")
+    code, out, sent, changed = watch(code="503", body="fail db\n", chat="42,-100777")
+    assert code == 0 and changed and len(sent) == 2 and "у части получателей (код 400)" in out
+    assert watch(code="503", body="fail db\n", chat="42,-100777")[2] == []    # handled: not repeated within the hour
+
+
+def test_all_chats_refusing_makes_the_run_red(watch):
+    code, out, sent, changed = watch(code="503", body="fail db\n", chat="42,43", tg="401")
+    assert code != 0 and len(sent) == 2 and "Telegram не принял сообщение (код 401 401)" in out
+
+
+def test_a_second_secret_adds_recipients_without_touching_the_first(watch):
+    """TG_CHAT_ID_2: the owner is added without reading or rewriting TG_CHAT_ID (a secret cannot be read back)."""
+    code, out, sent, changed = watch(code="503", body="fail db\n", chat="42", chat2="777")
+    assert code == 0 and len(sent) == 2
+    assert any("chat_id=42 " in line for line in sent) and any("chat_id=777 " in line for line in sent)
+    code, out, sent, changed = watch(chat="42", chat2="777")                       # recovery: once each, not doubled
+    assert len(sent) == 2 and all("снова в порядке" in line for line in sent)
