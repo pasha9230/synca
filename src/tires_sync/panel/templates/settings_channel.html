@@ -136,29 +136,10 @@
 {% endif %}
 
 {% if ctab == "brands" %}
-{% macro pct_cell(prefix, season, v) %}{% set sm = v[0] if v else "" %}{% set lg = v[1] if v else "" %}<div class="row" style="gap:4px;flex-wrap:nowrap"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|small" value="{{ '%g'|format(sm) if sm is number else sm }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} до R17"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|large" value="{{ '%g'|format(lg) if lg is number else lg }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} от R18"></div>{% endmacro %}
 {% if can_post("settings_channel_brands") %}<form method="post" action="/settings/channels/{{ key }}/brands" data-channel-brands>{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<section class="card"><div class="card-head"><h3>Свои бренды — только в этом канале</h3><span class="small muted ml-auto">общих брендов: {{ general_brands|length }} — в «Общих настройках»</span></div>
-<div class="card-body stack">
-<p class="small muted">Бренд, которого нет в «Общих настройках», можно выгружать только в этот канал. Наценка — % к закупке, как в общих: до R17 / от R18, по сезонам. Пустой сезон — не выгружается. В общих настройках и в других каналах такой бренд не появляется. Выключенный в общих бренд добавить нельзя.</p>
-{% if own_rows %}<div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" style="max-width:220px;font-size:16px" type="search" placeholder="Поиск бренда" aria-label="Поиск своего бренда" data-own-search><button type="button" class="btn btn--secondary btn--xs" data-own-all="1">Включить все</button><button type="button" class="btn btn--secondary btn--xs" data-own-all="0">Выключить все</button></div>
-<div class="table-x"><table class="table small" data-own-table><thead><tr><th>Бренд</th><th>Выгружать</th>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}<th>Убрать</th></tr></thead><tbody>
-{% for r in own_rows %}<tr data-own-row="{{ r.label|lower }}"><td class="strong">{{ r.label }} <span class="badge badge--info">только в этом канале</span><div class="muted" style="font-size:12px">позиций у поставщиков: {{ r.positions }}</div>{% for w in r.waits %}<div class="small" style="color:var(--warn-600, #b45309)">Не действует: {{ w }}</div>{% endfor %}</td>
-<td><label class="check"><input type="checkbox" name="on|{{ r.brand }}" value="1"{% if r.on %} checked{% endif %} data-own-on> вкл</label></td>
-{% for s in seasons %}<td>{{ pct_cell("o|" ~ r.brand, s, r.seasons[s]) }}</td>{% endfor %}
-<td><label class="check"><input type="checkbox" name="del|{{ r.brand }}" value="1"{% if r.removed %} checked{% endif %}> убрать</label></td></tr>{% endfor %}
-</tbody></table></div>{% else %}<p class="muted" data-own-empty>Своих брендов пока нет: канал выгружает только общие бренды.</p>{% endif %}
-</div></section>
-<section class="card" style="margin-top:var(--s-3)" id="add-brand"><div class="card-head"><h3>+ Добавить бренд</h3></div><div class="card-body stack">
-<label class="field"><span class="label">Бренд (поиск по всем брендам каталога поставщиков)</span><input class="input" style="max-width:320px;font-size:16px" name="new_brand" value="{{ new_brand.brand or '' }}" list="brand-candidates" placeholder="Начните вводить" autocomplete="off" data-new-brand></label>
-<datalist id="brand-candidates">{% for c in candidates %}<option value="{{ c.label }}">{{ c.label }} · позиций: {{ c.count }}</option>{% endfor %}</datalist>
-<p class="small muted">Брендов, которых нет в общих: {{ candidates|length }}.</p>
-<div class="table-x"><table class="table small"><thead><tr>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}</tr></thead><tbody><tr>
-{% for s in seasons %}<td>{{ pct_cell("n", s, new_brand.get(s)) }}</td>{% endfor %}</tr></tbody></table></div>
-</div></section>
+{% include "_channel_own_brands.html" %}
 {{ window("brands") }}
-{% if not preview %}<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:var(--s-3)"><button class="btn btn--primary" name="do" value="preview">Проверить и сохранить</button><span class="small muted">Все изменения таблицы и новый бренд — одной кнопкой. Сначала покажем «было → станет».</span></div>{% endif %}
+{% if not preview %}<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:var(--s-3)"><button class="btn btn--primary" name="do" value="preview">Проверить и сохранить</button><span class="small muted">Все изменения и новые бренды — одной кнопкой. Сначала покажем «было → станет».</span></div>{% endif %}
 {% if can_post("settings_channel_brands") %}</form>{% else %}</fieldset>{% endif %}
 {% endif %}
 

@@ -175,30 +175,108 @@ def test_the_link_gives_the_file_and_nothing_when_off(panel):
 def test_an_own_brand_from_the_page_goes_through_the_window(panel):
     app, client, tok, conn = panel
     page = client.get("/settings/channels/avito-1?tab=brands").get_data(as_text=True)
-    assert "+ Добавить бренд" in page and "Своих брендов пока нет" in page
-    options = re.findall(r'<option value="([^"]+)">', page)
+    assert "+ Добавить бренды" in page and "Своих брендов пока нет" in page and "Остальные бренды каталога поставщиков" in page
+    options = re.findall(r'name="add" value="([^"]+)"', page)
     assert options and not {"IKON TYRES", "PIRELLI"} & set(options)          # the general brands are not offered
-    brand = options[0]
-    form = {"new_brand": brand, "n|winter|small": "12", "n|winter|large": "14"}
+    key = options[0]
+    form = {"add": key, "pick": key, "mass_new": "1", "mass|winter|small": "12", "mass|winter|large": "14"}
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **form).get_data(as_text=True)
     assert "data-was-will" in html and channels.own_rows(conn, "avito:1") == {}
     r = post(client, "/settings/channels/avito-1/brands", tok, do="save", seen=_seen(html), **form)
     assert r.status_code == 302
     rows = channels.own_rows(conn, "avito:1")
-    key = next(iter(rows))[0]
     assert rows == {(key, "winter"): (12.0, 14.0, True)} and channels.own_rows(conn, "site") == {}
     page = client.get("/settings/channels/avito-1?tab=brands").get_data(as_text=True)
-    assert "только в этом канале" in page and 'name="o|%s|winter|small" value="12"' % key in page
+    assert "Уже в этом канале" in page and 'name="o|%s|winter|small" value="12"' % key in page
     assert "Свой бренд" in client.get("/settings/channels/avito-1?tab=history").get_data(as_text=True)
     # the general brand typed: refused, nothing saved
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{"on|" + key: "1", "o|%s|winter|small" % key: "12",
-                "o|%s|winter|large" % key: "14", "new_brand": "PIRELLI", "n|winter|small": "5", "n|winter|large": "5"}).get_data(as_text=True)
+                "o|%s|winter|large" % key: "14", "new_brand": "pirelli"}).get_data(as_text=True)
     assert "уже есть в «Общих настройках»" in html
     # removed through the window: the rows go, the journal stays
     form = {"del|" + key: "1", "o|%s|winter|small" % key: "12", "o|%s|winter|large" % key: "14"}
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **form).get_data(as_text=True)
     r = post(client, "/settings/channels/avito-1/brands", tok, do="save", seen=_seen(html), ack="1", **form)
     assert r.status_code == 302 and channels.own_rows(conn, "avito:1") == {}
+
+
+def _seen_brands(conn, *names):
+    for n in names:
+        conn.execute("INSERT OR IGNORE INTO seen_brand (brand_key, first_run) VALUES (?, 1)", (n,))
+    conn.commit()
+
+
+def _save(client, tok, url, form):
+    html = post(client, url, tok, do="preview", **form).get_data(as_text=True)
+    assert "data-was-will" in html, html[:3000]
+    r = post(client, url, tok, do="save", seen=_seen(html), **form)
+    assert r.status_code == 302
+    return html
+
+
+def test_many_brands_at_once_without_numbers_go_nowhere_until_priced(panel):
+    app, client, tok, conn = panel
+    _seen_brands(conn, "NORDMAN", "KUMHO", "HANKOOK")
+    general = active_settings(conn)
+    before = connections.effective_settings(conn, 1, general)
+    url = "/settings/channels/avito-1/brands"
+    html = _save(client, tok, url, {"add": ["NORDMAN", "KUMHO"], "new_brand": "hankook"})
+    assert "не будут выгружаться" in html
+    assert channels.pending(conn, "avito:1") == {"NORDMAN", "KUMHO", "HANKOOK"} and channels.own_rows(conn, "avito:1") == {}
+    assert connections.effective_settings(conn, 1, general) == before          # nothing goes without a percent: the feed as before
+    page = client.get("/settings/channels/avito-1?tab=brands").get_data(as_text=True)
+    assert page.count("data-need-badge") == 3 and "нужна наценка: 3" in page
+    assert "добавлен без наценки" in client.get("/settings/channels/avito-1?tab=history").get_data(as_text=True)
+    # «Задать наценку выбранным»: the same numbers on two of them; the third still waits
+    _save(client, tok, url, {"row": ["NORDMAN", "KUMHO", "HANKOOK"], "pick": ["NORDMAN", "KUMHO"],
+                                       "mass|winter|small": "12", "mass|winter|large": "14"})
+    assert channels.own_rows(conn, "avito:1") == {("NORDMAN", "winter"): (12.0, 14.0, True), ("KUMHO", "winter"): (12.0, 14.0, True)}
+    assert channels.pending(conn, "avito:1") == {"HANKOOK"}
+    eff = connections.effective_settings(conn, 1, general)
+    assert filters.exclusion_reason(NORD, eff) is None and pricing.position_price(NORD, eff) == 5600
+    # nothing changed: «Изменений нет», nothing written, the feed's settings the same
+    now_eff = connections.effective_settings(conn, 1, general)
+    form = {"on|NORDMAN": "1", "on|KUMHO": "1", "o|NORDMAN|winter|small": "12", "o|NORDMAN|winter|large": "14",
+            "o|KUMHO|winter|small": "12", "o|KUMHO|winter|large": "14"}
+    r = post(client, url, tok, do="preview", **form)
+    assert r.status_code == 302 and connections.effective_settings(conn, 1, general) == now_eff
+    assert channels.pending(conn, "avito:1") == {"HANKOOK"}
+    # every season cleared: the brand waits for a percent again (not refused, not removed)
+    _save(client, tok, url, {"on|KUMHO": "1", "o|KUMHO|winter|small": "12", "o|KUMHO|winter|large": "14"})
+    assert channels.pending(conn, "avito:1") == {"HANKOOK", "NORDMAN"}
+    assert filters.exclusion_reason(NORD, connections.effective_settings(conn, 1, general)) == "not_enabled"
+
+
+def test_brands_of_other_channels_are_copied_with_their_percent(panel):
+    app, client, tok, conn = panel
+    _seen_brands(conn, "NORDMAN", "KUMHO")
+    channels.set_own(conn, "site", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")
+    channels.set_pending(conn, "site", {"KUMHO"}, NOW, "owner")
+    conn.commit()
+    page = client.get("/settings/channels/avito-1?tab=brands").get_data(as_text=True)
+    assert "Есть в канале «" in page and 'value="site|NORDMAN"' in page and "Зима 12 / 14 %" in page
+    rest = re.search(r"Остальные бренды каталога поставщиков(.*)", page, re.S).group(1)
+    assert 'value="NORDMAN"' not in rest                                   # shown once: in the block of its channel
+    _save(client, tok, "/settings/channels/avito-1/brands", {"copy_all": "site"})
+    assert channels.own_rows(conn, "avito:1") == {("NORDMAN", "winter"): (12.0, 14.0, True)}
+    assert channels.pending(conn, "avito:1") == {"KUMHO"}
+    assert channels.own_rows(conn, "site") == {("NORDMAN", "winter"): (12.0, 14.0, True)}       # the source untouched
+
+
+def test_a_typed_name_is_matched_loosely_and_near_names_are_offered(panel):
+    from tires_sync.panel import channel_brands_tab as t
+    names = {"KUMHO": "KUMHO", "S2:KUMHO": "KUMHO (Второй)", "NORDMAN": "NORDMAN", "GOOD YEAR": "GOOD YEAR"}
+    assert set(t.resolve(" kumho ", names)) == {"KUMHO", "S2:KUMHO"}
+    assert t.resolve("Кумхо", names) == ["KUMHO", "S2:KUMHO"] or set(t.resolve("Кумхо", names)) == {"KUMHO", "S2:KUMHO"}
+    assert t.resolve("good-year", names) == ["GOOD YEAR"] and t.resolve("goodyear", names) == ["GOOD YEAR"]
+    assert t.resolve("nordmen", names) == [] and "NORDMAN" in t.similar("nordmen", names)
+    assert t.split_names("a, b;c\nd") == ["a", "b", "c", "d"]
+    app, client, tok, conn = panel
+    _seen_brands(conn, "NORDMAN")
+    html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", new_brand="nordmen").get_data(as_text=True)
+    assert "Не найдено" in html and "похожие: NORDMAN" in html and channels.pending(conn, "avito:1") == set()
+    html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", new_brand="Nord-man").get_data(as_text=True)
+    assert "data-was-will" in html and "новый, не сохранён" in html
 
 
 def test_the_partner_looks_and_cannot_add(panel):
@@ -231,10 +309,11 @@ def test_a_refused_form_keeps_the_edits_and_the_file_drops_control_characters(pa
 
 
 def test_a_brand_with_every_season_cleared_is_not_ticked_for_removal(panel):
+    # 2026-12-24: every season cleared — the brand stays with «нужна наценка» (goes nowhere), never ticked «убрать»
     app, client, tok, conn = panel
     channels.set_own(conn, "avito:1", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")
     html = post(client, "/settings/channels/avito-1/brands", tok, do="preview", **{"on|NORDMAN": "1"}).get_data(as_text=True)
-    assert "отметьте «Убрать»" in html and 'name="del|NORDMAN" value="1" checked' not in html
+    assert "data-was-will" in html and 'name="del|NORDMAN" value="1" checked' not in html and "data-need-badge" in html
 
 
 @pytest.mark.parametrize("total,shown", [(0, 0), (3, 0), (4, 4), (8, 4), (9, 8), (30, 8), (31, 12), (49, 16), (63, 20), (500, 20)])

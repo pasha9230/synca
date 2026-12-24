@@ -207,6 +207,9 @@ def _more_data(app, conn, ids):
                                 actions=[{"kind": "tag_add", "tag": "Новый"}], now=NOW, who="owner")
     ids["draft"] = create_draft(conn, {"overrides": {"1:999": "on"}}, NOW)
     ids["channel"] = channels.add_extra(conn, "custom", "Дром", NOW, "owner")
+    conn.execute("INSERT OR IGNORE INTO seen_brand (brand_key, first_run) VALUES ('NORDMAN', 1), ('KUMHO', 1)")
+    channels.set_own(conn, "site", {("NORDMAN", "winter"): (12.0, 14.0, True)}, NOW, "owner")      # «Свои бренды»: rows, a brand
+    channels.set_pending(conn, "ch:%d" % ids["channel"], {"KUMHO"}, NOW, "owner")                     # waiting, another channel's block
     conn.execute("UPDATE account SET feed_enabled = 1 WHERE id = ?", (account,))
     conn.execute("INSERT INTO avito_ad (account_id, avito_id, ad_id, title, seen_at) VALUES (?, 4242, '100', 'IKON', ?)", (account, TODAY))
     conn.commit()
@@ -364,7 +367,8 @@ def addresses(app, ids):
               "/orders/settings/tiktak?tab=journal", "/whats-new?tab=tour", "/b2b/analytics?g=week", "/b2b/c/buyer/orders?g=week",
               "/settings/channels/site?tab=terms", "/settings/channels/b2b?tab=terms",
               "/settings/channels/avito-%d?tab=export" % ids["account"], "/settings/channels/avito-%d?tab=brands" % ids["account"],
-              "/settings/channels/ch-%d?tab=feed" % ids["channel"], "/settings/channels/ch-%d?tab=history" % ids["channel"]]
+              "/settings/channels/ch-%d?tab=feed" % ids["channel"], "/settings/channels/ch-%d?tab=history" % ids["channel"],
+              "/settings/channels/site?tab=brands", "/settings/channels/site?tab=history", "/settings/channels/ch-%d?tab=brands" % ids["channel"]]
     extra += ["/settings/section/%s" % s for s in ("sales", "orders", "goods", "stock", "team")]
     extra += ["/orders?p=%d" % ids["point"], "/orders?q=Клиент", "/orders?v=list&q=500101", "/search?q=Клиент", "/search?q=500101",
               "/clients?q=Иван", "/chats?q=Покупатель", "/reviews?view=bad", "/reviews?view=noans", "/economics/ads?l=1",
