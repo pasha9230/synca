@@ -1326,6 +1326,7 @@ def _cmd_orders_tick(args) -> int:
     _webmim_snapshot(conn, args.key_file)
     _google_sheet(conn, args.key_file)
     _km_auto(conn, args.key_file)
+    _supplier_returns(conn)
     _messenger_clean(conn)
     return 0
 
@@ -1340,6 +1341,18 @@ def _refund_tasks(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: задачи «Вернуть клиенту» не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _supplier_returns(conn) -> None:
+    """«Работа с поставщиком → Возвраты»: the drafts of the letters of the points by their schedule (supplier_returns.tick). Nothing is
+    sent. A failure is only a warning."""
+    try:
+        from . import supplier_returns
+        made = supplier_returns.tick(conn, moscow_now().replace(tzinfo=None, microsecond=0))
+        print("«Возвраты поставщику»: черновиков писем %d" % len(made))
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: черновики писем о возвратах не собраны (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _km_auto(conn, key_file) -> None:

@@ -205,7 +205,7 @@ def test_the_pages_the_excel_and_the_mark_of_the_ticked(tmp_path):
     term(conn, supplier="3")
     client = app.test_client()
     tok = login(client)
-    assert 'href="/orders/km"' in client.get("/orders").get_data(as_text=True)
+    assert 'href="/supplier"' in client.get("/orders").get_data(as_text=True)          # «Работа с поставщиком» (2026-12-24) → «Списание КМ»
     page = client.get("/orders/km").get_data(as_text=True)
     assert "Ждут списания" in page and "2 зак." in page and "Ожидаемый бонус ₽" in page and "960.00" in page and "Без № MIM" not in page
     page = client.get("/orders/km?tab=queue").get_data(as_text=True)
@@ -236,7 +236,8 @@ def test_the_operator_looks_but_does_not_mark_a_point_and_a_viewer_never(tmp_pat
     one = done(conn)
     chats, _ = person(app, "chats")
     assert chats.get("/orders/km?tab=queue").status_code == 200 and chats.get("/orders/km/export.xlsx").status_code == 200
-    assert 'href="/orders/km"' in chats.get("/orders").get_data(as_text=True)
+    assert 'href="/supplier"' in chats.get("/orders").get_data(as_text=True)
+    assert chats.get("/supplier").headers["Location"].endswith("/orders/km")             # the operator: only «Списание КМ» of the group
     assert 'formaction="/orders/km/mark"' not in chats.get("/orders/km?tab=queue").get_data(as_text=True)
     for url in ("/orders/km/mark", "/orders/km/skip", "/orders/km/unskip/%d" % one):
         assert chats.post(url, data={"csrf": "tok", "order": str(one), "reason": "x"}).status_code == 403

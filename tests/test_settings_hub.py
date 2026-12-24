@@ -19,7 +19,7 @@ ROLES = ("owner", "partner", "chats", "viewer", "point", "client")
 URLS = ("/settings", "/settings/channels", "/settings/channels/general", "/settings/brands", "/settings/exclusions", "/settings/notify",
         "/settings/notify/channels", "/settings/calc-terms", "/settings/modules", "/settings/roles", "/history", "/history/ads",
         "/history/catalog", "/history/points", "/points/notify", "/points/history", "/orders/settings", "/orders/settings/fields",
-        "/orders/settings/tiktak", "/orders/settings/money", "/orders/settings/receipt", "/orders/templates", "/orders/templates/supplier",
+        "/orders/settings/tiktak", "/orders/settings/money", "/orders/settings/receipt", "/orders/templates", "/supplier/templates",
         "/users", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/connections", "/ui-new")
 
 # GET status by role, taken on master before the change («до»): the change must keep it («после»)
@@ -46,7 +46,7 @@ MATRIX = {
  '/orders/settings/money': 200,
  '/orders/settings/receipt': 200,
  '/orders/templates': 200,
- '/orders/templates/supplier': 200,
+ '/supplier/templates': 200,
  '/users': 200,
  '/b2b/terms': 200,
  '/b2b/programs': 200,
@@ -75,7 +75,7 @@ MATRIX = {
  '/orders/settings/money': 200,
  '/orders/settings/receipt': 200,
  '/orders/templates': 200,
- '/orders/templates/supplier': 200,
+ '/supplier/templates': 200,
  '/users': 200,
  '/b2b/terms': 200,
  '/b2b/programs': 200,
@@ -104,7 +104,7 @@ MATRIX = {
  '/orders/settings/money': 403,
  '/orders/settings/receipt': 403,
  '/orders/templates': 403,
- '/orders/templates/supplier': 403,
+ '/supplier/templates': 403,
  '/users': 403,
  '/b2b/terms': 403,
  '/b2b/programs': 403,
@@ -133,7 +133,7 @@ MATRIX = {
  '/orders/settings/money': 403,
  '/orders/settings/receipt': 403,
  '/orders/templates': 403,
- '/orders/templates/supplier': 403,
+ '/supplier/templates': 403,
  '/users': 403,
  '/b2b/terms': 403,
  '/b2b/programs': 403,
@@ -162,7 +162,7 @@ MATRIX = {
  '/orders/settings/money': 403,
  '/orders/settings/receipt': 403,
  '/orders/templates': 403,
- '/orders/templates/supplier': 403,
+ '/supplier/templates': 403,
  '/users': 403,
  '/b2b/terms': 403,
  '/b2b/programs': 403,
@@ -191,7 +191,7 @@ MATRIX = {
  '/orders/settings/money': 403,
  '/orders/settings/receipt': 403,
  '/orders/templates': 403,
- '/orders/templates/supplier': 403,
+ '/supplier/templates': 403,
  '/users': 403,
  '/b2b/terms': 403,
  '/b2b/programs': 403,
@@ -273,8 +273,8 @@ def test_one_item_in_the_menu_and_the_settings_of_the_section_inside(tmp_path):
     assert 'href="/connections"' not in side                               # «Подключения»: inside «Настройки (общие)» since 2026-12-23 (below)
     links = _hub_links(html)
     assert "/settings" in links and "/settings/roles" not in links         # «Заказы и доставка» ⚙ is open: its settings, «Общие» / «Разделы»
-    assert {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/orders/templates/supplier",
-            "/orders/km?tab=schedule", "/settings/section/orders", "/settings/sections"} == set(links) - {"/settings"}
+    assert {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/supplier/templates",
+            "/supplier/returns#schedule", "/orders/km?tab=schedule", "/settings/section/orders", "/settings/sections"} == set(links) - {"/settings"}
     assert 'class="i on" href="/orders/settings"' in html and "<h1>Воронки и этапы" in html
     assert 'href="/settings/section/orders">Заказы и доставка ⚙</a>' in html          # the crumbs lead to the ⚙ of the section
     system = _hub_links(client.get("/settings").get_data(as_text=True))
@@ -286,8 +286,8 @@ def test_one_item_in_the_menu_and_the_settings_of_the_section_inside(tmp_path):
 # the settings of every section (the owner 2026-12-23, plans/2026-12-23-nav-inventory.md §2.1); the prices of Avito — step 6
 GEARS = {
     "sales": {"/orders/templates", "/settings/notify/channels", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/reviews?tab=settings"},
-    "orders": {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/orders/templates/supplier",
-               "/orders/km?tab=schedule"},
+    "orders": {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/supplier/templates",
+               "/supplier/returns#schedule", "/orders/km?tab=schedule"},
     "goods": {"/prices/avito", "/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions"},
     "stock": {"/connections/points", "/settings/notify#points-notify", "/settings#distribution"},
     "money": {"/finance/money/dds?v=opens#recipients", "/orders/settings/money", "/finance/split/settings", "/dashboard/plan"},
@@ -351,7 +351,7 @@ def test_the_search_of_the_top_bar_finds_the_gear_and_the_former_names(tmp_path)
     assert any(i["url"] == "/settings/sections" for i in hits("все настройки разделов"))
     assert any(i["url"] == "/ui-new" and "было: Новый вид" in i["subtitle"] for i in hits("новый вид"))
     assert any(i["url"] == "/finance/money/dds?v=opens#recipients" for i in hits("получатели денег"))
-    assert any(i["url"] == "/orders/templates/supplier" and i["subtitle"].startswith("Заказы и доставка ⚙") for i in hits("шаблоны писем"))
+    assert any(i["url"] == "/supplier/templates" and i["subtitle"].startswith("Заказы и доставка ⚙") for i in hits("шаблоны писем"))
     chats = client_of(app, "chats")
     assert not [i for g in chats.get("/search.json", query_string={"q": "настройки раздела деньги"}).get_json()["groups"]
                 for i in g["items"] if i["url"] == "/settings/section/money"]

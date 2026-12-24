@@ -191,6 +191,14 @@ def _more_data(app, conn, ids):
                                      NOW_DT.date(), NOW, "owner")
     conn.execute("UPDATE order_card SET codes_written_off_at = ? WHERE id = ?", (TODAY, done))
     ids["act"], _ = oth_return_act.save(conn, pid, "2026-12-05", "act.pdf", PDF, NOW, "owner")
+    from tires_sync import supplier_returns                         # «Работа с поставщиком → Возвраты»: a draft and a letter of a point
+    back = supplier_returns.rows(conn, TODAY)
+    ids["return_draft"] = next(filter(None, (supplier_returns.make_draft(conn, back, r["point_id"], NOW, "owner") for r in back
+                                             if r["point_id"] and r["state"] == supplier_returns.WAIT)), None)
+    letter = conn.execute("INSERT INTO supplier_mail (created_at, author, template, to_addr, subject, body, status, sent_at) VALUES "
+                          "(?, 'owner', 'returns', 'manager@example.com', 'Возвраты', 'Текст', 'sent', ?)", (NOW, NOW)).lastrowid
+    for r in back[:2]:
+        conn.execute("INSERT INTO supplier_mail_link (mail_id, order_id) VALUES (?, ?)", (letter, r["card"]["id"]))
     ids["receipt"] = conn.execute("INSERT INTO order_receipt (order_id, token, title, total, chat_row, image, pdf, made_at, made_by) "
                                   "VALUES (?, 't1', 'Товарный чек', 1000, NULL, ?, ?, ?, 'owner')", (card, b"\xff\xd8jpg", PDF, NOW)).lastrowid
     ids["label"] = conn.execute("INSERT INTO order_label (order_id, name, size, data, uploaded_at, uploaded_by) VALUES (?, 'labels.pdf', ?, ?, ?, "
@@ -297,6 +305,7 @@ def _value(endpoint: str, arg: str, ids: dict):
         ("order_label_file", "label_id"): ids["label"],
         ("orders_km_file_page", "file_id"): ids["km_file"], ("orders_km_edited_page", "file_id"): ids["km_file"],
         ("orders_km_file_mail_page", "file_id"): ids["km_file"],
+        ("supplier_returns_draft_page", "draft_id"): ids["return_draft"],
         ("msgr_file", "file_id"): ids.get("msgr_file"), ("mypoint_msgr_file", "file_id"): ids.get("msgr_file"),
         ("shop_msgr_file", "file_id"): ids["shop_file"], ("team_file", "file_id"): ids["team_file"],
         ("finance_ledger_file", "file_id"): ids["ledger_file"], ("shop_photo", "token"): ids["shop_photo"],
@@ -358,7 +367,8 @@ def addresses(app, ids):
               "/users/u/office2?tab=rights", "/users/u/office2?tab=journal", "/users/u/office2?tab=logins",
               "/handovers?tab=work", "/handovers?tab=closed", "/handovers?tab=all",
               "/orders/km?tab=queue", "/orders/km?tab=done", "/orders/km?tab=unreal", "/orders/km?tab=files", "/orders/km?tab=schedule",
-              "/oth?tab=returned", "/oth?tab=agree", "/oth?tab=return",
+              "/oth?tab=returned", "/oth?tab=agree", "/oth?tab=return", "/supplier/returns?st=wait", "/supplier/returns?st=taken",
+              "/supplier/mail?st=error",
               "/my-point?tab=here", "/my-point?tab=oth", "/my-point?tab=agree", "/my-point?tab=return", "/my-point/notices?tab=others",
               "/history/points?period=week", "/points/payouts?tab=waiting", "/points/payouts?tab=history", "/points/payouts?tab=adjust",
               "/points/payouts?tab=cash", "/points/payouts?from=2026-12-01&to=2026-12-31",

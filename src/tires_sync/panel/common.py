@@ -608,6 +608,15 @@ SECTION_OF.update(connections_mail_page="setup", connections_mail_check="setup",
                   orders_km_file_mail_page="orders", orders_km_file_mail="orders", supplier_mails_page="orders", supplier_mail_retry="orders")
 NEEDS.update(supplier_mail_template_save="supplier", supplier_mail_template_reset="supplier", supplier_mail_template_switch="supplier",
              order_supplier_mail_send="supplier", orders_km_file_mail="supplier", supplier_mail_retry="supplier")
+# «Работа с поставщиком» (routes_supplier_work, the owner 2026-12-24): the group of «Списание КМ», «Возвраты», «Письма», «Шаблоны»; the
+# former addresses lead to the new ones. «Возвраты» and the own templates: the owner and the partner («supplier»), never a point
+SECTION_OF.update(supplier_work_page="orders", supplier_returns_page="orders", supplier_returns_schedule="orders", supplier_returns_draft="orders",
+                  supplier_returns_draft_page="orders", supplier_returns_send="orders", supplier_returns_drop="orders",
+                  supplier_returns_agree="orders", supplier_returns_taken="orders", supplier_mail_templates_old="orders",
+                  supplier_mails_old="orders", supplier_mail_template_new="orders", supplier_mail_template_delete="orders")
+NEEDS.update(supplier_returns_schedule="supplier", supplier_returns_draft="supplier", supplier_returns_send="supplier",
+             supplier_returns_drop="supplier", supplier_returns_agree="supplier", supplier_returns_taken="supplier",
+             supplier_mail_template_new="supplier", supplier_mail_template_delete="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

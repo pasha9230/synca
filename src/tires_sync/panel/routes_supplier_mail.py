@@ -133,12 +133,19 @@ def register(app) -> None:
                         "Значения по умолчанию сохранены.", "#defaults")
 
     # ---- «Настройки заказов → Письма поставщику» --------------------------------------------------------------------------------------
+    # «Работа с поставщиком → Шаблоны» (2026-12-24; the former address /orders/templates/supplier leads here, its forms still post there)
     @app.route("/orders/templates/supplier")
+    @login_required
+    def supplier_mail_templates_old():
+        return redirect("/supplier/templates" + ("?" + request.query_string.decode("ascii", "ignore") if request.query_string else ""))
+
+    @app.route("/supplier/templates")
     @login_required
     def supplier_mail_templates_page():
         _need_send()
         conn = get_conn()
-        return render_template("orders_supplier_mail.html", items=mail.listing(conn), variables=mail.VARIABLES, lacking=mail.lacking(conn))
+        return render_template("orders_supplier_mail.html", items=mail.listing(conn), variables=mail.VARIABLES, returns_vars=mail.RETURNS_VARS,
+                               lacking=mail.lacking(conn), name_max=mail.NAME_MAX)
 
     def _template_do(do, ok_text):
         key = request.form.get("key", "")
@@ -151,20 +158,55 @@ def register(app) -> None:
             flash("База была занята, ничего не изменено. Нажмите ещё раз.")
         else:
             flash(ok_text if changed else "Ничего не изменилось.", "ok")
-        return redirect("/orders/templates/supplier#m-%s" % (key if key.isascii() and key.isalnum() else ""))
+        return redirect("/supplier/templates#m-%s" % (key if key.isascii() and key.isalnum() else ""))
 
+    @app.route("/supplier/templates", methods=["POST"])
     @app.route("/orders/templates/supplier", methods=["POST"])
     @login_required
     def supplier_mail_template_save():
         f = request.form
-        return _template_do(lambda conn, key: mail.save_template(conn, key, f.get("subject"), f.get("body"), local_iso(), author()),
-                            "Шаблон письма сохранён.")
+        return _template_do(lambda conn, key: mail.save_template(conn, key, f.get("subject"), f.get("body"), local_iso(), author(),
+                                                                 name=f.get("name") if "name" in f else None), "Шаблон письма сохранён.")
 
+    @app.route("/supplier/templates/reset", methods=["POST"])
     @app.route("/orders/templates/supplier/reset", methods=["POST"])
     @login_required
     def supplier_mail_template_reset():
         return _template_do(lambda conn, key: mail.reset_template(conn, key, local_iso(), author()), "Вернули исходный текст.")
 
+    @app.route("/supplier/templates/new", methods=["POST"])
+    @login_required
+    def supplier_mail_template_new():
+        f = request.form
+        try:
+            key = mail.create_template(get_conn(), f.get("name"), f.get("subject"), f.get("body"), f.get("on") == "1", local_iso(), author())
+        except mail.MailError as err:
+            flash(str(err), "error")
+            return redirect("/supplier/templates#new")
+        except sqlite3.Error:
+            get_conn().rollback()
+            flash("База была занята, шаблон не создан. Нажмите ещё раз.", "error")
+            return redirect("/supplier/templates#new")
+        flash("Шаблон создан. Он есть в карточке заказа («Написать поставщику») и в «Тик-Так» (действие «Письмо поставщику»).", "ok")
+        return redirect("/supplier/templates#m-%s" % key)
+
+    @app.route("/supplier/templates/delete", methods=["POST"])
+    @login_required
+    def supplier_mail_template_delete():
+        key = request.form.get("key", "")
+        try:
+            mail.delete_template(get_conn(), key, local_iso(), author())
+        except mail.MailError as err:
+            flash(str(err), "error")
+            return redirect("/supplier/templates#m-%s" % (key if key.isascii() and key.isalnum() else ""))
+        except sqlite3.Error:
+            get_conn().rollback()
+            flash("База была занята, ничего не изменено. Нажмите ещё раз.", "error")
+            return redirect("/supplier/templates")
+        flash("Шаблон удалён. Отправленные письма и автодействия сохранили его название; автодействие с ним больше не отправит письмо.", "ok")
+        return redirect("/supplier/templates")
+
+    @app.route("/supplier/templates/switch", methods=["POST"])
     @app.route("/orders/templates/supplier/switch", methods=["POST"])
     @login_required
     def supplier_mail_template_switch():
@@ -180,9 +222,9 @@ def register(app) -> None:
         conn = get_conn()
         card = card_or_404(conn, card_id)
         key = request.args.get("t", "order")
-        key = key if key in mail.BY_KEY else "order"
+        key = key if mail.is_order_template(conn, key) else "order"
         got = mail.draft(conn, key, card, local_iso())
-        return render_template("supplier_mail_send.html", c=card, key=key, items=[t for t in mail.listing(conn) if not t["km"]], d=got,
+        return render_template("supplier_mail_send.html", c=card, key=key, items=mail.order_listing(conn), d=got, group=None,
                                pick=book.pick_view(conn, "order"), lacking=mail.lacking(conn, "order"), action="/orders/%d/mim-mail" % card_id, back="/orders/%d" % card_id,
                                sent=mail.listing_mails(conn, order_id=card_id, limit=20), km=None)
 
@@ -194,7 +236,7 @@ def register(app) -> None:
         card_or_404(conn, card_id)
         f = request.form
         key = f.get("key", "")
-        if key not in mail.BY_KEY:                            # only the order's templates here (the KM letter: from its file)
+        if not mail.is_order_template(conn, key):            # only the order's templates here (the KM letter: from its file)
             flash("Такого шаблона письма нет.")
             return redirect("/orders/%d/mim-mail" % card_id)
         try:
@@ -202,7 +244,7 @@ def register(app) -> None:
                             form=f, order_id=card_id)
         except mail.MailError as err:
             flash(str(err))
-            return redirect("/orders/%d/mim-mail?t=%s" % (card_id, key if key in mail.BY_KEY else "order"))
+            return redirect("/orders/%d/mim-mail?t=%s" % (card_id, key))
         except sqlite3.Error:
             conn.rollback()
             flash("База была занята: письмо не отправлено. Нажмите ещё раз.")
@@ -222,7 +264,7 @@ def register(app) -> None:
         except mail.MailError as err:
             flash(str(err))
             return redirect("/orders/km?tab=files")
-        return render_template("supplier_mail_send.html", c=None, key=mail.KM, items=[], d={"subject": km["subject"], "body": km["body"],
+        return render_template("supplier_mail_send.html", c=None, key=mail.KM, items=[], group=None, d={"subject": km["subject"], "body": km["body"],
                                "missing": [], "template": mail.template(conn, mail.KM)}, pick=book.pick_view(conn, "km"), lacking=mail.lacking(conn, "km"),
                                action="/orders/km/files/%d/mail" % file_id, back="/orders/km/files/%d" % file_id, km=km,
                                sent=[m for m in mail.listing_mails(conn, limit=300) if m["km_file_id"] == file_id][:20])
@@ -251,6 +293,11 @@ def register(app) -> None:
     # ---- «Письма поставщику» ---------------------------------------------------------------------------------------------------------
     @app.route("/supplier-mail")
     @login_required
+    def supplier_mails_old():                               # the former address (2026-12-24): «Работа с поставщиком → Письма»
+        return redirect("/supplier/mail" + ("?" + request.query_string.decode("ascii", "ignore") if request.query_string else ""))
+
+    @app.route("/supplier/mail")
+    @login_required
     def supplier_mails_page():
         _need_send()
         conn = get_conn()
@@ -259,6 +306,7 @@ def register(app) -> None:
         return render_template("supplier_mails.html", mails=mail.listing_mails(conn, status=status), st=status, statuses=mail.STATUS_NAMES,
                                errors=mail.errors_count(conn), lacking=mail.lacking(conn))
 
+    @app.route("/supplier/mail/<int:mail_id>/retry", methods=["POST"])
     @app.route("/supplier-mail/<int:mail_id>/retry", methods=["POST"])
     @login_required
     def supplier_mail_retry(mail_id):
@@ -274,4 +322,4 @@ def register(app) -> None:
         else:
             flash(("Письмо отправлено. " + _mark_text(got)).strip() if got["ok"] else "Снова не отправлено: %s" % got["error"],
                   "ok" if got["ok"] and not got["mark_error"] else "error")
-        return redirect("/supplier-mail")
+        return redirect("/supplier/mail")
