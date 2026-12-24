@@ -109,7 +109,7 @@ def test_a_wrong_value_in_the_store_is_off(w):
 def test_the_owner_sets_it_and_the_journal_keeps_it(w):
     client = client_of(w, "owner")
     page = client.get("/ui-new").get_data(as_text=True)
-    assert "Новый вид" in page and 'name="office" value="off" checked' in page
+    assert "<h1>Внешний вид</h1>" in page and 'name="office" value="off" checked' in page
     response = send(client, office="owner_only", point="off", client="all")
     assert response.status_code == 302
     assert store.get_state(w["conn"], "ui_new.office") == "owner_only" and store.get_state(w["conn"], "ui_new.client") == "all"

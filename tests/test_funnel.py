@@ -102,7 +102,7 @@ def test_the_funnel_page_explains_an_empty_state_and_shows_the_numbers(tmp_path)
     html = client.get("/economics/funnel").get_data(as_text=True)
     assert "Шина G1" in html and "Шина G5" in html and "Смотрят, но не пишут" in html and "Набирается статистика" in html
     assert "Шина G3" not in html and "Без сопоставления" not in html
-    assert 'class="is-active" aria-current="page">Воронка<' in html
+    assert 'class="is-active" aria-current="page">Воронка объявлений Авито<' in html
     only = client.get("/economics/funnel?c=few_contacts").get_data(as_text=True)
     assert "Шина G5" in only and "Шина G1" not in only
     assert client.get("/economics/funnel?p=abc&c=zzz&pg=x").status_code == 200

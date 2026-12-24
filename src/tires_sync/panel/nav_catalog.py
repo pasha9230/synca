@@ -173,7 +173,7 @@ PLACES: Tuple[Place, ...] = (
           ("Пункт выдачи B2B",)),
     Place("b2b_referrals", "page", "Передачи клиентов B2B", "/b2b/referrals", "Продажи → B2B → Передачи", "sales", lambda: can("users"),
           "передаёт клиентов бонус за клиента"),
-    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Продажи и клиенты → Клиенты B2B → Аналитика", "money", lambda: can("users"),
+    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Деньги и отчёты → Отчёты", "money", lambda: can("users"),
           "отчёт b2b продажи клиентов"),
     Place("shares", "page", "Ссылки для клиентов", "/shares", "Продажи", "sales", lambda: can("chats"),
           "ссылка подборка поделиться отправить клиенту"),
@@ -191,8 +191,8 @@ PLACES: Tuple[Place, ...] = (
           "сопоставления модели пары поставщиков"),
     Place("photos", "page", "Фото шин", "/photos/review", "Товар и фид → Фото шин", "goods", lambda: can("catalog"),
           "фото картинки сгенерировать изображения", ("Генерация",)),
-    Place("feeds", "page", "Фиды Авито", "/feeds", "Товар и фид → Фиды", "goods", lambda: can("catalog"),
-          "фид авито объявления история выгрузки", ("Фиды",)),
+    Place("feeds", "page", "Фиды", "/feeds", "Товар и фид → Фиды", "goods", lambda: can("catalog"),      # step 5: the channels are many
+          "фид авито объявления история выгрузки каналы", ("Фиды Авито",)),
     Place("our_points", "page", "Наши точки", "/connections/points", "Склад и точки", "stock", _yes,
           "точки адреса наши точки шиномонтаж", ("Точки выдачи",)),   # «выдачи» only in the former name: shown «было: …»
     Place("oth", "page", "На ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
@@ -206,19 +206,19 @@ PLACES: Tuple[Place, ...] = (
     Place("avito_prices", "page", "Цены и наценки Авито", "/prices/avito", "Товар и цены", "goods", _yes,
           "цены наценки авито аккаунт поправки бренды сезоны порог остатка адреса остатки на авито",
           ("Подключения → Цены и наценки",)),   # the navigation step 6 (2026-12-23): the way in moved, the pages are the same
-    Place("analytics", "page", "Продажи и воронка", "/analytics", "Аналитика", "money", lambda: can("home"),
-          "аналитика продажи воронка конверсия"),
-    Place("dashboard", "page", "Дашборд", "/dashboard", "Аналитика", "money", _finance, "дашборд цифры план месяца оборот"),
+    Place("analytics", "page", "Продажи и этапы", "/analytics", "Деньги и отчёты → Отчёты", "money", lambda: can("home"),   # step 5: one «воронка» only
+          "аналитика продажи воронка конверсия чат заказ выдан время на этапах", ("Продажи и воронка",)),
+    Place("dashboard", "page", "Дашборд", "/dashboard", "Деньги и отчёты → Отчёты", "money", _finance, "дашборд цифры план месяца оборот"),
     Place("dashboard_plan", "page", "План месяца", "/dashboard/plan", "Деньги и отчёты → Дашборд → План", "money", _finance,
           "план оборот цель месяца"),
-    Place("economics", "page", "Юнит-экономика", "/economics", "Аналитика", "money", _analytics_money,
+    Place("economics", "page", "Юнит-экономика", "/economics", "Деньги и отчёты → Отчёты", "money", _analytics_money,
           "юнит экономика маржа прибыль условия поставщика"),
-    Place("ads", "page", "Аналитика рекламы", "/economics/ads", "Аналитика", "money", _analytics_money,
+    Place("ads", "page", "Аналитика рекламы", "/economics/ads", "Деньги и отчёты → Отчёты", "money", _analytics_money,
           "реклама продвижение ставки авито расходы на рекламу"),
-    Place("orders_report", "page", "Отчёт по заказам", "/orders/report", "Аналитика", "money", _analytics_money, "отчёт заказы выгрузка"),
-    Place("payouts", "page", "Выплаты точкам", "/points/payouts", "Аналитика", "money", _analytics_money,
+    Place("orders_report", "page", "Отчёт по заказам", "/orders/report", "Деньги и отчёты → Отчёты", "money", _analytics_money, "отчёт заказы выгрузка"),
+    Place("payouts", "page", "Выплаты точкам", "/points/payouts", "Деньги и отчёты → Деньги", "money", _analytics_money,
           "выплаты точкам к выплате расчёт с точками начисления снятия с кассы корректировки", ("Пункты выдачи",)),
-    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Деньги и отчёты → Выплаты точкам", "money", _analytics_money,
+    Place("payouts_analytics", "page", "Аналитика точек", "/points/payouts/analytics", "Деньги и отчёты → Отчёты", "money", _analytics_money,
           "точки аналитика выдачи по точкам"),
     Place("money_cash", "page", "Касса и долги", "/finance/money", FIN_MONEY, "money", _finance,
           "касса долги деньги наличные кошельки остаток денег", ("Финансы",)),
@@ -243,6 +243,8 @@ PLACES: Tuple[Place, ...] = (
 )
 
 
+HEADING = "#"                       # an entry of SECTIONS that is a heading of a group inside a section (its title second), not a place
+
 # the office's menu (the owner 2026-12-23, step 4; the mockup plans/2026-12-23-nav-mockup.html): the sections in order and their items —
 # the key of a place of PLACES, the menu's own short name ("" — the place's title), the icon (_ui.html ICONS), the other paths the item is
 # lit on (its own address always). An item stands in the menu when the person may open it (visible); an empty section is not drawn.
@@ -261,15 +263,20 @@ SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], .
                ("prices_changes", "", "arrow-up", ("/prices",)), ("own_below", "Ниже закупки", "warn", ()),
                ("photos", "", "image", ("/photos",)), ("feeds", "", "upload", ()))),
     ("stock", (("stock", "", "layers", ()), ("oth", "", "undo", ()), ("our_points", "", "home", ()))),
-    ("money", (("money_cash", "", "report", ("/finance/money",)), ("money_card", "", "download", ("/finance/card",)),
+    # two groups (the structure step 5, 2026-12-24): «Деньги» — what is counted and paid, «Отчёты» — what is looked at; a heading
+    # (HEADING, its title) is drawn only above an item the person sees
+    ("money", ((HEADING, "Деньги", "", ()),
+               ("money_cash", "", "report", ("/finance/money",)), ("money_card", "", "download", ("/finance/card",)),
                ("money_dds", "", "list", ("/finance/ledger",)), ("money_expenses", "", "minus-circle", ()),
                ("payouts", "", "layers", ()), ("money_split", "", "users", ("/finance/file",)), ("money_report", "", "report", ()),
+               (HEADING, "Отчёты", "", ()),
                ("dashboard", "", "chart", ()), ("analytics", "", "arrow-up", ()), ("economics", "", "chart", ()),
-               ("ads", "Реклама", "chart", ()), ("orders_report", "", "report", ()))),
+               ("ads", "Реклама", "chart", ()), ("orders_report", "", "report", ()),
+               ("payouts_analytics", "Аналитика точек", "chart", ()), ("b2b_analytics", "Аналитика B2B", "chart", ()))),
     ("team", (("tasks", "", "check", ()), ("calendar", "", "calendar", ()), ("team", "", "chat", ()))),
 )
 BY_KEY = {p.key: p for p in PLACES}
-IN_MENU = {key: section for section, items in SECTIONS for key, _, _, _ in items}
+IN_MENU = {key: section for section, items in SECTIONS for key, _, _, _ in items if key != HEADING}
 assert set(IN_MENU) <= set(BY_KEY), "an item of the menu that is not a place"
 
 
@@ -294,8 +301,11 @@ def menu() -> List[dict]:
     gear_on = hub.get("section") if settings_page else None     # a page of the ⚙ of a section lights its «Настройки раздела»
     best, lit = 0, None
     for section, items in SECTIONS:
-        shown = []
+        shown, heading = [], None
         for key, short, icon, also in items:
+            if key == HEADING:                                  # drawn above the next item the person sees (none — not drawn)
+                heading = {"key": "", "heading": short, "title": short, "href": "", "icon": "", "on": False}
+                continue
             place = BY_KEY[key]
             if not visible(place):
                 continue
@@ -303,6 +313,9 @@ def menu() -> List[dict]:
             score = 0 if settings_page else max(_lit(path, pattern) for pattern in (place.href,) + also)
             if score > best:
                 best, lit = score, item
+            if heading:
+                shown.append(heading)
+                heading = None
             shown.append(item)
         if shown and settings_hub.of_section(section):          # the ⚙ of the section (step 5): its settings, last in the section
             gear = {"key": "gear_" + section, "title": "Настройки раздела", "href": settings_hub.gear_href(section), "icon": "sliders",
