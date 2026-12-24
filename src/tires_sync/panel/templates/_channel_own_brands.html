@@ -1,0 +1,57 @@
+{# «Каналы продаж → канал → Свои бренды» (channel_brands_tab.py, the owner 2026-12-24): «Уже в этом канале», «Есть в других каналах»,
+   «Остальные бренды каталога поставщиков»; many brands at once, without numbers («нужна наценка» — not uploaded until set); «Задать наценку
+   выбранным». Inside the tab's form: every button is «было → станет» first (channel_brands.js only helps: search, ticks, Enter). #}
+{% macro pct_cell(prefix, season, v) %}{% set sm = v[0] if v else "" %}{% set lg = v[1] if v else "" %}<div class="row" style="gap:4px;flex-wrap:nowrap"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|small" value="{{ '%g'|format(sm) if sm is number else sm }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} до R17"><input class="input" style="width:70px;font-size:16px" name="{{ prefix }}|{{ season }}|large" value="{{ '%g'|format(lg) if lg is number else lg }}" placeholder="—" inputmode="decimal" aria-label="{{ prefix }} {{ seasons[season] }} от R18"></div>{% endmacro %}
+<style>
+.cb-btn{min-height:44px}
+.cb-block>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+.cb-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 14px;max-height:420px;overflow:auto;overscroll-behavior:contain}
+.cb-list .check{min-height:36px}
+.cb-hits{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 14px}
+</style>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<button class="visually-hidden" name="do" value="preview" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Проверить</button>
+<p class="small muted">Бренд, которого нет в «Общих настройках», можно выгружать только в этот канал. Наценка — % к закупке: до R17 / от R18, по сезонам. Пустой сезон не выгружается. Бренд можно добавить и без цифр: он получит пометку <b>«нужна наценка»</b> и не выгружается, пока наценка не задана (наценки канала «по умолчанию» для таких брендов нет). Общих брендов: {{ bview.general }} — они в «Общих настройках» и во вкладке <a href="/settings/channels/{{ key }}?tab=terms">«Бренды и условия»</a>.</p>
+
+<section class="card" id="own-in"><details class="cb-block" open><summary class="card-head" style="border:0">Уже в этом канале <span class="badge">{{ bview.rows|length }}</span>{% if bview.need %} <span class="badge badge--warn" data-need-count>нужна наценка: {{ bview.need }}</span>{% endif %}</summary>
+<div class="card-body stack">
+{% if bview.rows %}<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input class="input" style="max-width:220px;font-size:16px" type="search" placeholder="Поиск бренда" aria-label="Поиск своего бренда" data-cb-search>
+<button type="button" class="btn btn--secondary btn--sm cb-btn" data-cb-all="1">Включить все</button><button type="button" class="btn btn--secondary btn--sm cb-btn" data-cb-all="0">Выключить все</button>
+<button type="button" class="btn btn--secondary btn--sm cb-btn" data-pick-need>Отметить «нужна наценка»</button></div>
+<div class="table-x"><table class="table small" data-cb-table><thead><tr><th><input type="checkbox" data-pick-all aria-label="Отметить все"></th><th>Бренд</th><th>Выгружать</th>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}<th>Убрать</th></tr></thead><tbody>
+{% for r in bview.rows %}<tr data-cb-row="{{ r.label|lower }}"{% if r.need %} data-need{% endif %}><td><input type="hidden" name="row" value="{{ r.brand }}"><input type="checkbox" name="pick" value="{{ r.brand }}" data-pick aria-label="Отметить {{ r.label }}"></td>
+<td class="strong">{{ r.label }}{% if r.new %} <span class="badge badge--info">новый, не сохранён</span>{% endif %}<div class="muted" style="font-size:12px">позиций у поставщиков: {{ r.positions }}</div>{% for w in r.waits %}<div class="small" style="color:var(--warn-600, #b45309)">Не действует: {{ w }}</div>{% endfor %}</td>
+<td>{% if r.need %}<span class="badge badge--warn" data-need-badge>нужна наценка</span><div class="muted" style="font-size:12px">не выгружается</div>{% elif not r.has_rows %}<span class="muted">вкл</span>{% else %}<label class="check"><input type="checkbox" name="on|{{ r.brand }}" value="1"{% if r.on %} checked{% endif %} data-cb-on> вкл</label>{% endif %}</td>
+{% for s in seasons %}<td>{{ pct_cell("o|" ~ r.brand, s, r.seasons[s]) }}</td>{% endfor %}
+<td><label class="check"><input type="checkbox" name="del|{{ r.brand }}" value="1"{% if r.removed %} checked{% endif %}> убрать</label></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="muted" data-cb-empty>Своих брендов пока нет: канал выгружает только общие бренды.</p>{% endif %}
+<fieldset class="stack" style="border:1px solid var(--gray-200);border-radius:8px;padding:10px" data-mass-own><legend class="small strong">Задать наценку выбранным</legend>
+<div class="table-x"><table class="table small"><thead><tr>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}</tr></thead><tbody><tr>{% for s in seasons %}<td>{{ pct_cell("mass", s, none) }}</td>{% endfor %}</tr></tbody></table></div>
+<label class="check small"><input type="checkbox" name="mass_new" value="1" checked> и добавляемым брендам (отмеченным ниже)</label>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn--secondary cb-btn" name="do" value="preview">Задать выбранным и проверить</button><span class="small muted">Отмечено: <b data-picked>0</b>. Пустой сезон не меняется.</span></div>
+</fieldset>
+</div></details></section>
+
+<section class="card" style="margin-top:var(--s-3)" id="add-brand"><div class="card-head"><h3>+ Добавить бренды</h3><span class="small muted ml-auto">можно добавить: {{ bview.addable }}</span></div>
+<div class="card-body stack">
+<label class="field"><span class="label">Найти бренд — можно несколько через запятую</span><input class="input" style="max-width:420px;font-size:16px" name="new_brand" value="{{ new_brand.brand or '' }}" placeholder="Начните вводить: kumho, Нордман…" autocomplete="off" data-brand-find></label>
+<div class="stack" hidden data-brand-hits><p class="small muted" data-hits-title></p><div class="cb-hits" data-hits-list></div></div>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn--primary cb-btn" name="do" value="preview">Добавить отмеченные и проверить</button><span class="small muted">К добавлению: <b data-add-count>{{ bview.picked|length }}</b>. Без цифр — с пометкой «нужна наценка»; цифры можно задать выше, в «Задать наценку выбранным».</span></div>
+
+{% for o in bview.others %}<details class="cb-block" data-add-block{% if bview.picked %} open{% endif %}><summary>Есть в канале «{{ o.name }}» <span class="badge">{{ o.brands|length }}</span></summary>
+<div class="stack" style="margin:6px 0 12px">
+<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn--secondary btn--sm cb-btn" name="copy_all" value="{{ o.channel }}">Добавить весь блок ({{ o.brands|length }})</button><span class="small muted">Наценка копируется из «{{ o.name }}» — видна в «было → станет» до сохранения.</span></div>
+<div class="cb-list">{% for i in o.brands %}<div class="row" style="gap:6px;align-items:center;flex-wrap:nowrap" data-add-item="{{ i.label }}"><label class="check" style="flex:1"><input type="checkbox" name="copy" value="{{ i.value }}"{% if i.value in bview.picked %} checked{% endif %} data-add> {{ i.label }} <span class="muted">· {{ i.positions }}{% if i.pct %} · {{ i.pct }}{% else %} · нужна наценка{% endif %}</span></label><button class="btn btn--secondary btn--xs cb-btn" name="copy_one" value="{{ i.value }}" aria-label="Добавить {{ i.label }}">+</button></div>{% endfor %}</div>
+</div></details>{% endfor %}
+
+<details class="cb-block" data-add-block{% if bview.picked %} open{% endif %}><summary>Остальные бренды каталога поставщиков <span class="badge">{{ bview.rest|length }}</span></summary>
+<div class="stack" style="margin:6px 0 12px">
+<p class="small muted">Число — позиций у поставщиков сейчас. Добавляются без цифр (или с цифрами из «Задать наценку выбранным»).</p>
+<div class="cb-list">{% for c in bview.rest %}<label class="check" data-add-item="{{ c.label }}"><input type="checkbox" name="add" value="{{ c.brand }}"{% if c.brand in bview.picked %} checked{% endif %} data-add> {{ c.label }} <span class="muted">· {{ c.count }}</span></label>{% endfor %}</div>
+{% if not bview.rest %}<p class="muted">Других брендов нет.</p>{% endif %}
+</div></details>
+</div></section>
+{% set fresh = bview.rows|selectattr("new")|selectattr("need")|map(attribute="label")|list %}
+{% if preview and fresh %}<div class="flash" data-need-new><div class="flash-text">Добавятся без наценки и <b>не будут выгружаться</b>, пока её не задать: {{ fresh|join(", ") }}.</div></div>{% endif %}
+<script src="{{ url_for('static', filename='channel_brands.js') }}" defer></script>

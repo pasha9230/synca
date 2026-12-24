@@ -636,7 +636,7 @@ def b2b_level_pct(pct: float, level: Optional[float] = None) -> float:
 def is_empty(conn, channel: str) -> bool:
     """Nothing of the channel was ever saved: no «Что выгружать», no correction (planned or cancelled too), no own brand."""
     return not any(conn.execute("SELECT 1 FROM %s WHERE channel = ? LIMIT 1" % table, (channel,)).fetchone()
-                   for table in ("channel_off", "channel_markup", "channel_brand"))
+                   for table in ("channel_off", "channel_markup", "channel_brand", "channel_brand_pending"))
 
 
 def delete_extra(conn, channel_id: int, now: str, author: str) -> None:
@@ -722,6 +722,23 @@ def set_own(conn, channel: str, wanted: Dict[Tuple[str, str], Tuple[float, float
             "was": list(was) if was else None, "now": list(will) if will else None})
         changed += 1
     return changed
+
+
+def pending(conn, channel: str) -> Set[str]:
+    """The brands of the channel's «Свои бренды» waiting for a percent («нужна наценка»): they go nowhere (2026-12-24)."""
+    return {r[0] for r in conn.execute("SELECT brand_key FROM channel_brand_pending WHERE channel = ?", (channel,))}
+
+
+def set_pending(conn, channel: str, wanted: Iterable[str], now: str, author: str) -> int:
+    """Keep exactly `wanted` as the brands waiting for a percent; every change into the journal. Returns the number of changes."""
+    old, will = pending(conn, channel), set(wanted)
+    for brand in sorted(old - will):
+        conn.execute("DELETE FROM channel_brand_pending WHERE channel = ? AND brand_key = ?", (channel, brand))
+        store.write_audit(conn, now, author, "channel_brand", {"channel": channel, "brand": brand, "pending": False})
+    for brand in sorted(will - old):
+        conn.execute("INSERT OR IGNORE INTO channel_brand_pending (channel, brand_key, at, author) VALUES (?,?,?,?)", (channel, brand, now, author))
+        store.write_audit(conn, now, author, "channel_brand", {"channel": channel, "brand": brand, "pending": True})
+    return len(old ^ will)
 
 
 def brand_candidates(conn, settings, offers: Optional[Iterable] = None) -> Dict[str, int]:
