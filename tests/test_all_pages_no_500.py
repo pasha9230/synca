@@ -396,6 +396,7 @@ def client_of(app, role, ids):
             value = {"as_point": ids["point"], "as_client": "buyer", "as_driver": "drv1"}[role]
             with c.session_transaction() as session:
                 session[role] = value
+            assert _acting(c) == role[3:], role                        # the mode is entered, not the owner going on as himself
         return c
     login_name = LOGIN_OF[role]
     conn = store.connect(app.config["DB_PATH"])
@@ -410,25 +411,40 @@ class NoNetwork(Exception):
     pass
 
 
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch):
+def _refuse(*args, **kwargs):
+    raise NoNetwork("the crawl does not go to the network")
+
+
+def _block_network(patch):
     """The crawl reaches nothing outside: a page that would call Avito, MIM, Telegram ... meets an error here (and must not fall with it)."""
     import socket
+    patch.setattr(socket.socket, "connect", _refuse)
+    patch.setattr(socket, "create_connection", _refuse)
 
-    def refuse(*args, **kwargs):
-        raise NoNetwork("the crawl does not go to the network")
-    monkeypatch.setattr(socket.socket, "connect", refuse)
-    monkeypatch.setattr(socket, "create_connection", refuse)
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    _block_network(monkeypatch)
+
+
+def _acting(c) -> str:
+    """Whom the session works as now («point» / «client» / «driver», "" — oneself): the answer of the panel itself, by its bar."""
+    from flask import session as flask_session
+    from tires_sync.panel import common
+    with c.application.test_request_context("/"):
+        with c.session_transaction() as kept:
+            flask_session.update(kept)
+        common.get_conn()
+        return common.current_user()["acting"]
 
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    saved = users.HASH_METHOD
-    users.HASH_METHOD = "pbkdf2:sha256:1000"
-    try:
-        yield build_world(tmp_path_factory.mktemp("crawl"))
-    finally:
-        users.HASH_METHOD = saved
+    with pytest.MonkeyPatch.context() as patch:                     # the base is built without the network too
+        patch.setattr(users, "HASH_METHOD", "pbkdf2:sha256:1000")
+        _block_network(patch)
+        built = build_world(tmp_path_factory.mktemp("crawl"))
+    yield built
 
 
 METHOD_ON_PAGE = re.compile(r"&lt;(?:built-in method|bound method|function) |<(?:built-in method|bound method) ")
