@@ -468,6 +468,8 @@ def create_app(config: dict) -> Flask:
     routes_main.register(app)
     from . import settings_hub
     settings_hub.register(app)                                         # «Настройки»: the menu inside, the search (2026-12-17)
+    from . import nav_hot
+    nav_hot.register(app)                                              # the hot counters of the menu and its sections (2026-12-24)
     routes_mappings.register(app)
     routes_connections.register(app)
     routes_channels.register(app)

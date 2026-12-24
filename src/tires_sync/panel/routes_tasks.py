@@ -162,7 +162,10 @@ def register(app) -> None:
         items = office_notify.calls(conn, who, local_iso()) + feed_items(conn, who)      # + the new messages of «Сообщения» (№82)
         from .routes_messenger import feed_office
         items += feed_office(conn, who)                                                  # + the points and the B2B clients (2026-12-17)
-        return jsonify({"who": who, "items": items, "team": unread_total()})
+        from . import nav_hot
+        items += nav_hot.feed_items(conn, who)                                           # + the clients handed over (2026-12-24)
+        return jsonify({"who": who, "items": items, "team": unread_total(), "hot": nav_hot.counts(), "hot_sec": nav_hot.sections(),
+                        "sound": office_notify.hot_sound(conn, who)})
 
     @app.route("/tasks")
     @login_required
