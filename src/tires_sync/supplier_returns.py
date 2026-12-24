@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -32,7 +33,7 @@ LEVELS = {WAIT: "red", MAILED: "amber", AGREED: "", PICKUP: "amber", TAKEN: "ok"
 TAKEN_DAYS = 14
 LETTER_KEYS = ("return", "returns")                 # supplier_mail: the letter of one order about its return, the letter of a point
 AUTO = "авто"
-DRAFT, SENT, DROPPED = "draft", "sent", "dropped"
+DRAFT, SENDING, SENT, DROPPED = "draft", "sending", "sent", "dropped"
 
 SCHEDULE_KEY = "supplier_returns_schedule"          # app_state JSON {"mode", "weekday", "time", "days"}
 LAST_KEY = "supplier_returns_last"                  # app_state: the moment (ISO) of the last slot the drafts were made for
@@ -131,7 +132,7 @@ def waiting_count(conn) -> int:
         return 0
     keys = ",".join("?" * len(LETTER_KEYS))
     return conn.execute(
-        "SELECT COUNT(*) FROM order_card c WHERE c.stage_id IN (%s) AND NOT EXISTS (SELECT 1 FROM oth_return_plan p WHERE p.order_id = c.id) "
+        "SELECT COUNT(*) FROM order_card c WHERE c.stage_id IN (%s) AND COALESCE(c.point_id, 0) != 0 AND NOT EXISTS (SELECT 1 FROM oth_return_plan p WHERE p.order_id = c.id) "
         "AND NOT EXISTS (SELECT 1 FROM supplier_mail m WHERE m.status = 'sent' AND m.template IN (%s) AND m.created_at >= c.entered_at "
         "AND (m.order_id = c.id OR m.id IN (SELECT l.mail_id FROM supplier_mail_link l WHERE l.order_id = c.id)))"
         % (",".join("?" * len(stage_ids)), keys), stage_ids + list(LETTER_KEYS)).fetchone()[0]
@@ -254,12 +255,28 @@ def send_draft(conn, box, draft_id, subject, body, form, now: str, author: str) 
     cards = draft_cards(conn, draft)
     if not cards:
         raise ReturnsError("В черновике не осталось заказов на возврате: соберите письмо заново.")
-    got = mail.send(conn, box, key=mail.RETURNS, subject=subject, body=body, now=now, author=author, purpose="order", form=form,
-                    order_ids=[c["id"] for c in cards])
-    if got["ok"]:
-        conn.execute("UPDATE supplier_return_draft SET status = ?, mail_id = ?, done_at = ?, done_by = ? WHERE id = ? AND status = ?",
-                     (SENT, got["id"], now, author, draft["id"], DRAFT))
+    # the draft is taken first (a second tab or press waits for nothing and sends nothing), given back when the letter did not go
+    if conn.execute("UPDATE supplier_return_draft SET status = ? WHERE id = ? AND status = ?", (SENDING, draft["id"], DRAFT)).rowcount != 1:
+        conn.rollback()
+        raise ReturnsError("Это письмо уже отправляется или отправлено: обновите страницу.")
+    conn.commit()
+    try:
+        got = mail.send(conn, box, key=mail.RETURNS, subject=subject, body=body, now=now, author=author, purpose="order", form=form,
+                        order_ids=[c["id"] for c in cards])
+    except Exception:
+        conn.rollback()
+        conn.execute("UPDATE supplier_return_draft SET status = ? WHERE id = ? AND status = ?", (DRAFT, draft["id"], SENDING))
         conn.commit()
+        raise
+    try:
+        if got["ok"]:
+            conn.execute("UPDATE supplier_return_draft SET status = ?, mail_id = ?, done_at = ?, done_by = ? WHERE id = ?",
+                         (SENT, got["id"], now, author, draft["id"]))
+        else:
+            conn.execute("UPDATE supplier_return_draft SET status = ? WHERE id = ?", (DRAFT, draft["id"]))
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()                                   # the letter is kept in «Письма» either way; the draft stays «sending»
     got["orders"] = [c["id"] for c in cards]
     return got
 
@@ -367,6 +384,10 @@ def tick(conn, now: datetime) -> List[int]:
     letter (its open draft refreshed). Nothing is sent. Returns the drafts made or refreshed."""
     s = schedule(conn)
     last = _last(conn)
+    if last is None:                                       # the first run (after the update): the rhythm starts now, no draft at once
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (LAST_KEY, now.isoformat(timespec="seconds")))
+        conn.commit()
+        return []
     slot = latest_slot(s, now, last)
     if slot is None or (last is not None and slot <= last):
         return []

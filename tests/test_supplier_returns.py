@@ -50,7 +50,8 @@ def test_a_return_waits_for_a_letter_the_draft_is_sent_only_by_a_person_and_each
 
     # the schedule (by default once a week, Monday 10:00) makes the draft; nothing is sent
     assert sr.schedule(conn)["mode"] == "weekly"
-    made = sr.tick(conn, datetime(2026, 12, 14, 10, 7))                  # a Monday
+    assert sr.tick(conn, datetime(2026, 12, 10, 12, 7)) == []            # the first run after the update: only remembers the moment
+    made = sr.tick(conn, datetime(2026, 12, 14, 10, 7))                  # the next Monday
     assert len(made) == 1 and fake_smtp.sent == []
     assert sr.tick(conn, datetime(2026, 12, 14, 11, 7)) == []            # the same slot: not again
     draft = sr.get_draft(conn, made[0])
@@ -60,6 +61,8 @@ def test_a_return_waits_for_a_letter_the_draft_is_sent_only_by_a_person_and_each
     assert "заказов: 2" in page and "Nokian" in page
 
     post(client, "/supplier/returns/drafts/%d/send" % draft["id"], tok, subject="Возвраты Бета", body="Прошу согласовать возврат.")
+    assert len(fake_smtp.sent) == 1
+    post(client, "/supplier/returns/drafts/%d/send" % draft["id"], tok, subject="Возвраты Бета", body="Ещё раз.")     # a second press
     assert len(fake_smtp.sent) == 1 and fake_smtp.sent[0]["To"] == "manager@example.com"
     assert sr.get_draft(conn, draft["id"])["status"] == sr.SENT
     for cid in (one, two):
