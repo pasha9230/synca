@@ -10,7 +10,11 @@ a token of exactly that list; `apply` rewrites only when the token is the one of
 nothing written), each row only if it is still as it was read. Never: November (before START), a closed period (finance_period, «Закрыть
 период»), a reversed sale, a bonus brand or a brand the pricing does not tell (calc_terms: unknown → bonus, as before). After the write the
 ДДС rows the sales make are made again (finance_dds.refresh: a closed period gets a correction on its first open day, never a change) and
-the journal gets «sales_terms_recount» with the list."""
+the journal gets «sales_terms_recount» with the list.
+
+Also (the owner 2026-12-24, «ЕЖ есть для всех», calc_terms.general_on): the live sales of a position with no term of «Условия расчёта» on
+its day, written with no bonus and no ЕЖ, get the general ЕЖ (the purchase × ЕЖ % added to the profit) — only on the days the general ЕЖ
+counts (its version in force on the day; never the verified import nor a closed period)."""
 from __future__ import annotations
 
 import hashlib
@@ -52,36 +56,47 @@ def plan(conn) -> dict:
     "was", "will", "diff" (sums of the profit), "skipped_closed" (sales of a discount brand in a closed period, left as they are), "token"}.
     Reading only."""
     pricing = calc_terms.pricing_of(conn)
-    days = _order_days(conn) if getattr(pricing, "has_changes", False) else {}
+    days = _order_days(conn)
+    terms = calc_terms.list_terms(conn)
     rows, skipped = [], 0
     for r in conn.execute(
             "SELECT id, day, note, name, brand_key, season, diameter, pieces, price_total, sale_total, cost_total, bonus_total, monthly_total,"
-            " fee_total, promo_total, margin_total FROM sale WHERE day >= ? AND reversed_at IS NULL ORDER BY day, id", (START,)).fetchall():
+            " fee_total, promo_total, margin_total FROM sale WHERE day >= ? AND reversed_at IS NULL ORDER BY day, id",
+            (min(START, calc_terms.general_first_day(conn)),)).fetchall():
         (sid, day, note, name, brand, season, diameter, pieces, price, sale, cost, bonus, monthly, fee, promo, margin) = r
-        if calc_terms.kind_of(pricing, brand, season, diameter, days.get(sid) or day) != calc_terms.DISCOUNT:    # % on the order's / sale's day
+        terms_day = days.get(sid) or day
+        new_monthly, kind = float(monthly), calc_terms.KIND_NAMES[calc_terms.DISCOUNT]
+        general = calc_terms.general_on(pricing, terms_day)
+        if (general is not None and abs(float(bonus)) < EPS and abs(float(monthly)) < EPS
+                and calc_terms.pick(terms, brand, season, diameter, terms_day) is None):       # no term of its own: + the general ЕЖ
+            new_cost, new_bonus, kind = round(float(cost), 2), 0.0, "бонус не задан: + ЕЖ %s %%" % general
+            new_monthly = round(float(price) * general / 100.0, 2)
+            new_margin = round(float(margin) + new_monthly, 2)
+        elif day < START or calc_terms.kind_of(pricing, brand, season, diameter, terms_day) != calc_terms.DISCOUNT:    # % on the order's / sale's day
             continue
-        new_cost, new_bonus = round(float(price), 2), 0.0
-        new_margin = round(float(sale) - float(price) + float(monthly) - float(fee) - float(promo), 2)
-        if abs(new_cost - cost) < EPS and abs(new_bonus - bonus) < EPS and abs(new_margin - margin) < EPS:
+        else:
+            new_cost, new_bonus = round(float(price), 2), 0.0
+            new_margin = round(float(sale) - float(price) + float(monthly) - float(fee) - float(promo), 2)
+        if abs(new_cost - cost) < EPS and abs(new_bonus - bonus) < EPS and abs(new_margin - margin) < EPS and abs(new_monthly - monthly) < EPS:
             continue
         if _closed(conn, day):
             skipped += 1
             continue
-        rows.append({"id": sid, "day": day, "order": note or "вручную", "name": name, "brand": brand, "pieces": pieces,
-                     "kind": calc_terms.KIND_NAMES[calc_terms.DISCOUNT],
-                     "was": {"cost": round(cost, 2), "bonus": round(bonus, 2), "margin": round(margin, 2)},
-                     "will": {"cost": new_cost, "bonus": new_bonus, "margin": new_margin}, "diff": round(new_margin - margin, 2)})
+        rows.append({"id": sid, "day": day, "order": note or "вручную", "name": name, "brand": brand, "pieces": pieces, "kind": kind,
+                     "was": {"cost": round(cost, 2), "bonus": round(bonus, 2), "monthly": round(monthly, 2), "margin": round(margin, 2)},
+                     "will": {"cost": new_cost, "bonus": new_bonus, "monthly": round(new_monthly, 2), "margin": new_margin},
+                     "diff": round(new_margin - margin, 2)})
     was, will = round(sum(x["was"]["margin"] for x in rows), 2), round(sum(x["will"]["margin"] for x in rows), 2)
     token = hashlib.sha256(json.dumps([(x["id"], x["was"], x["will"]) for x in rows], sort_keys=True).encode()).hexdigest()[:16]
     return {"rows": rows, "was": was, "will": will, "diff": round(will - was, 2), "skipped_closed": skipped, "token": token,
-            "start": START}
+            "start": min(START, calc_terms.general_first_day(conn))}
 
 
 def apply(conn, token: str, now: str, author: str) -> dict:
     """Rewrites the money of the sales of `plan` — only when `token` is the one of the list the person saw. {"changed", "diff", "dds"}."""
     found = plan(conn)
     if not found["rows"]:
-        raise RecountError("Пересчитывать нечего: все продажи с %s уже по новому правилу." % START)
+        raise RecountError("Пересчитывать нечего: все продажи уже по новому правилу.")
     if not token or token != found["token"]:
         raise RecountError("Список продаж изменился после предпросмотра: ничего не записано. Откройте предпросмотр заново и проверьте.")
     changed: List[dict] = []
@@ -91,10 +106,10 @@ def apply(conn, token: str, now: str, author: str) -> dict:
     try:
         for x in found["rows"]:
             cur = conn.execute(
-                "UPDATE sale SET cost_total = ?, bonus_total = ?, margin_total = ? WHERE id = ? AND reversed_at IS NULL"
-                " AND ABS(cost_total - ?) < ? AND ABS(bonus_total - ?) < ? AND ABS(margin_total - ?) < ?",
-                (x["will"]["cost"], x["will"]["bonus"], x["will"]["margin"], x["id"], x["was"]["cost"], EPS, x["was"]["bonus"], EPS,
-                 x["was"]["margin"], EPS))
+                "UPDATE sale SET cost_total = ?, bonus_total = ?, monthly_total = ?, margin_total = ? WHERE id = ? AND reversed_at IS NULL"
+                " AND ABS(cost_total - ?) < ? AND ABS(bonus_total - ?) < ? AND ABS(monthly_total - ?) < ? AND ABS(margin_total - ?) < ?",
+                (x["will"]["cost"], x["will"]["bonus"], x["will"]["monthly"], x["will"]["margin"], x["id"], x["was"]["cost"], EPS,
+                 x["was"]["bonus"], EPS, x["was"]["monthly"], EPS, x["was"]["margin"], EPS))
             if cur.rowcount != 1:
                 raise RecountError("Продажа %d изменилась во время пересчёта: ничего не записано, откройте предпросмотр заново." % x["id"])
             changed.append(x)
@@ -105,7 +120,8 @@ def apply(conn, token: str, now: str, author: str) -> dict:
         conn.rollback()
         raise
     store.write_audit(conn, now, author, "sales_terms_recount", {
-        "rule": "бренд со скидкой (наценка в «Брендах и наценках»): условие поставщика не прибавляется", "since": START,
+        "rule": "бренд со скидкой (наценка в «Брендах и наценках»): условие поставщика не прибавляется; бренд без условия: + общий ЕЖ",
+        "since": START, "general_since": calc_terms.general_first_day(conn),
         "rows": [{"id": x["id"], "заказ": x["order"], "было": x["was"]["margin"], "станет": x["will"]["margin"]} for x in changed],
         "было": found["was"], "станет": found["will"]})
     return {"changed": len(changed), "diff": found["diff"], "dds": (dds or {}).get("changed", 0)}

@@ -16,6 +16,11 @@ def _who() -> None:
         abort(403)
 
 
+def _owner() -> None:
+    if current_user()["role"] != "owner":
+        abort(403)
+
+
 def brand_choices(conn, unload_path) -> list:
     """The brands of «Бренды и наценки» (every supplier), plus the ones that already have terms: [{"value", "label"}]."""
     suppliers = connections.list_suppliers(conn)
@@ -52,13 +57,35 @@ def register(app):
                                brands=brand_choices(conn, current_app.config["UNLOAD_PATH"]), seasons=calc_terms.SEASONS,
                                radii=calc_terms.RADII, default_from=calc_terms.next_month_start(today), today=today,
                                brand=request.args.get("brand", ""), is_owner=current_user()["role"] == "owner",
-                               missing=calc_terms.without_terms(conn, today), missing_days=calc_terms.MISSING_DAYS)
+                               missing=calc_terms.without_terms(conn, today), missing_days=calc_terms.MISSING_DAYS,
+                               general=calc_terms.general_ezh(conn, today))
+
+    # «ЕЖ для всех товаров» (the owner 2026-12-24): the owner only; a version with «Действует с», the history, «Отменить»; the journal
+    @app.route("/settings/calc-terms/general", methods=["POST"])
+    @login_required
+    def settings_calc_terms_general():
+        _owner()
+        try:
+            got = calc_terms.add_general_ezh(get_conn(), request.form.get("pct", ""), request.form.get("valid_from", ""), now_iso(), author())
+            flash("ЕЖ для всех товаров: %s %% с %s. Записанные продажи не изменились (пересчёт — «Пересчитать продажи»)."
+                  % (got["pct"], got["from"]), "ok")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/settings/calc-terms#calc-terms-general")
+
+    @app.route("/settings/calc-terms/general/<int:version_id>/undo", methods=["POST"])
+    @login_required
+    def settings_calc_terms_general_undo(version_id):
+        _owner()
+        try:
+            calc_terms.undo_general_ezh(get_conn(), version_id, now_iso(), author())
+            flash("Изменение ЕЖ отменено: снова действует прежнее значение.", "ok")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/settings/calc-terms#calc-terms-general")
 
     # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only; the preview reads only, the write needs the
     # token of the very list shown
-    def _owner() -> None:
-        if current_user()["role"] != "owner":
-            abort(403)
 
     @app.route("/settings/calc-terms/recount")
     @login_required
