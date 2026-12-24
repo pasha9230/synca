@@ -10,6 +10,8 @@ from panel_helpers import login, post
 from tires_sync import finance, finance_dash as fd, finance_split as fs, orders, sales, store
 from test_finance import app_of, as_user
 
+GENERAL_EZH = False         # figures of the positions without a term before «ЕЖ для всех» (conftest.general_ezh_of_the_module)
+
 NOW = "2026-11-30T12:00:00"
 N = [0]
 
