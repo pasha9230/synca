@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Поля и задачи · Настройка · Tires Sync{% endblock %}
+{% block title %}Поля и виды задач · Заказы и доставка ⚙ · Tires Sync{% endblock %}
 {# «Настройки заказов → Поля и задачи» (routes_fields, the owner 2026-12-02): the own fields of the cards and «Виды задач». `edit`: «Настройка»
    to change (the admin); the partner looks. One form a row: nothing is saved by itself. #}
 {% macro stage_boxes(f) %}<details class="small"><summary>Этапы{% if f and f.stages %}: {% for s in f.stages %}{{ stage_names.get(s, s) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}: все{% endif %}</summary>

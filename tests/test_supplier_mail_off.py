@@ -85,7 +85,7 @@ def test_the_letter_template_is_not_in_the_message_texts(tmp_path):
     response = client.get("/orders/templates")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
-    assert "Шаблоны сообщений" in page and "Поставщику: согласовать возврат" not in page
+    assert "<title>Шаблоны клиенту" in page and "Поставщику: согласовать возврат" not in page
 
 
 def test_an_old_journal_record_of_the_letter_is_still_not_the_points(tmp_path):

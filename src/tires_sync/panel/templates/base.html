@@ -74,7 +74,7 @@
 {# the office: seven sections by the work (the owner 2026-12-23, step 4 of the navigation): nav_catalog.SECTIONS — only what the person may
    open, an empty section is not drawn; «Уведомления» is the bell, «Подключения» and «Новый вид» are in «Настройки (общие)» #}
 {% if current_user().role not in ("point", "client", "driver") %}{% set hot_sec = nav_hot_sec() %}{% for sec in nav_menu() %}{% call sb_section(sec.key, sec.title, hot_sec.get(sec.key, 0)) %}
-{% for it in sec.links %}{{ nav_item(it) }}
+{% for it in sec.links %}{% if it.heading %}<div class="sb-sub">{{ it.heading }}</div>{% else %}{{ nav_item(it) }}{% endif %}
 {% endfor %}{% endcall %}
 {% endfor %}{% endif %}
 {% set settings_on = (hubm.active and hubm.section == "general") or (path.startswith(('/connections', '/accounts', '/ui-new')) and not path.startswith('/connections/points')) %}
