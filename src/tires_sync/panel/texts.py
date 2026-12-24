@@ -343,6 +343,8 @@ def _audit_text(entry: dict) -> str:
         return "Оповещение в колокольчик (%s): %s" % (", ".join(d.get("to") or []), (d.get("text") or "")[:200])
     if action == "critical":                                       # critical.py: the bell of a critical news, the text is in «alert»/«notice»
         return "Критичное в колокольчик (%s)" % ", ".join(d.get("to") or []) if d.get("to") else "Критичное в колокольчик"
+    if action in ("health_fail", "health_ok"):                       # system_status.record: a check of /health turned red / green
+        return d.get("text") or ("Сбой проверки" if action == "health_fail" else "Проверка снова в порядке")
     if action == "service_pause":
         return (d.get("text") or "Служба приостановлена").replace("Tires Sync: ", "", 1).replace("\n", " ")
     words = _MORE_TEXTS.get(action)

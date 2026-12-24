@@ -354,7 +354,8 @@ for _section, _endpoints in {
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the table «роль × функция» (2026-12-11)
-              "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
+              "points_history", "history_points",
+              "system_status"),                         # «История → Состояние системы» (system_status, 2026-12-24): the owner and the partner     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
              "orders_hint_fold",                        # «Что делать сейчас» folded: one's own setting
              "order_card_layout",                       # the columns of the order's card in «Новый вид»: one's own setting
