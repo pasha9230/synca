@@ -229,6 +229,8 @@ PLACES: Tuple[Place, ...] = (
     Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN + " → Деление прибыли", "money", _finance, "файл расчёт выгрузка mim"),
     Place("ui_new", "page", "Внешний вид", "/ui-new", "Настройки (общие)", "general", lambda: can("setup"), "внешний вид стиль оформление",
           ("Новый вид",)),
+    Place("system_status", "page", "Состояние системы", "/history/system", "Настройки → История", "general", _yes,
+          "состояние системы сбой сбои ошибки журнал логи лог мониторинг работает ли что сломалось обмены сторож здоровье health"),
     Place("whatsnew", "page", "Что нового", "/whats-new", "Меню, внизу", "general", _yes, "новости обновления что нового тур"),
 )
 
