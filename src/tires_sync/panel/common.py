@@ -264,7 +264,7 @@ OPEN = frozenset({
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
     "channel_feed_public",                                 # the file of an added channel of «Каналы продаж» (its own token in the address)
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
-    "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote",
+    "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.wheels", "site_api.orders_quote",
     "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",
     "site_api.order_patch", "site_api.clients_upsert",                                                    # the site of the shop (routes_site): its own bearer key
 })
@@ -354,7 +354,8 @@ for _section, _endpoints in {
               "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
               "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the table «роль × функция» (2026-12-11)
-              "points_history", "history_points"),     # «История → Точки» (and its old address): the owner and the partner only (users: nobody else looks)
+              "points_history", "history_points",       # «История → Точки» (and its old address): the owner and the partner only
+              "system_status"),                         # «История → Состояние системы» (system_status, 2026-12-24): the same
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
              "orders_hint_fold",                        # «Что делать сейчас» folded: one's own setting
              "order_card_layout",                       # the columns of the order's card in «Новый вид»: one's own setting

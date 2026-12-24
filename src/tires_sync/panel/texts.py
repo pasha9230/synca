@@ -343,6 +343,8 @@ def _audit_text(entry: dict) -> str:
         return "Оповещение в колокольчик (%s): %s" % (", ".join(d.get("to") or []), (d.get("text") or "")[:200])
     if action == "critical":                                       # critical.py: the bell of a critical news, the text is in «alert»/«notice»
         return "Критичное в колокольчик (%s)" % ", ".join(d.get("to") or []) if d.get("to") else "Критичное в колокольчик"
+    if action in ("health_fail", "health_ok"):                       # system_status.record: a check of /health turned red / green
+        return d.get("text") or ("Сбой проверки" if action == "health_fail" else "Проверка снова в порядке")
     if action == "service_pause":
         return (d.get("text") or "Служба приостановлена").replace("Tires Sync: ", "", 1).replace("\n", " ")
     words = _MORE_TEXTS.get(action)
@@ -763,7 +765,8 @@ _MORE_TEXTS = {
     "channel_markup_cancel": lambda d: "Каналы продаж · отменён план %s %s %s с %s" % (d.get("brand", "?"), d.get("season", ""), d.get("size", ""), d.get("from", "")),
     "site_price_mode": lambda d: "Цена на сайте: %s → %s" % (_base(d, "was"), _base(d, "mode")),
     "b2b_price_base": lambda d: "Основа цены панели клиента: %s → %s" % (_base(d, "was"), _base(d, "mode")),
-    "channel_brand": lambda d: "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
+    "channel_brand": lambda d: ("Каналы продаж · %s · свой бренд %s: %s" % (d.get("channel", "?"), d.get("brand", "?"),
+                                "добавлен без наценки (не выгружается)" if d["pending"] else "больше не ждёт наценку")) if "pending" in d else "Каналы продаж · %s · свой бренд %s %s: %s → %s" % (
         d.get("channel", "?"), d.get("brand", "?"), d.get("season", ""),
         ("%s / %s %%" % tuple((d.get("was") or [0, 0])[:2])) if d.get("was") else "нет", ("%s / %s %%" % tuple((d.get("now") or [0, 0])[:2])) if d.get("now") else "нет"),
     "sales_channel": lambda d: "Каналы продаж · %s · %s" % (d.get("channel", "?"), {

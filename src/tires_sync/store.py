@@ -253,6 +253,10 @@ CREATE TABLE IF NOT EXISTS sales_channel (id INTEGER PRIMARY KEY AUTOINCREMENT, 
     enabled INTEGER NOT NULL DEFAULT 1, token TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, author TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_brand (channel TEXT NOT NULL, brand_key TEXT NOT NULL, season TEXT NOT NULL, pct_small REAL NOT NULL,
     pct_large REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL, author TEXT NOT NULL, PRIMARY KEY (channel, brand_key, season));
+-- channel_brand_pending (the owner 2026-12-24): a brand added to a channel's «Свои бренды» without a percent yet — «нужна наценка»; it goes
+-- nowhere until a percent of some season is set (then its rows are in channel_brand and this row goes). Nothing of the feed reads it.
+CREATE TABLE IF NOT EXISTS channel_brand_pending (channel TEXT NOT NULL, brand_key TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL,
+    PRIMARY KEY (channel, brand_key));
 -- «Свой склад» (stock_places, the owner 2026-12-02, step 2 of the map): only with «Модуль: Свой склад» on (off by default). The places of the
 -- own warehouse and their moves; a move row is one effect ± pieces on one place (a transfer is two rows with the same `pair`), the balance is
 -- the sum. Nothing of the feed, the prices, the money or the points reads them.

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Состояние системы · История · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "history" %}{% include "_settings_head.html" %}
+{% set htab = "system" %}{% include "_history_tabs.html" %}
+<p class="sub">Что работает прямо сейчас, как идут обмены с поставщиками, Авито и сервисами, и что случалось за последние {{ days }} дней. Проверено {{ checked }} МСК — обновите страницу, чтобы проверить ещё раз.</p>
+{% set names = {"ok": "Работает", "warn": "Проверьте", "bad": "Сбой", "none": "Нет данных"} %}
+{% set kinds = {"ok": "ok", "warn": "warn", "bad": "err", "none": "neutral"} %}
+<section class="card" id="now">
+<div class="card-head"><h3>Сейчас</h3>{% if red %}<span class="badge badge--err badge--dot ml-auto">Сбоев: {{ red }}</span>{% else %}<span class="badge badge--ok badge--dot ml-auto">Всё работает</span>{% endif %}</div>
+<ul class="checklist" data-system-now>
+{% for c in lights %}<li style="grid-template-columns:auto minmax(0,1fr)"><span class="badge badge--{{ "ok" if c.ok else "err" }} badge--dot">{{ "Работает" if c.ok else "Сбой" }}</span><div class="cl-text" style="color:var(--gray-700)"><b>{{ c.label }}</b><br><span class="small muted">{% if c.ok %}последний раз {{ c.last_text }} МСК; норма — не реже чем раз в {{ c.limit }}{% else %}{% if c.since_text %}сбой с {{ c.since_text }} МСК. {% endif %}{{ c.reason }}{% endif %}</span></div></li>
+{% else %}<li><span class="muted">Проверок нет.</span></li>{% endfor %}
+</ul>
+</section>
+<section class="card" id="exchanges">
+<div class="card-head"><h3>Обмены</h3></div>
+{% for g in exchanges %}<h4 class="small muted" style="margin:var(--s-3) var(--s-5) 0">{{ g.title }}</h4>
+<ul class="checklist">{% for r in g.rows %}<li style="grid-template-columns:auto minmax(0,1fr)"><span class="badge badge--{{ kinds.get(r.level, "neutral") }} badge--dot">{{ names.get(r.level, r.level) }}</span><div class="cl-text" style="color:var(--gray-700)">{% if r.href %}<a href="{{ r.href }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}: {{ r.detail }}</div></li>{% endfor %}</ul>
+{% endfor %}
+</section>
+<section class="card" id="journal">
+<div class="card-head"><h3>Журнал событий</h3><div class="seg seg--sm ml-auto">{% for c in chips %}<a{% if c.on %} class="is-active" aria-current="page"{% endif %} href="{{ c.url }}">{{ c.label }}</a>{% endfor %}</div></div>
+<ul class="log" data-system-journal>{% for a in journal %}<li><time>{{ audit_dt(a) }}</time><span><span class="badge badge--{{ "err" if a.fail else "ok" if a.action == "health_ok" else "neutral" }}">{{ "Сбой" if a.fail else "Восстановлено" if a.action == "health_ok" else "Сообщение" }}</span> {{ audit_text(a) }}</span></li>{% else %}<li><span class="muted">{% if only_fail %}Сбоев за {{ days }} дней не было.{% else %}За {{ days }} дней событий нет.{% endif %}</span></li>{% endfor %}</ul>
+</section>
+{% endblock %}

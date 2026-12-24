@@ -38,9 +38,9 @@ def _wheel_count(conn, settings):
         return None
 
 
-def _wheel_ads(conn):
-    """The disc ads in the main account's feed now (None: no feed)."""
-    account = connections.get_account(conn, connections.PRIMARY_ACCOUNT)
+def _wheel_ads(conn, account_id=connections.PRIMARY_ACCOUNT):
+    """The disc ads in an Avito account's feed now (None: no feed)."""
+    account = connections.get_account(conn, account_id)
     root = current_app.config.get("FEED_ROOT")
     if not account or not root:
         return None
@@ -67,6 +67,13 @@ def _columns(conn):
         c["key"] = c["channel"].replace(":", "-")
         c["follows"] = "Сайт" if c.get("bot") and bot_site else ""
     return out
+
+
+def _cell(off, col, category):
+    """The channel's switch of a category on this page (None: «—»): the bot carries no discs (it has no file)."""
+    if col.get("bot") and category == "wheels":
+        return None
+    return categories.channel_cell(off, col["channel"], category)
 
 
 def _channel_settings(conn, channel, settings, offers, off):
@@ -134,7 +141,7 @@ def register(app) -> None:
             wanted = {}
             for c in categories.CATEGORIES:
                 key = "c|%s|%s" % (c, col["key"])
-                if key in listed and categories.channel_cell(offs[col["channel"]], col["channel"], c) is not None:
+                if key in listed and _cell(offs[col["channel"]], col, c) is not None:
                     wanted[c] = key in ticked
             new = categories.applied(offs[col["channel"]], col["channel"], wanted)
             if any(set(new.get(b, ())) != set(offs[col["channel"]].get(b, ())) for b in ("sections", categories.CAT_ON)):
@@ -165,26 +172,32 @@ def register(app) -> None:
                     if was[c] != will[c]:
                         lines.append({"name": col["name"], "category": categories.name(c), "was": was[c], "will": will[c]})
                         gone += max(0, was[c] - will[c])
-            cell_was = categories.channel_cell(old, channel, "wheels")
+            cell_was = _cell(old, col, "wheels")
             if cell_was is None:
                 continue
-            on_was = cell_was and wheels_sup_was
-            on_will = categories.channel_cell(new, channel, "wheels") and wheels_sup_will
-            if on_was != on_will and channel == channels.B2B:       # the client's panel (b2b_wheels): a tab, no ads
-                lines.append({"name": col["name"], "category": "Диски", "was": "вкл" if on_was else "выкл", "will": "вкл" if on_will else "выкл",
-                              "words": "вкладка «Диски» у клиентов: цена дисков Авито со скидкой уровня" if on_will
-                              else "вкладка «Диски» у клиентов скроется (заказы остаются)"})
+            on_was = bool(cell_was) and wheels_sup_was
+            on_will = bool(_cell(new, col, "wheels")) and wheels_sup_will
+            if on_was == on_will:
                 continue
-            if on_was != on_will:
-                ads = _wheel_ads(conn)
-                if on_was:
-                    lines.append({"name": col["name"], "category": "Диски", "was": "?" if ads is None else ads, "will": 0,
-                                  "words": "объявления дисков снимутся"})
-                    gone += ads or 0
-                    uncounted = uncounted or ads is None
-                else:
-                    lines.append({"name": col["name"], "category": "Диски", "was": 0, "will": "?",
-                                  "words": "диски вернутся по «Общие настройки → Диски» (бренды и адреса)"})
+            from .. import wheel_channel
+            path = current_app.config["UNLOAD_PATH"]
+            account = channels.account_of(channel)
+            if on_was:
+                was = _wheel_ads(conn, account) if account is not None else wheel_channel.count(conn, channel, old, path, settings)
+                lines.append({"name": col["name"], "category": "Диски", "was": "?" if was is None else was, "will": 0,
+                              "words": "вкладка «Диски» у клиентов скроется (заказы остаются)" if channel == channels.B2B
+                              else "диски снимутся с канала"})
+                gone += was or 0
+                uncounted = uncounted or was is None
+            else:
+                try:                                   # «Диски» just taken at WebMIM in the same save: not counted yet («?»)
+                    will = wheel_channel.count(conn, channel, new, path, settings) if wheels_sup_was else None
+                except Exception:                      # noqa: BLE001 - not counted: said so
+                    will = None
+                words = ("вкладка «Диски» у клиентов: цена дисков Авито со скидкой уровня" if channel == channels.B2B else
+                         "по «Общие настройки → Диски»: наценки, адреса и «Публиковать»" if account is not None else
+                         "по наценкам «Общие настройки → Диски»; бренды и диаметры — на странице канала")
+                lines.append({"name": col["name"], "category": "Диски", "was": 0, "will": "?" if will is None else will, "words": words})
         return {"lines": lines, "gone": gone, "big": gone > 0 or uncounted, "uncounted": uncounted, "counted": offers is not None}
 
     def _render(conn, settings, *, sup=None, new_offs=None, preview=None, seen="", error=""):
@@ -213,7 +226,7 @@ def register(app) -> None:
                 if col["follows"]:
                     ch_cells.append({"follows": col["follows"]})
                     continue
-                cell = categories.channel_cell(view_offs[col["channel"]], col["channel"], c)
+                cell = _cell(view_offs[col["channel"]], col, c)
                 ch_cells.append(None if cell is None else {"key": "c|%s|%s" % (c, col["key"]), "on": cell})
             total = sum(cell["count"] or 0 for cell in cells if cell and cell["on"] and cell["count"] is not None)
             cats.append({"key": c, "name": meta["name"], "hint": meta["hint"], "cells": cells, "anywhere": anywhere, "channels": ch_cells,

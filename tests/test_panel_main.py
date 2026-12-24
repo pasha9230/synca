@@ -132,6 +132,8 @@ def test_dashboard_says_all_is_fine_when_nothing_needs_attention(tmp_path, monke
     login(client)
     real = service.dashboard_data
     monkeypatch.setattr(service, "dashboard_data", lambda *a, **k: dict(real(*a, **k), attention=[]))
+    from tires_sync.panel import system_status                          # the test base has no cycle: «Состояние системы» is red there
+    monkeypatch.setattr(system_status, "alarm_count", lambda *a, **k: 0)
     html = client.get("/").get_data(as_text=True)
     assert "Всё в порядке" in html and "можно не заходить" in html
 

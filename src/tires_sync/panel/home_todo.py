@@ -42,6 +42,13 @@ def cards(conn, login: str, local: datetime, day: dict, app_author: str) -> List
             from .routes_alerts import grouped_once             # the red ROWS of «Уведомления» (one per order): as the page
             return sum(1 for r in grouped_once(conn, login) if r["level"] == "red")
         card("alerts", "red", _safe(reds), "Красные уведомления", "сбой или срок: кто-то должен разобраться", "/alerts")
+    if _may("system_status"):
+        def system_red():
+            from .common import now
+            from .system_status import alarm_count               # the red checks of /health and the services in a pause
+            return alarm_count(conn, now().replace(tzinfo=None))
+        card("system", "red", _safe(system_red), "Сбой в работе системы", "что-то из обменов не работает: посмотрите, что именно",
+             "/history/system")
     if _may("orders"):
         card("overdue", "red", day.get("orders_overdue") or 0, "Просроченные заказы", "дольше срока своего этапа", "/orders")
     if _may("chats"):

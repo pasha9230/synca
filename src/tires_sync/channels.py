@@ -29,14 +29,18 @@ from . import store
 SITE = "site"
 BLOCKS = ("brands", "seasons", "studs", "radii", "cars", "suppliers")
 BLOCK_NAMES = {"brands": "Бренды", "seasons": "Сезоны", "studs": "Шипы", "radii": "Радиусы", "cars": "Тип авто", "suppliers": "Поставщики",
-               "sections": "Разделы", "brands_on": "Бренды без условия", "seasons_on": "Сезоны, добавленные в канал"}
+               "sections": "Разделы", "brands_on": "Бренды без условия", "seasons_on": "Сезоны, добавленные в канал",
+               "cat_on": "Разделы, включённые в канал", "wheel_brands": "Диски: бренды", "wheel_radii": "Диски: диаметры"}
 # 2026-12-08 (the owner: one section «Каналы продаж», «Бренды и условия» in every channel): two more blocks of channel_off, kept apart from
 # BLOCKS (the blocks of «Что выгружать»): «sections» — a section of the supplier a channel does not carry («tires»); «brands_on» — the
 # panel of the client only: a brand with no condition switched on (it goes at the supplier's price; none: hidden, as before).
 # 2026-12-16 (the owner: «на сайт добавлял летние шины, а не выгружаются»): «seasons_on» — the seasons a channel carries by its own
 # choice («Своё», ticked): every brand of the channel with a general % of that season goes, even when the general «Бренды и наценки» do
 # not publish that season (summer on the site while Avito stays winter). Nothing saved here: the channel as before (it may only narrow).
-EXTRA_BLOCKS = ("sections", "brands_on", "seasons_on")
+# 2026-12-24 (the owner: «тумблеры разделов поставщика во всех каналах, с отбором брендов и размеров»): «cat_on» — a section off by default
+# in this channel switched on (categories.CAT_ON, the same flag «Категории товаров» writes); «wheel_brands» / «wheel_radii» — the brands
+# (brand keys) / the diameters of the discs this channel does not carry (wheel_channel.passes). Nothing saved: every disc of the section.
+EXTRA_BLOCKS = ("sections", "brands_on", "seasons_on", "cat_on", "wheel_brands", "wheel_radii")
 SECTIONS = {"tires": "Шины", "wheels": "Диски"}
 B2B = "b2b"                                  # «Панель клиента (B2B)»: the catalog of the clients (panel/client_catalog.py)
 B2B_BASE_KEY = "b2b_price_base"              # "general" (default: as before) | "avito:<id>": the conditions of an Avito account
@@ -114,8 +118,14 @@ def set_offs(conn, channel: str, new: Dict[str, Iterable[str]], now: str, author
 
 def export_words(block: str, off_list, on_list) -> str:
     """One change of «Что выгружать» in words (the flash and «История»); «seasons_on» stores the seasons added, so its words turn."""
+    from . import categories
+
     def names(values):
-        return ", ".join((SEASONS.get(v, v) if block in ("seasons", "seasons_on") else v) for v in list(values)[:15])
+        return ", ".join((SEASONS.get(v, v) if block in ("seasons", "seasons_on") else
+                          (SECTIONS.get(v) or categories.name(v)) if block in ("sections", "cat_on") else v) for v in list(values)[:15])
+    if block == "cat_on":
+        return "разделы: %s%s" % (("включить " + names(off_list)) if off_list else "",
+                                  ((" · " if off_list else "") + "выключить " + names(on_list)) if on_list else "")
     if block == "seasons_on":
         return "сезоны: %s%s" % (("добавить в канал " + names(off_list)) if off_list else "",
                                  ((" · " if off_list else "") + "не добавлять " + names(on_list)) if on_list else "")
@@ -626,7 +636,7 @@ def b2b_level_pct(pct: float, level: Optional[float] = None) -> float:
 def is_empty(conn, channel: str) -> bool:
     """Nothing of the channel was ever saved: no «Что выгружать», no correction (planned or cancelled too), no own brand."""
     return not any(conn.execute("SELECT 1 FROM %s WHERE channel = ? LIMIT 1" % table, (channel,)).fetchone()
-                   for table in ("channel_off", "channel_markup", "channel_brand"))
+                   for table in ("channel_off", "channel_markup", "channel_brand", "channel_brand_pending"))
 
 
 def delete_extra(conn, channel_id: int, now: str, author: str) -> None:
@@ -712,6 +722,23 @@ def set_own(conn, channel: str, wanted: Dict[Tuple[str, str], Tuple[float, float
             "was": list(was) if was else None, "now": list(will) if will else None})
         changed += 1
     return changed
+
+
+def pending(conn, channel: str) -> Set[str]:
+    """The brands of the channel's «Свои бренды» waiting for a percent («нужна наценка»): they go nowhere (2026-12-24)."""
+    return {r[0] for r in conn.execute("SELECT brand_key FROM channel_brand_pending WHERE channel = ?", (channel,))}
+
+
+def set_pending(conn, channel: str, wanted: Iterable[str], now: str, author: str) -> int:
+    """Keep exactly `wanted` as the brands waiting for a percent; every change into the journal. Returns the number of changes."""
+    old, will = pending(conn, channel), set(wanted)
+    for brand in sorted(old - will):
+        conn.execute("DELETE FROM channel_brand_pending WHERE channel = ? AND brand_key = ?", (channel, brand))
+        store.write_audit(conn, now, author, "channel_brand", {"channel": channel, "brand": brand, "pending": False})
+    for brand in sorted(will - old):
+        conn.execute("INSERT OR IGNORE INTO channel_brand_pending (channel, brand_key, at, author) VALUES (?,?,?,?)", (channel, brand, now, author))
+        store.write_audit(conn, now, author, "channel_brand", {"channel": channel, "brand": brand, "pending": True})
+    return len(old ^ will)
 
 
 def brand_candidates(conn, settings, offers: Optional[Iterable] = None) -> Dict[str, int]:
