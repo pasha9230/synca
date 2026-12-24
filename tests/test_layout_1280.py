@@ -43,7 +43,7 @@ def test_the_orders_head_keeps_the_view_and_the_main_button_and_folds_the_rest_i
     outside = top.replace(menu, "")
     assert '<summary class="btn btn--secondary">Ещё ⋯</summary>' in menu
     for href, label in (("/orders/report", "Отчёт"), ("/orders/bulk", "Закрыть разом"), ("/orders/templates", "Шаблоны"),
-                        ("/orders/settings", "Настроить воронку"), ("/deleted", "Удалённые"), ("/orders/inbox", "Входящие")):
+                        ("/orders/settings", "Настроить воронку"), ("/deleted", "Удалённые"), ("/orders/inbox", "Вопросы точек")):
         assert '<a class="menu-item" href="%s">%s' % (href, label) in menu, label
         assert 'href="%s"' % href not in outside, label                                        # not a button of its own any more
     # «Выгрузить» (export_any, 2026-12-10): its own window beside «Ещё», with the filters of the page; not in the filters row
@@ -59,7 +59,7 @@ def test_the_inbox_shows_itself_in_the_head_only_when_something_came(tmp_path, m
     monkeypatch.setattr("tires_sync.order_manager.new_count", lambda conn: 3)
     top = head(client.get("/orders").get_data(as_text=True))
     assert '<a class="btn btn--secondary" href="/orders/inbox"' in top and '<span class="sb-count sb-count--red">3</span>' in top
-    assert "Входящие (3)" in top                                                               # and in the menu with the count
+    assert "Вопросы точек (3)" in top                                                               # and in the menu with the count
 
 
 def test_closed_stages_on_the_board_are_folded_columns_and_open_ones_are_not(tmp_path, monkeypatch):
