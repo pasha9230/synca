@@ -20,6 +20,16 @@ def reliability_unbound(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def general_ezh_of_the_module(request, monkeypatch):
+    """«ЕЖ для всех товаров» (calc_terms, the owner 2026-12-24) counts 10 % from 27.11 on any position without a term of its own. A module
+    with `GENERAL_EZH = False` (the tests of the Dashboard and of the points' expense, written on the figures of the positions without a
+    term before that rule, about other things) runs without it, as the owner's 0 % would."""
+    if getattr(request.module, "GENERAL_EZH", True) is False:
+        from tires_sync import calc_terms
+        monkeypatch.setattr(calc_terms, "GENERAL_SEED", dict(calc_terms.GENERAL_SEED, pct=0.0))
+
+
+@pytest.fixture(autouse=True)
 def orders_on_oth_the_old_way(request, monkeypatch):
     """The owner 2026-11-10: a move of a client's order to «На ОТХ» cancels it and makes a record of storage (oth_storage). The orders that stood
     on «На ОТХ» before live on as they were: the tests written for them put an order there the old way and guard those ways (there is no

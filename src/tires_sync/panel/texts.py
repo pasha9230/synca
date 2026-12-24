@@ -136,6 +136,10 @@ def _audit_text(entry: dict) -> str:
                                                            "заказ %s" % d["order"] if d.get("order") else "такого заказа нет в панели")
     if action == "finance_import_link_undo":
         return "Повтор импорта: выбор по строке %s отменён" % d.get("row", "?")
+    if action == "calc_terms_general_ezh":
+        return "ЕЖ для всех товаров: %s %% → %s %%, действует с %s" % (d.get("было", "—"), d.get("станет", "?"), d.get("с", "?"))
+    if action == "calc_terms_general_ezh_undo":
+        return "Отменено: ЕЖ для всех товаров %s %% с %s" % (d.get("pct", "?"), d.get("с", "?"))
     if action == "calc_terms_moved":
         return "Условия поставщика из «Юнит-экономики» перенесены в «Условия расчёта»: строк %s, записано %s" % (d.get("rows", "?"), d.get("written", "?"))
     if action == "sales_terms_recount":
@@ -157,6 +161,9 @@ def _audit_text(entry: dict) -> str:
         return "Чат Ч-%s: ответственный по умолчанию — %s (ответственный аккаунта №%s)" % (d.get("chat", "?"), d.get("to", "?"), d.get("account", "?"))
     if action == "oth_detach":
         return "Заказ №%s на ОТХ: клиент №%s отвязан" % (d.get("order", "?"), d.get("client", "?"))
+    if action == "order_partial_take_rest":
+        return "Клиент забрал остаток: заказ №%s — %s → %s шт, заказ остатка №%s закрыт без продажи" % (
+            d.get("first", "?"), (d.get("было") or {}).get("first", "?"), (d.get("станет") or {}).get("first", "?"), d.get("rest", "?"))
     if action == "order_partial_issue":
         return "Заказ №%s: частичная выдача, остаток выделен в заказ №%s на ОТХ" % (d.get("order", "?"), d.get("rest", "?"))
     if action == "order_partial_arrive":

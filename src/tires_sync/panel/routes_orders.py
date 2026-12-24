@@ -1707,6 +1707,42 @@ def register(app) -> None:
             flash(str(err), "error")
         return redirect("/orders/%d" % card_id)
 
+    def take_rest_url(card_id) -> str:
+        return ("/my-point/%d/take-rest" if own_point() is not None else "/orders/%d/take-rest") % card_id
+
+    def take_rest_view(card_id):
+        """«Клиент забрал остаток» (order_partial.take_rest, the owner 2026-12-24): GET «было → станет», POST applies. Both orders of the
+        pair, the office and the point (its own order: check_access)."""
+        conn = get_conn()
+        card_or_404(conn, card_id)
+        if request.method == "POST":
+            try:
+                plan = order_partial_store.take_rest(conn, card_id, local_iso(), author())
+                flash("Клиент забрал остаток: %d шт в заказе №%d, заказ №%d закрыт без продажи." % (plan["will"]["first"], plan["first"], plan["rest"]), "ok")
+                return redirect("/orders/%d" % plan["first"])
+            except orders.OrderError as err:
+                flash(str(err), "error")
+                return redirect("/orders/%d" % card_id)
+        return render_template("partial_take_rest.html", plan=order_partial_store.take_plan(conn, card_id, local_iso()[:10]),
+                               back="/orders/%d" % card_id, action=take_rest_url(card_id))
+
+    @app.route("/orders/<int:card_id>/take-rest", methods=["GET", "POST"])
+    @login_required
+    def order_take_rest(card_id):
+        return take_rest_view(card_id)
+
+    @app.route("/my-point/<int:card_id>/take-rest", methods=["GET", "POST"])
+    @login_required
+    def mypoint_take_rest(card_id):
+        return take_rest_view(card_id)
+
+    @app.route("/orders/partial-over")
+    @login_required
+    def order_partial_over():
+        if own_point() is not None:
+            abort(403)
+        return render_template("partial_over.html", rows=order_partial_store.over_list(get_conn(), local_iso()[:10]))
+
     @app.route("/orders/<int:card_id>/partial-issue", methods=["GET", "POST"])
     @login_required
     def order_partial_issue(card_id):
@@ -1956,6 +1992,7 @@ def register(app) -> None:
             chain=order_chain.others(conn, card_id),
             arrive_lines=order_arrive.lines(conn, card_id) if own_point() is None else [],     # «Получил частично» (2026-12-20)
             partial_btn=own_point() is None and can_post("order_partial_issue") and order_partial_store.why_not(conn, card) is None,   # №78
+            take_rest=order_partial_store.pair(conn, card_id) and take_rest_url(card_id),        # «Клиент забрал остаток» (2026-12-24)
             merge_into=order_merge_store.into(conn, card_id), merge_ref=order_merge_store.is_ref(conn, card_id), merge_sources=order_merge_store.sources(conn, card_id),
             merge_why=order_merge_store.why_not_unmerge(conn, card_id) if order_merge_store.is_target(conn, card_id) else None,
             merge_items=order_merge_store.items_of(conn, card_id), merge_unordered=order_merge_store.unordered(conn, card),
@@ -2889,9 +2926,15 @@ def register(app) -> None:
         vk_before = point_before(conn, card_id)
         try:
             purchase = request.form.get("supplier_price", "").strip() if sees("purchase") and has_right("purchase_edit") else ""     # «Видеть закупку» + «Правка закупки»
-            orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None)
+            orders.update_item(conn, item_id, request.form.get("qty"), request.form.get("sale_unit"), local_iso(), author(), supplier_price=purchase or None,
+                               more=request.form.get("more") == "1")      # «Купил дополнительно» (the owner 2026-12-24)
             prepay_follow(conn, card_id)
             point_fixed(conn, card_id, vk_before)
+        except order_partial_store.MoreThanOrdered as ask:                   # «забрал остаток или купил ещё?»
+            conn.rollback()
+            keep = {k: request.form.get(k, "") for k in ("qty", "sale_unit", "supplier_price") if k in request.form}
+            return render_template("partial_more.html", text=str(ask), form=keep, back="/orders/%d" % card_id,
+                                   action="/orders/%d/items/%d/update" % (card_id, item_id), take=take_rest_url(card_id))
         except orders.OrderError as err:
             flash(str(err))
         return back(card_id, "sale" if own_point() else "items")     # a point: its block «Продажа точки»

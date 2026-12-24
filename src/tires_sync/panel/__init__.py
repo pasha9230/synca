@@ -30,6 +30,7 @@ MOSCOW_AUDIT = frozenset({
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount",
     "finance_import_link", "finance_import_link_undo",              # «Повтор импорта» (import_link.choose): local_iso      # «Изменить цену просмотра» (ads_bid_set): local_iso
+    "calc_terms_general_ezh", "calc_terms_general_ezh_undo",          # «ЕЖ для всех товаров» (calc_terms.add_general_ezh): local_iso      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "alerts_clear_all", "alerts_resolve_done", "tiktak_add", "tiktak_update", "tiktak_switch", "tiktak_delete", "tiktak_mail_hours", "autosend_add", "autosend_cancel", "autosend_update", "avito_price_push", "avito_stock_push", "avito_stock_restore", "avito_stock_check", "avito_stock_job", "avito_webhook_subscribe",
     "avito_webhook_unsubscribe", "callback", "callback_cancel", "callback_done", "callback_extend", "chat_assign", "chat_assign_default",
     "chat_delete", "chat_handover", "chat_handover_cancel", "chat_handover_nothing", "chat_handover_order", "chat_handover_taken", "chat_restore", "client_own_name", "client_pickup", "client_share_created", "clients_linked", "critical", "id_scheme",
@@ -38,7 +39,7 @@ MOSCOW_AUDIT = frozenset({
     "order_no_arrival", "order_no_arrival_undone", "order_delete_arrived", "order_done_empty", "return_unagreed", "oth_storage_unreturn", "point_item_fix", "point_item_fix_undone",
     "order_restore", "order_unmerge", "oth_return", "oth_return_undo", "orders_bulk_delete", "orders_bulk_move", "orders_bulk_undo", "orders_cleanup_new", "orders_empty_delete", "orders_fill_responsible", "orders_km_mark", "orders_km_answer", "orders_km_auto", "orders_km_file", "orders_km_schedule", "orders_km_columns", "orders_km_brands", "orders_km_sent", "orders_km_unsent", "orders_km_unmark", "orders_km_file_delete",
     "oth_act_file_added", "oth_act_file_deleted", "oth_act_file_replaced", "oth_act_signed", "oth_buyer_found", "oth_mim_check", "oth_mim_storage", "oth_mim_storage_list", "oth_not_taken", "oth_back_on_sale", "oth_sold_early", "oth_issued_early", "oth_return_cancelled", "oth_marks_back", "oth_client_swap", "oth_detach", "oth_item_to_return", "oth_manual_no_id", "oth_manual_no_price",
-    "reserve_words", "oth_new_client", "oth_numbers", "oth_reattach", "oth_return_agreed", "oth_return_amount", "oth_return_unagreed", "oth_split", "oth_storage_back", "order_partial_issue", "order_partial_arrive",
+    "reserve_words", "oth_new_client", "oth_numbers", "oth_reattach", "oth_return_agreed", "oth_return_amount", "oth_return_unagreed", "oth_split", "oth_storage_back", "order_partial_issue", "order_partial_arrive", "order_partial_take_rest",
     "oth_point_sale", "oth_storage_reopen", "oth_storage_split", "oth_storage_take", "oth_take",
     "oth_untake", "point_action", "price_guard_accept", "price_guard_keep", "return_flow_migrated", "review_account", "review_answer", "review_answer_delete", "review_ask_settings", "review_autosend",
     "review_link", "review_template", "yandex_review", "shop_order_cancel", "staff_note",
@@ -468,6 +469,8 @@ def create_app(config: dict) -> Flask:
     routes_main.register(app)
     from . import settings_hub
     settings_hub.register(app)                                         # «Настройки»: the menu inside, the search (2026-12-17)
+    from . import nav_hot
+    nav_hot.register(app)                                              # the hot counters of the menu and its sections (2026-12-24)
     routes_mappings.register(app)
     routes_connections.register(app)
     routes_channels.register(app)

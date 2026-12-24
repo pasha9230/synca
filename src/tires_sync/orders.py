@@ -1121,7 +1121,8 @@ def _order_days(conn, ids) -> Dict[int, str]:
 
 def list_items(conn, card_id) -> List[dict]:
     pricing = calc_terms.pricing_of(conn)
-    days = _order_days(conn, [card_id]) if card_id is not None and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
+    days = _order_days(conn, [card_id]) if card_id is not None and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)
+                                                                  or getattr(pricing, calc_terms.GENERAL_ATTR, None)) else {}
     return [_item(row, pricing, days) for row in conn.execute("SELECT %s FROM order_item WHERE order_id = ? ORDER BY id" % ITEM_FIELDS, (card_id,))]
 
 
@@ -1130,7 +1131,8 @@ def items_of(conn, card_ids) -> Dict[int, List[dict]]:
     An order with no positions has no key."""
     ids, out = sorted({int(i) for i in card_ids}), {}
     pricing = calc_terms.pricing_of(conn) if ids else {}
-    days = _order_days(conn, ids) if ids and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)) else {}
+    days = _order_days(conn, ids) if ids and (getattr(pricing, "has_changes", False) or getattr(pricing, "sales", None)
+                                                                  or getattr(pricing, calc_terms.GENERAL_ATTR, None)) else {}
     for at in range(0, len(ids), 500):
         part = ids[at:at + 500]
         for row in conn.execute("SELECT %s FROM order_item WHERE order_id IN (%s) ORDER BY id" % (ITEM_FIELDS, ",".join("?" * len(part))), part):
@@ -1200,11 +1202,16 @@ def _purchase_audit(conn, now: str, author: str, card_id, item_id, before: float
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_item_purchase", json.dumps(detail)))
 
 
-def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_price=None) -> None:
-    """supplier_price: the purchase typed by hand (only with the money right; None keeps it). A changed one is marked «вручную»: WebMIM then keeps off it."""
+def update_item(conn, item_id, qty, sale_unit, now: str, author: str, supplier_price=None, more: bool = False) -> None:
+    """supplier_price: the purchase typed by hand (only with the money right; None keeps it). A changed one is marked «вручную»: WebMIM then keeps off it.
+    An order given / come in part whose pieces with its rest go over what the client ordered: order_partial.MoreThanOrdered asks «забрал
+    остаток или купил ещё?» (the owner 2026-12-24); `more` — «Купил дополнительно»: saved as typed."""
     old = _item_row(conn, item_id)
     _no_sale(conn, old["order_id"])
     qty = _qty(qty)
+    if not more:
+        from . import order_partial
+        order_partial.more_than_ordered(conn, item_id, qty)
     if qty != int(old["qty"]) and _from_oth(conn, item_id):
         raise OrderError("Это шины с ОТХ: их количество не меняется. Нажмите «Вернуть на ОТХ» и возьмите снова сколько нужно.")
     sale = _number(sale_unit, "Цена продажи", 0, 1_000_000, low_open=True)

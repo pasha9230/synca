@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{# «Клиент забрал остаток» (order_partial.take_rest, the owner 2026-12-24): «было → станет» and the confirmation; the office and the point #}
+{% block title %}Клиент забрал остаток · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Клиент забрал остаток</h1></div></header>
+<p><a class="btn btn--secondary" href="{{ back }}" style="min-height:44px">← Заказ</a></p>
+{% if plan.why %}<div class="flash flash--error" role="alert" data-take-why><div class="flash-text">{{ plan.why }}</div></div>
+{% else %}
+<section class="card" data-take-plan><div class="card-body stack">
+<p>Шины остатка вернутся в заказ <b>№{{ plan.first }}</b>, заказ остатка <b>№{{ plan.rest }}</b> закроется без продажи. Продажа, касса, оплата точке, КМ и строка таблицы — один раз, в заказе №{{ plan.first }}.</p>
+<div class="table-wrap"><table class="table table--plain"><thead><tr><th></th><th>Было</th><th>Станет</th></tr></thead><tbody>
+<tr><td>Заказ №{{ plan.first }}</td><td>{{ plan.was.first }} шт</td><td data-take-will>{{ plan.will.first }} шт</td></tr>
+<tr><td>Заказ остатка №{{ plan.rest }}</td><td>{{ plan.was.rest }} шт</td><td>закрыт без продажи</td></tr>
+</tbody></table></div>
+{% if plan.dropped %}<p class="small">{{ plan.dropped }} шт остатка уже вписаны в заказ №{{ plan.first }}: второй раз не добавятся.</p>{% endif %}
+<form method="post" action="{{ action }}" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<button class="btn btn--primary" style="min-height:44px" data-take-ok>Подтвердить: клиент забрал остаток</button></form>
+</div></section>{% endif %}
+{% endblock %}

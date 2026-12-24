@@ -7,7 +7,7 @@
 {# «Главная» = «Что сделать» (the owner 2026-12-23, the navigation, step 7): what waits for an action for this role (home_todo), a few
    figures, «Избранное» (favorites), the person's own orders; the full «Дашборд» is in «Деньги и отчёты» #}
 <header class="page-head"><div><div class="muted small">Главная</div><h1>Что сделать</h1></div>{# no «Последний запуск» here (the owner 2026-11-08, п. 12) #}
-<div class="actions">{% if can_post("feed_update_confirm") %}<a class="btn btn--primary" href="/feed/update">{{ icon("refresh") }}Обновить фид</a>{% endif %}</div></header>
+<div class="actions">{% for title, href in journal %}<a class="btn btn--secondary" href="{{ href }}" data-home-journal>{{ icon("alert" if href == "/history/system" else "clock") }}{{ title }}</a>{% endfor %}{% if can_post("feed_update_confirm") %}<a class="btn btn--primary" href="/feed/update">{{ icon("refresh") }}Обновить фид</a>{% endif %}</div></header>
 {% if not d.has_data %}<div class="flash flash--err">{{ icon("alert") }}<div class="flash-text">Нет данных от поставщика: файл выгрузки не найден или не читается.</div></div>{% endif %}
 {% set attn = d.attention if can("catalog") else [] %}
 <section class="home-todo" data-tour="attention" data-home-todo>

@@ -55,7 +55,128 @@ def pricing_of(conn) -> dict:
     except SettingsNotInitialized:
         pricing = {}
     from . import supplier_sale                              # «Распродажа поставщика» (2026-12-10): THE purchase of a sale position
-    return supplier_sale.attach(conn, brand_history.dated(conn, pricing))
+    return attach_general(conn, supplier_sale.attach(conn, brand_history.dated(conn, pricing)))
+
+
+# --- «ЕЖ для всех товаров» (the owner 2026-12-24: «ЕЖ есть для всех», «админ-панель всему голова»; before: «ЕЖ по всем брендам
+# одинаковый, 10» 01.12, «ЕЖ наш остаётся фиксированным всегда» 10.12) ----------------------------------------------------------------
+# A position with no term of «Условия расчёта» still gets our ЕЖ: the general % of ⚙ on the page «Условия расчёта», a list of versions
+# with «Действует с» (the latest not after the day wins), a history and «Отменить». Its bonus is 0 and it is marked «бонус не задан». A
+# brand's own term keeps its own «ЁЖ %» (the brand's own value) and adds its bonus. The general ЕЖ never counts on the days counted
+# already: the verified import rows (finance_verified_row, up to its last day) and a closed period (finance_period) never change.
+
+GENERAL_KEY = "calc_terms.general_ezh"
+GENERAL_SEED = {"pct": 10.0, "from": "2026-11-27"}     # the first version until the owner saves one (the owner 2026-12-24: «сейчас 10 %»,
+                                                       # the panel counts the money itself from 27.11); shown and changed in ⚙
+GENERAL_ATTR = "_general_ezh"
+
+
+def _versions(conn) -> List[dict]:
+    import json
+    raw = store.get_state(conn, GENERAL_KEY)
+    try:
+        got = json.loads(raw) if raw else None
+    except ValueError:
+        got = None
+    if isinstance(got, dict) and isinstance(got.get("versions"), list):
+        return [v for v in got["versions"] if isinstance(v, dict)]
+    return [dict(GENERAL_SEED, id=1, at="", by="начальное значение (владелец 24.12)", undone="")]
+
+
+def general_ezh(conn, today: str = "") -> dict:
+    """{"pct" (in force today, None: none), "from", "versions" (newest first, with "state": current / future / old / undone)}."""
+    versions = _versions(conn)
+    live = sorted((v for v in versions if not v.get("undone")), key=lambda v: (v["from"], v["id"]))
+    today = today[:10] or "9999-12-31"
+    now = [v for v in live if v["from"] <= today]
+    current = now[-1] if now else None
+    shown = []
+    for v in sorted(versions, key=lambda v: v["id"], reverse=True):
+        state = "undone" if v.get("undone") else "future" if v["from"] > today else "current" if v is current else "old"
+        shown.append(dict(v, state=state))
+    return {"pct": current["pct"] if current else None, "from": current["from"] if current else "", "versions": shown}
+
+
+def _save_versions(conn, versions: List[dict]) -> None:
+    import json
+    store.set_state(conn, GENERAL_KEY, json.dumps({"versions": versions}, ensure_ascii=False))
+
+
+def add_general_ezh(conn, value, valid_from, now: str, author: str) -> dict:
+    """A new version of «ЕЖ для всех товаров» (0–50 %, «Действует с»); the old ones stay (the history). The sales written keep their money
+    (their recount: «Пересчитать продажи», «было → станет»). The journal keeps «было → станет»."""
+    pct = _pct(value, "ЕЖ для всех товаров")
+    if pct < 0:
+        raise ValueError("ЕЖ для всех товаров: от 0 до %g %%." % LIMITS[1])
+    day = _day(valid_from)
+    versions = _versions(conn)
+    was = general_ezh(conn, day)["pct"]
+    new = {"id": max([v["id"] for v in versions] + [0]) + 1, "pct": pct, "from": day, "at": now, "by": author, "undone": ""}
+    _save_versions(conn, versions + [new])
+    store.write_audit(conn, now, author, "calc_terms_general_ezh", {"было": was, "станет": pct, "с": day, "id": new["id"]})
+    return new
+
+
+def undo_general_ezh(conn, version_id, now: str, author: str) -> dict:
+    """«Отменить» a version: marked undone (kept in the history); the one before it counts again. The first version is never undone
+    alone (a new one replaces it)."""
+    versions = _versions(conn)
+    found = next((v for v in versions if str(v["id"]) == str(version_id)), None)
+    if found is None or found.get("undone"):
+        raise ValueError("Такой версии нет или она уже отменена: обновите страницу.")
+    if sum(1 for v in versions if not v.get("undone")) < 2:
+        raise ValueError("Это единственное значение: чтобы изменить ЕЖ, сохраните новое.")
+    found["undone"], found["undone_by"] = now, author
+    _save_versions(conn, versions)
+    store.write_audit(conn, now, author, "calc_terms_general_ezh_undo", {"id": found["id"], "pct": found["pct"], "с": found["from"]})
+    return found
+
+
+def general_first_day(conn) -> str:
+    """The earliest «Действует с» of a live version (the recount looks at the sales from it)."""
+    days = [v["from"] for v in _versions(conn) if not v.get("undone")]
+    return min(days) if days else "9999-12-31"
+
+
+def attach_general(conn, pricing):
+    """pricing_of: the general ЕЖ rides on the pricing every money path already passes (an attribute, as the supplier's sale)."""
+    try:
+        versions = sorted(((v["from"], v["id"], float(v["pct"])) for v in _versions(conn) if not v.get("undone")))
+        try:
+            closed = [tuple(r) for r in conn.execute("SELECT start_day, end_day FROM finance_period")]
+        except Exception:                # noqa: BLE001 - a base without «Раздел прибыли»: nothing is closed
+            closed = []
+        try:
+            verified = (conn.execute("SELECT MAX(day) FROM finance_verified_row").fetchone() or [None])[0] or ""
+        except Exception:                # noqa: BLE001 - no import table: nothing verified
+            verified = ""
+        setattr(pricing, GENERAL_ATTR, {"versions": versions, "closed": closed, "verified": str(verified)[:10]})
+    except AttributeError:
+        pass
+    return pricing
+
+
+def general_on(pricing, day: Optional[str]) -> Optional[float]:
+    """The general ЕЖ % on `day` (the version in force then), or None: no general ЕЖ given with the pricing (a plain dict: as before
+    2026-12-24), no day, no version yet, a day of the verified import, a closed period, or 0 %."""
+    got = getattr(pricing, GENERAL_ATTR, None) if pricing is not None else None
+    day = str(day or "")[:10]
+    if not got or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return None
+    if (got["verified"] and day <= got["verified"]) or any(start <= day <= end for start, end in got["closed"]):
+        return None
+    pct = None
+    for start, _id, value in got["versions"]:
+        if start <= day:
+            pct = value
+    return pct or None
+
+
+def general_term(pct: float, brand_key: str, day: str) -> dict:
+    """The term of a position without a term of its own: no supplier % (no bonus), our ЕЖ only, marked "general" («бонус не задан»)."""
+    return {"id": 0, "brand_key": brand_key, "season": ANY_SEASON, "radius": ANY_RADIUS, "size_class": "", "supplier_pct": 0.0,
+            "our_pct": float(pct), "discount_pct": 0.0, "bonus_pct": 0.0, "monthly_pct": float(pct), "markdown_pct": 0.0,
+            "valid_from": str(day)[:10], "general": True}
 
 
 def _diameter(value) -> int:
@@ -90,9 +211,13 @@ def kind_of(pricing: Optional[dict], brand_key: str, season: str, diameter, day:
 def counted(term: Optional[dict], pricing: Optional[dict], brand_key: str, season: str, diameter, day: Optional[str] = None) -> Optional[dict]:
     """The term as it counts for this position: a copy with "kind" and "supplier_counted" (the supplier % that adds to the profit: all of
     it for a bonus brand, 0 for a discount one); for a discount brand also discount_pct = bonus_pct = 0 (the unit economics' shape:
-    economics.unit then takes the purchase at the WebMIM price and adds only ЁЖ). The same term again gives the same (idempotent)."""
+    economics.unit then takes the purchase at the WebMIM price and adds only ЁЖ). The same term again gives the same (idempotent).
+    No term: the general ЕЖ (general_on: «ЕЖ есть для всех», the owner 2026-12-24) when the pricing carries it and the day takes it."""
     if not term:
-        return term
+        pct = general_on(pricing, day)
+        if pct is None:
+            return term
+        term = general_term(pct, brand_key, day)
     kind = kind_of(pricing, brand_key, season, diameter, day)
     if term.get("supplier_pct") is not None:
         supplier = float(term["supplier_pct"])
@@ -286,7 +411,8 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
         return None
     if price <= 0 or qty <= 0:
         return None
-    term = pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing or {})
+    term = pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day,
+                pricing if pricing is not None else {})
     if term is None:
         return None
     from .supplier_sale import is_hand, purchase_of          # a supplier's sale: its price is the purchase, no bonus (the owner 2026-12-10)
@@ -296,7 +422,8 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
     pct = supplier + ezh
     return {"purchase": round(purchase, 2), "pct": round(pct, 2), "margin": round(purchase * pct / 100.0, 2), "term": term,
             "kind": term["kind"], "supplier_pct": round(supplier, 2), "ezh_pct": round(ezh, 2),
-            "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2), "clearance": clearance}
+            "bonus": round(purchase * supplier / 100.0, 2), "ezh": round(purchase * ezh / 100.0, 2), "clearance": clearance,
+            "general": bool(term.get("general"))}
 
 
 def profit_parts(purchase: float, sale: float, supplier_pct: float, ezh_pct: float, discount_pct: float = 0.0, clearance: bool = False) -> dict:
@@ -374,7 +501,8 @@ def order_margin(items: Iterable[dict], terms: Iterable[dict], day: str, pricing
             "bonus": round(bonus, 2), "ezh": round(ezh, 2),
             "profit": None if no_sale else round(sum(x["profit"] for x in lines), 2),
             "no_sale": no_sale, "lines": lines, "supplier_pct": one_value("supplier_pct"), "ezh_pct": one_value("ezh_pct"),
-            "kind": BONUS if any(x["kind"] == BONUS for x in lines) else DISCOUNT}
+            "kind": BONUS if any(x["kind"] == BONUS for x in lines) else DISCOUNT,
+            "no_bonus": sum(1 for x in lines if x.get("general")), "general": all(x.get("general") for x in lines)}       # «бонус не задан»: only the general ЕЖ (2026-12-24)
 
 
 def order_day(conn, card: dict) -> str:
