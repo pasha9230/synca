@@ -189,3 +189,8 @@ def test_another_accounts_disc_addresses_never_change_the_main_accounts_digest()
     assert _legacy_config_digest(more, 2, None, 1) == _legacy_config_digest(base, 2)
     assert _config_digest(more, 2, [], None, 2) != _config_digest(base, 2, [], None, 2)
     assert _config_digest(base, 2, [], {"brands": ["OTHER"], "radii": []}, 1) != _config_digest(base, 2, [], None, 1)
+
+
+def test_the_site_wheels_need_the_sites_key(tmp_path):
+    app, _conn = _app(tmp_path)
+    assert app.test_client().get("/api/site/v1/wheels").status_code in (401, 403)
