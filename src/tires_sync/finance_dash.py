@@ -733,15 +733,15 @@ def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
     left out. One order, one period: an order sold in parts on two weeks counts once, on the week of its first sale, so the weeks of a
     month sum to the month (no double count)."""
     from . import calc_terms, order_report
+    from . import import_link                       # counted by the checked import already (2026-12-24): not a second time
+    rows = [{"note": note, "day": day, "name": name, "source": "order"} for note, day, name in conn.execute(
+        "SELECT note, day, name FROM sale WHERE source = 'order' AND reversed_at IS NULL AND day <= ?", (end,))]
     first: Dict[int, str] = {}
-    for note, day in conn.execute("SELECT note, MIN(day) FROM sale WHERE source = 'order' AND reversed_at IS NULL AND day <= ? GROUP BY note",
-                                  (end,)):
-        oid = order_report._order_id(note)
+    for r in import_link.drop_sales(conn, rows):    # by the order's size, as the sales of `facts` ({order: {size: day}})
+        oid, day = order_report._order_id(r["note"]), r["day"]
         if oid is not None and (oid not in first or day < first[oid]):
             first[oid] = day
-    from . import import_link                       # counted by the checked import already (2026-12-24): not a second time
-    again = import_link.repeats(conn)["sales"]
-    ids = sorted(oid for oid, day in first.items() if start <= day <= end and not (oid in again and day > again[oid]))
+    ids = sorted(oid for oid, day in first.items() if start <= day <= end)
     terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)       # bonus or discount brand: calc_terms.counted
     out: List[Tuple[int, dict]] = []
     names = ("id", "webmim_id", "webmim_number", "created_at")
