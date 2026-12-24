@@ -103,6 +103,8 @@ def register(app) -> None:
         values = notify_values(conn) if can("orders") and own_point() is None and current_user()["role"] != "point" else {}
         from .. import office_notify
         mine = office_notify.get(conn, current_user()["login"]) if current_user()["role"] != "point" else None
+        if mine is not None:
+            mine["hot"] = office_notify.hot_sound(conn, current_user()["login"])     # «Переданные клиенты» (2026-12-24)
         from .. import telegram_news
         return render_template("settings_notify.html", tab="notify", ntab="main", summary_on=daily_summary.is_on(conn), mine=mine,
                                news=telegram_news.switches(conn), **values)
@@ -197,7 +199,11 @@ def register(app) -> None:
             abort(403)
         sound = request.form.get("sound") == "1"
         office_notify.put(get_conn(), current_user()["login"], sound)
-        flash("Звук важных задач включён: не чаще 2 раз в день, в рабочее время." if sound else "Звук и уведомления важных задач выключены.")
+        msg = "Звук важных задач включён: не чаще 2 раз в день, в рабочее время." if sound else "Звук и уведомления важных задач выключены."
+        if request.form.get("hot_form"):                  # «Переданные клиенты» (2026-12-24): a form of before has no such field
+            hot = office_notify.put_hot(get_conn(), current_user()["login"], request.form.get("hot") == "1")
+            msg += " Звук переданных клиентов: %s." % ("включён" if hot else "выключен")
+        flash(msg)
         return redirect("/settings/notify#mine-notify")
 
     def _opens(href: str) -> bool:

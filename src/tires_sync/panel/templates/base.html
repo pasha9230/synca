@@ -1,15 +1,16 @@
 {% from "_ui.html" import icon -%}
 {# a menu section that folds by its title (the owner 2026-11-02): navfold.js keeps the choice; the section of the current page is always open -#}
-{% macro sb_section(key, label) -%}
+{% macro sb_section(key, label, hot=0) -%}
 {%- set items = caller() -%}{# a call block: the links stay local, a page's own `items` is not touched #}
-<nav class="sb-group" data-sec="{{ key }}"{% if "is-active" in items %} data-current{% endif %}><button type="button" class="sb-fold" aria-expanded="true" aria-controls="sb-sec-{{ key }}"><span class="sb-label">{{ label }}</span>{{ icon("chev", "sb-chev") }}</button>
+<nav class="sb-group" data-sec="{{ key }}"{% if "is-active" in items %} data-current{% endif %}><button type="button" class="sb-fold" aria-expanded="true" aria-controls="sb-sec-{{ key }}"><span class="sb-label">{{ label }}</span>
+{%- if hot %}<span data-hot="sec-{{ key }}" class="sb-count sb-count--red sb-sec-count" title="Новое в разделе: {{ hot }}">{{ hot }}</span>{% endif %}{{ icon("chev", "sb-chev") }}</button>{# hot: the sum of the red «new» counters of its items (nav_hot, 2026-12-24) — seen when the section is folded #}
 <div class="sb-items" id="sb-sec-{{ key }}">{{ items }}</div></nav>
 {%- endmacro -%}
 {# the counters of an item of the office's menu, by its key; bar: the bottom bar of a phone (no id, the B2B orders a bare number) -#}
 {% macro nav_count(k, bar=false) -%}
 {%- if k == "orders" %}{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">{% if not bar %}B2B {% endif %}{{ nav.b2b_new }}</span>{% endif %}
 {%- elif k == "chats" %}{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}
-{%- elif k == "handovers" %}{% if nav.handovers_new %}<span class="sb-count sb-count--red">{{ nav.handovers_new }}</span>{% endif %}
+{%- elif k in LIVE_HOT %}{% set hn = nav_hot().get(k, 0) %}{% if hn %}<span data-hot="{{ k }}" class="sb-count sb-count--red" title="{{ {'handovers': 'Переданы точками: ещё никто не взял', 'b2b_referrals': 'Передачи B2B-клиентов: новые', 'orders_inbox': 'Новые вопросы точек'}[k] }}">{{ hn }}</span>{% endif %}{# nav_hot (2026-12-24); notify.js keeps them fresh #}
 {%- elif k == "b2b" %}{% set b2b_n = b2b_pending() %}{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}
 {%- elif k == "catalog" %}<span class="sb-count sb-count--pend"{% if bar %} data-pend-hide{% else %} id="navpend"{% endif %} title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span>
 {%- elif k == "new" %}{% if nav.new_count %}<span class="sb-count">{{ nav.new_count }}</span>{% endif %}
@@ -21,7 +22,7 @@
 {# an item of the office's menu (nav_catalog.menu): its counter and the marks the scripts and the tour look for, by its key -#}
 {% macro nav_item(it) -%}
 {%- set k = it.key -%}
-<a class="sb-link{% if it.gear %} sb-gear{% endif %}{% if it.on %} is-active{% endif %}{% if k == 'handovers' and nav.handovers_new %} is-lit{% endif %}" href="{{ it.href }}"{% if it.gear %} data-sb-gear{% endif %}
+<a class="sb-link{% if it.gear %} sb-gear{% endif %}{% if it.on %} is-active{% endif %}" href="{{ it.href }}"{% if k in LIVE_HOT and k in nav_hot() %} data-hot-link="{{ k }}"{% endif %}{% if it.gear %} data-sb-gear{% endif %}
 {%- if k == "deliveries" %} data-deliveries-nav{% elif k == "supplier_mail" %} data-mim-mail-nav{% elif k == "handovers" %} data-handovers-nav{% elif k == "b2b" %} data-b2b-link{% elif k in ("km", "supplier_work") %} data-km-nav{% endif %}>{{ icon(it.icon) }}{{ it.title }}
 {{- nav_count(k) }}</a>
 {%- endmacro -%}
@@ -72,7 +73,7 @@
 {% endcall %}{% endif %}
 {# the office: seven sections by the work (the owner 2026-12-23, step 4 of the navigation): nav_catalog.SECTIONS — only what the person may
    open, an empty section is not drawn; «Уведомления» is the bell, «Подключения» and «Новый вид» are in «Настройки (общие)» #}
-{% if current_user().role not in ("point", "client", "driver") %}{% for sec in nav_menu() %}{% call sb_section(sec.key, sec.title) %}
+{% if current_user().role not in ("point", "client", "driver") %}{% set hot_sec = nav_hot_sec() %}{% for sec in nav_menu() %}{% call sb_section(sec.key, sec.title, hot_sec.get(sec.key, 0)) %}
 {% for it in sec.links %}{{ nav_item(it) }}
 {% endfor %}{% endcall %}
 {% endfor %}{% endif %}
@@ -134,7 +135,7 @@
 </div>
 {% set mbar = mobile_bar() if current_user().role not in ("point", "client", "driver") else [] %}{# the office (step 8, 2026-12-23): «Главная», the first of «Избранного» (empty — what the role may open), «Ещё» = the menu #}
 {% if mbar %}<nav class="mobile-bottom-nav mbn-office" aria-label="Быстрый переход">
-{% for b in mbar %}<a href="{{ b.href }}"{% if b.on %} aria-current="page"{% endif %}><span class="mbn-ico">{{ icon(b.icon) }}<span class="mbn-cnt">{{ nav_count(b.key, true) }}</span></span><span class="mbn-t">{{ b.title }}</span></a>{% endfor %}
+{% for b in mbar %}<a href="{{ b.href }}"{% if b.on %} aria-current="page"{% endif %}><span class="mbn-ico">{{ icon(b.icon) }}<span class="mbn-cnt"{% if b.key in LIVE_HOT and b.key in nav_hot() %} data-hot-link="{{ b.key }}"{% endif %}>{{ nav_count(b.key, true) }}</span></span><span class="mbn-t">{{ b.title }}</span></a>{% endfor %}
 <button type="button" data-mnav aria-label="Ещё: всё меню" aria-expanded="false" aria-controls="sidebar"><span class="mbn-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span><span class="mbn-t">Ещё</span></button>
 </nav>
 {% elif current_user().role != 'point' %}<nav class="mobile-bottom-nav" aria-label="Быстрый переход">

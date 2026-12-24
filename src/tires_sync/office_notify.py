@@ -51,3 +51,18 @@ def calls(conn, login: str, now: str) -> list:
 def put(conn, login: str, sound: bool) -> dict:
     store.set_state(conn, KEY % login, "1" if sound else "0")
     return get(conn, login)
+
+
+# «Переданные клиенты» (the owner 2026-12-24): a short sound on the open tab of the panel when a point or a B2B client hands a client over
+# (chat_handover, b2b_referral) — every new one, any time (unlike the important tasks above); the person switches it off. Default: on.
+HOT_KEY = "office_notify_hot:%s"      # app_state: "1"/"0"
+
+
+def hot_sound(conn, login: str) -> bool:
+    raw = store.get_state(conn, HOT_KEY % login) if login else None
+    return raw != "0"
+
+
+def put_hot(conn, login: str, on: bool) -> bool:
+    store.set_state(conn, HOT_KEY % login, "1" if on else "0")
+    return hot_sound(conn, login)

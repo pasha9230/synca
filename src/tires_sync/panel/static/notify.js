@@ -38,9 +38,10 @@
   function unlock() {                                     // the browser lets a page sound only after a press on it
     try {
       if (Ctx) audio = audio || new Ctx();
-      if (audio && audio.state === "suspended") { var on = audio.resume(); if (on && on.then) on.then(showState, function () {}); }
+      if (audio && audio.state === "suspended") { var on = audio.resume(); if (on && on.then) on.then(function () { showState(); if (hint && !muted()) hint.hidden = true; }, function () {}); }
     } catch (e) { if (!audio) Ctx = null; }               // WebAudio that cannot be made is none: no endless «Нажмите…»
     showState();
+    if (hint && !muted()) hint.hidden = true;
   }
   ["click", "keydown", "touchstart"].forEach(function (name) { document.addEventListener(name, unlock, {passive: true}); });
 
@@ -98,6 +99,67 @@
     return out.length > SEEN_MAX ? out.slice(out.length - SEEN_MAX) : out;
   }
 
+  // --- one ring for all the tabs (2026-12-24): the keys are remembered before the ring, so a tab that looks later sees them as known;
+  // two tabs that looked at the same moment — the one that marked the ring first in the browser's storage sounds, the other keeps quiet.
+  var RANG = "tires.notify.rang";
+  function otherTabRang() {
+    try {
+      var now = Date.now(), last = Number(window.localStorage.getItem(RANG)) || 0;
+      if (now - last < 5000) return true;
+      window.localStorage.setItem(RANG, String(now));
+    } catch (e) { /* no storage: this tab rings */ }
+    return false;
+  }
+
+  // --- the office's hot counters (nav_hot): the clients handed over, the questions of the points, B2B, the messages — on their items of the
+  // menu, on the titles of their sections (seen when a section is folded) and as «(N)» before the tab's title -----------------------------
+  var TITLE = String(document.title || "").replace(/^\(\d+\) /, "");
+  function badge(holder, key, n, cls, before) {
+    var mark = holder.querySelector("[data-hot='" + key + "']");
+    if (!n) { if (mark) mark.hidden = true; return; }
+    if (!mark) {
+      mark = document.createElement("span");
+      mark.setAttribute("data-hot", key);
+      mark.className = cls;
+      holder.insertBefore(mark, before || null);
+    }
+    mark.textContent = n;
+    mark.hidden = false;
+  }
+  function lightHot(data) {
+    var total = 0;
+    Object.keys(data.hot).forEach(function (key) { total += Number(data.hot[key]) || 0; });
+    document.querySelectorAll("[data-hot-link]").forEach(function (holder) {   // nav_hot.LIVE_HOT; the others keep their marks till the next page
+      var key = holder.getAttribute("data-hot-link");
+      if (key in data.hot) badge(holder, key, Number(data.hot[key]) || 0, "sb-count sb-count--red");
+    });
+    Object.keys(data.hot_sec || {}).forEach(function (sec) {
+      var fold = document.querySelector(".sb-group[data-sec='" + sec + "'] .sb-fold");
+      if (fold) badge(fold, "sec-" + sec, Number(data.hot_sec[sec]) || 0, "sb-count sb-count--red sb-sec-count", fold.querySelector(".sb-chev"));
+    });
+    document.title = (total ? "(" + total + ") " : "") + TITLE;
+    soundHint(data.sound !== false && total > 0);
+  }
+
+  // «Включить звук» (2026-12-24): the browser lets a page sound only after a press on it — a small quiet button in the corner, while the
+  // sound of the handed clients is on, something is waiting and the page has not been pressed yet; any press on the page lets the sound
+  var hint = null;
+  function soundHint(want) {
+    var show = want && !!Ctx && muted();
+    if (!show) { if (hint) hint.hidden = true; return; }
+    if (!hint && document.body && document.createElement) {
+      hint = document.createElement("button");
+      hint.type = "button";
+      hint.className = "snd-hint";
+      hint.setAttribute("data-sound-hint", "");
+      hint.textContent = "Включить звук уведомлений";
+      hint.title = "Браузер даёт звук только после нажатия на страницу. Выключить звук: «Настройки → Уведомления → Мои уведомления»";
+      hint.addEventListener("click", function () { unlock(); hint.hidden = true; });
+      document.body.appendChild(hint);
+    }
+    if (hint) hint.hidden = false;
+  }
+
   var memory = null;                                      // what this page has seen when the browser keeps nothing
   function check() {
     // «seen=1»: the tab is in front — only then may the feed count a showing of «Заказ должен был приехать» (arrival_remind, 2026-11-27)
@@ -107,6 +169,7 @@
       return r.json();
     }).then(function (data) {
       changed(data.rev);
+      if (data.hot) lightHot(data);                       // the office: the menu's red «new» counters and the tab's title (2026-12-24)
       if (typeof data.team === "number") {                // «Сообщения» (№82): the counter of the menu, fresh on every look
         document.querySelectorAll("[data-team-count]").forEach(function (m) { m.textContent = data.team; m.hidden = !data.team; });
       }
@@ -128,6 +191,7 @@
       if (quiet) return;                                  // no sound, no notification: the page and the bell still show it
       added = added.filter(function (it) { return !it.quiet; });              // an item the server keeps quiet (office_notify, a stage for the office)
       if (!added.length) return;
+      if (otherTabRang()) return;                         // two tabs of one login: one sound and one notification (the first tab)
       ring();
       added.slice(0, MAX_SHOWN).forEach(tell);
       if (added.length > MAX_SHOWN) tell({key: "more", title: "Ещё " + (added.length - MAX_SHOWN), text: FEED === "/my-point/feed" ? "Новое на «Рабочем месте»" : "Новые задачи и сообщения", href: FEED === "/my-point/feed" ? "/my-point" : "/tasks"});
