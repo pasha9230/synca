@@ -1,2 +1,3 @@
-{# «Настройки → Уведомления»: «Общие» (the summary, «Мои уведомления», «Уведомления точек») and «Каналы» (notify_channels, 2026-12-10) #}
-{% if can("setup") %}<nav class="tabs tabs--sub" data-notify-tabs><a href="/settings/notify"{% if ntab == "main" %} class="is-active" aria-current="page"{% endif %}>Общие</a><a href="/settings/notify/channels"{% if ntab == "channels" %} class="is-active" aria-current="page"{% endif %}>Каналы</a></nav>{% endif %}
+{# «Настройки → Уведомления»: «Общие» (the summary, «Мои уведомления», «Уведомления точек») and «Каналы» (notify_channels, 2026-12-10);
+   «Кто что получает» (/settings/notifications, the structure step 3, 2026-12-24) #}
+{% if can("setup") %}<nav class="tabs tabs--sub" data-notify-tabs><a href="/settings/notifications"{% if ntab == "overview" %} class="is-active" aria-current="page"{% endif %}>Кто что получает</a><a href="/settings/notify"{% if ntab == "main" %} class="is-active" aria-current="page"{% endif %}>Общие</a><a href="/settings/notify/channels"{% if ntab == "channels" %} class="is-active" aria-current="page"{% endif %}>Каналы</a></nav>{% endif %}
