@@ -76,8 +76,16 @@ def test_the_auto_answers_live_in_the_gear_of_sales_and_work_as_before(app):
 
 
 def test_the_rights_are_as_before(app):
+    conn = store.connect(app.config["DB_PATH"])
+    order_manager.add_bot_answer(conn, "график", "С 9 до 21")
+    conn.commit()
+    conn.close()
     c = as_role(app, "manager1", "chats")
-    assert c.get("/orders/inbox").status_code == owner(app).get("/orders/inbox").status_code == 200
+    page = c.get("/orders/inbox").get_data(as_text=True)
+    assert owner(app).get("/orders/inbox").status_code == 200
+    assert "data-bot-answers-ro" in page and "<b>график</b> → С 9 до 21" in page               # still seen, read-only, as before
+    assert 'href="/orders/inbox/answers"' not in page and 'action="/orders/inbox/answers' not in page
+    assert c.get("/orders/inbox/answers").status_code == 403
     viewer = as_role(app, "viewer1", "viewer")
     assert viewer.post("/orders/inbox/answers/add", data={"csrf": "tok", "keywords": "a", "answer": "b"}).status_code == 403
 

@@ -20,5 +20,6 @@
 </section>
 {# «Автоответы» moved to ⚙ «Продажи и клиенты → Сообщения» (the structure step 1, 2026-12-24): only the way there and how many are on #}
 <section class="card"><div class="card-body row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span><b>Автоответы бота:</b> {% set on = answers|selectattr("enabled")|list|length %}{{ "включено %d из %d" % (on, answers|length) if answers else "нет" }}</span>
-{% if may_answers %}<a class="btn btn--secondary btn--sm ml-auto" href="/orders/inbox/answers">Настроить автоответы</a>{% else %}<span class="small muted ml-auto">настраивают в «Продажи и клиенты ⚙ → Сообщения»</span>{% endif %}</div></section>
+{% if may_answers %}<a class="btn btn--secondary btn--sm ml-auto" href="/orders/inbox/answers">Настроить автоответы</a>{% endif %}</div>
+{% if answers and not may_answers %}<details class="card-body" data-bot-answers-ro><summary class="small">Показать автоответы</summary><ul class="small">{% for a in answers %}<li class="{{ '' if a.enabled else 'muted' }}"><b>{{ a.keywords }}</b> → {{ a.answer }}{% if not a.enabled %} (выключен){% endif %}</li>{% endfor %}</ul></details>{% endif %}</section>
 {% endblock %}
