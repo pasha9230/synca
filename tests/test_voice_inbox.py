@@ -1,4 +1,4 @@
-"""A voice of a point without VK's transcript is a question in «Входящие», never an order (the owner 2026-10-21, docs/DECISIONS.md):
+"""A voice of a point without VK's transcript is a question (since 2026-12-25 a note of «Журнал», «Входящие» removed), never an order (the owner 2026-10-21, docs/DECISIONS.md):
 no «Передано с точки», no 15-minute timer, no alert to the person on duty. A transcript «клиент …» still hands a client over."""
 from __future__ import annotations
 
@@ -17,23 +17,29 @@ def handoffs(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0]
 
 
+def lines(conn):
+    """The questions of the points in «Журнал» (newest first), without the head «Сообщение точки «…» в ВК: »."""
+    return [json.loads(d)["text"].split(" в ВК: ", 1)[1] for (d,) in conn.execute("SELECT detail FROM audit WHERE action = 'notice' ORDER BY id DESC")
+            if json.loads(d)["text"].startswith("Сообщение точки")]
+
+
 def test_a_voice_without_a_transcript_is_a_line_of_the_inbox_and_no_order(base):  # noqa: F811
     conn, _ = base
     told = []
     cards = conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0]
     answer = mgr.dispatch(conn, "vk-1", PEER, "", None, NOW, notify=lambda card, text: told.append(text), voice="pending", voice_link=LINK)
-    [row] = mgr.list_inbox(conn)
-    assert row["text"] == "(голосовое, расшифровки нет) %s" % LINK and row["status"] == "new" and row["point"] == "Бета"
+    [row] = lines(conn)
+    assert row == "(голосовое, расшифровки нет) %s" % LINK and mgr.new_count(conn) == 0
     assert handoffs(conn) == 0 and conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == cards and told == []
     assert "заказ" not in answer.lower()
     mgr.dispatch(conn, "vk-1", PEER, "", None, NOW, voice="pending", voice_link=LINK)                         # a repeat of the event
-    assert len(mgr.list_inbox(conn)) == 1
+    assert len(lines(conn)) == 1
 
 
 def test_a_voice_without_a_transcript_keeps_the_words_typed_with_it_and_drops_a_strange_link(base):  # noqa: F811
     conn, _ = base
     mgr.dispatch(conn, "vk-2", PEER, "по Ивану", None, NOW, voice="pending", voice_link="javascript:alert(1)")
-    assert mgr.list_inbox(conn)[0]["text"] == "(голосовое, расшифровки нет) по Ивану" and handoffs(conn) == 0
+    assert lines(conn)[0] == "(голосовое, расшифровки нет) по Ивану" and handoffs(conn) == 0
 
 
 def test_a_typed_handoff_with_a_voice_keeps_what_was_typed(base):  # noqa: F811
@@ -45,7 +51,7 @@ def test_a_typed_handoff_with_a_voice_keeps_what_was_typed(base):  # noqa: F811
 def test_a_transcript_klient_still_hands_the_client_over(base):  # noqa: F811
     conn, _ = base
     mgr.dispatch(conn, "vk-4", PEER, "", None, NOW, voice="done", transcript="клиент 89001112233 нужны шины")
-    assert handoffs(conn) == 1 and mgr.list_inbox(conn) == []
+    assert handoffs(conn) == 1 and lines(conn) == []
 
 
 def _voice_event(app, conn, event, audio):
@@ -61,12 +67,12 @@ def test_through_the_vk_hook_a_voice_without_a_transcript_lands_in_the_inbox_onc
     before = handoffs(conn)
     for _ in range(2):                                                                                         # VK repeats the event
         assert _voice_event(app, conn, "ev-v1", {"link_mp3": LINK, "link_ogg": LINK.replace(".mp3", ".ogg"), "transcript_state": "in_progress"}) == "ok"
-    rows = [r for r in mgr.list_inbox(conn) if r["text"].startswith("(голосовое")]
-    assert len(rows) == 1 and LINK in rows[0]["text"] and handoffs(conn) == before
+    rows = [r for r in lines(conn) if r.startswith("(голосовое")]
+    assert len(rows) == 1 and LINK in rows[0] and handoffs(conn) == before
     sent = [urllib.parse.parse_qs(c[3].decode("utf-8"))["message"][0] for c in app.config["VK_HTTP"].calls]
     assert not any("Принято голосовое" in s for s in sent)
     assert sent.count(mgr.signed(mgr.VOICE_ANSWER)) == 1                                                                  # the point is asked to type, once (VK repeats)
-    page = client.get("/orders/inbox").get_data(as_text=True)
+    page = client.get("/history").get_data(as_text=True)
     assert "расшифровки нет" in page
 
 
@@ -77,8 +83,8 @@ def test_the_auto_answer_looks_only_at_what_was_typed_and_the_link_comes_first(b
     mgr.add_bot_answer(conn, "нет", "Автоответ про «нет»")
     assert mgr.dispatch(conn, "vk-5", PEER, "", None, NOW, voice="pending", voice_link=LINK) == mgr.VOICE_ANSWER    # «расшифровки нет» is ours: not «нет»
     mgr.dispatch(conn, "vk-6", PEER, "х" * 3000, None, NOW, voice="pending", voice_link=LINK)
-    row = [r for r in mgr.list_inbox(conn) if r["message_id"] == "vk-6"][0]
-    assert row["text"].startswith("(голосовое, расшифровки нет) %s " % LINK)                            # a long text never cuts the record off
+    row = lines(conn)[0]
+    assert row.startswith("(голосовое, расшифровки нет) %s " % LINK)                            # a long text never cuts the record off
 
 
 def test_a_typed_handoff_keeps_the_record_of_its_voice_in_the_journal(base):  # noqa: F811
@@ -119,7 +125,7 @@ def test_by_default_the_point_is_asked_to_type_once_per_event(base):  # noqa: F8
     assert mgr.dispatch(conn, "vk-9", PEER, "", None, NOW, voice="pending", voice_link=LINK) == mgr.VOICE_ANSWER
     assert mgr.VOICE_ANSWER == "Голосовое получено, расшифровки нет — напишите текстом: клиент <телефон> <что нужно>"
     assert mgr.dispatch(conn, "vk-9", PEER, "", None, NOW, voice="pending", voice_link=LINK) == ""             # a repeat of the event
-    assert len(mgr.list_inbox(conn)) == 1 and handoffs(conn) == 0
+    assert len(lines(conn)) == 1 and handoffs(conn) == 0
 
 
 def test_a_repeat_of_a_typed_handoff_with_a_voice_writes_the_record_once(base):  # noqa: F811

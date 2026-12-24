@@ -92,7 +92,7 @@ def test_every_address_of_the_former_menu_is_kept_and_opens(app):
 
 def test_the_item_of_the_page_is_lit_and_only_it(app):
     c = owner(app)
-    for url, lit in (("/orders", "/orders"), ("/orders/inbox", "/orders/inbox"), ("/orders/km-mark", "/supplier"), ("/orders/km", "/supplier"), ("/supplier/returns", "/supplier"),
+    for url, lit in (("/orders", "/orders"), ("/orders/km-mark", "/supplier"), ("/orders/km", "/supplier"), ("/supplier/returns", "/supplier"),
                      ("/finance/ledger", "/finance/money/dds"), ("/finance/money/card", "/finance/money/card"),
                      ("/economics/ads", "/economics/ads"), ("/prices/sale", "/prices/sale"), ("/connections/points", "/connections/points"),
                      ("/catalog/own-below", "/catalog/own-below")):

@@ -55,12 +55,3 @@ def test_the_button_of_my_point_shows_and_marks_a_placed_order(tmp_path):
     assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and len(to_client(app)) == 1
     assert "отмечено: приехал" in page
 
-
-def test_the_owner_confirms_a_doubtful_arrival_of_a_placed_order(tmp_path):
-    from panel_helpers import post
-    from tires_sync import order_manager as mgr
-    app, client, tok, conn, pid, card = placed(tmp_path, SENT)
-    hook(app, conn, "приехали")                                                              # no number: doubtful, waits for the owner
-    [item] = [m for m in mgr.list_inbox(conn) if m["dispute"]]
-    post(client, "/orders/inbox/%d/confirm" % item["id"], tok, order_no="5000100")
-    assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and len(to_client(app)) == 1

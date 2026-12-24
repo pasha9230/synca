@@ -1661,6 +1661,15 @@ def _migrate(conn) -> None:
         conn.commit()
     if conn.execute("SELECT 1 FROM app_state WHERE key = 'b2b_credit_since'").fetchone() is None:     # once: no write on every start
         conn.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES ('b2b_credit_since', ?)", (moscow_iso()[:10],))
+    # «Вопросы точек и бота» (/orders/inbox) is removed (the owner 2026-12-25): the lines still waiting are closed without an answer, their
+    # texts kept; nothing writes a new one. Откат: the code back; the lines stay closed (status 'ignored').
+    if conn.execute("SELECT 1 FROM manager_message WHERE status = 'new' LIMIT 1").fetchone():
+        conn.execute("UPDATE manager_message SET status = 'ignored', answered_at = ? WHERE status = 'new'", (moscow_iso(),))
+        conn.commit()
+    # «Копия событий заказа в ВК точки» (order_vk_copy.py, the owner 2026-12-25): one row per event of an order (key UNIQUE: never twice).
+    # Откат: the code back; the table stays unread.
+    conn.execute("CREATE TABLE IF NOT EXISTS order_vk_copy (key TEXT PRIMARY KEY, order_id INTEGER NOT NULL, event TEXT NOT NULL, "
+                 "at TEXT NOT NULL, peer_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '')")
     from . import chat_handover
     chat_handover.move_marks(conn)
     # «Каналы продаж» (channels.py, 2026-12-07): the account's delta, its markups of brands and its «Бренды» moved once, 1:1

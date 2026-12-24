@@ -301,6 +301,8 @@ def issue(conn, card_id: int, given: Dict, now: str, author: str, client_name: O
     from . import order_call
     order_call.moved(conn, card["id"], card["stage"]["code"], "done", now, make=False)     # «Позвонить…» of «На точке» closes, as for «Выдал»
     order_autosale.on_enter(conn, card["id"], now, author)          # the sale of the pieces given, as for any «Выполнено» (the owner 2026-12-01)
+    from . import order_vk_copy
+    order_vk_copy.on_partial(conn, card["id"], got, total, now, author)     # the copy in the point's VK (the owner 2026-12-25), never raises
     return new
 
 

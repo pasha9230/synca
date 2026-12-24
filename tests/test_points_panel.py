@@ -125,16 +125,6 @@ def test_a_command_from_vk_of_a_point_in_the_panel_is_done_and_its_answer_stays_
     assert to_points(app) == []
 
 
-def test_the_owners_answer_in_the_inbox_to_a_point_in_the_panel_is_on_its_page(tmp_path):
-    app, client, tok, conn, pid, card = ready(tmp_path)
-    to_panel(conn, pid)
-    hook(app, conn, "Подскажите, когда завоз?")
-    [item] = mgr.list_inbox(conn)
-    page = client.post("/orders/inbox/%d/answer" % item["id"], data={"csrf": tok, "text": "Завтра утром"}, follow_redirects=True).get_data(as_text=True)
-    assert to_points(app) == [] and "ответ показан на её «Рабочем месте»" in page
-    assert [(n["text"], n["asked"]) for n in points.notes(conn, pid)] == [("Завтра утром", "Подскажите, когда завоз?")]
-
-
 def test_a_point_on_vk_is_answered_in_vk_as_before(tmp_path):
     app, client, tok, conn, pid, card = ready(tmp_path, SENT)
     hook(app, conn, "Приехал 5000100")

@@ -313,11 +313,15 @@ def handle_command(conn, message_id, sender, text, reply_order_no, now: str, del
         return answer
 
     def dispute(point, why, answer):
-        """Not unambiguous: the owner confirms it in «Входящие»; the point is asked."""
+        """Not unambiguous: nothing changes, the point is answered by the bot. No line of «Входящие» (removed 2026-12-25): a yellow record
+        in the order's feed when the order is known, else a note of «Журнал»."""
         finish(DISPUTE + why, answer)
-        conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) VALUES (?,?,?,?,?,'new')",
-                     (str(message_id), now, point["id"], str(sender), str(text or "").strip()[:MAX_TEXT]))
-        conn.commit()
+        try:
+            journal(conn, now, "Спорная команда точки «%s» не выполнена (%s): «%s»" % (point.get("name") or "?", why, str(text or "").strip()[:300]),
+                    order_id=state["order_id"], level="yellow")
+            conn.commit()
+        except Exception:                                          # noqa: BLE001  the answer to the point is what matters
+            conn.rollback()
         return answer
 
     try:
@@ -433,10 +437,7 @@ def _command(conn, finish, dispute, state, sender, text, reply_order_no, now: st
             return finish("старый номер исходного объединения: шины уже на точке",
                           "Шины заказа №%s уже на точке, они в объединённом заказе №%s." % (number, label(card)))
         why = "%s заказ %s — это часть объединённого №%s (этап «%s»)" % (word or "команда", number, label(card), card["stage"]["name"])
-        answer = dispute(point, why, "Заказ №%s — часть объединённого заказа №%s: администратор подтвердит." % (number, label(card)))
-        conn.execute("UPDATE manager_message SET text = ? WHERE message_id = ?", (("%s\n%s" % (str(text or "").strip(), why))[:MAX_TEXT], state["message_id"]))
-        conn.commit()
-        return answer
+        return dispute(point, why, "Заказ №%s — часть объединённого заказа №%s: проверьте этап заказа в панели." % (number, label(card)))
     code = card["stage"]["code"]
     from . import order_intercity
     if word == SHIP:                                   # the courier of the transport company took an order to another city (2026-11-02)
@@ -1117,19 +1118,13 @@ def _tell_arrived(conn, card_id, deliver: Optional[Deliver], now: str, who: str,
     if mark and mark[0] in ("retry", "lost"):                     # a 402 the sync sends again, a lost one: their own words only (L3)
         by_hand = ""
     try:
-        orders.add_event(conn, card_id, now, who, "chat", "Сообщение клиенту не отправлено («%s»): %s" % (ARRIVED_TEMPLATE, why), level="red")
-        point = conn.execute("SELECT point_id, webmim_number FROM order_card WHERE id = ?", (card_id,)).fetchone()
-        conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) SELECT ?,?,?,?,?,'new' "
-                     + chats.NOT_SENT_MEANWHILE,                  # another «приехал» delivered it meanwhile: no line (tails-answers 2)
-                     ("%s-%s" % (token or "arrived-%d" % card_id, re.sub(r"\D", "", now)), now, point[0] if point else None, "система",
-                      "Заказ №%s: клиенту не отправлено «можно забирать» — %s" % ((point[1] if point and point[1] else card_id),
-                                                                                   "%s. %s" % (why, by_hand) if by_hand else why)
-                      + (COPY_MARK + copy if copy else ""), token))
+        orders.add_event(conn, card_id, now, who, "chat", "Сообщение клиенту не отправлено («%s»): %s%s" % (
+            ARRIVED_TEMPLATE, why, (" " + by_hand) if by_hand else ""), level="red")   # no line of «Входящие» (removed 2026-12-25)
         conn.commit()
     except Exception:
         conn.rollback()
         logging.getLogger("tires_sync.orders").exception("the failed «можно забирать» of card %s could not be noted", card_id)
-    return False, "Клиенту сообщение не отправлено: администратор разберётся."
+    return False, "Клиенту сообщение не отправлено: это видно в карточке заказа."
 
 
 def arrived_by_move(conn, before: dict, deliver: Optional[Deliver], now: str, who: str) -> str:
@@ -1260,17 +1255,37 @@ def signed(text: str) -> str:
 MISSING_ALERT = "Точка «%s» сообщила о заказе №%s («%s»), его нет в CRM — добавьте"
 
 
+def _utc(now: str) -> str:
+    """The moment of «Журнал» (audit: UTC, as the panel's now_iso) for a Moscow stamp of the orders."""
+    try:
+        return (datetime.fromisoformat(str(now)[:19]) - timedelta(hours=3)).isoformat(timespec="seconds")
+    except ValueError:
+        return datetime.utcnow().isoformat(timespec="seconds")
+
+
+def journal(conn, now: str, text: str, order_id=None, level: str = "yellow", kind: str = "point", author: str = "система") -> None:
+    """What once was a line of «Входящие» (the section is removed, the owner 2026-12-25): a record in the order's feed when the order is
+    known, else a note of «Журнал» (audit of «system»: «alert» for red, «notice» otherwise). Not committed: the caller commits."""
+    text = str(text or "").strip()[:MAX_TEXT]
+    if order_id:
+        orders.add_event(conn, order_id, now, author, kind, text, level=level)
+        return
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
+                 (_utc(now), "system", "alert" if level == "red" else "notice", json.dumps({"text": text}, ensure_ascii=False)))
+
+
 def missing_orders(conn, message_id: Optional[str] = None) -> List[dict]:
-    """The commands of the points about a number the panel does not know, while their line in «Входящие» waits (the owner 2026-10-24: the partner
-    has probably not added the order; they are told). Newest first; `message_id`: that one only. {"id": line of «Входящие», "at", "text"}."""
-    sql = ("SELECT m.id, m.at, COALESCE(p.name, ''), l.word, l.outcome FROM manager_message m JOIN order_command_log l ON l.message_id = m.message_id "
-           "LEFT JOIN point p ON p.id = m.point_id WHERE m.status = 'new' AND l.outcome LIKE ?" + (" AND m.message_id = ?" if message_id else "")
-           + " ORDER BY m.id DESC")
-    args = [DISPUTE + "заказа №% нет в CRM%"] + ([str(message_id)] if message_id else [])
+    """The command of a point about a number the panel does not know (the owner 2026-10-24: the partner has probably not added the order;
+    they are told once in Telegram, vk_callback._tell_missing). Read from the journal of the commands (order_command_log): «Входящие» is
+    removed (2026-12-25) and the bell shows nothing of it, so only one message is asked for. {"id": 0, "at", "text"}."""
+    if not message_id:
+        return []
     found = []
-    for item_id, at, point, word, outcome in conn.execute(sql, args):
+    for at, sender, word, outcome in conn.execute("SELECT at, sender, word, outcome FROM order_command_log WHERE message_id = ? AND outcome LIKE ?",
+                                                  (str(message_id), DISPUTE + "заказа №% нет в CRM%")):
         number = re.search(r"№(\d+)", outcome)
-        found.append({"id": item_id, "at": at, "text": MISSING_ALERT % (point or "?", number.group(1) if number else "?", word or "сообщение")})
+        point = _point_of(conn, sender) or _handoff_point_of(conn, message_id) or _panel_point_of(conn, sender)
+        found.append({"id": 0, "at": at, "text": MISSING_ALERT % ((point or {}).get("name") or "?", number.group(1) if number else "?", word or "сообщение")})
     return found
 
 
@@ -1316,9 +1331,12 @@ def handle_message(conn, message_id, sender, text, now: str, typed: Optional[str
         return ""
     point = _point_of(conn, sender)
     reply = _auto_answer(conn, text if typed is None else typed) if point else ""
-    status = "ignored" if point is None else ("answered" if reply else "new")
-    conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status, answer, answered_at) VALUES (?,?,?,?,?,?,?,?)",
-                 (str(message_id), now, point["id"] if point else None, str(sender), text if point else "", status, reply, now if reply else None))
+    status = "answered" if reply else "ignored"         # never 'new': «Входящие» is removed (2026-12-25); the row marks it handled
+    made = conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status, answer, answered_at) VALUES (?,?,?,?,?,?,?,?)",
+                        (str(message_id), now, point["id"] if point else None, str(sender), text if point else "", status, reply,
+                         now if point else None)).rowcount == 1
+    if made and point is not None and not reply:
+        journal(conn, now, "Сообщение точки «%s» в ВК: %s" % (point["name"], text))
     conn.commit()
     return reply
 
@@ -1469,12 +1487,12 @@ def note_stuck(conn, now: str, before: str) -> int:
             "SELECT message_id, at, word, order_id, sender, outcome FROM order_command_log WHERE outcome = 'обрабатывается' AND at < ?",
             (before,)).fetchall():                      # a confirmation runs in the owner's own request: if it is cut, they see it there
         point = _point_of(conn, sender) or _handoff_point_of(conn, message_id) or _panel_point_of(conn, sender)
-        conn.execute("UPDATE order_command_log SET outcome = 'прервано' WHERE message_id = ? AND outcome = ?", (message_id, outcome))
-        made += conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) VALUES (?,?,?,?,?,'new')", (
-            "stuck-" + message_id, now, point["id"] if point else None, "система",
-            "%s «%s»%s от %s не завершена: обработка прервалась (например, перезапуск панели). Проверьте этап заказа и сообщение клиенту." % (
-                "Команда" if outcome == "обрабатывается" else "Подтверждение команды", word, " по заказу №%s" % order_id if order_id else "",
-                str(at)[:16].replace("T", " ")))).rowcount
+        if conn.execute("UPDATE order_command_log SET outcome = 'прервано' WHERE message_id = ? AND outcome = ?", (message_id, outcome)).rowcount != 1:
+            continue
+        journal(conn, now, "%s «%s»%s%s от %s не завершена: обработка прервалась (например, перезапуск панели). Проверьте этап заказа и сообщение клиенту." % (
+            "Команда" if outcome == "обрабатывается" else "Подтверждение команды", word, " точки «%s»" % point["name"] if point else "",
+            " по заказу №%s" % order_id if order_id else "", str(at)[:16].replace("T", " ")), order_id=order_id, level="red")
+        made += 1
     conn.commit()
     return made
 
@@ -1506,10 +1524,12 @@ def is_handled(conn, message_id) -> bool:
 def note_lost(conn, message_id, sender, text, at: str, now: str) -> bool:
     """A message of a point that was never handled (the work after VK's «ok» was cut): a line in «Входящие»."""
     point = _point_of(conn, sender)
-    made = conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) VALUES (?,?,?,?,?,'new')", (
-        str(message_id), now, point["id"] if point else None, str(sender),
-        ("Сообщение от %s не обработано (обработка прервалась, например перезапуск панели), выполните вручную: %s"
-         % (str(at)[:16].replace("T", " "), str(text or "").strip()))[:MAX_TEXT])).rowcount == 1
+    line = ("Сообщение%s от %s не обработано (обработка прервалась, например перезапуск панели), выполните вручную: %s"
+            % (" точки «%s»" % point["name"] if point else "", str(at)[:16].replace("T", " "), str(text or "").strip()))[:MAX_TEXT]
+    made = conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status, answered_at) VALUES (?,?,?,?,?,'ignored',?)", (
+        str(message_id), now, point["id"] if point else None, str(sender), line, now)).rowcount == 1     # never 'new' (2026-12-25)
+    if made:
+        journal(conn, now, line, level="red")
     conn.commit()
     return made
 

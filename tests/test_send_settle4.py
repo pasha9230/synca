@@ -5,7 +5,6 @@ text of ours there (a manager wrote it by hand from «Входящие») is «s
 or a closed order that cannot be checked closes the caller's line of «Входящие» too."""
 from __future__ import annotations
 
-import re
 
 import pytest
 
@@ -60,17 +59,14 @@ def test_a_new_press_of_a_refused_text_written_by_hand_meanwhile_sends_nothing(e
     assert chats.send_reply(conn, sender, chat_row, "Добрый день", "tok-1", at(1100), "owner") is None and sender.sent == []
 
 
-def test_a_second_arrived_after_a_refusal_finds_the_text_written_from_the_inbox_and_closes_its_line(env, monkeypatch):
+def test_a_second_arrived_after_a_refusal_finds_the_text_written_by_hand(env, monkeypatch):
     conn, chat_row, card = env
     sender = Refusing(refused403())
     sent, _note = arrived(conn, card, sender, monkeypatch, NOW)
-    [line] = lines(conn)
-    assert not sent and line["status"] == "new" and order_manager.COPY_MARK + ARRIVED in line["text"]
+    assert not sent and lines(conn) == [] and ("red" in [level for _t, level in events(conn, card)])     # no line of «Входящие» (2026-12-25)
     sender.history = [out("m-hand", ARRIVED, created=NOW_TS + 300)]
     sent, _note = arrived(conn, card, sender, monkeypatch, at(1000))
     assert sent and sender.sent == [] and row(conn, arrived_token(conn))["status"] == "sent"
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == FOUND
 
 
 FOUND = "Итог: сообщение уже есть в чате Авито (найдено при повторной отправке) — отправлять не нужно."
@@ -163,9 +159,7 @@ def test_a_second_arrived_stopped_by_another_message_gives_no_text_to_copy(env, 
     sender.history = [out("m-hand", "Здравствуйте! Шины приехали, ждём вас", created=NOW_TS + 300)]
     sent, _note = arrived(conn, card, sender, monkeypatch, at(1000))
     assert not sent and sender.sent == [] and row(conn, arrived_token(conn))["status"] == "failed"
-    first, second = order_manager.list_inbox(conn)[::-1]
-    assert second["status"] == "new" and second["client_text"] == "" and "повторно не отправляйте" in second["text"]
-    assert first["status"] == "answered" and first["answer"].startswith("Итог: сообщение не отправлено повторно: " + chats.OTHERS)  # review 2
+    assert lines(conn) == [] and [level for _t, level in events(conn, card)].count("red") >= 2          # no line of «Входящие» (2026-12-25)
 
 
 def test_another_message_closes_the_alert_of_the_sync_with_its_copy(env):
@@ -241,20 +235,6 @@ def test_a_new_press_of_a_refused_photo_with_nothing_in_the_chat_goes_as_before(
 
 # --- 2: a closed line of «Входящие» gives no text to copy ----------------------------------------------------------------------------
 
-def test_the_text_to_copy_shows_only_on_a_line_that_waits(tmp_path):
-    from test_manual_order_messages import ready
-    app, client, tok, conn, tanya, ivan = ready(tmp_path)
-    for mid, status in (("waits", "new"), ("closed", "answered")):
-        conn.execute("INSERT INTO manager_message (message_id, at, point_id, sender, text, status) VALUES (?, ?, NULL, 'система', ?, ?)",
-                     (mid, NOW, "Заказ №%s: клиенту не отправлено%sТекст для %s" % (mid, order_manager.COPY_MARK, mid), status))
-    conn.commit()
-    body = client.get("/orders/inbox").get_data(as_text=True)
-    shown = re.findall(r'<textarea[^>]*id="inbox-copy-\d+"[^>]*>([^<]*)</textarea>', body)
-    assert shown == ["Текст для waits"] and body.count("data-copy=") == 1 and body.count("Текст клиенту (отправьте сами)") == 1
-
-
-# --- 3: cannot be checked, the task skipped or the order closed: the caller's line is closed too ----------------------------------------
-
 def unknown_arrived_of_a_cancelled_order(conn, card, chat_row, monkeypatch):
     sender = Refusing(TimeoutError())
     sent, _note = arrived(conn, card, sender, monkeypatch, NOW)
@@ -269,12 +249,9 @@ def unknown_arrived_of_a_cancelled_order(conn, card, chat_row, monkeypatch):
 def test_an_unknown_arrived_of_a_cancelled_order_that_cannot_be_checked_closes_its_line(env, monkeypatch):
     conn, chat_row, card = env
     sender, token = unknown_arrived_of_a_cancelled_order(conn, card, chat_row, monkeypatch)
-    [line] = lines(conn)
-    assert line["status"] == "new" and line["message_id"].startswith(token + "-")
+    assert lines(conn) == []                                                                    # no line of «Входящие» (2026-12-25)
     assert settle(conn, sender, at(61)) == {"unknown": 1} and sender.sent == []
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == "Итог: проверить нельзя; заказ в «Отмена» — писать клиенту не нужно."
-    assert order_manager.new_count(conn) == 0
+    assert any("писать клиенту не нужно" in text for text, level in events(conn, card)) and order_manager.new_count(conn) == 0
 
 
 def test_closing_after_cannot_leaves_a_line_a_person_answered_another_order_and_the_alerts(env, monkeypatch):
@@ -301,9 +278,7 @@ def test_an_unknown_arrived_of_an_open_order_that_cannot_be_checked_keeps_its_li
     arrived(conn, card, sender, monkeypatch, NOW)
     conn.execute("UPDATE avito_chat SET history_ok = 0 WHERE id = ?", (chat_row,))
     conn.commit()
-    assert settle(conn, sender, at(61)) == {"unknown": 1}
-    [line] = lines(conn)
-    assert line["status"] == "new" and line["answer"] == ""
+    assert settle(conn, sender, at(61)) == {"unknown": 1} and lines(conn) == []                 # no line of «Входящие» (2026-12-25)
 
 
 def test_closing_the_line_after_cannot_never_breaks_the_verdict(env, monkeypatch):

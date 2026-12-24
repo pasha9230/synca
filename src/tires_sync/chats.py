@@ -875,20 +875,20 @@ def _keep_unsent(conn, chat: dict, token: str, now: str, why: str, text: str) ->
 
 
 def _alert_not_sent(conn, chat: dict, token: str, now: str, why: str, text: str, ending: str = "Отправьте вручную.") -> None:
-    """The minute's sync could not send it (nobody is on the page): a line of «Входящие» from «система», with the text to copy (as «можно
-    забирать» that did not go). Whatever happens to the line, the send is what it is."""
+    """The minute's sync could not send it (nobody is on the page). «Входящие» is removed (the owner 2026-12-25): a chat of an order has its
+    red record in the order's feed already (_not_delivered / _note_order) and its text in «Не дошло клиенту»; a chat without an order gets a
+    note of «Журнал». Never once it went meanwhile. Whatever happens to the note, the send is what it is."""
+    if chat["order_id"] and chat["order_id"] > 0:
+        return
     try:
-        from .order_manager import COPY_MARK
-        card = conn.execute("SELECT point_id, webmim_number FROM order_card WHERE id = ?", (chat["order_id"],)).fetchone() \
-            if chat["order_id"] and chat["order_id"] > 0 else None
-        where = "Заказ №%s" % (card[1] or chat["order_id"]) if card else "Чат Ч-%d" % chat["id"]
-        conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) SELECT ?,?,?,?,?,'new' "
-                     + NOT_SENT_MEANWHILE, ("send-%s-%s" % (token, re.sub(r"\D", "", now)), now, card[0] if card else None, SYSTEM,
-                      "%s: клиенту не отправлено — %s %s" % (where, why, ending) + (COPY_MARK + text if text else ""), token))
+        if conn.execute("SELECT 1 FROM chat_send_log WHERE token = ? AND status = 'sent'", (token,)).fetchone():
+            return
+        from .order_manager import journal
+        journal(conn, now, "Чат Ч-%d: клиенту не отправлено — %s %s" % (chat["id"], why, ending), level="red")
         conn.commit()
     except Exception:
         conn.rollback()
-        log.warning("the failed send %s to chat %s could not be put into «Входящие»", token, chat["id"])
+        log.warning("the failed send %s to chat %s could not be noted in «Журнал»", token, chat["id"])
 
 
 REFUSED_402_DUE = "avito402_due:"    # app_state: "<mark><account id>" -> when Avito refused a send with a 402 for the last time (RETRIES over)

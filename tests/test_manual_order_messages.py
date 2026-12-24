@@ -156,18 +156,23 @@ def test_a_chat_of_the_same_client_in_another_order_is_not_offered(tmp_path):
     assert "Найден чат" not in page(client, cid) and chats.get_chat(conn, tanya["id"])["order_id"] == tanya["order_id"]
 
 
-# ---- «можно забирать» that did not go: the text to copy in «Входящие» (the lead widened the fence 2026-10-21) --------------------------
+# ---- «можно забирать» that did not go: a red record of the order (since 2026-12-25; «Входящие» removed), the text waits in the card --
 
-def test_a_failed_arrival_message_leaves_its_text_to_copy_in_the_inbox(tmp_path):
+def red_notes(conn, card):
+    from tires_sync import orders as o
+    return [e["text"] for e in o.list_events(conn, card) if e["level"] == "red"]
+
+
+def test_a_failed_arrival_message_is_a_red_record_of_the_order_without_the_text(tmp_path):
     from test_order_manager import NOW as MNOW, card_at, setup as manager_setup
     from tires_sync import order_manager as mgr
     conn, pid, _ = manager_setup(tmp_path)
     tpl.add_template(conn, mgr.ARRIVED_TEMPLATE, "client", "Здравствуйте, {client_name}! Заказ №{order_no} можно забирать.")
     card = card_at(conn, pid, "at_point")
     ok, _said = mgr.tell_client_arrived(conn, card, None, MNOW, "бот")
-    [row] = mgr.list_inbox(conn)
-    assert not ok and "нет чата Авито" in row["text"] and "Текст клиенту" not in row["text"]
-    assert row["client_text"] and "Иван" in row["client_text"] and row["client_text"] not in row["text"]
+    [row] = [t for t in red_notes(conn, card) if "можно забирать" in t]
+    assert not ok and "нет чата Авито" in row and "Текст клиенту" not in row and "Иван" not in row
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0
 
 
 def test_a_failed_arrival_message_lacking_values_names_them_and_gives_no_text(tmp_path):
@@ -177,22 +182,7 @@ def test_a_failed_arrival_message_lacking_values_names_them_and_gives_no_text(tm
     tpl.add_template(conn, mgr.ARRIVED_TEMPLATE, "client", "Заказ №{order_no} ждёт вас, перемещение {transfer_number}.")
     card = card_at(conn, pid, "at_point")
     mgr.tell_client_arrived(conn, card, None, MNOW, "бот")
-    [row] = mgr.list_inbox(conn)
-    assert "не хватает" in row["text"] and row["client_text"] == ""
-
-
-def test_the_inbox_shows_the_text_with_a_copy_button(tmp_path):
-    app, client, tok, conn, tanya, ivan = ready(tmp_path)
-    from tires_sync import order_manager as mgr
-    pid = points.save_point(conn, {"name": "Гамма", "manager_name": "А", "channel": "vk"})
-    tpl.add_template(conn, mgr.ARRIVED_TEMPLATE, "client", "Здравствуйте, {client_name}! Заказ №{order_no} можно забирать.")
-    cid = make(client, tok, point_id=str(pid))
-    conn.execute("UPDATE order_card SET avito_chat = 'https://example.com/chat/1' WHERE id = ?", (cid,))   # typed, none bound: not «без чата»
-    conn.commit()
-    mgr.tell_client_arrived(conn, cid, None, "2026-10-13T12:00:00", "бот")
-    body = client.get("/orders/inbox").get_data(as_text=True)
-    m = re.search(r'<textarea[^>]*id="inbox-copy-(\d+)"[^>]*>([^<]*)</textarea>', body)
-    assert m and "Иван" in m.group(2) and 'data-copy="inbox-copy-%s"' % m.group(1) in body
+    assert any("не хватает" in t for t in red_notes(conn, card)) and mgr.new_count(conn) == 0
 
 
 def test_no_text_to_copy_when_it_may_have_reached_the_client(tmp_path, monkeypatch):
@@ -213,8 +203,8 @@ def test_no_text_to_copy_when_it_may_have_reached_the_client(tmp_path, monkeypat
     for deliver in (unknown, busy):
         card = card_at(conn, pid, "at_point")
         ok, _said = mgr.tell_client_arrived(conn, card, deliver, MNOW, "бот")
-        row = [r for r in mgr.list_inbox(conn) if r["text"].startswith("Заказ №%d:" % card)][0]
-        assert not ok and "повторно не отправляйте" in row["text"] and row["client_text"] == ""
+        row = [t for t in red_notes(conn, card) if "можно забирать" in t][0]
+        assert not ok and "повторно не отправляйте" in row and "Иван" not in row
 
 
 # ---- the review 2026-10-21 -------------------------------------------------------------------------------------------------------------

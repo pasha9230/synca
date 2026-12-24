@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import pytest
 
-from panel_helpers import post
 from test_mypoint import manager, press
 from test_vk_commands import _card, _stage, hook, ready, to_client, to_points
 from tires_sync import order_manager as mgr, order_report, orders
@@ -45,15 +44,8 @@ def test_issued_of_a_new_order_is_still_doubtful(tmp_path):
     fresh = orders.create_card(conn, dict(client_name="Пётр", point_id=pid, webmim_number="600600"), "2026-10-13T12:00:00", "o")
     hook(app, conn, "выдал 600600")
     assert orders.get_card(conn, fresh)["stage"]["code"] == "new"
-    assert mgr.list_inbox(conn)[0]["dispute"].startswith("слово «выдал» не подходит")
-
-
-def test_the_owner_confirms_a_doubtful_issued_of_a_moving_order(tmp_path):
-    app, client, tok, conn, pid, card = ready(tmp_path)
-    hook(app, conn, "выдал")                                                                   # no number: doubtful
-    item = mgr.list_inbox(conn)[0]
-    post(client, "/orders/inbox/%d/confirm" % item["id"], tok, order_no="5000100")
-    assert orders.get_card(conn, card)["stage"]["code"] == "done" and len(_past(conn, card)) == 1 and to_client(app) == []
+    [note] = [e for e in orders.list_events(conn, fresh) if e["text"].startswith("Спорная команда точки")]     # the order's feed (2026-12-25)
+    assert "слово «выдал» не подходит" in note["text"] and note["level"] == "yellow" and mgr.new_count(conn) == 0
 
 
 def test_my_point_shows_issued_for_an_order_on_its_way_and_closes_it(tmp_path):
