@@ -23,7 +23,7 @@
 <td class="nowrap"><a href="/orders/{{ c.id }}">№{{ c.id }}</a>{% if c.webmim_number %}<div class="small muted">MIM {{ c.webmim_number }}</div>{% endif %}</td>
 <td class="small">{% for i in c["items"] if i.qty|int > 0 %}{{ i.name }} — {{ i.qty }} шт{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
 <td><span class="badge {% if levels[r.state] == 'red' %}badge--err{% elif levels[r.state] == 'amber' %}badge--warn{% elif levels[r.state] == 'ok' %}badge--ok{% else %}badge--neutral{% endif %}">{{ r.name }}</span><div class="small muted">{{ hints[r.state] }}</div></td>
-<td class="small nowrap">{% if r.state == "mailed" %}письмо {{ r.letter_at|short_dt }}{% elif r.state in ("agreed", "pickup") %}забор {{ r.plan.return_date[8:10] }}.{{ r.plan.return_date[5:7] }}{% elif r.state == "taken" %}{{ r.plan.signed_at|short_dt }}{% else %}с {{ c.entered_at|short_dt }}{% endif %}</td></tr>{% endfor %}
+<td class="small nowrap">{% if r.state == "mailed" %}письмо {{ r.letter_at|short_dt }}{% elif r.state in ("agreed", "pickup") %}забор {{ r.plan.return_date|day }}{% elif r.state == "taken" %}{{ r.plan.signed_at|short_dt }}{% else %}с {{ c.entered_at|short_dt }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 <div class="card-body row" style="gap:var(--s-3,12px);flex-wrap:wrap">
 {% if asks and can_post("supplier_returns_agree") %}<form method="post" action="/supplier/returns/agree" id="agree-{{ g.point_id }}" class="row" style="gap:var(--s-2,8px);align-items:flex-end;flex-wrap:wrap" data-once data-agree-form><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="st" value="{{ st }}">
