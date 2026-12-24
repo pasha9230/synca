@@ -131,6 +131,11 @@ def _audit_text(entry: dict) -> str:
     if action == "term_saved":
         return "Условия поставщика: %s · %s · %s, с %s" % (d.get("brand_key", "?"), _pick(TERM_SEASONS, d.get("season")),
                                                            _pick(TERM_SIZES, d.get("size_class")), d.get("valid_from", "?"))
+    if action == "finance_import_link":
+        return "Повтор импорта: строка %s (%s, %s) → %s" % (d.get("line", "?"), d.get("day", "?"), d.get("size", "?"),
+                                                           "заказ %s" % d["order"] if d.get("order") else "такого заказа нет в панели")
+    if action == "finance_import_link_undo":
+        return "Повтор импорта: выбор по строке %s отменён" % d.get("row", "?")
     if action == "calc_terms_moved":
         return "Условия поставщика из «Юнит-экономики» перенесены в «Условия расчёта»: строк %s, записано %s" % (d.get("rows", "?"), d.get("written", "?"))
     if action == "sales_terms_recount":
