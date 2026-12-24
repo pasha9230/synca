@@ -940,7 +940,12 @@ _MORE_TEXTS = {
                                          "Почта для писем поставщику: адрес %s, менеджер MIM %s, копия себе — %s" % (
                                              _q(d.get("address") or "—"), _q(d.get("to") or "—"), "да" if d.get("cc_self") else "нет")),
     "supplier_mail_template": lambda d: "Шаблон письма поставщику «%s»: %s" % (_q(d.get("name")), {
-        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен"}.get(d.get("do"), _q(d.get("do")))),
+        "text": "изменён", "reset": "возвращён исходный текст", "on": "включён", "off": "выключен", "new": "создан",
+        "delete": "удалён"}.get(d.get("do"), _q(d.get("do")))),
+    "supplier_returns_schedule": lambda d: "Возвраты поставщику: черновики писем — %s (было: %s)" % (_q(d.get("to")), _q(d.get("from"))),
+    "supplier_returns_draft": lambda d: ("Возвраты поставщику: собран черновик письма по точке №%s, заказы %s" % (
+        d.get("point", ""), ", ".join("№%s" % i for i in d.get("orders") or [])) if d.get("do") == "make" else
+        "Возвраты поставщику: черновик письма №%s убран" % d.get("id", "")),
     "mail_book": lambda d: "Почта для писем поставщику: %s" % ({
         "sender_add": "добавлен ящик %s", "sender_save": "ящик %s изменён", "sender_on": "ящик %s включён", "sender_off": "ящик %s выключен",
         "sender_password_removed": "у ящика %s удалён пароль приложения"}.get(d.get("do"), "") % _q(d.get("address"))
@@ -964,7 +969,8 @@ _MORE_TEXTS = {
     "b2b_cash_driver": lambda d: "Водитель %s забрал у клиента %s %s ₽ (%s)" % (_q(d.get("driver")), _q(d.get("login")), d.get("amount", ""),
                                                                            d.get("day", "")),
     "supplier_mail_sent": lambda d: "Письмо поставщику «%s»%s%s: %s" % (
-        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else "",
+        _q(d.get("name")), " по заказу №%s" % _q(d.get("order")) if d.get("order") else (
+            " по заказам %s" % ", ".join("№%s" % i for i in d["orders"]) if d.get("orders") else ""),
         " (повтор)" if d.get("retry") else "", "отправлено" if d.get("ok") else "ошибка отправки"),
     "share_revoked": lambda d: "Подборка №%s отозвана" % _q(d.get("link")),
 }

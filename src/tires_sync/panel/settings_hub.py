@@ -119,8 +119,10 @@ ITEMS = (
      "автодействия автоматизация тик-так"),
     ("receipt", "orders", "Заказы", "Товарный чек", "/orders/settings/receipt", ("/orders/settings/receipt",), _money,
      "чек реквизиты продавца"),
-    ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/orders/templates/supplier", ("/orders/templates/supplier",), _supplier,
-     "письма поставщику заявка корректировка возврат шаблоны"),
+    ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/supplier/templates", (), _supplier,
+     "письма поставщику заявка корректировка возврат шаблоны свой шаблон новый"),
+    ("supplier_returns", "orders", "Поставщик", "Возвраты поставщику: расписание черновиков", "/supplier/returns#schedule", (), _supplier,
+     "возвраты поставщику черновик письма расписание раз в неделю согласование забор"),
     ("km_schedule", "orders", "Поставщик", "Списание КМ: расписание и отправка", "/orders/km?tab=schedule", (), _km,
      "маркировка км автофайл расписание отправка честный знак"),
     # --- «Товар и цены» ⚙ (цены и наценки Авито — вход из «Товар и цены», шаг 6; страницы те же) -----------------------------------
@@ -165,7 +167,7 @@ NOTES = {
     "templates": "тексты сообщений и лист ожидания", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
     "b2b_programs": "скидки уровней, KPI", "b2b_settings": "остатки словами, лимит долга", "reviews_ask": "когда и как просить отзыв",
     "stages": "этапы, ответственный по умолчанию, дежурный", "fields": "свои поля карточки", "tiktak": "что делать само при смене этапа",
-    "receipt": "реквизиты чека", "supplier_mail": "заявка, корректировка", "km_schedule": "автофайл и отправка",
+    "receipt": "реквизиты чека", "supplier_mail": "заявка, корректировка, свои шаблоны", "supplier_returns": "черновики писем о возвратах", "km_schedule": "автофайл и отправка",
     "avito_prices": "по каждому аккаунту: наценки, бренды, адреса, остатки", "brands": "сезоны, наценки брендов", "calc_terms": "бонусы и скидки поставщика", "channels": "Авито, сайт, бот, B2B",
     "categories": "шины и диски по каналам", "exclusions": "что не выгружать",
     "points_addr": "адреса и данные точек", "points_notify": "что и куда приходит точкам, что они видят",
@@ -223,6 +225,11 @@ def _endpoint(path: str) -> Optional[str]:
         return None
 
 
+# pages whose route checks a right itself (no item of the settings covers them any more): «Работа с поставщиком» (2026-12-24)
+GET_RIGHTS = {"supplier_mail_templates_page": "supplier", "supplier_mails_page": "supplier", "supplier_returns_page": "supplier",
+              "supplier_returns_draft_page": "supplier"}
+
+
 def opens(path: str) -> bool:
     """The person may open the page by GET: the same tables as common.check_access (the route may still check more)."""
     endpoint = _endpoint(path)
@@ -246,6 +253,9 @@ def allowed(href: str) -> bool:
     if not opens(href):
         return False
     path = href.split("#")[0].split("?")[0]
+    right = GET_RIGHTS.get(_endpoint(path) or "")
+    if right and not has_right(right):
+        return False
     best, extra = 0, None
     for item in ITEMS:
         for pattern in item[5]:

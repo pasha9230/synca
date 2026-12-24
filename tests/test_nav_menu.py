@@ -68,7 +68,7 @@ def test_the_administrator_sees_seven_sections_in_order(app):
     for gone in ("Организация", "Товар и фид", ">Аналитика<", ">Настройка<", ">Подключения<", ">Новый вид<", ">Уведомления<"):
         assert gone not in side, gone                     # «Уведомления» — the bell; «Подключения», «Новый вид» — in «Настройки (общие)»
     names = {key: [text for _, text, _ in links] for key, _, links in sections(html)}
-    assert names["orders"][:3] == ["Заказы", "Входящие", "Доставки"] and "Списание КМ" in names["orders"]
+    assert names["orders"][:3] == ["Заказы", "Входящие", "Доставки"] and "Работа с поставщиком" in names["orders"]
     assert names["goods"][:3] == ["Каталог", "Новые позиции", "Сопоставления"] and "Распродажи" in names["goods"]
     assert names["stock"] == ["Остатки по местам", "На ОТХ", "Наши точки"]
     assert names["money"][0] == "Касса и долги" and "Реклама" in names["money"] and "Выплаты точкам" in names["money"]
@@ -81,8 +81,9 @@ def test_every_address_of_the_former_menu_is_kept_and_opens(app):
         html = c.get("/").get_data(as_text=True)
         known = {e["href"].split("#", 1)[0] for e in nav_catalog.entries()}
     side = sidebar(html) + html[html.index('<div class="topbar">'):]
+    moved = {"/supplier-mail": "/supplier/mail"}           # «Работа с поставщиком» (2026-12-24): the former address leads to the new one
     for href in OLD_MENU:
-        assert 'href="%s"' % href in side or href in known, href
+        assert 'href="%s"' % href in side or href in known or moved.get(href) in known, href
         assert c.get(href).status_code in (200, 302), href
     for _, _, links in sections(html):                     # and every item of the new menu opens
         for href, text, _ in links:
@@ -91,7 +92,7 @@ def test_every_address_of_the_former_menu_is_kept_and_opens(app):
 
 def test_the_item_of_the_page_is_lit_and_only_it(app):
     c = owner(app)
-    for url, lit in (("/orders", "/orders"), ("/orders/inbox", "/orders/inbox"), ("/orders/km-mark", "/orders/km"),
+    for url, lit in (("/orders", "/orders"), ("/orders/inbox", "/orders/inbox"), ("/orders/km-mark", "/supplier"), ("/orders/km", "/supplier"), ("/supplier/returns", "/supplier"),
                      ("/finance/ledger", "/finance/money/dds"), ("/finance/money/card", "/finance/money/card"),
                      ("/economics/ads", "/economics/ads"), ("/prices/sale", "/prices/sale"), ("/connections/points", "/connections/points"),
                      ("/catalog/own-below", "/catalog/own-below")):

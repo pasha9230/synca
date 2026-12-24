@@ -83,4 +83,11 @@ def cards(conn, login: str, local: datetime, day: dict, app_author: str) -> List
             from .. import km_queue
             return km_queue.count(conn)                         # = len(queue): the ids only, not the lines of the orders
         card("km", "", _safe(km), "Ждут списания КМ", "коды маркировки проданных шин", "/orders/km")
+    if _may("supplier_returns"):
+        def returns():
+            from .. import supplier_returns
+            from .common import once
+            return once("supplier_returns_wait", lambda: supplier_returns.waiting_count(conn))
+        card("supplier_returns", "amber", _safe(returns), "Возвраты ждут письма", "согласовать с поставщиком возврат и забор",
+             "/supplier/returns?st=wait")
     return sorted(out, key=lambda c: ORDER[c["level"]])

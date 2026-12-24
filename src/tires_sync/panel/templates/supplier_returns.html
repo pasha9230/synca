@@ -1,0 +1,44 @@
+{# «Работа с поставщиком → Возвраты» (routes_supplier_work, supplier_returns; the owner 2026-12-24): the returns by point and their states,
+   the letter of a point (a draft, sent only by a person), «Согласовано на дату» / «Забрали», the schedule of the drafts. #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Возвраты поставщику · Tires Sync{% endblock %}
+{% block content %}
+{% set supplier_active = "returns" %}{% include "_supplier_tabs.html" %}
+<header class="page-head"><div><h1>Возвраты поставщику</h1><p class="sub">Шины на возврате (этапы «Согласование возврата» и «На возврат»): написать менеджеру MIM, согласовать дату забора, отметить, что забрали. Письмо по точке собирается черновиком само; уходит только после «Проверить и отправить».</p></div>
+<div class="actions"><a class="btn btn--secondary" href="#schedule">Расписание черновиков</a></div></header>
+{% if lacking %}<div class="flash flash--err" data-mail-lacking><div class="flash-text">Почта не настроена: не хватает — {{ lacking|join(", ") }} («Подключения → Почта», настраивает администратор). Без неё письмо не уйдёт.</div></div>{% endif %}
+{% if not template_on %}<p class="small text-err" data-returns-off>Шаблон «Возвраты точки» выключен во вкладке <a href="/supplier/templates#m-returns">«Шаблоны»</a>: письмо не отправится.</p>{% endif %}
+<nav class="tabs" aria-label="Состояние возврата" data-returns-states><a class="tab{% if not st %} is-active{% endif %}" href="/supplier/returns" style="min-height:44px;display:inline-flex;align-items:center">Все</a>{% for k, name in names.items() %}<a class="tab{% if st == k %} is-active{% endif %}" href="/supplier/returns?st={{ k }}" style="min-height:44px;display:inline-flex;align-items:center" data-state-count="{{ k }}">{{ name }} {{ totals[k] }}</a>{% endfor %}</nav>
+{% for g in groups %}{% set rows = g.rows if not st else g.rows|selectattr("state", "equalto", st)|list %}{% if rows %}
+{% set dr = drafts.get(g.point_id) %}{% set asks = g.counts.wait + g.counts.mailed %}{% set picks = g.counts.agreed + g.counts.pickup %}
+<section class="card" data-returns-point="{{ g.point_id }}" style="margin-bottom:var(--s-3,12px)"><div class="card-head" style="flex-wrap:wrap;gap:var(--s-2,8px)"><h3>{{ g.point }}</h3>
+<span class="sub">{% for k, name in names.items() %}{% if g.counts[k] %}{{ name|lower }}: {{ g.counts[k] }}{% if not loop.last %} · {% endif %}{% endif %}{% endfor %}</span>
+<div class="actions" style="margin-left:auto">{% if dr %}<a class="btn btn--primary btn--sm" href="/supplier/returns/drafts/{{ dr.id }}" data-draft="{{ dr.id }}" style="min-height:44px">Черновик письма готов — проверить и отправить</a>
+<form method="post" action="/supplier/returns/drafts/{{ dr.id }}/drop" data-once style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="st" value="{{ st }}"><button class="btn btn--secondary btn--sm" style="min-height:44px">Убрать черновик</button></form>
+{% elif asks and g.point_id %}<form method="post" action="/supplier/returns/draft" data-once style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="point" value="{{ g.point_id }}"><input type="hidden" name="st" value="{{ st }}"><button class="btn btn--primary btn--sm" data-make-draft style="min-height:44px">Собрать письмо поставщику</button></form>{% endif %}</div></div>
+<div class="table-x"><table class="table" data-returns-table><thead><tr><th></th><th>Заказ</th><th>Шины</th><th>Состояние</th><th>Когда</th></tr></thead><tbody>
+{% for r in rows %}{% set c = r.card %}<tr data-return="{{ c.id }}" data-state="{{ r.state }}">
+<td>{% if r.state in ("wait", "mailed") %}<input type="checkbox" name="order" value="{{ c.id }}" form="agree-{{ g.point_id }}" aria-label="Выбрать заказ №{{ c.id }}" style="width:24px;height:24px">{% elif r.state in ("agreed", "pickup") %}<input type="checkbox" name="order" value="{{ c.id }}" form="taken-{{ g.point_id }}" aria-label="Выбрать заказ №{{ c.id }}" style="width:24px;height:24px">{% endif %}</td>
+<td class="nowrap"><a href="/orders/{{ c.id }}">№{{ c.id }}</a>{% if c.webmim_number %}<div class="small muted">MIM {{ c.webmim_number }}</div>{% endif %}</td>
+<td class="small">{% for i in c["items"] if i.qty|int > 0 %}{{ i.name }} — {{ i.qty }} шт{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td><span class="badge {% if levels[r.state] == 'red' %}badge--err{% elif levels[r.state] == 'amber' %}badge--warn{% elif levels[r.state] == 'ok' %}badge--ok{% else %}badge--neutral{% endif %}">{{ r.name }}</span><div class="small muted">{{ hints[r.state] }}</div></td>
+<td class="small nowrap">{% if r.state == "mailed" %}письмо {{ r.letter_at|short_dt }}{% elif r.state in ("agreed", "pickup") %}забор {{ r.plan.return_date[8:10] }}.{{ r.plan.return_date[5:7] }}{% elif r.state == "taken" %}{{ r.plan.signed_at|short_dt }}{% else %}с {{ c.entered_at|short_dt }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="card-body row" style="gap:var(--s-3,12px);flex-wrap:wrap">
+{% if asks and can_post("supplier_returns_agree") %}<form method="post" action="/supplier/returns/agree" id="agree-{{ g.point_id }}" class="row" style="gap:var(--s-2,8px);align-items:flex-end;flex-wrap:wrap" data-once data-agree-form><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="st" value="{{ st }}">
+<label class="field"><span class="label">Поставщик согласовал забор на</span><input class="input" type="date" name="return_date" value="{{ pickup }}" min="{{ today }}" required style="min-height:44px"></label>
+<button class="btn btn--secondary" style="min-height:44px">Согласовано — для отмеченных</button></form>{% endif %}
+{% if picks and can_post("supplier_returns_taken") %}<form method="post" action="/supplier/returns/taken" id="taken-{{ g.point_id }}" data-once data-taken-form data-confirm-title="Поставщик забрал шины?" data-confirm="Отмеченные заказы перейдут в «Вернули поставщику» — как кнопка точки «Подписал акт и отдал»." data-confirm-ok="Забрали"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="st" value="{{ st }}"><button class="btn btn--secondary" style="min-height:44px">Забрали — для отмеченных</button></form>{% endif %}
+</div></section>{% endif %}
+{% else %}<section class="card"><div class="card-body muted" data-returns-empty>Возвратов поставщику сейчас нет.</div></section>{% endfor %}
+<section class="card" id="schedule" data-returns-schedule><div class="card-head"><h3>Расписание черновиков</h3><span class="sub">сейчас: {{ schedule_text }}{% if next_text %} · следующий: {{ next_text }}{% endif %}</span></div><div class="card-body stack">
+<p class="small muted" style="margin:0">По расписанию панель собирает черновик письма для каждой точки, где есть возвраты «Ждёт письма» (черновик появляется в течение часа после указанного времени). Сама письма не отправляет. Адресаты по умолчанию — как для писем по заказу: {{ defaults }}.</p>
+{% if can_post("supplier_returns_schedule") %}<form method="post" action="/supplier/returns/schedule" class="row" style="gap:var(--s-2,8px);align-items:flex-end;flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Как часто</span><select class="select" name="mode" style="min-height:44px">{% for k, v in modes.items() %}<option value="{{ k }}"{% if s.mode == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">День недели (раз в неделю)</span><select class="select" name="weekday" style="min-height:44px">{% for w in weekdays %}<option value="{{ loop.index0 }}"{% if s.weekday == loop.index0 %} selected{% endif %}>{{ w }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Каждые N дней</span><input class="input" type="number" name="days" min="1" max="{{ days_max }}" value="{{ s.days }}" style="min-height:44px;width:7em"></label>
+<label class="field"><span class="label">Время</span><input class="input" type="time" name="time" value="{{ s.time }}" required style="min-height:44px"></label>
+<button class="btn btn--primary" style="min-height:44px">Сохранить</button></form>{% endif %}
+</div></section>
+{% endblock %}
