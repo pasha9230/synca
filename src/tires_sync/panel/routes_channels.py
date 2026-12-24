@@ -17,7 +17,7 @@ import json
 from collections import Counter
 from datetime import date, timedelta
 
-from flask import Response, abort, flash, redirect, render_template, request
+from flask import Response, abort, current_app, flash, redirect, render_template, request
 
 from .. import account_brands, channel_feed, channels, connections, store
 from . import channel_brands_tab
@@ -385,14 +385,102 @@ def register(app) -> None:
         new["brands"] = off_now
         if channel == channels.B2B:
             new["brands_on"] = plus_now
-        if request.form.get("sec_list"):
-            sections = set(old.get("sections", set()))
-            if request.form.get("sec_tires") == "1":
-                sections.discard("tires")
-            else:
-                sections.add("tires")
-            new["sections"] = sections
+        extra = channels.get_extra(conn, channels.extra_of(channel)) if channels.extra_of(channel) is not None else None
+        sec = _form_sections(conn, channel, old, extra)
+        for block in ("sections", "cat_on", "wheel_brands", "wheel_radii"):
+            new[block] = set(sec.get(block, set()))
         return new
+
+    def _sec_keys(channel, extra):
+        """The sections of the supplier this channel's page switches (categories.CATEGORIES the channel can carry; the bot: no discs)."""
+        from .. import categories
+        bot = bool(extra) and extra.get("kind") == channels.BOT
+        return [c for c in categories.CATEGORIES if categories.channel_has(channel, c) and not (bot and c == "wheels")]
+
+    def _sections_view(conn, channel, off, extra, settings):
+        """([{key, name, hint, on, supplier_on}] of «Разделы поставщика», the discs' block or None): the same flags as «Категории товаров»."""
+        from .. import b2b_wheels, categories, wheel_channel
+        from ..settings_store import get_active
+        rows = []
+        for c in _sec_keys(channel, extra):
+            rows.append({"key": c, "name": categories.name(c), "hint": categories.CATEGORIES[c]["hint"],
+                         "on": bool(categories.channel_cell(off, channel, c)), "supplier_on": categories.supplier_on(conn, "wheels", 1)
+                         if c == "wheels" else any(categories.supplier_on(conn, c, s["id"]) for s in connections.list_suppliers(conn))})
+        if "wheels" not in _sec_keys(channel, extra):
+            return rows, None
+        discs = b2b_wheels.fresh(conn, current_app.config["UNLOAD_PATH"])
+        brands, radii = wheel_channel.brand_rows(conn, discs.values(), off)
+        view = {"brands": brands, "radii": radii, "unload": bool(discs), "no_price": [b["label"] for b in brands if not b["priced"] and b["count"]]}
+        account = channels.account_of(channel)
+        if account is not None:
+            view["addresses"] = len((get_active(conn)[1].get("wheel_accounts") or {}).get(str(account), []))
+            view["mirror"] = wheel_channel.mirrored(conn, account)
+        try:
+            view["count"] = wheel_channel.count(conn, channel, off, current_app.config["UNLOAD_PATH"], settings)
+        except Exception:                                   # noqa: BLE001 - the page opens all the same
+            view["count"] = None
+        return rows, view
+
+    def _form_sections(conn, channel, old, extra):
+        """The blocks «sections» / «cat_on» (categories.applied: one flag with «Категории товаров») and the discs' brands / diameters, as
+        the form left them; a switch not on the form, or left as it was, keeps its value (nothing rewritten)."""
+        from .. import categories, wheel_channel
+        new = {b: set(v) for b, v in old.items()}
+        if not request.form.get("sec_list"):
+            return new
+        ticked = set(request.form.getlist("sec_on"))
+        listed = set(request.form.getlist("sec_key"))
+        wanted = {}
+        for c in _sec_keys(channel, extra):
+            if c in listed and bool(categories.channel_cell(old, channel, c)) != (c in ticked):
+                wanted[c] = c in ticked
+        if wanted:
+            new = categories.applied(new, channel, wanted)
+        for block, key_name, on_name in ((wheel_channel.BRANDS, "wb_key", "wb_on"), (wheel_channel.RADII, "wr_key", "wr_on")):
+            keys = set(request.form.getlist(key_name))
+            if not keys:
+                continue
+            ticks = set(request.form.getlist(on_name))
+            values = set(new.get(block, set()))
+            for k in keys:
+                values.discard(k)
+                if k not in ticks:
+                    values.add(k)
+            new[block] = values
+        return new
+
+    def _sections_preview(conn, channel, old, new, settings):
+        """Lines of «было → станет» for the sections: a section switched, the discs' count (and the brands / diameters chosen)."""
+        from .. import categories, wheel_channel
+        lines, gone, came = [], 0, 0
+        for c in categories.CATEGORIES:
+            was, will = categories.channel_cell(old, channel, c), categories.channel_cell(new, channel, c)
+            if was is None or c == "wheels":
+                continue
+            if bool(was) != bool(will):
+                lines.append({"label": "Раздел «%s»" % categories.name(c), "was": "вкл" if was else "выкл", "will": "вкл" if will else "выкл"})
+        if categories.channel_cell(new, channel, "wheels") is None:
+            return lines, gone, came
+        changed = any(set(old.get(b, ())) != set(new.get(b, ())) for b in ("sections", categories.CAT_ON, wheel_channel.BRANDS, wheel_channel.RADII))
+        if not changed:
+            return lines, gone, came
+        path = current_app.config["UNLOAD_PATH"]
+        before, after = wheel_channel.count(conn, channel, old, path, settings), wheel_channel.count(conn, channel, new, path, settings)
+        narrowed = any(set(new.get(b, ())) - set(old.get(b, ())) for b in (wheel_channel.BRANDS, wheel_channel.RADII)) or (
+            categories.channel_cell(old, channel, "wheels") and not categories.channel_cell(new, channel, "wheels"))
+        if before != after or before is None or bool(categories.channel_cell(old, channel, "wheels")) != bool(categories.channel_cell(new, channel, "wheels")):
+            lines.append({"label": "Диски, позиций", "was": "?" if before is None else before, "will": "?" if after is None else after})
+            if before is not None and after is not None:
+                gone, came = max(0, before - after), max(0, after - before)
+            elif narrowed:                              # not counted (no fresh unload of discs): taking off still asks for the tick
+                gone = "?"
+        return lines, gone, came
+
+    def _extra_wheels(conn, row, settings):
+        """() → [(disc, price)] of an added channel's file (none while «Диски» is off there: the file of before)."""
+        from .. import wheel_channel
+        channel = channels.extra_key(row["id"])
+        return lambda: wheel_channel.for_channel(conn, channel, current_app.config["UNLOAD_PATH"], channel_feed.least(conn, row, settings))
 
     def _digest(*parts) -> str:
         return hashlib.sha256(json.dumps(parts, sort_keys=True, default=lambda v: sorted(v) if isinstance(v, set) else str(v))
@@ -484,7 +572,7 @@ def register(app) -> None:
         if tab == "feed" and extra is not None and parsed is not None:
             try:
                 feed_count = channel_feed.cached(conn, extra, settings, lambda: (_offers(parsed), _loads(conn, settings)[1],
-                                                                                 store.load_brand_map(conn)))[1]
+                                                                                 store.load_brand_map(conn)), _extra_wheels(conn, extra, settings))[1]
             except Exception:                                   # the page opens all the same
                 feed_count = None
         bview = None
@@ -533,13 +621,10 @@ def register(app) -> None:
         if tab == "terms":
             terms_rows, own_view = _terms_rows(conn, channel, settings, parsed, off, marks,
                                                channels.marks_on(conn, base, today) if channel == channels.B2B and base != "general" else None)
-        wheels = None
-        if channels.account_of(channel) == connections.PRIMARY_ACCOUNT:
-            from ..settings_store import get_active
-            wheels = len(get_active(conn)[1].get("wheel_accounts", {}).get(str(connections.PRIMARY_ACCOUNT), []))
+        sec_rows, wheel_view = (_sections_view(conn, channel, off, extra, settings) if tab == "terms" else ([], None))
         return render_template(
             "settings_channel.html", tab="channels", ctab=tab, is_b2b=channel == channels.B2B, terms_rows=terms_rows, own_view=own_view,
-            base=base, sections=channels.SECTIONS, tires_on="tires" not in off.get("sections", set()), wheels=wheels, key=_key_of(channel), channel=channel, name=_name(conn, channel),
+            base=base, sec_rows=sec_rows, wheel_view=wheel_view, key=_key_of(channel), channel=channel, name=_name(conn, channel),
             is_site=channel == channels.SITE, account_id=channels.account_of(channel), universe=universe, off=off, stored_off=stored_off,
             block_names=channels.BLOCK_NAMES, rows=_price_rows(settings, marks), all_delta=marks.get(channels.ALL, 0.0),
             seasons=channels.SEASONS, sizes=channels.SIZES, valid_from=valid_from, today=today,
@@ -655,6 +740,23 @@ def register(app) -> None:
             preview = {"error": perr, "big": True, "gone": "?"}             # not counted: switching off needs the tick all the same
         if preview is None and tab == "brands" and set(channels.own_on(conn, channel)) - set(new_own):
             preview = {"error": perr, "big": True, "gone": "?"}
+        if tab == "terms":                              # «Разделы поставщика» (2026-12-24): a section switched, the discs' count
+            try:
+                sec_lines, sec_gone, _sec_came = _sections_preview(conn, channel, stored_off, off, settings)
+            except Exception as err:                    # noqa: BLE001 - not counted: said so, saving is still possible
+                sec_lines, sec_gone = [{"label": "Разделы поставщика", "was": "?", "will": "не посчитано (%s)" % err}], 0
+            if sec_lines:
+                preview = dict(preview or {"error": perr})
+                preview["sections"] = sec_lines
+                off_now = any(l["will"] in ("выкл", 0) or l["will"] == "?" for l in sec_lines)
+                if sec_gone or (off_now and any(l["was"] not in (0, "выкл") for l in sec_lines)):
+                    preview["big"] = True
+                    if sec_gone == "?":
+                        preview["gone"] = "?"
+                    elif isinstance(preview.get("gone"), int):
+                        preview["gone"] += sec_gone
+                    elif "gone" not in preview:
+                        preview["gone"] = sec_gone or "?"
         do = request.form.get("do")
         if do != "save" or request.form.get("seen") != seen:
             return _render(conn, channel, page, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, base=base,
@@ -779,7 +881,7 @@ def register(app) -> None:
             if parsed is None:
                 abort(503)
             return _offers(parsed), ref, store.load_brand_map(conn)
-        body, _n = channel_feed.cached(conn, row, settings, load)
+        body, _n = channel_feed.cached(conn, row, settings, load, _extra_wheels(conn, row, settings))
         return Response(body, mimetype="application/xml")
 
     @app.route("/settings/channels/<key>/export", methods=["POST"])

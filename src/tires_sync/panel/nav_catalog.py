@@ -26,7 +26,8 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
 
 
 # the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
-SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/orders/templates/supplier": ("Письма поставщику",)}
+SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/supplier/templates": ("Письма поставщику",),
+               "/history": ("История",), "/history/ads": ("История",)}            # «Журнал» (the structure step 2, 2026-12-24)
 
 class Place(NamedTuple):
     key: str
@@ -84,6 +85,9 @@ def _km() -> bool:
     return has_right(("supplier", "oth_return"))
 
 
+SUPPLIER = "Заказы и доставка → Работа с поставщиком"
+
+
 def _handovers() -> bool:
     return can("chats") and can("orders", "edit")
 
@@ -139,15 +143,20 @@ PLACES: Tuple[Place, ...] = (
     Place("home", "page", "Главная", "/", "Меню", "home", _yes, "сводка обзор дня старт что сделать избранное закрепить"),
     Place("orders", "page", "Заказы", "/orders", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "заказы доска список воронка b2c b2b"),
-    Place("orders_inbox", "page", "Входящие заказы", "/orders/inbox", "Продажи → Заказы → Ещё", "orders", _orders,
-          "входящие заявки новые сайт бот"),
+    Place("orders_inbox", "page", "Вопросы точек и бота", "/orders/inbox", "Продажи и клиенты", "sales", _orders,   # the structure step 1
+          "вопросы точек менеджеры точек вк бот спорные команды выдал забрал не ушло клиенту не дошло отправьте вручную входящие",
+          ("Входящие", "Входящие заказы", "Входящие от менеджеров")),
     Place("orders_webmim", "page", "Сверка с WebMIM", "/orders/webmim", "Продажи → Заказы → Ещё", "orders", _orders,
           "сверка mim вебмим поставщик статусы"),
     Place("orders_deleted", "page", "Удалённые", "/deleted", "Продажи → Заказы → Ещё", "orders", _orders,
           "корзина удалённые восстановить"),
     Place("deliveries", "page", "Доставки", "/deliveries", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "доставка водитель рейс отвезти машина"),
-    Place("supplier_mail", "page", "Письма поставщику", "/supplier-mail", "Продажи", "orders", lambda: _orders() and _supplier(),
+    Place("supplier_work", "page", "Работа с поставщиком", "/supplier", "Заказы и доставка", "orders",
+          lambda: _orders() and (_km() or _supplier()), "поставщик mim списание км возвраты письма шаблоны регулярные задачи"),
+    Place("supplier_returns", "page", "Возвраты поставщику", "/supplier/returns", SUPPLIER + " → Возвраты", "orders",
+          lambda: _orders() and _supplier(), "возврат поставщику согласование забор письмо менеджеру mim черновик расписание отх"),
+    Place("supplier_mail", "page", "Письма поставщику", "/supplier/mail", SUPPLIER + " → Письма", "orders", lambda: _orders() and _supplier(),
           "письма почта поставщик журнал писем заявка gmail"),
     Place("chats", "page", "Чаты", "/chats", "Продажи", "sales", lambda: can("chats"), "чаты авито переписка сообщения бот точки"),
     Place("calls", "page", "Звонки", "/calls", "Продажи", "sales", lambda: can("calls"), "звонки телефон позвонить"),
@@ -173,7 +182,7 @@ PLACES: Tuple[Place, ...] = (
     Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы"),
     Place("alerts", "page", "Уведомления", "/alerts", "Колокольчик вверху", "team", lambda: can("alerts"),
           "уведомления тревоги колокольчик"),
-    Place("km", "page", "Списание КМ", "/orders/km", "Организация", "orders", lambda: _orders() and _km(),
+    Place("km", "page", "Списание КМ", "/orders/km", SUPPLIER + " → Списание КМ", "orders", lambda: _orders() and _km(),
           "маркировка коды км честный знак списание файлы"),
     Place("reviews", "page", "Отзывы", "/reviews", "Организация", "sales", _reviews, "отзывы репутация яндекс авито запрос отзыва"),
     Place("catalog", "page", "Каталог", "/catalog", "Товар и фид", "goods", lambda: can("catalog"), "каталог шины позиции товар остатки диски"),
@@ -228,7 +237,7 @@ PLACES: Tuple[Place, ...] = (
     Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN + " → Деление прибыли", "money", _finance, "файл расчёт выгрузка mim"),
     Place("ui_new", "page", "Внешний вид", "/ui-new", "Настройки (общие)", "general", lambda: can("setup"), "внешний вид стиль оформление",
           ("Новый вид",)),
-    Place("system_status", "page", "Состояние системы", "/history/system", "Настройки → История", "general", _yes,
+    Place("system_status", "page", "Состояние системы", "/history/system", "Настройки (общие) → Журнал", "general", _yes,
           "состояние системы сбой сбои ошибки журнал логи лог мониторинг работает ли что сломалось обмены сторож здоровье health"),
     Place("whatsnew", "page", "Что нового", "/whats-new", "Меню, внизу", "general", _yes, "новости обновления что нового тур"),
 )
@@ -239,12 +248,14 @@ PLACES: Tuple[Place, ...] = (
 # lit on (its own address always). An item stands in the menu when the person may open it (visible); an empty section is not drawn.
 # «Главная» is one link above the sections; «Настройки (общие)» and «Что нового» stand under them (base.html).
 SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], ...] = (
-    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("clients", "", "users", ()),
+    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("orders_inbox", "Вопросы точек", "inbox", ()),
+               ("clients", "", "users", ()),
                ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
                ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
-    ("orders", (("orders", "", "clipboard", ()), ("orders_inbox", "Входящие", "inbox", ()), ("deliveries", "", "send", ()),
-                ("orders_webmim", "", "refresh", ()), ("supplier_mail", "", "send", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
-                ("km", "", "check", ("/orders/km-mark",)), ("orders_deleted", "", "x-circle", ()))),
+    ("orders", (("orders", "", "clipboard", ()), ("deliveries", "", "send", ()),
+                ("orders_webmim", "", "refresh", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
+                ("supplier_work", "", "send", ("/orders/km", "/orders/km-mark", "/supplier-mail", "/orders/templates/supplier")),
+                ("orders_deleted", "", "x-circle", ()))),
     ("goods", (("catalog", "", "tire", ("/draft", "/publish")), ("new", "", "sparkle", ()), ("mappings", "", "link", ("/pairs",)),
                ("avito_prices", "", "plug", ()), ("act_prices_bulk", "Своя цена", "edit", ()), ("act_sale", "Распродажи", "arrow-down", ()),
                ("prices_changes", "", "arrow-up", ("/prices",)), ("own_below", "Ниже закупки", "warn", ()),

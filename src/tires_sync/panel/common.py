@@ -264,7 +264,7 @@ OPEN = frozenset({
     "market_intake",                                       # the prices of the competitors (routes_market): its own bearer token
     "channel_feed_public",                                 # the file of an added channel of «Каналы продаж» (its own token in the address)
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
-    "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.orders_quote",
+    "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.wheels", "site_api.orders_quote",
     "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",
     "site_api.order_patch", "site_api.clients_upsert",                                                    # the site of the shop (routes_site): its own bearer key
 })
@@ -327,7 +327,8 @@ for _section, _endpoints in {
               "orders_pipeline_add", "orders_pipeline_rename", "orders_pipeline_delete",     # «Воронки и этапы» (the owner 2026-12-01)
               "orders_templates_page", "orders_template_delete", "orders_template_samples", "orders_template_save",
               "orders_wait_autosend",                     # «Автоотправка предложений из листа ожидания»: the route lets the owner only
-              "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates"),
+              "orders_bot_answer_delete", "orders_bot_answer_toggle", "orders_bot_answer_add", "orders_report_rates",
+              "orders_bot_answers_page"),     # «Автоответы бота точкам» (⚙ «Продажи», 2026-12-24): as its forms
     "users": ("users_page", "users_invite", "users_role", "users_active", "users_invite_revoke",
               "users_login_reset", "users_login_reset_revoke",     # «Сбросить вход»: the owner only (EDIT of «Пользователи»)
               "users_shop_responsible",                 # «Ответственный за заказы клиентов» (shop_cart.RESPONSIBLE_KEY)
@@ -607,6 +608,15 @@ SECTION_OF.update(connections_mail_page="setup", connections_mail_check="setup",
                   orders_km_file_mail_page="orders", orders_km_file_mail="orders", supplier_mails_page="orders", supplier_mail_retry="orders")
 NEEDS.update(supplier_mail_template_save="supplier", supplier_mail_template_reset="supplier", supplier_mail_template_switch="supplier",
              order_supplier_mail_send="supplier", orders_km_file_mail="supplier", supplier_mail_retry="supplier")
+# «Работа с поставщиком» (routes_supplier_work, the owner 2026-12-24): the group of «Списание КМ», «Возвраты», «Письма», «Шаблоны»; the
+# former addresses lead to the new ones. «Возвраты» and the own templates: the owner and the partner («supplier»), never a point
+SECTION_OF.update(supplier_work_page="orders", supplier_returns_page="orders", supplier_returns_schedule="orders", supplier_returns_draft="orders",
+                  supplier_returns_draft_page="orders", supplier_returns_send="orders", supplier_returns_drop="orders",
+                  supplier_returns_agree="orders", supplier_returns_taken="orders", supplier_mail_templates_old="orders",
+                  supplier_mails_old="orders", supplier_mail_template_new="orders", supplier_mail_template_delete="orders")
+NEEDS.update(supplier_returns_schedule="supplier", supplier_returns_draft="supplier", supplier_returns_send="supplier",
+             supplier_returns_drop="supplier", supplier_returns_agree="supplier", supplier_returns_taken="supplier",
+             supplier_mail_template_new="supplier", supplier_mail_template_delete="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

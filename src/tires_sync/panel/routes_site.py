@@ -159,6 +159,19 @@ def points():
     return _get(lambda conn: jsonify(site_catalog.points(conn)))
 
 
+@api.route("/wheels")
+def wheels():
+    """The discs of the site (2026-12-24): empty until «Диски» is switched on for the site (off by default); then the discs of today's
+    fresh WebMIM unload the site's choice of brands and diameters lets through, from the site's «Минимальный остаток», priced by
+    «Общие настройки → Диски». Read-only: an order of a disc from the site is for later (the catalog of tyres is not touched)."""
+    def handle(conn):
+        from flask import current_app
+        from .. import wheel_channel
+        found = wheel_channel.for_channel(conn, "site", current_app.config["UNLOAD_PATH"], site_api.min_stock(conn))
+        return jsonify({"items": [wheel_channel.as_json(d, p) for d, p in sorted(found, key=lambda dp: dp[0].goods_id)]})
+    return _get(handle)
+
+
 @api.route("/orders/quote", methods=["POST"])
 def orders_quote():
     def handle(conn, data):

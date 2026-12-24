@@ -62,7 +62,17 @@ def register(app) -> None:
         pinned = {row["key"] for row in fav}
         return render_template("dashboard.html", d=d, day=day, mine=analytics.my_day(conn, login, local), todo=todo, fav=fav,
                                fav_max=favorites.MAX, fav_choice=[p for p in favorites.pinnable() if p.key not in pinned and p.key != "home"],
-                               full_dash=nav_catalog.visible(nav_catalog.BY_KEY["dashboard"]))
+                               full_dash=nav_catalog.visible(nav_catalog.BY_KEY["dashboard"]),
+                               journal=_journal_links())
+
+    def _journal_links():
+        """«Что произошло» on «Главная» (the owner 2026-12-24, the structure step 2): «Журнал» of «Настройки (общие)» and «Состояние
+        системы», each for who may open it (their rights as before); [(title, href)]."""
+        from . import nav_catalog, settings_hub
+        out = [("Что произошло", row["href"]) for row in settings_hub.of_section(settings_hub.GENERAL) if row["key"] == "history"]
+        if nav_catalog.visible(nav_catalog.BY_KEY["system_status"]):
+            out.append(("Состояние системы", "/history/system"))
+        return out
 
     @app.route("/favorites", methods=["POST"])
     @login_required

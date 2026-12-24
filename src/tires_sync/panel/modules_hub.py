@@ -163,7 +163,7 @@ def items(conn) -> List[dict]:
         if t["km"]:
             continue
         _row(rows, "smail:" + t["key"], g, "Письмо поставщику: %s" % t["name"], "выключено — такие письма не отправляются",
-             "/orders/templates/supplier#m-" + t["key"], t["enabled"], "supplier_mail_template_switch", sub="Поставщику")
+             "/supplier/templates#m-" + t["key"], t["enabled"], "supplier_mail_template_switch", sub="Поставщику")
     for name, title in nc.CHANNELS.items():
         _row(rows, "notify:" + name, g, "Уведомления в канал «%s»" % title, "новости панели уходят получателям этого канала",
              "/settings/notify/channels#ch-" + name, nc.get(conn, name)["on"], "settings_notify_channel_save", _owner, sub="Команде")

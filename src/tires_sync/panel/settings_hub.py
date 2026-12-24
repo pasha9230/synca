@@ -83,6 +83,11 @@ ITEMS = (
     # --- «Настройки (общие)» ----------------------------------------------------------------------------------------------------------
     ("general", GENERAL, None, "Компания", "/settings", ("=/settings",), _yes,
      "общие остатки отбор публикация порог остатка компания"),
+    # «Журнал» right under «Компания» (the owner 2026-12-24, the structure step 2; second, so «Настройки (общие)» of the
+    # menu and the tour still open «Компания»): what happened — who did what, the versions and the rollback, the state of
+    # the system; the former «История», the same pages and rights
+    ("history", GENERAL, None, "Журнал", _history_href, ("/history", "/points/history"), _yes,
+     "журнал история что произошло кто что сделал версии откат события позиций каталог по часам история точек состояние системы сбои"),
     ("users", GENERAL, None, "Пользователи", "/users", ("/users",), _yes,
      "сотрудники приглашение пароль сбросить вход выключить роль ответственный за заказы клиентов подпись в таблице имя основного входа"),
     ("roles", GENERAL, None, "Роли и права", "/settings/roles", ("/settings/roles",), _owner,
@@ -97,13 +102,13 @@ ITEMS = (
      "ключи пароли доступы авито webmim mim почта боты сайт telegram вк таблица openai"),
     ("modules", GENERAL, None, "Модули", "/settings/modules", ("/settings/modules",), _yes,
      "включатели тумблеры модули выключить включить переключатели"),
-    ("history", GENERAL, None, "История", _history_href, ("/history", "/points/history"), _yes,
-     "журнал версии откат события позиций каталог по часам история точек состояние системы сбой логи"),
     ("ui_new", GENERAL, None, "Внешний вид", "/ui-new", (), _yes,
      "внешний вид стиль оформление новый вид"),
     # --- «Продажи и клиенты» ⚙ --------------------------------------------------------------------------------------------------------
     ("templates", "sales", "Сообщения", "Шаблоны клиенту", "/orders/templates", ("/orders/templates",), _yes,
      "шаблоны сообщений тексты лист ожидания автосообщения"),
+    ("bot_answers", "sales", "Сообщения", "Автоответы бота точкам", "/orders/inbox/answers", ("/orders/inbox/answers",), _yes,
+     "автоответы бота точкам вк вопросы точек ответ сам слова входящие"),
     ("notify_channels", "sales", "Сообщения", "Каналы уведомлений", "/settings/notify/channels", ("/settings/notify/channels",), _setup,
      "каналы уведомлений telegram vk max whatsapp бот"),
     ("b2b_terms", "sales", "B2B-клиенты", "Условия по умолчанию", "/b2b/terms", ("/b2b/terms",), _yes,
@@ -123,8 +128,10 @@ ITEMS = (
      "автодействия автоматизация тик-так"),
     ("receipt", "orders", "Заказы", "Товарный чек", "/orders/settings/receipt", ("/orders/settings/receipt",), _money,
      "чек реквизиты продавца"),
-    ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/orders/templates/supplier", ("/orders/templates/supplier",), _supplier,
-     "письма поставщику заявка корректировка возврат шаблоны"),
+    ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/supplier/templates", (), _supplier,
+     "письма поставщику заявка корректировка возврат шаблоны свой шаблон новый"),
+    ("supplier_returns", "orders", "Поставщик", "Возвраты поставщику: расписание черновиков", "/supplier/returns#schedule", (), _supplier,
+     "возвраты поставщику черновик письма расписание раз в неделю согласование забор"),
     ("km_schedule", "orders", "Поставщик", "Списание КМ: расписание и отправка", "/orders/km?tab=schedule", (), _km,
      "маркировка км автофайл расписание отправка честный знак"),
     # --- «Товар и цены» ⚙ (цены и наценки Авито — вход из «Товар и цены», шаг 6; страницы те же) -----------------------------------
@@ -165,11 +172,11 @@ ITEMS = (
 NOTES = {
     "general": "остатки и отбор для фида", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
     "security": "журнал входов, сессии", "connections": "доступы и ключи: Авито, WebMIM, почта, боты, сайт", "modules": "все переключатели",
-    "history": "журнал и версии", "notifications": "кто что получает: сбои, заказы, мне, точкам", "ui_new": "вид панели",
-    "templates": "тексты сообщений и лист ожидания", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
+    "history": "что произошло: кто что сделал, версии и откат, состояние системы", "notifications": "кто что получает: сбои, заказы, мне, точкам", "ui_new": "вид панели",
+    "templates": "тексты сообщений и лист ожидания", "bot_answers": "бот ВК отвечает точкам сам по словам", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
     "b2b_programs": "скидки уровней, KPI", "b2b_settings": "остатки словами, лимит долга", "reviews_ask": "когда и как просить отзыв",
     "stages": "этапы, ответственный по умолчанию, дежурный", "fields": "свои поля карточки", "tiktak": "что делать само при смене этапа",
-    "receipt": "реквизиты чека", "supplier_mail": "заявка, корректировка", "km_schedule": "автофайл и отправка",
+    "receipt": "реквизиты чека", "supplier_mail": "заявка, корректировка, свои шаблоны", "supplier_returns": "черновики писем о возвратах", "km_schedule": "автофайл и отправка",
     "avito_prices": "по каждому аккаунту: наценки, бренды, адреса, остатки", "brands": "сезоны, наценки брендов", "calc_terms": "бонусы и скидки поставщика", "channels": "Авито, сайт, бот, B2B",
     "categories": "шины и диски по каналам", "exclusions": "что не выгружать",
     "points_addr": "адреса и данные точек", "points_notify": "что и куда приходит точкам, что они видят",
@@ -227,6 +234,11 @@ def _endpoint(path: str) -> Optional[str]:
         return None
 
 
+# pages whose route checks a right itself (no item of the settings covers them any more): «Работа с поставщиком» (2026-12-24)
+GET_RIGHTS = {"supplier_mail_templates_page": "supplier", "supplier_mails_page": "supplier", "supplier_returns_page": "supplier",
+              "supplier_returns_draft_page": "supplier"}
+
+
 def opens(path: str) -> bool:
     """The person may open the page by GET: the same tables as common.check_access (the route may still check more)."""
     endpoint = _endpoint(path)
@@ -250,6 +262,9 @@ def allowed(href: str) -> bool:
     if not opens(href):
         return False
     path = href.split("#")[0].split("?")[0]
+    right = GET_RIGHTS.get(_endpoint(path) or "")
+    if right and not has_right(right):
+        return False
     best, extra = 0, None
     for item in ITEMS:
         for pattern in item[5]:

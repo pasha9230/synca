@@ -88,7 +88,7 @@ def _choices(conn) -> dict:
             "cf_dates": [f for f in fields if f["kind"] == "date"], "task_kinds": tasks.kind_choices(conn), "task_to": tiktak.TASK_TO,
             "notify_to": tiktak.NOTIFY_TO, "staff": [{"login": u["login"], "name": panel_users.person_name(conn, u["login"])} for u in staff],
             "templates": templates.list_templates(conn), "audiences": templates.AUDIENCES, "variables": templates.VARIABLES,
-            "mails": [(t["key"], t["name"]) for t in supplier_mail.TEMPLATES], "staff_to": tiktak.STAFF_TO, "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
+            "mails": [(t["key"], t["name"]) for t in supplier_mail.order_listing(conn)], "staff_to": tiktak.STAFF_TO, "no_move": tiktak.NO_MOVE, "slots": SLOTS, "weekday_names": ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")}
 
 
 def _form_item(item: dict) -> dict:

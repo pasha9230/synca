@@ -22,7 +22,7 @@
 {% macro nav_item(it) -%}
 {%- set k = it.key -%}
 <a class="sb-link{% if it.gear %} sb-gear{% endif %}{% if it.on %} is-active{% endif %}{% if k == 'handovers' and nav.handovers_new %} is-lit{% endif %}" href="{{ it.href }}"{% if it.gear %} data-sb-gear{% endif %}
-{%- if k == "deliveries" %} data-deliveries-nav{% elif k == "supplier_mail" %} data-mim-mail-nav{% elif k == "handovers" %} data-handovers-nav{% elif k == "b2b" %} data-b2b-link{% elif k == "km" %} data-km-nav{% endif %}>{{ icon(it.icon) }}{{ it.title }}
+{%- if k == "deliveries" %} data-deliveries-nav{% elif k == "supplier_mail" %} data-mim-mail-nav{% elif k == "handovers" %} data-handovers-nav{% elif k == "b2b" %} data-b2b-link{% elif k in ("km", "supplier_work") %} data-km-nav{% endif %}>{{ icon(it.icon) }}{{ it.title }}
 {{- nav_count(k) }}</a>
 {%- endmacro -%}
 
