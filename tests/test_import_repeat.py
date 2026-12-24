@@ -72,7 +72,7 @@ def test_an_order_sold_in_the_import_is_not_counted_again_but_its_money_stays(ba
     before_sold, before_profit = panel_sold(conn)
     before_fee = order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"]
     add_import(conn, [{}])
-    assert import_link.repeats(conn)["sales"] == {a: "2026-11-26"}
+    assert import_link.repeats(conn)["sales"] == {a: {"2055516": "2026-11-26"}}
     sold, profit = panel_sold(conn)
     assert (before_sold, sold) == (8, 4) and profit == round(before_profit - 4000.0, 2)          # было → станет: 8 → 4 шины
     assert order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"] == before_fee - 4 * 75
@@ -87,7 +87,8 @@ def test_not_bought_and_paid_in_the_import_its_later_sale_counts_the_point_is_no
     a = make_order(conn, pid)
     give(conn, a)
     add_import(conn, [{"result": "Невыкуп", "sold": 0, "pay": 4}])
-    assert import_link.repeats(conn) == {"sales": {}, "fees": {a: "2026-11-26"}}
+    got = import_link.repeats(conn)
+    assert got["sales"] == {} and got["fees"] == {a: "2026-11-26"}
     assert panel_sold(conn)[0] == 4                                                                  # the sale counts
     assert order_report.build(conn, "2026-11-27", "2026-12-31")["fees"]["issue"] == 0               # no second issue fee
 
@@ -114,9 +115,36 @@ def test_two_orders_fit_the_owner_chooses_and_can_undo(base):
     assert import_link.links(conn)["tied"] == {} and panel_sold(conn)[0] == 8
 
 
-def test_another_size_or_sum_does_not_tie(base):
+def test_another_size_or_day_does_not_tie_another_count_waits_for_the_owner(base):
     _app, conn, pid = base
     a = make_order(conn, pid)
     give(conn, a)
-    add_import(conn, [{"size": "195/65R15"}, {"qty": 2}, {"sale": 1.0, "mim": 1.0}, {"day": "2026-11-25"}])
+    add_import(conn, [{"size": "195/65R15"}, {"day": "2026-11-25"}])
     assert import_link.links(conn)["tied"] == {} and import_link.links(conn)["open"] == []
+    add_import(conn, [{"qty": 3, "sale": 15000.0, "mim": 12000.0}])                        # «почти»: the pieces differ — never guessed
+    got = import_link.links(conn)
+    assert got["tied"] == {} and [(o["near"], [c["id"] for c in o["candidates"]]) for o in got["open"]] == [(True, [a])]
+
+
+def test_two_rows_of_one_size_sold_and_not_bought_tie_the_order_its_sale_is_not_left_out(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid)
+    give(conn, a)
+    add_import(conn, [{"qty": 2, "sale": 10000.0, "mim": 8000.0, "sold": 2, "pay": 2},
+                      {"qty": 2, "sale": 10000.0, "mim": 8000.0, "result": "Невыкуп", "sold": 0, "pay": 2}])
+    got = import_link.repeats(conn)
+    assert len(import_link.links(conn)["tied"]) == 2 and got["sales"] == {} and a in got["fees"]
+    assert panel_sold(conn)[0] == 4                                     # a mix: the sale stays (the owner decides), the point not paid twice
+
+
+def test_an_order_of_two_sizes_ties_both_rows_and_leaves_out_only_the_size_sold(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid)
+    orders.move_card(conn, a, stage(conn, "at_point"), "2026-11-27T10:00:00", "o")
+    orders.add_item(conn, a, goods_id="2", name="Ikon 195/65 R15", brand_key="ikon", season="winter", diameter=15, territory="1",
+                    qty=2, sale_unit=4000, supplier_price=3000, terms=None, fee_pct=0, promo_pct=0, now=MADE, author="o")
+    give(conn, a)
+    add_import(conn, [{}, {"size": "195/65R15", "qty": 2, "sale": 8000.0, "mim": 6000.0, "result": "Невыкуп", "sold": 0, "pay": 2}])
+    assert len(import_link.links(conn)["tied"]) == 2 and import_link.links(conn)["open"] == []
+    assert import_link.repeats(conn)["sales"] == {a: {"2055516": "2026-11-26"}}
+    assert panel_sold(conn)[0] == 2                                     # the R15 pair sold after the import counts, the R16 four do not

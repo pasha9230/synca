@@ -46,14 +46,14 @@ def _orders(conn, days: set) -> Dict[str, List[dict]]:
     from . import calc_terms
     if not days:
         return {}
-    lo, hi = min(days), max(days)
+    lo = min(days)
     out: Dict[str, List[dict]] = {}
     # only the orders a repeat can be about: a sale or an arrival of the point after the first day of the imports
     ids = {int(m) for (m,) in conn.execute("SELECT DISTINCT CAST(substr(note, 8) AS INTEGER) FROM sale WHERE source = 'order' AND note LIKE "
                                            "'Заказ №%' AND reversed_at IS NULL AND day > ?", (lo,))}
     ids |= {int(r[0]) for r in conn.execute("SELECT DISTINCT order_id FROM order_arrival")}
-    cards = [r for r in conn.execute("SELECT id, created_at, webmim_id, webmim_number FROM order_card WHERE substr(created_at, 1, 10) <= ? "
-                                     "AND substr(created_at, 1, 10) >= date(?, '-60 day')", (hi, lo)).fetchall() if int(r[0]) in ids]
+    cards = [r for r in conn.execute("SELECT id, created_at, webmim_id, webmim_number FROM order_card WHERE substr(created_at, 1, 10) >= "
+                                     "date(?, '-60 day')", (lo,)).fetchall() if int(r[0]) in ids]      # the day of the invoice decides
     for cid, created, wid, wnum in cards:
         day = calc_terms.order_day(conn, {"id": cid, "created_at": created, "webmim_id": wid, "webmim_number": wnum})
         if day not in days:
@@ -64,15 +64,18 @@ def _orders(conn, days: set) -> Dict[str, List[dict]]:
     return out
 
 
-def _fits(row: dict, order: dict) -> bool:
-    size = _size(row["size"]) or _size(row["model"])
-    if not size:
-        return False
+def _row_size(row: dict) -> str:
+    return _size(row["size"]) or _size(row["model"])
+
+
+def _sum_fits(rows: List[dict], order: dict, size: str) -> bool:
+    """The rows (one day, one size) are the order's tyres of that size: the same pieces and the sum of the sale or of MIM (±TOL)."""
     mine = [i for i in order["items"] if i["size"] == size]
-    if not mine or sum(i["qty"] for i in mine) != int(row["qty"] or 0):
+    if not mine or sum(i["qty"] for i in mine) != sum(int(r["qty"] or 0) for r in rows):
         return False
     sale, mim = sum(i["sale"] for i in mine), sum(i["mim"] for i in mine)
-    return abs(sale - float(row["sum_sale"] or 0)) <= TOL or abs(mim - float(row["sum_mim"] or 0)) <= TOL
+    return (abs(sale - sum(float(r["sum_sale"] or 0) for r in rows)) <= TOL
+            or abs(mim - sum(float(r["sum_mim"] or 0) for r in rows)) <= TOL)
 
 
 def _chosen(conn) -> Dict[int, Optional[int]]:
@@ -85,50 +88,97 @@ def _chosen(conn) -> Dict[int, Optional[int]]:
 
 
 def links(conn) -> dict:
-    """{"tied": {row id: order id}, "open": [{"row", "candidates": [{id, label}]}] («Требует решения»)}. A row the owner chose keeps the
-    choice; a row with exactly one order that fits and that no other row fits too is tied by itself; a row no order fits is not tied."""
+    """{"tied": {row id: order id}, "open": [{"row", "candidates": [{id, label}], "near": bool}] («Требует решения»), "rows"}.
+    One order may hold several rows: one per size, or the rows of one day and size that together are its tyres of that size (e.g. 2
+    «Продано» + 2 «Невыкуп»). A choice of the owner is kept. A group of rows (a day, a size) is tied by itself when exactly one order has
+    that size that day with the same pieces and sum, and no other group of that day and size claims it. Else, when orders of that day have
+    that size (the pieces or the sum differ, or two fit): «Требует решения» — never guessed. No order of that day has the size: not tied."""
     rows = _rows(conn)
     chosen = _chosen(conn)
-    by_day = _orders(conn, {r["day"] for r in rows if r["day"]})
-    fits: Dict[int, List[dict]] = {}
-    for r in rows:
-        if r["id"] in chosen:
-            continue
-        found = [o for o in by_day.get(r["day"], []) if _fits(r, o)]
-        if found:
-            fits[r["id"]] = found
-    taken = {o for o in chosen.values() if o is not None}
-    claims: Dict[int, int] = {}
-    for found in fits.values():
-        for o in found:
-            claims[o["id"]] = claims.get(o["id"], 0) + 1
-    tied = {rid: oid for rid, oid in chosen.items() if oid is not None}
-    open_rows = []
     by_id = {r["id"]: r for r in rows}
-    for rid, found in fits.items():
-        free = [o for o in found if o["id"] not in taken]
-        if len(free) == 1 and claims[free[0]["id"]] == 1:
-            tied[rid] = free[0]["id"]
-        elif free:
-            open_rows.append({"row": by_id[rid], "candidates": [{"id": o["id"], "label": o["label"]} for o in free]})
+    by_day = _orders(conn, {r["day"] for r in rows if r["day"]})
+    tied = {rid: oid for rid, oid in chosen.items() if oid is not None and rid in by_id}
+    taken = {(oid, _row_size(by_id[rid])) for rid, oid in tied.items()}
+    groups: Dict[tuple, List[dict]] = {}
+    for r in rows:
+        size = _row_size(r)
+        if r["id"] in chosen or not size or not r["day"]:
+            continue
+        groups.setdefault((r["batch_id"], r["day"], size), []).append(r)
+    plans = []
+    claims: Dict[tuple, int] = {}
+    for (_b, day, size), group in groups.items():
+        have = [o for o in by_day.get(day, []) if any(i["size"] == size for i in o["items"]) and (o["id"], size) not in taken]
+        fit = [o for o in have if _sum_fits(group, o, size)]
+        if not fit:
+            fit = [o for o in have if any(_sum_fits([r], o, size) for r in group)]   # one row of the group is the whole order
+        plans.append((group, size, have, fit))
+        for o in fit:
+            claims[(o["id"], size)] = claims.get((o["id"], size), 0) + 1
+    open_rows = []
+    for group, size, have, fit in plans:
+        if len(fit) == 1 and claims[(fit[0]["id"], size)] == 1:
+            whole = _sum_fits(group, fit[0], size)
+            for r in group:
+                if whole or _sum_fits([r], fit[0], size):
+                    tied[r["id"]] = fit[0]["id"]
+                elif have:
+                    open_rows.append({"row": r, "candidates": [{"id": o["id"], "label": o["label"]} for o in have], "near": True})
+            continue
+        for r in group:
+            if have:
+                open_rows.append({"row": r, "candidates": [{"id": o["id"], "label": o["label"]} for o in (fit or have)], "near": not fit})
+    open_rows.sort(key=lambda o: (o["row"]["day"], o["row"]["line"]))
     return {"tied": tied, "open": open_rows, "rows": by_id}
 
 
 def repeats(conn) -> dict:
-    """{"sales": {order: the last day of its import} — its sales after that day are counted already by the import (a row «Продано»);
-    "fees": {order: the day} — the point was paid for its tyres in the import (a row «Продано» or «платим точке» > 0)}."""
+    """`_repeats`, counted once per request of the panel (common.once; outside a request: afresh)."""
+    try:
+        from .panel.common import once
+    except Exception:                                    # noqa: BLE001 - no panel (a command): afresh
+        return _repeats(conn)
+    return once(("import_link.repeats", id(conn)), lambda: _repeats(conn))
+
+
+def _repeats(conn) -> dict:
+    """{"sales": {order: {size: the last day of its import}} — the order's sales of that size after that day are counted by the import
+    already (every row of the order and size is «Продано»; a mix of «Продано» and another result: the sale is not left out, the rows wait
+    in «Требует решения» as «почти»); "fees": {order: the day} — the point was paid for the order's tyres in the import (a row «Продано» or
+    «платим точке» > 0); the order of storage of a cancelled order (oth_storage) shares its fee mark; "taken": {order: (pieces, the day)}
+    — the tyres an order took from «На ОТХ» of such an order (order_item_oth): its issue of them is not paid again}."""
     got = links(conn)
-    sales: Dict[int, str] = {}
+    by_size: Dict[tuple, List[dict]] = {}
     fees: Dict[int, str] = {}
     for rid, oid in got["tied"].items():
         r = got["rows"].get(rid)
         if r is None:
             continue
-        if r["result"] == SOLD:
-            sales[oid] = max(sales.get(oid, ""), r["end"])
+        by_size.setdefault((oid, _row_size(r)), []).append(r)
         if r["result"] == SOLD or int(r["pay_qty"] or 0) > 0:
             fees[oid] = max(fees.get(oid, ""), r["end"])
-    return {"sales": sales, "fees": fees}
+    sales: Dict[int, Dict[str, str]] = {}
+    for (oid, size), found in by_size.items():
+        if size and all(r["result"] == SOLD for r in found):
+            sales.setdefault(oid, {})[size] = max(r["end"] for r in found)
+    try:
+        from . import oth_storage
+        for rec in oth_storage.record_ids(conn):
+            src = oth_storage.source_of(conn, rec)
+            if src in fees and rec not in fees:
+                fees[int(rec)] = fees[src]
+    except Exception:                                    # noqa: BLE001 - no records of storage
+        pass
+    taken: Dict[int, tuple] = {}
+    if fees:
+        ids = sorted(fees)
+        for at in range(0, len(ids), 500):
+            part = ids[at:at + 500]
+            for order_id, src, qty in conn.execute("SELECT order_id, from_order, SUM(qty) FROM order_item_oth WHERE undone_at = '' AND from_order IN (%s) "
+                                                   "GROUP BY order_id, from_order" % ",".join("?" * len(part)), part):
+                was = taken.get(int(order_id), (0, ""))
+                taken[int(order_id)] = (was[0] + int(qty or 0), max(was[1], fees[int(src)]))
+    return {"sales": sales, "fees": fees, "taken": taken}
 
 
 def order_of_note(note) -> Optional[int]:
@@ -137,7 +187,8 @@ def order_of_note(note) -> Optional[int]:
 
 
 def drop_sales(conn, rows: List[dict], found: Optional[dict] = None) -> List[dict]:
-    """The sale rows less those the import counted already (`repeats`: an order's sale after the last day of its import)."""
+    """The sale rows less those the import counted already (`repeats`: a sale of the order's size sold in the import, after its last day);
+    the order's other tyres (another size) count."""
     found = found if found is not None else repeats(conn)
     after = found["sales"]
     if not after:
@@ -145,10 +196,18 @@ def drop_sales(conn, rows: List[dict], found: Optional[dict] = None) -> List[dic
     out = []
     for r in rows:
         oid = order_of_note(r.get("note")) if r.get("source") == "order" else None
-        if oid is not None and oid in after and str(r["day"]) > after[oid]:
+        sizes = after.get(oid) if oid is not None else None
+        end = sizes.get(_size(r.get("name"))) if sizes else None
+        if end is not None and str(r["day"]) > end:
             continue
         out.append(r)
     return out
+
+
+def taken_repeat(found: dict, order_id: Optional[int], day: str) -> int:
+    """The tyres of this order's sale taken from «На ОТХ» of an order the import paid the point for already."""
+    got = found.get("taken", {}).get(order_id) if order_id is not None else None
+    return got[0] if got and str(day) > got[1] else 0
 
 
 def fee_repeat(found: dict, order_id: Optional[int], day: str) -> bool:

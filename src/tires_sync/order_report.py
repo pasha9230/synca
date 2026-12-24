@@ -312,6 +312,10 @@ def build(conn, start: str, end: str, point: str = "", handed_slice: str = "", h
             if import_link.fee_repeat(again, order_id, day):                            # the import paid the point for these tyres: the
                 got["issue"], got["issue_pieces"] = 0.0, 0                              # sale counts, the issue is not paid twice
                 mine["repeat"] = True
+            elif import_link.taken_repeat(again, order_id, day):                        # tyres taken from «На ОТХ» of such an order
+                got["issue"], got["issue_pieces"] = issue_fee(rates, by_point, key, day,
+                                                              max(0, pieces - import_link.taken_repeat(again, order_id, day)))
+                mine["repeat"] = True
             mine["issue"], mine["issue_pieces"], mine["oth"], mine["oth_pieces"] = got["issue"], got["issue_pieces"], got["oth"], got["oth_pieces"]
             mine["oth_sold"] = order_id in oth_sold
             if got["handoff_to"] is not None:
