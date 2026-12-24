@@ -159,6 +159,13 @@ def least_of(conn, channel: str, settings=None) -> int:
     return channel_feed.least(conn, row, settings) if row else 1
 
 
+def mirrored(conn, account_id: int) -> bool:
+    """An Avito account whose feed is someone else's file carried over (feed_mode «mirror»): no disc is ever added to it."""
+    from . import connections
+    row = connections.get_account(conn, account_id)
+    return bool(row) and row.get("feed_mode") == "mirror"
+
+
 def count(conn, channel: str, off: Dict[str, Set[str]], unload_path, settings=None) -> Optional[int]:
     """How many discs this channel carries with the blocks `off` (for «было → станет»; None: no fresh unload of discs to count by). An
     Avito account also needs its addresses of discs («Общие настройки → Диски») and the brand's «Публиковать» (or the disc's own «вкл»);
@@ -173,6 +180,8 @@ def count(conn, channel: str, off: Dict[str, Set[str]], unload_path, settings=No
     account = channels.account_of(channel)
     if account is None:
         return len(got)
+    if mirrored(conn, account):
+        return 0
     from .settings_store import get_active
     from .webmim import brand_key
     raw = get_active(conn)[1]

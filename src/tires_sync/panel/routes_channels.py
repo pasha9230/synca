@@ -483,6 +483,7 @@ def register(app) -> None:
         account = channels.account_of(channel)
         if account is not None:
             view["addresses"] = len((get_active(conn)[1].get("wheel_accounts") or {}).get(str(account), []))
+            view["mirror"] = wheel_channel.mirrored(conn, account)
         try:
             view["count"] = wheel_channel.count(conn, channel, off, current_app.config["UNLOAD_PATH"], settings)
         except Exception:                                   # noqa: BLE001 - the page opens all the same
@@ -534,10 +535,14 @@ def register(app) -> None:
             return lines, gone, came
         path = current_app.config["UNLOAD_PATH"]
         before, after = wheel_channel.count(conn, channel, old, path, settings), wheel_channel.count(conn, channel, new, path, settings)
-        if before != after or bool(categories.channel_cell(old, channel, "wheels")) != bool(categories.channel_cell(new, channel, "wheels")):
+        narrowed = any(set(new.get(b, ())) - set(old.get(b, ())) for b in (wheel_channel.BRANDS, wheel_channel.RADII)) or (
+            categories.channel_cell(old, channel, "wheels") and not categories.channel_cell(new, channel, "wheels"))
+        if before != after or before is None or bool(categories.channel_cell(old, channel, "wheels")) != bool(categories.channel_cell(new, channel, "wheels")):
             lines.append({"label": "Диски, позиций", "was": "?" if before is None else before, "will": "?" if after is None else after})
             if before is not None and after is not None:
                 gone, came = max(0, before - after), max(0, after - before)
+            elif narrowed:                              # not counted (no fresh unload of discs): taking off still asks for the tick
+                gone = "?"
         return lines, gone, came
 
     def _extra_wheels(conn, row, settings):
@@ -806,7 +811,9 @@ def register(app) -> None:
                 off_now = any(l["will"] in ("выкл", 0) or l["will"] == "?" for l in sec_lines)
                 if sec_gone or (off_now and any(l["was"] not in (0, "выкл") for l in sec_lines)):
                     preview["big"] = True
-                    if isinstance(preview.get("gone"), int):
+                    if sec_gone == "?":
+                        preview["gone"] = "?"
+                    elif isinstance(preview.get("gone"), int):
                         preview["gone"] += sec_gone
                     elif "gone" not in preview:
                         preview["gone"] = sec_gone or "?"

@@ -28,8 +28,8 @@ KINDS = photo_cache.KINDS
 
 
 def _wheels_here(conn, account_id: int) -> bool:
-    """Disc photos are served for an account that carries discs (the main one as before; another one once «Диски» is on there) or still
-    has a disc ad live (switched off: its photos stay until Avito takes the ads off)."""
+    """Disc photos are served for an account that carries discs: the main one as before, another one while «Диски» is on there (switched
+    off, its disc ads leave the feed in the same cycle)."""
     from .. import categories
     return account_id == connections.PRIMARY_ACCOUNT or categories.wheels_on(conn, account_id)
 

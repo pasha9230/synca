@@ -37,9 +37,16 @@ def _chan_off(conn, account_id):
         return {}
 
 
-def _config_digest(raw, min_stock, wheel_ids=None, choice=None):
+def _accounts(raw, account_id):
+    """The addresses of discs the digest of one account binds: only its own (another account's choice never holds this feed; for the
+    main account the very same as before — its key was the only one allowed). None: every account (the tests of before)."""
+    accounts = raw.get('wheel_accounts') or {}
+    return accounts if account_id is None else {k: v for k, v in accounts.items() if k == str(account_id)}
+
+
+def _config_digest(raw, min_stock, wheel_ids=None, choice=None, account_id=None):
     allowed = None if wheel_ids is None else {'1:w-' + gid for gid in wheel_ids}
-    data = {'pricing': raw.get('wheel_pricing') or {}, 'accounts': raw.get('wheel_accounts') or {}, 'own': {k: v for k, v in (raw.get('price_overrides') or {}).items() if k.startswith('1:w-') and (allowed is None or k in allowed)}, 'min_stock': min_stock}
+    data = {'pricing': raw.get('wheel_pricing') or {}, 'accounts': _accounts(raw, account_id), 'own': {k: v for k, v in (raw.get('price_overrides') or {}).items() if k.startswith('1:w-') and (allowed is None or k in allowed)}, 'min_stock': min_stock}
     manual = {k: v for k, v in (raw.get('overrides') or {}).items() if k.startswith('1:w-')}
     if manual:
         data['manual'] = manual
@@ -50,8 +57,8 @@ def _config_digest(raw, min_stock, wheel_ids=None, choice=None):
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _legacy_config_digest(raw, min_stock, choice=None):
-    data = {'pricing': raw.get('wheel_pricing') or {}, 'accounts': raw.get('wheel_accounts') or {}, 'min_stock': min_stock}
+def _legacy_config_digest(raw, min_stock, choice=None, account_id=None):
+    data = {'pricing': raw.get('wheel_pricing') or {}, 'accounts': _accounts(raw, account_id), 'min_stock': min_stock}
     if choice:
         data['channel'] = choice
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
@@ -119,10 +126,10 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
     snapshot = _snapshot(wheel_path, connections.supplier_territory(conn, 1, eff))
     if previous and snapshot is None:
         old_ids = previous_basis.get('wheel_ids')
-        matching = previous_basis.get('config_sha') == _config_digest(raw_settings, eff.min_stock, old_ids, choice)
+        matching = previous_basis.get('config_sha') == _config_digest(raw_settings, eff.min_stock, old_ids, choice, account['id'])
         legacy = ('wheel_ids' not in previous_basis and not any(k.startswith('1:w-') for k in manual) and not raw_settings.get('wheel_templates') and
                   not any(k.startswith('1:w-') for k in (raw_settings.get('price_overrides') or {})) and
-                  previous_basis.get('config_sha') == _legacy_config_digest(raw_settings, eff.min_stock, choice))
+                  previous_basis.get('config_sha') == _legacy_config_digest(raw_settings, eff.min_stock, choice, account['id']))
         if not (matching or legacy):
             raise ValueError('Настройки дисков изменились, а выгрузка МИМ недоступна: прежний фид сохранён до обновления выгрузки.')
     if not selected or (not (enabled or manual_on) and not previous):
@@ -156,7 +163,7 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
     unknown_previous = bool(previous) and len(previous_goods) != len(previous)
     if snapshot is None and unknown_previous and any(k.startswith('1:w-') for k in (raw_settings.get('price_overrides') or {})):
         raise ValueError('Нельзя проверить цены удерживаемых дисков: дождитесь выгрузки МИМ.')
-    basis = {'path': source_path, 'sha': source_sha, 'settings_version': settings_version, 'wheel_ids': previous_goods, 'config_sha': _config_digest(raw_settings, eff.min_stock, previous_goods, choice)}
+    basis = {'path': source_path, 'sha': source_sha, 'settings_version': settings_version, 'wheel_ids': previous_goods, 'config_sha': _config_digest(raw_settings, eff.min_stock, previous_goods, choice, account['id'])}
     stocks, codes, ads = {}, {}, []
     note = ''
     if snapshot is None:
@@ -165,7 +172,7 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
             # compatible only if none of these wheels now has an override.
             relevant = {'1:w-' + gid for gid in previous_goods}
             legacy_ok = ('wheel_ids' not in previous_basis and
-                         previous_basis.get('config_sha') == _legacy_config_digest(raw_settings, eff.min_stock, choice) and
+                         previous_basis.get('config_sha') == _legacy_config_digest(raw_settings, eff.min_stock, choice, account['id']) and
                          not relevant.intersection(raw_settings.get('price_overrides') or {}))
             if not legacy_ok:
                 raise ValueError('Настройки дисков изменились, а выгрузка МИМ недоступна: прежний фид сохранён до обновления выгрузки.')
@@ -227,7 +234,7 @@ def append_candidate(conn, account, folder, eff, identity, wheel_path):
             ads.extend(created)
     goods_ids = sorted({v[6:] for v in codes.values() if v.startswith('wheel:') and not v.startswith('wheel:wheel_')})
     basis['wheel_ids'] = goods_ids
-    basis['config_sha'] = _config_digest(raw_settings, eff.min_stock, goods_ids, choice)
+    basis['config_sha'] = _config_digest(raw_settings, eff.min_stock, goods_ids, choice, account['id'])
     path = folder / 'next' / 'avito_feed.xml'
     if not ads:
         # A tire-only candidate still needs evidence for a deliberate stock
@@ -302,7 +309,7 @@ def check_before_publish(conn, account, feed_path, feed_root, removal_count=None
         snapshot = _snapshot(candidate_basis.get('path'), connections.supplier_territory(conn, 1, current_eff))
         if (not snapshot or snapshot.snapshot_sha != candidate_basis.get('sha') or
                 candidate_basis.get('config_sha') != _config_digest(current, current_eff.min_stock, candidate_basis.get('wheel_ids'),
-                                                                    _choice(conn, account['id']))):
+                                                                    _choice(conn, account['id']), account['id'])):
             snapshot = None
         old_codes = (old_info or {}).get('codes') or {}
         candidate_ids = {ad.findtext('Id') for ad in wheels}
@@ -355,14 +362,14 @@ def check_before_publish(conn, account, feed_path, feed_root, removal_count=None
     version, raw = get_active(conn)
     current_eff = connections.effective_settings(conn, account['id'], active_settings(conn))
     choice = _choice(conn, account['id'])
-    digest_ok = basis.get('config_sha') == _config_digest(raw, current_eff.min_stock, basis.get('wheel_ids'), choice)
+    digest_ok = basis.get('config_sha') == _config_digest(raw, current_eff.min_stock, basis.get('wheel_ids'), choice, account['id'])
     if not digest_ok and 'wheel_ids' not in basis:
         old_codes = list(info.get('codes', {}).values())
         known = {code[6:] for code in old_codes if code.startswith('wheel:') and not code.startswith('wheel:wheel_')}
         own = {k for k in (raw.get('price_overrides') or {}) if k.startswith('1:w-')}
         safe_codes = len(known) == len(old_codes) or not own
         digest_ok = (safe_codes and not own.intersection({'1:w-' + gid for gid in known}) and
-                     basis.get('config_sha') == _legacy_config_digest(raw, current_eff.min_stock, choice))
+                     basis.get('config_sha') == _legacy_config_digest(raw, current_eff.min_stock, choice, account['id']))
     if not digest_ok or not basis.get('path'):
         raise PublishError('Настройки дисков изменились: фид нужно пересобрать.')
     try:
@@ -373,13 +380,14 @@ def check_before_publish(conn, account, feed_path, feed_root, removal_count=None
         raise PublishError('Выгрузка дисков изменилась: фид нужно пересобрать.')
     rules = raw.get('wheel_pricing', {})
     selected = set(raw.get('wheel_accounts', {}).get(str(account['id']), []))
+    chan_off = _chan_off(conn, account['id'])
     for ad in wheels:
         code = info.get('codes', {}).get(ad.findtext('Id'), '')
         gid = code[6:] if code.startswith('wheel:') else ''
         mode = (raw.get('overrides') or {}).get('1:w-' + gid)
         if mode == 'off' or (mode != 'on' and not rules.get(brand_key(ad.findtext('RimBrand') or ''), {}).get('enabled')):
             raise PublishError('Публикация диска или его бренда выключена либо настройка изменилась.')
-        if not wheel_channel.passes(_chan_off(conn, account['id']), brand=ad.findtext('RimBrand') or '', diameter=ad.findtext('RimDiameter') or ''):
+        if not wheel_channel.passes(chan_off, brand=ad.findtext('RimBrand') or '', diameter=ad.findtext('RimDiameter') or ''):
             raise PublishError('Бренд или диаметр диска снят с этого канала: фид нужно пересобрать.')
     rows = [a for a in connections.list_addresses(conn, account['id']) if a['address_id'] in selected]
     if len(rows) != len(selected):

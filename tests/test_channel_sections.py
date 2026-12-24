@@ -179,3 +179,13 @@ def test_the_file_of_an_added_channel_is_the_same_until_discs_are_switched_on(tm
     got = body(True)
     assert b"<Id>w-1</Id>" in got and b"<Id>w-2</Id>" not in got and b"<GoodsType>\xd0\x94\xd0\xb8\xd1\x81\xd0\xba\xd0\xb8</GoodsType>" in got
     assert b"example.test" not in got                                                 # the supplier's picture links never go out
+
+
+def test_another_accounts_disc_addresses_never_change_the_main_accounts_digest():
+    from tires_sync.wheel_runtime import _config_digest, _legacy_config_digest
+    base = {"wheel_pricing": RULES, "wheel_accounts": {"1": ["101"]}}
+    more = dict(base, wheel_accounts={"1": ["101"], "2": ["201"]})
+    assert _config_digest(base, 2, [], None, 1) == _config_digest(more, 2, [], None, 1) == _config_digest(base, 2, [])   # = before
+    assert _legacy_config_digest(more, 2, None, 1) == _legacy_config_digest(base, 2)
+    assert _config_digest(more, 2, [], None, 2) != _config_digest(base, 2, [], None, 2)
+    assert _config_digest(base, 2, [], {"brands": ["OTHER"], "radii": []}, 1) != _config_digest(base, 2, [], None, 1)
