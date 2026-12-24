@@ -8,7 +8,7 @@
 {% macro edit(href, title="Изменить") %}{% if may.get(href.split("#")[0]) %}<a class="btn btn--secondary btn--sm" href="{{ href }}">{{ title }}</a>{% endif %}{% endmacro %}
 {% macro yes(ok, on="да", off="нет") %}<span class="badge {{ 'badge--ok' if ok else 'badge--neutral' }}">{{ on if ok else off }}</span>{% endmacro %}
 
-<section class="card" data-notif="critical"><div class="card-head"><h3>Сбои и критичное</h3><span class="sub">Изменение закупки, фид не принят или остановлен, сбой выкладки или службы, поставщик не отвечает</span></div>
+<section class="card" data-notif="critical"><div class="card-head"><h3>Сбои и критичное</h3><span class="sub">Изменение закупки, фид не принят или остановлен, сбой выкладки или службы</span></div>
 <div class="card-body stack">
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span><b>Telegram, главный чат</b> («Подключения → Telegram → Уведомления о сбоях»): {% if tg_chat %}чат {{ tg_chat }}{% else %}чат не указан{% endif %} · бот {{ yes(tg_token, "задан", "не задан или не читается") }}{% if not tg_main_ok %} · <span class="text-err">в главный чат критичное не приходит</span>{% endif %}{% if tg_check %} · проверка: <span class="{{ 'text-ok' if tg_check.status.startswith('ok') else 'text-err' }}">{{ tg_check.status }}</span>{% endif %}</span>
 <span class="ml-auto">{{ edit("/connections/telegram") }}</span></div>
