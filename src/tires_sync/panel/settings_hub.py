@@ -81,10 +81,9 @@ def _history_href() -> str:                                 # without «Наст
 # a link to a setting on another page), the extra check, the words the search knows it by
 ITEMS = (
     # --- «Настройки (общие)» ----------------------------------------------------------------------------------------------------------
-    ("general", GENERAL, None, "Компания", "/settings", ("=/settings",), _yes,
-     "общие остатки отбор публикация порог остатка компания"),
-    # «Журнал» right under «Компания» (the owner 2026-12-24, the structure step 2; second, so «Настройки (общие)» of the
-    # menu and the tour still open «Компания»): what happened — who did what, the versions and the rollback, the state of
+    # no «Компания» (the structure step 4, 2026-12-24): the page held the feed's settings, not the company's — it is «Товар и цены ⚙ →
+    # Каналы и выгрузка → Остатки и публикация фида»; the only company data in the panel are the seller's details of «Товарный чек»
+    # «Журнал» (the owner 2026-12-24, the structure step 2; since step 4 the first page of «Настройки (общие)»): what happened — who did what, the versions and the rollback, the state of
     # the system; the former «История», the same pages and rights
     ("history", GENERAL, None, "Журнал", _history_href, ("/history", "/points/history"), _yes,
      "журнал история что произошло кто что сделал версии откат события позиций каталог по часам история точек состояние системы сбои"),
@@ -127,7 +126,7 @@ ITEMS = (
     ("tiktak", "orders", "Заказы", "Тик-Так (автодействия)", "/orders/settings/tiktak", ("/orders/settings/tiktak",), _yes,
      "автодействия автоматизация тик-так"),
     ("receipt", "orders", "Заказы", "Товарный чек", "/orders/settings/receipt", ("/orders/settings/receipt",), _money,
-     "чек реквизиты продавца"),
+     "чек реквизиты продавца компания инн адрес телефон"),   # the company's details (step 4: no page «Компания»)
     ("supplier_mail", "orders", "Поставщик", "Шаблоны писем поставщику", "/supplier/templates", (), _supplier,
      "письма поставщику заявка корректировка возврат шаблоны свой шаблон новый"),
     ("supplier_returns", "orders", "Поставщик", "Возвраты поставщику: расписание черновиков", "/supplier/returns#schedule", (), _supplier,
@@ -147,14 +146,19 @@ ITEMS = (
      "категории товаров поставщики каналы шины диски"),
     ("exclusions", "goods", "Каналы и выгрузка", "Исключения", "/settings/exclusions", ("/settings/exclusions",), _yes,
      "исключения не выгружать"),
+    # the former «Настройки (общие) → Компания» (the structure step 4, 2026-12-24): what it holds is the feed's — the same page and form
+    ("general", "goods", "Каналы и выгрузка", "Остатки и публикация фида", "/settings", ("=/settings",), _yes,
+     "общие компания остатки отбор публикация порог остатка минимальный остаток диаметр лимит новых срок размещения за 4 шт комплект"),
+    ("distribution", "goods", "Каналы и выгрузка", "Распределение по адресам Авито", "/settings#distribution", (), _yes,
+     "распределение по точкам по адресам авито по умолчанию проценты штуки остаток"),
     # --- «Склад и точки» ⚙ ------------------------------------------------------------------------------------------------------------
     ("points_addr", "stock", "Точки", "Наши точки: адреса", "/connections/points", (), _yes,
      "точки адреса наши точки шиномонтаж"),
     ("points_notify", "stock", "Точки", "Уведомления точек и что видят точки", "/settings/notify#points-notify", (), _orders,
      "уведомления точек что видят точки другие точки доход точек"),
-    ("distribution", "stock", "Точки", "Распределение по точкам", "/settings#distribution", (), _yes,
-     "распределение по точкам по умолчанию адреса"),
     # --- «Деньги и отчёты» ⚙ ----------------------------------------------------------------------------------------------------------
+    ("avito_costs", "money", "Деньги", "Расходы Авито (%)", "/economics/avito-costs", ("/economics/avito-costs",), _yes,   # step 4
+     "расходы авито комиссия авито реклама процент юнит экономика"),
     ("recipients", "money", "Деньги", "Получатели денег", "/finance/money/dds?v=opens#recipients", (), _finance,
      "кто получил получатель предоплата принять деньги партнёр водитель точка кошелёк"),
     ("money", "money", "Деньги", "Расчёты с точками", "/orders/settings/money", ("/orders/settings/money",), _money,
@@ -170,7 +174,7 @@ ITEMS = (
 
 # a line of what is inside, on the page of the ⚙ and «Все настройки разделов»
 NOTES = {
-    "general": "остатки и отбор для фида", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
+    "general": "порог остатка, публикация, комплекты «за 4 шт.», распределение по адресам", "avito_costs": "комиссия и реклама Авито для прибыли", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
     "security": "журнал входов, сессии", "connections": "доступы и ключи: Авито, WebMIM, почта, боты, сайт", "modules": "все переключатели",
     "history": "что произошло: кто что сделал, версии и откат, состояние системы", "notifications": "кто что получает: сбои, заказы, мне, точкам", "ui_new": "вид панели",
     "templates": "тексты сообщений и лист ожидания", "bot_answers": "бот ВК отвечает точкам сам по словам", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
@@ -180,7 +184,7 @@ NOTES = {
     "avito_prices": "по каждому аккаунту: наценки, бренды, адреса, остатки", "brands": "сезоны, наценки брендов", "calc_terms": "бонусы и скидки поставщика", "channels": "Авито, сайт, бот, B2B",
     "categories": "шины и диски по каналам", "exclusions": "что не выгружать",
     "points_addr": "адреса и данные точек", "points_notify": "что и куда приходит точкам, что они видят",
-    "distribution": "по умолчанию для новых заказов",
+    "distribution": "по умолчанию, если у кабинета Авито не задано своё",
     "recipients": "кто может принять оплату: участники, точки, водитель", "money": "ставки выплат точкам",
     "split_shares": "доли участников", "plan": "для Дашборда",
     "notify": "мои уведомления, утренняя сводка",

@@ -39,7 +39,7 @@ def test_overview_shows_totals_and_a_row_per_brand(tmp_path):
     assert "Юнит-экономика" in html and 'href="/economics/brand?brand=IKON%20TYRES"' in html
     laufenn = html.split("По брендам")[1].split("/economics/brand?brand=LAUFENN")[1].split("</tr>")[0]
     assert "не публикуется" in laufenn and "≈" not in laufenn                          # not in the feed and no terms or rule: no promise either
-    assert re.search(r"Прибыль на остатках", html) and "Условия" in html
+    assert re.search(r"Прибыль на остатках", html) and 'href="/economics/terms"' not in html   # step 4: no stub tab
 
 
 def test_the_position_money_follows_the_owners_formula(tmp_path):
@@ -82,8 +82,8 @@ def test_the_terms_page_points_to_the_one_table_and_has_no_upload_nor_apply_pric
     """The owner 2026-12-01: the terms are typed by hand in «Условия расчёта» only — the table upload and «Применить уценки к ценам»
     are gone (the brand percents are typed in «Бренды и наценки»); the rows the upload wrote stay and still count."""
     app, client, tok, conn = setup(tmp_path)
-    html = client.get("/economics/terms").get_data(as_text=True)
-    assert 'href="/settings/calc-terms"' in html and "Условия задаются в" in html
+    html = client.get("/economics/terms", follow_redirects=True).get_data(as_text=True)
+    assert 'href="/settings/calc-terms"' in html and "Условия поставщика (скидка, бонус, ЕЖ)" in html   # step 4: ⚙ «Расходы Авито»
     assert "/economics/terms/save" not in html and "/economics/terms/delete" not in html             # the old list and form are gone
     assert "/economics/terms/import" not in html and "/economics/terms/apply-pricing" not in html and "Таблица CSV" not in html
     assert "Применить уценки" not in html and "Загрузка и цены" not in html
@@ -107,7 +107,7 @@ def test_costs_of_avito_change_the_margin(tmp_path):
     html = client.get("/economics/brand?brand=IKON%20TYRES").get_data(as_text=True)
     assert "360" in html or "361" in html                                       # 700 - 7 % of 4850 (= 360.5)
     post(client, "/economics/params", tok, fee_pct="90", promo_pct="0")
-    assert "допустимо от 0 до 50" in client.get("/economics/terms").get_data(as_text=True)
+    assert "допустимо от 0 до 50" in client.get("/economics/terms", follow_redirects=True).get_data(as_text=True)
 
 
 def test_snapshots_record_one_row_per_brand_per_day_and_draw_a_series(tmp_path):
