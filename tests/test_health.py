@@ -88,7 +88,7 @@ def test_a_broken_base_is_fail_db_and_nothing_else(tmp_path, monkeypatch):
     def broken(conn, now):
         raise sqlite3.OperationalError("database is locked /var/lib/tires-sync/state.db")
 
-    monkeypatch.setattr(routes_health, "problems", broken)
+    monkeypatch.setattr(routes_health, "checks", broken)
     r = client.get("/health", headers=DETAILS)
     assert (r.status_code, r.get_data(as_text=True)) == (503, "fail db\n")
 

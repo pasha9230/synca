@@ -3,5 +3,6 @@
 {% if can("setup") %}<a href="/history"{% if htab == "log" %} class="is-active" aria-current="page"{% endif %}>Журнал и версии</a>{% endif %}
 <a href="/history/ads"{% if htab == "ads" %} class="is-active" aria-current="page"{% endif %}>События позиций</a>
 <a href="/history/catalog"{% if htab == "catalog" %} class="is-active" aria-current="page"{% endif %}>Каталог по часам</a>
+{% if can("users") %}<a href="/history/system"{% if htab == "system" %} class="is-active" aria-current="page"{% endif %}>Состояние системы</a>{% endif %}
 {% if can("users") %}<a href="/history/points"{% if htab == "points" %} class="is-active" aria-current="page"{% endif %}>Точки</a>{% endif %}
 </nav>
