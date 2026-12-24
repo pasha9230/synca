@@ -11,6 +11,8 @@ from tires_sync import (finance, finance_dash as fd, finance_ledger, finance_spl
 from test_finance_dash import db, labels, two_accounts
 from test_finance_split import NOW, do_import, setup
 
+GENERAL_EZH = False         # figures of the positions without a term before «ЕЖ для всех» (conftest.general_ezh_of_the_module)
+
 DEC = ("2026-12-01", "2026-12-07")
 N = [0]
 

@@ -535,7 +535,7 @@ class Pricer:
             self._terms = calc_terms.list_terms(self._conn)
             self._pricing = calc_terms.pricing_of(self._conn)
         term = calc_terms.pick(self._terms, offer.brand_key, season_of(offer), offer.diameter, self.day, self._pricing)
-        return float(term["supplier_counted"] + term["our_pct"]) if term else 0.0
+        return float(term["supplier_counted"] + term["our_pct"]) if term and not term.get("general") else 0.0   # the floor as before 2026-12-24
 
     def _load(self) -> None:
         from . import channels, connections, order_offers

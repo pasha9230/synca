@@ -65,7 +65,7 @@ def bonus(conn, card: dict, terms=None, pricing=None) -> dict:
         from .supplier_sale import is_hand, purchase_of       # a supplier's sale: no bonus of the brand (the owner 2026-12-10)
         clearance = purchase_of(pricing, item.get("goods_id"), day, buy, is_hand(item))[1]
         term = calc_terms.pick(terms, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"), day, pricing) if buy > 0 else None
-        reason = ("нет закупки" if buy <= 0 else "распродажа поставщика: без бонуса" if clearance else "нет условия" if term is None else
+        reason = ("нет закупки" if buy <= 0 else "распродажа поставщика: без бонуса" if clearance else "нет условия" if term is None or term.get("general") else
                   "скидка в цене MIM" if term["kind"] != calc_terms.BONUS else "«Поставщик %» пуст" if not term["supplier_counted"] else "")
         if reason:
             why[reason] = why.get(reason, 0) + 1
