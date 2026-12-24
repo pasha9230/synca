@@ -152,6 +152,9 @@ def _audit_text(entry: dict) -> str:
         return "Чат Ч-%s: ответственный по умолчанию — %s (ответственный аккаунта №%s)" % (d.get("chat", "?"), d.get("to", "?"), d.get("account", "?"))
     if action == "oth_detach":
         return "Заказ №%s на ОТХ: клиент №%s отвязан" % (d.get("order", "?"), d.get("client", "?"))
+    if action == "order_partial_take_rest":
+        return "Клиент забрал остаток: заказ №%s — %s → %s шт, заказ остатка №%s закрыт без продажи" % (
+            d.get("first", "?"), (d.get("было") or {}).get("first", "?"), (d.get("станет") or {}).get("first", "?"), d.get("rest", "?"))
     if action == "order_partial_issue":
         return "Заказ №%s: частичная выдача, остаток выделен в заказ №%s на ОТХ" % (d.get("order", "?"), d.get("rest", "?"))
     if action == "order_partial_arrive":
