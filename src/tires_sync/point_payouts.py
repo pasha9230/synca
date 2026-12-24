@@ -96,9 +96,15 @@ def items(conn, start: str, end: str, point_id: Optional[int] = None, report: Op
         counted |= {(key[1], e["item"]) for e in report["payouts"].get(key, []) if e["item"]}     # «order:N»
         counted |= {(key[1], p["item"]) for p in report["kpi"]["premiums"].get(key, [])}
 
+    from . import import_link
+    in_import = import_link.repeats(conn)["fees"]          # the orders the checked import paid the points for (import_link)
+
     def add(pid: int, item: str, day: str, total: float, **parts) -> None:
         seen.add((pid, item))
         mark = paid.get((pid, item))
+        if not total and mark and _parts(item)["order"] in in_import:
+            # the owner 2026-12-24 «списать»: paid in the checked import and once more in the panel — not owed, not held back either
+            return
         if not total and not mark and not parts.get("fixed"):          # a sum the office set to 0 stays in sight: it can be taken back
             return
         due, status = _status(total, mark)
