@@ -739,7 +739,9 @@ def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
         oid = order_report._order_id(note)
         if oid is not None and (oid not in first or day < first[oid]):
             first[oid] = day
-    ids = sorted(oid for oid, day in first.items() if start <= day <= end)
+    from . import import_link                       # counted by the checked import already (2026-12-24): not a second time
+    again = import_link.repeats(conn)["sales"]
+    ids = sorted(oid for oid, day in first.items() if start <= day <= end and not (oid in again and day > again[oid]))
     terms, pricing = calc_terms.list_terms(conn), calc_terms.pricing_of(conn)       # bonus or discount brand: calc_terms.counted
     out: List[Tuple[int, dict]] = []
     names = ("id", "webmim_id", "webmim_number", "created_at")

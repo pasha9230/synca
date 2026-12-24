@@ -9,7 +9,7 @@ import secrets
 
 from flask import abort, current_app, flash, redirect, render_template, request, session
 
-from .. import analytics_export, connections, economics, sales as sales_store, terms as terms_store
+from .. import analytics_export, connections, economics, import_link, sales as sales_store, terms as terms_store
 from ..settings_store import get_active
 from .common import author, get_conn, local_today, login_required, now_iso, safe_path
 from .routes_main import context
@@ -93,7 +93,7 @@ def register(app) -> None:
         pick = request.args.get("b", "")
         today = local_today()
         series = terms_store.snapshot_series(conn, pick, 30, today.isoformat())
-        fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat())
+        fact_rows = import_link.drop_sales(conn, sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat()))
         accounts = connections.list_feed_accounts(conn)
         return render_template(
             "economics.html", total=economics_view.summarize(rows), brands=brands, params=params, series=series, flt=flt,
@@ -107,7 +107,7 @@ def register(app) -> None:
 
     def brand_fact(conn, brand, today):
         """The sales of the brand in 30 days and per position: {goods_id: {pieces, margin}}."""
-        fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat(), brand)
+        fact_rows = import_link.drop_sales(conn, sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat(), brand))
         fact = {}
         for sale in fact_rows:
             item = fact.setdefault(sale["goods_id"], {"pieces": 0, "margin": 0.0})
@@ -137,7 +137,7 @@ def register(app) -> None:
         today = local_today()
         try:
             if key == "brands":
-                fact_rows = sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat())
+                fact_rows = import_link.drop_sales(conn, sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat()))
                 fact_by_brand = {r["key"]: r for r in sales_store.breakdown(fact_rows, "brand")}
                 return export_view.send(analytics_export.BRANDS,
                                         lambda fields: analytics_export.brand_rows(economics_view.by_brand(rows), fact_by_brand))
