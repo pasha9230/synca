@@ -280,7 +280,7 @@ def check_action(conn, raw: dict) -> dict:
     elif kind == "supplier_mail":
         from . import supplier_mail
         key = str(raw.get("mail") or "")
-        if key not in supplier_mail.BY_KEY:
+        if not supplier_mail.is_order_template(conn, key):
             raise TikTakError("Письмо поставщику: выберите шаблон письма.")
         out["mail"] = key
     elif kind == "set_field":
@@ -690,7 +690,7 @@ def describe_action(conn, action: dict) -> str:
                                                                               templates.get_template(conn, action["template"])["name"])
         if kind == "supplier_mail":
             from . import supplier_mail
-            return "письмо поставщику «%s»" % supplier_mail.BY_KEY[action["mail"]]["name"]
+            return "письмо поставщику «%s»" % supplier_mail.names(conn)[action["mail"]]
         if kind == "set_field":
             value = action["value"]
             if action["field"] == "std:reserve_until":
@@ -820,6 +820,8 @@ def _do(conn, item: dict, action: dict, card: dict, now: str, who: str, dry: boo
     if kind == "supplier_mail":
         from . import supplier_mail
         if dry:
+            if not supplier_mail.is_order_template(conn, action["mail"]):
+                return "error", "%s: шаблона письма больше нет (удалён)" % line
             if not supplier_mail.enabled(conn, action["mail"]):
                 return "skipped", "%s: шаблон письма выключен" % line
             got = supplier_mail.draft(conn, action["mail"], card, now)

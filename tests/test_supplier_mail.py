@@ -166,12 +166,12 @@ def test_only_the_administrator_sets_the_mail_a_partner_sends(tmp_path):
     assert partner.post("/connections/mail/senders", data={"csrf": "tok", "address": "x@example.com"}).status_code == 403
     assert partner.post("/connections/mail/defaults", data={"csrf": "tok", "purpose": "order"}).status_code == 403
     assert partner.get("/orders/%d/mim-mail" % cid).status_code == 200
-    assert partner.get("/supplier-mail").status_code == 200
+    assert partner.get("/supplier/mail").status_code == 200
     for role in ("viewer", "chats"):
         other, _ = person(app, role)
         assert other.get("/orders/%d/mim-mail" % cid).status_code == 403
         assert other.post("/orders/%d/mim-mail" % cid, data={"csrf": "tok", "key": "order", "subject": "a", "body": "b"}).status_code == 403
-        assert other.get("/supplier-mail").status_code == 403
+        assert other.get("/supplier/mail").status_code == 403
 
 
 # ---- sending ----------------------------------------------------------------------------------------------------------------------------
@@ -233,10 +233,10 @@ def test_a_failed_letter_is_kept_and_repeated(tmp_path, fake_smtp):
     post(client, "/orders/%d/mim-mail" % cid, tok, key="return", subject="Возврат", body="Прошу согласовать возврат.")
     row = mail.listing_mails(conn)[0]
     assert row["status"] == "error" and "ошибкой" in row["error"] and fake_smtp.sent == []
-    page = client.get("/supplier-mail?st=error").get_data(as_text=True)
+    page = client.get("/supplier/mail?st=error").get_data(as_text=True)
     assert "data-retry" in page and "Ошибка (1)" in page
     fake_smtp.fail = {}
-    post(client, "/supplier-mail/%d/retry" % row["id"], tok)
+    post(client, "/supplier/mail/%d/retry" % row["id"], tok)
     again = mail.get(conn, row["id"])
     assert again["status"] == "sent" and again["tries"] == 2 and fake_smtp.sent[0]["From"] == "shop@example.com"
     with pytest.raises(mail.MailError, match="уже отправлено"):
@@ -247,14 +247,14 @@ def test_the_templates_change_check_variables_and_reset(tmp_path):
     app, conn = app_mail(tmp_path)
     client = app.test_client()
     tok = login(client)
-    page = client.get("/orders/templates/supplier").get_data(as_text=True)
+    page = client.get("/supplier/templates").get_data(as_text=True)
     for name in ("Заявка на заказ", "Корректировка заказа", "Возврат / согласование возврата", "Вопрос по позиции", "Списание КМ"):
         assert name in page
     post(client, "/orders/templates/supplier", tok, key="order", subject="Заказ {order_label}", body="Позиции:\n{items_supplier}\n{nope}")
     assert mail.template(conn, "order")["subject"] == "Заявка на заказ {order_label}"            # an unknown variable: refused
     post(client, "/orders/templates/supplier", tok, key="order", subject="Заказ {order_label}", body="Позиции:\n{items_supplier}")
     assert mail.template(conn, "order")["changed"]
-    post(client, "/orders/templates/supplier/reset", tok, key="order")
+    post(client, "/supplier/templates/reset", tok, key="order")
     assert not mail.template(conn, "order")["changed"]
 
 
