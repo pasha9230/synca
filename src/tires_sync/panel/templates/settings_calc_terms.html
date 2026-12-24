@@ -5,8 +5,23 @@
 {% set tab = "calc_terms" %}{% include "_settings_head.html" %}
 {# «Условия расчёта» (calc_terms.py, the owner 2026-11-30): the one table of the terms; a save adds a version, nothing is changed nor deleted.
    By brand: «Действует сейчас», «Запланировано», «История» folded (the owner 2026-11-30) #}
-<p class="small" data-calc-terms-rule>Доходность = закупка MIM × (поставщик % + ЁЖ %) — для брендов с уценкой в «Брендах и наценках» (бонус). У брендов с наценкой скидка уже в цене MIM: считается только ЁЖ %. Если % бренда 0 или бренда нет в «Брендах и наценках» — как бонус. Точное условие (бренд + сезон / радиус) главнее общего. Действует с выбранной даты.{% if is_owner %} <a href="/settings/calc-terms/recount" data-terms-recount-link>Пересчитать продажи с 01.12 по этому правилу</a>{% endif %}</p>
+<p class="small" data-calc-terms-rule>Доходность = закупка MIM × (поставщик % + ЁЖ %) — для брендов с уценкой в «Брендах и наценках» (бонус). У брендов с наценкой скидка уже в цене MIM: считается только ЁЖ %. Если % бренда 0 или бренда нет в «Брендах и наценках» — как бонус. Точное условие (бренд + сезон / радиус) главнее общего. Действует с выбранной даты.{% if is_owner %} <a href="/settings/calc-terms/recount" data-terms-recount-link>Пересчитать продажи по этому правилу</a>{% endif %}</p>
 <p class="small muted" data-calc-terms-used>Где используется: доходность в карточке заказа, колонки «Условие ₽» / «ЕЖ ₽» Google-таблицы, Дашборд, «Отчёт за период», Юнит-экономика; Списание КМ — ожидаемый бонус (как «Условие ₽», без ЁЖ).</p>
+
+<section class="card" id="calc-terms-general" data-calc-general>
+<div class="card-head"><div><h3>ЕЖ для всех товаров: {% if general.pct is not none %}{{ general.pct|pct(2)|replace(",00", "") }} %{% else %}не задан{% endif %}</h3><span class="sub">Шины и диски любого бренда. Если у бренда нет своего условия — прибыль = продажа − закупка + ЕЖ, бонус 0 («бонус не задан»). У бренда можно задать своё условие: бонус и своё значение ЕЖ. Проверенный импорт и закрытые периоды не меняются.</span></div></div>
+<div class="card-body stack">
+{% if is_owner %}<form method="post" action="/settings/calc-terms/general" class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end" data-calc-general-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">ЕЖ, %</span><input class="input input--sm input--num" style="width:90px;min-height:44px" name="pct" inputmode="decimal" value="{{ general.pct if general.pct is not none else '' }}" required></label>
+<label class="field"><span class="label">Действует с</span><input class="input input--sm" type="date" style="width:150px;min-height:44px" name="valid_from" value="{{ today }}" required></label>
+<button class="btn btn--secondary" style="min-height:44px">Сохранить</button></form>
+<p class="small muted">Новое значение — новая версия, прежние остаются в истории. Уже записанные продажи не меняются сами: их пересчёт — «Пересчитать продажи» вверху (сначала «было → станет»).</p>{% endif %}
+<details data-calc-general-history><summary class="small" style="cursor:pointer;min-height:44px">История ЕЖ ({{ general.versions|length }})</summary>
+<div class="table-wrap"><table class="table table--plain"><thead><tr><th class="num">ЕЖ</th><th>Действует с</th><th>Кто и когда</th><th></th></tr></thead>
+<tbody>{% for v in general.versions %}<tr data-calc-general-version="{{ v.id }}"><td class="num">{{ v.pct|pct(2)|replace(",00", "") }} %</td><td>{{ v["from"]|day }}</td>
+<td class="small">{{ v.by }}{% if v.at %}, {{ v.at|short_dt }}{% endif %} · {{ {"current": "действует", "future": "запланировано", "old": "заменено", "undone": "отменено"}[v.state] }}</td>
+<td>{% if is_owner and v.state != "undone" and general.versions|selectattr("state", "ne", "undone")|list|length > 1 %}<form method="post" action="/settings/calc-terms/general/{{ v.id }}/undo" data-confirm-title="Отменить это значение ЕЖ?" data-confirm="{{ v.pct|pct(2)|replace(",00", "") }} % с {{ v['from']|day }} будет отменено, снова будет действовать прежнее значение." data-confirm-ok="Отменить"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm" style="min-height:44px">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>
+</div></section>
 
 <section class="card" id="calc-terms-new">
 <details{% if brand %} open{% endif %} data-calc-terms-add>
@@ -26,7 +41,7 @@
 </div></details></section>
 
 {% if missing %}<section class="card" id="calc-terms-missing" data-calc-missing>
-<div class="card-head"><div><h3>Позиции без условий поставщика</h3><span class="sub">Проданы за {{ missing_days }} дней или есть в фиде сейчас, но условия на сегодня нет: бонус и ЕЖ по ним не считаются (в карточке заказа, таблице, Дашборде, Юнит-экономике)</span></div></div>
+<div class="card-head"><div><h3>Позиции без условий поставщика</h3><span class="sub">Проданы за {{ missing_days }} дней или есть в фиде сейчас, но условия на сегодня нет: бонус по ним не считается, только общий ЕЖ (в карточке заказа, таблице, Дашборде, Юнит-экономике)</span></div></div>
 <div class="card-body"><div class="table-wrap"><table class="table table--plain">
 <thead><tr><th>Бренд</th><th>Сезон и радиус</th><th class="num">В фиде, позиций</th><th class="num">Продано, шин</th><th></th></tr></thead>
 <tbody>{% for m in missing %}<tr data-calc-missing-brand="{{ m.brand }}"><td><b>{{ m.label }}</b></td><td class="small">{{ m.sizes|join("; ") }}</td><td class="num">{{ m.feed }}</td><td class="num">{{ m.sold }}</td>

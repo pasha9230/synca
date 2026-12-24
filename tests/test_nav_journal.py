@@ -44,9 +44,9 @@ def inner_menu(html):
 
 def test_the_journal_stands_high_in_the_general_settings(app):
     c = owner(app)
-    html = c.get("/settings").get_data(as_text=True)
+    html = c.get("/history").get_data(as_text=True)
     links = re.findall(r'<a class="i[^"]*" href="([^"]+)"[^>]*>([^<]+)</a>', inner_menu(html))
-    assert links[:2] == [("/settings", "Компания"), ("/history", "Журнал")], links[:3]         # right under «Компания»
+    assert links[0] == ("/history", "Журнал"), links[:3]                  # step 4: the first (no «Компания»: the feed's page went to «Товар и цены ⚙»)
     assert "История" not in [t for _, t in links]
     page = c.get("/history").get_data(as_text=True)
     assert "<title>Журнал · Tires Sync" in page and '<a class="i on" href="/history" aria-current="page">Журнал</a>' in page

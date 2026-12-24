@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{% block title %}Настройки · Tires Sync{% endblock %}
+{% block title %}Остатки и публикация фида · Товар и цены ⚙ · Tires Sync{% endblock %}
 {% block content %}
 {% set tab = "general" %}{% include "_settings_head.html" %}
 {% if can_post("settings_draft") %}<form method="post" action="/settings/draft" class="stack-lg">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
@@ -34,7 +34,7 @@
 </div>
 </section>
 <section class="card" id="distribution">
-<div class="card-head"><h3>Распределение по точкам по умолчанию</h3></div>
+<div class="card-head"><h3>Распределение по адресам Авито по умолчанию</h3></div>
 <div class="card-body stack">
 <div class="seg"><label><input type="radio" name="point_mode" value="percent"{% if raw.point_mode == "percent" %} checked{% endif %}>В процентах</label><label><input type="radio" name="point_mode" value="count"{% if raw.point_mode == "count" %} checked{% endif %}>В штуках, с адресом «остаток»</label></div>
 <div class="grid-3">{% for point, value in raw.point_values.items() %}<label class="field"><span class="label">{{ point }}{% if point_names.get(point|string) %} · {{ point_names[point|string] }}{% endif %}</span><input class="input" name="pv|{{ point }}" value="{{ value }}"></label>{% endfor %}</div>

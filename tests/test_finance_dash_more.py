@@ -8,6 +8,8 @@ from tires_sync import finance_dash as fd, finance_dash_more as fm, finance_spli
 from test_finance import app_of
 from test_finance_dash import base, card, db
 
+GENERAL_EZH = False         # figures of the positions without a term before «ЕЖ для всех» (conftest.general_ezh_of_the_module)
+
 
 def _d(conn, **kw):
     return fd.dashboard(conn, "custom", "2026-11-30", "2026-11-16", "2026-11-30", visual=True, **kw)

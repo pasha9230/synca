@@ -15,6 +15,7 @@
 <p class="muted" style="margin:0 0 var(--s-2)">Звук и всплывающее уведомление браузера в панели — только ваши важные задачи («Позвонить…» и другие с пометкой «Важное»). Звенят в рабочее время (10:00–19:00 МСК) не чаще 2 раз в день, с перерывом не меньше 3 часов, пока задача открыта. О смене этапов заказов офис не оповещается.</p>
 <form method="post" action="/settings/notify/mine" class="row" style="gap:var(--s-3);align-items:center;flex-wrap:wrap" data-mine-notify><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label><input type="checkbox" name="sound" value="1"{% if mine.sound %} checked{% endif %}> Важные задачи: звук не чаще 2 раз в день</label>
+<label><input type="hidden" name="hot_form" value="1"><input type="checkbox" name="hot" value="1"{% if mine.hot %} checked{% endif %} data-hot-sound> Переданные клиенты (от точек и B2B): короткий звук сразу, пока панель открыта</label>
 <button class="btn btn--secondary btn--sm ml-auto">Сохранить</button></form></div></section>{% endif %}
 {% if states is defined %}{% include "_points_notify_block.html" %}{% endif %}
 {% endblock %}

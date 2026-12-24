@@ -294,7 +294,7 @@ for _section, _endpoints in {
                 "feed_update_page", "feed_update_confirm", "feed_update_fetch",
                 "history_ads", "history_catalog", "photos_feed", "photos_frame_action", "photos_generate", "photos_priority", "photos_queue_switch", "photos_ref", "photos_review", "photos_switch"),
     "analytics": ("economics_page", "economics_brand", "economics_params", "economics_sales", "economics_sale_add", "economics_sales_export",
-                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_funnel", "orders_report", "orders_settings_money",
+                  "economics_sale_new", "economics_sale_reverse", "economics_terms", "economics_avito_costs", "economics_funnel", "orders_report", "orders_settings_money",
                   "orders_report_export",
                   "ads_analytics_page"),        # «Аналитика рекламы» (the owner 2026-11-11): the owner and the partner, never a point
     "setup": ("draft", "draft_cancel", "draft_confirm", "catalog_review", "publish_result", "summary_toggle", "telegram_news_toggle",
@@ -553,6 +553,8 @@ NEEDS.update(settings_calc_terms_add="money")
 # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
 SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
 NEEDS.update(settings_calc_terms_recount="money")
+SECTION_OF.update(settings_calc_terms_general="orders", settings_calc_terms_general_undo="orders")   # «ЕЖ для всех товаров» (2026-12-24):
+NEEDS.update(settings_calc_terms_general="money", settings_calc_terms_general_undo="money")             # the owner only, as the recount
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
 # money right, as «Выплаты точкам»; each view checks the role (owner, partner) itself as well
 SECTION_OF.update(finance_page="analytics", finance_card_page="analytics", finance_expense_save="orders", finance_expense_delete="orders",

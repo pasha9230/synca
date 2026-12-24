@@ -42,4 +42,5 @@ def unit(price: float, sale: float, terms: Optional[dict], fee_pct: float = 0.0,
     out["margin_pct_price"] = round(100.0 * margin / price, 2) if price else 0.0
     out["margin_pct_sale"] = round(100.0 * margin / sale, 2) if sale else 0.0
     out["has_terms"] = terms is not None
+    out["general"] = bool(t.get("general"))          # only the general ЕЖ: «бонус не задан» (calc_terms.general_term, 2026-12-24)
     return out

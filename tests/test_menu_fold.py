@@ -37,7 +37,7 @@ def test_every_section_has_a_fold_button_tied_to_its_links(tmp_path):
 def test_the_section_of_the_current_page_is_marked_open(tmp_path):
     client = make_app(tmp_path).test_client()
     login(client)
-    for url, current in (("/feeds", ["goods"]), ("/settings", []), ("/analytics", ["money"]), ("/chats", ["sales"]), ("/stock", ["stock"])):
+    for url, current in (("/feeds", ["goods"]), ("/history", []), ("/settings", ["goods"]), ("/analytics", ["money"]), ("/chats", ["sales"]), ("/stock", ["stock"])):
         tags = section_tags(page(tmp_path, url, client))
         assert [k for k, tag in tags.items() if " data-current" in tag] == current, url   # «Настройки (общие)» is its own item, no section
 

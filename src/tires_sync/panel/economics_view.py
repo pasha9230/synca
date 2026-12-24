@@ -42,7 +42,7 @@ def positions(conn, effective, parsed, ref, day: str, params: Dict[str, float], 
             row = {"goods_id": offer.goods_id, "brand": offer.brand_key, "name": item["name"], "model": item["model"], "size": item["size"],
                    "diameter": offer.diameter, "season": season, "kind": item["kind"], "stock": offer.stock, "state": item["state"],
                    "reason": item["reason"], "scode": item["scode"], "car_type": item["car_type"], "supplier_price": offer.base_price,
-                   "sale": sale, "has_terms": found is not None, "unit": None, "set4": None}
+                   "sale": sale, "has_terms": found is not None and not found.get("general"), "unit": None, "set4": None}
             if sale is not None and offer.base_price > 0:
                 from ..supplier_sale import purchase_of            # a supplier's sale: its price is the purchase, no bonus (2026-12-10)
                 buy, clearance = purchase_of(pricing, offer.goods_id, day, offer.base_price)

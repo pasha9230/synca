@@ -5,7 +5,7 @@
 {% block content %}
 {# «Настройки → Общие → Пользователи» (the mockup 2, 2026-12-17): «Ответственный за заказы клиентов» on top, the tabs, the
    filters, the table; a row opens the card of the person (/users/u/<login>): the profile, the rights, the journal, the sign-ins, «Удалить» #}
-<header class="page-head"><div><div class="crumbs"><a href="/settings">Настройки</a>{{ icon("chev", "i-sm") }}<span>Общие</span></div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль администратора из настроек сервера остаётся аварийным входом.">?</span></h1>
+<header class="page-head"><div><div class="crumbs"><a href="{{ settings_hub().first or '/history' }}">Настройки</a>{{ icon("chev", "i-sm") }}<span>Общие</span></div><h1>Пользователи<span class="help-q" tabindex="0" data-tip="Кто входит в панель и что видит. Общий пароль администратора из настроек сервера остаётся аварийным входом.">?</span></h1>
 <p class="sub">{{ summary.active }} {{ plural(summary.active, "активный", "активных", "активных") }} · {{ summary.off }} {{ plural(summary.off, "выключен", "выключены", "выключены") }}{% if summary.invites %} · {{ summary.invites }} {{ plural(summary.invites, "приглашение ждёт", "приглашения ждут", "приглашений ждут") }}{% endif %}</p></div>
 <div class="page-actions row" style="gap:var(--s-2)"><a class="btn btn--secondary" href="/users/security">Безопасность и входы</a>{% if can_post("users_invite") %}<a class="btn btn--primary" href="/users?tab=invites#invite">+ Пригласить</a>{% endif %}</div></header>
 {% if link %}<section class="card card-body" style="margin-bottom:var(--s-4)"><h2>Ссылка-приглашение</h2>
