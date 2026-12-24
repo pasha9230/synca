@@ -115,6 +115,14 @@ def links(conn) -> dict:
     for (_b, day, size), group in groups.items():
         have = [o for o in by_day.get(day, []) if any(i["size"] == size for i in o["items"]) and (o["id"], size) not in taken]
         fit = [o for o in have if _sum_fits(group, o, size)]
+        if not fit and len(group) > 1:
+            # two orders of one size that day, one row each (e.g. 4 шт за 25 800 and 4 шт за 22 800 — the live base 2026-12-24): each row
+            # fits exactly one order and no two rows the same one — tied row by row
+            singles = [[o for o in have if _sum_fits([r], o, size)] for r in group]
+            if all(len(x) == 1 for x in singles) and len({x[0]["id"] for x in singles}) == len(group):
+                for r, x in zip(group, singles):
+                    tied[r["id"]] = x[0]["id"]
+                continue
         if not fit:
             fit = [o for o in have if any(_sum_fits([r], o, size) for r in group)]   # one row of the group is the whole order
         plans.append((group, size, have, fit))

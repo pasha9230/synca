@@ -165,3 +165,15 @@ def test_the_sizes_as_the_import_and_webmim_write_them_tyres_and_discs(base):
     assert len(import_link.links(conn)["tied"]) == 2
     assert import_link.repeats(conn)["sales"] == {a: {"2156516": "2026-11-26", "R16": "2026-11-26"}}
     assert panel_sold(conn)[0] == 0
+
+
+def test_two_orders_of_one_size_one_row_each_tie_row_by_row(base):
+    _app, conn, pid = base
+    a = make_order(conn, pid, sale=6450.0)
+    b = make_order(conn, pid, sale=5700.0, phone="+7 900 000 00 02")
+    give(conn, a)
+    give(conn, b)
+    add_import(conn, [{"sale": 25800.0, "mim": 1.0}, {"sale": 22800.0, "mim": 1.0}])
+    got = import_link.links(conn)
+    assert sorted(got["tied"].values()) == sorted([a, b]) and got["open"] == []
+    assert panel_sold(conn)[0] == 0
