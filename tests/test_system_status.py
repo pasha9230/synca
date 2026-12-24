@@ -66,7 +66,7 @@ def test_all_fine_now_and_the_exchanges_and_the_journal_on_real_data(tmp_path):
     app, c, _ = world(tmp_path)
     r = c.get("/history/system")
     html = r.get_data(as_text=True)
-    assert r.status_code == 200 and "Всё работает" in html and "Состояние системы" in html
+    assert r.status_code == 200 and "Сбоев: 1" in html and "Состояние системы" in html             # the paused Avito: as the home card
     assert "Часовой цикл обновления" in html and "последний раз 21.10 14:00 МСК" in html              # 11:00 UTC = 14:00 МСК
     assert "Чаты Авито читаются" in html and "последний раз 21.10 14:50 МСК" in html                  # synced_at is Moscow time already
     assert "пауза до" in html and "HTTP 502" in html                                                   # the outside service in a pause
@@ -79,7 +79,7 @@ def test_all_fine_now_and_the_exchanges_and_the_journal_on_real_data(tmp_path):
 def test_a_failure_is_shown_with_its_reason_and_since_when_and_written_once(tmp_path):
     app, c, clock = world(tmp_path, cycle="2026-10-21T09:00:00")                                       # 3 hours ago: over the 2 hours
     html = c.get("/history/system").get_data(as_text=True)
-    assert "Сбоев: 1" in html and "сбой с 21.10 14:00 МСК" in html and "последний раз 21.10 12:00" in html
+    assert "Сбоев: 2" in html and "сбой с 21.10 14:00 МСК" in html and "последний раз 21.10 12:00" in html
     c.get("/history/system")
     assert c.get("/health").status_code == 503
     fails = journal_rows(app, "health_fail")
@@ -92,7 +92,7 @@ def test_a_failure_is_shown_with_its_reason_and_since_when_and_written_once(tmp_
     oks = journal_rows(app, "health_ok")
     assert len(oks) == 1 and oks[0]["check"] == "cycle" and "снова работает" in oks[0]["text"]
     html = c.get("/history/system").get_data(as_text=True)
-    assert "Всё работает" in html and "Восстановлено" in html and len(journal_rows(app, "health_ok")) == 1
+    assert "Сбоев: 1" in html and "Восстановлено" in html and len(journal_rows(app, "health_ok")) == 1
 
 
 def test_the_watchdog_answer_is_unchanged(tmp_path):

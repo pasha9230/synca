@@ -68,7 +68,11 @@ def checks(conn, utc_now: datetime) -> List[dict]:
                 published = datetime.utcfromtimestamp(path.stat().st_mtime)
             except OSError:
                 published = None
-            found.append(dict(_check("feed", "Фид для Авито «%s» обновляется" % connections.display_name(conn, account["id"]),
+            try:
+                name = connections.display_name(conn, account["id"])
+            except Exception:                                   # noqa: BLE001 - a broken name never turns /health into 500
+                name = "ID %s" % account["id"]
+            found.append(dict(_check("feed", "Фид для Авито «%s» обновляется" % name,
                                      published, utc_now, FEED_MAX, "файл фида"), account=account["id"]))
     accounts = [a["id"] for a in connections.list_chat_accounts(conn)]
     if accounts:

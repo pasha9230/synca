@@ -36,7 +36,7 @@ def register(app) -> None:
         only_fail = request.args.get("f") == "fail"
         chips = [{"label": label, "on": key == ("fail" if only_fail else ""), "url": "/history/system" + ("?f=" + key if key else "") + "#journal"}
                  for key, label in (("", "Все события"), ("fail", "Только сбои"))]
-        return render_template("system_status.html", lights=lights, red=sum(1 for x in lights if not x["ok"]),
+        return render_template("system_status.html", lights=lights, red=sys_status.alarm_count(conn, utc_now),
                                exchanges=sys_status.exchanges(app, conn, utc_now), journal=sys_status.journal(conn, utc_now, only_fail),
                                chips=chips, only_fail=only_fail, days=sys_status.JOURNAL_DAYS,
                                checked=(utc_now + sys_status.MOSCOW).strftime("%d.%m %H:%M"))

@@ -46,6 +46,22 @@ def record(conn, lines: List[dict], utc_now: datetime) -> None:
     A busy base is never worth the answer: the turn is then written by the next look."""
     stamp = utc_now.isoformat(timespec="seconds")
     try:
+        busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute("PRAGMA busy_timeout = 1000")                  # the watchdog's /health never waits long for the cycle's lock
+    except sqlite3.Error:
+        busy = None
+    try:
+        _record(conn, lines, stamp)
+    finally:
+        if busy is not None:
+            try:
+                conn.execute("PRAGMA busy_timeout = %d" % int(busy))
+            except sqlite3.Error:
+                pass
+
+
+def _record(conn, lines: List[dict], stamp: str) -> None:
+    try:
         raw = store.get_state(conn, STATE_KEY)
         before = _load(raw)
         after = {}
@@ -65,11 +81,11 @@ def record(conn, lines: List[dict], utc_now: datetime) -> None:
         labels = {_key(line): line for line in lines}
         for key in sorted(set(after) - set(before)):
             line = labels[key]
-            store.write_audit(conn, stamp, "system", "health_fail", {"check": key, "text": "%s — сбой. %s" % (line["label"], line["reason"])})
+            _audit(conn, stamp, "health_fail", {"check": key, "text": "%s — сбой. %s" % (line["label"], line["reason"])})
         for key in sorted(set(before) - set(after)):
             line = labels.get(key)
             text = ("%s — снова работает" % line["label"]) if line else "Проверка «%s» больше не проводится" % key
-            store.write_audit(conn, stamp, "system", "health_ok", {"check": key, "text": text, "since": before[key]})
+            _audit(conn, stamp, "health_ok", {"check": key, "text": text, "since": before[key]})
         conn.commit()
     except sqlite3.Error:
         log.warning("the turns of the health checks were not written", exc_info=True)
@@ -81,6 +97,11 @@ def record(conn, lines: List[dict], utc_now: datetime) -> None:
 
 def _epoch(utc_now: datetime) -> float:
     return float(calendar.timegm(utc_now.timetuple()))
+
+
+def _audit(conn, stamp: str, action: str, detail: dict) -> None:
+    """A row of the journal in the same transaction as the state (store.write_audit commits each row)."""
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (stamp, "system", action, json.dumps(detail, ensure_ascii=False)))
 
 
 def _fmt(value: Optional[datetime]) -> str:
