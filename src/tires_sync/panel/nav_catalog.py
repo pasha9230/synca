@@ -26,7 +26,8 @@ MENU = {"home": "Главная", "sales": "Продажи и клиенты", "
 
 
 # the former names of the settings' places (the renamings of 2026-12-23, step 3): found by them, shown as «было: …»
-SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/supplier/templates": ("Письма поставщику",)}
+SETTING_OLD = {"/connections/points": ("Точки выдачи",), "/settings": ("Общие",), "/supplier/templates": ("Письма поставщику",),
+               "/history": ("История",), "/history/ads": ("История",)}            # «Журнал» (the structure step 2, 2026-12-24)
 
 class Place(NamedTuple):
     key: str
@@ -236,7 +237,7 @@ PLACES: Tuple[Place, ...] = (
     Place("money_file", "page", "Расчёт по файлу", "/finance/file", FIN + " → Деление прибыли", "money", _finance, "файл расчёт выгрузка mim"),
     Place("ui_new", "page", "Внешний вид", "/ui-new", "Настройки (общие)", "general", lambda: can("setup"), "внешний вид стиль оформление",
           ("Новый вид",)),
-    Place("system_status", "page", "Состояние системы", "/history/system", "Настройки → История", "general", _yes,
+    Place("system_status", "page", "Состояние системы", "/history/system", "Настройки (общие) → Журнал", "general", _yes,
           "состояние системы сбой сбои ошибки журнал логи лог мониторинг работает ли что сломалось обмены сторож здоровье health"),
     Place("whatsnew", "page", "Что нового", "/whats-new", "Меню, внизу", "general", _yes, "новости обновления что нового тур"),
 )

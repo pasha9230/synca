@@ -17,7 +17,7 @@ def test_the_item_is_not_in_the_sales_menu_and_the_block_is_inside_settings(tmp_
     app, owner, tok, conn, a, b, mine = env(tmp_path, view)
     page = owner.get("/orders").get_data(as_text=True)
     assert "Уведомления точек" not in _sales_menu(page) and 'href="/points/notify"' not in page
-    assert 'href="/settings"' in page and '>История</a>' not in re.search(r'<nav class="sb-group sb-under">.*?</nav>', page, re.S).group(0)
+    assert 'href="/settings"' in page and '>Журнал</a>' not in re.search(r'<nav class="sb-group sb-under">.*?</nav>', page, re.S).group(0)
     page = owner.get("/settings/notify").get_data(as_text=True)
     assert "data-points-notify-block" in page and 'data-notify-point="%d"' % a in page and "data-point-switches" in page
     assert "data-points-notify-link" not in page and "Утренняя сводка" in page
@@ -44,7 +44,7 @@ def test_the_history_tabs_are_under_the_settings_tabs(tmp_path, clock):
     for url, tab in (("/history", "Журнал и версии"), ("/history/ads", "События позиций"), ("/history/catalog", "Каталог по часам"),
                      ("/history/points", "Точки")):
         page = owner.get(url).get_data(as_text=True)
-        assert '<a class="i on" href="/history" aria-current="page">История</a>' in page, url
+        assert '<a class="i on" href="/history" aria-current="page">Журнал</a>' in page, url
         tabs = page[page.index("data-history-tabs"):]
         assert 'class="is-active" aria-current="page">%s</a>' % tab in tabs and "Уведомления точек" not in tabs, url
 
@@ -143,7 +143,7 @@ def test_only_the_office_with_the_money_right_sees_the_analytics(tmp_path, clock
 
 
 def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_open(tmp_path, clock):
-    """«События позиций» and «Каталог по часам» («Товар и фид»): the tab «История» is there and active and leads where the role may go;
+    """«События позиций» and «Каталог по часам» («Товар и фид»): the tab «Журнал» (the former «История») is there and active and leads where the role may go;
     «Журнал и версии» («Настройка») and «Точки» are not shown; the rights are as they were."""
     app, owner, tok, conn, a, b, mine = env(tmp_path)
     for login_, role in (("chatty", "chats"), ("vera", "viewer")):
@@ -152,7 +152,7 @@ def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_
         for url, tab in (("/history/ads", "События позиций"), ("/history/catalog", "Каталог по часам")):
             page = user.get(url).get_data(as_text=True)
             head = page[page.index('<nav class="snav"'):page.index("data-history-tabs")]       # the menu inside «Настройки» (2026-12-17)
-            assert '<a class="i on" href="/history/ads" aria-current="page">История</a>' in head, (role, url)
+            assert '<a class="i on" href="/history/ads" aria-current="page">Журнал</a>' in head, (role, url)
             assert 'href="/settings"' not in head and 'href="/settings/channels/general"' not in head and 'href="/settings/calc-terms"' not in head
             assert 'href="/settings/sections">Разделы</a>' in head, (role, url)       # «Уведомления»: «Задачи и команда» ⚙ since step 5
             tabs = page[page.index("data-history-tabs"):].split("</nav>")[0]
@@ -161,7 +161,7 @@ def test_the_chats_and_the_viewer_see_the_settings_head_of_the_history_they_may_
         page = user.get("/settings/notify").get_data(as_text=True)
         assert 'href="/history/ads">Общие</a>' in page, role                           # «Общие» of the head leads to what the role opens
     page = owner.get("/history/ads").get_data(as_text=True)
-    assert '<a class="i on" href="/history" aria-current="page">История</a>' in page and ">Журнал и версии</a>" in page
+    assert '<a class="i on" href="/history" aria-current="page">Журнал</a>' in page and ">Журнал и версии</a>" in page
 
 
 def test_a_send_to_another_city_counts_as_issued_in_the_metrics(tmp_path, clock):

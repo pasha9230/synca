@@ -83,18 +83,25 @@ ITEMS = (
     # --- «Настройки (общие)» ----------------------------------------------------------------------------------------------------------
     ("general", GENERAL, None, "Компания", "/settings", ("=/settings",), _yes,
      "общие остатки отбор публикация порог остатка компания"),
+    # «Журнал» right under «Компания» (the owner 2026-12-24, the structure step 2; second, so «Настройки (общие)» of the
+    # menu and the tour still open «Компания»): what happened — who did what, the versions and the rollback, the state of
+    # the system; the former «История», the same pages and rights
+    ("history", GENERAL, None, "Журнал", _history_href, ("/history", "/points/history"), _yes,
+     "журнал история что произошло кто что сделал версии откат события позиций каталог по часам история точек состояние системы сбои"),
     ("users", GENERAL, None, "Пользователи", "/users", ("/users",), _yes,
      "сотрудники приглашение пароль сбросить вход выключить роль ответственный за заказы клиентов подпись в таблице имя основного входа"),
     ("roles", GENERAL, None, "Роли и права", "/settings/roles", ("/settings/roles",), _owner,
      "права роль доступ функции галочки личные права"),
     ("security", GENERAL, None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
      "входы сессии пароль неверный пароль ip устройство завершить сессию"),
+    # «Уведомления» (the owner 2026-12-24, the structure step 3): who gets what — critical, orders, mine, points — on one page; each value
+    # is still set on its own page (⚙ «Продажи» → «Каналы уведомлений», ⚙ «Задачи» → «Уведомления», «Подключения → Telegram»)
+    ("notifications", GENERAL, None, "Уведомления", "/settings/notifications", ("=/settings/notifications",), _yes,
+     "уведомления кто что получает куда приходят сбои критичное telegram вк max колокольчик сторож чат администратора уведомления точек уведомления о сбоях каналы уведомлений мои уведомления"),
     ("connections", GENERAL, None, "Подключения", "/connections", (), _yes,
      "ключи пароли доступы авито webmim mim почта боты сайт telegram вк таблица openai"),
     ("modules", GENERAL, None, "Модули", "/settings/modules", ("/settings/modules",), _yes,
      "включатели тумблеры модули выключить включить переключатели"),
-    ("history", GENERAL, None, "История", _history_href, ("/history", "/points/history"), _yes,
-     "журнал версии откат события позиций каталог по часам история точек состояние системы сбой логи"),
     ("ui_new", GENERAL, None, "Внешний вид", "/ui-new", (), _yes,
      "внешний вид стиль оформление новый вид"),
     # --- «Продажи и клиенты» ⚙ --------------------------------------------------------------------------------------------------------
@@ -165,7 +172,7 @@ ITEMS = (
 NOTES = {
     "general": "остатки и отбор для фида", "users": "сотрудники, точки, клиенты B2B, водители", "roles": "что может каждая роль",
     "security": "журнал входов, сессии", "connections": "доступы и ключи: Авито, WebMIM, почта, боты, сайт", "modules": "все переключатели",
-    "history": "журнал и версии", "ui_new": "вид панели",
+    "history": "что произошло: кто что сделал, версии и откат, состояние системы", "notifications": "кто что получает: сбои, заказы, мне, точкам", "ui_new": "вид панели",
     "templates": "тексты сообщений и лист ожидания", "bot_answers": "бот ВК отвечает точкам сам по словам", "notify_channels": "Telegram, Max, ВКонтакте", "b2b_terms": "общие бренды и % клиентов",
     "b2b_programs": "скидки уровней, KPI", "b2b_settings": "остатки словами, лимит долга", "reviews_ask": "когда и как просить отзыв",
     "stages": "этапы, ответственный по умолчанию, дежурный", "fields": "свои поля карточки", "tiktak": "что делать само при смене этапа",
