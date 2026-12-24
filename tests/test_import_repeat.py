@@ -148,3 +148,20 @@ def test_an_order_of_two_sizes_ties_both_rows_and_leaves_out_only_the_size_sold(
     assert len(import_link.links(conn)["tied"]) == 2 and import_link.links(conn)["open"] == []
     assert import_link.repeats(conn)["sales"] == {a: {"2055516": "2026-11-26"}}
     assert panel_sold(conn)[0] == 2                                     # the R15 pair sold after the import counts, the R16 four do not
+
+
+def test_the_sizes_as_the_import_and_webmim_write_them_tyres_and_discs(base):
+    """The checked file writes «185/65/15» and a disc «R16»; WebMIM names «Ikon Tyres 185/65/15 T 92 …», a disc «… 6,5\\R16 5*139,7 …»."""
+    _app, conn, pid = base
+    a = make_order(conn, pid, qty=6, sale=6000.0, size="215/65/16")
+    conn.execute("UPDATE order_item SET name = 'VIATTI 215/65/16 T 98 Bosco Nordico' WHERE order_id = ?", (a,))
+    orders.move_card(conn, a, stage(conn, "at_point"), "2026-11-27T10:00:00", "o")
+    orders.add_item(conn, a, goods_id="d1", name="Magnetto Нива 4x4 16024 S AM 6,5\\R16 5*139,7 ET40 d98,1 silver", brand_key="magnetto",
+                    season="", diameter=16, territory="1", qty=4, sale_unit=2500, supplier_price=2539.35, terms=None, fee_pct=0, promo_pct=0,
+                    now=MADE, author="o")
+    give(conn, a)
+    add_import(conn, [{"size": "215/65/16", "qty": 6, "sale": 36000.0, "mim": 34809.12},
+                      {"size": "R16", "qty": 4, "sale": 10000.0, "mim": 10157.4}])
+    assert len(import_link.links(conn)["tied"]) == 2
+    assert import_link.repeats(conn)["sales"] == {a: {"2156516": "2026-11-26", "R16": "2026-11-26"}}
+    assert panel_sold(conn)[0] == 0

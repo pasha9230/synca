@@ -26,9 +26,14 @@ TOL = 1.0                                # ₽: the sum of the file and of the p
 
 
 def _size(text) -> str:
-    """«205/55 R16», «205/55R16 94V», «Nokian 205/55 R16» → «2055516» (width, profile, R); "" when none."""
-    m = re.search(r"(\d{3})\s*/\s*(\d{2})\s*Z?R?\s*-?\s*(\d{2}(?:[.,]5)?)", str(text or ""), re.I)
-    return "%s%s%s" % (m.group(1), m.group(2), m.group(3).replace(",", ".")) if m else ""
+    """The key of a size: a tyre «205/55 R16», «205/55R16 94V», «205/55/16» (the import and the names of WebMIM, 2026-12-24) → «2055516»;
+    a disc (no tyre size: «R16» of the import, «6,5\\R16 5*139,7» of a name) → «R16»; "" when none."""
+    text = str(text or "")
+    m = re.search(r"(\d{3})\s*/\s*(\d{2})\s*(?:/|Z?R)?\s*-?\s*(\d{2}(?:[.,]5)?)\b", text, re.I)
+    if m:
+        return "%s%s%s" % (m.group(1), m.group(2), m.group(3).replace(",", "."))
+    d = re.search(r"(?:^|[\s\\/])R\s?(\d{2})\b", text, re.I)
+    return "R%s" % d.group(1) if d else ""
 
 
 def _rows(conn) -> List[dict]:
