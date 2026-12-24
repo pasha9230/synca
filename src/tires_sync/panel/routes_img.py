@@ -27,6 +27,13 @@ TOKEN = re.compile(r"^[0-9a-f]{32}$")
 KINDS = photo_cache.KINDS
 
 
+def _wheels_here(conn, account_id: int) -> bool:
+    """Disc photos are served for an account that carries discs (the main one as before; another one once «Диски» is on there) or still
+    has a disc ad live (switched off: its photos stay until Avito takes the ads off)."""
+    from .. import categories
+    return account_id == connections.PRIMARY_ACCOUNT or categories.wheels_on(conn, account_id)
+
+
 def cache_dir(app) -> Path:
     return photo_cache.root(app.config["DB_PATH"], app.config.get("IMG_ROOT"))
 
@@ -100,7 +107,7 @@ def register(app) -> None:
             abort(404)
         code = found.group(1)
         wheel_code = code.startswith("w-")
-        if wheel_code and (account["id"] != connections.PRIMARY_ACCOUNT or not re.fullmatch(r"w-[0-9]{1,40}", code)):
+        if wheel_code and (not re.fullmatch(r"w-[0-9]{1,40}", code) or not _wheels_here(conn, account["id"])):
             abort(404)
         folder = cache_dir(app)
         style = connections.get_photo_style(conn, account["id"])

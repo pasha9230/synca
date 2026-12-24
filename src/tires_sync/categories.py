@@ -5,9 +5,10 @@
    later is added here with default_on False — it comes «новая» and switched off, nothing of it goes on sale by itself.
 2. «Куда продаём» — category × channel of «Каналы продаж», kept in channel_off of that channel (block «sections», the block «Разделы
    поставщика» of before): «tires» — every tyre off (the switch «Шины» of the channel's page, as before), «passenger» / «truck» — only the
-   passenger / the commercial «C» tyres off, «wheels» — the discs off (the main Avito account: the only feed with discs). A category that is
-   off by default in a channel is switched on by the block «cat_on»: the discs of the client's panel (b2b_wheels, the owner 2026-12-17) —
-   off until the owner ticks «Диски × Панель клиента (B2B)».
+   passenger / the commercial «C» tyres off, «wheels» — the discs off (the main Avito account, where they are on by default). A category
+   that is off by default in a channel is switched on by the block «cat_on»: the discs of every channel but the main Avito account (the
+   owner 2026-12-17 for the client's panel, 2026-12-24 for every Avito account, the site and the added channels) — off until switched on.
+   The channel's own page («Бренды и условия → Разделы поставщика») writes the very same blocks (one flag, two places).
 
 A category goes to a channel only when it is on in both tables (channels.section_blocked). A category off in a channel takes its positions
 off that channel «На ОТХ» too (as «Разделы → Шины» did); a category off at a supplier keeps our own tyres lying «На ОТХ» (as a supplier
@@ -83,19 +84,23 @@ def supplier_tokens(conn) -> Set[str]:
 # --- step 2: channels -------------------------------------------------------------------------------------------------------------------
 
 def channel_has(channel: str, category: str) -> bool:
-    """Whether the channel can carry the category at all (the discs: the main Avito account and the client's panel, b2b_wheels)."""
-    from . import channels, connections
+    """Whether the channel can carry the category at all. The discs (2026-12-24, the owner: «диски во всех каналах»): every Avito account
+    (wheel_runtime), the site (its API /wheels), the client's panel (b2b_wheels) and every added channel with a file (channel_feed). The
+    bot has no discs: its column / page shows none (it has no file; the pages know its kind)."""
+    from . import channels
     if category == "wheels":
-        return channels.account_of(channel) == connections.PRIMARY_ACCOUNT or channel == channels.B2B
+        if channels.account_of(channel) is not None or channel in (channels.SITE, channels.B2B):
+            return True
+        return channels.extra_of(channel) is not None      # the bot (an added channel of kind «bot»): hidden by the pages, no file
     return category in CATEGORIES
 
 
 def default_in(channel: str, category: str) -> bool:
-    """A category's switch in a channel nothing was saved for: as the panel sold before. The discs of the client's panel (2026-12-17) are
-    new there: off until the owner switches them on (block «cat_on»)."""
-    from . import channels
-    if category == "wheels" and channel == channels.B2B:
-        return False
+    """A category's switch in a channel nothing was saved for: as the panel sold before. The discs went only to the main Avito account:
+    there they stay on by default; in every other channel they are new — off until the owner switches them on (block «cat_on»)."""
+    from . import channels, connections
+    if category == "wheels":
+        return channels.account_of(channel) == connections.PRIMARY_ACCOUNT
     return CATEGORIES.get(category, {}).get("default_on", False)
 
 
@@ -112,16 +117,19 @@ def channel_cell(off: Dict[str, Set[str]], channel: str, category: str) -> Optio
 
 
 def wheels_on(conn, account_id: int) -> bool:
-    """The discs go into this Avito account's feed: the main account, «Диски» on at WebMIM and in the channel. By default — yes (as before)."""
-    from . import channels, connections
-    if int(account_id) != connections.PRIMARY_ACCOUNT or not supplier_on(conn, "wheels", 1):
+    """The discs go into this Avito account's feed: «Диски» on at WebMIM and in the channel (the main account: on by default, as before;
+    every other account: off until switched on — «Категории товаров» or the channel's «Разделы поставщика», one flag)."""
+    from . import channels
+    if not supplier_on(conn, "wheels", 1):
         return False
+    channel = channels.avito(account_id)
     try:
-        rows = conn.execute("SELECT 1 FROM channel_off WHERE channel = ? AND block = 'sections' AND value = 'wheels'",
-                            (channels.avito(account_id),)).fetchone()
+        rows = {(b, v) for b, v in conn.execute("SELECT block, value FROM channel_off WHERE channel = ? AND block IN ('sections', ?)",
+                                                (channel, CAT_ON))}
     except sqlite3.OperationalError:
-        return True
-    return rows is None
+        return default_in(channel, "wheels")
+    off = {"sections": {v for b, v in rows if b == "sections"}, CAT_ON: {v for b, v in rows if b == CAT_ON}}
+    return bool(channel_cell(off, channel, "wheels"))
 
 
 def applied(off: Dict[str, Set[str]], channel: str, wanted: Dict[str, bool]) -> Dict[str, Set[str]]:

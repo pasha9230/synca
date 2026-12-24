@@ -136,7 +136,9 @@ def _terms_form(html):
     """The form «Бренды и условия» as the page gives it: every key listed, the ticked ones on, the cells empty."""
     keys = re.findall(r'name="t_key" value="([^"]+)"', html)
     on = re.findall(r'name="t_on" value="([^"]+)" checked', html)
-    return {"t_key": keys, "t_on": on, "sec_list": "tires", "sec_tires": "1"}
+    sec = re.findall(r'name="sec_key" value="([^"]+)"', html)
+    sec_on = set(re.findall(r'name="sec_on" value="([^"]+)" checked', html)) | {"passenger", "truck"}     # the tyres on (as «Шины» ticked)
+    return {"t_key": keys, "t_on": on, "sec_list": "1", "sec_key": sec, "sec_on": sorted(sec_on & set(sec))}
 
 
 def test_the_old_addresses_lead_to_the_general_settings(panel):
@@ -159,7 +161,7 @@ def test_every_channel_opens_on_brands_and_terms(panel):
     assert 'data-channel="b2b"' in page and "Панель клиента (B2B)" in page and ">None<" not in page
     for key in ("avito-1", "avito-2", "site", "b2b"):
         html = client.get("/settings/channels/%s" % key).get_data(as_text=True)
-        assert "data-terms-table" in html and 'name="sec_tires" value="1" checked' in html, key
+        assert "data-terms-table" in html and 'name="sec_on" value="passenger" checked' in html, key
         assert client.get("/settings/channels/%s?tab=prices" % key).status_code == 200
         assert client.get("/settings/channels/%s?tab=history" % key).status_code == 200
     avito = client.get("/settings/channels/avito-1").get_data(as_text=True)

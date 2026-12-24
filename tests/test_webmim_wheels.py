@@ -167,7 +167,7 @@ def test_wheel_account_selection_rejects_address_from_other_account(tmp_path):
     assert post(owner, '/settings/pricing', token, scope='wheel_account', account=str(a), address='123').status_code == 302
     assert staging.effective_raw(conn)['wheel_accounts'] == {str(a): ['123']}
     assert post(owner, '/settings/pricing', token, scope='wheel_account', account=str(b), address='456').status_code == 302
-    assert staging.effective_raw(conn)['wheel_accounts'] == {str(a): ['123']}
+    assert staging.effective_raw(conn)['wheel_accounts'] == {str(a): ['123'], str(b): ['456']}     # every account may carry discs (2026-12-24)
 
 
 def test_extreme_price_is_rejected_without_losing_valid_rows():
@@ -270,11 +270,12 @@ def test_many_missing_ids_cannot_replace_snapshot(tmp_path):
     assert target.read_bytes() == original
 
 
-def test_wheel_feed_rejects_non_primary_account():
+def test_wheel_feed_rejects_an_invalid_account():
     import pytest
     from tires_sync.wheel_feed import build_ads
-    with pytest.raises(ValueError):
-        build_ads([], {}, set(), account_id=2, address_id='1', phone='123', category='parts', product_type='wheels', rim_types={})
+    for bad in (0, -1, True, '2'):                      # any account of ours may carry discs (2026-12-24); a non-account never
+        with pytest.raises(ValueError):
+            build_ads([], {}, set(), account_id=bad, address_id='1', phone='123', category='parts', product_type='wheels', rim_types={})
 
 
 def test_wheel_feed_refuses_unapproved_and_secret_photo_urls():
@@ -438,8 +439,10 @@ def test_wheel_manifest_is_bound_to_exact_feed_and_primary_account(tmp_path):
     wheel_manifest.save(conn, 1, original, {'wheel_a': 4})
     assert wheel_manifest.load(conn, 1, original) == {'wheel_a': 4}
     assert wheel_manifest.load(conn, 1, original.replace(b'1000', b'1001')) is None
+    wheel_manifest.save(conn, 2, original, {'wheel_a': 4})          # another account keeps its own manifest (2026-12-24)
+    assert wheel_manifest.load(conn, 2, original) == {'wheel_a': 4}
     with pytest.raises(ValueError):
-        wheel_manifest.save(conn, 2, original, {'wheel_a': 4})
+        wheel_manifest.save(conn, 0, original, {'wheel_a': 4})
     with pytest.raises(ValueError):
         wheel_manifest.save(conn, 1, original, {'wheel_missing': 4})
     with pytest.raises(ValueError):

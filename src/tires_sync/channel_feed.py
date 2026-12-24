@@ -5,7 +5,12 @@ One common XML for every such channel, with the field names of the Avito feed (I
 Quantity in steps as «Остатки на Авито», Images) — the format of a given marketplace is for later. The positions are those the site's catalog would build
 (site_catalog.build: the suppliers' loads, the owner's exclusions, «На ОТХ» stays) with the channel's settings (channels.extra_settings:
 its «Что выгружать», its corrections, its own brands); the minimum of the whole stock: the site's «Минимальный остаток» for a site,
-the feed's general minimum for an own channel. The purchase price, the points and the phones are never in it."""
+the feed's general minimum for an own channel. The purchase price, the points and the phones are never in it.
+
+The discs (2026-12-24, the owner: «Диски во всех каналах»): only when «Диски» is switched on in the channel (off by default) — the discs of
+today's fresh WebMIM unload the channel's choice of brands and diameters lets through, priced by «Общие настройки → Диски»
+(wheel_channel.for_channel); Id «w-<WebMIM id>», GoodsType «Диски», the Avito field names of a disc, no picture (the supplier's links are
+never published). Off: the file is the very same as before."""
 from __future__ import annotations
 
 import re
@@ -47,7 +52,17 @@ def _tag(name: str, value) -> str:
     return "<%s>%s</%s>" % (name, escape(_CONTROL.sub("", str(value))), name)
 
 
-def to_xml(items, now: str) -> bytes:
+def _wheel_ad(disc, price: int) -> str:
+    from .wheel_runtime import RIM_TYPES
+    return "<Ad>" + "".join((
+        _tag("Id", "w-" + disc.goods_id), _tag("Title", " ".join((disc.name or "").split())[:200]), _tag("Price", int(price)),
+        _tag("Condition", "Новое"), _tag("GoodsType", "Диски"), _tag("RimBrand", disc.brand), _tag("RimModel", disc.model),
+        _tag("RimDiameter", disc.diameter), _tag("RimWidth", disc.width), _tag("RimBolts", disc.holes), _tag("RimBoltsDiameter", disc.pcd),
+        _tag("RimOffset", disc.offset), _tag("RimDIA", disc.center_bore), _tag("RimType", RIM_TYPES.get(disc.wheel_type, "")),
+        _tag("Quantity", quantity(int(disc.stock))))) + "</Ad>"
+
+
+def to_xml(items, now: str, wheels=()) -> bytes:
     from .feed import _tire_type
     from .models import Season
     lines = ['<?xml version="1.0" encoding="utf-8"?>', '<Ads formatVersion="3" generated=%s>' % quoteattr(now)]
@@ -60,12 +75,15 @@ def to_xml(items, now: str) -> bytes:
             _tag("TireType", _tire_type(Season(tire["season"]), bool(tire["studded"]))), _tag("Quantity", quantity(tire["offer"]["totalQty"])),
             ("<Images>%s</Images>" % "".join("<Image url=%s/>" % quoteattr(_CONTROL.sub("", u)) for u in tire["images"])) if tire["images"] else ""))
                      + "</Ad>")
+    for disc, price in sorted(wheels, key=lambda dp: dp[0].goods_id):
+        lines.append(_wheel_ad(disc, price))
     lines.append("</Ads>")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def cached(conn, row: dict, settings, load) -> Tuple[bytes, int]:
-    """The file of the channel, built once per TTL (a marketplace may read it often). `load`: () → (offers, ref, brand_map)."""
+def cached(conn, row: dict, settings, load, wheels=None) -> Tuple[bytes, int]:
+    """The file of the channel, built once per TTL (a marketplace may read it often). `load`: () → (offers, ref, brand_map); `wheels`:
+    () → [(disc, price)] of the channel (None or nothing: no discs, the file of before)."""
     key = (row["token"], str(store_version(conn)))
     hit = _cache.get(key)
     now = datetime.utcnow()
@@ -73,11 +91,12 @@ def cached(conn, row: dict, settings, load) -> Tuple[bytes, int]:
         return hit[1], hit[2]
     offers, ref, brand_map = load()
     items = build(conn, row, settings, offers, ref, brand_map)
-    body = to_xml(items, (now + timedelta(hours=3)).isoformat(timespec="seconds"))
+    discs = list(wheels() or ()) if wheels is not None else []
+    body = to_xml(items, (now + timedelta(hours=3)).isoformat(timespec="seconds"), discs)
     for old in [k for k in _cache if k[0] == row["token"]]:
         _cache.pop(old, None)
-    _cache[key] = (now, body, len(items))
-    return body, len(items)
+    _cache[key] = (now, body, len(items) + len(discs))
+    return body, len(items) + len(discs)
 
 
 def store_version(conn) -> int:
