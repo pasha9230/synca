@@ -29,12 +29,13 @@ def test_mark_and_unmark_an_order_not_sold_was_and_will_in_the_journal(tmp_path)
     item = card["items"][0]
     before = item["money"]
     pre = orders.sale_mark_preview(conn, card)[item["id"]]
-    assert pre["on"] is False and pre["was"] == round(before["margin"], 2) and pre["will"] < pre["was"]
+    assert pre["on"] is False and pre["profit_was"] == round(before["margin"], 2) and pre["profit_will"] < pre["profit_was"]
+    assert pre["was"] == round(before["bonus"], 2) > 0 and pre["will"] == 0                       # the card shows the bonus
     got = orders.set_sale_mark(conn, item["id"], True, NOW, "owner")
-    assert got["changed"] and (got["was"], got["will"]) == (pre["was"], pre["will"])
+    assert got["changed"] and (got["was"], got["will"]) == (pre["profit_was"], pre["profit_will"])
     after = orders.get_card(conn, cid)["items"][0]
     assert after["sale_mark"] == 1 and after["money"]["bonus"] == 0 and after["money"]["monthly"] == before["monthly"]
-    assert after["money"]["cost"] == 8000.0 * 4 and round(after["money"]["margin"], 2) == pre["will"]   # no discount either: the full purchase
+    assert after["money"]["cost"] == 8000.0 * 4 and round(after["money"]["margin"], 2) == pre["profit_will"]   # no discount either: the full purchase
     event = [e for e in orders.list_events(conn, cid) if e["kind"] == "purchase"][0]
     assert "«Распродажа»" in event["text"] and "без бонуса" in event["text"]
     assert orders.set_sale_mark(conn, item["id"], True, NOW, "owner") == {"changed": False}
@@ -42,7 +43,7 @@ def test_mark_and_unmark_an_order_not_sold_was_and_will_in_the_journal(tmp_path)
     back = orders.get_card(conn, cid)["items"][0]
     assert back["sale_mark"] == 0 and back["money"] == before                                          # до = после
     audit = [json.loads(r[0]) for r in conn.execute("SELECT detail FROM audit WHERE action = 'order_item_sale_mark' ORDER BY id")]
-    assert [a["on"] for a in audit] == [True, False] and audit[0]["было"] == pre["was"]
+    assert [a["on"] for a in audit] == [True, False] and audit[0]["было"] == pre["profit_was"] and audit[0]["бонус_станет"] == 0
 
 
 def test_a_marked_order_writes_its_sale_without_the_bonus(tmp_path):
@@ -91,7 +92,7 @@ def test_the_card_button_confirms_was_and_will_and_the_right_is_money(tmp_path, 
     item = items(conn, cid)["100"]
     body = card_html(client, cid)
     assert 'action="/orders/%d/items/%d/sale-mark"' % (cid, item["id"]) in body and "Распродажа: без бонуса" in body
-    assert "Прибыль позиции: было" in body and "Отменить можно этой же кнопкой" in body
+    assert "Бонус бренда: было" in body and "Отменить можно этой же кнопкой" in body and "рибыль" not in body
     r = post(client, "/orders/%d/items/%d/sale-mark" % (cid, item["id"]), tok, on="1")
     assert r.status_code == 302 and items(conn, cid)["100"]["sale_mark"] == 1
     body = card_html(client, cid)

@@ -1408,7 +1408,8 @@ def reset_purchase(conn, item_id, now: str, author: str, today: Optional[str] = 
 # new money (_reprice_sale); a closed period: refused (_purchase_sale_line).
 
 def sale_mark_preview(conn, card: dict) -> Dict[int, dict]:
-    """{item id: {"on": marked now, "was": the profit of the position now, "will": after the click}} (item_money: the order's day)."""
+    """{item id: {"on": marked now, "was" / "will": the bonus of the brand now / after the click, "profit_was" / "profit_will"}}
+    (item_money on the order's day). The card shows the bonus (the card shows no profit); the audit keeps the profit too."""
     pricing = calc_terms.pricing_of(conn)
     day = calc_terms.order_day(conn, card)
     out = {}
@@ -1416,9 +1417,10 @@ def sale_mark_preview(conn, card: dict) -> Dict[int, dict]:
         if float(item.get("supplier_price") or 0) <= 0:
             continue
         on = int(item.get("sale_mark") or 0) == 1
-        was = item_money(item, pricing, day)["margin"]
-        will = item_money(dict(item, sale_mark=0 if on else 1), pricing, day)["margin"]
-        out[item["id"]] = {"on": on, "was": round(was, 2), "will": round(will, 2)}
+        was = item_money(item, pricing, day)
+        will = item_money(dict(item, sale_mark=0 if on else 1), pricing, day)
+        out[item["id"]] = {"on": on, "was": round(was["bonus"], 2), "will": round(will["bonus"], 2),
+                           "profit_was": round(was["margin"], 2), "profit_will": round(will["margin"], 2)}
     return out
 
 
@@ -1439,17 +1441,18 @@ def set_sale_mark(conn, item_id, on: bool, now: str, author: str, today: Optiona
         if line is not None:
             item = line["item"]
             _reprice_sale(conn, card, line, float(item["supplier_price"]), _is_hand(item), bool(mark))
-        add_event(conn, row[0], now, author, "purchase", "«%s»: %s; прибыль позиции %s → %s%s" % (
+        add_event(conn, row[0], now, author, "purchase", "«%s»: %s%s" % (        # no sums: the journal of the order; the audit keeps them
             row[1], "отмечено «Распродажа» — без бонуса бренда, ЕЖ остаётся" if mark else "снята отметка «Распродажа» — снова с бонусом бренда",
-            _rub(before.get("was", 0)), _rub(before.get("will", 0)), "; продажа пересчитана" if line is not None else ""))
+            "; продажа пересчитана" if line is not None else ""))
         conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_item_sale_mark", json.dumps({
-            "order": row[0], "item": int(item_id), "on": bool(mark), "было": before.get("was"), "станет": before.get("will"),
+            "order": row[0], "item": int(item_id), "on": bool(mark), "было": before.get("profit_was"), "станет": before.get("profit_will"),
+            "бонус_было": before.get("was"), "бонус_станет": before.get("will"),
             "sale": line["id"] if line is not None else None}, ensure_ascii=False)))
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return {"changed": True, "was": before.get("was"), "will": before.get("will")}
+    return {"changed": True, "was": before.get("profit_was"), "will": before.get("profit_will")}
 
 
 def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: str, author: str) -> int:
