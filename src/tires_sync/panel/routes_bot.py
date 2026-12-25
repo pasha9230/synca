@@ -151,7 +151,6 @@ def register(app) -> None:
     @login_required
     def connections_bots_cars():
         from .. import bot_cars
-        request.max_form_parts = 8 * (bot_cars.ROWS_MAX + 30)          # one field per cell: the table of a few hundred cars fits
         try:
             changed = bot_cars.save_form(get_conn(), request.form, local_iso(), author())
             flash("Сохранено: %s." % ", ".join(changed) if changed else "Изменений нет.")

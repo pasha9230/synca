@@ -118,8 +118,9 @@ def _write(conn, new: List[dict], now: str, author: str, how: str) -> List[str]:
             removed.append(_name(r))
         elif _line(was) != _line(r):
             changed.append({"было": _line(was), "стало": _line(r)})
-    gone = [_name(r) for s, r in old.items() if s not in seen and not r["off"]]
-    removed += gone
+    gone = [r for s, r in old.items() if s not in seen]           # a row emptied or its address changed: kept as removed (can be returned)
+    removed += [_name(r) for r in gone if not r["off"]]
+    new = list(new) + [dict(r, off=True) for r in gone]
     if not (added or changed or removed or returned):
         return []
     store.set_state(conn, KEY, json.dumps(new, ensure_ascii=False))
@@ -161,7 +162,7 @@ def import_json(conn, raw: str, now: str, author: str, replace: bool = False) ->
     records not in the file are removed (kept as removed). (the lines changed, the records read)."""
     try:
         data = json.loads(str(raw or ""))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ValueError("Не JSON: проверьте скобки и кавычки.") from None
     if isinstance(data, dict):
         data = data.get("cars")

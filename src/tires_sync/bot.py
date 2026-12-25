@@ -351,7 +351,7 @@ def _dress(conn, d, event, out: List[Out]) -> None:
             o["menu_rows"] = bot_catalog.menu_rows(d)
     mid = event.get("message_id")
     if mid and out and out[0].get("edit"):
-        out[0]["edit_id"] = str(mid)[:32]
+        out[0]["edit_id"] = str(mid)[:120]            # Max: «mid.» and a long hex — never cut short
 
 
 def _items(conn, load, now):
@@ -489,7 +489,7 @@ def _cat_menu(conn, d, code, now, load) -> List[Out]:
     if code == "cat":
         return bot_catalog.start(conn, d, _items(conn, load, now))
     if code == "search":
-        return [{"text": bot_setup.text(conn, "cat_search")}]
+        return [{"text": bot_setup.text(conn, "cat_search"), "buttons": [[("Каталог", "c:new")]]}]
     if code == "partner" and state.get("pmark") and bot_setup.on(conn, "partners"):
         return bot_partner.start(conn, d)
     if code == "partner":
