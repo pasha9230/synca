@@ -51,6 +51,7 @@
       rows.forEach(function (r) { r.querySelector("[data-pick]").checked = r.hasAttribute("data-need"); });
       recount();
     });
+    recount();                                     // the rows «новый, не сохранён» come ticked (2026-12-25)
   }
 
   // «+ Добавить бренды»: the live list of matches over both blocks; a tick in the list ticks the brand in its block.
