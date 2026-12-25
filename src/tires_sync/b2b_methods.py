@@ -148,6 +148,8 @@ def save(conn, login: str, form, today: str, now: str, author: str) -> dict:
         made = True
     fee_changed = False
     point_id = point_of(conn, login)
+    if value and point_id is None:      # the fee is the rate of the client's point: without one it was dropped under «Сохранено» (2026-12-25)
+        raise MethodError("Вознаграждение платится за выдачу в «Пункте B2B-партнёра»: включите «Пункт B2B-партнёра» и сохраните ещё раз.", "fee")
     if value is not None and point_id is not None:
         fee_changed = bool(order_report.set_point_rates(conn, point_id, today, today, now, author, {"point_fee": value}))
         conn.commit()
