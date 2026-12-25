@@ -50,7 +50,7 @@ def register(app) -> None:
     def _data(conn, args):
         chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
         return finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
-                                      visual=True)
+                                      visual=True, compare_to=args.get("cmp", ""))
 
     @app.route(PAGE + "/export")
     @login_required
@@ -81,6 +81,7 @@ def register(app) -> None:
         names = {login: (person_name(conn, login, main) if login != finance_dash.NO_MANAGER else login)
                  for login in data["options"]["manager"]}
         return render_template("finance_dash.html", d=data, can_plan=_admin(), slices=finance_dash.SLICES, periods=finance_dash.PERIODS, names=names,
+                               compares=finance_dash.COMPARE,
                                setting_names=finance_dash.SETTING_NAMES, keep=urlencode({k: v for k, v in args.items() if v}),
                                xport={key: export_view.window(dash_export.spec_of(key, data["charts"]), PAGE + "/export",
                                                               [(k, v) for k, v in args.items(multi=True) if v and k != "tb"] + [("tb", key)])

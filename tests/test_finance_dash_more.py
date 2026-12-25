@@ -71,3 +71,48 @@ def test_the_page_shows_the_new_blocks_and_the_cards_stay(tmp_path, monkeypatch)
         assert mark in html, mark
     sliced = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&brand=Бетатайр").get_data(as_text=True)
     assert "data-dash-people" not in sliced and "Доли участников — только без среза" in sliced
+
+
+def test_month_back_keeps_the_days_and_clamps_the_last_day():
+    assert fd.month_back("2026-12-01", "2026-12-25") == ("2026-11-01", "2026-11-25")
+    assert fd.month_back("2027-03-01", "2027-03-31") == ("2027-02-01", "2027-02-28")
+    assert fd.month_back("2027-01-05", "2027-01-11") == ("2026-12-05", "2026-12-11")
+    assert fd.compare_mode("bogus") == "prev" and fd.compare_mode("none") == "none"
+
+
+def test_compare_with_a_month_back_or_nothing(tmp_path, monkeypatch):
+    """«Сравнить с» (Дашборд 2.0): the cards against the same days a month back (16–30.11 → 16–30.10: no sales, so the change is from 0),
+    or with no change at all; the figures of the period themselves do not change."""
+    conn = db(tmp_path)
+    base(conn, monkeypatch)
+    prev, month, none = _d(conn), _d(conn, compare_to="month"), _d(conn, compare_to="none")
+    assert (month["prev_start"], month["prev_end"]) == ("2026-10-16", "2026-10-30") and month["compare"] == "month"
+    assert prev["now"] == month["now"] == none["now"]
+    rev = {d["compare"]: next(c for c in d["cards"] if c["key"] == "revenue") for d in (prev, month, none)}
+    assert rev["prev"]["before"] == 20000 and rev["month"]["before"] == 0 and rev["none"]["delta"] is None
+    assert none["charts"]["trend"]["prev"] is False and all(x["prev_revenue"] == 0 for x in none["charts"]["trend"]["days"])
+    assert len(month["charts"]["trend"]["days"]) == 15
+
+
+def test_the_page_compare_select_funnel_line_and_more_button(tmp_path, monkeypatch):
+    app, conn = app_of(tmp_path)
+    base(conn, monkeypatch)
+    card(conn, 601, "new", "2026-11-20", [(4, 5000, "Альфатайр 205/55 R16")])
+    owner = app.test_client()
+    login(owner)
+    html = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&cmp=month").get_data(as_text=True)
+    assert 'name="cmp"' in html and '<option value="month" selected>' in html and "сравнение с 16.10" in html
+    assert "data-kpis-more" in html and "data-funnel-worst" in html
+    none = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&cmp=none").get_data(as_text=True)
+    assert "без сравнения" in none and "Оборот, прошлый" not in none
+
+
+def test_no_compare_leaves_no_change_on_any_card_nor_in_the_export(tmp_path, monkeypatch):
+    from tires_sync import dash_export
+    conn = db(tmp_path)
+    base(conn, monkeypatch)
+    none = _d(conn, compare_to="none")
+    assert all(k["delta"] is None for k in none["charts"]["kpis"])
+    assert "prev_revenue" not in [f.key for f in dash_export.spec_of("trend_day", none["charts"]).fields]
+    assert "prev_revenue" in [f.key for f in dash_export.spec_of("trend_day", _d(conn)["charts"]).fields]
+    assert [s["key"] for s in _d(conn, compare_to="month")["signals"]] == [s["key"] for s in _d(conn)["signals"]]
