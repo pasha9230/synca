@@ -67,7 +67,7 @@ NOTE = "Закупка у поставщика изменилась, говор�
 @pytest.mark.parametrize("who", ["office", "point"])
 def test_what_people_wrote_is_never_changed(panel, who):   # noqa: F811
     app, conn, _fake = panel
-    mine = card(conn, delivery_date="2026-10-08")
+    mine = card(conn, delivery_date="2026-10-08", deal_kind="stock")      # «Из наличия точки»: the card a point may open
     if who == "office":
         client, login_name = role_person(app, "partner")[0], "owner"
         switch_off(conn, SEES | {"money"})
@@ -83,7 +83,7 @@ def test_what_people_wrote_is_never_changed(panel, who):   # noqa: F811
     orders.add_event(conn, mine, NOW, "owner", "note", NOTE)
     conn.commit()
     page = html(client, "/orders/%d" % mine)
-    assert page.count(BY_HAND) >= 2 and all(line in page for line in NOTE.split("\n"))
+    assert page.count(BY_HAND) >= (2 if who == "office" else 1) and all(line in page for line in NOTE.split("\n"))
     for url in ("/tasks?tab=all", "/calendar?view=day&day=%s" % NOW[:10]):
         assert BY_HAND in html(client, url), url
 
