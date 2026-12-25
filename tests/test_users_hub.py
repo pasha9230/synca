@@ -254,3 +254,64 @@ def test_without_defaults_nothing_more_is_asked_and_an_office_only_place_refuses
     with pytest.raises(users_admin.AdminError, match="Кому идут заявки с сайта"):
         users_admin.delete(conn, "anna", "", NOW, "owner", defaults_heir="vera")
     assert users_admin.deleted_at(conn, "anna") == "" and store.get_state(conn, "site_callback_to") == "anna"
+
+
+def test_three_wrong_passwords_of_the_main_login_ring_too_an_empty_login_is_the_same(tmp_path):
+    """The audit 2026-12-26 (A2): the shared login has no row of panel_user, its wrong passwords were never counted."""
+    app = make_app(tmp_path)
+    conn = conn_of(app)
+    sent = "SELECT detail FROM audit WHERE detail LIKE '%Неверный пароль%'"
+    sign_in(app, "owner", "неверный-пароль-1")
+    sign_in(app, "", "неверный-пароль-1")
+    assert not conn.execute(sent).fetchone()
+    sign_in(app, "owner", "неверный-пароль-1")
+    sign_in(app, "", "неверный-пароль-1")                              # once per hour
+    notes = conn.execute(sent).fetchall()
+    assert len(notes) == 1
+    text = json.loads(notes[0][0])["text"]
+    assert "основного входа «owner»" in text and "Безопасность и входы" in text and "сбросьте" not in text
+
+
+def _two_admins(conn):
+    users.add_user(conn, "boss2", PASSWORD, NOW, role="owner")
+    users.add_user(conn, "boss3", PASSWORD, NOW, role="owner")
+    users.add_user(conn, "anna", PASSWORD, NOW, role="chats")
+
+
+@pytest.mark.parametrize("how", ["off", "deleted", "lower_role", "removed_on_the_server"])
+def test_the_links_given_out_by_a_dismissed_administrator_end_with_them(tmp_path, how):
+    """The audit 2026-12-26 (A6): an invitation made before the dismissal let the person back in for 48 hours."""
+    conn = conn_of(make_app(tmp_path))
+    _two_admins(conn)
+    invite = users.create_invite(conn, "owner", None, "", NOW, "boss2")
+    reset = users.create_login_reset(conn, "anna", NOW, "boss2", "owner")
+    kept = users.create_invite(conn, "chats", None, "", NOW, "boss3")
+    later = "2026-10-07T13:00:00"
+    if how == "off":
+        users.set_active(conn, "boss2", False, later, "boss3")
+    elif how == "deleted":
+        users_admin.delete(conn, "boss2", "", later, "boss3")
+    elif how == "lower_role":
+        users.set_role(conn, "boss2", "chats", None, "", later, "boss3")
+    else:
+        users.remove_user(conn, "boss2", later)
+    assert users.find_invite(conn, invite, later) is None and users.find_login_reset(conn, reset, later) is None
+    with pytest.raises(users.UserError):
+        users.accept_invite(conn, invite, "again", PASSWORD, later)
+    assert users.find_invite(conn, kept, later) is not None                                  # another administrator's link lives
+    rows = conn.execute("SELECT detail FROM audit WHERE action = 'links_revoked'").fetchall()
+    assert [json.loads(r[0]) for r in rows] == [{"login": "boss2", "invites": 1, "resets": 1}]
+
+
+def test_the_links_live_while_the_person_stays_an_administrator_and_follow_a_new_login(tmp_path):
+    conn = conn_of(make_app(tmp_path))
+    _two_admins(conn)
+    invite = users.create_invite(conn, "owner", None, "", NOW, "boss2")
+    users.set_role(conn, "boss2", "owner", None, "Другое имя", NOW, "boss3")
+    users.set_active(conn, "anna", False, NOW, "boss3")
+    assert users.find_invite(conn, invite, NOW) is not None
+    assert not conn.execute("SELECT 1 FROM audit WHERE action = 'links_revoked'").fetchone()      # nothing to revoke: nothing written
+    reset = users.create_login_reset(conn, "boss2", NOW, "boss3", "owner")
+    assert users.use_login_reset(conn, reset, "chief", PASSWORD, NOW, "owner") == "chief"
+    users.set_active(conn, "chief", False, NOW, "boss3")                                      # the login was changed after the invitation
+    assert users.find_invite(conn, invite, NOW) is None

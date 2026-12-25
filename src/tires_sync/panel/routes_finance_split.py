@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from flask import Response, abort, flash, redirect, render_template, request, session
+from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import finance, finance_split as fs
 from .common import author, get_conn, login_required
@@ -38,13 +38,6 @@ def _repeats_open(conn) -> int:
 
 
 def register(app) -> None:
-    def roomy_body():
-        """The owner's file and what it holds, sent back with the form, may be bigger than the panel's limit of a form."""
-        if request.method == "POST" and request.path.startswith(PAGE + "/import") and session.get("user"):   # never for a stranger
-            request.max_content_length = BODY_MAX
-            request.max_form_memory_size = BODY_MAX
-    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
-
     @app.route(PAGE)
     @login_required
     def finance_split_page():

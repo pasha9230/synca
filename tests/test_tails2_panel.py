@@ -269,6 +269,7 @@ def _nginx_apply(pairs, text: str) -> str:
 @pytest.mark.parametrize("uri, logged", [
     ("/feed/" + "a" * 32 + "/avito_feed.xml", "/feed/***/avito_feed.xml"), ("/img/" + "b" * 32 + "/123.jpg", "/img/***/123.jpg"),
     ("/hook/avito/secret123", "/hook/avito/***"), ("/invite/tok123", "/invite/***"), ("/orders/5", "/orders/5"),
+    ("/channel-feed/" + "c" * 32 + ".xml", "/channel-feed/***"),
     ("/feed/" + "c" * 32, "/feed/***"), ("/img/" + "d" * 32, "/img/***"),
     ("/proto/" + "e" * 32 + "/index.html", "/proto/***/index.html"), ("/proto/" + "f" * 32, "/proto/***")])   # the prototype (2026-10-31)
 def test_nginx_journal_never_writes_the_tokens_of_the_address(uri, logged):
