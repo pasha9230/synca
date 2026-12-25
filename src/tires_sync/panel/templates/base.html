@@ -28,7 +28,7 @@
 {%- endmacro -%}
 {# «Отменить всё» asks first (2026-12-26): what is lost is not brought back; data-pend-ask: app.js keeps the number fresh -#}
 {% macro pend_ask() -%}
-{%- set lost = "Они сбросятся, вернуть их нельзя. Фид останется как сейчас." %} data-confirm-title="Отменить все правки?" data-pend-ask="{{ lost }}" data-confirm="Не применено правок: {{ nav.staged or 0 }}. {{ lost }}" data-confirm-ok="Отменить правки" data-confirm-danger
+{%- set lost = "Они сбросятся и не вернутся. Фид останется как сейчас." %} data-confirm-title="Отменить все правки?" data-pend-ask="{{ lost }}" data-confirm="Правок: {{ nav.staged or 0 }}. {{ lost }}" data-confirm-ok="Отменить правки" data-confirm-danger
 {%- endmacro -%}
 
 <!doctype html>

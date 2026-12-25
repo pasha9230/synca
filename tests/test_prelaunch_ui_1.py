@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from test_all_pages_no_500 import build_world, client_of, no_network, _block_network   # noqa: F401 (the fixture)
-from tires_sync import finance_dash_charts, users
+from tires_sync import finance_dash_charts, order_templates, store, users
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static"
 PHONE = '<meta name="viewport" content="width=device-width, initial-scale=1'
@@ -47,6 +47,9 @@ def test_the_work_place_of_a_point_keeps_its_page(world):
 
 def test_deletes_ask_first(world):
     app, ids = world
+    conn = store.connect(app.config["DB_PATH"])
+    order_templates.add_template(conn, "Клиенту: проверка", "client", "Здравствуйте!")
+    conn.close()
     owner = client_of(app, "owner", ids)
     page = text_of(owner, "/orders/templates")
     found = re.findall(r'<button [^>]*formaction="/orders/templates/\d+/delete"[^>]*>', page)
@@ -59,7 +62,7 @@ def test_deletes_ask_first(world):
     assert "data-confirm=" not in re.search(r'<button[^>]*value="save"[^>]*>|<button[^>]*>Сохранить', page).group(0)
     page = text_of(owner, "/catalog")
     found = re.findall(r'<form method="post" action="/catalog/cancel"[^>]*>', page)
-    assert found and all("Не применено правок: " in f and "data-pend-ask=" in f for f in found)
+    assert found and all("Правок: " in f and "data-pend-ask=" in f for f in found)
 
 
 def test_no_minus_before_a_zero(world):

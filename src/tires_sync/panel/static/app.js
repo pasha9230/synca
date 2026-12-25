@@ -178,7 +178,7 @@
         if (el.id === "navpend" || el.hasAttribute("data-pend-hide")) el.hidden = !n;    // the menu and the bottom bar of a phone
       });
       document.querySelectorAll("[data-pend-title]").forEach(function (el) { el.textContent = "Неподтверждённых изменений: " + n; });
-      document.querySelectorAll("[data-pend-ask]").forEach(function (el) { el.setAttribute("data-confirm", "Не применено правок: " + n + ". " + el.getAttribute("data-pend-ask")); });
+      document.querySelectorAll("[data-pend-ask]").forEach(function (el) { el.setAttribute("data-confirm", "Правок: " + n + ". " + el.getAttribute("data-pend-ask")); });
       var bar = document.getElementById("pendbar");
       if (bar) bar.hidden = !n;
       var apply = document.querySelector("[data-pending-apply]");
@@ -441,7 +441,7 @@
   }
   document.addEventListener("submit", function (e) {
     var form = e.target;
-    if (!form.matches || !asks(form, e.submitter).hasAttribute("data-confirm")) return;
+    if (!form.matches || (asks(form, e.submitter) === form && !form.matches("form[data-confirm]"))) return;
     if (form.dataset.confirmed) { delete form.dataset.confirmed; return; }       // the press after «Да»: goes on to data-once and the server
     e.preventDefault(); e.stopPropagation();
     askConfirm(form, e.submitter);

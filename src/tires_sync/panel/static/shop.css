@@ -708,6 +708,6 @@ body.shop{--sw-on:var(--cl-primary)}
 /* fingers and fields of a phone (2026-12-26): the pages of the list, «Подробнее»; a field under 16 px makes iPhone zoom the page in */
 @media (max-width:720px){
   .shop .pager a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
-  .shop :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){font-size:16px}
+  .shop input:not([type=checkbox]):not([type=radio]),.shop select:not([hidden]),.shop textarea:not([hidden]){font-size:16px}
 }
 .shop-ms:focus-within .shop-ms-in:focus-visible{box-shadow:inset 0 -2px 0 var(--cl-primary)}
