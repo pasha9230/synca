@@ -88,9 +88,9 @@ class MailError(ValueError):
 
 # ---- «Подключения → Почта» (the boxes and the book: mail_book) -----------------------------------------------------------------------
 
-def lacking(conn, purpose: str = "order") -> List[str]:
+def lacking(conn, purpose: str = "order", use: Optional[str] = None, point_id=None) -> List[str]:
     """Why a letter of this section cannot go with its defaults (empty: ready)."""
-    return mail_book.choice(conn, purpose)["problems"]
+    return mail_book.choice(conn, purpose, use=use, point_id=point_id)["problems"]
 
 
 def ready(conn, purpose: str = "order") -> bool:
@@ -463,7 +463,7 @@ def _journal(conn, order_id, now: str, author: str, name: str, ok: bool, to: str
 
 
 def send(conn, box, *, key: str, subject, body, now: str, author: str, purpose: str = "order", form=None, order_id: Optional[int] = None,
-         km_file_id: Optional[int] = None, auto: bool = False, order_ids: Optional[List[int]] = None) -> dict:
+         km_file_id: Optional[int] = None, auto: bool = False, order_ids: Optional[List[int]] = None, point_id=None) -> dict:
     """One letter: the sender and the recipients by mail_book.choice (the form's choice, else the defaults of `purpose`), delivered by
     Gmail, kept in `supplier_mail` (sent / error) and in the order's journal. A refusal before sending (no box / recipient, the template
     off, an empty or unfilled text) raises MailError and keeps nothing. Returns {"id", "ok", "error", "to"}. Commits."""
@@ -474,7 +474,8 @@ def send(conn, box, *, key: str, subject, body, now: str, author: str, purpose: 
     left = unfilled(subject + "\n" + body)
     if left:
         raise MailError("В письме остались пустые места: %s. Впишите значения." % ", ".join("[%s]" % x for x in left))
-    c = mail_book.choice(conn, purpose, form)
+    # a letter sent by itself (the KM schedule, «Тик-Так») keeps the defaults: the recipients set for a kind are ticked for a person only
+    c = mail_book.choice(conn, purpose, form, use=None if auto else mail_book.use_of(key), point_id=point_id)
     if c["problems"]:
         raise MailError("Письмо не отправлено: %s." % ", ".join(c["problems"]))
     attachment = _attachment(conn, km_file_id)
@@ -592,7 +593,7 @@ def send_supplier_mail(conn, box, template_key: str, order: dict, now: str, auth
     if got["missing"]:
         raise MailError("У заказа нет: %s — письмо не отправлено." % ", ".join(got["missing"]))
     return send(conn, box, key=template_key, subject=got["subject"], body=got["body"], now=now, author=author, purpose=purpose,
-                order_id=order["id"], auto=True)
+                order_id=order["id"], auto=True, point_id=order.get("point_id"))
 
 
 # ---- the list ---------------------------------------------------------------------------------------------------------------------------

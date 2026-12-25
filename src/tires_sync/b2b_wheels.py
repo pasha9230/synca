@@ -9,9 +9,9 @@ The price of a disc for the client (the owner 2026-12-17, «как у шин, с
 function of the tyres (b2b_program.program_price), never below the purchase and the level's guard (b2b_program floor_of; «Условия расчёта»
 have no discs: the guard counts from the purchase alone). The level acts as for the tyres: the program «B2B → Программы» is on and the client
 «Продаёт»; otherwise no discount — the Avito price, never below the purchase. The price never depends on the Avito feed (the owner
-2026-12-18: «не привязывайся к авито выкладке»): a brand of discs not published on Avito («Опубликовать» off) or a disc taken off the feed
-by hand is shown as any other, priced by our conditions alone (the brand's % of «Общие настройки → Диски», the disc's own price first); a
-brand with no % of ours (and no own price) has no price and is not shown. The client's own brands of its card (client_brands, #314) act by
+2026-12-18: «не привязывайся к авито выкладке»): priced by our conditions alone (the brand's % of «Общие настройки → Диски», the disc's own
+price first); a brand with no % of ours (and no own price) has no price and is not shown. Which discs are shown is «Публиковать» of the
+same page (the owner 2026-12-25: «действует во всех каналах»): a brand not ticked, or a disc taken off by hand, is not shown. The client's own brands of its card (client_brands, #314) act by
 the brand's name: «Скрыть» hides the discs of the brand. Shown from «Показывать от N шт.» as the tyres, the stock
 as a word. The client never sees the purchase, the supplier's code or its goods id: a disc is «w-<id>» in the cart (the office's own key of discs), the order
 keeps WebMIM's id (ordered in WebMIM as any position), the page gets opaque keys."""
@@ -150,8 +150,8 @@ def visible(conn, login: str, discs, today: str) -> List[Item]:
         brand = bare_brand(key)
         if not brand or int(disc.stock) < least or not wheel_channel.passes(chan_off, disc):
             continue
-        if flags.get(brand, "") == "off":                  # this client's «Скрыть»; the Avito feed («Опубликовать», taken off by hand)
-            continue                                       # never hides a disc here (the owner 2026-12-18): our conditions price it
+        if flags.get(brand, "") == "off" or not wheel_channel.published(raw, disc):   # this client's «Скрыть»; «Публиковать» of
+            continue                                       # «Общие настройки → Диски» acts in every channel (the owner 2026-12-25)
         try:
             rec = price_for(disc, rules, own)
         except Exception:                                  # noqa: BLE001 - a bad rule: the disc is not sold

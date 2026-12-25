@@ -262,7 +262,7 @@ def send_draft(conn, box, draft_id, subject, body, form, now: str, author: str) 
     conn.commit()
     try:
         got = mail.send(conn, box, key=mail.RETURNS, subject=subject, body=body, now=now, author=author, purpose="order", form=form,
-                        order_ids=[c["id"] for c in cards])
+                        order_ids=[c["id"] for c in cards], point_id=draft["point_id"])
     except Exception as err:
         conn.rollback()
         if not str(err).startswith("Письмо УШЛО"):          # supplier_mail.GONE_UNSAVED: the letter went — the draft is never sent again

@@ -257,10 +257,11 @@ def _items_in(conn, source: dict, new: int, merge_id: int, now: str, author: str
             raise MergeError("Позиции заказа №%s только что изменили: ничего не объединено. Обновите страницу." % _label(source))
         cur = conn.execute(
             "INSERT INTO order_item (order_id, goods_id, code, name, brand_key, season, diameter, territory, qty, supplier_price, sale_unit, terms, "
-            "fee_pct, promo_pct, purchase_manual) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "fee_pct, promo_pct, purchase_manual, sale_mark) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (new, item["goods_id"], item["code"], item["name"], item["brand_key"], item["season"], item["diameter"], item["territory"], pieces,
              float(item["supplier_price"]), float(item["sale_unit"]), json.dumps(item["terms"] or {}, ensure_ascii=False), float(item["fee_pct"]),
-             float(item["promo_pct"]), max(int(item["purchase_manual"] or 0), 1) if oth or placed or item["purchase_manual"] else 0))     # not ordered yet: WebMIM gives its purchase; a hand one (2) stays hand
+             float(item["promo_pct"]), max(int(item["purchase_manual"] or 0), 1) if oth or placed or item["purchase_manual"] else 0,
+             int(item.get("sale_mark") or 0)))     # «Распродажа» goes with the tyre (2026-12-25)     # not ordered yet: WebMIM gives its purchase; a hand one (2) stays hand
         conn.execute("INSERT INTO order_merge_item (item_id, merge_id, from_item, from_order, qty, oth) VALUES (?,?,?,?,?,?)",
                      (cur.lastrowid, merge_id, item["id"], source["id"], pieces, 1 if oth else 0))
         _carry_hand(conn, item["id"], cur.lastrowid, new, oth or placed, now, author)

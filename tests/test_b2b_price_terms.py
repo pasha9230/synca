@@ -8,7 +8,6 @@ from test_b2b_wheels import discs, switch
 from test_shop import NOW, make_shop
 from tires_sync import b2b_program, b2b_wheels, settings_store, store
 from tires_sync.panel import routes_shop as rs
-from tires_sync.wheel_pricing import price_for
 
 
 def _prices(app, conn):
@@ -64,13 +63,15 @@ def _old_visible(conn, login, items, today):
     return out
 
 
-def test_discs_off_avito_are_shown_by_our_conditions_and_the_published_keep_their_price(tmp_path):
+def test_publish_hides_discs_in_b2b_as_on_avito_and_the_published_keep_their_price(tmp_path):
+    """«Публиковать» acts in every channel (the owner 2026-12-25; it replaces 2026-12-18 «Авито не прячет»): a brand not ticked, a disc taken
+    off by hand — not shown to the client; a published disc keeps its price, with the level's discount as before."""
     app, client, conn, _ = make_shop(tmp_path)
     rows = [("41", "Brand", "1000", "8"), ("42", "Hidden", "1000", "8"), ("43", "Brand", "2000", "8"), ("44", "Nopct", "1000", "8")]
     rules = {"BRAND": {"pct_small": 10, "pct_large": 10, "enabled": True}, "HIDDEN": {"pct_small": 15, "pct_large": 15, "enabled": False}}
     discs(app, conn, rows=rows, rules=rules)
     vid, raw = settings_store.get_active(conn)
-    raw["overrides"] = dict(raw.get("overrides") or {}, **{"1:w-43": "off"})                     # taken off the Avito feed by hand
+    raw["overrides"] = dict(raw.get("overrides") or {}, **{"1:w-43": "off"})                     # taken off the feed by hand
     conn.execute("UPDATE settings_version SET json = ? WHERE id = ?", (json.dumps(raw, ensure_ascii=False), vid))
     conn.commit()
     switch(conn)
@@ -80,13 +81,8 @@ def test_discs_off_avito_are_shown_by_our_conditions_and_the_published_keep_thei
             _program_on(conn)
         now = {i.offer.disc.goods_id: i.price for i in b2b_wheels.visible(conn, "buyer", items, NOW[:10])}
         old = {i.offer.disc.goods_id: i.price for i in _old_visible(conn, "buyer", items, NOW[:10])}
-        assert old == {"41": now["41"]}                                    # in the feed: the very same price
-        assert set(now) == {"41", "42", "43"}                              # «Nopct»: no % of ours — no price, not shown
+        assert now == old and set(now) == {"41"}                           # «Hidden» not ticked, 43 off by hand, «Nopct» no price
         if not program:
-            raw = settings_store.get_active(conn)[1]
-            for gid in ("42", "43"):
-                disc = next(d for d in items if d.goods_id == gid)
-                assert now[gid] == price_for(disc, raw["wheel_pricing"], raw.get("price_overrides") or {})
-            assert now == {"41": 1100, "42": 1150, "43": 2200}
+            assert now == {"41": 1100}
         else:
-            assert all(now[g] < p for g, p in {"41": 1100, "42": 1150, "43": 2200}.items())     # the level's discount acts on all
+            assert now["41"] < 1100                                        # the level's discount acts as before

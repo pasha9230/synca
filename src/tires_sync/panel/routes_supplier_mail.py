@@ -225,7 +225,8 @@ def register(app) -> None:
         key = key if mail.is_order_template(conn, key) else "order"
         got = mail.draft(conn, key, card, local_iso())
         return render_template("supplier_mail_send.html", c=card, key=key, items=mail.order_listing(conn), d=got, group=None,
-                               pick=book.pick_view(conn, "order"), lacking=mail.lacking(conn, "order"), action="/orders/%d/mim-mail" % card_id, back="/orders/%d" % card_id,
+                               pick=book.pick_view(conn, "order", use=book.use_of(key), point_id=card.get("point_id")),
+                               lacking=mail.lacking(conn, "order", book.use_of(key), card.get("point_id")), action="/orders/%d/mim-mail" % card_id, back="/orders/%d" % card_id,
                                sent=mail.listing_mails(conn, order_id=card_id, limit=20), km=None)
 
     @app.route("/orders/<int:card_id>/mim-mail", methods=["POST"])
@@ -233,7 +234,7 @@ def register(app) -> None:
     def order_supplier_mail_send(card_id):
         _need_send()
         conn = get_conn()
-        card_or_404(conn, card_id)
+        card = card_or_404(conn, card_id)
         f = request.form
         key = f.get("key", "")
         if not mail.is_order_template(conn, key):            # only the order's templates here (the KM letter: from its file)
@@ -241,7 +242,7 @@ def register(app) -> None:
             return redirect("/orders/%d/mim-mail" % card_id)
         try:
             got = mail.send(conn, box(), key=key, subject=f.get("subject"), body=f.get("body"), now=local_iso(), author=author(), purpose="order",
-                            form=f, order_id=card_id)
+                            form=f, order_id=card_id, point_id=card.get("point_id"))
         except mail.MailError as err:
             flash(str(err))
             return redirect("/orders/%d/mim-mail?t=%s" % (card_id, key))
@@ -265,7 +266,7 @@ def register(app) -> None:
             flash(str(err))
             return redirect("/orders/km?tab=files")
         return render_template("supplier_mail_send.html", c=None, key=mail.KM, items=[], group=None, d={"subject": km["subject"], "body": km["body"],
-                               "missing": [], "template": mail.template(conn, mail.KM)}, pick=book.pick_view(conn, "km"), lacking=mail.lacking(conn, "km"),
+                               "missing": [], "template": mail.template(conn, mail.KM)}, pick=book.pick_view(conn, "km", use="km"), lacking=mail.lacking(conn, "km", "km"),
                                action="/orders/km/files/%d/mail" % file_id, back="/orders/km/files/%d" % file_id, km=km,
                                sent=[m for m in mail.listing_mails(conn, limit=300) if m["km_file_id"] == file_id][:20])
 
