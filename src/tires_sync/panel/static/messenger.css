@@ -56,3 +56,13 @@
   .mg-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .mg-tab { min-height: 44px; flex: 0 0 auto; }
 }
+/* a point (2026-12-26): «Офис» never lies on the page. Under the sections at the bottom of a phone or a tablet it is a line of its own right above
+   them, on a computer the page ends above the button */
+body:has(.mg-dock[data-msgr-dock]) .page { padding-bottom: 88px; }
+@media (max-width: 1023px) {
+  body:has(.p2-nav, .pt-nav) .mg-dock[data-msgr-dock] { left: 0; right: 0; bottom: calc(61px + env(safe-area-inset-bottom)); z-index: 29; min-height: 44px; padding: 0 16px; justify-content: center; border-radius: 0; border-top: 1px solid var(--gray-200); background: var(--gray-0); color: var(--brand-600, #6941c6); box-shadow: none; }
+  body:has(.pt-nav) .mg-dock[data-msgr-dock] { min-height: 52px; padding-bottom: 8px; }   /* its captions may take two lines: 69 px, not 61 */
+  body:has(.p2-nav, .pt-nav):has(.mg-dock[data-msgr-dock]) .page { padding-bottom: calc(121px + env(safe-area-inset-bottom)); }
+  body:has(.p2-nav, .pt-nav):has(.mg-dock[data-msgr-dock]) #toasts { bottom: calc(116px + env(safe-area-inset-bottom)); }
+  body:has(.p2-nav, .pt-nav) .mg-pop { bottom: calc(112px + env(safe-area-inset-bottom)); max-height: calc(100vh - 132px); }
+}

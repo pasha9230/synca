@@ -178,6 +178,7 @@
         if (el.id === "navpend" || el.hasAttribute("data-pend-hide")) el.hidden = !n;    // the menu and the bottom bar of a phone
       });
       document.querySelectorAll("[data-pend-title]").forEach(function (el) { el.textContent = "Неподтверждённых изменений: " + n; });
+      document.querySelectorAll("[data-pend-ask]").forEach(function (el) { el.setAttribute("data-confirm", "Не применено правок: " + n + ". " + el.getAttribute("data-pend-ask")); });
       var bar = document.getElementById("pendbar");
       if (bar) bar.hidden = !n;
       var apply = document.querySelector("[data-pending-apply]");
@@ -406,7 +407,10 @@
   //     произойдёт (data-confirm), кнопка действия (data-confirm-ok; data-confirm-danger — красная). «Отмена», Esc, щелчок мимо — ничего не уходит.
   //     Слушатель на перехвате: срабатывает раньше data-once, иначе кнопка погасла бы и после отказа; после «Да» форма уходит обычным путём.
   var askWin = null;
+  //     The pressed button may carry the question itself (a form of many actions: only this one asks).
+  function asks(form, submitter) { return submitter && submitter.hasAttribute("data-confirm") ? submitter : form; }
   function askConfirm(form, submitter) {
+    var by = asks(form, submitter);
     if (!askWin) {
       askWin = document.createElement("div");
       askWin.className = "modal-backdrop confirm-window"; askWin.id = "confirm-window";
@@ -416,13 +420,13 @@
         '<button type="button" class="btn" data-confirm-go></button></div></div>';
       document.body.appendChild(askWin);
     }
-    var go = askWin.querySelector("[data-confirm-go]"), cancel = askWin.querySelector("[data-confirm-cancel]"), danger = form.hasAttribute("data-confirm-danger");
+    var go = askWin.querySelector("[data-confirm-go]"), cancel = askWin.querySelector("[data-confirm-cancel]"), danger = by.hasAttribute("data-confirm-danger");
     var back = submitter || form.querySelector("button");
     cancel.onclick = function () { askWin.classList.remove("is-open"); if (back) back.focus(); };   // this window only, the focus back where it was
-    askWin.querySelector("h2").textContent = form.getAttribute("data-confirm-title") || "Подтвердите действие";
-    askWin.querySelector(".confirm-text").textContent = form.getAttribute("data-confirm");
-    askWin.querySelector(".confirm-text").classList.toggle("confirm-text--lines", form.hasAttribute("data-confirm-lines"));   // a line each (a hand-out)
-    go.textContent = form.getAttribute("data-confirm-ok") || "Да, выполнить";
+    askWin.querySelector("h2").textContent = by.getAttribute("data-confirm-title") || "Подтвердите действие";
+    askWin.querySelector(".confirm-text").textContent = by.getAttribute("data-confirm");
+    askWin.querySelector(".confirm-text").classList.toggle("confirm-text--lines", by.hasAttribute("data-confirm-lines"));   // a line each (a hand-out)
+    go.textContent = by.getAttribute("data-confirm-ok") || "Да, выполнить";
     go.className = "btn " + (danger ? "btn--danger" : "btn--primary");
     go.onclick = function () {
       askWin.classList.remove("is-open");
@@ -437,7 +441,7 @@
   }
   document.addEventListener("submit", function (e) {
     var form = e.target;
-    if (!form.matches || !form.matches("form[data-confirm]")) return;
+    if (!form.matches || !asks(form, e.submitter).hasAttribute("data-confirm")) return;
     if (form.dataset.confirmed) { delete form.dataset.confirmed; return; }       // the press after «Да»: goes on to data-once and the server
     e.preventDefault(); e.stopPropagation();
     askConfirm(form, e.submitter);

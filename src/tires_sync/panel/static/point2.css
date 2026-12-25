@@ -29,7 +29,7 @@ body.p2{
 .p2-ico{display:inline-flex;align-items:center;justify-content:center;gap:6px;position:relative;min-width:36px;height:36px;padding:0 10px;
   border:1px solid var(--p2-border);border-radius:var(--p2-r);background:var(--p2-bg);color:var(--p2-text);text-decoration:none;cursor:pointer;font:inherit}
 .p2-ico .i{width:18px;height:18px}
-.p2-ico b{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;font-size:11px;background:var(--p2-err);color:var(--gray-0);font-weight:500}
+.p2-ico b{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;font-size:12px;background:var(--p2-err);color:var(--gray-0);font-weight:500}
 .p2-ico-t{display:inline}
 .p2w .p2-ico--primary{background:var(--p2-primary);border-color:var(--p2-primary);color:var(--gray-0)}
 .p2w .p2-ico--primary:hover{background:var(--p2-primary-hover)}
@@ -186,7 +186,7 @@ a.p2-line:hover{border-color:var(--p2-primary)}
   .p2w .mp-tabs{margin:0 12px 10px;border:0;gap:4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
   .p2w .mp-tab{justify-content:center;border:1px solid var(--p2-border);border-radius:var(--p2-r);padding:0 2px;gap:4px;height:44px;font-size:12px;background:var(--p2-bg);min-width:0}
   .p2w .mp-tab.is-active{border-color:var(--p2-primary);background:var(--p2-primary-bg);color:var(--p2-primary)}
-  .p2w .mp-tab b{min-width:18px;height:18px;line-height:18px;padding:0 4px;font-size:11px}
+  .p2w .mp-tab b{min-width:18px;height:18px;line-height:18px;padding:0 4px;font-size:12px}
   .p2-tab-l{display:none}
   .p2-tab-s{display:inline}
   .p2-main{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"no tags" "info info" "acts acts";padding:10px 12px;gap:6px 8px}
@@ -221,11 +221,11 @@ a.p2-line:hover{border-color:var(--p2-primary)}
   .p2-nav{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--p2-bg);
     border-top:1px solid var(--p2-border-2);padding-bottom:env(safe-area-inset-bottom)}
   .p2-nav > a,.p2-nav > details > summary{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;min-height:60px;
-    font-size:11px;line-height:13px;color:var(--p2-text-3);text-decoration:none;list-style:none;cursor:pointer}
+    font-size:12px;line-height:13px;color:var(--p2-text-3);text-decoration:none;list-style:none;cursor:pointer}
   .p2-nav > details > summary::-webkit-details-marker{display:none}
   .p2-nav .is-active,.p2-nav details[open] > summary{color:var(--p2-primary);font-weight:500}
   .p2-nav .i{width:22px;height:22px}
-  .p2-nav > a b,.p2-nav > details > summary b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;font-size:11px;
+  .p2-nav > a b,.p2-nav > details > summary b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;font-size:12px;
     background:var(--p2-text-3);color:var(--gray-0);font-weight:500}
   .p2-nav b.is-hot{background:var(--p2-err)}
   .p2-nav > a .wn-dot{position:absolute;top:8px;left:calc(50% + 8px);margin:0}
@@ -255,8 +255,6 @@ a.p2-line:hover{border-color:var(--p2-primary)}
 .p2w .mp-undo-quiet:hover{color:var(--p2-text-2)}
 /* «Включить уведомления» in the head beside «Оповещения», its state a small line under the head, none when empty (the owner 2026-11-10) */
 .p2w .p2-notify-on{white-space:nowrap}
-.p2w .p2-notify-state{margin:-8px 0 12px;font-size:12px}
-.p2w .p2-notify-state:empty{display:none}
 @media (max-width:1023px){
   .p2-head:has(.p2-notify-on:not([hidden])){flex-wrap:wrap}
   .p2-head-acts:has(.p2-notify-on:not([hidden])){flex-wrap:wrap}
