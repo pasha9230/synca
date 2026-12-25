@@ -101,6 +101,7 @@
 {% if not snapshot and not closed and post_ok %}<form method="post" action="/finance/split/close" class="card card-body" style="margin-bottom:var(--s-4)" data-once data-confirm-title="Закрыть период {{ start|day }}–{{ end|day }}?" data-confirm="Расчёт сохранится как есть, правки расходов и записей периода станут запрещены. Исправление — только корректировкой следующего периода." data-confirm-ok="Закрыть">{{ csrf }}
 <button class="btn btn--primary" {% if result.problems or not result.members %}disabled{% endif %}>Закрыть период и получить акт</button>
 <span class="small muted">Фиксирует расчёт, выдаёт акт .xlsx.</span></form>{% endif %}
+{% if not snapshot and not closed %}<p class="small" style="margin-bottom:var(--s-4)" data-close-wizard-hint><a href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a> — проверка импорта, пересчёта и сверка чистой с вашей перед закрытием.</p>{% endif %}
 {% endif %}
 {% if not snapshot %}
 <h2 id="split-records" style="margin:var(--s-5) 0 var(--s-3)">Корректировки и импорт</h2>

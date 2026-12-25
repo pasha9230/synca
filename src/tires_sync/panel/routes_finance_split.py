@@ -133,6 +133,43 @@ def register(app) -> None:
         flash("Период закрыт. Правки его расходов и записей запрещены; исправление — корректировкой следующего периода.")
         return redirect("%s/period/%d" % (PAGE, period_id))
 
+    # «Закрыть период по шагам» (close_wizard, the owner 2026-12-24): the same rights as the page and «Закрыть» of «Раздел прибыли»
+    @app.route("/finance/close")
+    @login_required
+    def finance_close_page():
+        _who()
+        from .. import close_wizard
+        conn = get_conn()
+        today = local_iso()[:10]
+        start, end = _period(request.args, today)
+        mine = request.args.get("mine", "").strip()[:40]
+        found = close_wizard.check(conn, start, end, mine)
+        done = fs.get_period(conn, int(request.args["closed"])) if request.args.get("closed", "").isdigit() else None
+        return render_template("finance_close.html", tab="split", w=found, mine=mine, today=today, done=done)
+
+    @app.route("/finance/close", methods=["POST"])
+    @login_required
+    def finance_close_do():
+        _who()
+        from .. import close_wizard
+        conn = get_conn()
+        form = request.form
+        start, end, mine = form.get("from", ""), form.get("to", ""), form.get("mine", "").strip()[:40]
+        back = "/finance/close?from=%s&to=%s&mine=%s" % (start, end, mine)
+        found = close_wizard.check(conn, start, end, mine)            # every step again: the page may be old, the form hand-made
+        if not found["ready"]:
+            flash("Период не закрыт: не все шаги выполнены. " + " ".join(s["text"] for s in found["steps"] if not s["ok"]))
+            return redirect(back)
+        try:
+            period_id = fs.close_period(conn, found["start"], found["end"], local_iso(), author())
+            conn.commit()
+        except finance.FinanceError as err:
+            conn.rollback()
+            flash(str(err))
+            return redirect(back)
+        flash("Период закрыт. Ниже — что сделать дальше.")
+        return redirect("/finance/close?from=%s&to=%s&closed=%d" % (found["start"], found["end"], period_id))
+
     @app.route(PAGE + "/period/<int:period_id>")
     @login_required
     def finance_split_period(period_id):
