@@ -1948,6 +1948,7 @@ def register(app) -> None:
             oth_return_seen=",".join("%d:%d" % kv for kv in sorted(order_oth.pieces_here(conn, card).items())) if card["stage"]["code"] in order_oth.RETURNING else "",
             oth_taken={i: dict(t, back=oth_sale.can_untake(conn, card_id, i)) for i, t in oth_sale.taken(conn, card_id).items()},
             buy_auto={i["id"]: orders.auto_purchase(conn, i["id"]) for i in card["items"] if i.get("purchase_manual")} if sees("purchase") else {},
+            sale_marks=orders.sale_mark_preview(conn, card) if sees("purchase") and has_right("money") else {},
             oth_invoice=order_sheet.oth_invoice(conn, card) if own_point() is None else [],             # a point: no WebMIM (the owner 2026-10-30)
             oth_title=order_sheet.mim_title(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else "",     # a purchase of WebMIM first (2026-11-06)
             oth_parts=order_sheet.mim_parts(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else None,   # its title and row (2026-11-07)
@@ -2937,6 +2938,24 @@ def register(app) -> None:
         except orders.OrderError as err:
             return purchase_answer(card_id, False, str(err))
         return purchase_answer(card_id, True, "Вернули автоматическую закупку.", item_id)
+
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/sale-mark", methods=["POST"])
+    @login_required
+    def order_item_sale_mark(card_id, item_id):
+        """«Распродажа» of a position on / off (orders.set_sale_mark, the owner 2026-12-25): no bonus of the brand, ЕЖ stays. The same
+        rights as «Закупка»; «было → станет» is in the confirmation of the button."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase")
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        on = request.form.get("on") == "1"
+        try:
+            got = orders.set_sale_mark(conn, item_id, on, local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        text = ("Отмечено «Распродажа»: без бонуса бренда." if on else "Отметка «Распродажа» снята.") if got["changed"] else "Без изменений"
+        return purchase_answer(card_id, True, text, item_id)
 
     @app.route("/orders/<int:card_id>/items/<int:item_id>/delete", methods=["POST"])
     @login_required

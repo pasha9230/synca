@@ -1466,7 +1466,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "review_ask", "by_user", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "review_ask", "due_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "order_item", "purchase_manual", "INTEGER NOT NULL DEFAULT 0")   # 1: the purchase was typed by hand, WebMIM does not overwrite it
-    _add_column(conn, "order_item", "purchase_auto", "REAL NOT NULL DEFAULT 0")   # the purchase a hand one (purchase_manual 2) replaced: «Вернуть автоматическую»
+    _add_column(conn, "order_item", "purchase_auto", "REAL NOT NULL DEFAULT 0")
+    _add_column(conn, "order_item", "sale_mark", "INTEGER NOT NULL DEFAULT 0")   # 1: «Распродажа» marked by hand — no bonus of the brand (the owner 2026-12-25)   # the purchase a hand one (purchase_manual 2) replaced: «Вернуть автоматическую»
     _add_column(conn, "account", "chats_enabled", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "account", "feed_enabled", "INTEGER NOT NULL DEFAULT 1")
     _add_column(conn, "avito_chat", "history_tried_at", "TEXT NOT NULL DEFAULT ''")
