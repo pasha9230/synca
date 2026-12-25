@@ -149,12 +149,11 @@ def test_the_inbox_line_send_by_hand_is_answered_after_the_press(tmp_path, sampl
     at_point(conn, mine)
     mgr.tell_client_arrived(conn, mine, Deliver(), NOW, "точка")
     inbox = "SELECT status, answer FROM manager_message WHERE message_id LIKE 'arrived-%'"
-    assert [r[0] for r in conn.execute(inbox)] == ["new"]
+    assert conn.execute(inbox).fetchall() == []                                         # «Входящие» removed (2026-12-25): no line
     orders.update_card(conn, mine, {"webmim_number": "5000504"}, LATER, "owner")
     task = arrival(conn, mine)[0]
     engine.send_task(conn, task["id"], "Заказ 5000504 приехал, можно забирать.", Deliver(), LATER, "owner")
-    [(status, answer)] = conn.execute(inbox).fetchall()
-    assert status != "new" and answer.startswith("Итог:")
+    assert conn.execute(inbox).fetchall() == [] and arrival(conn, mine)[0]["status"] == "done"
 
 
 def test_a_deleted_template_falls_back_to_the_arrival_text(tmp_path, sample):
@@ -226,8 +225,7 @@ def test_sent_by_hand_while_lacking_closes_it_for_good(tmp_path, sample):
     [task] = arrival(conn, mine)
     assert task["status"] == "done" and task["result"] == "отправлено вручную"
     assert any("отправлено вручную" in e["text"] for e in orders.list_events(conn, mine))
-    [(status, answer)] = conn.execute("SELECT status, answer FROM manager_message WHERE message_id LIKE 'arrived-%'").fetchall()
-    assert status != "new" and "вручную" in answer
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0            # no line of «Входящие» (2026-12-25)
     orders.update_card(conn, mine, {"webmim_number": "5000504"}, LATER, "owner")
     engine.refresh_tasks(conn, mine, LATER)
     deliver = Deliver()

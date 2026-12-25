@@ -10,6 +10,7 @@ import pytest
 
 from test_order_manager import NOW, card_at, setup
 from test_vk_commands import GROUP, SENT, hook, ready, to_client
+from inbox_notes import for_owner
 from tires_sync import order_manager as mgr, orders
 
 PLACED = "Заказ 5000100 оформлен на перемещение.\nТерритория СПб, ул. Примерова, 35А\n\nNokian 205/55 R16 × 4\n\nПокупатель Татьяна +7 900 111 22 33"
@@ -197,7 +198,7 @@ def test_a_return_from_a_stage_without_the_tyres_at_the_point_is_a_question(tmp_
     card = _webmim(conn, pid, 5259052, code)
     _with_amount(conn, card)
     mgr.dispatch(conn, "r", "111", "возврат отдал 5259052", None, NOW)
-    assert _code(conn, card) == code and mgr.new_count(conn) == 1
+    assert _code(conn, card) == code and for_owner(conn) == 1
 
 
 def test_a_return_already_marked_is_not_repeated(tmp_path):
@@ -206,7 +207,7 @@ def test_a_return_already_marked_is_not_repeated(tmp_path):
     _with_amount(conn, card)
     mgr.dispatch(conn, "r1", "111", "возврат отдал 5259052", None, NOW)
     answer = mgr.dispatch(conn, "r2", "111", "возврат отдал 5259052", None, NOW)
-    assert _code(conn, card) == "return" and "уже" in answer and mgr.new_count(conn) == 0
+    assert _code(conn, card) == "return" and "уже" in answer and for_owner(conn) == 0
 
 
 def test_a_return_never_tells_the_client(tmp_path):

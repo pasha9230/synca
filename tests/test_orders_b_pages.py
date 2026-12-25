@@ -83,21 +83,19 @@ def test_the_card_shows_tasks_and_runs_or_skips_them_and_the_board_marks_the_car
     assert post(client, "/orders/%d/task/%d/run" % (other, msg["id"]), tok).status_code == 404         # a task of another order
 
 
-def test_the_inbox_lists_questions_answers_them_and_keeps_auto_answers(tmp_path):
+def test_a_question_of_a_point_is_a_note_of_the_journal_and_the_auto_answers_stay(tmp_path):
+    """«Вопросы точек и бота» removed (the owner 2026-12-25): a question of a point is a note of «Журнал»; the auto answers stay."""
+    import json
     from tires_sync import order_manager as mgr
     app, client, tok, conn = setup(tmp_path)
     pid = points.save_point(conn, dict(name="Бета", channel="vk"))
     conn.execute("UPDATE point SET vk_peer_id = '111' WHERE id = ?", (pid,))
     conn.commit()
-    assert app.test_client().get("/orders/inbox").status_code == 302
     mgr.handle_message(conn, "q1", "111", "Когда завоз?", "2026-10-12T12:00:00")
-    page = client.get("/orders/inbox").get_data(as_text=True)
-    assert "Когда завоз?" in page and "Бета" in page
-    assert "Вопросы точек" in client.get("/orders").get_data(as_text=True)
-    [m] = mgr.list_inbox(conn)
-    post(client, "/orders/inbox/%d/answer" % m["id"], tok, text="Завтра")
-    assert mgr.list_inbox(conn)[0]["answer"] == "Завтра"
-    post(client, "/orders/inbox/%d/answer" % m["id"], tok, text="")                      # refused
+    mgr.handle_message(conn, "q1", "111", "Когда завоз?", "2026-10-12T12:00:00")           # a repeat of the event: nothing new
+    notes = [json.loads(d)["text"] for (d,) in conn.execute("SELECT detail FROM audit WHERE action = 'notice'")]
+    assert notes == ["Сообщение точки «Бета» в ВК: Когда завоз?"] and mgr.new_count(conn) == 0
+    assert "Когда завоз?" in client.get("/history").get_data(as_text=True)
     post(client, "/orders/inbox/answers/add", tok, keywords="график", answer="С 10 до 20")
     [a] = mgr.list_bot_answers(conn)
     assert a["enabled"] == 0 and "график" in client.get("/orders/inbox/answers").get_data(as_text=True)   # ⚙ «Продажи» since 2026-12-24

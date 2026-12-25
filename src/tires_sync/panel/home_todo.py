@@ -75,11 +75,7 @@ def cards(conn, login: str, local: datetime, day: dict, app_author: str) -> List
     if _may("handovers"):
         from . import _handovers_new
         card("handovers", "amber", _safe(lambda: _handovers_new(conn)), "Переданы точками", "клиенты ждут, кто возьмёт", "/handovers")
-    if _may("orders_inbox"):
-        def inbox():
-            from .. import order_manager
-            return order_manager.new_count(conn)
-        card("inbox", "amber", _safe(inbox), "Вопросы точек", "вопросы точек боту и сообщения, которые не ушли", "/orders/inbox")
+    # no card «Вопросы точек» (the section is removed, the owner 2026-12-25): the failures are in the order's card and «Журнал»
     if _may("deliveries"):
         def delivery_alerts():
             from .routes_alerts import delivery_alerts          # the same list as the bell's rows of the deliveries (once per request)

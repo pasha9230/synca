@@ -284,8 +284,8 @@ def test_can_be_collected_with_an_old_mark_that_cannot_go_now_is_unknown_without
     monkeypatch.setattr(order_manager.templates, "render", lambda *a: ("Можно забирать", []))
     ok, _text = order_manager.tell_client_arrived(conn, card, None, NOW, "owner")             # no keys of Avito now
     assert not ok
-    [line] = [r[0] for r in conn.execute("SELECT text FROM manager_message")]
-    assert "неизвестно, ушло ли" in line and order_manager.COPY_MARK not in line
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0         # «Входящие» removed (2026-12-25)
+    assert "не отправлено" in _text and order_manager.COPY_MARK not in _text
 
 
 def test_can_be_collected_with_a_fresh_mark_is_still_unknown(env, monkeypatch):

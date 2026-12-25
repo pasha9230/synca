@@ -1,5 +1,5 @@
 """The tails of «send-retry» (tails5, lane chats-tails, 2026-10-25): a press on an interrupted send looks at the chat from its first start
-(orig_at); the line of «Входящие» a caller wrote on a 402 or an unknown send is closed once the sync settled it as sent; a skipped task or
+(orig_at); a 402 or an unknown send writes no line of «Входящие» (removed 2026-12-25); a skipped task or
 a closed order whose send cannot be checked is not «напишите клиенту вручную»; after «Отправить снова» the texts say a person sent it again."""
 from __future__ import annotations
 
@@ -60,58 +60,14 @@ def arrived(conn, card, sender, monkeypatch, when=NOW):
     return conn.execute("SELECT token FROM chat_send_log WHERE token LIKE 'arrived-%'").fetchone()[0]
 
 
-def test_the_arrived_line_of_a_402_is_closed_when_the_sync_sent_it(env, monkeypatch):
-    conn, chat_row, card = env
-    sender = Refusing(refused402())
-    token = arrived(conn, card, sender, monkeypatch)
-    [line] = lines(conn)
-    assert line["status"] == "new" and line["message_id"].startswith(token + "-") and "повторю сам" in line["text"]
-    assert order_manager.new_count(conn) == 1
-    assert settle(conn, sender, at(61)) == {"sent": 1} and sender.sent == ["Можно забирать"]
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == ("Итог: сообщение клиенту дошло (повтор после отказа Авито, код 402). "
-                                                               "Делать ничего не нужно.")
-    assert order_manager.new_count(conn) == 0
-
-
-def test_the_arrived_line_of_a_402_is_closed_when_the_sync_finds_it_in_the_chat(env, monkeypatch):
+def test_a_402_or_an_unknown_arrived_writes_no_line_and_the_sync_still_settles_it(env, monkeypatch):
+    """«Входящие» removed (the owner 2026-12-25): the arrived message that did not go is a red record of the order, never a line to close."""
     conn, chat_row, card = env
     sender = Refusing(refused402())
     arrived(conn, card, sender, monkeypatch)
-    sender.history = [out("m-there", "Можно забирать")]
-    assert settle(conn, sender, at(61)) == {"sent": 1} and sender.sent == []
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == "Итог: сообщение клиенту дошло (найдено в чате Авито). Делать ничего не нужно."
-
-
-def test_the_arrived_line_of_an_unknown_send_is_closed_when_the_sync_finds_it(env, monkeypatch):
-    conn, chat_row, card = env
-    sender = Refusing(TimeoutError())
-    arrived(conn, card, sender, monkeypatch)
-    sender.history = [out("m-there", "Можно забирать")]
-    assert settle(conn, sender, at(61)) == {"sent": 1} and sender.sent == []
-    [line] = lines(conn)
-    assert line["status"] == "answered" and "найдено в чате Авито" in line["answer"]
-
-
-def test_the_arrived_line_of_an_unknown_send_is_closed_after_the_send_again_of_the_sync(env, monkeypatch):
-    conn, chat_row, card = env
-    sender = Refusing(TimeoutError())
-    arrived(conn, card, sender, monkeypatch)
-    settle(conn, sender, at(61))
-    assert settle(conn, sender, at(301)) == {"resent": 1} and sender.sent == ["Можно забирать"]
-    [line] = lines(conn)
-    assert line["status"] == "answered" and "повторно автоматически" in line["answer"]
-
-
-def test_the_arrived_line_stays_when_the_402s_end_in_not_sent(env, monkeypatch):
-    conn, chat_row, card = env
-    sender = Refusing(*[refused402() for _ in range(4)])
-    arrived(conn, card, sender, monkeypatch)
-    for seconds, outcome in ((61, "retry"), (122, "retry"), (183, "failed")):
-        assert settle(conn, sender, at(seconds)) == {outcome: 1}
-    first, alert = lines(conn)
-    assert first["status"] == "new" and first["answer"] == "" and alert["status"] == "new" and alert["message_id"].startswith("send-")
+    assert lines(conn) == [] and order_manager.new_count(conn) == 0
+    assert any(t.startswith("Сообщение клиенту не отправлено") and l == "red" for t, l in events(conn, card))
+    assert settle(conn, sender, at(61)) == {"sent": 1} and sender.sent == ["Можно забирать"] and lines(conn) == []
 
 
 def test_a_line_a_person_answered_and_the_line_of_another_order_are_not_touched(env, monkeypatch):
@@ -129,24 +85,6 @@ def test_a_line_a_person_answered_and_the_line_of_another_order_are_not_touched(
     shown = {line["text"]: (line["status"], line["answer"]) for line in lines(conn)}
     assert shown["раньше"] == ("answered", "Написал сам") and shown["чужой"] == ("new", "")
     assert shown["своя тревога"][0] == "answered"     # tails-answers D1: an alert of an earlier try of the same mark asks no copy once it went
-
-
-def test_the_reserve_line_of_a_402_is_closed_when_the_sync_sent_it(tmp_path):
-    from test_order_reserve import card_at, chat_of, db, told
-    from test_stuck_sending import Sender  # noqa: F401
-    conn = db(tmp_path)
-    cid = card_at(conn, "at_point", "2026-10-15T10:00:00")
-    chat_row = chat_of(conn, cid)
-    account = conn.execute("SELECT account_id FROM avito_chat WHERE id = ?", (chat_row,)).fetchone()[0]
-    sender = Refusing(refused402())
-    when = "2026-10-18T12:30:00"                                                         # the reminder goes from 12:30 (2026-11-02)
-    told(conn, when, lambda c, t, k: chats.send_reply(conn, sender, c, t, k, when, "система"))
-    [token] = [r[0] for r in conn.execute("SELECT token FROM chat_send_log WHERE token LIKE 'reserve-%'")]
-    [line] = [r for r in lines(conn) if r["message_id"] == token]
-    assert line["status"] == "new"
-    assert chats.settle_sends(conn, sender, lambda: sender, account, "2026-10-18T12:31:01") == {"sent": 1}
-    [line] = [r for r in lines(conn) if r["message_id"] == token]
-    assert line["status"] == "answered" and "повтор после отказа Авито" in line["answer"]
 
 
 def test_closing_the_line_never_breaks_the_send(env, monkeypatch):

@@ -113,22 +113,6 @@ def test_a_message_lacking_values_waits_as_an_error_and_is_not_sent_by_itself(en
 
 # ---- review round 1 (2026-10-30, chats-orders) -----------------------------------------------------------------------------------------
 
-def test_answered_in_the_inbox_by_hand_is_never_sent_by_itself(env):
-    """D1: the owner copied the text from «Входящие», wrote to the client and answered the line: a chat bound later sends nothing."""
-    conn, chat_row, card = env
-    conn.execute("UPDATE order_card SET avito_chat = 'https://example.com/chat/1' WHERE id = ?", (card,))   # a chat typed in the card, none bound: not «без чата» (order_call)
-    conn.commit()
-    mgr.tell_client_arrived(conn, card, None, NOW, "точка")
-    [line] = [r[0] for r in conn.execute("SELECT id FROM manager_message")]
-    mgr.answer(conn, line, "написал клиенту сам", LATER)
-    chat_deals.link_chat(conn, chat_row, card, LATER, "owner")
-    sender = Sender()
-    assert mgr.arrived_after_link(conn, card, deliver_by(conn, sender), LATER, "owner") == "" and sender.sent == []
-    assert waiting(conn, card)[0]["status"] == "done"
-    mgr.tell_client_arrived(conn, card, deliver_by(conn, sender), LATER, "точка")
-    assert sender.sent == []
-
-
 def test_one_mark_for_the_send_by_itself_by_a_press_and_after_binding(env):
     """D2: the waiting task sends with the arrival's own mark: a send after binding that Avito refused (402) is not sent again by the next
     «приехал», nor by a press in the card."""

@@ -9,6 +9,7 @@ import urllib.parse
 import pytest
 
 from test_vk_commands import PEER, hook, ready
+from inbox_notes import questions
 from tires_sync import order_manager as mgr, order_points as points, order_report, orders, sales, store
 
 NOW = "2026-10-21T12:00:00"                     # a Wednesday, Moscow time
@@ -137,7 +138,7 @@ def test_a_voice_message_with_and_without_vks_transcript(base):
     """Without a transcript: a line of «Входящие», nothing handed over (the owner 2026-10-21, tests/test_voice_inbox.py); with one: a request."""
     conn, _ = base
     mgr.dispatch(conn, "vk-1", PEER, "", None, NOW, voice="pending")
-    assert conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 0 and mgr.list_inbox(conn)[0]["text"].startswith("(голосовое, расшифровки нет)")
+    assert conn.execute("SELECT COUNT(*) FROM chat_handover").fetchone()[0] == 0 and questions(conn)[0][1].startswith("(голосовое, расшифровки нет)")
     mgr.dispatch(conn, "vk-2", PEER, "клиент 8 900 111 22 33 нужны летние шины", None, NOW, voice="done")
     assert conn.execute("SELECT need FROM chat_handover").fetchone()[0] == "нужны летние шины (из голосового)"
 

@@ -22,7 +22,9 @@ def register(app) -> None:
         kind = request.args.get("f") if request.args.get("f") in ("mine", "system", "errors") else ""
         chips = [{"label": label, "on": key == kind, "url": "/history" + ("?f=" + key if key else "")}
                  for key, label in (("", "Все"), ("mine", "Мои действия"), ("system", "Система"), ("errors", "Ошибки"))]
-        return render_template("history.html", versions=list_versions(conn), chips=chips, kind=kind,
+        from .. import order_manager
+        disputes = order_manager.list_disputes(conn)                  # «Спорные команды точек» (2026-12-25): the forms check the rights
+        return render_template("history.html", versions=list_versions(conn), chips=chips, kind=kind, disputes=disputes,
                                audit=store.list_audit(conn, 50, kind=kind, author=author()), last_publish=_last_publish(conn))
 
     @app.route("/history/system")
