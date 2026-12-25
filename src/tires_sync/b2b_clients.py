@@ -780,7 +780,9 @@ def lead_journal(conn, request_id) -> List[dict]:
 
 def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str = "", manager: str = "") -> List[dict]:
     """The clients with the filters of the list: the search looks in the name, the login, the legal name, the INN, the phones, the contacts
-    and the tags."""
+    and the tags. A client deleted from the list («Пользователи → Удалить») is not here (its money of the past stays in the reports)."""
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)
     counts = dict(conn.execute("SELECT login, COUNT(*) FROM b2b_address WHERE removed_at = '' GROUP BY login"))
     orders = dict(conn.execute("SELECT login, COUNT(*) FROM shop_order GROUP BY login"))
     pending = dict(conn.execute("SELECT login, COUNT(*) FROM b2b_request WHERE status = 'new' GROUP BY login"))
@@ -794,7 +796,7 @@ def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str
         people = contacts(conn, u["login"])
         card.update(addresses=counts.get(u["login"], 0), orders=orders.get(u["login"], 0), pending=pending.get(u["login"], 0),
                     contacts=people)
-        if status and card["status"] != status or kind and card["kind"] != kind or manager and card["manager"] != manager:
+        if u["login"] in gone or status and card["status"] != status or kind and card["kind"] != kind or manager and card["manager"] != manager:
             continue
         if level and str(card["level_id"] or "") != level:
             continue

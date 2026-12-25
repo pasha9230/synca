@@ -406,6 +406,9 @@ def create_app(config: dict) -> Flask:
     from . import page_prefs
     app.before_request(page_prefs.remember)                            # after the right: the person's own filters of a list page
     app.after_request(page_prefs.after_post)
+    from . import stay                                                 # after an action: the same tab, filters and page of the list
+    app.after_request(stay.after_post)
+    app.after_request(stay.remember)
 
     def _client_signed_in() -> bool:
         from .common import current_user

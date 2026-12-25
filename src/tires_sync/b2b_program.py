@@ -312,9 +312,11 @@ def in_use(conn, today: str, day: str = "") -> Dict[str, List[str]]:
     stored one or the rule's), a level set for a later month, a pinned level. Such a level is never removed."""
     month = month_of(today)
     out: Dict[str, List[str]] = {}
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)                        # a client deleted from the list holds no level
 
     def add(code, login):
-        if code and login not in out.setdefault(code, []):
+        if code and login not in gone and login not in out.setdefault(code, []):
             out[code].append(login)
     months = sorted({month, month_of(day)} if day and month_of(day) > month else {month})
     for login in sellers(conn):
@@ -517,7 +519,11 @@ def sells(conn, login: str) -> bool:
 
 
 def sellers(conn) -> List[str]:
-    return [r[0] for r in conn.execute("SELECT login FROM b2b_program_client WHERE sells = 1 ORDER BY login")]
+    """The clients with «Продаёт»; a client deleted from the list («Пользователи → Удалить») is out: no level of a new month, no
+    «Уровень стоит у клиентов» (its months written stay)."""
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)
+    return [r[0] for r in conn.execute("SELECT login FROM b2b_program_client WHERE sells = 1 ORDER BY login") if r[0] not in gone]
 
 
 # ---- the months and the levels ------------------------------------------------------------------------------------------------------
@@ -1013,9 +1019,13 @@ def clients_table(conn, today: str, check: bool = False) -> List[dict]:
     s = settings(conn, today[:10])
     month = month_of(today)
     names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)
     out = []
     for login, sells_, issues, hands in conn.execute("SELECT login, sells, issues, hands FROM b2b_program_client "
                                                     "WHERE sells = 1 OR issues = 1 OR hands = 1 ORDER BY login").fetchall():
+        if login in gone:                                   # deleted from the list («Пользователи → Удалить»): not a client of now
+            continue
         row = {"login": login, "name": names.get(login, login), "sells": bool(sells_), "issues": bool(issues), "hands": bool(hands)}
         row["formats"] = ", ".join(name for key, name, _h in MODELS if row[key])
         if sells_:

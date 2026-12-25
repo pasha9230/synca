@@ -331,7 +331,15 @@ def undo_version(conn, program_id: int, version_id: int, now: str, author: str) 
 
 # ---- who takes part, what it bought ---------------------------------------------------------------------------------------------
 
-def clients(conn) -> List[dict]:
+def clients(conn, with_deleted: bool = False) -> List[dict]:
+    """The B2B clients of now: a client deleted from the list («Пользователи → Удалить») takes part in nothing more (the owner 2026-12-25);
+    `with_deleted` — every one, for the names of the past (the awards given)."""
+    from .users_admin import deleted_logins
+    gone = frozenset() if with_deleted else deleted_logins(conn)
+    return [c for c in _every_client(conn) if c["login"] not in gone]
+
+
+def _every_client(conn) -> List[dict]:
     """Every B2B client (a user with the role «client»): login, name, kind."""
     kinds = dict(conn.execute("SELECT login, kind FROM b2b_client"))
     return [{"login": u["login"], "name": u["display_name"] or u["login"], "kind": kinds.get(u["login"], "")}

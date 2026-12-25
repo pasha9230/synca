@@ -191,6 +191,12 @@ def deleted_at(conn, login: str) -> str:
     return row[0] if row and row[0] else ""
 
 
+def deleted_logins(conn) -> frozenset:
+    """The logins deleted from the list («Удалить»; «Восстановить» 30 days): not shown in the lists of now (B2B clients, «Программы», KPI);
+    their money of the past stays in the reports of the past (the owner 2026-12-25)."""
+    return frozenset(r[0] for r in conn.execute("SELECT login FROM panel_user_role WHERE deleted_at != ''"))
+
+
 def people(conn, now: str) -> List[dict]:
     """Every user with what the list shows: users.list_users + deleted_at, deleted_by, last (last_seen), kind (staff / point / client / driver),
     idle (never signed in or the last time IDLE_DAYS ago)."""
