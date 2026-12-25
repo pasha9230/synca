@@ -191,3 +191,22 @@ def test_a_fee_paid_in_the_import_and_again_in_the_panel_is_written_off_not_held
     mine = [e for e in point_payouts.items(conn, "2026-11-27", "2026-12-31") if e["order"] == a]
     assert mine == []
     assert point_payouts.balance(conn, pid, "2026-12-31")["over"] == 0
+
+
+def test_the_dashboard_opens_with_an_order_of_the_import_and_leaves_it_out_of_the_terms(base):
+    """/dashboard fell 500 on the server (2026-12-25): repeats()["sales"] is {order: {size: day}}, the terms of orders compared a day with
+    the dict. The order of the import is left out of «Условия расчёта» by its size; the other order counts."""
+    from tires_sync import finance_dash
+    app, conn, pid = base
+    a = make_order(conn, pid)
+    give(conn, a)
+    other = make_order(conn, pid, phone="+7 900 000 00 02", size="195/65 R15")
+    give(conn, other)
+    before = {oid for oid, _got in finance_dash._terms_of_orders(conn, "2026-11-27", "2026-12-31")}
+    add_import(conn, [{}])
+    after = {oid for oid, _got in finance_dash._terms_of_orders(conn, "2026-11-27", "2026-12-31")}
+    assert a not in after and after == before - {a}
+    finance_dash.terms_by_account(conn, "2026-11-27", "2026-12-31")
+    owner = as_user(app, conn, "boss", "owner")
+    assert owner.get("/dashboard").status_code == 200
+    assert owner.get("/dashboard?from=2026-11-27&to=2026-12-31").status_code == 200

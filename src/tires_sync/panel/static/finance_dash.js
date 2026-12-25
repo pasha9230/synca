@@ -3,6 +3,15 @@
 (function () {
   "use strict";
   var root = document.querySelector("[data-dash]");
+  var more = root && root.querySelector("[data-kpis-more]");        // на телефоне: «ещё N показателей» раскрывает остальные карточки
+  if (more) {
+    var label = more.textContent;
+    more.addEventListener("click", function () {
+      var open = more.parentNode.classList.toggle("is-open");
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+      more.textContent = open ? "свернуть ▴" : label;
+    });
+  }
   var src = document.getElementById("dash-data");
   if (!root || !src) return;
   var data;
@@ -172,7 +181,7 @@
             barPercentage: 0.8, categoryPercentage: 0.7 },
           { label: "Оборот, прошлый период", data: rows.map(function (r) { return r.prev_revenue; }), type: "line", borderColor: s1s,
             backgroundColor: s1s, borderDash: [5, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 }
-        ] }, options: o }));
+        ].filter(function (ds, i) { return i < 2 || data.trend.prev !== false; }) }, options: o }));
     }
 
     if (canvas("dash-accounts")) {
