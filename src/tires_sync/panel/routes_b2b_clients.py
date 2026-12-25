@@ -114,8 +114,11 @@ def register(app) -> None:
         """The clients of «B2B → Клиенты» under the filters of the address, their money and the filters read."""
         from .routes_orders import local_iso
         f = {k: request.args.get(k, "").strip() for k in ("q", "status", "kind", "level", "manager")}
-        clients = b2b.list_clients(conn, **f)
+        clients = b2b.list_clients(conn, with_deleted=True, **f)
         cash = money.figures(conn, [c["login"] for c in clients], local_iso()[:7])     # «Долг», «Лимит», «Баланс» (b2b_money)
+        # a client deleted from the list («Пользователи → Удалить») stays here only while it owes: the debt is not lost (2026-12-26)
+        clients = [dict(c, tag_list=list(c.get("tag_list") or []) + ["удалён, есть долг"]) if c.get("deleted") else c
+                   for c in clients if not c.get("deleted") or cash[c["login"]]["debt"] > 0]
         debtors = request.args.get("debt") == "1"
         if debtors:
             clients = [c for c in clients if cash[c["login"]]["debt"] > 0]

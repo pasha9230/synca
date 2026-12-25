@@ -179,3 +179,46 @@ def test_a_deleted_b2b_client_is_in_no_list_of_now_and_its_name_stays_for_the_pa
     assert "Шиномонтаж Один" not in programs
     users_admin.restore(conn, "shop1", NOW, "owner")                         # «Восстановить»: back in the lists
     assert "Шиномонтаж Один" in owner.get("/b2b").get_data(as_text=True)
+
+
+def test_a_deleted_client_who_owes_stays_in_the_list_marked_and_with_the_debtors(tmp_path, monkeypatch):
+    from tires_sync import b2b_money
+    app = make_app(tmp_path)
+    conn = store.connect(app.config["DB_PATH"])
+    _client(conn, "shop1", "Шиномонтаж Один")
+    _client(conn, "shop2", "Шиномонтаж Два")
+    _client(conn, "shop3", "Шиномонтаж Три")
+    real = b2b_money.figures
+
+    def owes(conn_, logins, month):
+        out = real(conn_, logins, month)
+        if "shop1" in out:
+            out["shop1"] = dict(out["shop1"], debt=1500.0)
+        return out
+    monkeypatch.setattr(b2b_money, "figures", owes)
+    users_admin.delete(conn, "shop1", "owner", NOW, "owner")
+    users_admin.delete(conn, "shop2", "owner", NOW, "owner")
+    owner = owner_client(app)
+    page = owner.get("/b2b").get_data(as_text=True)
+    assert 'data-client="shop1"' in page and "удалён, есть долг" in page    # owes: the debt is not lost
+    assert 'data-client="shop2"' not in page and 'data-client="shop3"' in page
+    debtors = owner.get("/b2b?debt=1").get_data(as_text=True)
+    assert 'data-client="shop1"' in debtors and 'data-client="shop3"' not in debtors
+
+
+def test_the_older_messages_of_a_chat_are_not_a_view_to_come_back_to(tmp_path):
+    app = make_app(tmp_path)
+    from tires_sync.panel import stay
+    with app.test_request_context("/x", method="POST", headers={"Referer": "http://localhost/team/3?before=120&limit=5&cursor=9"}):
+        assert stay.with_view("/team/3#m7") == "/team/3#m7"
+
+
+def test_the_trail_stays_small_whatever_the_searches(tmp_path):
+    app = make_app(tmp_path)
+    owner = owner_client(app)
+    for n in range(12):
+        owner.get("/users?tab=clients&q=" + "иван" * 60 + str(n))
+        owner.get("/b2b?q=" + "ш" * 250 + str(n))
+    with owner.session_transaction() as session:
+        trail = session["stay"]
+    assert sum(len(k) + len(v) for k, v in trail.items()) <= 1500

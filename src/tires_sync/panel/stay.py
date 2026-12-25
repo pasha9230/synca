@@ -12,7 +12,8 @@ One rule for every form of the panel (~780 redirects after a POST), in after_req
 - what the route chose itself wins: a key it put in the address keeps its value; a key it set to another value (another tab) means
   another view — then nothing is added at all;
 - the place on the page (the scroll) comes back by app.js (13d), an anchor «#…» of a tab by app.js (13g): the browser never sends it.
-Script requests (X-Requested-With: fetch), other hosts, «Вход»/«Выход» are never touched."""
+Script requests (X-Requested-With: fetch), a form with its own way back (OWN_BACK: «next», «back» — the route checks it and keeps
+what of the view it means to), other hosts, «Вход»/«Выход» are never touched."""
 from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -23,15 +24,17 @@ from . import page_prefs
 
 # the keys of a view: tabs, filters, search, sort, the page of a list (the GET forms of the templates and page_prefs.PAGES)
 VIEW_KEYS = frozenset("""
-a acc account after asrc b before brand by c car_make car_model car_variant car_year category ch closed cmp col commercial cs cursor d day
-days debt df dir dk dt due f flt from g h hp hs k kind km l level limit m manager mine missed mixed mk n nm o only ord ost p page pay period
+a acc account asrc b brand by c car_make car_model car_variant car_year category ch closed cmp col commercial cs d day
+days debt df dir dk dt due f flt from g h hp hs k kind km l level m manager mine missed mixed mk n nm o only ord ost p page pay period
 period_from period_to pf pg point points pt q qty_from qty_to r r_from r_to rev rf role s season show size sn sort src st status studs sup t
 tab tag to type upto v view w wh who xb xf
 """.split()) | frozenset(k for keys, _, _ in page_prefs.PAGES.values() for k in keys.split())
 TRAIL = "stay"              # session: {path: query} — the last view (VIEW_KEYS only) of the pages opened lately
 TRAIL_MAX = 12
+TRAIL_BYTES = 1500          # the whole trail at most: the session cookie stays far below 4 KB (the oldest pages go first)
 VALUE_MAX = 300
 SKIP_PATHS = ("/login", "/logout", "/static/")
+OWN_BACK = ("next", "back", "return_to")     # the form says itself where to go back (and what of the view): the route's own way, untouched
 
 
 def _view(query: str) -> list:
@@ -57,7 +60,7 @@ def remember(response):
     trail.pop(request.path, None)
     if view:
         trail[request.path] = view
-        while len(trail) > TRAIL_MAX:
+        while trail and (len(trail) > TRAIL_MAX or sum(len(k) + len(v) for k, v in trail.items()) > TRAIL_BYTES):
             trail.pop(next(iter(trail)))
     if trail or TRAIL in session:
         session[TRAIL] = trail
@@ -67,7 +70,9 @@ def remember(response):
 def came_from(path: str) -> str:
     """The query of the view the person left the page `path` with: the Referer of the same page, else the last view of it (or "")."""
     ref = urlsplit(request.headers.get("Referer", ""))
-    if ref.path == path and _ours(ref):
+    if ref.netloc and not _ours(ref):                     # sent from another site: nothing of any view
+        return ""
+    if ref.path == path:
         return ref.query
     trail = session.get(TRAIL)
     return trail.get(path, "") if isinstance(trail, dict) else ""
@@ -101,7 +106,7 @@ def with_view(location: str) -> str:
 def after_post(response):
     """after_request: a form's redirect keeps the view (the module)."""
     if request.method != "POST" or response.status_code not in (301, 302, 303) or not session.get("user") \
-            or request.headers.get("X-Requested-With") == "fetch":
+            or request.headers.get("X-Requested-With") == "fetch" or any(request.form.get(k) for k in OWN_BACK):
         return response
     location = response.headers.get("Location", "")
     if location:

@@ -873,15 +873,18 @@ def progress_table(conn, today: str) -> List[dict]:
 
 
 def to_give(conn, today: str) -> List[dict]:
-    """«К начислению»: per program, its last finished period — who met the conditions and has no decision yet (plus the decisions)."""
-    people = clients(conn)
+    """«К начислению»: per program, its last finished period — who met the conditions and has no decision yet (plus the decisions).
+    A client deleted from the list: only its decisions made (an award given stays in the period), never «ждёт начисления»."""
+    people = clients(conn, with_deleted=True)
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)
     out = []
     for p in programs(conn, today):
         period = prev_period(period_of(p["data"]["period"], today))
         got = results(conn, p["id"], period, people)
         if got["version"] is None or not got["version"]["data"]["on"]:
             continue
-        rows = [r for r in got["rows"] if r["met"] or r["award"] is not None]
+        rows = [r for r in got["rows"] if (r["met"] and r["login"] not in gone) or r["award"] is not None]
         out.append({"program": p, "period": period, "data": got["version"]["data"], "rows": rows,
                     "waiting": [r for r in rows if r["award"] is None and not r["reward"]["skip"]]})
     return out

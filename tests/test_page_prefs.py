@@ -150,7 +150,7 @@ def test_a_page_coming_back_after_its_own_form_post_keeps_the_saved_filters(tmp_
     saved = {"b": ["ikon"]}
     assert user_prefs.get(conn, "owner", "f.mappings") == saved
     r = owner.post("/mappings/import", data={"csrf": "tok"}, headers=on("/mappings?b=ikon"))
-    assert r.status_code == 302 and r.headers["Location"].endswith("/mappings")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/mappings?b=ikon")         # panel/stay.py: straight to the same view
     back = owner.get("/mappings", headers=on("/mappings?b=ikon"))
     assert back.status_code == 302 and "b=ikon" in back.headers["Location"]
     assert user_prefs.get(conn, "owner", "f.mappings") == saved

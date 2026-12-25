@@ -184,7 +184,7 @@ def test_the_panel_deletes_with_a_confirmation_and_restores_from_deleted(tmp_pat
     [record] = trash.list_deleted(conn, "chat")
     assert post(client, "/deleted/%d/restore" % record["id"], tok).headers["Location"].endswith("/chats/%d" % chat["id"])
     assert "Татьяна" in client.get("/chats").get_data(as_text=True)
-    assert post(client, "/deleted/%d/restore" % record["id"], tok).headers["Location"].endswith("/deleted")              # already back: a message
+    assert post(client, "/deleted/%d/restore" % record["id"], tok).headers["Location"].split("?")[0].endswith("/deleted")   # already back: a message (the list as it was left)
 
 
 def test_a_chat_whose_deal_is_being_made_is_not_deleted(tmp_path):
