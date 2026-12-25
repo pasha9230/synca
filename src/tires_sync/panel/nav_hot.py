@@ -13,8 +13,8 @@ from .common import current_user, get_conn, once, own_point
 log = logging.getLogger(__name__)
 
 # the key of an item of nav_catalog.SECTIONS -> what it counts; only the red «new» counters (not «ждут ответа», not the draft)
-HOT_KEYS = ("handovers", "b2b_referrals", "orders_inbox", "orders", "b2b", "chats", "team")
-LIVE_HOT = ("handovers", "b2b_referrals", "orders_inbox")     # their marks of the menu are drawn here and kept fresh by notify.js; the others
+HOT_KEYS = ("handovers", "b2b_referrals", "orders", "b2b", "chats", "team")    # no «Вопросы точек» (removed 2026-12-25)
+LIVE_HOT = ("handovers", "b2b_referrals")                     # their marks of the menu are drawn here and kept fresh by notify.js; the others
                                                               # keep their own marks (base.html nav_count) and count in their section's sum
 
 
@@ -26,9 +26,6 @@ def _counter(key: str) -> Callable[[], int]:
     if key == "b2b_referrals":
         from .. import b2b_referral
         return lambda: once("b2b_referrals_new", lambda: b2b_referral.new_count(conn))
-    if key == "orders_inbox":
-        from .. import order_manager
-        return lambda: once("orders_inbox_new", lambda: order_manager.new_count(conn))
     if key == "orders":
         from . import b2b_new
         return lambda: b2b_new(conn)

@@ -180,17 +180,26 @@ def is_hand(item) -> bool:
         return False
 
 
-def purchase_of(pricing, goods_id, day: Optional[str], purchase: float, hand: bool = False) -> Tuple[float, bool]:
+def is_marked(item) -> bool:
+    """«Распродажа» marked by hand on the order's position (orders.set_sale_mark, the owner 2026-12-25): bought at a sale of the supplier
+    that is not in the list of the panel — no bonus, no discount of the brand; ЕЖ stays."""
+    try:
+        return int((item or {}).get("sale_mark") or 0) == 1
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def purchase_of(pricing, goods_id, day: Optional[str], purchase: float, hand: bool = False, marked: bool = False) -> Tuple[float, bool]:
     """THE purchase of one tyre of a position (the owner 2026-12-10): the sale price while its supplier's sale holds on the day, else the
     purchase given (the order's, the unload's). (purchase, clearance: True — a sale position, no bonus nor discount, ЕЖ stays).
     `hand`: the purchase was typed by a person in the order (is_hand, the owner 2026-12-12) — it is THE purchase, the sale price never
     replaces it; the clearance stays as the sale says (a sale position of MIM gives no bonus whoever typed its price)."""
     price = sale_price(pricing, goods_id, day)
     if hand and float(purchase or 0) > 0:
-        return float(purchase), price is not None and price > 0
+        return float(purchase), (price is not None and price > 0) or bool(marked)
     if price is not None and price > 0:
         return float(price), True
-    return float(purchase or 0), False
+    return float(purchase or 0), bool(marked)       # `marked`: «Распродажа» by hand (is_marked) — its own purchase, no bonus
 
 
 def active_ids(conn) -> set:

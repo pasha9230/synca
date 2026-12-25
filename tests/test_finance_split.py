@@ -368,7 +368,10 @@ def test_the_pages_import_close_and_download_the_act(tmp_path):
     page = client.get("/finance/split?from=2026-10-23&to=2026-11-20").get_data(as_text=True)
     assert re.sub(r"\D", "", re.search(r'data-total="net">([^<]*)<', page).group(1)) == "24100"
     r = post(client, "/finance/split/close", "tok", **{"from": "2026-10-23", "to": "2026-11-20"})
-    assert r.status_code == 302
+    assert r.status_code == 302 and r.headers["Location"].startswith("/finance/close?") and fs.periods(conn) == []   # the old button: the wizard
+    assert "data-split-close-link" in page and 'action="/finance/split/close"' not in page
+    fs.close_period(conn, "2026-10-23", "2026-11-20", "2026-11-21T10:00:00", "owner")      # closed (the wizard's own tests: test_close_wizard)
+    conn.commit()
     pid = fs.periods(conn)[0]["id"]
     act = client.get("/finance/split/period/%d/act.xlsx" % pid)
     assert act.status_code == 200 and openpyxl.load_workbook(io.BytesIO(act.data)).sheetnames[0] == "Раздел прибыли"

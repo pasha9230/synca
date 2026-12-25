@@ -53,8 +53,8 @@ FUNCS = (
     Fn("km_mark", "Заказы", "Списание КМ: «Отметить списание КМ», убрать из очереди, снять отметку", "orders", "supplier", _KM_MARK),
     Fn("km_files", "Заказы", "Списание КМ: файлы на списание, ответ MIM, расписание, письма", "orders", "supplier", _KM_FILES),
     Fn("km_bonus", "Заказы", "Списание КМ: видеть «Ожидаемый бонус ₽» (на странице и в «Выгрузить»)", always=True),
-    Fn("purchase_edit", "Деньги", "Правка закупки в карточке заказа: своя закупка позиции, «Вернуть автоматическую»", "orders", "money",
-       ("order_item_purchase", "order_item_purchase_reset"), requires=("money", "see_purchase"),
+    Fn("purchase_edit", "Деньги", "Правка закупки в карточке заказа: своя закупка позиции, «Вернуть автоматическую», отметка «Распродажа»", "orders", "money",
+       ("order_item_purchase", "order_item_purchase_reset", "order_item_sale_mark"), requires=("money", "see_purchase"),
        hint="только вместе с правом на деньги и «Видеть закупку»"),
     Fn("cash_handover", "Деньги", "Деньги: «Сдал в кассу» — отметить, что человек или точка сдали деньги в кассу, и отменить отметку",
        "analytics", "money", ("money_handover_add", "money_handover_cancel"), owner_only=True,
@@ -81,6 +81,9 @@ FUNCS = (
     _export("export_ads", "Финансы и аналитика", "«Аналитика рекламы»"),
     _export("export_reviews", "Финансы и аналитика", "отзывы"),
     _export("export_shop", "Каталог для клиента", "свой каталог и «Мои заказы»", ("client",)),
+    Fn("tiktak_edit", "Настройка", "Тик-Так: создавать, менять, включать, выключать и удалять свои автодействия (и массово)", "setup", None,
+       ("tiktak_save", "tiktak_switch", "tiktak_copy", "tiktak_delete", "tiktak_bulk"), always=True, bases=("partner",),
+       requires=("send", "supplier"), hint="по умолчанию администратор и партнёр (владелец 2026-12-25); только с правами писать клиентам и работать с поставщиком"),
 )
 BY_KEY: Dict[str, Fn] = {f.key: f for f in FUNCS}
 

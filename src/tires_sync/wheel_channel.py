@@ -4,6 +4,9 @@ One switch per channel — «Диски» of «Категории товаров
 «sections» / «cat_on» of channel_off) — and, when on, the brands and diameters the channel does not carry: the blocks «wheel_brands»
 (brand keys, webmim.brand_key) and «wheel_radii» (diameters as the unload has them, «16»). Nothing saved: every disc of the section.
 
+«Публиковать» of «Общие настройки → Диски» (the brand's tick, the disc's own «+ в фид» / «− снять с фида») acts in every channel (the
+owner 2026-12-25), as in the Avito feed: wheel_channel.published.
+
 The price of a disc is the one of every channel: wheel_pricing.price_for («Общие настройки → Диски»: the brand's % by diameter, the disc's
 own price first). A brand with no % (and no own price) has no price: it never goes — the channel's page says «нужна наценка». Nothing here
 changes a price.
@@ -63,15 +66,26 @@ def is_on(conn, channel: str, off: Optional[Dict[str, Set[str]]] = None) -> bool
         return False
 
 
+def published(raw: dict, disc) -> bool:
+    """«Публиковать» of «Общие настройки → Диски» (the owner 2026-12-25: «если проставил как надо — действует во всех каналах»): the
+    brand's tick, or the disc's own «+ в фид»; the disc's «− снять с фида» always wins. The very rule of the Avito feed (wheel_feed)."""
+    from .webmim import brand_key
+    mode = (raw.get("overrides") or {}).get("1:w-" + str(disc.goods_id))
+    if mode == "off":
+        return False
+    return mode == "on" or ((raw.get("wheel_pricing") or {}).get(brand_key(disc.brand or "")) or {}).get("enabled") is True
+
+
 def priced(conn, discs: Iterable, off: Dict[str, Set[str]], least: int) -> List[tuple]:
-    """[(disc, price)] of the discs this channel carries by its choice, from `least` pieces, with our price (no price: left out)."""
+    """[(disc, price)] of the discs this channel carries by its choice and «Публиковать», from `least` pieces, with our price (no price:
+    left out)."""
     from .settings_store import get_active
     from .wheel_pricing import price_for
     raw = get_active(conn)[1]
     rules, own = raw.get("wheel_pricing") or {}, raw.get("price_overrides") or {}
     out = []
     for disc in discs:
-        if int(disc.stock) < max(1, int(least or 0)) or not passes(off, disc):
+        if int(disc.stock) < max(1, int(least or 0)) or not passes(off, disc) or not published(raw, disc):
             continue
         try:
             price = price_for(disc, rules, own)
@@ -167,8 +181,8 @@ def mirrored(conn, account_id: int) -> bool:
 
 
 def count(conn, channel: str, off: Dict[str, Set[str]], unload_path, settings=None) -> Optional[int]:
-    """How many discs this channel carries with the blocks `off` (for «было → станет»; None: no fresh unload of discs to count by). An
-    Avito account also needs its addresses of discs («Общие настройки → Диски») and the brand's «Публиковать» (or the disc's own «вкл»);
+    """How many discs this channel carries with the blocks `off` (for «было → станет»; None: no fresh unload of discs to count by): every
+    channel needs the brand's «Публиковать» (or the disc's own «вкл»), an Avito account also its addresses of discs («Общие настройки → Диски»);
     the exact number of ads is the feed cycle's (one ad per disc, duplicates and discs without a photo left out)."""
     from . import b2b_wheels, channels
     if not is_on(conn, channel, off):
@@ -183,10 +197,7 @@ def count(conn, channel: str, off: Dict[str, Set[str]], unload_path, settings=No
     if mirrored(conn, account):
         return 0
     from .settings_store import get_active
-    from .webmim import brand_key
     raw = get_active(conn)[1]
     if not (raw.get("wheel_accounts") or {}).get(str(account)):
         return 0
-    rules, manual = raw.get("wheel_pricing") or {}, raw.get("overrides") or {}
-    return sum(1 for disc, _p in got if manual.get("1:w-" + disc.goods_id) != "off" and (
-        manual.get("1:w-" + disc.goods_id) == "on" or (rules.get(brand_key(disc.brand)) or {}).get("enabled") is True))
+    return len(got)

@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from test_order_reserve import OLD_TEXT, POINT_VK, PointVk, _deliver, card_at, chat_of, db, ok, owner_text, stage
+from inbox_notes import questions
 from tires_sync import order_manager as mgr, order_reserve as reserve, order_templates as tpl, orders, store, vk_send
 
 DAY = "2026-10-18"                                     # the last day of a card that came to the point on 2026-10-15
@@ -198,13 +199,13 @@ def test_one_order_at_the_point_is_asked_about_and_yes_issues_it(tmp_path):
     conn, cid, deliver = two(tmp_path)
     assert say(conn, "забрали", deliver, at(12)) == "Это заказ №5200001 (205/55 R16)? Ответьте «да» или «нет»."
     assert orders.get_card(conn, cid)["stage"]["code"] == "at_point"
-    assert [m["dispute"] for m in mgr.list_inbox(conn, only_new=True)] == ["нет номера заказа"]
+    assert [m["dispute"] for m in mgr.list_disputes(conn)] == ["нет номера заказа"]
     assert say(conn, "Да!", deliver, at(12, 20), "m2").startswith("Заказ №5200001 — отмечено: выдан")
     assert orders.get_card(conn, cid)["stage"]["code"] == "done" and deliver.sent == []
-    assert mgr.list_inbox(conn, only_new=True) == []                                    # the line of «Входящие» is closed by the «да»
+    assert mgr.list_disputes(conn) == []                                                # the line of «Журнал» is closed by the «да»
     assert say(conn, "Да!", deliver, at(12, 21), "m2") == ""                            # a repeat of the VK event does nothing
     say(conn, "да", deliver, at(12, 22), "m3")                                          # no question any more: a plain message
-    assert [m["text"] for m in mgr.list_inbox(conn, only_new=True)] == ["да"]
+    assert [text for _point, text in questions(conn)] == ["да"]
 
 
 def test_no_late_yes_or_another_message_between_issues_nothing(tmp_path):
@@ -244,7 +245,7 @@ def test_no_order_to_issue_is_as_before_and_a_bare_yes_is_a_plain_message(tmp_pa
     orders.move_card(conn, cid, stage(conn, "done"), at(11), "o")
     assert say(conn, "выдал", _deliver(conn), at(12)).startswith("О каком заказе речь?")
     say(conn, "да", _deliver(conn), at(12, 1), "m2")
-    assert [m["text"] for m in mgr.list_inbox(conn)][0] == "да"                          # no question was asked: «Входящие», as any message
+    assert questions(conn)[0][1] == "да"                                                 # no question was asked: «Журнал», as any message
 
 
 # ---- 3. the text to the client ------------------------------------------------------------------------------------------------

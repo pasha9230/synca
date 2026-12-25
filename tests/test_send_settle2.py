@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from test_chat_send_refusal import Refusing
+from inbox_notes import order_notes
 from test_send_settle import NOW_TS, at, inbox, out, refused402, row, settle
 from test_stuck_sending import NOW, Sender, env, journal  # noqa: F401  (env is a fixture)
 from tires_sync import chats, order_engine as engine, order_manager, order_templates as tpl, orders
@@ -260,8 +261,8 @@ def test_the_arrived_message_with_a_402_says_only_that_the_system_repeats_it(env
     monkeypatch.setattr(order_manager, "_arrived_body", lambda conn: "Можно забирать")      # nothing lacking in the text
     sender = Refusing(refused402())
     sent, note = order_manager._tell_arrived(conn, card, lambda c, t, k: chats.send_reply(conn, sender, c, t, k, NOW, "система"), NOW, "система")
-    assert not sent
-    [line] = inbox(conn)
+    assert not sent and inbox(conn) == []                                                  # «Входящие» removed: the red record (2026-12-25)
+    line = [t for t in order_notes(conn, card, ("red",)) if t.startswith("Сообщение клиенту не отправлено")][0]   # newest
     assert "повторю сам через минуту" in line and not any(bad in line for bad in BAD), line
 
 
@@ -270,8 +271,8 @@ def test_the_arrived_message_of_unknown_outcome_still_asks_to_look(env, monkeypa
     monkeypatch.setattr(order_manager, "_arrived_body", lambda conn: "Можно забирать")      # nothing lacking in the text
     sender = Refusing(TimeoutError())
     order_manager._tell_arrived(conn, card, lambda c, t, k: chats.send_reply(conn, sender, c, t, k, NOW, "система"), NOW, "система")
-    [line] = inbox(conn)
-    assert "Проверьте чат Авито заказа" in line
+    [line] = [t for t in order_notes(conn, card, ("red",)) if t.startswith("Сообщение клиенту не отправлено")]
+    assert "Проверьте чат Авито заказа" in line and inbox(conn) == []
 
 
 @pytest.mark.parametrize("mark, said", [("retry", "Авито отказал (402), система повторит сама."),
@@ -301,8 +302,7 @@ def test_the_reserve_message_with_a_402_says_only_that_the_system_repeats_it(tmp
     told(conn, "2026-10-18T12:30:00", deliver)                                           # the reminder goes from 12:30 (2026-11-02)
     [event] = [e for e in orders.list_events(conn, cid) if e["kind"] == "reserve" and "Клиенту: срок резерва" in e["text"]]
     assert "повторю сам через минуту" in event["text"] and event["level"] == "yellow" and not any(bad in event["text"] for bad in BAD)
-    [line] = [r[0] for r in conn.execute("SELECT text FROM manager_message")]
-    assert "повторю сам через минуту" in line and not any(bad in line for bad in BAD) and ".." not in line
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0            # no line of «Входящие» (2026-12-25)
 
 
 def test_the_placed_message_with_a_402_says_only_that_the_system_repeats_it(tmp_path):

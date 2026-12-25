@@ -95,7 +95,7 @@ def test_a_failure_to_keep_it_never_touches_the_send(env, monkeypatch):
     for step in (61, 122):
         settle(conn, sender, at(step))
     assert settle(Conn(), sender, at(183)) == {"failed": 1}                                          # the end is as before
-    assert status(conn)[0] == "failed" and conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 1
+    assert status(conn)[0] == "failed" and conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM order_unsent").fetchone()[0] == 0
     assert any("4 раза подряд" in line for line in journal(conn, card))
 

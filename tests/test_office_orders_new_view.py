@@ -501,12 +501,3 @@ def test_the_sale_keeps_its_one_line_with_its_buttons(w):
     open_ = html(client_of(w, "owner"), "/orders/%d" % w["ids"]["b"])
     assert "data-sale-line" not in open_                                     # an open stage, no sale: nothing
 
-
-def test_the_inbox_stays_in_more(w, monkeypatch):
-    monkeypatch.setattr("tires_sync.order_manager.new_count", lambda conn: 3)
-    flag(w, "all")
-    text = html(client_of(w, "owner"), "/orders")
-    menu = text[text.index('<details class="menu orders-more">'):text.index("</details>", text.index('<details class="menu orders-more">'))]
-    assert '<a class="menu-item" href="/orders/inbox">Вопросы точек (3)</a>' in menu
-    main = text[text.index('<main class="main">'):]
-    assert main.count('href="/orders/inbox"') == 1                         # no button on the head (the owner 08.11); the menu has its item since 23.12

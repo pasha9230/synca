@@ -18,6 +18,7 @@ from test_oth_seventh_day import ENTERED, on_oth, started
 from test_order_reserve import card_at, db, stage
 from test_point_refuse import at_point, linked
 from test_vk_commands import PEER, _stage, hook
+from inbox_notes import questions
 from tires_sync import message_texts, order_manager as mgr, order_oth, order_rules as rules, orders, oth_stock, store, tasks, users
 
 TODAY = date(2026, 10, 21)                            # a Wednesday: a day of the supplier
@@ -347,7 +348,7 @@ def test_12_a_number_before_the_word_goes_to_the_inbox(tmp_path):
     """Already so before this branch: the message is not a command, the owner reads it in «Входящие»."""
     conn, card, answer = _say(tmp_path, "5000100 отказ старый год производства")
     assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and linked(conn, card)
-    assert [m["text"] for m in mgr.list_inbox(conn)] == ["5000100 отказ старый год производства"]
+    assert [text for _point, text in questions(conn)] == ["5000100 отказ старый год производства"]      # «Журнал» (2026-12-25)
 
 
 # ---- review of 2026-11-07: a real «Вернуть поставщику» is not a mark; a second press splits nothing more ----------------------------------

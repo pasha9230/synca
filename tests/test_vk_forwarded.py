@@ -9,6 +9,7 @@ import pytest
 import json
 
 from test_vk_commands import GROUP, PEER, SECRET, SENT, _card, _stage, ready, to_client, to_points
+from inbox_notes import journal_notes
 from tires_sync import order_call, order_manager as mgr, orders, vk_callback
 
 BOT = int("-" + GROUP)
@@ -170,8 +171,8 @@ def test_a_cut_batch_names_its_orders_in_the_inbox(tmp_path):
                  "('vk-9', '2026-10-13T08:00:00', ?, ?, NULL, 'обрабатывается')", (PEER, mgr._batch_word("приехали", [5000100, 5000200])))
     conn.commit()
     assert mgr.note_stuck(conn, "2026-10-13T12:00:00", "2026-10-13T11:00:00") == 1
-    [item] = mgr.list_inbox(conn)
-    assert "№5000100" in item["text"] and "№5000200" in item["text"]
+    [note] = journal_notes(conn)                                                      # «Журнал» (2026-12-25)
+    assert "№5000100" in note and "№5000200" in note
 
 
 def test_numbers_over_the_limit_are_named_in_the_answer(tmp_path):
