@@ -686,12 +686,15 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
     kind, start, end = period(kind, today, start, end)
     chosen = {k: str(v) for k, v in (chosen or {}).items() if k in SLICES and v}
     compare_to = compare_mode(compare_to)
-    p_start, p_end = month_back(start, end) if compare_to == "month" else previous(start, end)
+    pb_start, pb_end = previous(start, end)
+    p_start, p_end = month_back(start, end) if compare_to == "month" else (pb_start, pb_end)
     w_first = min(_monday(start), _monday(end) - timedelta(weeks=WEEKS_MIN - 1)).isoformat()
     week_before = (date.fromisoformat(end) - timedelta(days=13)).isoformat()
-    f = facts(conn, min(p_start, w_first, week_before), end)
+    f = facts(conn, min(p_start, pb_start, w_first, week_before), end)
     avito_now = avito_with_expenses(f, start, end, avito_spend(conn, start, end))
     avito_old = avito_with_expenses(f, p_start, p_end, avito_spend(conn, p_start, p_end))
+    # the signals always weigh the period right before (signals: «Авито на шину» against the tyres of previous()), whatever the cards compare
+    avito_sig = avito_old if (p_start, p_end) == (pb_start, pb_end) else avito_with_expenses(f, pb_start, pb_end, avito_spend(conn, pb_start, pb_end))
     point = chosen.get("point", "") if set(chosen) <= {"point"} else None
     fees_now = _point_fees(conn, start, end, point) if point is not None else (None, None)
     fees_old = _point_fees(conn, p_start, p_end, point) if point is not None else (None, None)
@@ -712,9 +715,9 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
            "before": before, "cards": compare(now, before if compare_to != "none" else {}), "compare": compare_to, "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
            "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
-           "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)) + terms_signal(conn, today),
+           "signals": signals(conn, f, start, end, avito_now, avito_sig, settings, feed_sizes(conn)) + terms_signal(conn, today),
            "imported": f["imported"], "fees_hidden": point is None, "terms": terms, "terms_accounts": terms_accounts}
-    out["plan"] = plan_progress(conn, f, min(p_start, w_first, week_before), end, today) if not chosen else None
+    out["plan"] = plan_progress(conn, f, min(p_start, pb_start, w_first, week_before), end, today) if not chosen else None
     if visual:
         from . import finance_dash_charts
         out["charts"] = finance_dash_charts.build(conn, f, out, today)

@@ -352,8 +352,9 @@ def kpis(conn, f: dict, d: dict, items: Optional[List[dict]]) -> List[dict]:
             return round(sum(e["total"] for e in items if a <= e["day"] <= b), 2)
         accrued, accrued_old = total(d["start"], d["end"]), total(d["prev_start"], d["prev_end"])
         spark_fees = [total(w["start"], w["end"]) for w in weeks]
-    loss = fd.change("loss_pct", "Невыкуп + отмена", "pct", False, now["loss_pct"], before["loss_pct"])
-    fees = fd.change("accrued", "Начислено точкам", "money", None, accrued, accrued_old)
+    shown = d.get("compare", "prev") != "none"                 # «Не сравнивать»: no change on any card
+    loss = fd.change("loss_pct", "Невыкуп + отмена", "pct", False, now["loss_pct"], before["loss_pct"] if shown else None)
+    fees = fd.change("accrued", "Начислено точкам", "money", None, accrued, accrued_old if shown else None)
     pct = lambda v: ("%s %%" % fd._num(v)) if v is not None else "—"                  # noqa: E731
     out = [
         dict(cards["revenue"], extra="%d заказ(ов)" % now["orders"], spark=[w["revenue"] for w in weeks]),

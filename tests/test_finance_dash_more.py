@@ -105,3 +105,14 @@ def test_the_page_compare_select_funnel_line_and_more_button(tmp_path, monkeypat
     assert "data-kpis-more" in html and "data-funnel-worst" in html
     none = owner.get("/dashboard?p=custom&from=2026-11-16&to=2026-11-30&cmp=none").get_data(as_text=True)
     assert "без сравнения" in none and "Оборот, прошлый" not in none
+
+
+def test_no_compare_leaves_no_change_on_any_card_nor_in_the_export(tmp_path, monkeypatch):
+    from tires_sync import dash_export
+    conn = db(tmp_path)
+    base(conn, monkeypatch)
+    none = _d(conn, compare_to="none")
+    assert all(k["delta"] is None for k in none["charts"]["kpis"])
+    assert "prev_revenue" not in [f.key for f in dash_export.spec_of("trend_day", none["charts"]).fields]
+    assert "prev_revenue" in [f.key for f in dash_export.spec_of("trend_day", _d(conn)["charts"]).fields]
+    assert [s["key"] for s in _d(conn, compare_to="month")["signals"]] == [s["key"] for s in _d(conn)["signals"]]
