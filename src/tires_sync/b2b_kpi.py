@@ -773,6 +773,29 @@ def undo_writeoff(conn, login: str, entry_id: int, reason, now: str, author: str
     _audit(conn, now, author, "b2b_kpi_writeoff_undo", {"login": login, "amount": row[0], "order": row[1], "reason": reason})
 
 
+def return_bonus(conn, money_id: int, amount: float, now: str, author: str) -> None:
+    """b2b_money._bonus_back (in its transaction): an order paid by the bonus is cancelled or paid over — `amount` of its payment «bonus_pay»
+    comes back to the bonus balance: the payment and its write-off are undone (the rows stay); a part kept pays the order on, as a new
+    payment and write-off of the rest."""
+    from . import b2b_money
+    why = "заказ отменён или переплачен — бонус вернулся на бонусный баланс"
+    pay = conn.execute("SELECT login, amount, order_id, day, comment FROM b2b_money WHERE id = ? AND kind = 'bonus_pay' AND undone_at = ''",
+                       (int(money_id),)).fetchone()
+    if pay is None:
+        return
+    login, paid, order_id, day, comment = pay
+    conn.execute("UPDATE b2b_money SET undone_at = ?, undone_by = ? WHERE id = ?", (now, author, int(money_id)))
+    w = conn.execute("SELECT id, comment FROM b2b_kpi_bonus WHERE money_id = ? AND kind = 'writeoff' AND undone_at = ''", (int(money_id),)).fetchone()
+    if w is not None:
+        conn.execute("UPDATE b2b_kpi_bonus SET undone_at = ?, undone_by = ?, undo_reason = ? WHERE id = ?", (now, author, why, w[0]))
+    rest = round(float(paid) - float(amount), 2)
+    if rest > CENT:
+        entry = b2b_money._add(conn, login, "bonus_pay", rest, order_id, day, comment, now, author)
+        conn.execute("INSERT INTO b2b_kpi_bonus (login, kind, amount, order_id, comment, day, at, author, money_id) "
+                     "VALUES (?, 'writeoff', ?, ?, ?, ?, ?, ?, ?)", (login, rest, order_id, w[1] if w else comment, day, now, author, entry))
+    _audit(conn, now, author, "b2b_kpi_writeoff_undo", {"login": login, "amount": round(float(amount), 2), "order": order_id, "reason": why})
+
+
 # ---- the discount of the next period in the client's catalog -----------------------------------------------------------------------
 
 class Terms:

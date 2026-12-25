@@ -536,12 +536,41 @@ def settle(conn, login: str, now: str, author: str = "system", today: str = "") 
     return _locked(_settle)(conn, users.normalize(login), now, author, today)
 
 
+def _bonus_back(conn, login: str, order: dict, amount: float, now: str, author: str) -> float:
+    """An order paid above its sum (cancelled, deleted, fewer tyres): its payment by the bonus of «Программы (KPI)» goes back to the BONUS
+    balance first (b2b_kpi.return_bonus: the «bonus_pay» undone, a part of it kept) — a bonus never turns into money: only what is left
+    of the overpayment, the live money, goes to the money balance. Returns the sum given back to the bonus balance."""
+    left = _round(amount)
+    back = 0.0
+    if left <= CENT:
+        return 0.0
+    ids = order["ids"]
+    rows = conn.execute("SELECT id, amount FROM b2b_money WHERE login = ? AND kind = 'bonus_pay' AND undone_at = '' AND order_id IN (%s) "
+                        "ORDER BY id DESC" % ",".join("?" * len(ids)), [login] + list(ids)).fetchall()
+    if not rows:
+        return 0.0
+    from . import b2b_kpi
+    for entry, paid in rows:
+        if left <= CENT:
+            break
+        take = _round(min(left, float(paid)))
+        b2b_kpi.return_bonus(conn, int(entry), take, now, author)
+        _audit(conn, now, author, "b2b_money_undo", {"login": login, "kind": "bonus_pay", "amount": take, "order": order["id"],
+                                                     "reason": "переплата заказа — бонус вернулся на бонусный баланс", "refunds": 0})
+        left = _round(left - take)
+        back = _round(back + take)
+    return back
+
+
 def _settle(conn, login: str, now: str, author: str, today: str) -> List[int]:
     login = users.normalize(login)
     for o in orders(conn, login):                               # the owner 2026-12-09: an overpayment goes back to the balance by itself
         if o["over"] > CENT:
-            _add(conn, login, "refund", o["over"], o["id"], (today or now)[:10], "переплата заказа — на баланс автоматически", now, author)
-            _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": o["over"], "order": o["id"],
+            over = _round(o["over"] - _bonus_back(conn, login, o, o["over"], now, author))   # the bonus part — to the bonus balance
+            if over <= CENT:
+                continue
+            _add(conn, login, "refund", over, o["id"], (today or now)[:10], "переплата заказа — на баланс автоматически", now, author)
+            _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": over, "order": o["id"],
                                                     "day": (today or now)[:10], "comment": "автоматически"})
     bal = balance(conn, login)
     done = []
@@ -563,6 +592,9 @@ def move_over(conn, first: int, rest: int, now: str, author: str) -> float:
     back to the balance and from it at once: the balance, the debt and ДДС stay as they were. Returns the sum moved."""
     row = conn.execute("SELECT login FROM shop_order WHERE order_id = ?", (int(first),)).fetchone()
     one, other = (order_pay(conn, first), order_pay(conn, rest)) if row else (None, None)
+    if one and one["over"] > CENT:                              # the bonus part of the overpayment goes back to the bonus balance, never moved
+        _bonus_back(conn, users.normalize(row[0]), one, one["over"], now, author)
+        one = order_pay(conn, first)
     amount = _round(min(one["over"], other["due"])) if one and other else 0.0
     # only the money of this page goes: a transfer or a prepayment of the card is moved by order_partial._move_prepay
     amount = min(amount, _round(sum(_paid_by_order(conn, users.normalize(row[0])).get(i, 0.0) for i in one["ids"]))) if amount > CENT else 0.0
@@ -607,10 +639,14 @@ def refund(conn, login: str, order_id, now: str, author: str, today: str = "") -
     if order is None or order["over"] <= CENT:
         raise MoneyError("Переплаты по этому заказу нет.")
     day = (today or now)[:10]
-    _add(conn, login, "refund", order["over"], order["id"], day, "переплата заказа", now, author)
-    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": order["over"], "order": order["id"], "day": day,
+    back = _bonus_back(conn, login, order, order["over"], now, author)   # the bonus part — to the bonus balance, never money
+    over = _round(order["over"] - back)
+    if over <= CENT:
+        return back
+    _add(conn, login, "refund", over, order["id"], day, "переплата заказа", now, author)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": over, "order": order["id"], "day": day,
                                             "comment": "переплата возвращена на баланс"})
-    return order["over"]
+    return _round(over + back)
 
 
 def settle_all(conn, now: str, today: str = "") -> int:

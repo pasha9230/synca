@@ -405,3 +405,50 @@ def test_a_second_give_at_once_is_a_clear_refusal(tmp_path, monkeypatch):
     with pytest.raises(kpi.KpiError, match="уже записано"):
         kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
     assert kpi.bonus_balance(conn, "buyer") == 1000
+
+
+def _cancel(conn, order_id):
+    stage = conn.execute("SELECT id FROM order_stage WHERE role = 'cancel' ORDER BY id LIMIT 1").fetchone()
+    conn.execute("UPDATE order_card SET stage_id = ? WHERE id = ?", (stage[0], order_id))
+    conn.commit()
+
+
+def test_an_order_paid_by_the_bonus_cancelled_gives_the_bonus_back_never_money(tmp_path):
+    """The check of the fixes 2026-12-25: a cancelled order paid by the bonus — the bonus back to the bonus balance, the money balance 0,
+    nothing to withdraw; paid by money and the bonus — the money to the money balance, the bonus to the bonus balance."""
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
+    o = unpaid(conn, 20000)
+    kpi.writeoff(conn, "buyer", {"amount": "1000", "order": str(o)}, TODAY, NOW, "owner")
+    _cancel(conn, o)
+    b2b_money.settle(conn, "buyer", NOW, "system", TODAY)                              # the hourly step
+    assert kpi.bonus_balance(conn, "buyer") == 1000 and b2b_money.balance(conn, "buyer") == 0
+    with pytest.raises(b2b_money.MoneyError):
+        b2b_money.withdraw(conn, "buyer", {"amount": "1000", "comment": "наличными"}, NOW, "owner", TODAY)
+    assert b2b_money.dds_rows(conn, "2000-01-01") == {}
+    # mixed: 5 000 of money + 600 of the bonus, then cancelled by hand («Вернуть на баланс»)
+    m = unpaid(conn, 8000)
+    b2b_money.pay(conn, "buyer", m, {"amount": "5000", "source": "manual"}, NOW, "owner", TODAY)
+    kpi.writeoff(conn, "buyer", {"amount": "600", "order": str(m)}, TODAY, NOW, "owner")
+    assert kpi.bonus_balance(conn, "buyer") == 400
+    _cancel(conn, m)
+    assert b2b_money.refund(conn, "buyer", m, NOW, "owner", TODAY) == 5600
+    assert kpi.bonus_balance(conn, "buyer") == 1000 and b2b_money.balance(conn, "buyer") == 5000
+    assert b2b_money.order_pay(conn, m)["over"] == 0
+
+
+def test_a_part_of_the_bonus_payment_comes_back_the_rest_still_pays(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
+    o = unpaid(conn, 2000, pieces=2)
+    b2b_money.pay(conn, "buyer", o, {"amount": "1500", "source": "manual"}, NOW, "owner", TODAY)
+    kpi.writeoff(conn, "buyer", {"amount": "500", "order": str(o)}, TODAY, NOW, "owner")
+    conn.execute("UPDATE order_item SET qty = 1 WHERE order_id = ?", (o,))               # one tyre left: 1 000, paid 2 000
+    conn.commit()
+    b2b_money.settle(conn, "buyer", NOW, "system", TODAY)
+    assert kpi.bonus_balance(conn, "buyer") == 1000 and b2b_money.balance(conn, "buyer") == 500    # the bonus back first, then money
+    assert b2b_money.order_pay(conn, o)["due"] == 0 and b2b_money.order_pay(conn, o)["over"] == 0
