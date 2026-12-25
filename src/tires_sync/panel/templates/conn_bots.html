@@ -7,6 +7,7 @@
 <section class="card"><div class="card-head"><h3>Бот-продавец</h3><span class="help-q" tabindex="0" data-tip="Покупатель пишет размер словами или выбирает кнопками, бот показывает 3–5 шин из наличия: фото, цену и остаток словами, как на сайте. «Хочу эти» создаёт заказ «Новый» (Откуда: Бот), «Позвоните мне» — задачу «Перезвонить». На вопросы о сроках, оплате, доставке и гарантии бот не отвечает сам: предлагает звонок менеджера.">?</span></div>
 <div class="card-body stack">
 <p class="small muted">Переписка с покупателями — в <a href="/chats/bot">«Чаты → Бот»</a>{% if dialogs %} (диалогов: {{ dialogs }}){% endif %}. Чтобы заказы бота шли в свой канал «Раздела прибыли», добавьте там канал с «Откуда»: «Бот».</p>
+<p class="small"><a href="/connections/bots/setup">Ответы и заказ</a> — ответы на частые вопросы, вопрос менеджеру в Telegram, ссылки с меткой, доставка и монтаж, заявки партнёров, сообщение об отмене. Всё выключено, пока не включите.</p>
 </div></section>
 <section class="card">
 {% if can_post("connections_bots") %}<form method="post" action="/connections/bots">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}

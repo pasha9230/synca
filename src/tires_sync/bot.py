@@ -14,7 +14,11 @@ its minimum stock) — «как сайт», the default — or the channel «Б�
 owner chose «Свои настройки» in «Подключения → Боты». The purchase price, the points and the phones never reach a buyer.
 
 The bot never answers about the terms (сроки, оплата, доставка, гарантия): «уточнит менеджер» and the button to be called. Every message
-in and out is kept (bot_dialog / bot_message): «Чаты → Бот» of the panel, where a person may answer by hand."""
+in and out is kept (bot_dialog / bot_message): «Чаты → Бот» of the panel, where a person may answer by hand.
+
+The scenario of 2026-12-25 (bot_setup: every switch off by default — then all of this is as before): the answers without a manager (faq),
+a question to the manager in Telegram (ask, bot_ask.py), /start with a mark (links: size-…, kanal; the mark is kept as state["src"] and
+written to the order), delivery and mounting in the order (bot_order), the request of a partner by /start partner (bot_partner.py)."""
 from __future__ import annotations
 
 import json
@@ -328,11 +332,90 @@ def _items(conn, load, now):
 
 
 def _reset(state: dict) -> None:
-    """A new start: the search and the checkout go, the name the buyer gave stays (offered in the next order)."""
-    name = state.get("client_name")
+    """A new start: the search and the checkout go, the name the buyer gave and the mark he came with stay."""
+    kept = {k: state[k] for k in ("client_name", "src") if state.get(k)}
     state.clear()
-    if name:
-        state["client_name"] = name
+    state.update(kept)
+
+
+SRC_WORDS = {"kanal": "пришёл из канала", "partner": "пришёл по ссылке для партнёров"}
+
+
+def source_words(src) -> str:
+    """The mark of /start as the comment of an order says it."""
+    src = str(src or "")
+    if src in SRC_WORDS:
+        return "Источник: " + SRC_WORDS[src]
+    if src.startswith("size-"):
+        return "Источник: ссылка на размер (%s)" % src
+    return "Источник: метка ссылки «%s»" % src
+
+
+def _payload(text: str) -> str:
+    """The mark of «/start <mark>» (Telegram's deep link: A–Z, a–z, 0–9, _ and -, at most 64)."""
+    head, _sep, rest = text.strip().partition(" ")
+    if head.lower() != "/start":
+        return ""
+    return "".join(ch for ch in rest.strip() if ch.isascii() and (ch.isalnum() or ch in "_-"))[:64]
+
+
+def _start(conn, d, text, now, load) -> List[Out]:
+    """/start (a greeting word): the greeting; with a mark (links on) — the search of a size, the greeting of the channel; «partner» (partners
+    on) — the request of a partner. An unknown mark: the greeting, the mark kept."""
+    from . import bot_partner, bot_setup
+    state = d["state"]
+    mark = _payload(text)
+    _reset(state)
+    links = bot_setup.on(conn, "links")
+    if mark and links:
+        state["src"] = mark.lower()
+    if mark.lower() == "partner" and bot_setup.on(conn, "partners"):
+        return bot_partner.start(conn, d)
+    if mark and links:
+        low = mark.lower()
+        if low.startswith("size-"):
+            got = bot_parse.size(low[5:].replace("-", " ").replace("_", " "))
+            if got.get("width") and got.get("profile"):
+                state["q"] = dict(got)
+                state["offset"] = 0
+                return _search(_items(conn, load, now), state)
+        if low == "kanal":
+            return [{"text": bot_setup.text(conn, "greet_kanal"), "menu": True}]
+    return [{"text": GREETING, "menu": True}]
+
+
+def _faq(conn, d, text, got, now, load) -> Optional[List[Out]]:
+    """The answers without a manager (faq on): the texts of the topics asked; «подскажет менеджер» (a discount, an invoice, a question of no
+    known topic) — and the question goes to the manager when «ask» is on, else the button «Позвоните мне». None — not a question."""
+    from . import bot_ask, bot_setup
+    found = bot_parse.topics(text)
+    if not found and not got["question"]:
+        return None
+    answers = [_faq_text(conn, t) for t in found if t != "manager"]
+    manager_ = "manager" in found or not answers
+    buttons = []
+    if manager_:
+        answers.append(bot_setup.text(conn, "faq_manager"))
+        if bot_setup.on(conn, "ask"):
+            bot_ask.queue(conn, d, text, now)
+            answers.append(bot_setup.text(conn, "ask_done"))
+        else:
+            buttons = [[("Позвоните мне", "call")]]
+    lead = "\n\n".join(a for a in answers if a)
+    if got["size"]:
+        return None if not lead else _sized(conn, d, got, now, load, lead)
+    return [dict({"text": lead}, **({"buttons": buttons} if buttons else {}))]
+
+
+def _faq_text(conn, topic: str) -> str:
+    from . import bot_order, bot_setup
+    body = bot_setup.text(conn, "faq_" + topic)
+    if topic == "points":
+        lines = "\n".join("• " + bot_order._point_line(p) for p in bot_order.points(conn)) or "• адреса подскажет менеджер"
+        body = body.replace("{points}", lines)
+    if topic == "delivery":
+        body = body.replace("{zones}", bot_setup.zones_line(conn))
+    return body.strip()
 
 
 def _menu_word(text: str) -> str:
@@ -354,20 +437,36 @@ def _menu(conn, d, code, now, load) -> List[Out]:
         return _search(_items(conn, load, now), state)
     if code == "orders":
         return bot_order.mine(conn, d)
+    from . import bot_setup
+    if bot_setup.on(conn, "ask"):                            # the next text goes to the manager (bot_ask)
+        state["ask"] = 1
     return [{"text": CONTACT, "buttons": [[("Позвоните мне", "call")]]}]
 
 
+COMMANDS = {"/zakazy": "orders", "/vopros": "contact"}
+
+
 def _text(conn, d, text, now, load) -> List[Out]:
-    from . import bot_order
+    from . import bot_ask, bot_order, bot_partner, bot_setup
     state = d["state"]
+    missed = int(state.pop("miss", 0) or 0)
+    asking = state.pop("ask", None)
     if bot_parse.is_hello(text):
-        _reset(state)
-        return [{"text": GREETING, "menu": True}]
-    word = _menu_word(text)
+        return _start(conn, d, text, now, load)
+    word = _menu_word(text) or COMMANDS.get(text.strip().lower(), "")
     if word:
         return _menu(conn, d, word, now, load)
+    if text.strip().lower() == "/adresa" and bot_setup.on(conn, "faq"):
+        return [{"text": _faq_text(conn, "points"), "menu": True}]
+    if asking and bot_setup.on(conn, "ask"):                 # after «Связаться» / two misses: this text is the question
+        bot_ask.queue(conn, d, text, now)
+        return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
     co = state.get("co") or {}
     step = co.get("step")
+    if step == "address":
+        return bot_order.take_address(conn, d, text, _items(conn, load, now))
+    if step == "paddr":
+        return bot_partner.take_address(conn, d, text)
     if step == "qty_other":
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
     if step == "name" and not bot_parse.size(text):
@@ -379,6 +478,10 @@ def _text(conn, d, text, now, load) -> List[Out]:
         if found:
             return _phone(conn, d, found, now, load)
     got = bot_parse.parse(text)
+    if bot_setup.on(conn, "faq"):
+        answered = _faq(conn, d, text, got, now, load)
+        if answered is not None:
+            return answered
     if got["question"] and not got["size"]:
         return [{"text": MANAGER, "buttons": [[("Позвоните мне", "call")]]}]
     if bot_parse.is_phone(text):
@@ -388,7 +491,17 @@ def _text(conn, d, text, now, load) -> List[Out]:
             return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(found),
                      "buttons": [[("Позвоните мне", "call")]]}]
     if not got["size"] and got["season"] is None and got["studs"] is None:
+        if bot_setup.on(conn, "ask") and missed + 1 >= 2:    # twice in a row: the next text goes to the manager
+            state["ask"] = 1
+            return [{"text": bot_setup.text(conn, "ask_again"), "buttons": [[("Подобрать кнопками", "new"), ("Позвоните мне", "call")]]}]
+        state["miss"] = missed + 1
         return [{"text": "Не понял размер. " + HELP, "buttons": [[("Подобрать кнопками", "new"), ("Позвоните мне", "call")]]}]
+    return _sized(conn, d, got, now, load, MANAGER if got["question"] else "")
+
+
+def _sized(conn, d, got, now, load, lead: str) -> List[Out]:
+    """A size, a season or the studs written: a new search (the checkout begun is left)."""
+    state = d["state"]
     state.pop("co", None)                                    # a new search: the checkout begun is left
     q = state.setdefault("q", {})
     if got["size"]:
@@ -402,13 +515,14 @@ def _text(conn, d, text, now, load) -> List[Out]:
     if got["studs"] is not None:
         q["studs"] = got["studs"]
     state["offset"] = 0
-    lead = MANAGER if got["question"] else ""
     return _search(_items(conn, load, now), state, lead)
 
 
 def _button(conn, d, data, now, load) -> List[Out]:
-    from . import bot_order
+    from . import bot_order, bot_partner
     state = d["state"]
+    state.pop("ask", None)
+    state.pop("miss", None)
     q = state.setdefault("q", {})
     code, _sep, value = data.partition(":")
     if code in MENU_DATA:
@@ -429,6 +543,16 @@ def _button(conn, d, data, now, load) -> List[Out]:
         return bot_order.quantity(conn, d, value, _items(conn, load, now), now)
     if code == "p" and co.get("step") == "point":
         return bot_order.pick_point(conn, d, value)
+    if code == "dl" and co.get("step") == "how" and value in ("pick", "ship"):
+        return bot_order.how(conn, d, value)
+    if code == "z" and co.get("step") == "zone":
+        return bot_order.pick_zone(conn, d, value, _items(conn, load, now))
+    if code == "mt" and co.get("step") == "mount" and value in ("0", "1"):
+        return bot_order.mount(conn, d, value, _items(conn, load, now))
+    if code == "pt" and co.get("flow") == "partner":
+        return bot_partner.button(conn, d, value)
+    if code == "pk" and value:
+        return bot_partner.confirm(conn, d, value, now)
     if code == "nm" and co.get("step") == "name":
         return bot_order.take_name(conn, d, "\x00keep", _items(conn, load, now))
     if code == "ph" and value == "new":

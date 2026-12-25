@@ -50,6 +50,10 @@ WAIT_ANALOG = "wait_analog"
 RESERVE_CLARIFY = "reserve_clarify"
 REVIEW_ASK = "review_ask"
 BOT_ACCEPTED, BOT_PLACED, BOT_ARRIVED, BOT_DONE = "bot_accepted", "bot_placed", "bot_arrived", "bot_done"
+BOT_CANCELLED = "bot_cancelled"
+# the texts that are OFF until switched on (the owner 2026-12-20: a new message to clients is off by default); their app_state is "0" while on
+DEFAULT_OFF = frozenset({BOT_CANCELLED})
+ON_AT_KEY = "message_on_at:%s"                     # app_state: when a text of DEFAULT_OFF was switched on (what happened before is never told)
 _LABEL = {"order_label": "Номер заказа для точки (WebMIM, иначе панели)"}
 TEXTS = (
     _sample("placed_client", PLACED_CLIENT, "client", "Сам, после «Оформить в WebMIM» в панели, в чат Авито заказа (и по правилу этапа «Заказ оформлен»).",
@@ -106,6 +110,10 @@ TEXTS = (
     _code(BOT_DONE, "Клиенту в бот: заказ выдан", "client", "client",
           "Сам, в бот покупателю (заказ из бота), когда заказ перешёл на «Выполнено»; один раз.",
           "Заказ №{order_no} выдан. Спасибо за покупку!", dict(templates.VARIABLES)),
+    _code(BOT_CANCELLED, "Клиенту в бот: заказ отменён", "client", "client",
+          "Сам, в бот покупателю (заказ из бота), когда заказ перешёл на «Отмена» после включения этого текста; один раз. По умолчанию выключено "
+          "(включить здесь или в «Подключения → Боты → Ответы и заказ»).",
+          "Заказ №{order_no} отменён. Если это ошибка или нужны другие шины, напишите сюда.", dict(templates.VARIABLES)),
     _code(RESERVE_ASK, "Точке: заказ ещё на точке? (последний день резерва)", "manager", "point",
           "В последний день резерва, в начале рабочего дня, в ВК точки. Ответ точки читается: «выдал N» или «на точке N». "
           "Точке в панели вопрос показывается на «Рабочем месте» своими словами, этот текст туда не идёт.",
@@ -157,8 +165,12 @@ CODE_NAMES = frozenset(t["name"] for t in TEXTS if t["kind"] == "code")       # 
 def enabled(conn, key: str) -> bool:
     """«Отправлять / Выключено» (the owner 2026-12-04, ТЗ 108): False while the owner switched the text off — it then goes to nobody (no VK,
     no Avito, no task with its text); the work of the order (stages, marks, money, the reading of the point's answers) stays as it is.
-    Every text is on until switched off."""
-    return store.get_state(conn, OFF_KEY % entry(key)["key"]) != "1"
+    Every text is on until switched off, except DEFAULT_OFF (off until switched on)."""
+    item = entry(key)
+    value = store.get_state(conn, OFF_KEY % item["key"])
+    if item["key"] in DEFAULT_OFF:
+        return value == "0"
+    return value != "1"
 
 
 def enabled_name(conn, name) -> bool:
@@ -175,7 +187,10 @@ def switch(conn, key: str, on: bool, who: str, now: str) -> bool:
     item = entry(key)
     if enabled(conn, key) == bool(on):
         return False
-    if on:
+    if on and item["key"] in DEFAULT_OFF:
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (OFF_KEY % item["key"], "0"))
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (ON_AT_KEY % item["key"], str(now)[:19]))
+    elif on:
         conn.execute("DELETE FROM app_state WHERE key = ?", (OFF_KEY % item["key"],))
     else:
         conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (OFF_KEY % item["key"], "1"))

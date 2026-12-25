@@ -3202,8 +3202,11 @@ def _messenger_wait(conn) -> None:
 def _messenger_tg(conn, box) -> None:
     """Every minute (chats-sync): the new messages of the points and the clients to their responsible in Telegram, the answers from there
     back into the dialogs (messenger_tg). Never raises."""
-    from . import messenger_tg
+    from . import bot_ask, messenger_tg
     now = moscow_now().replace(tzinfo=None, microsecond=0).isoformat(timespec="seconds")
+    asked = bot_ask.forward_tick(conn, box, now, _http())            # the questions of the bot's buyers (bot_ask; off by default)
+    if asked:
+        print("вопросы из бота менеджеру в Telegram: %d" % asked)
     taken = messenger_tg.poll_tick(conn, box, now, _http())
     sent = messenger_tg.notify_tick(conn, box, now, _http())
     if taken or sent:
@@ -3227,7 +3230,7 @@ def _bot_tick(conn, box) -> None:
     given (bot_notify.tick). A failure is only a warning."""
     try:
         from . import bot_notify
-        if not conn.execute("SELECT 1 FROM bot_order WHERE order_id > 0 AND told < 3 LIMIT 1").fetchone():
+        if not conn.execute("SELECT 1 FROM bot_order WHERE order_id > 0 AND (told < 3 OR cancel_told != 1) LIMIT 1").fetchone():
             return
         done = bot_notify.tick(conn, moscow_now().isoformat(timespec="seconds"), bot_notify.senders(conn, box, _http()))
         if done["sent"] or done["failed"]:
