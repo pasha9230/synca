@@ -35,6 +35,8 @@ SLICES = {"account": "Аккаунт Авито", "manager": "Менеджер",
           "diameter": "Диаметр", "season": "Сезон"}
 SEASON_NAMES = {"winter": "Зима", "summer": "Лето", "all": "Всесезон"}
 PERIODS = {"week": "Неделя", "month": "Месяц", "custom": "Свой"}
+# «Сравнить с» (Дашборд 2.0, the owner 2026-12-25 «ДА, делай»): the period right before, the same days a month back, or none
+COMPARE = {"prev": "Прошлым периодом", "month": "Теми же днями месяц назад", "none": "Не сравнивать"}
 NONE = "—"
 NO_MANAGER = "не указан"
 SIGNALS_KEY = "finance_dash_signals"
@@ -124,6 +126,20 @@ def previous(start: str, end: str) -> Tuple[str, str]:
     a, b = date.fromisoformat(start), date.fromisoformat(end)
     days = (b - a).days + 1
     return (a - timedelta(days=days)).isoformat(), (a - timedelta(days=1)).isoformat()
+
+
+def month_back(start: str, end: str) -> Tuple[str, str]:
+    """The same days a month back (a day the month has not: its last day): 01–25.12 → 01–25.11, 31.03 → 28.02 (29.02)."""
+    def back(day: str) -> str:
+        d = date.fromisoformat(day)
+        y, m = (d.year, d.month - 1) if d.month > 1 else (d.year - 1, 12)
+        last = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).day
+        return date(y, m, min(d.day, last)).isoformat()
+    return back(start), back(end)
+
+
+def compare_mode(value) -> str:
+    return value if value in COMPARE else "prev"
 
 
 def days_of(start: str, end: str) -> int:
@@ -664,12 +680,13 @@ def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] =
 
 
 def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chosen: Optional[Dict[str, str]] = None,
-              visual: bool = False) -> dict:
+              visual: bool = False, compare_to: str = "prev") -> dict:
     """The page's figures; `visual` — the data of its charts as well (finance_dash_charts.build: the same figures arranged, no formula
-    of their own)."""
+    of their own). `compare_to` (COMPARE): the cards against the period right before, the same days a month back, or nothing."""
     kind, start, end = period(kind, today, start, end)
     chosen = {k: str(v) for k, v in (chosen or {}).items() if k in SLICES and v}
-    p_start, p_end = previous(start, end)
+    compare_to = compare_mode(compare_to)
+    p_start, p_end = month_back(start, end) if compare_to == "month" else previous(start, end)
     w_first = min(_monday(start), _monday(end) - timedelta(weeks=WEEKS_MIN - 1)).isoformat()
     week_before = (date.fromisoformat(end) - timedelta(days=13)).isoformat()
     f = facts(conn, min(p_start, w_first, week_before), end)
@@ -692,7 +709,7 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
     sales = [r for r in _within(f["sales"], start, end) if matches(r, chosen)]
     settings = signal_settings(conn)
     out = {"kind": kind, "start": start, "end": end, "prev_start": p_start, "prev_end": p_end, "chosen": chosen, "now": now,
-           "before": before, "cards": compare(now, before), "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
+           "before": before, "cards": compare(now, before if compare_to != "none" else {}), "compare": compare_to, "weeks": weeks(f, start, end, chosen), "models": group(sales, "model", TOP),
            "sizes": group([r for r in sales if r["size"] != NONE], "size", TOP), "points": point_lines(f, start, end, chosen),
            "accounts": account_lines(f, start, end, chosen, avito_now), "options": options(f), "settings": settings,
            "signals": signals(conn, f, start, end, avito_now, avito_old, settings, feed_sizes(conn)) + terms_signal(conn, today),
