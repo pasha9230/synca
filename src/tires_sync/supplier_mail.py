@@ -474,7 +474,8 @@ def send(conn, box, *, key: str, subject, body, now: str, author: str, purpose: 
     left = unfilled(subject + "\n" + body)
     if left:
         raise MailError("В письме остались пустые места: %s. Впишите значения." % ", ".join("[%s]" % x for x in left))
-    c = mail_book.choice(conn, purpose, form, use=mail_book.use_of(key), point_id=point_id)
+    # a letter sent by itself (the KM schedule, «Тик-Так») keeps the defaults: the recipients set for a kind are ticked for a person only
+    c = mail_book.choice(conn, purpose, form, use=None if auto else mail_book.use_of(key), point_id=point_id)
     if c["problems"]:
         raise MailError("Письмо не отправлено: %s." % ", ".join(c["problems"]))
     attachment = _attachment(conn, km_file_id)

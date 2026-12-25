@@ -130,3 +130,11 @@ def test_only_the_office_with_the_right_manages_the_recipients(tmp_path):
     point, _ = person(app, "point", point_id=orders.get_card(conn, cid)["point_id"])
     assert point.get("/supplier/recipients").status_code in (302, 403)
     assert "data-rec-list" not in point.get("/supplier/recipients", follow_redirects=True).get_data(as_text=True)
+
+
+def test_a_letter_sent_by_itself_keeps_the_defaults(tmp_path, fake_smtp):
+    app, conn = app_mail(tmp_path)
+    book.save_recipient(conn, {"name": "Общий", "email": "all@example.com", "uses_shown": "1", "uses": ["general", "km"]}, NOW, "owner")
+    assert book.choice(conn, "km", use="km")["to_addr"] == ["all@example.com"]
+    got = mail.send(conn, app.config["SECRET_BOX"], key="order", subject="Тема", body="Текст", now=NOW, author=mail.AUTO, auto=True)
+    assert got["ok"] and fake_smtp.sent[-1]["To"] == "manager@example.com"

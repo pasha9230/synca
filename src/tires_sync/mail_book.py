@@ -348,6 +348,11 @@ def history(conn, limit: int = 100) -> List[dict]:
     return out
 
 
+def matching_any(conn, use: str) -> Optional[int]:
+    """A point that has its own recipients for `use` (None — none has): «Возвраты» asks whether a letter of a point could go."""
+    return next((r["point_id"] for r in recipients(conn, active_only=True) if use in r["uses"] and r["point_id"]), None)
+
+
 def matching(conn, use: Optional[str], point_id=None) -> List[dict]:
     """The recipients a letter of `use` (for `point_id`) goes to by itself: the closest match wins — this use and this point, then this
     use for all points, then «Общее» of this point, then «Общее» for all points. Empty: nobody is set for it (the defaults stay)."""

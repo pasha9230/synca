@@ -92,7 +92,8 @@ def register(app) -> None:
         return render_template("supplier_returns.html", groups=groups, drafts=drafts, names=sr.NAMES, hints=sr.HINTS, levels=sr.LEVELS,
                                st=state, totals=totals, s=s, modes=sr.MODES, weekdays=sr.WEEKDAYS, days_max=sr.DAYS_MAX,
                                schedule_text=sr.describe(s), next_text=nxt.strftime("%d.%m %H:%M") if nxt else "",
-                               pickup=order_oth.next_return_date(now), today=today, lacking=mail.lacking(conn, "order"),
+                               pickup=order_oth.next_return_date(now), today=today,
+                               lacking=mail.lacking(conn, "order", "returns", book.matching_any(conn, "returns")),
                                defaults=book.defaults_text(conn, "order"), template_on=mail.enabled(conn, mail.RETURNS))
 
     def _back(anchor=""):
