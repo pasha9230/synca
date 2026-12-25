@@ -65,4 +65,5 @@
 {% if ref_list %}<p class="small" style="margin:0">Передачи: {% for r in ref_list[:20] %}№{{ r.id }} {{ r.name or r.phone }} — {{ r.status_word }}{% if r.order_id %} (<a href="/orders/{{ r.order_id }}">заказ №{{ r.order_id }}</a>){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}. <a href="/b2b/referrals?status=all">Все передачи</a></p>{% endif %}
 </div></section>
 {% endif %}
+{% if kpi %}{% include "_b2b_client_kpi.html" %}{% endif %}
 {% endblock %}

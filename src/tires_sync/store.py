@@ -597,6 +597,24 @@ CREATE TABLE IF NOT EXISTS b2b_program_month (login TEXT NOT NULL, month TEXT NO
 CREATE TABLE IF NOT EXISTS b2b_program_line (order_id INTEGER NOT NULL, goods_id TEXT NOT NULL, login TEXT NOT NULL, tier TEXT NOT NULL,
     rec_unit INTEGER NOT NULL, price_unit INTEGER NOT NULL, guarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
     PRIMARY KEY (order_id, goods_id));
+-- «B2B → Программы (KPI)» (b2b_kpi.py, the owner 2026-12-25): a program and its versions («Действует с», undone_at: «Отменить»), the
+-- decisions of a period (accrued / refused; undone_at: «Отменить начисление», the row stays), the bonus balance (award / writeoff)
+CREATE TABLE IF NOT EXISTS b2b_kpi_program (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS b2b_kpi_version (id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER NOT NULL, since TEXT NOT NULL,
+    data TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL, undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_kpi_version_program ON b2b_kpi_version (program_id, since);
+CREATE TABLE IF NOT EXISTS b2b_kpi_award (id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER NOT NULL, version_id INTEGER NOT NULL,
+    period TEXT NOT NULL, login TEXT NOT NULL, status TEXT NOT NULL, method TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0,
+    pct REAL NOT NULL DEFAULT 0, brands TEXT NOT NULL DEFAULT '', valid_from TEXT NOT NULL DEFAULT '', valid_to TEXT NOT NULL DEFAULT '',
+    tier TEXT NOT NULL DEFAULT '', month TEXT NOT NULL DEFAULT '', facts TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, author TEXT NOT NULL, undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '',
+    undo_reason TEXT NOT NULL DEFAULT '', tier_was TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX IF NOT EXISTS b2b_kpi_award_one ON b2b_kpi_award (program_id, period, login) WHERE undone_at = '';
+CREATE INDEX IF NOT EXISTS b2b_kpi_award_login ON b2b_kpi_award (login, method);
+CREATE TABLE IF NOT EXISTS b2b_kpi_bonus (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,
+    award_id INTEGER, order_id INTEGER, comment TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '', undo_reason TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS b2b_kpi_bonus_login ON b2b_kpi_bonus (login);
 -- «Продажи → B2B»: the money of a client (b2b_money.py, the owner 2026-12-08): every payment and advance (kind deposit / withdraw /
 -- balance_pay / pay; undone_at: undone, the row stays) and the limit set by hand (NULL: by the level)
 CREATE TABLE IF NOT EXISTS b2b_money (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,

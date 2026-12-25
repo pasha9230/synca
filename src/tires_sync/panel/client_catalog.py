@@ -189,6 +189,8 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
         return []
     from .. import b2b_program
     program = b2b_program.pricer(conn, login, _msk_day())     # «Продаёт» on: the program prices it (off: the conditions, as before)
+    from .. import b2b_kpi
+    extra = b2b_kpi.catalog_terms(conn, login, _msk_day(), program)   # «Программы (KPI)»: the discount of the period won (none: as before)
     from .. import shop_stock
     least = max(1, shop_stock.rules(conn)["min_show"])        # «Показывать от 4 шт.» (the owner 2026-12-08, «B2B → Настройки»)
     labels: Dict[str, str] = {}
@@ -211,6 +213,8 @@ def visible(conn, login: str, offers, tochki_sid, ref=None, brand_map=None) -> L
             if got is None:                                             # no Avito price of ours and no own % of the client
                 continue
             price, rec, guarded = got
+        if extra is not None:
+            price = extra.price(offer, brand, price)
         if brand not in labels:
             labels[brand] = resolve_brand(offer.brand_key, ref or {}, brand_map) or (offer.brand_raw or "").strip() or brand.upper()
         out.append(Visible(offer, price, warehouse, brand, labels[brand], rec, guarded, program.tier if program is not None else ""))

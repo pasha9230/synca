@@ -1318,6 +1318,7 @@ def _cmd_orders_tick(args) -> int:
     _auto_sales(conn)
     _refund_tasks(conn)
     _b2b_levels(conn)
+    _b2b_kpi(conn)
     _b2b_settle(conn)
     _reserve_alerts(conn, args.key_file)
     _arrived_alerts(conn, args.key_file)
@@ -1443,6 +1444,18 @@ def _b2b_levels(conn) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: уровни B2B-программы не пересчитаны (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+
+
+def _b2b_kpi(conn) -> None:
+    """«B2B → Программы (KPI)»: a program given automatically on the 1st (its switch; off by default) gets its period that ended given,
+    once (b2b_kpi.auto_give). No program — nothing. A failure is only a warning."""
+    try:
+        from . import b2b_kpi
+        stamp = moscow_now().isoformat(timespec="seconds")
+        b2b_kpi.auto_give(conn, stamp[:10], stamp)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: начисления B2B-программ KPI не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
 
 
 def _cmd_orders_autosale(args) -> int:

@@ -1,0 +1,25 @@
+{# «Программы (KPI)» in a client's card → «Программа» (b2b_kpi): the bonus balance and its entries («Списать бонус», «Отменить»), the
+   decisions of the periods, the programs the client takes part in now. The owner changes, the partner looks. #}
+<section class="card" id="kpi"><div class="card-body stack" data-kpi-card>
+<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:var(--s-2)"><h3 style="margin:0">Программы-награды (KPI)</h3><a href="/b2b/kpi" class="small">Все программы →</a></div>
+<p style="margin:0">Бонусный баланс: <b data-kpi-balance>{{ kpi.balance|money_k }}</b> <span class="small muted">— не деньги: в ДДС и в оплаты заказов не попадает</span></p>
+{% if kpi.cabinet and kpi.cabinet.programs %}<div class="small">Сейчас участвует: {% for m in kpi.cabinet.programs %}«{{ m.name }}» ({{ m.period_words }}: {% for b in m.bars %}{{ b.got|money if b.key == 'sum' else b.got }} из {{ b.need|money if b.key == 'sum' else b.need|int }}{% if b.key != 'sum' %} {{ b.unit }}{% endif %}{{ ", " if not loop.last }}{% endfor %}{{ ", выполнено" if m.met }}){{ "; " if not loop.last }}{% endfor %}</div>{% endif %}
+{% if kpi.cabinet and kpi.cabinet.discounts %}<div class="small">Действует доп. скидка: {% for d in kpi.cabinet.discounts %}{{ d.pct }} %{% if d.brands %} ({{ d.brands|join(", ") }}){% endif %}{{ "; " if not loop.last }}{% endfor %}</div>{% endif %}
+{% if can_post("b2b_kpi_writeoff") and kpi.balance > 0 %}<form method="post" action="/b2b/c/{{ login }}/kpi/writeoff" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-kpi-writeoff><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field"><span class="label">Списать бонус, ₽</span><input class="input" name="amount" inputmode="decimal" size="8" required></label>
+<label class="field"><span class="label">Заказ № (по желанию)</span><input class="input" name="order" inputmode="numeric" size="8"></label>
+<label class="field"><span class="label">На что</span><input class="input" name="comment" maxlength="300" required placeholder="зачтён в заказ"></label>
+<button class="btn btn--secondary" style="min-height:44px">Списать бонус</button></form>
+<p class="small muted" style="margin:0">Списание уменьшает только бонусный баланс; оплату заказа оно не записывает и деньги не двигает.</p>{% endif %}
+{% if kpi.entries %}<div class="table-x"><table class="table"><thead><tr><th>Дата</th><th>Что</th><th class="num">Сумма</th><th>Комментарий</th><th></th></tr></thead><tbody>
+{% for e in kpi.entries %}<tr data-kpi-entry="{{ e.id }}"{% if e.undone_at %} class="muted"{% endif %}><td>{{ e.day[8:10] }}.{{ e.day[5:7] }}.{{ e.day[:4] }}</td><td>{{ e.word }}{% if e.undone_at %} <span class="badge badge--neutral">отменено</span>{% endif %}</td>
+<td class="num">{{ "+" if e.kind == "award" else "−" }}{{ e.amount|money_k }}</td><td class="small">{{ e.comment }}{% if e.order_id %} · заказ №{{ e.order_id }}{% endif %}{% if e.undo_reason %} · отмена: {{ e.undo_reason }}{% endif %}</td>
+<td>{% if e.kind == "writeoff" and not e.undone_at and can_post("b2b_kpi_writeoff_undo") %}<details><summary class="small" style="min-height:44px;display:flex;align-items:center">Отменить</summary><form method="post" action="/b2b/c/{{ login }}/kpi/writeoff/{{ e.id }}/undo" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="reason" maxlength="300" placeholder="причина" required aria-label="Причина отмены"><button class="btn btn--secondary btn--sm">Отменить списание</button></form></details>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if kpi.awards %}<div class="table-x"><table class="table"><thead><tr><th>Период</th><th>Решение</th><th>Кто, когда</th><th></th></tr></thead><tbody>
+{% for a in kpi.awards %}<tr data-kpi-award="{{ a.id }}"{% if a.undone_at %} class="muted"{% endif %}><td>{{ kpi.period_words(a.period) }}</td>
+<td class="small">{{ kpi.status[a.status] }}{% if a.status == 'accrued' %}{% if a.method == 'bonus' %} · бонус {{ a.amount|money_k }}{% elif a.method == 'terms' %} · скидка {{ a.pct }} % с {{ a.valid_from[8:10] }}.{{ a.valid_from[5:7] }} по {{ a.valid_to[8:10] }}.{{ a.valid_to[5:7] }}{% else %} · уровень на {{ a.month[5:7] }}.{{ a.month[:4] }}{% endif %}{% endif %}{% if a.reason %} — {{ a.reason }}{% endif %}{% if a.undone_at %} <span class="badge badge--neutral">отменено: {{ a.undo_reason }}</span>{% endif %}</td>
+<td class="small">{{ a.author }} · {{ a.at[:16]|replace("T", " ") }}</td>
+<td>{% if not a.undone_at and can_post("b2b_kpi_award_undo") %}<details><summary class="small" style="min-height:44px;display:flex;align-items:center">Отменить</summary><form method="post" action="/b2b/kpi/award/{{ a.id }}/undo" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ login }}"><input class="input" name="reason" maxlength="300" placeholder="причина" required aria-label="Причина отмены"><button class="btn btn--secondary btn--sm">Отменить решение</button></form></details>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</div></section>
