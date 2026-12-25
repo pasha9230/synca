@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from . import store, users
 
@@ -35,7 +35,7 @@ COMMENT_MAX = 300
 SOLD = ("done", "shipped")                                   # «Выполнено», «Отправлен в ТК» (the roles of the stages)
 CANCELLED = ("cancel", "oth", "return_agree", "return_given", "return")
 KINDS = {"deposit": "Зачислен аванс", "withdraw": "Списано с баланса", "balance_pay": "Оплата с баланса", "pay": "Оплата заказа",
-         "refund": "Переплата возвращена на баланс"}
+         "refund": "Переплата возвращена на баланс", "bonus_pay": "Оплата бонусом KPI"}
 PAY_WORDS = {"unpaid": "Не оплачен", "partial": "Оплачен частично", "paid": "Оплачен"}
 REFUSE = "Оплатите заказы, чтобы сбросить лимит и продолжить работу"
 CENT = 0.005
@@ -414,7 +414,7 @@ def _paid_by_order(conn, login: str) -> Dict[int, float]:
     """Order → paid: its payments minus what of them went back to the balance («refund» of an overpayment)."""
     return {int(r[0]): float(r[1]) for r in conn.execute(
         "SELECT order_id, SUM(CASE kind WHEN 'refund' THEN -amount ELSE amount END) FROM b2b_money WHERE login = ? "
-        "AND kind IN ('pay', 'balance_pay', 'refund') AND undone_at = '' AND order_id IS NOT NULL GROUP BY order_id", (login,))}
+        "AND kind IN ('pay', 'balance_pay', 'bonus_pay', 'refund') AND undone_at = '' AND order_id IS NOT NULL GROUP BY order_id", (login,))}
 
 
 def _begin(conn) -> None:
@@ -764,14 +764,19 @@ def pay(conn, login: str, order_id, form, now: str, author: str, today: str = ""
 
 
 @_locked
-def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
+def undo(conn, login: str, entry_id, reason, now: str, author: str, bonus: bool = False) -> dict:
     """«Отменить» a payment or an advance (a mistake): it stops counting, the row stays with who undid it. An advance whose money
-    already paid orders is refused while the balance would go below 0 (undo those payments first)."""
+    already paid orders is refused while the balance would go below 0 (undo those payments first). A payment by the bonus of «Программы
+    (KPI)» is undone only with its write-off (b2b_kpi.undo_writeoff, `bonus`): the bonus goes back to the bonus balance."""
     login = users.normalize(login)
     row = conn.execute("SELECT id, kind, amount, order_id, day FROM b2b_money WHERE id = ? AND login = ? AND undone_at = ''",
                        (int(entry_id), login)).fetchone()
     if row is None:
         raise MoneyError("Такой записи нет или она уже отменена.")
+    if row[1] == "bonus_pay" and not bonus:
+        raise MoneyError("Это оплата бонусом KPI: отмените её в карточке клиента → «Программа» → «Отменить списание», бонус вернётся.")
+    if row[1] == "bonus_pay":                                   # the day of the write-off: a closed period never changes
+        _check_open(conn, row[4], "отмена оплаты бонусом", now)
     if row[1] in DDS_ARTICLES and row[4] >= dds_from(conn):     # its row of ДДС (dds_rows) would vanish from a closed period
         _check_open(conn, row[4], "отмена записи денег клиента", now)
     reason = _comment(reason)
@@ -780,7 +785,7 @@ def undo(conn, login: str, entry_id, reason, now: str, author: str) -> dict:
     if row[1] in ("deposit", "refund") and float(row[2]) > balance(conn, login) + CENT:
         raise MoneyError("Эти деньги баланса уже оплатили заказы: сначала отмените те оплаты.")
     refunds: List[int] = []
-    if row[1] in ("pay", "balance_pay") and row[3] is not None:
+    if row[1] in ("pay", "balance_pay", "bonus_pay") and row[3] is not None:
         group = _order_of(conn, login, row[3], all_days=True)
         ids = group["ids"] if group else [int(row[3])]
         paid = group["paid"] if group else _paid_by_order(conn, login).get(int(row[3]), 0.0)
@@ -808,12 +813,41 @@ def settle(conn, login: str, now: str, author: str = "system", today: str = "") 
     return _locked(_settle)(conn, users.normalize(login), now, author, today)
 
 
+def _bonus_back(conn, login: str, order: dict, amount: float, now: str, author: str) -> float:
+    """An order paid above its sum (cancelled, deleted, fewer tyres): its payment by the bonus of «Программы (KPI)» goes back to the BONUS
+    balance first (b2b_kpi.return_bonus: the «bonus_pay» undone, a part of it kept) — a bonus never turns into money: only what is left
+    of the overpayment, the live money, goes to the money balance. Returns the sum given back to the bonus balance."""
+    left = _round(amount)
+    back = 0.0
+    if left <= CENT:
+        return 0.0
+    ids = order["ids"]
+    rows = conn.execute("SELECT id, amount FROM b2b_money WHERE login = ? AND kind = 'bonus_pay' AND undone_at = '' AND order_id IN (%s) "
+                        "ORDER BY id DESC" % ",".join("?" * len(ids)), [login] + list(ids)).fetchall()
+    if not rows:
+        return 0.0
+    from . import b2b_kpi
+    for entry, paid in rows:
+        if left <= CENT:
+            break
+        take = _round(min(left, float(paid)))
+        b2b_kpi.return_bonus(conn, int(entry), take, now, author)
+        _audit(conn, now, author, "b2b_money_undo", {"login": login, "kind": "bonus_pay", "amount": take, "order": order["id"],
+                                                     "reason": "переплата заказа — бонус вернулся на бонусный баланс", "refunds": 0})
+        left = _round(left - take)
+        back = _round(back + take)
+    return back
+
+
 def _settle(conn, login: str, now: str, author: str, today: str) -> List[int]:
     login = users.normalize(login)
     for o in orders(conn, login):                               # the owner 2026-12-09: an overpayment goes back to the balance by itself
         if o["over"] > CENT:
-            _add(conn, login, "refund", o["over"], o["id"], (today or now)[:10], "переплата заказа — на баланс автоматически", now, author)
-            _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": o["over"], "order": o["id"],
+            over = _round(o["over"] - _bonus_back(conn, login, o, o["over"], now, author))   # the bonus part — to the bonus balance
+            if over <= CENT:
+                continue
+            _add(conn, login, "refund", over, o["id"], (today or now)[:10], "переплата заказа — на баланс автоматически", now, author)
+            _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": over, "order": o["id"],
                                                     "day": (today or now)[:10], "comment": "автоматически"})
     bal = balance(conn, login)
     done = []
@@ -835,6 +869,9 @@ def move_over(conn, first: int, rest: int, now: str, author: str) -> float:
     back to the balance and from it at once: the balance, the debt and ДДС stay as they were. Returns the sum moved."""
     row = conn.execute("SELECT login FROM shop_order WHERE order_id = ?", (int(first),)).fetchone()
     one, other = (order_pay(conn, first), order_pay(conn, rest)) if row else (None, None)
+    if one and one["over"] > CENT:                              # the bonus part of the overpayment goes back to the bonus balance, never moved
+        _bonus_back(conn, users.normalize(row[0]), one, one["over"], now, author)
+        one = order_pay(conn, first)
     amount = _round(min(one["over"], other["due"])) if one and other else 0.0
     # only the money of this page goes: a transfer or a prepayment of the card is moved by order_partial._move_prepay
     amount = min(amount, _round(sum(_paid_by_order(conn, users.normalize(row[0])).get(i, 0.0) for i in one["ids"]))) if amount > CENT else 0.0
@@ -848,6 +885,28 @@ def move_over(conn, first: int, rest: int, now: str, author: str) -> float:
     return amount
 
 
+def bonus_pay(conn, login: str, order_id, amount: float, day: str, comment: str, now: str, author: str) -> Tuple[int, float]:
+    """«Списать бонус» of «Программы (KPI)» into an order (b2b_kpi.writeoff, in its write transaction): a payment of the order by the bonus —
+    the order is paid on this sum («Ждут оплаты», the debt, the limit count it), no money moves: not in ДДС (dds_rows takes deposit / pay /
+    withdraw), not in the balance; the profit counted the bonus once, when it was given. Never more than what is left to pay; a closed
+    period never changes. Returns (the row, the order it lives in)."""
+    login = users.normalize(login)
+    order = _order_of(conn, login, order_id)
+    if order is None:
+        raise MoneyError("Такого заказа клиента нет (или он раньше даты «Считать с»).", "order")
+    if order["state"] == "cancelled":
+        raise MoneyError("Заказ отменён: оплата не нужна.", "order")
+    if order["due"] <= CENT:
+        raise MoneyError("Заказ №%d уже оплачен." % order["id"], "order")
+    if amount > order["due"] + CENT:
+        raise MoneyError("Больше, чем осталось оплатить по заказу №%d: %s ₽." % (order["id"], _rub(order["due"])), "amount")
+    _check_open(conn, day, "оплата бонусом", now)
+    entry = _add(conn, login, "bonus_pay", _round(amount), int(order["id"]), day, comment, now, author)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "bonus_pay", "amount": _round(amount), "order": int(order["id"]),
+                                            "day": day, "comment": comment})
+    return entry, int(order["id"])
+
+
 @_locked
 def refund(conn, login: str, order_id, now: str, author: str, today: str = "") -> float:
     """«Вернуть на баланс» (the administrator): what an order paid above its sum — all it paid when it is cancelled or deleted — goes back
@@ -857,10 +916,14 @@ def refund(conn, login: str, order_id, now: str, author: str, today: str = "") -
     if order is None or order["over"] <= CENT:
         raise MoneyError("Переплаты по этому заказу нет.")
     day = (today or now)[:10]
-    _add(conn, login, "refund", order["over"], order["id"], day, "переплата заказа", now, author)
-    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": order["over"], "order": order["id"], "day": day,
+    back = _bonus_back(conn, login, order, order["over"], now, author)   # the bonus part — to the bonus balance, never money
+    over = _round(order["over"] - back)
+    if over <= CENT:
+        return back
+    _add(conn, login, "refund", over, order["id"], day, "переплата заказа", now, author)
+    _audit(conn, now, author, "b2b_money", {"login": login, "kind": "refund", "amount": over, "order": order["id"], "day": day,
                                             "comment": "переплата возвращена на баланс"})
-    return order["over"]
+    return _round(over + back)
 
 
 def settle_all(conn, now: str, today: str = "") -> int:
@@ -964,7 +1027,7 @@ def analytics(conn, since: str, until: str) -> dict:
                 b["pieces"] += o["pieces"]
                 b["sum"] += o["total"]
     pays = conn.execute("SELECT login, day, CASE kind WHEN 'refund' THEN -amount ELSE amount END FROM b2b_money "
-                        "WHERE kind IN ('pay', 'balance_pay', 'refund') AND undone_at = '' AND day BETWEEN ? AND ?",
+                        "WHERE kind IN ('pay', 'balance_pay', 'bonus_pay', 'refund') AND undone_at = '' AND day BETWEEN ? AND ?",
                         (since, until)).fetchall()
     for login, day, amount in pays:                             # a payment given back to the balance («refund») is not paid
         bucket(months, day[:7])["paid"] += float(amount)

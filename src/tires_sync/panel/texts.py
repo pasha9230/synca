@@ -743,6 +743,19 @@ _MORE_TEXTS = {
     "b2b_lead_client": lambda d: "Заявка «Стать партнёром» №%s: создан клиент %s" % (d.get("lead", "—"), _q(d.get("login"))),
     "site_lead": lambda d: "Заявка с сайта «Стать партнёром» №%s: уведомлены %s" % (d.get("lead", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "b2b_program_settings": lambda d: "B2B → Программы: %s" % _program_settings_text(d),
+    "b2b_kpi_version": lambda d: "Программа KPI «%s»: %s с %s" % (_q(d.get("name")), "создана" if d.get("was") is None else "новая версия",
+                                                                    _q(d.get("since"))),
+    "b2b_kpi_version_undo": lambda d: "Программа KPI «%s»: отменена версия с %s" % (_q(d.get("name")), _q(d.get("since"))),
+    "b2b_kpi_award": lambda d: "Клиент %s: программа KPI «%s» за %s — начислено: %s" % (
+        _q(d.get("login")), _q(d.get("name")), _q(d.get("period")), _q(d.get("words"))),
+    "b2b_kpi_refuse": lambda d: "Клиент %s: программа KPI «%s» за %s — отказано, причина: %s" % (
+        _q(d.get("login")), _q(d.get("name")), _q(d.get("period")), _q(d.get("reason"))),
+    "b2b_kpi_award_undo": lambda d: "Клиент %s: программа KPI за %s — отменено %s, причина: %s" % (
+        _q(d.get("login")), _q(d.get("period")), "начисление" if d.get("status") == "accrued" else "решение об отказе", _q(d.get("reason"))),
+    "b2b_kpi_writeoff": lambda d: "Клиент %s: списан бонус %s ₽%s (%s)" % (
+        _q(d.get("login")), _q(d.get("amount")), (" за заказ №%s" % d.get("order")) if d.get("order") else "", _q(d.get("comment"))),
+    "b2b_kpi_writeoff_undo": lambda d: "Клиент %s: отменено списание бонуса %s ₽, причина: %s" % (
+        _q(d.get("login")), _q(d.get("amount")), _q(d.get("reason"))),
     "b2b_program_settings_undo": _program_undo_text,
     "b2b_program_models": lambda d: "Клиент %s: форматы %s → %s" % (_q(d.get("login")), _program_models(d.get("was")), _program_models(d.get("now"))),
     "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
@@ -752,11 +765,11 @@ _MORE_TEXTS = {
         _q(d.get("login")), _tier_word(d, "now"), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
         "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), _tier_word(d, "was"), _q(d.get("month")))),
     "b2b_money": lambda d: "Клиент %s: %s %s ₽%s%s" % (
-        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса",
+        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса", "bonus_pay": "оплата бонусом KPI",
                              "pay": "оплата заказа", "refund": "переплата возвращена на баланс"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
         (" за заказ №%s" % _q(d.get("order"))) if d.get("order") else "", (" (%s)" % _q(d.get("comment"))) if d.get("comment") else ""),
     "b2b_money_undo": lambda d: "Клиент %s: отменена запись «%s» на %s ₽%s, причина: %s" % (
-        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса",
+        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса", "bonus_pay": "оплата бонусом KPI",
                              "pay": "оплата заказа", "refund": "возврат переплаты"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
         (" (заказ №%s)" % _q(d.get("order"))) if d.get("order") else "", _q(d.get("reason"))),
     "client_brand_flag": lambda d: "Клиент %s: бренды — %s" % (_q(d.get("login")), "; ".join(

@@ -143,6 +143,9 @@ def _more_data(app, conn, ids):
     b2b_referral.add(conn, "buyer", {"name": "Олег", "phone": "+7 900 123-45-68", "need": "летние R17"}, NOW)
     b2b_referral.make_order(conn, referral, "owner", NOW)
     b2b_methods.save(conn, "buyer", {"issues": "1", "fee": "100"}, TODAY, NOW, "owner")
+    from tires_sync import b2b_kpi                                    # «Программы (KPI)» (2026-12-25): a program acting now
+    ids["kpi"] = b2b_kpi.create(conn, {"name": "Объём", "on": "1", "period": "month", "who": "all", "c_tyres": "4", "mode": "all",
+                                       "method": "bonus", "bonus_kind": "fix", "bonus": "500", "accrue": "office"}, TODAY, NOW, "owner")
     conn.commit()
 
     # --- a delivery and the driver's expense -------------------------------------------------------------------------------------
@@ -317,6 +320,7 @@ def _value(endpoint: str, arg: str, ids: dict):
         ("settings_section", "section"): "money",
         ("connections_webmim_page", "supplier_id"): 1,
         ("tiktak_form", "auto_id"): ids["tiktak"],
+        ("b2b_kpi_program_page", "pid"): ids["kpi"],
         ("settings_role_page", "role_id"): ids["office_role"],
         ("settings_user_perms_page", "login"): "office2",
         ("users_card", "login"): "office2",

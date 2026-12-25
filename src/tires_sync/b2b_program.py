@@ -49,7 +49,8 @@ REASON_MAX = 300
 MODELS = (("sells", "Продаёт", "покупает у нас по цене ниже Авито и продаёт своим клиентам"),
           ("issues", "Выдаёт", "пункт B2B-партнёра: выдаёт наши заказы — расчёт за выдачу появится следующим этапом"),
           ("hands", "Передаёт", "передаёт нам своих клиентов (кнопка «Передать клиента» в его кабинете) — бонус за шину, «B2B → Передачи»"))
-SOURCES = {"first": "первый месяц", "recount": "пересчёт 1-го числа", "manual": "вручную", "pinned": "закреплён"}
+SOURCES = {"first": "первый месяц", "recount": "пересчёт 1-го числа", "manual": "вручную", "pinned": "закреплён",
+           "kpi": "программа KPI"}         # b2b_kpi: the reward «уровень выше»
 CANCELLED = "Отменён"
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _NUMBER = re.compile(r"^\d{1,5}(?:[.,]\d{1,2})?$")
@@ -679,8 +680,9 @@ def recount(conn, month: str, now: str, apply: bool = True) -> List[dict]:
     return out
 
 
-def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: str) -> None:
-    """The office sets the client's level of the month by hand; the reason is needed. The journal: b2b_program_tier."""
+def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: str, source: str = "manual") -> None:
+    """The office sets the client's level of the month by hand; the reason is needed. The journal: b2b_program_tier. `source` «kpi»: the
+    reward of a program of «Программы (KPI)» (b2b_kpi)."""
     login = users.normalize(login)
     if code not in codes(settings(conn, now[:10])):
         raise ProgramError("Выберите уровень.", "tier")
@@ -692,8 +694,8 @@ def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: 
     s = settings(conn)
     was = tier_of(conn, login, month, s, raw=True)                 # the journal's «было»: the level as written (a removed one too)
     conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
-                 "VALUES (?, ?, 'bought', ?, ?, ?, 'manual', ?, ?, ?)",
-                 (login, month, code, was.get("count", 0), was.get("orders", 0), reason, now, author))
+                 "VALUES (?, ?, 'bought', ?, ?, ?, ?, ?, ?, ?)",
+                 (login, month, code, was.get("count", 0), was.get("orders", 0), source if source in SOURCES else "manual", reason, now, author))
     store.write_audit(conn, now, author, "b2b_program_tier", {"login": login, "month": month, "was": was["code"], "now": code, "reason": reason,
                                                               "was_name": tier_name(conn, was["code"], s), "now_name": tier_name(conn, code, s)})
 

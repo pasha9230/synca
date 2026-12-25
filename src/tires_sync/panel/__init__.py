@@ -582,6 +582,8 @@ def create_app(config: dict) -> Flask:
     routes_client_terms.register(app)
     from . import routes_b2b_clients
     routes_b2b_clients.register(app)
+    from . import routes_b2b_kpi
+    routes_b2b_kpi.register(app)
     from . import routes_design
     routes_design.register(app)
     from . import routes_whatsnew
