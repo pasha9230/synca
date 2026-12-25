@@ -12,8 +12,8 @@ One rule for every form of the panel (~780 redirects after a POST), in after_req
 - what the route chose itself wins: a key it put in the address keeps its value; a key it set to another value (another tab) means
   another view — then nothing is added at all;
 - the place on the page (the scroll) comes back by app.js (13d), an anchor «#…» of a tab by app.js (13g): the browser never sends it.
-Script requests (X-Requested-With: fetch), a form with its own way back (OWN_BACK: «next», «back» — the route checks it and keeps
-what of the view it means to), other hosts, «Вход»/«Выход» are never touched."""
+Script requests (X-Requested-With: fetch), a form with its own way back that carries the view (_own_back: «next»/«back» with a query,
+or a word the route reads), other hosts, «Вход»/«Выход» are never touched."""
 from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -34,7 +34,7 @@ TRAIL_MAX = 12
 TRAIL_BYTES = 1500          # the whole trail at most: the session cookie stays far below 4 KB (the oldest pages go first)
 VALUE_MAX = 300
 SKIP_PATHS = ("/login", "/logout", "/static/")
-OWN_BACK = ("next", "back", "return_to")     # the form says itself where to go back (and what of the view): the route's own way, untouched
+OWN_BACK = ("next", "back", "return_to")     # the form's own way back (_own_back): with its view in it — the route's own way, untouched
 
 
 def _view(query: str) -> list:
@@ -103,10 +103,21 @@ def with_view(location: str) -> str:
     return (parts.scheme + "://" + parts.netloc + out) if parts.netloc else out
 
 
+def _own_back() -> bool:
+    """The form says itself where to go back with the view: a «next»/«back» with its own query (the page put its tab and filters there),
+    or not a plain address of ours («duplicates», another site — the route checks it). A bare address of a page («/alerts», «/b2b/c/x#limit»)
+    names only the page: the view is added as for any redirect."""
+    for key in OWN_BACK:
+        value = str(request.form.get(key) or "")
+        if value and (not value.startswith("/") or value.startswith("//") or "\\" in value or "?" in value):
+            return True
+    return False
+
+
 def after_post(response):
     """after_request: a form's redirect keeps the view (the module)."""
     if request.method != "POST" or response.status_code not in (301, 302, 303) or not session.get("user") \
-            or request.headers.get("X-Requested-With") == "fetch" or any(request.form.get(k) for k in OWN_BACK):
+            or request.headers.get("X-Requested-With") == "fetch" or _own_back():
         return response
     location = response.headers.get("Location", "")
     if location:

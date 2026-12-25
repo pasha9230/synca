@@ -129,6 +129,14 @@ def test_every_form_sent_from_a_page_comes_back_to_its_view(role, request):
             if any(k in dict(parse_qsl(page.query)) and dict(parse_qsl(page.query))[k] != v for k, v in got):
                 continue                                        # the route chose another tab / filter: its own view
             back += 1
+            marks = [str(f["value"] or "") for f in form["fields"] if f["name"] in ("next", "back", "return_to") and f["value"]]
+            if any(not m.startswith("/") for m in marks):     # a word the route reads («main», «duplicates»): its own way back
+                continue
+            own = [m for m in marks if "?" in m]
+            if own:                                             # the form carries the page's own view (rendered from `url`): that view
+                if not set(parse_qsl(page.query)) <= set(got):
+                    lost.append("%s (from %s) → %s" % (akey, url, r.headers.get("Location")))
+                continue
             if PROBE not in got:
                 lost.append("%s (from %s) → %s" % (akey, url, r.headers.get("Location")))
     finally:
