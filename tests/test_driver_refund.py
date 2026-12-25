@@ -41,7 +41,8 @@ def test_the_closing_gives_the_driver_his_own_money_back_once(tmp_path):
     page = owner.get("/finance/split?from=%s&to=%s" % (A, B)).get_data(as_text=True)
     assert "Возместить водителю Водитель Один" in page
     assert "водителю Водитель Один" in owner.get("/finance/money").get_data(as_text=True)
-    post(owner, "/finance/split/close", tok, **{"from": A, "to": B})
+    fs.close_period(conn, A, B, NOW, "owner")                                     # the closing itself (the button: the wizard, test_close_wizard)
+    conn.commit()
     pid, raw = conn.execute("SELECT id, result_json FROM finance_period").fetchone()
     closed = json.loads(raw)
     assert [(p["share"], p["back"], p["hand"], p["result"]) for p in closed["people"]] == people      # nobody's result changed

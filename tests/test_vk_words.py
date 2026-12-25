@@ -6,6 +6,7 @@ import pytest
 
 from test_order_manager import NOW, card_at, setup, stage
 from test_vk_commands import GROUP, SENT, hook, ready, to_client, to_points
+from inbox_notes import for_owner
 from tires_sync import order_manager as mgr, order_rules as rules, orders
 
 PLACED = "Заказ 5000100 оформлен на перемещение.\nТерритория СПб, ул. Примерова, 35А\n\nNokian 205/55 R16 × 4\n\nПокупатель Татьяна +7 900 111 22 33"
@@ -107,7 +108,7 @@ def test_a_question_a_negation_two_commands_or_a_number_not_taken_are_never_a_co
     before = orders.get_card(conn, card)["stage"]["code"]
     assert not mgr.is_command(conn, text), text
     mgr.dispatch(conn, "x", "111", text, 5259052, NOW)                                             # even in reply to the order
-    assert orders.get_card(conn, card)["stage"]["code"] == before and mgr.new_count(conn) == 1, text
+    assert orders.get_card(conn, card)["stage"]["code"] == before and for_owner(conn) == 1, text
 
 
 @pytest.mark.parametrize("text", ["приехали, заказчику 2 раза звонил", "выдал, заказчик 3 шины забрал", "приехали, как заказывали 4 шт"])

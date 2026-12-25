@@ -5,6 +5,7 @@ import pytest
 
 from test_chat_send_refusal import Refusing, error_of, picture
 from test_stuck_sending import NOW, Sender, env, journal, status  # noqa: F401  (env is a fixture)
+from inbox_notes import journal_notes
 from tires_sync import chats, connections
 from tires_sync.avito import AvitoError
 
@@ -331,9 +332,8 @@ def test_ch10_a_cut_handoff_from_the_page_lands_in_the_inbox_with_its_point(tmp_
                      (message_id, sender))
     conn.commit()
     assert mgr.note_stuck(conn, "2026-10-13T12:00:00", "2026-10-13T11:55:00") == 2
-    rows = {r[0]: r[1] for r in conn.execute("SELECT message_id, point_id FROM manager_message")}
-    assert rows == {"stuck-page-1": pid, "stuck-page-2": None}                 # a login of no point: as before
-    assert sorted(item["point"] for item in mgr.list_inbox(conn)) == ["", "Гамма"]
+    notes = journal_notes(conn)                                                # «Журнал» (2026-12-25), no line of «Входящие»
+    assert sorted("точки «Гамма»" in n for n in notes) == [False, True] and mgr.new_count(conn) == 0   # a login of no point: no name
 
 
 # ---- Ч11: the answer to a binding that did not go is an alert; a stranger's is the journal only (the lead 2026-10-25) --------------------
@@ -544,7 +544,7 @@ def test_ch10_review_the_point_of_a_written_handoff_comes_first(tmp_path):
     conn.execute("INSERT INTO order_handoff (order_id, message_id, point_id, created_at) VALUES (?, 'chat-1', ?, '2026-10-13T11:00:00')", (card, pid))
     conn.commit()
     assert mgr.note_stuck(conn, "2026-10-13T12:00:00", "2026-10-13T11:55:00") == 1
-    assert [item["point"] for item in mgr.list_inbox(conn)] == ["Гамма"]
+    assert ["точки «Гамма»" in n for n in journal_notes(conn)] == [True]
 
 
 def test_ch8_review_without_the_key_of_the_community_the_hint_keeps_its_pause(tmp_path, monkeypatch):

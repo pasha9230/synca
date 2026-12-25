@@ -138,14 +138,13 @@ def test_a_question_that_did_not_go_is_recorded_put_in_the_inbox_and_never_sent_
     run(conn, DAY + "T13:01:00", deliver, notify)
     [record] = records(conn, cid)
     assert record["level"] == "red" and "не отправлено" in record["text"] and "сеть недоступна" in record["text"]
-    inbox = conn.execute("SELECT text, status FROM manager_message WHERE message_id LIKE 'reserve-clarify-%'").fetchall()
-    assert len(inbox) == 1 and inbox[0][1] == "new" and "Отправьте вручную" in inbox[0][0] and QUESTION in inbox[0][0]
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0   # «Входящие» removed (2026-12-25): the red record only
     deliver.error = None
     said(conn, chat, DAY + "T14:00:00", "купил бы, но продлите")
     run(conn, DAY + "T14:01:00", deliver, notify)
     run(conn, DAY + "T15:00:00", deliver, notify)
     assert questions(deliver) == [] and len(records(conn, cid)) == 1
-    assert conn.execute("SELECT COUNT(*) FROM manager_message WHERE message_id LIKE 'reserve-clarify-%'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM manager_message WHERE message_id LIKE 'reserve-clarify-%'").fetchone()[0] == 0
 
 
 def test_the_question_goes_with_the_owners_text(tmp_path):
@@ -188,5 +187,4 @@ def test_a_402_question_is_left_to_the_sync_and_never_asked_by_hand(tmp_path):
     run(conn, DAY + "T13:01:00", deliver, notify)
     [record] = records(conn, cid)
     assert record["level"] == "yellow" and "402" in record["text"] and "вручную" not in record["text"]
-    [(line,)] = conn.execute("SELECT text FROM manager_message WHERE message_id LIKE 'reserve-clarify-%'").fetchall()
-    assert "402" in line and "Отправьте вручную" not in line
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0   # no line (2026-12-25)

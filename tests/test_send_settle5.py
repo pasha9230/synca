@@ -1,6 +1,6 @@
 """The tails of the client's messages (lane tails-answers, 2026-10-27): a new press of a failed send under its own mark looks at the chat first
-in every order of events (1); a line of «Входящие» about a send is answered once the send reached the client by a new press too, and never
-written after it did (2); a line about a send the sync stopped for a closed order is answered too (3)."""
+in every order of events (1); since 2026-12-25 a send that did not go writes no line of «Входящие» (removed):
+(2) and (3) check that the sends still go or stop as before and no line appears."""
 from __future__ import annotations
 
 import pytest
@@ -33,12 +33,10 @@ def test_a_second_arrived_after_the_402s_ended_finds_the_text_written_from_the_a
     for minute in (1, 2, 3):
         settle(conn, sender, at(61 * minute))
     assert not sent and row(conn, token)["status"] == "failed"
-    alert = [line for line in lines(conn) if line["message_id"].startswith("send-")]
-    assert len(alert) == 1 and order_manager.COPY_MARK + ARRIVED in alert[0]["text"]
+    assert lines(conn) == []                                                                   # «Входящие» removed (2026-12-25): no alert line
     sender.history = [out("m-hand", ARRIVED, created=NOW_TS + 600)]                             # the manager wrote it from the alert
     sent, _note = arrived(conn, card, sender, monkeypatch, at(700))
-    assert sent and sender.sent == [] and row(conn, token)["status"] == "sent"
-    assert all(line["status"] == "answered" for line in lines(conn))
+    assert sent and sender.sent == [] and row(conn, token)["status"] == "sent" and lines(conn) == []
 
 
 def test_a_press_while_another_press_of_the_failed_send_is_sending_sends_nothing(env):
@@ -99,12 +97,9 @@ def test_a_second_arrived_that_goes_answers_the_line_with_the_text_to_copy_of_th
     conn, chat_row, card = env
     sender = Refusing(refused403())
     sent, _note = arrived(conn, card, sender, monkeypatch, NOW)
-    [line] = lines(conn)
-    assert not sent and line["status"] == "new" and order_manager.COPY_MARK + ARRIVED in line["text"]
+    assert not sent and lines(conn) == []
     sent, _note = arrived(conn, card, sender, monkeypatch, at(1000))                            # nothing in the chat: it goes
-    assert sent and sender.sent == [ARRIVED]
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == DELIVERED
+    assert sent and sender.sent == [ARRIVED] and lines(conn) == []
     assert order_manager.new_count(conn) == 0
 
 
@@ -117,8 +112,7 @@ def test_a_new_press_after_the_402s_ended_answers_the_alert_of_the_sync(env):
     conn.commit()
     assert chats.send_reply(conn, sender, chat_row, "Добрый день", "tok-1", at(1000), "owner") is None
     assert sender.sent == ["Добрый день"]
-    shown = {line["message_id"][:11]: (line["status"], line["answer"]) for line in lines(conn)}
-    assert shown["send-tok-1-"] == ("answered", DELIVERED) and shown["send-tok-10"] == ("new", "")
+    assert [(line["message_id"], line["status"]) for line in lines(conn)] == [("send-tok-10-1", "new")]   # no alert line of its own; another one untouched
 
 
 def test_a_new_press_of_a_refused_photo_that_goes_answers_its_lines(env):
@@ -169,8 +163,7 @@ def failed_with_an_alert_then_pressed_again(conn, chat_row, monkeypatch, sender,
         settle(conn, sender, at(61 * minute))
     token = arrived_token(conn)
     assert row(conn, token)["status"] == "failed"
-    [alert] = [line for line in lines(conn) if line["message_id"].startswith("send-")]
-    assert alert["status"] == "new" and order_manager.COPY_MARK + ARRIVED in alert["text"]
+    assert lines(conn) == []                                                                   # no alert line (2026-12-25)
     sent, _note = arrived(conn, card, sender, monkeypatch, at(600))
     assert not sent
     return token
@@ -206,12 +199,9 @@ def test_a_402_of_an_arrived_whose_order_was_cancelled_answers_its_line(env, mon
     conn, chat_row, card = env
     sender = Refusing(refused402())
     sent, _note = arrived(conn, card, sender, monkeypatch, NOW)
-    [line] = lines(conn)
-    assert not sent and line["status"] == "new" and "повтор" in line["text"]                 # «…система повторит сама»
+    assert not sent and lines(conn) == []
     to_stage(conn, card, "cancel")
-    assert settle(conn, sender, at(61)) == {"stopped": 1} and sender.sent == []
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == STOPPED
+    assert settle(conn, sender, at(61)) == {"stopped": 1} and sender.sent == [] and lines(conn) == []
     assert order_manager.new_count(conn) == 0
 
 
@@ -220,13 +210,11 @@ def test_an_unknown_arrived_not_in_the_chat_whose_order_was_cancelled_answers_it
     conn, chat_row, card = env
     sender = Refusing(TimeoutError())
     sent, _note = arrived(conn, card, sender, monkeypatch, NOW)
-    assert not sent and lines(conn)[0]["status"] == "new"
+    assert not sent and lines(conn) == []
     to_stage(conn, card, "cancel")
     settle(conn, sender, at(61))
     settle(conn, sender, at(301))
-    assert sender.sent == [] and row(conn, arrived_token(conn))["status"] == "failed"
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"] == STOPPED
+    assert sender.sent == [] and row(conn, arrived_token(conn))["status"] == "failed" and lines(conn) == []
 
 
 def test_a_402_of_an_arrived_of_an_open_order_keeps_its_line_until_it_goes(env, monkeypatch):
@@ -234,7 +222,5 @@ def test_a_402_of_an_arrived_of_an_open_order_keeps_its_line_until_it_goes(env, 
     sender = Refusing(refused402(), refused402())
     arrived(conn, card, sender, monkeypatch, NOW)
     assert settle(conn, sender, at(61)) == {"retry": 1}
-    assert lines(conn)[0]["status"] == "new"
-    assert settle(conn, sender, at(122)) == {"sent": 1} and sender.sent == [ARRIVED]
-    [line] = lines(conn)
-    assert line["status"] == "answered" and line["answer"].startswith("Итог: сообщение клиенту дошло (повтор после отказа Авито")
+    assert lines(conn) == []
+    assert settle(conn, sender, at(122)) == {"sent": 1} and sender.sent == [ARRIVED] and lines(conn) == []

@@ -3,7 +3,7 @@
    (/orders/inbox) to ⚙ «Продажи и клиенты → Сообщения»; the forms, their addresses and their rights are as before #}
 {% block title %}Автоответы бота точкам · Продажи и клиенты ⚙ · Tires Sync{% endblock %}
 {% block content %}
-{% set hub_tip %}Если в вопросе менеджера точки боту ВК есть одно из слов, бот ответит сам. Новый автоответ выключен, пока вы его не включите. Вопросы, на которые бот не ответил, — в «Продажи и клиенты → Вопросы точек».{% endset %}{% include "_settings_head.html" %}
+{% set hub_tip %}Если в вопросе менеджера точки боту ВК есть одно из слов, бот ответит сам. Новый автоответ выключен, пока вы его не включите. Вопросы, на которые бот не ответил, — в «Журнале».{% endset %}{% include "_settings_head.html" %}
 <section class="card"><div class="card-body stack">
 {% for a in answers %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span class="{{ '' if a.enabled else 'muted' }}"><b>{{ a.keywords }}</b> → {{ a.answer }}</span>
 {% if can_post("orders_bot_answer_toggle") %}<form method="post" action="/orders/inbox/answers/{{ a.id }}/toggle" class="ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs">{{ "Выключить" if a.enabled else "Включить" }}</button></form>{% endif %}
@@ -13,5 +13,5 @@
 <label class="field" style="width:240px"><span class="label">Слова через запятую</span><input class="input" name="keywords" maxlength="200" placeholder="график, часы работы"></label>
 <label class="field" style="flex:1;min-width:240px"><span class="label">Ответ</span><input class="input" name="answer" maxlength="2000"></label>
 <button class="btn btn--secondary btn--sm">Добавить автоответ</button></form>{% endif %}
-<p class="small"><a href="/orders/inbox">Вопросы точек и бота ›</a></p></div></section>
+</div></section>
 {% endblock %}

@@ -1893,6 +1893,9 @@ def move_card(conn, card_id, stage_id, now: str, author: str, changes: Optional[
         _fire_rules(conn, stored, now, ())      # the rules of «На ОТХ» are the record's; none of «Отмена»: the client is written nothing
     elif fire_rules:
         _fire_rules(conn, card_id, now, chain)
+    if fire_rules:                               # «Копия событий заказа в ВК точки» (the owner 2026-12-25): never raises
+        from . import order_vk_copy
+        order_vk_copy.on_moved(conn, card_id, card["stage"].get("code"), requested_stage, now, author, refusal=refusal, reason=reason)
     return True
 
 

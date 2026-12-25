@@ -355,6 +355,9 @@ def _audit_text(entry: dict) -> str:
     if action == "inquiry_failed":
         return "Обращение не обработано: %s, попыток %s (%s)" % (INQUIRY_EVENTS.get(d.get("event"), d.get("event", "?")), d.get("tries", "?"),
                                                                  d.get("why") or "без причины")
+    if action == "vk_event_copy":                                   # order_vk_copy.save: the switches of the copy in the point's VK
+        from ..order_vk_copy import describe
+        return describe(d)
     if action in ("alert", "notice"):
         return d.get("text", "Сбой").replace("Tires Sync: ", "", 1).replace("\n", " ")
     if action == "staff_note":                                     # critical.note: an order's alert on the person's own bell

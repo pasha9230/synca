@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from order_fixtures import free_phone
+from inbox_notes import order_notes, questions
 from tires_sync import order_engine as engine, order_manager as mgr, order_points as points, order_rules as rules, orders, store
 
 NOW = "2026-10-12T12:00:00"
@@ -86,21 +87,12 @@ def test_is_a_command_tells_a_command_word_from_a_question(tmp_path):
     assert not mgr.is_command(conn, "")
 
 
-def test_a_free_question_goes_to_the_inbox_signed_with_the_point_and_a_stranger_does_not(tmp_path):
+def test_a_free_question_goes_to_the_journal_signed_with_the_point_and_a_stranger_does_not(tmp_path):
     conn, pid, _ = setup(tmp_path)
     mgr.handle_message(conn, "q1", "111", "Подскажите, когда завоз?", NOW)
     mgr.handle_message(conn, "q1", "111", "Подскажите, когда завоз?", NOW)                             # repeated
     mgr.handle_message(conn, "q2", "999", "Здравствуйте", NOW)                                          # nobody's manager
-    [m] = mgr.list_inbox(conn)
-    assert m["point"] == "Бета" and m["status"] == "new" and mgr.new_count(conn) == 1
-    mgr.answer(conn, m["id"], "Завтра утром", "2026-10-12T16:00:00")
-    assert mgr.list_inbox(conn)[0]["status"] == "answered" and mgr.new_count(conn) == 0
-    try:
-        mgr.answer(conn, m["id"], "", NOW)
-    except orders.OrderError:
-        pass
-    else:
-        raise AssertionError("an empty answer must be refused")
+    assert questions(conn) == [("Бета", "Подскажите, когда завоз?")] and mgr.new_count(conn) == 0      # «Журнал» (2026-12-25)
 
 
 def test_an_auto_answer_replies_only_on_a_keyword_and_only_when_enabled(tmp_path):
@@ -110,8 +102,8 @@ def test_an_auto_answer_replies_only_on_a_keyword_and_only_when_enabled(tmp_path
     mgr.set_bot_answer_enabled(conn, aid, True)
     assert mgr.handle_message(conn, "q2", "111", "Какой у вас График?", NOW) == "С 10 до 20"
     assert mgr.handle_message(conn, "q3", "111", "Где мои шины?", NOW) == ""
-    statuses = {m["text"]: m["status"] for m in mgr.list_inbox(conn)}
-    assert statuses["Какой у вас График?"] == "answered" and statuses["Где мои шины?"] == "new"
+    asked = [text for _point, text in questions(conn)]
+    assert "Где мои шины?" in asked and "Какой у вас График?" not in asked                           # answered by the bot: no note
     mgr.delete_bot_answer(conn, aid)
     assert mgr.list_bot_answers(conn) == []
 
@@ -124,8 +116,8 @@ def test_dispatch_sends_commands_and_questions_the_right_way(tmp_path):
     mgr.dispatch(conn, "d2", "111", "принял №%d" % card, None, NOW)
     assert orders.get_card(conn, card)["stage_id"] == stage(conn, "at_point")
     # the question, and (the goods arrived, the order has no Avito chat) «можно забирать» that did not go: the owner sends it by hand
-    [failed, question] = mgr.list_inbox(conn)
-    assert question["text"] == "Где склад?" and failed["text"].startswith("Заказ №%d: клиенту не отправлено" % card) and mgr.new_count(conn) == 2
+    assert questions(conn) == [("Бета", "Где склад?")] and mgr.new_count(conn) == 0
+    assert any(n.startswith("Сообщение клиенту не отправлено") for n in order_notes(conn, card, ("red",)))
 
 
 def test_punctuation_numbers_and_errors_do_not_break_a_command(tmp_path):
@@ -187,7 +179,7 @@ def test_a_long_question_that_starts_with_a_command_word_is_a_question(tmp_path)
     conn, pid, _ = setup(tmp_path)
     rules.add_command(conn, stage(conn, "moving"), "принял", stage(conn, "at_point"))
     mgr.dispatch(conn, "q", "111", "Принял, а когда остальные шины привезут?", None, NOW)
-    assert mgr.new_count(conn) == 1
+    assert len(questions(conn)) == 1
     assert "номер" in mgr.dispatch(conn, "s", "111", "принял", None, NOW).lower()                         # a bare word still gets a hint
 
 

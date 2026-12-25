@@ -144,9 +144,6 @@ PLACES: Tuple[Place, ...] = (
     Place("home", "page", "Главная", "/", "Меню", "home", _yes, "сводка обзор дня старт что сделать избранное закрепить"),
     Place("orders", "page", "Заказы", "/orders", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "заказы доска список воронка b2c b2b"),
-    Place("orders_inbox", "page", "Вопросы точек и бота", "/orders/inbox", "Продажи и клиенты", "sales", _orders,   # the structure step 1
-          "вопросы точек менеджеры точек вк бот спорные команды выдал забрал не ушло клиенту не дошло отправьте вручную входящие",
-          ("Входящие", "Входящие заказы", "Входящие от менеджеров")),
     Place("orders_webmim", "page", "Сверка с WebMIM", "/orders/webmim", "Продажи → Заказы → Ещё", "orders", _orders,
           "сверка mim вебмим поставщик статусы"),
     Place("orders_deleted", "page", "Удалённые", "/deleted", "Продажи → Заказы → Ещё", "orders", _orders,
@@ -232,6 +229,8 @@ PLACES: Tuple[Place, ...] = (
     Place("money_ops", "page", "Операции", "/finance/ledger", FIN + " → Движение денег (ДДС)", "money", _finance, "операции проводки журнал денег"),
     Place("money_expenses", "page", "Расходы", "/finance", FIN, "money", _finance, "расходы траты затраты бензин аренда"),
     Place("money_split", "page", "Деление прибыли", "/finance/split", FIN, "money", _finance, "деление прибыли доли партнёров закрыть период"),
+    Place("money_close", "page", "Закрыть период по шагам", "/finance/close", FIN, "money", _finance,
+          "закрыть период закрытие месяца по шагам сверка чистой прибыли мастер как закрыть"),
     Place("money_split_settings", "page", "Доли в делении прибыли", "/finance/split/settings", FIN + " → Деление прибыли → Настройки", "money",
           _finance, "доли проценты партнёров настройки деления"),
     Place("money_report", "page", "Отчёт за период", "/finance/report", FIN, "money", _finance, "отчёт за период итоги месяца акт"),
@@ -251,7 +250,7 @@ HEADING = "#"                       # an entry of SECTIONS that is a heading of 
 # lit on (its own address always). An item stands in the menu when the person may open it (visible); an empty section is not drawn.
 # «Главная» is one link above the sections; «Настройки (общие)» and «Что нового» stand under them (base.html).
 SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], ...] = (
-    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()), ("orders_inbox", "Вопросы точек", "inbox", ()),
+    ("sales", (("chats", "", "chat", ()), ("calls", "", "clock", ()),
                ("clients", "", "users", ()),
                ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
                ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
@@ -269,7 +268,7 @@ SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], .
     ("money", ((HEADING, "Деньги", "", ()),
                ("money_cash", "", "report", ("/finance/money",)), ("money_card", "", "download", ("/finance/card",)),
                ("money_dds", "", "list", ("/finance/ledger",)), ("money_expenses", "", "minus-circle", ()),
-               ("payouts", "", "layers", ()), ("money_split", "", "users", ("/finance/file",)), ("money_report", "", "report", ()),
+               ("payouts", "", "layers", ()), ("money_split", "", "users", ("/finance/file",)), ("money_close", "Закрыть период", "check-circle", ()), ("money_report", "", "report", ()),
                (HEADING, "Отчёты", "", ()),
                ("dashboard", "", "chart", ()), ("analytics", "", "arrow-up", ()), ("economics", "", "chart", ()),
                ("ads", "Реклама", "chart", ()), ("orders_report", "", "report", ()),

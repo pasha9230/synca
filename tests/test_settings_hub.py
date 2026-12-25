@@ -285,7 +285,7 @@ def test_one_item_in_the_menu_and_the_settings_of_the_section_inside(tmp_path):
 
 # the settings of every section (the owner 2026-12-23, plans/2026-12-23-nav-inventory.md §2.1); the prices of Avito — step 6
 GEARS = {
-    "sales": {"/orders/templates", "/orders/inbox/answers", "/settings/notify/channels", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/reviews?tab=settings"},
+    "sales": {"/orders/templates", "/orders/inbox/answers", "/connections/vk#copy", "/settings/notify/channels", "/b2b/terms", "/b2b/programs", "/b2b/settings", "/reviews?tab=settings"},
     "orders": {"/orders/settings", "/orders/settings/fields", "/orders/settings/tiktak", "/orders/settings/receipt", "/supplier/templates",
                "/supplier/returns#schedule", "/orders/km?tab=schedule"},
     "goods": {"/prices/avito", "/settings/channels/general", "/settings/calc-terms", "/settings/channels", "/settings/categories", "/settings/exclusions",

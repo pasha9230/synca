@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from order_fixtures import free_phone
+from inbox_notes import order_notes
 from tires_sync import order_points as points, order_reserve as reserve, order_templates as tpl, orders, store
 from tires_sync.cli import main
 
@@ -343,9 +344,9 @@ def test_a_reserve_message_that_did_not_go_is_a_line_of_the_inbox_with_its_text(
     deliver = _deliver(conn)
     told(conn, "2026-10-18T12:00:00", deliver)
     told(conn, "2026-10-18T13:00:00", deliver)
-    [line] = _inbox(conn)
-    assert line.startswith("Заказ №%d: клиенту не отправлено «Клиенту: срок резерва истекает» — у заказа нет чата Авито. Отправьте вручную." % (5200000 + cid))
-    assert line.endswith(order_manager.COPY_MARK + OWNER_TEXT)
+    assert _inbox(conn) == []                                                           # «Входящие» removed (2026-12-25): the red record
+    assert any("Клиенту: срок резерва истекает" in t and "нет чата" in t for t in order_notes(conn, cid, ("red",))), order_notes(conn, cid)
+    assert order_manager.COPY_MARK not in "".join(order_notes(conn, cid))
 
 
 def test_a_reserve_message_of_unknown_outcome_is_a_line_without_the_text_and_a_sent_one_is_none(tmp_path):
@@ -354,12 +355,11 @@ def test_a_reserve_message_of_unknown_outcome_is_a_line_without_the_text_and_a_s
     unknown = card_at(conn, "at_point", "2026-10-15T10:00:00")
     chat_of(conn, unknown)
     told(conn, "2026-10-18T12:30:00", _deliver(conn, chats.ChatSendUnknown("timeout")))
-    [line] = _inbox(conn)
-    assert "повторно не отправляйте" in line and order_manager.COPY_MARK not in line
+    assert _inbox(conn) == [] and order_manager.COPY_MARK not in "".join(order_notes(conn, unknown))
     sent = card_at(conn, "at_point", "2026-10-16T10:00:00")
     chat_of(conn, sent)
     told(conn, "2026-10-19T12:30:00", _deliver(conn))
-    assert len(_inbox(conn)) == 1
+    assert _inbox(conn) == []
 
 
 def test_a_reserve_line_is_never_written_once_its_message_went_meanwhile(tmp_path, monkeypatch):

@@ -6,7 +6,7 @@ import threading
 
 from flask import flash, redirect, render_template, request
 
-from .. import connections, store, vk_callback, vk_catchup
+from .. import connections, order_vk_copy, store, vk_callback, vk_catchup
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .common import author, get_conn, login_required, now, now_iso
@@ -75,7 +75,16 @@ def register(app) -> None:
         return render_template(
             "conn_vk.html", tabs=tabs, box_ok=box is not None, vk=dict({"group_id": "", "confirmation": ""}, **connections.get_config(conn, "vk", 0)),
             vk_secrets=connections.secret_status(conn, box, "vk", 0), hook_url="%shook/vk/%s" % (request.url_root, vk_callback.path_token(conn)),
-            events=vk_callback.recent(conn))
+            events=vk_callback.recent(conn), copy=order_vk_copy.settings(conn), copy_events=order_vk_copy.EVENTS,
+            copy_history=order_vk_copy.history(conn))
+
+    @app.route("/connections/vk/copy", methods=["POST"])
+    @login_required
+    def connections_vk_copy():
+        """«Копия событий заказа в ВК точки» (the owner 2026-12-25): the switches of the events; the change is written to «Журнал»."""
+        changes = order_vk_copy.save(get_conn(), {key: request.form.get(key) == "on" for key, _ in order_vk_copy.EVENTS}, now_iso(), author())
+        flash(order_vk_copy.describe({"changes": changes}) if changes else "Ничего не изменилось.")
+        return redirect("/connections/vk#copy")
 
     @app.route("/connections/vk", methods=["POST"])
     @login_required
