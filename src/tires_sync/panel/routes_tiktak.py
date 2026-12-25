@@ -7,7 +7,7 @@ from __future__ import annotations
 from flask import abort, flash, jsonify, redirect, render_template, request
 
 from .. import message_texts, order_templates as templates, orders, supplier_mail, tasks, tiktak, users as panel_users
-from .common import author, current_user, get_conn, login_required
+from .common import author, can_post, current_user, get_conn, has_right, login_required
 from .routes_orders import local_iso
 
 SLOTS = tiktak.MAX_ACTIONS
@@ -19,6 +19,17 @@ def _owner() -> bool:
 
 def _need_owner() -> None:
     if not _owner():
+        abort(403)
+
+
+def _editor() -> bool:
+    """Creates, changes, switches and deletes the own automations: the function «tiktak_edit» of «Роли и права» (the owner 2026-12-25:
+    the administrator and the partner by default, set per role). check_access asks it too for the forms of functions.FUNCS."""
+    return has_right("tiktak_edit")
+
+
+def _need_editor() -> None:
+    if not _editor():
         abort(403)
 
 
@@ -106,28 +117,63 @@ def register(app) -> None:
     @app.route("/orders/settings/tiktak")
     @login_required
     def tiktak_page():
+        """The own automations and the built-in ones (the texts the panel sends by itself) in one list (the owner 2026-12-25, the mockup of
+        2026-12-04): «Все / Свои / Встроенные / Включённые / Выключенные», «Кому», the switch of each and of several («было → станет»)."""
         conn, now = get_conn(), local_iso()
-        if _owner():
+        if _editor():
             tiktak.ensure_presets(conn, now, author())
-        items = tiktak.listing(conn)
-        shown = request.args.get("show", "")
-        if shown == "on":
-            items = [i for i in items if i["enabled"]]
-        elif shown == "off":
-            items = [i for i in items if not i["enabled"]]
-        for i in items:
+        own = tiktak.listing(conn)
+        for i in own:
             i["when"] = tiktak.trigger_text(conn, i["trigger"])
             i["if"] = tiktak.conds_text(conn, i)
             i["do"] = [tiktak.describe_action(conn, a) for a in i["actions"]]
+            i["to"] = tiktak.recipients(conn, i)
+        built = tiktak.builtins(conn)
+        shown = request.args.get("show", "")
+        to = request.args.get("to", "")
+        to = to if to in tiktak.TO_KINDS else ""
+        items = [] if shown == "builtin" else own
+        builtin = [] if shown == "own" else built
+        if shown in ("on", "off"):
+            items = [i for i in items if i["enabled"] == (shown == "on")]
+            builtin = [b for b in builtin if b["enabled"] == (shown == "on")]
+        if to:
+            items = [i for i in items if to in i["to"]]
+            builtin = [b for b in builtin if to in b["to"]]
+        counts = {"": len(own) + len(built), "own": len(own), "builtin": len(built),
+                  "on": sum(1 for i in own + built if i["enabled"]), "off": sum(1 for i in own + built if not i["enabled"])}
         tab = "journal" if request.args.get("tab") == "journal" else "list"
         status = request.args.get("status", "")
         auto = request.args.get("auto", "")
         order = request.args.get("order", "").strip().lstrip("№")
         journal = tiktak.journal(conn, auto_id=int(auto) if auto.isdigit() else None, status=status,
                                  order_id=int(order) if order.isascii() and order.isdigit() else None) if tab == "journal" else []
-        return render_template("orders_tiktak.html", tab="tiktak", view=tab, items=items, stats=tiktak.stats(conn, now), show=shown, journal=journal,
-                               all_items=tiktak.listing(conn), statuses=tiktak.STATUS_NAMES, f_status=status, f_auto=auto, f_order=order,
-                               edit=_owner(), mail_hours=tiktak.mail_hours(conn))
+        return render_template("orders_tiktak.html", tab="tiktak", view=tab, items=items, builtin=builtin, counts=counts, to_kinds=tiktak.TO_KINDS,
+                               f_to=to, stats=tiktak.stats(conn, now), show=shown, journal=journal, all_items=own, statuses=tiktak.STATUS_NAMES,
+                               f_status=status, f_auto=auto, f_order=order, edit=_editor(), text_edit=can_post("orders_text_switch"),
+                               mail_edit=_owner(), mail_hours=tiktak.mail_hours(conn))
+
+    @app.route("/orders/settings/tiktak/bulk", methods=["POST"])
+    @login_required
+    def tiktak_bulk():
+        """«Включить / Выключить выбранные»: first «было → станет» (nothing changed), then «Подтвердить»; the page after it offers «Вернуть
+        как было» (the same form with the changed ones back). Own automations: tiktak_edit (check_access); built-in texts: also the switch
+        of «Шаблоны сообщений» (orders_text_switch)."""
+        _need_editor()
+        conn, f = get_conn(), request.form
+        on = f.get("on") == "1"
+        texts = f.getlist("text")
+        if texts and not can_post("orders_text_switch"):
+            abort(403)
+        rows = tiktak.bulk_plan(conn, f.getlist("auto"), texts, on)
+        if not rows:
+            flash("Отметьте галочками автодействия, которые включить или выключить.", "error")
+            return redirect("/orders/settings/tiktak")
+        if f.get("confirm") != "1":
+            return render_template("orders_tiktak_bulk.html", tab="tiktak", rows=rows, on=on, done=None)
+        changed = tiktak.bulk_apply(conn, rows, local_iso(), author())
+        flash("Готово: %s %d из %d." % ("включено" if on else "выключено", len(changed), len(rows)), "ok")
+        return render_template("orders_tiktak_bulk.html", tab="tiktak", rows=rows, on=on, done=changed)
 
     @app.route("/orders/settings/tiktak/mail-hours", methods=["POST"])
     @login_required
@@ -162,14 +208,14 @@ def register(app) -> None:
                     check = tiktak.check_on_order(conn, auto_id, int(number), local_iso())
                 except tiktak.TikTakError as err:
                     flash(str(err), "error")
-        elif not _owner():
+        elif not _editor():
             abort(403)
-        return render_template("orders_tiktak_form.html", tab="tiktak", item=item, check=check, edit=_owner(), **_choices(conn))
+        return render_template("orders_tiktak_form.html", tab="tiktak", item=item, check=check, edit=_editor(), **_choices(conn))
 
     @app.route("/orders/settings/tiktak/save", methods=["POST"])
     @login_required
     def tiktak_save():
-        _need_owner()
+        _need_editor()
         conn, f = get_conn(), request.form
         auto_id = int(f["id"]) if str(f.get("id") or "").isdigit() else None
         raw = parse(f)
@@ -203,7 +249,7 @@ def register(app) -> None:
     @login_required
     def tiktak_switch(auto_id):
         """Вкл/выкл: by the page's script at once (JSON), without it by the button of the form."""
-        _need_owner()
+        _need_editor()
         conn, on = get_conn(), request.form.get("on") == "1"
         try:
             name = tiktak.get(conn, auto_id)["name"]
@@ -222,7 +268,7 @@ def register(app) -> None:
     @app.route("/orders/settings/tiktak/<int:auto_id>/copy", methods=["POST"])
     @login_required
     def tiktak_copy(auto_id):
-        _need_owner()
+        _need_editor()
         try:
             new = tiktak.copy(get_conn(), auto_id, local_iso(), author())
         except tiktak.TikTakError as err:
@@ -234,7 +280,7 @@ def register(app) -> None:
     @app.route("/orders/settings/tiktak/<int:auto_id>/delete", methods=["POST"])
     @login_required
     def tiktak_delete(auto_id):
-        _need_owner()
+        _need_editor()
         try:
             tiktak.delete(get_conn(), auto_id, local_iso(), author())
             flash("Автодействие удалено. Его журнал сохранён.", "ok")

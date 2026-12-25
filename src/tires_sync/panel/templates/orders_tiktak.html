@@ -1,28 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Тик-Так · Заказы и доставка ⚙ · Tires Sync{% endblock %}
 {# «Настройки заказов → Тик-Так» (routes_tiktak, the owner 2026-12-08): the own automations and the journal of their firings. `edit`: the
-   administrator; who only looks gets no form (test_buttons_by_rights). The switch is saved at once by tiktak.js; without it by its button. #}
+   function «tiktak_edit» (administrator and partner by default); who only looks gets no form (test_buttons_by_rights). The switch is saved at once by tiktak.js; without it by its button. #}
 {% block content %}
 {% include "_orders_settings_head.html" %}
 {% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endset %}
 <nav class="tabs" aria-label="Тик-Так" style="margin-bottom:var(--s-3)"><a href="/orders/settings/tiktak"{% if view == "list" %} class="is-active" aria-current="page"{% endif %}>Автодействия</a><a href="/orders/settings/tiktak?tab=journal"{% if view == "journal" %} class="is-active" aria-current="page"{% endif %}>Журнал</a></nav>
 {% if view == "list" %}
-<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">
-<a class="btn btn--secondary btn--sm{% if not show %} is-active{% endif %}" href="/orders/settings/tiktak">Все · {{ all_items|length }}</a>
-<a class="btn btn--secondary btn--sm{% if show == 'on' %} is-active{% endif %}" href="/orders/settings/tiktak?show=on">Включённые · {{ all_items|selectattr("enabled")|list|length }}</a>
-<a class="btn btn--secondary btn--sm{% if show == 'off' %} is-active{% endif %}" href="/orders/settings/tiktak?show=off">Выключенные · {{ all_items|rejectattr("enabled")|list|length }}</a>
+{% set bulk = edit %}
+{% macro q(show_v, to_v) %}/orders/settings/tiktak?show={{ show_v }}&amp;to={{ to_v }}{% endmacro %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-2)">
+{% for k, label in (("", "Все"), ("own", "Свои"), ("builtin", "Встроенные"), ("on", "Включённые"), ("off", "Выключенные")) %}<a class="btn btn--secondary btn--sm{% if show == k %} is-active{% endif %}" href="{{ q(k, f_to) }}">{{ label }} · {{ counts[k] }}</a>
+{% endfor %}
 {% if edit %}<a class="btn btn--primary btn--sm" href="/orders/settings/tiktak/new" style="margin-left:auto">+ Новое автодействие</a>{% endif %}
 </div>
-<p class="small muted">Автодействие срабатывает только на то, что произошло после включения, один раз на заказ и событие. Неотправленное сообщение не мешает остальным действиям. Встроенные правила этапов («Воронка») и сообщения, которые система отправляет сама («Шаблоны сообщений»), работают как раньше и настраиваются там.</p>
-<section class="card" style="margin-bottom:var(--s-3)" id="mail-hours"><div class="card-body">{% if edit %}<form method="post" action="/orders/settings/tiktak/mail-hours" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">{{ csrf }}
+<div class="row small" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)"><span class="muted">Кому:</span>
+<a class="btn btn--secondary btn--sm{% if not f_to %} is-active{% endif %}" href="{{ q(show, '') }}">все</a>
+{% for k, label in to_kinds.items() %}<a class="btn btn--secondary btn--sm{% if f_to == k %} is-active{% endif %}" href="{{ q(show, k) }}">{{ label }}</a>{% endfor %}
+</div>
+<p class="small muted">Свои автодействия срабатывают только на то, что произошло после включения, один раз на заказ и событие; новое сохраняется выключенным. Встроенные — сообщения, которые система отправляет сама: их выключатель тот же, что в «Шаблонах сообщений», логика не меняется. Правила этапов настраиваются в «Воронке».</p>
+<section class="card" style="margin-bottom:var(--s-3)" id="mail-hours"><div class="card-body">{% if mail_edit %}<form method="post" action="/orders/settings/tiktak/mail-hours" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end">{{ csrf }}
 <b class="small">Письма поставщику из автодействий — только в рабочее время (МСК):</b>
 <label class="field" style="width:90px"><span class="label">с, ч</span><input class="input" type="number" min="0" max="23" name="from" value="{{ mail_hours[0] }}"></label>
 <label class="field" style="width:90px"><span class="label">до, ч</span><input class="input" type="number" min="1" max="24" name="to" value="{{ mail_hours[1] }}"></label>
 <button class="btn btn--secondary btn--sm">Сохранить</button><span class="small muted">Вне этого времени письмо ждёт начала следующего.</span></form>
 {% else %}<span class="small">Письма поставщику из автодействий уходят с {{ mail_hours[0] }}:00 до {{ mail_hours[1] }}:00 (МСК).</span>{% endif %}</div></section>
+{% if bulk and (items or builtin) %}<form method="post" action="/orders/settings/tiktak/bulk" id="tiktak-bulk" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">{{ csrf }}
+<span class="small muted">Отмеченные галочкой:</span><button class="btn btn--secondary btn--sm" name="on" value="1">Включить</button><button class="btn btn--secondary btn--sm" name="on" value="0">Выключить</button><span class="small muted">Сначала покажем «было → станет».</span></form>{% endif %}
 {% for i in items %}<section class="card" style="margin-bottom:var(--s-3)" data-tiktak="{{ i.id }}"><div class="card-body stack">
-<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><b class="grow">{{ i.name }}</b>
-{% if i.preset %}<span class="badge badge--neutral">заготовка</span>{% endif %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center">{% if bulk %}<label class="check" style="min-width:44px;min-height:44px;display:inline-flex;align-items:center"><input type="checkbox" name="auto" value="{{ i.id }}" form="tiktak-bulk" aria-label="Отметить «{{ i.name }}»"></label>{% endif %}<b class="grow">{{ i.name }}</b>
+<span class="badge badge--neutral">своё</span>{% if i.preset %}<span class="badge badge--neutral">заготовка</span>{% endif %}
 <span class="badge {{ 'badge--ok' if i.enabled else 'badge--warn' }}" data-state>{{ "включено" if i.enabled else "выключено" }}</span>
 {% if edit %}<form method="post" action="/orders/settings/tiktak/{{ i.id }}/switch" class="inline" data-tiktak-switch>{{ csrf }}<input type="hidden" name="on" value="{{ '0' if i.enabled else '1' }}"><button class="btn btn--secondary btn--sm">{{ "Выключить" if i.enabled else "Включить" }}</button></form>{% endif %}</div>
 <div class="small"><b>Когда:</b> {{ i.when }}</div>
@@ -32,7 +39,18 @@
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap"><a class="btn btn--secondary btn--sm" href="/orders/settings/tiktak/{{ i.id }}">{{ "Изменить и проверить" if edit else "Открыть" }}</a><a class="btn btn--secondary btn--sm" href="/orders/settings/tiktak?tab=journal&auto={{ i.id }}">Журнал</a>
 {% if edit %}<form method="post" action="/orders/settings/tiktak/{{ i.id }}/copy" class="inline">{{ csrf }}<button class="btn btn--secondary btn--sm">Копия</button></form>{% endif %}</div>
 </div></section>
-{% else %}<p class="muted">Автодействий нет.</p>{% endfor %}
+{% endfor %}
+{% for b in builtin %}<section class="card" style="margin-bottom:var(--s-3)" data-tiktak="t-{{ b.key }}"><div class="card-body stack">
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center">{% if bulk and text_edit %}<label class="check" style="min-width:44px;min-height:44px;display:inline-flex;align-items:center"><input type="checkbox" name="text" value="{{ b.key }}" form="tiktak-bulk" aria-label="Отметить «{{ b.name }}»"></label>{% endif %}<b class="grow">{{ b.name }}</b>
+<span class="badge badge--neutral">встроенное</span>
+<span class="badge {{ 'badge--ok' if b.enabled else 'badge--warn' }}" data-state>{{ "включено" if b.enabled else "выключено" }}</span>
+{% if text_edit %}<form method="post" action="/orders/templates/text/switch" class="inline" data-tiktak-switch>{{ csrf }}<input type="hidden" name="key" value="{{ b.key }}"><input type="hidden" name="on" value="{{ '0' if b.enabled else '1' }}"><button class="btn btn--secondary btn--sm">{{ "Выключить" if b.enabled else "Включить" }}</button></form>{% endif %}</div>
+<div class="small"><b>Когда:</b> {{ b.when }}</div>
+<div class="small"><b>Сделать:</b> {{ b.do }}</div>
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><a class="btn btn--secondary btn--sm" href="/orders/templates#t-{{ b.key }}">Текст</a></div>
+</div></section>
+{% endfor %}
+{% if not items and not builtin %}<p class="muted">Под этот отбор автодействий нет.</p>{% endif %}
 {% else %}
 <form method="get" action="/orders/settings/tiktak" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--s-3)"><input type="hidden" name="tab" value="journal">
 <label class="field"><span class="label">Автодействие</span><select class="select" name="auto"><option value="">Все</option>{% for a in all_items %}<option value="{{ a.id }}"{% if f_auto == a.id|string %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>

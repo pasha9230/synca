@@ -80,6 +80,9 @@ FUNCS = (
     _export("export_ads", "Финансы и аналитика", "«Аналитика рекламы»"),
     _export("export_reviews", "Финансы и аналитика", "отзывы"),
     _export("export_shop", "Каталог для клиента", "свой каталог и «Мои заказы»", ("client",)),
+    Fn("tiktak_edit", "Настройка", "Тик-Так: создавать, менять, включать, выключать и удалять свои автодействия (и массово)", "setup", None,
+       ("tiktak_save", "tiktak_switch", "tiktak_copy", "tiktak_delete", "tiktak_bulk"), always=True, bases=("partner",),
+       hint="по умолчанию администратор и партнёр (владелец 2026-12-25)"),
 )
 BY_KEY: Dict[str, Fn] = {f.key: f for f in FUNCS}
 
