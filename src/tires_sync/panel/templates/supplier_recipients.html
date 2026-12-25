@@ -24,7 +24,7 @@
 {% if rows %}{{ bar("rec-bulk", "/supplier/recipients/bulk", buttons, "", total=rows|length, fields={"f": flt}) }}{% endif %}
 
 <section class="card" data-rec-list><div class="card-body stack" style="gap:var(--s-2)">
-{% for r in rows %}<div class="row" id="r-{{ r.id }}" data-rec="{{ r.id }}" style="gap:8px;align-items:flex-start;border-bottom:1px solid var(--line,#e5e7eb);padding-bottom:8px">
+{% for r in rows %}<div class="row" id="r-{{ r.id }}" data-rec="{{ r.id }}" style="gap:8px;align-items:flex-start;border-bottom:1px solid var(--gray-200);padding-bottom:8px">
 {{ tick("rec-bulk", r.id) }}
 <details style="flex:1;min-width:0"{% if edit == r.id %} open{% endif %}><summary style="min-height:44px;cursor:pointer;list-style:none">
 <b>{{ r.name }}</b>{% if r.role %} <span class="muted small">({{ r.role }})</span>{% endif %} <span style="word-break:break-all">{{ r.email }}</span><br>
