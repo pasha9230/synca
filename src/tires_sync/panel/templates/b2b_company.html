@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{# «B2B → Компании → компания» (routes_b2b_groups, the owner 2026-12-25): the company, its points with their money and the sums, its
+   people with their logins, the journal «кто и когда». The money is read only: it stays each point's own #}
+{% block title %}{{ comp.name }} · Компании · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% set rw = can_post("b2b_company_save") %}
+<header class="page-head"><div><h2 style="margin:0">{{ comp.name }}</h2>
+<p class="sub">Компания{% if comp.inn %} · ИНН {{ comp.inn }}{% endif %} · точек {{ points|length }} · пользователей {{ people|length }} · <a href="/b2b/companies">← Все компании</a></p></div></header>
+
+{% if made %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-body stack" data-made-member>
+<h3 style="margin:0">{{ "Новый пароль пользователя" if made.again else "Пользователь создан" }}</h3>
+<p style="margin:0">Логин: <b>{{ made.login }}</b><br>Пароль: <b><code data-password>{{ made.password }}</code></b></p>
+<p class="small muted" style="margin:0">Пароль показан один раз и нигде не хранится: передайте его пользователю. Вход — на ту же страницу, что у клиентов.</p></div></section>{% endif %}
+
+<section class="card" id="points"><div class="card-head"><h3>Точки и деньги</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">У каждой точки свои долг и лимит, уровень и скидка, бонусы, оплаты и заказы — как в её карточке. «Итого» — сумма по точкам.</p>
+<div class="table-x"><table class="table" data-points><thead><tr><th>Точка</th><th>Адрес</th><th class="num">Долг</th><th class="num">Лимит</th><th class="num">Осталось</th><th class="num">Баланс</th><th class="num">Бонусы</th><th>Уровень</th><th class="num">Заказов в месяце</th><th>Статус</th>{% if rw %}<th></th>{% endif %}</tr></thead><tbody>
+{% for p in points %}{% set r = money.rows[p.login] %}<tr data-point="{{ p.login }}"{% if p.status == "off" %} class="muted"{% endif %}>
+<td><a href="/b2b/c/{{ p.login }}"><b>{{ p.name }}</b></a><br><span class="small muted">{{ p.login }}{% if p.phone %} · {{ p.phone|phone }}{% endif %}</span></td>
+<td class="small">{{ p.address or "—" }}{% if p.addresses > 1 %} <span class="muted">(ещё {{ p.addresses - 1 }})</span>{% endif %} <a class="small" href="/b2b/c/{{ p.login }}/addresses">адреса</a></td>
+<td class="num">{% if r.debt > 0 %}<a href="/b2b/c/{{ p.login }}/money"><b>{{ r.debt|money }}</b></a>{% else %}0{% endif %}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.left|money }}</td>
+<td class="num">{{ r.balance|money }}</td><td class="num">{{ r.bonus|money }}</td><td class="small">{% if r.level %}{{ r.level.name }} <span class="muted">−{{ "%g"|format(r.level.pct) }} %</span>{% else %}—{% endif %}</td>
+<td class="num">{{ r.orders }}</td><td class="small">{{ statuses[p.status] }}</td>
+{% if rw %}<td><form method="post" action="/b2b/company/{{ comp.id }}/leave"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="point" value="{{ p.login }}"><button class="btn btn--link-gray btn--sm" title="Точка станет отдельным клиентом; её деньги не меняются">Убрать из компании</button></form></td>{% endif %}</tr>
+{% else %}<tr><td colspan="{{ 11 if rw else 10 }}" class="muted">Точек пока нет: перенесите существующего клиента или создайте новую точку.</td></tr>{% endfor %}
+{% if points %}{% set t = money.total %}<tr data-total><td colspan="2"><b>Итого по компании</b></td><td class="num"><b>{{ t.debt|money }}</b></td><td class="num"><b>{{ t.limit|money }}</b></td><td class="num"><b>{{ t.left|money }}</b></td>
+<td class="num"><b>{{ t.balance|money }}</b></td><td class="num"><b>{{ t.bonus|money }}</b></td><td></td><td class="num"><b>{{ t.orders }}</b></td><td></td>{% if rw %}<td></td>{% endif %}</tr>{% endif %}
+</tbody></table></div>
+{% if rw %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<form method="post" action="/b2b/company/{{ comp.id }}/join" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="field" style="min-width:min(100%,260px)"><span class="label">Перенести клиента в компанию</span><select class="select" name="point" required><option value="">выберите клиента</option>{% for c in free %}<option value="{{ c.login }}">{{ c.name or c.login }} ({{ c.login }}){% if free_company[c.login] %} — сейчас в «{{ companies.get(free_company[c.login], '') }}»{% endif %}</option>{% endfor %}</select></label>
+<button class="btn btn--secondary">Перенести</button></form>
+<a class="btn btn--primary" href="/b2b/new?company={{ comp.id }}">+ Новая точка</a></div>
+<p class="small muted" style="margin:0">Перенос не меняет деньги, уровень, лимит, адреса и заказы точки — меняется только, к какой компании она относится.</p>{% endif %}
+</div></section>
+
+<section class="card" style="margin-top:var(--s-4)" id="people"><div class="card-head"><h3>Пользователи</h3></div><div class="card-body stack">
+<p class="small muted" style="margin:0">У каждого пользователя свой логин и пароль. {{ kinds.point }} — {{ kind_hints.point }}. {{ kinds.owner }} — {{ kind_hints.owner }}. Добавляет и меняет пользователей только офис.</p>
+<div class="table-x"><table class="table" data-people><thead><tr><th>Пользователь</th><th>Кто</th><th>Точка</th><th>Статус</th>{% if rw %}<th></th>{% endif %}</tr></thead><tbody>
+{% for m in people %}<tr data-member="{{ m.login }}"{% if not m.active %} class="muted"{% endif %}><td><b>{{ m.name or m.login }}</b>{% if m.job %} <span class="small muted">· {{ m.job }}</span>{% endif %}<br><span class="small muted">логин {{ m.login }}</span></td>
+<td class="small">{{ kinds[m.kind] }}</td><td class="small">{% if m.kind == "owner" %}все точки{% else %}{{ names.get(m.point, m.point) }}{% endif %}</td>
+<td>{% if m.active %}<span class="badge badge--ok">входит</span>{% else %}<span class="badge badge--neutral">отключён</span>{% endif %}</td>
+{% if rw %}<td><div class="row" style="gap:var(--s-2);flex-wrap:wrap"><a class="btn btn--secondary btn--sm" href="/b2b/company/{{ comp.id }}?member={{ m.login }}#member-form">Изменить</a>
+<form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/active"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '' if m.active else '1' }}"><button class="btn btn--link-gray btn--sm">{{ "Отключить" if m.active else "Вернуть" }}</button></form>
+<form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/password"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Новый пароль</button></form></div></td>{% endif %}</tr>
+{% else %}<tr><td colspan="{{ 5 if rw else 4 }}" class="muted">Пользователей пока нет.</td></tr>{% endfor %}</tbody></table></div>
+{% if rw %}{% set v = member_form %}<div class="card card-body stack" id="member-form" style="padding:var(--s-3)">
+<h4 style="margin:0">{{ "Изменить пользователя " ~ editing.login if editing else "Новый пользователь" }}</h4>
+<form method="post" action="/b2b/company/{{ comp.id }}/members{% if editing %}/{{ editing.login }}{% endif %}" class="stack" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--s-3)">
+<label class="field"><span class="label">Имя</span><input class="input" name="name" maxlength="60" required value="{{ v.name or '' }}"></label>
+<label class="field"><span class="label">Должность (по желанию)</span><input class="input" name="job" maxlength="40" list="b2b-jobs" value="{{ v.job or '' }}"><datalist id="b2b-jobs">{% for j in jobs %}<option value="{{ j }}">{% endfor %}</datalist></label>
+<label class="field"><span class="label">Кто</span><select class="select" name="kind" required>{% for k, n in kinds.items() %}<option value="{{ k }}"{% if (v.kind or "point") == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Точка (для пользователя точки)</span><select class="select" name="point"><option value="">—</option>{% for p in points %}<option value="{{ p.login }}"{% if v.point == p.login %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+{% if not editing %}<label class="field"><span class="label">Логин</span><input class="input" name="login" maxlength="32" required autocapitalize="off" value="{{ v.login or '' }}" placeholder="латиница, цифры"></label>
+<label class="field"><span class="label">Пароль (пусто — создать)</span><input class="input" name="password" type="text" maxlength="100" autocomplete="new-password"></label>{% endif %}
+</div>
+<div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">{{ "Сохранить" if editing else "Добавить" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/company/{{ comp.id }}#people">Отмена</a>{% endif %}</div>
+</form></div>{% endif %}
+</div></section>
+
+<section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Компания</h3></div><div class="card-body stack">
+{% if rw %}<form method="post" action="/b2b/company/{{ comp.id }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+{% set v = form %}{% set ef = error_field %}{% include "_b2b_company_fields.html" %}
+<div class="row"><button class="btn btn--primary">Сохранить</button></div>
+{% if rw %}</form>{% else %}</fieldset>{% endif %}
+{% if rw and not points and not people %}<form method="post" action="/b2b/company/{{ comp.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить пустую компанию</button></form>{% endif %}
+</div></section>
+
+<section class="card" style="margin-top:var(--s-4)" id="journal"><div class="card-head"><h3>История</h3></div><div class="card-body">
+<div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead><tbody>
+{% for j in journal %}<tr><td class="small">{{ j.at[8:10] }}.{{ j.at[5:7] }}.{{ j.at[:4] }} {{ j.at[11:16] }}</td><td class="small">{{ user_names.get(j.author, j.author) }}</td><td class="small">{{ j.text }}</td></tr>
+{% else %}<tr><td colspan="3" class="muted">Пока пусто.</td></tr>{% endfor %}</tbody></table></div></div></section>
+{% endblock %}

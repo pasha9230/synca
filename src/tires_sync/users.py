@@ -321,6 +321,8 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
     old = get_role(conn, login)
     if old["role"] != "client":
         raise UserError("Имя меняет администратор.")
+    if name != old["display_name"] and conn.execute("SELECT 1 FROM b2b_client WHERE login = ? AND company_id IS NOT NULL", (normalize(login),)).fetchone():
+        raise UserError("Название точки меняет менеджер: напишите ему.")       # «B2B → Компании»: the points are the office's (2026-12-25)
     conn.execute("UPDATE panel_user_role SET display_name = ?, updated = ?, updated_by = ? WHERE login = ?", (name, now, store.actor(normalize(login)), normalize(login)))
     store.write_audit(conn, now, normalize(login), "client_own_name", {"login": normalize(login), "from": old["display_name"], "to": name})
     conn.commit()

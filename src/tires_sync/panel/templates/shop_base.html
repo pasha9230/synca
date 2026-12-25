@@ -20,6 +20,7 @@
 <div class="shop-top-right"><a class="shop-inbox" href="/shop/requests" title="Заявки покупателей" data-requests>{{ icon("inbox") }}<span class="sr-only">Заявки покупателей</span>{% if requests_new %}<b class="shop-count">{{ requests_new }}</b>{% endif %}</a>{% if me.display_name and me.display_name|lower != "тестовый клиент" %}<span class="shop-me">{{ me.display_name }}</span>{% endif %}{% if not me.acting %}<form method="post" action="/tour/again" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="tour-again" data-tour="again" aria-label="Пройти обзор заново"><span class="tour-again-long">Пройти обзор заново</span><span class="tour-again-short">Обзор</span></button></form>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти">{{ icon("logout") }}<span class="sr-only">Выйти</span></button></form>{% endif %}</div></div>
 </header>
+{% if me.b2b_group %}{% include "_shop_b2b_bar.html" %}{% endif %}
 <div class="shop-app">
 <aside class="sidebar shop-menu">{% include "_shop_nav.html" %}</aside>{# the sections: on the left like a point's, on a phone at the bottom (the owner 2026-12-10) #}
 <main class="main"><div class="page">
