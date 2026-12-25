@@ -16,7 +16,7 @@ from .. import categories, channels, connections
 from ..filters import exclusion_reason
 from ..settings_store import active_settings
 from ..suppliers import supplier_of_id
-from .common import author, can_post, get_conn, login_required, now_iso
+from .common import author, can_post, changed_after_check, get_conn, login_required, now_iso
 
 
 def _offers(conn, settings):
@@ -200,7 +200,7 @@ def register(app) -> None:
                 lines.append({"name": col["name"], "category": "Диски", "was": 0, "will": "?" if will is None else will, "words": words})
         return {"lines": lines, "gone": gone, "big": gone > 0 or uncounted, "uncounted": uncounted, "counted": offers is not None}
 
-    def _render(conn, settings, *, sup=None, new_offs=None, preview=None, seen="", error=""):
+    def _render(conn, settings, *, sup=None, new_offs=None, preview=None, seen="", error="", changed_after=False):
         suppliers, rows, saved_sup, cols, offs = _state(conn)
         sup = saved_sup if sup is None else sup
         view_offs = dict(offs, **(new_offs or {}))
@@ -232,7 +232,8 @@ def register(app) -> None:
             cats.append({"key": c, "name": meta["name"], "hint": meta["hint"], "cells": cells, "anywhere": anywhere, "channels": ch_cells,
                          "total": total})
         return render_template("settings_categories.html", tab="channels", chtab="categories", suppliers=suppliers, cats=cats, cols=cols,
-                               preview=preview, seen=seen, error=error, can_save=can_post("settings_categories_save"))
+                               preview=preview, seen=seen, error=error, changed_after=changed_after,
+                               can_save=can_post("settings_categories_save"))
 
     @app.route("/settings/categories")
     @login_required
@@ -255,7 +256,8 @@ def register(app) -> None:
                                                  for ch, o in new_offs.items())], sort_keys=True, default=str).encode()).hexdigest()[:16]
         preview = _preview(conn, settings, sup, new_sup, cols, offs, new_offs)
         if request.form.get("do") != "save" or request.form.get("seen") != seen:
-            return _render(conn, settings, sup=new_sup, new_offs=new_offs, preview=preview, seen=seen)
+            return _render(conn, settings, sup=new_sup, new_offs=new_offs, preview=preview, seen=seen,
+                           changed_after=changed_after_check(request.form, seen))
         if preview["big"] and request.form.get("ack") != "1":
             return _render(conn, settings, sup=new_sup, new_offs=new_offs, preview=preview, seen=seen,
                            error="Отметьте «Понимаю, позиции снимутся» — изменение снимает позиции с каналов.")

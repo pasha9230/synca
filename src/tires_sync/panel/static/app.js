@@ -2030,4 +2030,11 @@
     });
     sync();
   });
+
+  // «Вы изменили данные после проверки» (common.changed_after_check, 2026-12-25): the window «было → станет» with the warning is brought
+  // into view; the page itself keeps its place.
+  (function () {
+    var reseen = document.querySelector("[data-reseen]");
+    if (reseen && reseen.scrollIntoView) reseen.scrollIntoView({block: "nearest"});
+  })();
 })();
