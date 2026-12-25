@@ -233,6 +233,7 @@ def register(app) -> None:
         hv = program.history_view(conn, today)
         return render_template("b2b_programs.html", s=program.settings(conn, today), edit_v=hv["latest"], versions=hv, today=today,
                                limits={r["code"]: r for r in money.limit_rows(conn, latest=True)}, limits_h=money.limits_history(conn, today),
+                               linked={r["levels_id"]: r for r in money.limits_history(conn, today)["rows"] if r.get("levels_id") and r["can_undo"]},
                                rows=program.clients_table(conn, today, check), hidden=hidden,
                                check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
                                **section_values(conn, "programs"))
@@ -245,9 +246,11 @@ def register(app) -> None:
             before = set(program.codes(program.latest(conn)))
             typed = money.level_limits_typed(request.form, list(before) + ["new"])
             money.check_level_limits(conn, request.form, local_iso()[:10], typed)
+            was_id = int(program.latest(conn)["id"])
             changed = program.save_settings(conn, request.form, now_iso(), author(), today=local_iso()[:10])
+            new_id = int(program.latest(conn)["id"])
             changed = money.save_level_limits(conn, typed, set(program.codes(program.latest(conn))) - before, now_iso(), author(),
-                                              form=request.form, today=local_iso()[:10]) or changed
+                                              form=request.form, today=local_iso()[:10], levels_id=new_id if new_id != was_id else None) or changed
             flash("Настройки программ сохранены. Уровни — новая версия с указанной даты, прежние остались в истории." if changed
                   else "Ничего не изменилось.", "ok")
         except (program.ProgramError, money.MoneyError) as err:
@@ -260,7 +263,8 @@ def register(app) -> None:
         from .routes_orders import local_iso
         try:
             program.undo_version(get_conn(), version_id, now_iso(), author(), today=local_iso()[:10])
-            flash("Версия уровней отменена: снова действуют прежние настройки.", "ok")
+            both = money.undo_with_levels(get_conn(), version_id, now_iso(), author(), local_iso()[:10])
+            flash("Версия уровней отменена%s: снова действуют прежние настройки." % (" вместе с лимитами долга, сохранёнными с ней" if both else ""), "ok")
         except program.ProgramError as err:
             flash(str(err), "error")
         return redirect("/b2b/programs#levels-history")

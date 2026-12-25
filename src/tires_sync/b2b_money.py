@@ -196,10 +196,32 @@ def _ru(day: str) -> str:
     return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(str(day or "")) == 10 else "всегда"
 
 
-def _add_version(conn, limits: Dict[str, int], day: str, now: str, author: str) -> dict:
+def set_on(conn, on: bool, now: str, author: str) -> bool:
+    """The switch of the limit alone («Модули»): the versions of the limits and «Считать с» are not touched. Journal. False: no change."""
+    was = settings(conn)
+    if bool(on) == was["on"]:
+        return False
+    store.set_state(conn, SETTINGS_KEY, json.dumps(dict(_saved(conn), on=bool(on))))
+    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(was, on=bool(on)), "names": _names(conn)})
+    return True
+
+
+def _names(conn) -> Dict[str, str]:
+    """The names of the levels by code (any version: a removed or a new level is named as in «Программы»)."""
+    from . import b2b_program
+    out = {}
+    for v in b2b_program.versions(conn):
+        for t in v["tiers"]:
+            out[t["code"]] = t["name"]
+    return out
+
+
+def _add_version(conn, limits: Dict[str, int], day: str, now: str, author: str, levels_id: Optional[int] = None) -> dict:
     vs = limit_versions(conn)
     base = latest_limits(conn, vs)
     version = {"id": max(int(v.get("id") or 0) for v in vs) + 1, "from": day, "at": now, "by": author, "undone": "", "limits": limits}
+    if levels_id:
+        version["levels_id"] = int(levels_id)          # saved with that version of the levels («Программы»): undone with it
     store.set_state(conn, LIMITS_KEY, json.dumps({"versions": vs + [version]}, ensure_ascii=False))   # the old value: the first version
     return base
 
@@ -259,7 +281,8 @@ def check_level_limits(conn, form, today: str, typed: Dict[str, Optional[int]]) 
         _from_day(form, today, latest_limits(conn))
 
 
-def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str, author: str, form=None, today: Optional[str] = None) -> bool:
+def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str, author: str, form=None, today: Optional[str] = None,
+                      levels_id: Optional[int] = None) -> bool:
     """The limits typed beside the levels in «B2B → Программы» (the owner 2026-12-25: «по дефолту они и так задаются в настройках»):
     a sum typed — the level's limit; a level just added with the field empty — the limit of the nearest level below, written as its own;
     an old level left empty keeps what it had. A new version from the form's «Уровни действуют с». False: nothing changed."""
@@ -279,7 +302,7 @@ def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str
     if limits == base["limits"]:
         return False
     day = _from_day(form or {}, today, base)
-    _add_version(conn, limits, day, now, author)
+    _add_version(conn, limits, day, now, author, levels_id)
     s = settings(conn)
     store.write_audit(conn, now, author, "b2b_credit_settings", {"was": dict(s, limits=base["limits"]), "now": dict(s, limits=limits),
                                                                  "names": {t["code"]: t["name"] for t in tiers}, "from": day})
@@ -307,8 +330,20 @@ def undo_limits(conn, version_id, now: str, author: str, today: Optional[str] = 
     store.set_state(conn, LIMITS_KEY, json.dumps({"versions": vs}, ensure_ascii=False))
     after = limits_on(conn, today, vs)
     store.write_audit(conn, now, author, "b2b_credit_limits_undo", {"id": found["id"], "from": found.get("from") or "",
-                                                                   "was": found["limits"], "now": after["limits"]})
+                                                                   "was": found["limits"], "now": after["limits"], "names": _names(conn)})
     return found
+
+
+def linked_limits(conn, levels_id, today: str) -> Optional[dict]:
+    """The version of the limits saved together with the version `levels_id` of the levels, when «Отменить» can still undo it."""
+    found = limits_undoable(conn, today)
+    return found if found is not None and int(found.get("levels_id") or 0) == int(levels_id) else None
+
+
+def undo_with_levels(conn, levels_id, now: str, author: str, today: str) -> Optional[dict]:
+    """«Отменить» a version of the levels: the limits saved with it in «Программы» are undone with it (when still undoable)."""
+    found = linked_limits(conn, levels_id, today)
+    return undo_limits(conn, found["id"], now, author, today) if found else None
 
 
 def _limits_diff(conn, was: Optional[dict], now: dict) -> List[str]:

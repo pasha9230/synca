@@ -127,3 +127,42 @@ def test_the_pages_show_the_history_and_undo(tmp_path):
     assert as_user(app, conn, "who").post("/b2b/credit/version/2/undo", data={"csrf": "tok"}).status_code == 403
     assert post(owner, "/b2b/credit/version/2/undo", tok).status_code == 302
     assert money.settings(conn, today)["limits"]["key"] == 300000
+
+
+def test_the_switch_of_the_modules_works_with_a_planned_version(tmp_path):
+    from tires_sync.panel import modules_hub
+    app, buyer, conn, _ = make_shop(tmp_path)
+    assert money.save_settings(conn, dict(FORM, limit_start="130000", limits_from=FUTURE), NOW, "owner", today=TODAY)
+    vs = json.dumps(money.limit_versions(conn))
+    with app.test_request_context():
+        assert "Лимит долга" in modules_hub.switch(conn, "b2b_credit", False, NOW, NOW, "owner")
+        assert not money.settings(conn)["on"]
+        modules_hub.switch(conn, "b2b_credit", True, NOW, NOW, "owner")
+    assert money.settings(conn)["on"] and json.dumps(money.limit_versions(conn)) == vs   # the versions are not touched
+
+
+def test_the_undo_journal_names_a_new_level(tmp_path):
+    from tires_sync.panel import texts
+    app, buyer, conn, _ = make_shop(tmp_path)
+    form = {k: v for k, v in FORM_ON.items() if k != "hand_bonus"}
+    bp.save_settings(conn, dict(form, name_new="Серебро", from_new="25", orders_new="7", pct_new="3.5", limit_new="250000",
+                                valid_from=FUTURE), NOW, "owner", today=TODAY)
+    new = [c for c in bp.codes(bp.latest(conn)) if c.startswith("t")][0]
+    assert money.save_settings(conn, dict(FORM, **{"limit_" + new: "260000", "limits_from": FUTURE}), NOW, "owner", today=TODAY)
+    money.undo_limits(conn, money.latest_limits(conn)["id"], NOW, "owner", TODAY)
+    at, author, action, detail = conn.execute("SELECT at, author, action, detail FROM audit WHERE action = 'b2b_credit_limits_undo'").fetchone()
+    assert "Серебро" in texts.audit_text({"action": action, "author": author, "detail": json.loads(detail)})
+
+
+def test_the_undo_of_levels_undoes_the_limits_saved_with_them(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    client = app.test_client()
+    tok = login(client)
+    form = {k: v for k, v in FORM_ON.items() if k != "hand_bonus"}
+    post(client, "/b2b/programs", tok, **dict(form, limit_start="120000", limit_partner="210000", limit_key="300000", limit_flagman="450000",
+                                              valid_from=FUTURE))
+    lv = bp.latest(conn)
+    assert money.settings(conn, FUTURE)["limits"]["partner"] == 210000 and money.latest_limits(conn).get("levels_id") == lv["id"]
+    assert "Вместе отменятся лимиты" in page(client, "/b2b/programs")
+    post(client, "/b2b/programs/version/%s/undo" % lv["id"], tok)
+    assert bp.latest(conn)["id"] != lv["id"] and money.settings(conn, FUTURE)["limits"]["partner"] == 200000

@@ -288,12 +288,7 @@ def switch(conn, key: str, on: bool, now: str, local: str, author: str) -> str:
         return "Программы B2B: %s." % word
     if head == "b2b_credit":
         from .. import b2b_money
-        s = b2b_money.settings(conn)
-        form = dict({"on": "1" if on else "", "since": s["since"]}, **{"limit_" + c: str(v) for c, v in s["limits"].items()})
-        try:
-            b2b_money.save_settings(conn, form, now, author)
-        except b2b_money.MoneyError as err:
-            raise HubError(str(err)) from None
+        b2b_money.set_on(conn, on, now, author)          # the switch alone: the versions of the limits are not touched
         return "Лимит долга B2B: %s." % word
     if head == "review_auto":
         from .. import review_ask
