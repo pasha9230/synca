@@ -25,6 +25,16 @@ MAIL_MAX, NAME_MAX = 120, 80
 ACTION = "mail_book"
 PICK = "mail_pick"                            # the hidden field of the picker: the form says what it chose (an empty «Копия» too)
 MIGRATED = "mail_book_migrated"
+# «Работа с поставщиком → Адресаты» (the owner 2026-12-25): what a recipient is for and for which point. A letter of that kind (and of
+# that point) gets the matching recipients ticked in «Кому» by itself; the person still sees them and sends only by the button.
+USES = {"order": "Заявки и вопросы по заказу", "returns": "Возвраты", "km": "Списание КМ", "general": "Общее (любые письма)"}
+GENERAL = "general"
+TEMPLATE_USE = {"return": "returns", "returns": "returns", "km": "km"}       # a template key → its use; any other key: «order»
+BULK = {"on": "Включить", "off": "Выключить", "delete": "Удалить", "restore": "Вернуть"}
+
+
+def use_of(template_key) -> str:
+    return TEMPLATE_USE.get(str(template_key or ""), "order")
 
 
 class BookError(ValueError):
@@ -196,50 +206,169 @@ def secret_updated(conn, sender_id) -> str:
 
 # ---- the recipients ---------------------------------------------------------------------------------------------------------------------
 
-def recipients(conn, active_only: bool = False) -> List[dict]:
+def recipients(conn, active_only: bool = False, deleted: bool = False) -> List[dict]:
+    """The book (deleted rows only with deleted=True: «Удалённые», they can be brought back). uses: what for; point_id None — all points."""
     migrate_legacy(conn)
+    names = {pid: name for pid, name in conn.execute("SELECT id, name FROM point")}
     out = []
-    for rid, name, email, role, active in conn.execute("SELECT id, name, email, role, active FROM mail_recipient ORDER BY active DESC, name, id"):
-        if active_only and not active:
+    for rid, name, email, role, active, uses, point_id, gone in conn.execute(
+            "SELECT id, name, email, role, active, uses, point_id, deleted FROM mail_recipient ORDER BY active DESC, name, id"):
+        if bool(gone) != deleted or (active_only and not active):
             continue
-        out.append({"id": rid, "name": name, "email": email, "role": role, "active": bool(active),
-                    "title": "%s%s — %s" % (name, " (%s)" % role if role else "", email)})
+        uses = [u for u in str(uses or "").split(",") if u in USES]
+        point = names.get(point_id, "точка №%s" % point_id) if point_id else ""
+        out.append({"id": rid, "name": name, "email": email, "role": role, "active": bool(active), "uses": uses, "point_id": point_id,
+                    "point": point, "deleted": bool(gone), "title": "%s%s — %s" % (name, " (%s)" % role if role else "", email),
+                    "uses_text": ", ".join(USES[u] for u in uses) or "не задано", "point_text": point or "все точки"})
     return out
 
 
-def recipient(conn, recipient_id) -> Optional[dict]:
+def recipient(conn, recipient_id, deleted: Optional[bool] = False) -> Optional[dict]:
     try:
         recipient_id = int(recipient_id)
     except (TypeError, ValueError):
         return None
-    return next((r for r in recipients(conn) if r["id"] == recipient_id), None)
+    rows = recipients(conn) + (recipients(conn, deleted=True) if deleted is None else [])
+    return next((r for r in rows if r["id"] == recipient_id), None)
+
+
+def _uses(form) -> List[str]:
+    return [u for u in USES if u in {str(v) for v in _list(form, "uses")}]
+
+
+def _point(conn, value) -> Optional[int]:
+    value = str(value or "").strip()
+    if not value or value == "0":
+        return None
+    if not (value.isascii() and value.isdigit()) or not conn.execute("SELECT 1 FROM point WHERE id = ?", (int(value),)).fetchone():
+        raise BookError("Такой точки нет: выберите из списка.")
+    return int(value)
+
+
+def _shown(r: dict) -> dict:
+    """What the history keeps of a recipient (words, as the person saw them)."""
+    return {"name": r["name"], "email": r["email"], "role": r["role"], "uses": r["uses_text"], "point": r["point_text"]}
 
 
 def save_recipient(conn, form, now: str, author: str, recipient_id=None) -> int:
     name = _name(form.get("name"), "Имя адресата")
     email = _email(form.get("email"), "Почта адресата")
     role = _name(form.get("role"), "Роль", False)
+    old = None
     if recipient_id:
-        r = recipient(conn, recipient_id)
-        if r is None:
+        old = recipient(conn, recipient_id)
+        if old is None:
             raise BookError("Такого адресата нет.")
-        conn.execute("UPDATE mail_recipient SET name = ?, email = ?, role = ? WHERE id = ?", (name, email, role, r["id"]))
-        rid = r["id"]
+    # the forms of before #367 had no «Для чего» / «Точка»: what the form does not carry stays as it was
+    uses = _uses(form) if "uses_shown" in form else (old["uses"] if old else [])
+    point_id = _point(conn, form.get("point")) if "point" in form else (old["point_id"] if old else None)
+    if old:
+        conn.execute("UPDATE mail_recipient SET name = ?, email = ?, role = ?, uses = ?, point_id = ? WHERE id = ?",
+                     (name, email, role, ",".join(uses), point_id, old["id"]))
+        rid = old["id"]
     else:
-        rid = conn.execute("INSERT INTO mail_recipient (name, email, role, created_at, created_by) VALUES (?,?,?,?,?)",
-                           (name, email, role, now, author)).lastrowid
-    _audit(conn, now, author, {"do": "recipient_save", "name": name, "email": email, "role": role})
+        rid = conn.execute("INSERT INTO mail_recipient (name, email, role, uses, point_id, created_at, created_by) VALUES (?,?,?,?,?,?,?)",
+                           (name, email, role, ",".join(uses), point_id, now, author)).lastrowid
+    new = recipient(conn, rid)
+    detail = {"do": "recipient_save" if old else "recipient_add", "name": name, "email": email, "role": role, "id": rid, "now": _shown(new)}
+    if old:
+        detail["was"] = _shown(old)
+    _audit(conn, now, author, detail)
     conn.commit()
     return rid
+
+
+def _set(conn, r: dict, how: str, now: str, author: str) -> bool:
+    """One recipient on / off / deleted / back; False — nothing to change. No commit."""
+    if how == "restore":
+        if not r["deleted"]:
+            return False
+        conn.execute("UPDATE mail_recipient SET deleted = 0 WHERE id = ?", (r["id"],))
+    elif r["deleted"]:
+        return False
+    elif how == "delete":
+        conn.execute("UPDATE mail_recipient SET deleted = 1 WHERE id = ?", (r["id"],))
+    elif how in ("on", "off"):
+        if r["active"] == (how == "on"):
+            return False
+        conn.execute("UPDATE mail_recipient SET active = ? WHERE id = ?", (1 if how == "on" else 0, r["id"]))
+    else:
+        raise BookError("Такого действия нет.")
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, store.actor(author), ACTION, json.dumps(
+        {"do": "recipient_" + how, "name": r["name"], "email": r["email"], "id": r["id"]}, ensure_ascii=False)))
+    return True
 
 
 def switch_recipient(conn, recipient_id, on: bool, now: str, author: str) -> None:
     r = recipient(conn, recipient_id)
     if r is None:
         raise BookError("Такого адресата нет.")
-    conn.execute("UPDATE mail_recipient SET active = ? WHERE id = ?", (1 if on else 0, r["id"]))
-    _audit(conn, now, author, {"do": "recipient_on" if on else "recipient_off", "name": r["name"], "email": r["email"]})
+    _set(conn, r, "on" if on else "off", now, author)
     conn.commit()
+
+
+def bulk(conn, ids, how: str, now: str, author: str) -> int:
+    """«Включить / Выключить / Удалить / Вернуть» of the ticked recipients, in one go. Returns how many changed. Deleted ones are hidden
+    everywhere (the letters keep their addresses) and come back by «Вернуть»."""
+    if how not in BULK:
+        raise BookError("Такого действия нет.")
+    wanted = _ids(ids)
+    if not wanted:
+        raise BookError("Отметьте адресатов галочками.")
+    rows = {r["id"]: r for r in recipients(conn) + recipients(conn, deleted=True)}
+    done = sum(1 for i in wanted if i in rows and _set(conn, rows[i], how, now, author))
+    conn.commit()
+    return done
+
+
+HISTORY_WORDS = {"recipient_add": "Добавлен", "recipient_save": "Изменён", "recipient_on": "Включён", "recipient_off": "Выключен",
+                 "recipient_delete": "Удалён", "recipient_restore": "Возвращён"}
+FIELD_WORDS = (("name", "имя"), ("email", "почта"), ("role", "роль"), ("uses", "для чего"), ("point", "точка"))
+
+
+def history(conn, limit: int = 100) -> List[dict]:
+    """The changes of the book, newest first: who, when, what (was → became for an edit)."""
+    out = []
+    for at, who, detail in conn.execute("SELECT at, author, detail FROM audit WHERE action = ? AND detail LIKE '%\"recipient_%' "
+                                        "ORDER BY id DESC LIMIT ?", (ACTION, limit)):
+        try:
+            d = json.loads(detail)
+        except ValueError:
+            continue
+        word = HISTORY_WORDS.get(d.get("do"))
+        if not word:
+            continue
+        changes = []
+        was, now_ = d.get("was") or {}, d.get("now") or {}
+        if was and now_:
+            changes = ["%s: «%s» → «%s»" % (label, was.get(k, ""), now_.get(k, "")) for k, label in FIELD_WORDS if was.get(k) != now_.get(k)]
+        elif now_ and d.get("do") == "recipient_add":
+            changes = ["для чего: %s" % now_.get("uses", ""), "точка: %s" % now_.get("point", "")]
+        out.append({"at": at, "author": who, "word": word, "who": "%s — %s" % (d.get("name", ""), d.get("email", "")), "changes": changes})
+    return out
+
+
+def matching_any(conn, use: str) -> Optional[int]:
+    """A point that has its own recipients for `use` (None — none has): «Возвраты» asks whether a letter of a point could go."""
+    return next((r["point_id"] for r in recipients(conn, active_only=True) if use in r["uses"] and r["point_id"]), None)
+
+
+def matching(conn, use: Optional[str], point_id=None) -> List[dict]:
+    """The recipients a letter of `use` (for `point_id`) goes to by itself: the closest match wins — this use and this point, then this
+    use for all points, then «Общее» of this point, then «Общее» for all points. Empty: nobody is set for it (the defaults stay)."""
+    if not use:
+        return []
+    people = recipients(conn, active_only=True)
+    try:
+        point_id = int(point_id) if point_id else None
+    except (TypeError, ValueError):
+        point_id = None
+    for want_use in (use, GENERAL) if use != GENERAL else (GENERAL,):
+        for want_point in ((point_id, None) if point_id else (None,)):
+            found = [r for r in people if want_use in r["uses"] and r["point_id"] == want_point]
+            if found:
+                return found
+    return []
 
 
 # ---- the defaults and THE choice ----------------------------------------------------------------------------------------------------------
@@ -298,11 +427,24 @@ def _read(conn, form) -> dict:
             "cc": [i for i in _ids(_list(form, "mail_cc")) if i in known_r]}
 
 
-def choice(conn, purpose: str, form=None) -> dict:
-    """THE choice of every section: what the person picked in `_mail_pick.html` (the form carries PICK), else the defaults of `purpose`.
+def _picked(conn, purpose: str, form, use, point_id) -> dict:
+    """The form's choice; else the defaults of `purpose` with «Кому» of the recipients set for this letter (`use`, `point_id`) when any
+    is (matching): they are ticked in the picker, the person sees and can change them before «Отправить»."""
+    if form is not None and form.get(PICK):
+        return dict(_read(conn, form), auto=[])
+    got = defaults(conn, purpose)
+    auto = [r["id"] for r in matching(conn, use, point_id)]
+    if auto:
+        got = dict(got, to=auto, cc=[i for i in got["cc"] if i not in auto])
+    return dict(got, auto=auto)
+
+
+def choice(conn, purpose: str, form=None, use: Optional[str] = None, point_id=None) -> dict:
+    """THE choice of every section: what the person picked in `_mail_pick.html` (the form carries PICK), else the defaults of `purpose`
+    (with the recipients set for `use` / `point_id`: _picked).
     Returns {"sender": dict|None, "to": [recipient], "cc": [recipient], "cc_self", "problems": [why it cannot go], "to_addr": [e-mails],
     "cc_addr": [e-mails, the copy to the sender included]}. Switched-off rows are left out."""
-    picked = _read(conn, form) if form is not None and form.get(PICK) else defaults(conn, purpose)
+    picked = _picked(conn, purpose, form, use, point_id)
     by_s = {s["id"]: s for s in senders(conn, active_only=True)}
     by_r = {r["id"]: r for r in recipients(conn, active_only=True)}
     s = by_s.get(picked["sender"])
@@ -325,11 +467,19 @@ def choice(conn, purpose: str, form=None) -> dict:
             "cc_addr": cc_addr, "sender_id": s["id"] if s else None}
 
 
-def pick_view(conn, purpose: str, form=None) -> dict:
-    """What `_mail_pick.html` draws: the lists and the ids chosen now (the form's, else the defaults)."""
-    picked = _read(conn, form) if form is not None and form.get(PICK) else defaults(conn, purpose)
-    return {"purpose": purpose, "senders": senders(conn, active_only=True), "recipients": recipients(conn, active_only=True),
-            "sender": picked["sender"], "to": picked["to"], "cc": picked["cc"], "cc_self": cc_self(conn)}
+def pick_view(conn, purpose: str, form=None, use: Optional[str] = None, point_id=None) -> dict:
+    """What `_mail_pick.html` draws: the lists and the ids chosen now (the form's, else the defaults / the recipients set for the letter);
+    the recipients set for this letter first, `auto_text` says why they are ticked."""
+    picked = _picked(conn, purpose, form, use, point_id)
+    people = recipients(conn, active_only=True)
+    people.sort(key=lambda r: r["id"] not in picked["auto"])
+    auto_text = ""
+    if picked["auto"]:
+        first = next(r for r in people if r["id"] in picked["auto"])
+        auto_text = "Отмечены адресаты, заданные для таких писем (%s, %s) в «Работа с поставщиком → Адресаты»." % (
+            ", ".join(USES[u] for u in first["uses"] if u in (use, GENERAL)) or USES.get(use, ""), first["point_text"])
+    return {"purpose": purpose, "senders": senders(conn, active_only=True), "recipients": people,
+            "sender": picked["sender"], "to": picked["to"], "cc": picked["cc"], "cc_self": cc_self(conn), "auto_text": auto_text}
 
 
 def defaults_text(conn, purpose: str) -> str:
