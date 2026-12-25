@@ -1,6 +1,8 @@
 """Plain-Russian wording for things the system stores as codes."""
 from __future__ import annotations
 
+import re
+
 from ..categories import words as _category_words
 
 RUN_TEXT = {
@@ -60,9 +62,51 @@ AS_STOP_WHY = {"exit": "", "switch": " (переключился на другу
 CLIENT_DID = frozenset({"client_share_created", "client_pickup", "client_own_name", "shop_order_cancel", "b2b_request_new", "b2b_referral_new"})
 
 
-def audit_text(entry: dict) -> str:
+SUM = re.compile(r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?[ \u00a0\u202f]?₽")
+SUM_WORDS = {"purchase": "закуп", "profit": "прибыл"}
+PURCHASE_CHANGED = "Закупка у поставщика изменилась"           # purchase_alert.head: under it the prices of the positions, without «₽»
+
+
+def without_sums(text, hidden) -> str:
+    """A written text (an alert, a record of an order) for a person who may not see the money of `hidden` («purchase», «profit»): in a line
+    that names it every sum is «… ₽»; of «Закупка изменилась» only its first line stays."""
+    words = [SUM_WORDS[k] for k in hidden if k in SUM_WORDS]
+    lines = str(text or "").split("\n")
+    if "purchase" in hidden and PURCHASE_CHANGED in lines[0]:
+        lines = lines[:1]
+    return "\n".join(SUM.sub("… ₽", line) if any(w in line.casefold() for w in words) else line for line in lines)
+
+
+# the records of the journal with our purchase, profit or the supplier's bonus: action → (what it shows, the same record without the sums)
+_MONEY_TEXTS = {
+    "order_item_purchase": ("purchase", lambda d: "Заказ №%s: %s" % (
+        _q(d.get("order")), "позиция перенесена объединением с закупкой вручную" if d.get("source") == "merge" else "изменена закупочная цена позиции")),
+    "order_item_sale_mark": ("profit", lambda d: "Заказ №%s: %s" % (
+        _q(d.get("order")), "отмечено «Распродажа» (без бонуса бренда)" if d.get("on") else "снята отметка «Распродажа»")),
+    "oth_return_amount": ("purchase", lambda d: "Возврат поставщику: заказ №%s, записана сумма возврата" % d.get("order", "?")),
+    "supplier_sale_applied": ("purchase", lambda d: "Распродажа поставщика с %s: позиций %s, своих цен %s" % (
+        d.get("from") or "?", d.get("positions", "?"), d.get("prices", "?"))),
+    "sales_terms_recount": ("profit", lambda d: "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %s" % _count(d.get("rows") or [])),
+    "sales_terms_recount_undo": ("profit", lambda d: "Отменён пересчёт продаж (запись журнала №%s): продаж %s, пропущено %s" % (
+        d.get("audit_id", "?"), _count(d.get("rows") or []), _count(d.get("skipped") or []))),
+    "calc_terms_general_ezh": ("bonus", lambda d: "ЕЖ для всех товаров: изменён, действует с %s" % d.get("с", "?")),
+    "calc_terms_general_ezh_undo": ("bonus", lambda d: "Отменено: ЕЖ для всех товаров с %s" % d.get("с", "?")),
+    "calc_term_added": ("bonus", lambda d: "Условия расчёта: %s, с %s" % (d.get("brand_key", "?"), d.get("valid_from", "?"))),
+}
+
+
+def audit_text(entry: dict, hidden=frozenset()) -> str:
+    """A record of the journal in words. `hidden`: the money the reader may not see («purchase», «profit», «bonus»: common.sees) — such a
+    record stays, without its sums."""
     from ..orders import acting
-    text = _audit_text(entry)
+    d = entry.get("detail") if isinstance(entry.get("detail"), dict) else {}
+    kind, words = _MONEY_TEXTS.get(entry["action"], (None, None))
+    if kind in hidden and words:
+        text = words(d)
+    elif hidden and isinstance(d.get("text"), str):                      # an alert, a notice, a person's bell: a text written then
+        text = _audit_text(dict(entry, detail=dict(d, text=without_sums(d["text"], hidden))))
+    else:
+        text = _audit_text(entry)
     return "%s — сделал сотрудник: %s" % (text, entry["author"]) if entry["action"] in CLIENT_DID and acting(entry.get("author")) else text
 
 

@@ -805,7 +805,8 @@ def _enter(user: dict, key: str) -> bool:
         point = acting_point(conn, user["real_role"], session.get(key))
         if point is None:
             return False
-        user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, conn),
+        user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], own_money=users.has_right(perms, "money"),
+                    perms=roles.as_point(perms, conn),
                     acting="point", acting_name=point["name"])
         g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         return True
@@ -926,6 +927,16 @@ def own_point():
     """The point a manager of a point is limited to; None for everybody else."""
     user = current_user()
     return user["point_id"] if user["role"] == "point" else None
+
+
+def point_income_open(conn) -> bool:
+    """The sums of «Доход» of a point are shown: to the point while the owner's switch is on; to the office with the right «деньги» — in
+    «Работать как точка» too: the mode never shows a person the money closed to them under their own name."""
+    from ..order_report import income_shown
+    user = current_user()
+    if own_point() is None:
+        return has_right("money")
+    return income_shown(conn) and (user["as_point"] is None or bool(user.get("own_money")))
 
 
 def _card_point(card_id):

@@ -328,7 +328,12 @@ def create_app(config: dict) -> Flask:
         return alert_view.journal_text(event, g.people_names)
 
     app.jinja_env.filters["event_text"] = event_text
-    app.jinja_env.globals.update(run_text=texts.run_text, audit_text=texts.audit_text, author_label=author_label, draft_status=texts.draft_status)
+    def audit_text(entry):
+        """A record of the journal of actions; the purchase, the profit and the bonus only for who may see them (common.sees)."""
+        from .common import MONEY_SEE, sees
+        return texts.audit_text(entry, frozenset(kind for kind in MONEY_SEE if not sees(kind)))
+
+    app.jinja_env.globals.update(run_text=texts.run_text, audit_text=audit_text, author_label=author_label, draft_status=texts.draft_status)
     def _visible_new_count(conn) -> int:
         """The menu counter of new positions: only goods of brands that are on for publication."""
         from .. import new_filter, store
