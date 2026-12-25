@@ -477,7 +477,8 @@
   //    Форма ответа одна: текст уходит вместе с фото тем же запросом (сервер шлёт сначала фото, потом текст); без фото форма уходит как обычно.
   //    Если браузер фото не открыл (например, HEIC не в Safari), небольшой файл уходит как есть, большой не отправляется.
   //    Само уменьшение — photo-shrink.js (общее с чеками водителя и ДДС).
-  var photoShrink = window.tiresPhoto && window.tiresPhoto.shrink, PHOTO_RAW_MAX = window.tiresPhoto && window.tiresPhoto.rawMax;
+  var photoShrink = (window.tiresPhoto && window.tiresPhoto.shrink) || function () { return Promise.reject(new Error("photo-shrink.js not loaded")); };   // the file did not load: a small photo goes as it is
+  var PHOTO_RAW_MAX = (window.tiresPhoto && window.tiresPhoto.rawMax) || 900 * 1024;
   var photoNote = function (form, text) {
     var note = form.querySelector("[data-photo-note]");
     if (note) { note.textContent = text; note.classList.add("text-err"); }
