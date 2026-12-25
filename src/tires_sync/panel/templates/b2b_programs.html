@@ -10,22 +10,41 @@
 <section class="card"><div class="card-body stack" data-program-settings>
 <h3 style="margin:0">Модель «Продаёт»: скидка от нашей цены по условиям Авито {% if s.on %}<span class="badge badge--ok">включено</span>{% else %}<span class="badge badge--neutral">выключено</span>{% endif %}</h3>
 <p class="small muted" style="margin:0">Клиент с галочкой «Продаёт» (карточка → «Программа») покупает по нашей цене бренда по условиям Авито (аккаунт — основа цены в «Каналы продаж → Панель клиента (B2B)», по умолчанию основной) минус скидку своего уровня. Бренд, включённый в панели клиента без условия, — по цене поставщика. Уровень месяца — по прошлому месяцу: заказы ИЛИ шины, купленные клиентом (выполненные заказы его каталога); пересчёт 1-го числа, первый месяц — уровень из настроек ниже, вниз не больше одной ступени за месяц. Администратор может закрепить уровень клиента в его карточке. Выключено — цены клиентов по их «Условиям», как раньше.</p>
+{% if versions.planned %}<p class="small" style="margin:0" data-levels-planned>Сейчас действуют уровни с {{ versions.current["from"]|day if versions.current["from"] else "начала" }}. В форме ниже — запланированная версия: она вступит в силу <b>{{ versions.latest["from"]|day }}</b>.</p>{% endif %}
 {% if edit %}<form method="post" action="/b2b/programs" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
-<label class="row" style="gap:var(--s-2)"><input type="checkbox" name="on" value="1"{% if s.on %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>Программы включены</b> <span class="small muted">(общий переключатель; у клиента ещё нужна галочка «Продаёт»)</span></label>
-<div class="table-x"><table class="table"><thead><tr><th>Уровень</th><th>Название</th><th class="num">Заказов за месяц, от</th><th class="num">ИЛИ шин за месяц, от</th><th class="num">Скидка от цены Авито, %</th></tr></thead><tbody>
-{% for t in s.tiers %}<tr data-tier-row="{{ t.code }}"><td>{{ loop.index }}</td><td><input class="input" name="name_{{ t.code }}" value="{{ t.name }}" maxlength="30"{% if not edit %} disabled{% endif %}></td>
-<td class="num">{% if loop.first %}0{% else %}<input class="input" name="orders_{{ t.code }}" value="{{ t.orders }}" inputmode="numeric" size="5"{% if not edit %} disabled{% endif %}>{% endif %}</td>
-<td class="num">{% if loop.first %}0{% else %}<input class="input" name="from_{{ t.code }}" value="{{ t.from }}" inputmode="numeric" size="5"{% if not edit %} disabled{% endif %}>{% endif %}</td>
-<td class="num"><input class="input" name="pct_{{ t.code }}" value="{{ t.pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></td></tr>{% endfor %}
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="checkbox" name="on" value="1"{% if s.on %} checked{% endif %}{% if not edit %} disabled{% endif %}> <b>Программы включены</b> <span class="small muted">(общий переключатель, действует сразу; у клиента ещё нужна галочка «Продаёт»)</span></label>
+<h4 style="margin:0" id="levels">Уровни и скидки</h4>
+<p class="small muted" style="margin:0">Уровни идут по порогам: чем больше заказов или шин за месяц, тем выше уровень. Добавьте уровень в пустой строке внизу; чтобы убрать уровень, отметьте «Удалить». Нижний уровень (с первого заказа) убрать нельзя. Уровень, который сейчас стоит у клиента, тоже нельзя убрать — сначала смените уровень у этих клиентов.</p>
+<div class="table-x"><table class="table"><thead><tr><th>Название</th><th class="num">Заказов за месяц, от</th><th class="num">ИЛИ шин за месяц, от</th><th class="num">Скидка от цены Авито, %</th><th>Удалить</th></tr></thead><tbody>
+{% for t in edit_v.tiers %}<tr data-tier-row="{{ t.code }}"><td><input class="input" name="name_{{ t.code }}" value="{{ t.name }}" maxlength="30" style="min-height:44px"{% if not edit %} disabled{% endif %}></td>
+<td class="num">{% if loop.first %}0{% else %}<input class="input" name="orders_{{ t.code }}" value="{{ t.orders }}" inputmode="numeric" size="5" style="min-height:44px"{% if not edit %} disabled{% endif %}>{% endif %}</td>
+<td class="num">{% if loop.first %}0{% else %}<input class="input" name="from_{{ t.code }}" value="{{ t.from }}" inputmode="numeric" size="5" style="min-height:44px"{% if not edit %} disabled{% endif %}>{% endif %}</td>
+<td class="num"><input class="input" name="pct_{{ t.code }}" value="{{ '%g'|format(t.pct) }}" inputmode="decimal" size="5" style="min-height:44px"{% if not edit %} disabled{% endif %}></td>
+<td>{% if loop.first %}<span class="small muted">нижний</span>{% else %}<label class="row" style="gap:6px;min-height:44px"><input type="checkbox" name="drop_{{ t.code }}" value="1"{% if not edit %} disabled{% endif %}> <span class="small">удалить</span></label>{% endif %}</td></tr>{% endfor %}
+{% if edit %}<tr data-tier-new><td><input class="input" name="name_new" value="" maxlength="30" placeholder="Новый уровень" style="min-height:44px"></td>
+<td class="num"><input class="input" name="orders_new" value="" inputmode="numeric" size="5" style="min-height:44px"></td>
+<td class="num"><input class="input" name="from_new" value="" inputmode="numeric" size="5" style="min-height:44px"></td>
+<td class="num"><input class="input" name="pct_new" value="" inputmode="decimal" size="5" style="min-height:44px"></td><td class="small muted">добавить</td></tr>{% endif %}
 </tbody></table></div>
 <div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
-<label class="field"><span class="label">Уровень первого месяца</span><select class="input" name="first"{% if not edit %} disabled{% endif %}>{% for t in s.tiers %}<option value="{{ t.code }}"{% if t.code == s.first %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
-<label class="field"><span class="label">Предохранитель: наш заработок с шины не меньше, % от закупки</span><input class="input" name="guard_pct" value="{{ s.guard_pct|round(2) }}" inputmode="decimal" size="5"{% if not edit %} disabled{% endif %}></label>
-<p class="small" style="margin:0;align-self:center">Бонус за переданного клиента (формат «Передаёт») — в «<a href="/b2b/referrals#rates">Передачах</a>». Лимит долга по уровням — в «<a href="/b2b/settings#credit">Настройках</a>». Уровень клиента — в его карточке → «Программа».</p>
+<label class="field"><span class="label">Уровень первого месяца</span><select class="input" name="first" style="min-height:44px"{% if not edit %} disabled{% endif %}>{% for t in edit_v.tiers %}<option value="{{ t.code }}"{% if t.code == edit_v.first %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Предохранитель: наш заработок с шины не меньше, % от закупки</span><input class="input" name="guard_pct" value="{{ '%g'|format(edit_v.guard_pct) }}" inputmode="decimal" size="5" style="min-height:44px"{% if not edit %} disabled{% endif %}></label>
+<label class="field"><span class="label">Уровни действуют с</span><input class="input" type="date" name="valid_from" value="{{ [today, versions.latest['from'] or today]|max }}" min="{{ today }}" required style="min-height:44px"{% if not edit %} disabled{% endif %}></label>
 </div>
+<p class="small muted" style="margin:0">Изменения уровней, первого месяца и предохранителя сохраняются новой версией с датой «Действует с»: до этой даты действуют прежние. Цена клиента считается по версии, которая действует сегодня; уровень месяца при пересчёте 1-го числа — по версии на 1-е число. Оформленные заказы и прошлые месяцы не меняются.</p>
+<p class="small" style="margin:0">Бонус за переданного клиента (формат «Передаёт») — в «<a href="/b2b/referrals#rates">Передачах</a>». Лимит долга по уровням — в «<a href="/b2b/settings#credit">Настройках</a>». Уровень клиента — в его карточке → «Программа».</p>
 <p class="small muted" style="margin:0">Предохранитель скрыт от клиента: если по бренду скидка уровня оставляет нам меньше заданного % от закупки (заработок = цена клиента − закупка + закупка × «Итого %» из «Условий расчёта»), скидка уменьшается — клиент видит просто свою цену. Позиция без нашей цены на Авито клиенту с «Продаёт» не показывается.</p>
-{% if edit %}<div><button class="btn btn--primary">Сохранить</button></div>
-</form>{% else %}</fieldset>{% endif %}</div></section>
+{% if edit %}<div><button class="btn btn--primary" style="min-height:44px">Сохранить</button></div>
+</form>{% else %}</fieldset>{% endif %}
+<details id="levels-history" data-levels-history><summary class="small" style="cursor:pointer;min-height:44px;display:flex;align-items:center">История изменений уровней ({{ versions.rows|length }})</summary>
+<div class="table-x"><table class="table table--plain"><thead><tr><th>Действует с</th><th>Кто и когда</th><th>Было → стало</th><th></th></tr></thead>
+<tbody>{% for v in versions.rows %}<tr data-levels-version="{{ v.id }}"><td>{{ v["from"]|day if v["from"] else "всегда" }}</td>
+<td class="small">{{ v.by }}{% if v.at %}, {{ v.at|short_dt }}{% endif %} · {{ {"current": "действует", "future": "запланировано", "old": "заменено", "undone": "отменено"}[v.state] }}</td>
+<td class="small">{{ v.changes|join("; ") }}</td>
+<td>{% if edit and v.can_undo %}<form method="post" action="/b2b/programs/version/{{ v.id }}/undo" data-confirm-title="Отменить эту версию уровней?" data-confirm="Сейчас в версии с {{ v['from']|day }}: {{ v.changes|join('; ') }}. После отмены станет: {{ v.back|join('; ') }}." data-confirm-ok="Отменить" data-levels-undo><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm" style="min-height:44px">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted" style="margin:0">Отменить можно только последнюю версию, если она ещё не вступила в силу или вступила сегодня. Версию, которая уже действовала, не отменяют — сохраните новую.</p>
+</details>
+</div></section>
 
 {% if hidden and hidden.count %}<section class="card"><div class="card-body stack" data-below-floor>
 <h3 style="margin:0">Не показываются партнёрам «Продаёт»: цена Авито ниже границы — {{ hidden.count }}</h3>

@@ -281,13 +281,8 @@ def switch(conn, key: str, on: bool, now: str, local: str, author: str) -> str:
         return "Уведомления точки включены." if on else "Уведомления точки выключены."
     if head == "b2b_program":
         from .. import b2b_program
-        s = b2b_program.settings(conn)
-        form = {"on": "1" if on else "", "first": s["first"], "guard_pct": _num(s["guard_pct"])}
-        for t in s["tiers"]:
-            form.update({"name_" + t["code"]: t["name"], "pct_" + t["code"]: _num(t["pct"]), "from_" + t["code"]: str(int(t["from"])),
-                         "orders_" + t["code"]: str(int(t["orders"]))})
-        try:
-            b2b_program.save_settings(conn, form, now, author)
+        try:                                             # the switch alone: the levels and their versions are not touched
+            b2b_program.set_on(conn, on, now, author)
         except b2b_program.ProgramError as err:
             raise HubError(str(err)) from None
         return "Программы B2B: %s." % word

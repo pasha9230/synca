@@ -115,20 +115,24 @@ def settings(conn) -> dict:
         saved = {}
     if isinstance(saved, dict):
         out["on"] = bool(saved.get("on", out["on"]))
-        if isinstance(saved.get("limits"), dict):
-            for code in out["limits"]:
-                if isinstance(saved["limits"].get(code), (int, float)):
-                    out["limits"][code] = int(saved["limits"][code])
+        if isinstance(saved.get("limits"), dict):            # the first four levels and any level added in «B2B → Программы» (2026-12-25)
+            for code, value in saved["limits"].items():
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    out["limits"][code] = int(value)
     out["since"] = store.get_state(conn, SINCE_KEY) or ""
     return out
 
 
 def save_settings(conn, form, now: str, author: str) -> bool:
     """«Лимит долга»: on/off, the limit of each level, «Считать с». The journal: b2b_credit_settings. False: nothing changed."""
+    from . import b2b_program
     was = settings(conn)
-    new = {"on": form.get("on") == "1", "limits": {}}
-    for code in DEFAULTS["limits"]:
+    shown = [t["code"] for t in b2b_program.all_tiers(conn)]
+    new = {"on": form.get("on") == "1", "limits": {k: v for k, v in was["limits"].items() if k not in shown}}   # a removed level keeps its sum
+    for code in shown:
         raw = str(form.get("limit_" + code) or "").strip().replace(" ", "")
+        if not raw and code not in DEFAULTS["limits"]:      # a level added later: empty — the limit of the nearest level below
+            continue
         if not raw.isdigit() or not 0 <= int(raw) <= LIMIT_MAX:
             raise MoneyError("Лимит уровня: целое число рублей от 0.", "limit_" + code)
         new["limits"][code] = int(raw)
@@ -139,7 +143,8 @@ def save_settings(conn, form, now: str, author: str) -> bool:
         return False
     store.set_state(conn, SETTINGS_KEY, json.dumps(new))
     store.set_state(conn, SINCE_KEY, since)
-    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(new, since=since)})
+    names = {t["code"]: t["name"] for t in b2b_program.all_tiers(conn)}
+    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(new, since=since), "names": names})
     return True
 
 
@@ -350,7 +355,7 @@ def level_of(conn, login: str, month: str) -> str:
     from . import b2b_program
     if b2b_program.models(conn, login)["sells"]:
         return b2b_program.tier_of(conn, login, month)["code"]
-    return b2b_program.CODES[0]
+    return b2b_program.settings(conn)["tiers"][0]["code"]     # the lowest level (never removed)
 
 
 def manual_limit(conn, login: str) -> Optional[int]:
@@ -363,7 +368,31 @@ def limit_of(conn, login: str, month: str, s: Optional[dict] = None) -> dict:
     s = s or settings(conn)
     hand = manual_limit(conn, login)
     level = level_of(conn, login, month)
-    return {"sum": hand if hand is not None else int(s["limits"].get(level, 0)), "manual": hand is not None, "level": level}
+    return {"sum": hand if hand is not None else level_limit(conn, level, s)["sum"], "manual": hand is not None, "level": level}
+
+
+def level_limit(conn, code: str, s: Optional[dict] = None, tiers: Optional[List[dict]] = None) -> dict:
+    """{"sum", "own", "from_code", "from_name"} of a level: its own sum, else (a level added with no sum) the sum of the nearest level below
+    it with one (the owner 2026-12-25: «пустой лимит = лимит ближайшего нижнего уровня»). A level unknown now: the lowest level's sum."""
+    from . import b2b_program
+    s = s or settings(conn)
+    tiers = tiers if tiers is not None else b2b_program.all_tiers(conn)
+    if code in s["limits"]:
+        return {"sum": int(s["limits"][code]), "own": True, "from_code": code, "from_name": ""}
+    order = [t["code"] for t in tiers]
+    i = order.index(code) if code in order else 0
+    for t in reversed(tiers[:i + 1]):
+        if t["code"] in s["limits"]:
+            return {"sum": int(s["limits"][t["code"]]), "own": False, "from_code": t["code"], "from_name": t["name"]}
+    return {"sum": 0, "own": False, "from_code": "", "from_name": ""}
+
+
+def limit_rows(conn, s: Optional[dict] = None) -> List[dict]:
+    """«Лимит долга» by the levels: a row of every level of the settings (today's and the planned ones), its own sum or the one it takes."""
+    from . import b2b_program
+    s = s or settings(conn)
+    tiers = b2b_program.all_tiers(conn)
+    return [dict(level_limit(conn, t["code"], s, tiers), code=t["code"], name=t["name"]) for t in tiers]
 
 
 def summary(conn, login: str, month: str, s: Optional[dict] = None, rows: Optional[List[dict]] = None) -> dict:

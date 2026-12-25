@@ -39,7 +39,7 @@ DEFAULTS = {"on": False,
                       {"code": "flagman", "name": "Флагман", "from": 72, "orders": 20, "pct": 5.0}],
             "first": "start", "guard_pct": 3.0,          # the first month «Старт» (the owner 2026-12-09)
             "hand_bonus": ""}                    # «Передаёт» (the next PR): the sum is not approved yet — empty
-CODES = ("start", "partner", "key", "flagman")
+CODES = ("start", "partner", "key", "flagman")    # the codes of the first levels (DEFAULTS); the levels are a list of the settings
 ORDERS_MAX = 1000
 PCT_MAX = 30.0
 GUARD_MAX = 50.0
@@ -62,31 +62,92 @@ class ProgramError(ValueError):
 
 
 # ---- the settings -----------------------------------------------------------------------------------------------------------------
+# 2026-12-25 (the owner: «админ-панель — всему голова»): the levels are a list edited in «B2B → Программы» — add, change, remove a level,
+# its thresholds and its discount; the levels, «первый месяц» and the guard are versions with «Действует с», an author, a history and
+# «Отменить» (as «ЕЖ для всех товаров», calc_terms). The switch «on» is not versioned (as before). The value saved before under
+# SETTINGS_KEY is the first version «действует всегда» (from ""): the prices and the levels after the change are those of before.
+# The client's price takes the version in force today; the recount of a month — the version in force on its 1st.
 
-def settings(conn) -> dict:
-    """The settings as they act now (DEFAULTS where nothing is saved)."""
+VERSIONS_KEY = "b2b_program.versions"
+VERSIONED = ("tiers", "first", "guard_pct")
+TIERS_MAX = 10
+SEED_BY = "начальные настройки"
+
+
+def _today() -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) + timedelta(hours=3)).date().isoformat()     # Moscow, as the panel's local_iso
+
+
+def _raw(conn) -> dict:
     raw = store.get_state(conn, SETTINGS_KEY)
-    out = json.loads(json.dumps(DEFAULTS))
     try:
         saved = json.loads(raw) if raw else {}
     except ValueError:
         saved = {}
-    if isinstance(saved, dict):
-        for key in ("on", "first", "guard_pct", "hand_bonus"):
-            if key in saved:
-                out[key] = saved[key]
-        if isinstance(saved.get("tiers"), list):              # by the code: a level saved before (3 levels, no orders) keeps its figures
-            by_code = {t.get("code"): t for t in saved["tiers"] if isinstance(t, dict)}
-            out["tiers"] = [dict(d, **{k: v for k, v in by_code.get(d["code"], {}).items() if k in d}) for d in out["tiers"]]
-            for i in range(1, len(out["tiers"])):              # an old «Ключевой» from ≥ 72: the thresholds still grow
-                for key in ("from", "orders"):
-                    if int(out["tiers"][i][key]) <= int(out["tiers"][i - 1][key]):
-                        out["tiers"][i][key] = int(out["tiers"][i - 1][key]) + 1
+    return saved if isinstance(saved, dict) else {}
+
+
+def _legacy(saved: dict) -> dict:
+    """The settings as they were read before the versions (DEFAULTS where nothing is saved; an old level keeps its figures by its code)."""
+    out = json.loads(json.dumps(DEFAULTS))
+    for key in ("on", "first", "guard_pct", "hand_bonus"):
+        if key in saved:
+            out[key] = saved[key]
+    if isinstance(saved.get("tiers"), list):              # by the code: a level saved before (3 levels, no orders) keeps its figures
+        by_code = {t.get("code"): t for t in saved["tiers"] if isinstance(t, dict)}
+        out["tiers"] = [dict(d, **{k: v for k, v in by_code.get(d["code"], {}).items() if k in d}) for d in out["tiers"]]
+        for i in range(1, len(out["tiers"])):              # an old «Ключевой» from ≥ 72: the thresholds still grow
+            for key in ("from", "orders"):
+                if int(out["tiers"][i][key]) <= int(out["tiers"][i - 1][key]):
+                    out["tiers"][i][key] = int(out["tiers"][i - 1][key]) + 1
+    return out
+
+
+def versions(conn) -> List[dict]:
+    """Every version of the levels (the undone ones too), by id. None saved: the one version «действует всегда» of the old value."""
+    raw = store.get_state(conn, VERSIONS_KEY)
+    try:
+        got = json.loads(raw) if raw else None
+    except ValueError:
+        got = None
+    if isinstance(got, dict) and isinstance(got.get("versions"), list):
+        out = [v for v in got["versions"] if isinstance(v, dict) and isinstance(v.get("tiers"), list) and v["tiers"]]
+        if out:
+            return sorted(out, key=lambda v: int(v.get("id") or 0))
+    old = _legacy(_raw(conn))
+    return [dict({k: old[k] for k in VERSIONED}, id=1, **{"from": ""}, at="", by=SEED_BY, undone="")]
+
+
+def _live(vs: List[dict]) -> List[dict]:
+    return sorted((v for v in vs if not v.get("undone")), key=lambda v: (str(v.get("from") or ""), int(v.get("id") or 0)))
+
+
+def version_on(conn, day: str, vs: Optional[List[dict]] = None) -> dict:
+    """The version in force on `day` (the latest «Действует с» not after it; the same day — the one saved later)."""
+    live = _live(vs if vs is not None else versions(conn))
+    found = [v for v in live if str(v.get("from") or "") <= day]
+    return found[-1] if found else live[0]
+
+
+def latest(conn, vs: Optional[List[dict]] = None) -> dict:
+    """The version that acts last (the planned one, if any): the form of «B2B → Программы» edits it."""
+    return _live(vs if vs is not None else versions(conn))[-1]
+
+
+def settings(conn, day: Optional[str] = None) -> dict:
+    """The settings as they act on `day` (today by default): the switch and «hand_bonus» as saved, the levels, «первый месяц» and the guard
+    of the version in force that day."""
+    saved = _raw(conn)
+    out = _legacy(saved)
+    v = version_on(conn, str(day or _today())[:10])
+    for key in VERSIONED:
+        out[key] = json.loads(json.dumps(v[key]))
     return out
 
 
 def enabled(conn) -> bool:
-    return bool(settings(conn).get("on"))
+    return bool(_raw(conn).get("on", DEFAULTS["on"]))
 
 
 def tier_info(s: dict, code: str) -> dict:
@@ -94,6 +155,39 @@ def tier_info(s: dict, code: str) -> dict:
         if t["code"] == code:
             return t
     return s["tiers"][0]
+
+
+def codes(s: dict) -> List[str]:
+    """The codes of the levels of the settings, from the lowest."""
+    return [t["code"] for t in s["tiers"]]
+
+
+def tier_name(conn, code: str, s: Optional[dict] = None) -> str:
+    """The name of a level: of the settings `s`, else of any version (the newest first; a level removed since), else the code itself."""
+    if s is not None:
+        for t in s["tiers"]:
+            if t["code"] == code:
+                return t["name"]
+    for v in reversed(versions(conn)):
+        for t in v["tiers"]:
+            if isinstance(t, dict) and t.get("code") == code:
+                return str(t.get("name") or code)
+    return str(code or "")
+
+
+def all_tiers(conn, today: Optional[str] = None) -> List[dict]:
+    """The levels of today's version, then the levels of the planned versions that are not in it yet (the limit of debt shows them all)."""
+    today = str(today or _today())[:10]
+    vs = versions(conn)
+    out = [dict(t) for t in version_on(conn, today, vs)["tiers"]]
+    seen = {t["code"] for t in out}
+    for v in _live(vs):
+        if str(v.get("from") or "") > today:
+            for t in v["tiers"]:
+                if t["code"] not in seen:
+                    seen.add(t["code"])
+                    out.append(dict(t))
+    return out
 
 
 def _number(value, field: str, low: float, high: float, text: str) -> float:
@@ -106,44 +200,251 @@ def _number(value, field: str, low: float, high: float, text: str) -> float:
     return number
 
 
-def clean_settings(form, current: dict) -> dict:
-    """The settings typed in «B2B → Программы» (the form's fields), checked; raises ProgramError."""
-    out = json.loads(json.dumps(current))
-    out["on"] = form.get("on") == "1"
+def _new_code(vs: List[dict]) -> str:
+    """A code never used by any version (a removed level's code is never given again: the history keeps its name)."""
+    used = {t.get("code") for v in vs for t in v["tiers"] if isinstance(t, dict)}
+    n = 4
+    for code in used:
+        m = re.match(r"^t(\d+)$", str(code or ""))
+        if m:
+            n = max(n, int(m.group(1)))
+    n += 1
+    while "t%d" % n in used:
+        n += 1
+    return "t%d" % n
+
+
+def _tier_row(form, key: str, name: str, bottom: bool) -> dict:
+    pct = _number(form.get("pct_" + key), "pct_" + key, 0, PCT_MAX, "Скидка уровня: число от 0 до %g %%." % PCT_MAX)
+    low = 0 if bottom else int(_number(form.get("from_" + key), "from_" + key, 1, FROM_MAX, "Порог уровня: целое число шин от 1 до %d." % FROM_MAX))
+    few = 0 if bottom else int(_number(form.get("orders_" + key), "orders_" + key, 1, ORDERS_MAX,
+                                       "Порог уровня: целое число заказов от 1 до %d." % ORDERS_MAX))
+    return {"name": name, "from": low, "orders": few, "pct": pct}
+
+
+def clean_settings(form, current: dict, vs: Optional[List[dict]] = None) -> dict:
+    """The levels, «первый месяц» and the guard typed in «B2B → Программы» over the version `current` (the form's fields: name_/from_/
+    orders_/pct_ of each level by its code, drop_<code> = 1 removes it, the fields «_new» add one), checked; raises ProgramError.
+    The levels go by their thresholds (they must grow); the lowest (from 0) stays and is never removed."""
+    vs = vs if vs is not None else [current]
     tiers = []
-    for i, code in enumerate(CODES):
-        name = " ".join(str(form.get("name_" + code) or "").split())[:NAME_MAX] or DEFAULTS["tiers"][i]["name"]
-        pct = _number(form.get("pct_" + code), "pct_" + code, 0, PCT_MAX, "Скидка уровня: число от 0 до %g %%." % PCT_MAX)
-        low = 0 if i == 0 else int(_number(form.get("from_" + code), "from_" + code, 1, FROM_MAX,
-                                           "Порог уровня: целое число шин от 1 до %d." % FROM_MAX))
-        few = 0 if i == 0 else int(_number(form.get("orders_" + code), "orders_" + code, 1, ORDERS_MAX,
-                                           "Порог уровня: целое число заказов от 1 до %d." % ORDERS_MAX))
-        tiers.append({"code": code, "name": name, "from": low, "orders": few, "pct": pct})
+    for i, t in enumerate(current["tiers"]):
+        code = t["code"]
+        if form.get("drop_" + code) == "1":
+            if i == 0:
+                raise ProgramError("Нижний уровень (с первого заказа) удалить нельзя: его можно переименовать и сменить скидку.", "drop_" + code)
+            continue
+        name = " ".join(str(form.get("name_" + code) or "").split())[:NAME_MAX] or t["name"]
+        tiers.append(dict(_tier_row(form, code, name, i == 0), code=code))
+    name = " ".join(str(form.get("name_new") or "").split())[:NAME_MAX]
+    if name:
+        if len(tiers) >= TIERS_MAX:
+            raise ProgramError("Уровней не больше %d." % TIERS_MAX, "name_new")
+        if name.lower() in {t["name"].lower() for t in tiers}:
+            raise ProgramError("Уровень «%s» уже есть: дайте новому другое название." % name, "name_new")
+        tiers.append(dict(_tier_row(form, "new", name, False), code=_new_code(vs)))
+    elif any(str(form.get(k + "_new") or "").strip() for k in ("from", "orders", "pct")):
+        raise ProgramError("Новый уровень: напишите название.", "name_new")
+    bottom, rest = tiers[0], sorted(tiers[1:], key=lambda t: (t["from"], t["orders"]))
+    tiers = [bottom] + rest
     for i in range(1, len(tiers)):
         for key, field in (("from", "from_"), ("orders", "orders_")):
             if not tiers[i - 1][key] < tiers[i][key]:
-                raise ProgramError("Пороги уровней должны расти: «%s» больше «%s»." % (tiers[i]["name"], tiers[i - 1]["name"]),
-                                   field + tiers[i]["code"])
-    out["tiers"] = tiers
+                code = tiers[i]["code"]
+                raise ProgramError("Пороги уровней должны расти: «%s» больше «%s» и по шинам, и по заказам." % (tiers[i]["name"], tiers[i - 1]["name"]),
+                                   field + (code if any(c["code"] == code for c in current["tiers"]) else "new"))
+    out = {"tiers": [{"code": t["code"], "name": t["name"], "from": t["from"], "orders": t["orders"], "pct": t["pct"]} for t in tiers]}
     first = str(form.get("first") or "")
-    out["first"] = first if first in CODES else current["first"]
+    if first and first not in codes(out):
+        raise ProgramError("Уровень первого месяца: выберите из оставшихся уровней.", "first")
+    out["first"] = first or (current["first"] if current["first"] in codes(out) else out["tiers"][0]["code"])
     out["guard_pct"] = _number(form.get("guard_pct"), "guard_pct", 0, GUARD_MAX, "Предохранитель: число от 0 до %g %%." % GUARD_MAX)
-    out["hand_bonus"] = current.get("hand_bonus", "")       # not used: «Передаёт» is paid by the rates of b2b_referral (2026-12-08)
     return out
 
 
-def save_settings(conn, form, now: str, author: str) -> bool:
-    """Saves the settings; the journal gets «было → стало». False: nothing changed."""
-    was = settings(conn)
-    new = clean_settings(form, was)
-    if new == was:
+def _from_day(value, today: str) -> str:
+    """«Действует с» of the form: a date not before today. The field absent — «действует всегда» (from "": the switch of «Модули»)."""
+    if value is None:
+        return ""
+    text = str(value).strip()
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError
+        date.fromisoformat(text)
+    except ValueError:
+        raise ProgramError("«Действует с»: укажите дату.", "valid_from")
+    if text < today:
+        raise ProgramError("«Действует с»: не раньше сегодняшнего дня. Прошлые месяцы и цены оформленных заказов не меняются.", "valid_from")
+    return text
+
+
+def _ru_day(day: str) -> str:
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(str(day or "")) == 10 else "всегда"
+
+
+def in_use(conn, today: str) -> Dict[str, List[str]]:
+    """{level's code: [the clients]} of the levels a client has now: this month's level (the stored one or the rule's), a level set for a
+    later month, a pinned level. Such a level is never removed."""
+    month = month_of(today)
+    out: Dict[str, List[str]] = {}
+
+    def add(code, login):
+        if code and login not in out.setdefault(code, []):
+            out[code].append(login)
+    for login in sellers(conn):
+        add(tier_of(conn, login, month)["code"], login)
+    for login, code in conn.execute("SELECT login, tier FROM b2b_program_month WHERE kind = 'bought' AND month >= ?", (month,)):
+        add(code, login)
+    for login, code in conn.execute("SELECT login, pin_tier FROM b2b_program_client WHERE pin_tier != ''"):
+        add(code, login)
+    return out
+
+
+def _check_used(conn, kept: List[str], today: str, vs: List[dict]) -> None:
+    used = in_use(conn, today)
+    gone = [code for code in used if code not in kept]
+    if gone:
+        names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
+        parts = ["«%s» — %s" % (tier_name(conn, code), ", ".join(names.get(x, x) for x in used[code])) for code in gone]
+        raise ProgramError("Уровень стоит у клиентов: сначала смените уровень у клиентов (карточка клиента → «Программа»): %s." % "; ".join(parts),
+                           "drop_" + gone[0])
+
+
+def save_settings(conn, form, now: str, author: str, today: Optional[str] = None) -> bool:
+    """Saves the switch (not versioned) and, when the levels, «первый месяц» or the guard differ from the latest version, a new version
+    «Действует с» (form «valid_from»). The journal gets «было → стало». False: nothing changed."""
+    today = str(today or now)[:10]
+    saved = _raw(conn)
+    was_on = bool(saved.get("on", DEFAULTS["on"]))
+    vs = versions(conn)
+    base = latest(conn, vs)
+    new = clean_settings(form, base, vs)
+    day = _from_day(form.get("valid_from"), today) if "valid_from" in form else ""
+    on = form.get("on") == "1"
+    changed_levels = any(new[k] != base[k] for k in VERSIONED)
+    if not changed_levels and on == was_on:
         return False
-    conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (SETTINGS_KEY, json.dumps(new, ensure_ascii=False)))
-    if new["on"] and not was["on"]:                          # the program starts acting now for every client with «Продаёт»
+    if changed_levels:
+        if str(base.get("from") or "") > day:
+            raise ProgramError("Уже запланирована версия с %s: новая — не раньше этой даты (или сначала отмените запланированную)."
+                               % _ru_day(base["from"]), "valid_from")
+        _check_used(conn, codes(new), today, vs)
+        version = dict(new, id=max(int(v.get("id") or 0) for v in vs) + 1, at=now, by=author, undone="", **{"from": day})
+        store.set_state(conn, VERSIONS_KEY, json.dumps({"versions": vs + [version]}, ensure_ascii=False))   # the old value: the first version
+    if on != was_on:
+        conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (SETTINGS_KEY, json.dumps(dict(saved, on=on), ensure_ascii=False)))
+    s = settings(conn, now[:10])
+    if on and not was_on:                                    # the program starts acting now for every client with «Продаёт»
         for login in sellers(conn):
-            _start(conn, login, new, now, author)
-    store.write_audit(conn, now, author, "b2b_program_settings", {"was": was, "now": new})       # commits
+            _start(conn, login, s, now, author)
+    was = dict({k: base[k] for k in VERSIONED}, on=was_on, hand_bonus=saved.get("hand_bonus", DEFAULTS["hand_bonus"]))
+    store.write_audit(conn, now, author, "b2b_program_settings",
+                      {"was": was, "now": dict(new if changed_levels else {k: base[k] for k in VERSIONED}, on=on, hand_bonus=was["hand_bonus"]),
+                       "from": day if changed_levels else None})       # commits
     return True
+
+
+def set_on(conn, on: bool, now: str, author: str) -> bool:
+    """The switch of the section alone («Модули»): the levels are not touched."""
+    return save_settings(conn, dict(_form_of(latest(conn)), on="1" if on else ""), now, author)
+
+
+def _form_of(v: dict) -> dict:
+    form = {"first": v["first"], "guard_pct": "%g" % float(v["guard_pct"])}
+    for t in v["tiers"]:
+        form.update({"name_" + t["code"]: t["name"], "pct_" + t["code"]: "%g" % float(t["pct"]), "from_" + t["code"]: str(int(t["from"])),
+                     "orders_" + t["code"]: str(int(t["orders"]))})
+    return form
+
+
+def undoable(conn, today: str, vs: Optional[List[dict]] = None) -> Optional[dict]:
+    """The version «Отменить» acts on: the last saved one (live) that is not in force yet or came in force today; never the only one."""
+    vs = vs if vs is not None else versions(conn)
+    live = [v for v in vs if not v.get("undone")]
+    if len(live) < 2:
+        return None
+    last = max(live, key=lambda v: int(v.get("id") or 0))
+    return last if str(last.get("from") or "") >= today else None
+
+
+def undo_version(conn, version_id, now: str, author: str, today: Optional[str] = None) -> dict:
+    """«Отменить» the last version (undoable): marked undone, kept in the history; the version before it acts again. A level a client
+    has now must stay; the journal keeps «было → станет»."""
+    today = str(today or now)[:10]
+    vs = versions(conn)
+    found = undoable(conn, today, vs)
+    if found is None or str(found["id"]) != str(version_id):
+        raise ProgramError("Отменить можно только последнюю версию, которая ещё не вступила в силу или вступила сегодня. "
+                           "Чтобы изменить уровни, сохраните новую версию.", "undo")
+    rest = [v for v in vs if v is not found]
+    after = version_on(conn, today, rest)
+    kept = set(codes(after))
+    for v in _live(rest):
+        if str(v.get("from") or "") > today:
+            kept |= set(codes(v))
+    _check_used(conn, list(kept), today, rest)
+    found["undone"], found["undone_by"] = now, author
+    store.set_state(conn, VERSIONS_KEY, json.dumps({"versions": vs}, ensure_ascii=False))
+    store.write_audit(conn, now, author, "b2b_program_settings_undo",
+                      {"id": found["id"], "from": found.get("from") or "", "was": {k: found[k] for k in VERSIONED},
+                       "now": {k: after[k] for k in VERSIONED}})
+    return found
+
+
+def _tier_text(t: dict, bottom: bool) -> str:
+    return "%s%s, скидка %s %%" % (t["name"], "" if bottom else " (от %d зак. или %d шин)" % (int(t["orders"]), int(t["from"])), "%g" % float(t["pct"]))
+
+
+def diff(was: Optional[dict], now: dict) -> List[str]:
+    """«было → стало» of two versions in words."""
+    if was is None:
+        return ["начальные настройки: " + "; ".join(_tier_text(t, i == 0) for i, t in enumerate(now["tiers"]))]
+    out = []
+    old = {t["code"]: t for t in was["tiers"]}
+    new = {t["code"]: t for t in now["tiers"]}
+    for i, t in enumerate(now["tiers"]):
+        o = old.get(t["code"])
+        if o is None:
+            out.append("добавлен уровень " + _tier_text(t, i == 0))
+            continue
+        parts = []
+        if o["name"] != t["name"]:
+            parts.append("название «%s» → «%s»" % (o["name"], t["name"]))
+        if int(o["orders"]) != int(t["orders"]):
+            parts.append("заказов от %d → %d" % (int(o["orders"]), int(t["orders"])))
+        if int(o["from"]) != int(t["from"]):
+            parts.append("шин от %d → %d" % (int(o["from"]), int(t["from"])))
+        if float(o["pct"]) != float(t["pct"]):
+            parts.append("скидка %g → %g %%" % (float(o["pct"]), float(t["pct"])))
+        if parts:
+            out.append("«%s»: %s" % (t["name"], ", ".join(parts)))
+    for t in was["tiers"]:
+        if t["code"] not in new:
+            out.append("удалён уровень «%s»" % t["name"])
+    if was["first"] != now["first"]:
+        name = lambda v, c: next((t["name"] for t in v["tiers"] if t["code"] == c), c)     # noqa: E731
+        out.append("первый месяц «%s» → «%s»" % (name(was, was["first"]), name(now, now["first"])))
+    if float(was["guard_pct"]) != float(now["guard_pct"]):
+        out.append("предохранитель %g → %g %%" % (float(was["guard_pct"]), float(now["guard_pct"])))
+    return out or ["без изменений"]
+
+
+def history_view(conn, today: Optional[str] = None) -> dict:
+    """«История изменений уровней»: the versions, the newest first, each with its state (current / future / old / undone), «было → стало»
+    against the version that acted before it, and whether «Отменить» acts on it."""
+    today = str(today or _today())[:10]
+    vs = versions(conn)
+    current = version_on(conn, today, vs)
+    undo = undoable(conn, today, vs)
+    rows = []
+    for v in sorted(vs, key=lambda v: int(v.get("id") or 0), reverse=True):
+        before = [x for x in _live([x for x in vs if int(x.get("id") or 0) < int(v.get("id") or 0)])
+                  if str(x.get("from") or "") <= str(v.get("from") or "")]
+        prev = before[-1] if before else None
+        state = ("undone" if v.get("undone") else "future" if str(v.get("from") or "") > today else "current" if v is current else "old")
+        rows.append(dict(v, state=state, changes=diff(prev, v), can_undo=undo is v,
+                         back=diff(v, prev) if prev is not None else []))
+    return {"rows": rows, "current": current, "latest": latest(conn, vs), "planned": latest(conn, vs) is not current}
 
 
 def _start(conn, login: str, s: dict, now: str, author: str) -> None:
@@ -176,7 +477,7 @@ def set_models(conn, login: str, form, now: str, author: str) -> bool:
                  "ON CONFLICT (login) DO UPDATE SET sells = excluded.sells, issues = excluded.issues, hands = excluded.hands, "
                  "sells_since = excluded.sells_since, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                  (login, int(new["sells"]), int(new["issues"]), int(new["hands"]), since, now, author))
-    s = settings(conn)
+    s = settings(conn, now[:10])
     if new["sells"] and s["on"]:
         _start(conn, login, s, now, author)
     store.write_audit(conn, now, author, "b2b_program_models", {"login": login, "was": {k: was[k] for k in new}, "now": new})
@@ -253,7 +554,7 @@ def bought(conn, login: str, month: str) -> int:
 
 def tier_by_count(s: dict, count: int, orders_n: int = 0) -> str:
     """The highest level reached by the tyres OR by the orders of a month (the owner 2026-12-08)."""
-    code = CODES[0]
+    code = s["tiers"][0]["code"]
     for t in s["tiers"]:
         need_orders = int(t.get("orders") or 0)
         if count >= int(t["from"]) or (need_orders and orders_n >= need_orders):
@@ -263,9 +564,10 @@ def tier_by_count(s: dict, count: int, orders_n: int = 0) -> str:
 
 def step(s: dict, was: str, count: int, orders_n: int = 0) -> str:
     """The level of the next month: by the tyres or the orders bought; up any number of steps, down one step at most."""
-    got = CODES.index(tier_by_count(s, count, orders_n))
-    before = CODES.index(was) if was in CODES else 0
-    return CODES[got] if got >= before else CODES[max(got, before - 1)]
+    order = codes(s)
+    got = order.index(tier_by_count(s, count, orders_n))
+    before = order.index(was) if was in order else 0          # a level removed since: as the lowest (it never drops below what it got)
+    return order[got] if got >= before else order[max(got, before - 1)]
 
 
 def _stored(conn, login: str, month: str) -> Optional[dict]:
@@ -283,7 +585,9 @@ def _first_month(conn, login: str) -> Optional[str]:
 
 
 def _computed(conn, login: str, month: str, s: dict) -> dict:
-    """The level of the month by the rule (its own stored row not looked at): the first month or the step from the month before."""
+    """The level of the month by the rule (its own stored row not looked at): the first month or the step from the month before — by the
+    version of the levels in force on the month's 1st (`s` is not used for the rule since the versions, 2026-12-25)."""
+    s = settings(conn, month + "-01")
     first = _first_month(conn, login)
     if first is None and not models(conn, login)["sells"]:     # a client without «Продаёт»: its level by the month before, no history
         orders_n, count = counts(conn, login, prev_month(month))
@@ -300,7 +604,7 @@ def _computed(conn, login: str, month: str, s: dict) -> dict:
 def pin_of(conn, login: str) -> Optional[dict]:
     """The level the administrator pinned to the client («закрепить», a priority over the recount) or None."""
     row = conn.execute("SELECT pin_tier, pin_since, pin_reason FROM b2b_program_client WHERE login = ?", (users.normalize(login),)).fetchone()
-    if not row or row[0] not in CODES:
+    if not row or not row[0]:
         return None
     return {"code": row[0], "since": row[1], "reason": row[2]}
 
@@ -320,7 +624,7 @@ def tier_of(conn, login: str, month: str, s: Optional[dict] = None) -> dict:
     s = s or settings(conn)
     login = users.normalize(login)
     found = _pinned(conn, login, month) or _stored(conn, login, month) or _computed(conn, login, month, s)
-    return dict(found, name=tier_info(s, found["code"])["name"], pct=float(tier_info(s, found["code"])["pct"]))
+    return dict(found, name=tier_name(conn, found["code"], s), pct=float(tier_info(s, found["code"])["pct"]))
 
 
 def recount(conn, month: str, now: str, apply: bool = True) -> List[dict]:
@@ -348,7 +652,7 @@ def recount(conn, month: str, now: str, apply: bool = True) -> List[dict]:
 def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: str) -> None:
     """The office sets the client's level of the month by hand; the reason is needed. The journal: b2b_program_tier."""
     login = users.normalize(login)
-    if code not in CODES:
+    if code not in codes(settings(conn, now[:10])):
         raise ProgramError("Выберите уровень.", "tier")
     reason = " ".join(str(reason or "").split())[:REASON_MAX]
     if not reason:
@@ -360,7 +664,8 @@ def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: 
     conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
                  "VALUES (?, ?, 'bought', ?, ?, ?, 'manual', ?, ?, ?)",
                  (login, month, code, was.get("count", 0), was.get("orders", 0), reason, now, author))
-    store.write_audit(conn, now, author, "b2b_program_tier", {"login": login, "month": month, "was": was["code"], "now": code, "reason": reason})
+    store.write_audit(conn, now, author, "b2b_program_tier", {"login": login, "month": month, "was": was["code"], "now": code, "reason": reason,
+                                                              "was_name": tier_name(conn, was["code"], s), "now_name": tier_name(conn, code, s)})
 
 
 def set_pin(conn, login: str, code: str, reason, month: str, now: str, author: str) -> bool:
@@ -371,7 +676,7 @@ def set_pin(conn, login: str, code: str, reason, month: str, now: str, author: s
     reason = " ".join(str(reason or "").split())[:REASON_MAX]
     was = pin_of(conn, login)
     if code:
-        if code not in CODES:
+        if code not in codes(settings(conn, now[:10])):
             raise ProgramError("Выберите уровень.", "pin")
         if not reason:
             raise ProgramError("Напишите причину: она попадёт в журнал.", "pin_reason")
@@ -391,17 +696,18 @@ def set_pin(conn, login: str, code: str, reason, month: str, now: str, author: s
         conn.execute("UPDATE b2b_program_client SET pin_tier = '', pin_since = '', pin_reason = '', updated_at = ?, updated_by = ? WHERE login = ?",
                      (now, author, login))
     store.write_audit(conn, now, author, "b2b_program_pin", {"login": login, "month": month, "was": was["code"] if was else "",
-                                                             "now": code, "reason": reason})
+                                                             "now": code, "reason": reason, "was_name": tier_name(conn, was["code"]) if was else "",
+                                                             "now_name": tier_name(conn, code) if code else ""})
     return True
 
 
 START_REASON = "задан при создании клиента"
 
 
-def clean_start(form) -> Tuple[str, bool]:
+def clean_start(form, conn=None) -> Tuple[str, bool]:
     """«Уровень B2B» of «Новый клиент»: ('' — авто по объёму, or a level's code; pinned). Raises ProgramError."""
     code = str(form.get("tier") or "")
-    if code and code not in CODES:
+    if code and code not in (codes(settings(conn)) if conn is not None else CODES):
         raise ProgramError("Уровень: выберите из списка.", "tier")
     return code, bool(code) and form.get("pin") == "1"
 
@@ -427,19 +733,21 @@ def history(conn, login: str, limit: int = 24) -> List[dict]:
 def progress(conn, login: str, today: str, s: Optional[dict] = None) -> dict:
     """«Ваш уровень»: the level of this month, the tyres bought in it so far, the level they give next month and how many tyres are left
     to the next one (bought only; the issued ones come with «Выдаёт»)."""
-    s = s or settings(conn)
+    s = s or settings(conn, today)
     month = month_of(today)
     now = tier_of(conn, login, month, s)
     orders_n, count = counts(conn, login, month)
+    s = settings(conn, next_month(month) + "-01")            # the next month's level and its goals: by the version of its 1st
     nxt = now["code"] if now.get("pinned") else step(s, now["code"], count, orders_n)
     goals = [{"name": t["name"], "code": t["code"], "left": int(t["from"]) - count,
-              "left_orders": max(0, int(t.get("orders") or 0) - orders_n)} for t in s["tiers"][CODES.index(nxt) + 1:]
+              "left_orders": max(0, int(t.get("orders") or 0) - orders_n)} for t in s["tiers"][(codes(s).index(nxt) if nxt in codes(s) else -1) + 1:]
              if not now.get("pinned")]                                  # a pinned level: the recount does not change it, no goals
     upper = goals[0] if goals else None
     top = int(tier_info(s, upper["code"])["from"]) if upper else 0
     top_orders = int(tier_info(s, upper["code"]).get("orders") or 0) if upper else 0
     bar = max(round(100 * count / top) if top else 0, round(100 * orders_n / top_orders) if top_orders else 0) if upper else 100
-    return {"month": month, "tier": now, "bought": count, "orders": orders_n, "next": tier_info(s, nxt), "next_month": next_month(month),
+    nxt_info = tier_info(s, nxt) if nxt in codes(s) else {"code": nxt, "name": tier_name(conn, nxt), "from": 0, "orders": 0, "pct": now["pct"]}
+    return {"month": month, "tier": now, "bought": count, "orders": orders_n, "next": nxt_info, "next_month": next_month(month),
             "goals": goals, "upper": upper, "left": upper["left"] if upper else 0, "pinned": bool(now.get("pinned")),
             "bar": min(100, bar),
             "issued": None}                                            # «Выдаёт»: the next PR
@@ -581,7 +889,7 @@ class Pricer:
 def below_floor(conn, offers, today: str, limit: int = 50) -> dict:
     """«B2B → Программы»: the positions with stock a partner of «Продаёт» is not shown because our Avito price is below the floor (the
     purchase or the guard): {"count", "rows": [{name, rec, floor, mim}] (the first `limit`)}. The floor does not depend on the level."""
-    s = settings(conn)
+    s = settings(conn, today[:10])
     p = Pricer(pct=0.0, guard_pct=float(s["guard_pct"]), day=today[:10], tier="", _conn=conn)
     rows = []
     for offer in offers:
@@ -598,7 +906,7 @@ def pricer(conn, login: str, today: str) -> Optional[Pricer]:
     """The program's prices for the client now, or None: the program is off or the client does not «Продаёт» (its conditions price it)."""
     if not sells(conn, login):
         return None
-    s = settings(conn)
+    s = settings(conn, today[:10])                           # the client's price: the version in force today
     t = tier_of(conn, login, month_of(today), s)
     from .client_brands import on_set
     return Pricer(pct=t["pct"], guard_pct=float(s["guard_pct"]), day=today[:10], tier=t["code"], _conn=conn, _client_on=on_set(conn, login))
@@ -670,7 +978,7 @@ def month_orders(conn, login: str, month: str) -> dict:
 def clients_table(conn, today: str, check: bool = False) -> List[dict]:
     """«B2B → Программы»: every client with a format ticked — its level, bought this month, the progress, the gain of the month; `check`:
     also the level the rule gives this month from the tyres of the month before («Проверить на прошлом месяце», nothing written)."""
-    s = settings(conn)
+    s = settings(conn, today[:10])
     month = month_of(today)
     names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
     out = []
@@ -683,8 +991,8 @@ def clients_table(conn, today: str, check: bool = False) -> List[dict]:
             row["month"] = month_orders(conn, login, month)
             if check:
                 row["check"] = dict(_computed(conn, login, month, s))
-                row["check"]["name"] = tier_info(s, row["check"]["code"])["name"]
-                row["check"]["was_name"] = tier_info(s, row["check"].get("was") or s["first"])["name"]
+                row["check"]["name"] = tier_name(conn, row["check"]["code"], s)
+                row["check"]["was_name"] = tier_name(conn, row["check"].get("was") or s["first"], s)
         out.append(row)
     return out
 
