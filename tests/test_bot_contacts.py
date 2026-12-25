@@ -80,7 +80,7 @@ def test_a_contact_of_another_person_is_asked_again(tmp_path):
     switch(w, contacts=True)
     to_phone(w, point)
     _d, outs = say(w, {"phone": "+79000000009", "contact_own": False})
-    assert "номер другого человека" in outs[0]["text"] and datas(outs) == ["pc:y", "pc:n"]
+    assert "номер другого человека" in outs[0]["text"] and datas(outs) == ["pc:y", "pc:n", "co:x"]
     assert not conn.execute("SELECT COUNT(*) FROM bot_consent").fetchone()[0]
     _d, outs = say(w, {"data": "pc:n"})
     assert outs[0]["ask_phone"]
