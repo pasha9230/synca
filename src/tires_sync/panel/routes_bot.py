@@ -267,7 +267,7 @@ def register(app) -> None:
         def work():
             conn = store.open_db(app.config["DB_PATH"])          # the schema is the app's already: no migration a message
             try:
-                with lock_of(key):
+                with lock_of(key), app.app_context():                  # a thread has no context of the request: the clock (local_iso), http()
                     job(conn)
             except Exception:                                          # noqa: BLE001 — logged without the address (the secret)
                 conn.rollback()
