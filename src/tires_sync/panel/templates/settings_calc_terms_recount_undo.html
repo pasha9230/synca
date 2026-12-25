@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Отмена пересчёта · Tires Sync{% endblock %}
+{% block content %}
+{% set tab = "calc_terms" %}{% include "_settings_head.html" %}
+{# «Отменить пересчёт» (terms_recount.undo_plan / undo_apply, 2026-12-25): the owner only. The list reads only; «Отменить» writes exactly the
+   list shown (its token); skipped sales stay as they are #}
+<section class="card" data-terms-recount-undo>
+<div class="card-head"><div><h3>Отмена пересчёта от {{ found.at|short_dt }}</h3>
+<span class="sub">Продажи вернутся к прибыли, какая была до пересчёта. Сейчас ничего не записано: проверьте список и нажмите «Отменить пересчёт». После отмены эти продажи снова появятся в «Пересчитать продажи».</span></div></div>
+<div class="card-body stack">
+{% if found.rows %}
+<p><b>Продаж: {{ found.rows|length }}.</b> Прибыль сейчас {{ found.was|money }} → станет {{ found.will|money }} (изменение {{ found.diff|money }}).</p>
+<div class="table-wrap table-x"><table class="table table--plain" data-terms-recount-undo-rows>
+<thead><tr><th>Дата</th><th>Заказ</th><th>Позиция</th><th class="num">Шт</th><th class="num">Сейчас ₽</th><th class="num">Станет ₽</th><th class="num">Разница</th></tr></thead>
+<tbody>{% for r in found.rows %}<tr><td>{{ r.day|day }}</td><td>{{ r.order }}</td><td>{{ r.name }}</td><td class="num">{{ r.pieces }}</td>
+<td class="num">{{ r.was.margin|money }}</td><td class="num"><b>{{ r.will.margin|money }}</b></td><td class="num">{{ r.diff|money }}</td></tr>{% endfor %}</tbody></table></div>
+<form method="post" action="/settings/calc-terms/recount/{{ found.audit_id }}/undo" data-once data-confirm-title="Отменить пересчёт?" data-confirm="Прибыль {{ found.rows|length }} продаж вернётся к прежней: {{ found.was|money }} → {{ found.will|money }}. Запись попадёт в журнал, повторно этот пересчёт отменить будет нельзя." data-confirm-ok="Отменить пересчёт">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ found.token }}"><input type="hidden" name="confirm" value="1">
+<button class="btn btn--primary" style="min-height:44px">Отменить пересчёт ({{ found.rows|length }} продаж)</button></form>
+{% else %}<p class="muted">Вернуть нечего: ни одна продажа этого пересчёта не может вернуться.</p>{% endif %}
+{% if found.skipped %}<h4>Не вернутся ({{ found.skipped|length }})</h4>
+<div class="table-wrap table-x"><table class="table table--plain" data-terms-recount-undo-skipped>
+<thead><tr><th>Заказ</th><th>Позиция</th><th>Почему</th></tr></thead>
+<tbody>{% for s in found.skipped %}<tr><td>{{ s.order }}</td><td>{{ s.name or ("продажа №%s" % s.id) }}</td><td class="small">{{ s.reason }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p><a href="/settings/calc-terms/recount">← Пересчёт продаж</a></p>
+</div></section>
+{% endblock %}

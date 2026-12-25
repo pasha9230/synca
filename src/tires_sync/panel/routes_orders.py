@@ -959,7 +959,7 @@ def register(app) -> None:
                                stages=[] if own_point() else orders.list_stages(conn, funnel), pipelines=pipelines, funnel=funnel,
                                tabs=tabs, funnel_choices=funnel_choices, dots=_dots(conn), rows=rows, total_cards=total, only_stage=only, returning=returning, returning_filters=order_oth.FILTERS,
                                flags=flags, flag_filters={} if own_point() else FLAG_FILTERS, **_b2b_due(conn, flags),
-                               waiting={} if own_point() else engine.waiting_counts(conn), inbox_new=0 if own_point() else manager.new_count(conn),
+                               waiting={} if own_point() else engine.waiting_counts(conn),
                                empty_old=[] if own_point() else order_cleanup.empty_to_delete(conn, local_iso()), empty_sign=order_cleanup.empty_sign)
 
     def board_positions(conn) -> dict:
@@ -1948,6 +1948,7 @@ def register(app) -> None:
             oth_return_seen=",".join("%d:%d" % kv for kv in sorted(order_oth.pieces_here(conn, card).items())) if card["stage"]["code"] in order_oth.RETURNING else "",
             oth_taken={i: dict(t, back=oth_sale.can_untake(conn, card_id, i)) for i, t in oth_sale.taken(conn, card_id).items()},
             buy_auto={i["id"]: orders.auto_purchase(conn, i["id"]) for i in card["items"] if i.get("purchase_manual")} if sees("purchase") else {},
+            sale_marks=orders.sale_mark_preview(conn, card) if sees("purchase") and sees("bonus") and has_right("money") else {},   # «было → станет»: the bonus
             oth_invoice=order_sheet.oth_invoice(conn, card) if own_point() is None else [],             # a point: no WebMIM (the owner 2026-10-30)
             oth_title=order_sheet.mim_title(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else "",     # a purchase of WebMIM first (2026-11-06)
             oth_parts=order_sheet.mim_parts(conn, card) if card["stage"]["code"] == "oth" and own_point() is None else None,   # its title and row (2026-11-07)
@@ -2938,6 +2939,24 @@ def register(app) -> None:
             return purchase_answer(card_id, False, str(err))
         return purchase_answer(card_id, True, "Вернули автоматическую закупку.", item_id)
 
+    @app.route("/orders/<int:card_id>/items/<int:item_id>/sale-mark", methods=["POST"])
+    @login_required
+    def order_item_sale_mark(card_id, item_id):
+        """«Распродажа» of a position on / off (orders.set_sale_mark, the owner 2026-12-25): no bonus of the brand, ЕЖ stays. The same
+        rights as «Закупка»; «было → станет» is in the confirmation of the button."""
+        conn = get_conn()
+        card = card_or_404(conn, card_id)
+        may = has_right("money") and sees("purchase") and sees("bonus")      # its «было → станет» is the bonus of the brand
+        if item_id not in {i["id"] for i in card["items"]} or not may:
+            abort(404 if may else 403)
+        on = request.form.get("on") == "1"
+        try:
+            got = orders.set_sale_mark(conn, item_id, on, local_iso(), author())
+        except orders.OrderError as err:
+            return purchase_answer(card_id, False, str(err))
+        text = ("Отмечено «Распродажа»: без бонуса бренда." if on else "Отметка «Распродажа» снята.") if got["changed"] else "Без изменений"
+        return purchase_answer(card_id, True, text, item_id)
+
     @app.route("/orders/<int:card_id>/items/<int:item_id>/delete", methods=["POST"])
     @login_required
     def order_item_delete(card_id, item_id):
@@ -3594,12 +3613,60 @@ def register(app) -> None:
     @app.route("/orders/inbox")
     @login_required
     def orders_inbox_page():
+        """«Вопросы точек и бота» is removed (the owner 2026-12-25): the points work in their panel, VK is the copy of the events; the
+        failures are in the order's card and «Журнал». An old link opens «Журнал»."""
+        return redirect("/history")
+
+    from .routes_vk import channel as inbox_channel                  # the bot's channel: VK to the points, Avito to the clients
+
+    def _to_point(conn, item, text) -> str:
+        """The bot's answer after «Выполнить» of a doubtful command goes to the point in VK, signed «(бот) »; a point of the panel sees it
+        on its «Рабочее место». What happened, for the flash."""
+        if not (str(item["sender"]).isascii() and str(item["sender"]).isdigit()):          # a line of the panel itself: nobody to write to
+            return ""
+        point = points.panel_point_of(conn, item["sender"])
+        if point is not None:
+            if text:
+                points.add_note(conn, point["id"], "answer", text, local_iso(), asked=item["text"])
+            return "Точка «%s» работает в панели: ответ показан на её «Рабочем месте»." % item["point"]
+        send = inbox_channel(app, conn, local_iso())[0]
+        if send is None:
+            return "В ВК не ушло: ключ сообщества не сохранён (Подключения → ВК). Ответьте точке вручную."
+        try:
+            send(item["sender"], manager.signed(text))
+        except Exception as err:      # noqa: BLE001
+            return "В ВК не ушло: %s Ответьте точке вручную." % err
+        return "Отправлено в ВК точке «%s»." % item["point"]
+
+    @app.route("/orders/disputes/<int:message_id>/confirm", methods=["POST"])
+    @login_required
+    def orders_dispute_confirm(message_id):
+        """«Журнал» → «Спорные команды точек» → «Выполнить» (2026-12-25, was «Входящие»): the command for the order named, with all its
+        checks (manager.confirm); the point hears the bot's answer."""
         conn = get_conn()
-        from .. import vk_callback
-        vk_callback.safe_sweep(conn, now())                           # what a restart of the panel cut off shows here
-        from . import settings_hub
-        return render_template("orders_inbox.html", messages=manager.list_inbox(conn), answers=manager.list_bot_answers(conn),
-                               may_answers=settings_hub.opens("/orders/inbox/answers"))
+        try:
+            item = manager.get_message(conn, message_id)
+            _send, deliver, notify = inbox_channel(app, conn, local_iso())
+            reply = manager.confirm(conn, message_id, request.form.get("order_no"), local_iso(), author(), deliver, notify)
+            closed = conn.execute("SELECT status FROM manager_message WHERE id = ?", (message_id,)).fetchone()
+            if closed and closed[0] == "ignored":                          # «Закрыть» came meanwhile: nothing goes to the point
+                flash(("Выполнено. %s Команду тем временем закрыли: точке ничего не отправлено." % reply).strip())
+            else:
+                flash(("Выполнено. %s %s" % (reply, _to_point(conn, item, reply))).strip())
+        except orders.OrderError as err:
+            flash(str(err))
+        return redirect("/history#disputes")
+
+    @app.route("/orders/disputes/<int:message_id>/dismiss", methods=["POST"])
+    @login_required
+    def orders_dispute_dismiss(message_id):
+        """«Закрыть»: the doubtful command is closed, nothing goes to the point or the client (manager.dismiss)."""
+        try:
+            manager.dismiss(get_conn(), message_id, local_iso(), author())
+            flash("Закрыто. Точке ничего не отправлено.")
+        except orders.OrderError as err:
+            flash(str(err))
+        return redirect("/history#disputes")
 
     @app.route("/orders/inbox/answers")
     @login_required
@@ -3607,68 +3674,6 @@ def register(app) -> None:
         """«Автоответы бота точкам» (the structure step 1, 2026-12-24): moved from «Вопросы точек и бота» to ⚙ «Продажи и клиенты»;
         the forms post to the same addresses with the same rights (common: «setup»)."""
         return render_template("orders_bot_answers.html", answers=manager.list_bot_answers(get_conn()))
-
-    from .routes_vk import channel as inbox_channel                  # the bot's channel: VK to the points, Avito to the clients
-
-    def _to_point(conn, item, text, bot: bool = False) -> str:
-        """The answer goes to the manager in VK; what happened, for the flash. `bot`: the text the panel made (a confirmation), signed «(бот) »
-        (the owner 2026-10-24); the owner's own answer is not."""
-        if not (str(item["sender"]).isascii() and str(item["sender"]).isdigit()):          # a line of the panel itself: nobody to write to
-            return ""
-        point = points.panel_point_of(conn, item["sender"])
-        if point is not None:                                                             # the owner 2026-10-23: never in VK, on «Рабочее место»
-            if text:
-                points.add_note(conn, point["id"], "answer", text, local_iso(), asked=item["text"])
-            return "Точка «%s» работает в панели: ответ показан на её «Рабочем месте», в ВК не отправлен." % item["point"]
-        send = inbox_channel(app, conn, local_iso())[0]
-        if send is None:
-            return "В ВК не ушло: ключ сообщества не сохранён (Подключения → ВК). Отправьте менеджеру вручную."
-        try:
-            send(item["sender"], manager.signed(text) if bot else text)
-        except Exception as err:
-            return "В ВК не ушло: %s Отправьте менеджеру вручную." % err
-        return "Отправлено в ВК точке «%s»." % item["point"]
-
-    @app.route("/orders/inbox/<int:message_id>/answer", methods=["POST"])
-    @login_required
-    def orders_inbox_answer(message_id):
-        conn = get_conn()
-        try:
-            item = manager.get_message(conn, message_id)
-            engine._no_marks(request.form.get("text"))                  # refused before the answer is written: the person still has the question
-            manager.answer(conn, message_id, request.form.get("text"), local_iso())
-            flash(("Ответ записан. " + _to_point(conn, item, str(request.form.get("text")).strip())).strip())
-        except orders.OrderError as err:
-            flash(str(err))
-        return redirect("/orders/inbox")
-
-    @app.route("/orders/inbox/<int:message_id>/dismiss", methods=["POST"])
-    @login_required
-    def orders_inbox_dismiss(message_id):
-        """«Закрыть без ответа»: the line is closed, nothing goes to the point or the client (manager.dismiss)."""
-        try:
-            manager.dismiss(get_conn(), message_id, local_iso(), author())
-            flash("Закрыто без ответа. Точке ничего не отправлено.")
-        except orders.OrderError as err:
-            flash(str(err))
-        return redirect("/orders/inbox")
-
-    @app.route("/orders/inbox/<int:message_id>/confirm", methods=["POST"])
-    @login_required
-    def orders_inbox_confirm(message_id):
-        conn = get_conn()
-        try:
-            item = manager.get_message(conn, message_id)
-            send, deliver, notify = inbox_channel(app, conn, local_iso())
-            reply = manager.confirm(conn, message_id, request.form.get("order_no"), local_iso(), author(), deliver, notify)
-            closed = conn.execute("SELECT status FROM manager_message WHERE id = ?", (message_id,)).fetchone()
-            if closed and closed[0] == "ignored":                          # «Закрыть без ответа» came meanwhile: nothing goes to the point
-                flash(("Подтверждено. %s Сообщение тем временем закрыли без ответа: точке ничего не отправлено." % reply).strip())
-            else:
-                flash(("Подтверждено. %s %s" % (reply, _to_point(conn, item, reply, bot=True))).strip())
-        except orders.OrderError as err:
-            flash(str(err))
-        return redirect("/orders/inbox")
 
     @app.route("/orders/inbox/answers/add", methods=["POST"])
     @login_required

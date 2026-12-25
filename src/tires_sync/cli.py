@@ -3427,6 +3427,14 @@ def _inquiry_look(conn, box, now: str) -> None:
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: оповещения точек не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)
+    try:                                                                         # the copies of the orders' events made by the timers
+        from . import order_vk_copy, vk_send
+        went = order_vk_copy.flush(conn, vk_send.sender_for(conn, box, http=_http()) if box is not None else None, now)
+        if went:
+            print("копии событий заказов в ВК точек: %d" % went)
+    except Exception as err:      # noqa: BLE001
+        conn.rollback()
+        print("предупреждение: копии событий в ВК не отправлены (%s)" % type(err).__name__, file=sys.stderr)
 
 
 def _settle_look(conn, client, account, client_id, client_secret, now: str) -> None:

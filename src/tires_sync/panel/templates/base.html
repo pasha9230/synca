@@ -10,7 +10,7 @@
 {% macro nav_count(k, bar=false) -%}
 {%- if k == "orders" %}{% if nav.b2b_new %}<span class="sb-count sb-count--red" data-nav-b2b title="Новые B2B-заказы: ещё не обработаны">{% if not bar %}B2B {% endif %}{{ nav.b2b_new }}</span>{% endif %}
 {%- elif k == "chats" %}{% if nav.chat_wait %}<span class="sb-count">{{ nav.chat_wait }}</span>{% endif %}{% set mu = msgr_counts().get("all", 0) %}{% if mu %}<span class="sb-count sb-count--red" title="Непрочитанные сообщения точек и B2B-клиентов">{{ mu }}</span>{% endif %}
-{%- elif k in LIVE_HOT %}{% set hn = nav_hot().get(k, 0) %}{% if hn %}<span data-hot="{{ k }}" class="sb-count sb-count--red" title="{{ {'handovers': 'Переданы точками: ещё никто не взял', 'b2b_referrals': 'Передачи B2B-клиентов: новые', 'orders_inbox': 'Новые вопросы точек'}[k] }}">{{ hn }}</span>{% endif %}{# nav_hot (2026-12-24); notify.js keeps them fresh #}
+{%- elif k in LIVE_HOT %}{% set hn = nav_hot().get(k, 0) %}{% if hn %}<span data-hot="{{ k }}" class="sb-count sb-count--red" title="{{ {'handovers': 'Переданы точками: ещё никто не взял', 'b2b_referrals': 'Передачи B2B-клиентов: новые'}[k] }}">{{ hn }}</span>{% endif %}{# nav_hot (2026-12-24); notify.js keeps them fresh #}
 {%- elif k == "b2b" %}{% set b2b_n = b2b_pending() %}{% if b2b_n %}<span class="sb-count sb-count--red" title="Заявки клиентов ждут ответа">{{ b2b_n }}</span>{% endif %}
 {%- elif k == "catalog" %}<span class="sb-count sb-count--pend"{% if bar %} data-pend-hide{% else %} id="navpend"{% endif %} title="Неподтверждённые изменения" data-pend-count{% if not nav.staged %} hidden{% endif %}>{{ nav.staged }}</span>
 {%- elif k == "new" %}{% if nav.new_count %}<span class="sb-count">{{ nav.new_count }}</span>{% endif %}

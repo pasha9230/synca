@@ -101,8 +101,8 @@ def test_arrived_by_an_old_number_while_the_merged_order_is_not_at_the_point_wai
     na = _card(conn, a)["webmim_number"]
     answer = mgr.handle_command(conn, "m4", POINT_VK, "приехал %s" % na, None, NOW)
     assert "часть объединённого" in answer and _card(conn, new)["stage"]["code"] == "moving"
-    text = conn.execute("SELECT text FROM manager_message WHERE message_id = 'm4'").fetchone()[0]
-    assert "приехал заказ %s — это часть объединённого №%s (этап «" % (na, new) in text
+    [item] = mgr.list_disputes(conn)                                                  # «Журнал» → «Спорные команды точек» (2026-12-25)
+    assert "приехал заказ %s — это часть объединённого №%s (этап «" % (na, new) in item["dispute"]
 
 
 def test_returned_by_an_old_number_waits_for_the_owner(tmp_path):
@@ -113,8 +113,8 @@ def test_returned_by_an_old_number_waits_for_the_owner(tmp_path):
     na = _card(conn, a)["webmim_number"]
     answer = mgr.handle_command(conn, "m2", POINT_VK, "возврат %s" % na, None, NOW)         # «вернул», «не выкупил»: the owner confirms
     assert "часть объединённого" in answer and _card(conn, new)["stage"]["code"] == "at_point"
-    text = conn.execute("SELECT text FROM manager_message WHERE message_id = 'm2'").fetchone()[0]
-    assert "заказ %s — это часть объединённого №%s" % (na, new) in text
+    [item] = mgr.list_disputes(conn)
+    assert "заказ %s — это часть объединённого №%s" % (na, new) in item["dispute"]
 
 
 def test_arrived_by_the_merged_orders_own_number_moves_it(tmp_path):

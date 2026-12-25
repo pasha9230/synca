@@ -145,6 +145,9 @@ def _audit_text(entry: dict) -> str:
     if action == "sales_terms_recount":
         return "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %d, прибыль %s → %s ₽" % (
             len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"))
+    if action == "sales_terms_recount_undo":
+        return "Отменён пересчёт продаж (запись журнала №%s): продаж %d, прибыль %s → %s ₽, пропущено %d" % (
+            d.get("audit_id", "?"), len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"), len(d.get("skipped") or []))
     if action == "calc_term_added":
         return "Условия расчёта: %s · %s · %s, поставщик %s %% + ЁЖ %s %%, с %s" % (
             d.get("brand_key", "?"), {"": "все сезоны", "winter": "зима", "summer": "лето", "all": "всесезон"}.get(d.get("season"), "?"),
@@ -346,6 +349,9 @@ def _audit_text(entry: dict) -> str:
     if action == "inquiry_failed":
         return "Обращение не обработано: %s, попыток %s (%s)" % (INQUIRY_EVENTS.get(d.get("event"), d.get("event", "?")), d.get("tries", "?"),
                                                                  d.get("why") or "без причины")
+    if action == "vk_event_copy":                                   # order_vk_copy.save: the switches of the copy in the point's VK
+        from ..order_vk_copy import describe
+        return describe(d)
     if action in ("alert", "notice"):
         return d.get("text", "Сбой").replace("Tires Sync: ", "", 1).replace("\n", " ")
     if action == "staff_note":                                     # critical.note: an order's alert on the person's own bell
@@ -523,9 +529,34 @@ def _program_models(value) -> str:
     return ", ".join(name for key, name in PROGRAM_MODELS if value.get(key)) or "нет"
 
 
+def _tier_word(d: dict, key: str) -> str:
+    """The name of a level in a journal row: the name written with it (a level added in «Программы», 2026-12-25), else the first four."""
+    code = d.get(key)
+    return _q(d.get(key + "_name")) if d.get(key + "_name") else PROGRAM_TIERS.get(code, _q(code))
+
+
+def _program_tiers_text(now: dict) -> str:
+    tiers = " · ".join("%s %s%s+ шин %s %%" % (_q(t.get("name")), ("%s+ зак. или " % _q(t.get("orders"))) if t.get("orders") else "",
+                                               _q(t.get("from")), _q(t.get("pct")))
+                       for t in now.get("tiers") or [] if isinstance(t, dict))
+    first = next((t.get("name") for t in now.get("tiers") or [] if isinstance(t, dict) and t.get("code") == now.get("first")), None)
+    return "%s; первый месяц — %s; предохранитель %s %% от закупки" % (
+        tiers or "?", _q(first) if first else PROGRAM_TIERS.get(now.get("first"), _q(now.get("first"))), _q(now.get("guard_pct")))
+
+
+def _program_undo_text(d: dict) -> str:
+    """«Отменена версия уровней с 01.01.2027; снова действуют: …» of b2b_program.undo_version."""
+    day = str(d.get("from") or "")
+    return "B2B → Программы: отменена версия уровней с %s; снова действуют: %s" % (
+        "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(day) == 10 else "начала", _program_tiers_text(d.get("now") if isinstance(d.get("now"), dict) else {}))
+
+
 def _program_settings_text(d: dict) -> str:
     """«включено; Старт 0+ 2 % · Партнёр 12+ 3 % · …; предохранитель 3 %» of b2b_program.save_settings (the new settings)."""
     now = d.get("now") if isinstance(d.get("now"), dict) else {}
+    day = str(d.get("from") or "")
+    if day:
+        return "%s; уровни с %s.%s.%s: %s" % ("включены" if now.get("on") else "выключены", day[8:10], day[5:7], day[:4], _program_tiers_text(now))
     tiers = " · ".join("%s %s%s+ шин %s %%" % (_q(t.get("name")), ("%s+ зак. или " % _q(t.get("orders"))) if t.get("orders") else "",
                                                _q(t.get("from")), _q(t.get("pct")))
                        for t in now.get("tiers") or [] if isinstance(t, dict))
@@ -719,13 +750,14 @@ _MORE_TEXTS = {
         _q(d.get("login")), _q(d.get("amount")), (" за заказ №%s" % d.get("order")) if d.get("order") else "", _q(d.get("comment"))),
     "b2b_kpi_writeoff_undo": lambda d: "Клиент %s: отменено списание бонуса %s ₽, причина: %s" % (
         _q(d.get("login")), _q(d.get("amount")), _q(d.get("reason"))),
+    "b2b_program_settings_undo": _program_undo_text,
     "b2b_program_models": lambda d: "Клиент %s: форматы %s → %s" % (_q(d.get("login")), _program_models(d.get("was")), _program_models(d.get("now"))),
     "b2b_program_tier": lambda d: "Клиент %s: уровень за %s %s → %s вручную, причина: %s" % (
-        _q(d.get("login")), _q(d.get("month")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))),
+        _q(d.get("login")), _q(d.get("month")), _tier_word(d, "was"), _tier_word(d, "now"),
         _q(d.get("reason"))),
     "b2b_program_pin": lambda d: ("Клиент %s: уровень «%s» закреплён с %s, причина: %s" % (
-        _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
-        "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
+        _q(d.get("login")), _tier_word(d, "now"), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
+        "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), _tier_word(d, "was"), _q(d.get("month")))),
     "b2b_money": lambda d: "Клиент %s: %s %s ₽%s%s" % (
         _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса", "bonus_pay": "оплата бонусом KPI",
                              "pay": "оплата заказа", "refund": "переплата возвращена на баланс"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
@@ -741,7 +773,8 @@ _MORE_TEXTS = {
         "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),
     "b2b_credit_settings": lambda d: "B2B → Лимит долга: %s; %s; считать с %s" % (
         "включён" if (d.get("now") or {}).get("on") else "выключен",
-        ", ".join("%s %s ₽" % (PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
+        ", ".join("%s %s ₽" % (_q((d.get("names") or {}).get(k)) if (d.get("names") or {}).get(k) else PROGRAM_TIERS.get(k, _q(k)), _q(v))
+                  for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
         _q((d.get("now") or {}).get("since"))),
     "b2b_referral_new": lambda d: "Партнёр %s передал клиента %s (передача №%s)" % (_q(d.get("login")), _q(d.get("name")) or "без имени", _q(d.get("referral"))),
     "b2b_referral_closed": lambda d: "Передача №%s партнёра %s: %s" % (
@@ -925,6 +958,9 @@ _MORE_TEXTS = {
     "order_item_purchase": lambda d: ("Заказ №%s: позиция перенесена объединением с закупкой вручную %s (автоматическая была %s)" % (_q(d.get("order")), _rub(d.get("to")), _rub(d.get("from")))
                                       if d.get("source") == "merge" else
                                       "Заказ №%s: закупочная цена позиции %s → %s" % (_q(d.get("order")), _rub(d.get("from")), _rub(d.get("to")))),
+    "order_item_sale_mark": lambda d: "Заказ №%s: %s, прибыль позиции %s → %s" % (
+        _q(d.get("order")), "отмечено «Распродажа» (без бонуса бренда)" if d.get("on") else "снята отметка «Распродажа»", _rub(d.get("было")),
+        _rub(d.get("станет"))),
     "orders_bulk_delete": lambda d: "Удаление разом (новый вид, «Список»): в «Удалённые» %d (№%s), не удалены %s%s" % (
         len(d.get("orders") or []), ", №".join(str(i) for i in (d.get("orders") or [])[:50]) or "—", _q(d.get("refused")),
         "; остановлено: база была занята" if d.get("stopped") else ""),

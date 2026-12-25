@@ -591,13 +591,9 @@ def urgent_rows(conn, now: str, also=()) -> List[dict]:
 
 
 def missing_rows(conn, login: str) -> List[dict]:
-    """«Точка X сообщила о заказе №N (…), его нет в CRM — добавьте» (the owner 2026-10-24) for the people order_notify.missing_order_people
-    names: one row per line of «Входящие» while it waits there."""
-    from . import order_manager, order_notify
-    if login not in order_notify.missing_order_people(conn):
-        return []
-    return [{"id": "inbox-%d" % item["id"], "order_id": None, "chat_row": None, "client": "", "at": item["at"], "author": "", "kind": "inbox",
-             "level": "yellow", "more": 0, "title": "Вопросы точек", "href": "/orders/inbox", "text": item["text"]} for item in order_manager.missing_orders(conn)]
+    """Once «Точка X сообщила о заказе №N, его нет в CRM» from the lines of «Входящие»; the section is removed (the owner 2026-12-25):
+    such a dispute is a note of «Журнал», nothing of it in the bell."""
+    return []
 
 
 HANDOVER_TITLE = "Точка передала клиента"

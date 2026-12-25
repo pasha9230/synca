@@ -28,7 +28,7 @@
 <span class="hint">Уровни и скидки — «<a href="/b2b/programs">B2B → Программы</a>»{% if not program_on %} (сейчас выключены){% endif %}. Скидка действует при «Покупает у нас».</span></label>
 <label class="toggle" style="min-height:44px;align-self:end"><input type="checkbox" name="pin" value="1"{% if v.get('pin') == '1' %} checked{% endif %}> Закрепить уровень (пересчёт 1-го числа его не меняет)</label>
 <label class="field{% if ef == 'limit' %} is-err{% endif %}"><span class="label">Лимит долга, ₽</span><input class="input" name="limit" inputmode="numeric" maxlength="12" placeholder="по уровню" value="{{ v.get('limit', '') }}">
-<span class="hint">Пусто — по уровню из «<a href="/b2b/settings#credit">B2B → Настройки</a>»: {% for t in tiers %}{{ t.name }} {{ credit.limits.get(t.code, 0)|money }}{% if not loop.last %}, {% endif %}{% endfor %}{% if not credit.on %}. Лимит сейчас выключен{% endif %}.</span></label>
+<span class="hint">Пусто — по уровню из «<a href="/b2b/settings#credit">B2B → Настройки</a>»: {% for r in limit_rows %}{{ r.name }} {{ r.sum|money }}{% if not loop.last %}, {% endif %}{% endfor %}{% if not credit.on %}. Лимит сейчас выключен{% endif %}.</span></label>
 </div></fieldset>
 <p class="small muted" style="margin:0">Контакты, статус и «Пункт B2B-партнёра» (вознаграждение) — в карточке после создания; склады и % по брендам — во вкладке «Условия» (по умолчанию — наши % брендов); адреса — во вкладке «Адреса».</p>
 <div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">Создать клиента</button><a class="btn btn--link-gray" href="/b2b">Отмена</a></div>

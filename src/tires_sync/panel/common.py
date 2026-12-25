@@ -271,11 +271,11 @@ OPEN = frozenset({
 SECTION_OF = {}
 for _section, _endpoints in {
     "home": ("index", "analytics_page"),
-    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_add", "order_move",
+    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_sale_mark", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
-               "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_inbox_answer",
-               "orders_inbox_confirm", "orders_inbox_dismiss", "order_item_find", "order_new_page", "order_new", "order_blank", "orders_bulk_page", "orders_bulk_check",
+               "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_dispute_confirm", "orders_dispute_dismiss",
+               "order_item_find", "order_new_page", "order_new", "order_blank", "orders_bulk_page", "orders_bulk_check",
                "orders_bulk_run", "orders_bulk_undo_page", "orders_bulk_undo_run", "orders_cleanup_page", "orders_cleanup_run", "orders_empty_delete", "orders_km_mark_page", "orders_km_mark_run",
                "orders_bulk_tag", "orders_bulk_responsible", "orders_bulk_delete",    # the side panel of «Список» in «Новый вид»
                "deleted_page", "deleted_restore", "orders_webmim_page", "order_webmim_link", "order_webmim_create", "order_webmim_resolve", "order_webmim_cabinet",
@@ -319,7 +319,7 @@ for _section, _endpoints in {
               "connections_webmim_orders", "connections_webmim_orders_check", "connections_oth_storages_refresh", "connections_oth_storages_save",
               "connections_oth_storages_find", "description_page", "description_save", "addresses_page",
               "addresses_save", "addresses_split", "point_rules", "connections_points_page", "connections_points_code", "connections_points_delete",
-              "connections_points_save", "connections_vk_page", "connections_vk", "connections_openai_page", "connections_openai",
+              "connections_points_save", "connections_vk_page", "connections_vk", "connections_vk_copy", "connections_openai_page", "connections_openai",
               "connections_openai_clear", "connections_sheet_page", "connections_sheet", "connections_sheet_check", "connections_sheet_resync",
               "photos_agent_token", "orders_settings_page", "orders_duty", "orders_return_task", "orders_reserve_words",
               "orders_command_delete", "orders_command_add", "orders_default_responsible", "orders_rule_delete", "orders_rule_toggle",
@@ -350,6 +350,7 @@ for _section, _endpoints in {
               "b2b_kpi_page", "b2b_kpi_new_page", "b2b_kpi_create", "b2b_kpi_program_page", "b2b_kpi_save",   # «Программы (KPI)»
               "b2b_kpi_version_undo", "b2b_kpi_give", "b2b_kpi_refuse", "b2b_kpi_award_undo",   # (b2b_kpi, 2026-12-25)
               "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
+              "b2b_program_version_undo",                # «Отменить» a version of the levels (b2b_program, 2026-12-25)
               "b2b_methods_save", "b2b_address_confirm", "b2b_paid_mark", "b2b_cash_received", "b2b_cash_undo",   # «Как работает клиент», «подтверждён», «Ждут оплаты» (2026-12-10)
               "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)
@@ -463,7 +464,7 @@ SECTION_OF.update(ui_new_page="setup",                           # «Новый 
                   as_point_start="self", as_point_stop="self",   # «Работать как …»: check_access lets them by AS_POINT_PAGES
                   as_client_start="self", as_driver_start="self", work_as_page="self")
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
-NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
+NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "order_item_sale_mark": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "orders_km_mark_page": "supplier", "orders_km_mark_run": "supplier", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
          "connections_account_live": "publish", "connections_account_stock": "publish",
@@ -472,7 +473,7 @@ NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "
          "order_oth_agreed": ("supplier", "oth_return"),  # «Согласовано с поставщиком»: the owner, the partner and the operator (2026-12-04)
          "order_oth_unagree": "supplier",                 # «Отменить согласование»: the same people (the lead 2026-10-30)
          "order_oth_buyer": ("supplier", "oth_return"),   # «Есть покупатель — проверить в MIM»: as «Согласовано» (oth_buyer, 2026-12-08)
-         "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "orders_inbox_answer": "send", "orders_inbox_dismiss": "send", "share_new": "send",
+         "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "orders_dispute_confirm": "send", "orders_dispute_dismiss": "send", "share_new": "send",
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")
@@ -554,8 +555,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
 # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
-SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
-NEEDS.update(settings_calc_terms_recount="money")
+SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders",
+                  settings_calc_terms_recount_undo_page="analytics", settings_calc_terms_recount_undo="orders")     # «Отменить пересчёт»
+NEEDS.update(settings_calc_terms_recount="money", settings_calc_terms_recount_undo="money")
 SECTION_OF.update(settings_calc_terms_general="orders", settings_calc_terms_general_undo="orders")   # «ЕЖ для всех товаров» (2026-12-24):
 NEEDS.update(settings_calc_terms_general="money", settings_calc_terms_general_undo="money")             # the owner only, as the recount
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
@@ -576,6 +578,8 @@ SECTION_OF.update(finance_split_page="analytics", finance_split_settings="analyt
                   finance_split_import="orders", finance_split_import_apply="orders", finance_split_import_cancel="orders",
                   finance_advance_save="orders", finance_advance_delete="orders", finance_split_repeats="analytics",
                   finance_split_repeat_choose="orders", finance_split_repeat_undo="orders")      # «Повтор импорта» (2026-12-24)
+SECTION_OF.update(finance_close_page="analytics", finance_close_do="orders")      # «Закрыть период по шагам» (2026-12-25)
+NEEDS.update(finance_close_do="money")
 NEEDS.update(finance_split_repeat_choose="money", finance_split_repeat_undo="money")
 NEEDS.update(finance_split_settings_save="money", finance_split_close="money", finance_split_adjust="money", finance_split_adjust_delete="money",
              finance_split_import="money", finance_split_import_apply="money", finance_split_import_cancel="money", finance_advance_save="money",

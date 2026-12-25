@@ -112,10 +112,11 @@ def _ru(day: str) -> str:
 
 # ---- the programs and their versions ---------------------------------------------------------------------------------------------
 
-def _tiers(conn) -> List[dict]:
-    """The levels as they are set now (b2b_program.settings: the one place; never b2b_program.CODES — the levels may become editable)."""
+def _tiers(conn, day: Optional[str] = None) -> List[dict]:
+    """The levels of the version in force on `day` (today by default), from the lowest by their thresholds (b2b_program.settings: the one
+    place; never fixed codes — the levels are added and removed with «Действует с»)."""
     from . import b2b_program
-    return list(b2b_program.settings(conn)["tiers"])
+    return list(b2b_program.settings(conn, day)["tiers"])
 
 
 def _versions(conn, program_id: int, with_undone: bool = False) -> List[dict]:
@@ -429,7 +430,7 @@ def reward_of(conn, data: dict, got: dict, login: str, period: str) -> dict:
     else:
         month = after[:7]
         out["month"] = month
-        tiers = _tiers(conn)
+        tiers = _tiers(conn, month + "-01")          # «на ступень выше»: the next level by the thresholds of the version of the 1st of the month
         codes = [t["code"] for t in tiers]
         if not b2b_program.models(conn, login)["sells"]:
             out["skip"] = "уровень действует только у клиента «Продаёт»"
@@ -455,15 +456,15 @@ def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
 def _locked(work):
     """`work()` under one write lock (BEGIN IMMEDIATE, as b2b_money): a second press or a second tab waits and then sees what the first
     wrote — the bonus balance never goes below 0, an award is never given twice; a decision already written — a clear refusal, not 500."""
-    from . import b2b_money
+    from . import b2b_money, b2b_program
 
     def run(conn, *args, **kwargs):
         b2b_money._begin(conn)
         try:
             got = work(conn, *args, **kwargs)
-        except b2b_money.MoneyError as exc:
+        except (b2b_money.MoneyError, b2b_program.ProgramError) as exc:
             conn.rollback()
-            raise KpiError(str(exc), exc.field) from exc
+            raise KpiError(str(exc), getattr(exc, "field", "")) from exc
         except sqlite3.IntegrityError as exc:
             conn.rollback()
             raise KpiError("Решение по этому клиенту за период уже записано (второе нажатие или другая вкладка): обновите страницу.") from exc

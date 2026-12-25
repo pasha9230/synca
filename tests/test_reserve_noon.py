@@ -99,7 +99,7 @@ def test_a_reminder_that_did_not_go_is_alerted_as_before(tmp_path):
     tick(conn, DAY + "T12:30:00", deliver, vk)
     [red] = [e for e in orders.list_events(conn, cid) if e["level"] == "red"]
     assert red["text"].startswith("Сообщение клиенту не отправлено («Клиенту: срок резерва истекает»)") and "не заданы ключи" in red["text"]
-    assert [r[0] for r in conn.execute("SELECT text FROM manager_message")][0].startswith("Заказ №5200001: клиенту не отправлено")
+    assert conn.execute("SELECT COUNT(*) FROM manager_message").fetchone()[0] == 0        # «Входящие» removed (2026-12-25): the red record
 
 
 # ---- 2. no answer of the client for 12 hours: «На ОТХ» -----------------------------------------------------------------------------

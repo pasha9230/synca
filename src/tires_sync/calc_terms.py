@@ -415,8 +415,8 @@ def expected_margin(item: dict, terms: Iterable[dict], day: str, pricing: Option
                 pricing if pricing is not None else {})
     if term is None:
         return None
-    from .supplier_sale import is_hand, purchase_of          # a supplier's sale: its price is the purchase, no bonus (the owner 2026-12-10)
-    price, clearance = purchase_of(pricing, item.get("goods_id"), day, price, is_hand(item))    # a hand one beats it (2026-12-12)
+    from .supplier_sale import is_hand, is_marked, purchase_of    # a supplier's sale: its price is the purchase, no bonus (the owner 2026-12-10)
+    price, clearance = purchase_of(pricing, item.get("goods_id"), day, price, is_hand(item), is_marked(item))   # a hand one beats it (2026-12-12)
     purchase = price * qty
     supplier, ezh = (0.0 if clearance else float(term["supplier_counted"])), float(term["our_pct"])
     pct = supplier + ezh

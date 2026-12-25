@@ -538,10 +538,10 @@ def _take_order(conn, card_id, line_id, from_item, now: str, author: str, commit
         raise OthSaleError("Позицию только что изменили (второе нажатие или другая вкладка): ничего не взято. Обновите страницу.")
     cur = conn.execute(
         "INSERT INTO order_item (order_id, goods_id, code, name, brand_key, season, diameter, territory, qty, supplier_price, sale_unit, terms, "
-        "fee_pct, promo_pct, purchase_manual) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+        "fee_pct, promo_pct, purchase_manual, sale_mark) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
         (card_id, line["goods_id"], line["code"] or item["code"], line["name"], line["brand_key"], line["season"], line["diameter"], line["territory"],
          pieces, float(item["supplier_price"]), float(line["sale_unit"]), json.dumps(item["terms"] or {}, ensure_ascii=False), float(line["fee_pct"]),
-         float(line["promo_pct"])))
+         float(line["promo_pct"]), int(item.get("sale_mark") or 0)))       # «Распродажа» goes with the tyre (2026-12-25)
     conn.execute("INSERT INTO order_item_oth (item_id, order_id, from_item, from_order, qty, at, author) VALUES (?,?,?,?,?,?,?)",
                  (cur.lastrowid, card_id, item["id"], old["id"], pieces, now, author))
     orders.add_event(conn, card_id, now, author, "item", "Взято с ОТХ (заказ №%d, %s): %s × %d" % (old["id"], _point_name(source), line["name"], pieces))
@@ -589,10 +589,10 @@ def _take_manual(conn, card: dict, line: dict, source: dict, pieces: int, before
         raise OthSaleError("Позицию только что изменили (второе нажатие или другая вкладка): ничего не взято. Обновите страницу.")
     cur = conn.execute(
         "INSERT INTO order_item (order_id, goods_id, code, name, brand_key, season, diameter, territory, qty, supplier_price, sale_unit, terms, "
-        "fee_pct, promo_pct, purchase_manual) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+        "fee_pct, promo_pct, purchase_manual, sale_mark) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
         (card_id, line["goods_id"], line["code"], line["name"], line["brand_key"], line["season"], line["diameter"], line["territory"],
          pieces, float(line["supplier_price"]), float(line["sale_unit"]), json.dumps(line["terms"] or {}, ensure_ascii=False), float(line["fee_pct"]),
-         float(line["promo_pct"])))
+         float(line["promo_pct"]), int(line.get("sale_mark") or 0)))       # «Распродажа» goes with the tyre (2026-12-25)
     conn.execute("INSERT INTO order_item_oth (item_id, order_id, from_item, from_order, qty, at, author) VALUES (?,?,?,0,?,?,?)",
                  (cur.lastrowid, card_id, -int(source["manual"]), pieces, now, author))
     orders.add_event(conn, card_id, now, author, "item", "Взято с ОТХ (свой остаток, %s): %s × %d" % (_point_name(source), line["name"], pieces))

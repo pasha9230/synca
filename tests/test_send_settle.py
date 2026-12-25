@@ -71,9 +71,7 @@ def test_three_more_402s_end_in_not_sent_with_a_line_of_inbox_and_the_text_to_co
     assert settle(conn, sender, at(400)) == {}                                                   # the end: nothing more by itself
     refusals = [line for line in journal(conn, card) if "402" in line]
     assert len(refusals) == 2 and any("отказал 4 раза подряд" in line for line in refusals)                     # the first refusal and the end, not every try
-    [line] = inbox(conn)
-    assert line.startswith("Заказ №%d: клиенту не отправлено" % card) and "Отправьте вручную" in line
-    assert line.endswith(order_manager.COPY_MARK + "Добрый день")
+    assert inbox(conn) == []                                  # «Входящие» removed (2026-12-25): the red record of the order is the alert
 
 
 def test_the_message_already_in_the_chat_before_a_retry_is_sent_and_not_sent_twice(env):
@@ -144,7 +142,7 @@ def test_a_retry_with_the_sends_switched_off_meanwhile_ends_with_an_alert(env):
     conn.execute("UPDATE account SET chats_send = 0")
     conn.commit()
     assert settle(conn, sender, at(61)) == {"failed": 1} and sender.sent == []
-    assert "отправка ответов выключена" in row(conn)["error"] and len(inbox(conn)) == 1
+    assert "отправка ответов выключена" in row(conn)["error"] and inbox(conn) == []
 
 
 def test_the_first_402_of_a_message_that_goes_by_itself_says_the_system_repeats_it(env):
@@ -462,8 +460,7 @@ def test_another_message_of_ours_after_the_refusal_stops_the_retry(env):
     sender.history = [out("m-hand", "Татьяна, резерв до завтра", created=NOW_TS + 20)]
     assert settle(conn, sender, at(61)) == {"failed": 1} and sender.sent == []
     assert "повтор остановлен" in row(conn)["error"] and row(conn)["text"] == ""
-    [line] = inbox(conn)
-    assert "уже есть другое наше сообщение" in line and "ничего не делайте" in line and order_manager.COPY_MARK not in line
+    assert inbox(conn) == [] and any("уже есть другое наше сообщение" in line for line in journal(conn, card))
 
 
 def test_the_syncs_own_send_of_another_message_does_not_stop_a_retry(env):
@@ -496,8 +493,7 @@ def test_a_retry_not_gone_in_30_minutes_ends_with_an_alert_not_a_late_message(en
     shown = chats.pending_sends(conn, [chat_row], at(31 * 60))
     assert "система не повторила" in shown[0]["say"]
     assert settle(conn, sender, at(31 * 60)) == {"failed": 1} and sender.sent == []
-    [line] = inbox(conn)
-    assert "повторить за 30 минут не удалось" in line and line.endswith(order_manager.COPY_MARK + "Добрый день")
+    assert inbox(conn) == [] and any("клиенту не отправлено" in line for line in journal(conn, card))
 
 
 def test_the_retries_count_from_the_first_refusal_not_from_the_last_try(env):
@@ -664,5 +660,4 @@ def test_a_late_retry_with_another_message_since_asks_to_look_not_to_send_by_han
         chats.send_reply(conn, sender, chat_row, "Добрый день", "tok-1", NOW, "owner")
     sender.history = [out("m-hand", "Здравствуйте, Татьяна", created=NOW_TS + 600)]
     assert settle(conn, sender, at(31 * 60)) == {"failed": 1}
-    [line] = inbox(conn)
-    assert "ничего не делайте" in line and order_manager.COPY_MARK not in line
+    assert inbox(conn) == [] and any("клиенту не отправлено" in line for line in journal(conn, card))
