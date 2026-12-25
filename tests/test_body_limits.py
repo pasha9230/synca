@@ -48,6 +48,8 @@ def upload(client, path, tok, size, field="file", head=PDF, name="чек.pdf", h
 
 
 def test_the_panel_has_a_limit_and_a_given_one_is_kept(tmp_path):
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
     assert make_app(tmp_path / "a").config["MAX_CONTENT_LENGTH"] == 2 * MB
     assert make_app(tmp_path / "b", MAX_CONTENT_LENGTH=5000).config["MAX_CONTENT_LENGTH"] == 5000
 
