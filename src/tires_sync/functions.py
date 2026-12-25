@@ -64,6 +64,7 @@ FUNCS = (
        "analytics", "money", ("money_refund_add", "money_refund_cancel"), owner_only=True, hint="по умолчанию только администратор"),
     _export("export_orders", "Заказы", "заказы", OFFICE_BASES + ("point",)),
     _export("export_km", "Заказы", "Списание КМ"),
+    _export("export_supplier", "Заказы", "адресаты писем поставщику («Работа с поставщиком → Адресаты»)"),
     Fn("price_edit", "Товар и фид", "Правка цен: своя цена, «Массовая правка цен», распродажа поставщика", "catalog", "money", _PRICES,
        requires="see_purchase", hint="только вместе с «Видеть закупку»: на этих страницах видна закупка"),
     _export("export_catalog", "Товар и фид", "каталог и сопоставления"),
@@ -97,13 +98,13 @@ EXPORT_ENDPOINT: Dict[str, str] = {
     "points_analytics_export": "export_payouts", "analytics_export": "export_analytics", "economics_export": "export_analytics",
     "economics_funnel_export": "export_analytics",
     "ads_analytics_export": "export_ads", "reviews_export_file": "export_reviews", "shop_export_file": "export_shop",
-    "shop_orders_export": "export_shop"}
+    "shop_orders_export": "export_shop", "supplier_recipients_export": "export_supplier"}
 
 # the window «Выгрузить» of a page (export_view.window): the section of its export_any.Spec → the function (the first prefix that fits; none overlap)
 SPEC_FN = (("orders", "export_orders"), ("km_", "export_km"), ("catalog", "export_catalog"), ("prices", "export_prices"),
            ("stock", "export_stock"), ("clients", "export_clients"), ("b2b_", "export_b2b"), ("fin_", "export_finance"), ("anl_", "export_analytics"),
            ("dash_", "export_dashboard"), ("payouts", "export_payouts"), ("ads", "export_ads"), ("reviews", "export_reviews"),
-           ("shop_", "export_shop"))
+           ("shop_", "export_shop"), ("mail_recipients", "export_supplier"))
 
 
 def of_spec(section: str) -> Optional[str]:
