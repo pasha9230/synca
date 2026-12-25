@@ -40,7 +40,7 @@ class _Forms(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.forms, self.by_id, self.cur, self.later = [], {}, None, []
-        self.select = self.textarea = self.button = None
+        self.select = self.textarea = self.button = self.option = None
 
     def _owner(self, a):
         if a.get("form"):
@@ -85,8 +85,9 @@ class _Forms(HTMLParser):
             self._add(self._owner(a), "fields", self.select)
         elif tag == "option" and self.select is not None:
             self.select["options"].append(a.get("value", ""))
+            self.option = None if "value" in a else len(self.select["options"]) - 1     # no value: the browser sends the text
             if "selected" in a and self.select["value"] is None:
-                self.select["value"] = self.select["options"][-1]
+                self.select["value"] = len(self.select["options"]) - 1        # an index until the text is known
         elif tag == "textarea" and a.get("name"):
             self.textarea = {"tag": "textarea", "name": a["name"], "value": "", "disabled": "disabled" in a, "readonly": "readonly" in a}
             self._add(self._owner(a), "fields", self.textarea)
@@ -96,14 +97,20 @@ class _Forms(HTMLParser):
             self.textarea["value"] += data
         if self.button is not None:
             self.button["label"] += data.strip() + " "
+        if self.option is not None and self.select is not None:
+            self.select["options"][self.option] += data.strip()
 
     def handle_endtag(self, tag):
         if tag == "form":
             self.cur = None
+        elif tag == "option":
+            self.option = None
         elif tag == "select":
-            if self.select is not None and self.select["value"] is None and self.select["options"]:
-                self.select["value"] = self.select["options"][0]
-            self.select = None
+            if self.select is not None:
+                chosen = self.select["value"]
+                self.select["value"] = (self.select["options"][chosen] if isinstance(chosen, int)
+                                        else self.select["options"][0] if self.select["options"] else None)
+            self.select = self.option = None
         elif tag == "textarea":
             if self.textarea is not None and self.textarea["value"].startswith("\n"):
                 self.textarea["value"] = self.textarea["value"][1:]       # the HTML parser keeps the newline a browser drops
@@ -242,8 +249,8 @@ _CRAWLED = {}
 
 def page_forms(app, role, ids):
     """{(action key, field names): (page url, form)} — one of each form of the role's pages (crawled once per role and base)."""
-    if (id(app), role) in _CRAWLED:
-        return _CRAWLED[(id(app), role)]
+    if (app.config["DB_PATH"], role) in _CRAWLED:
+        return _CRAWLED[(app.config["DB_PATH"], role)]
     client = client_of(app, role, ids)
     found = {}
     for url, _endpoint in addresses(app, ids)[0]:
@@ -258,7 +265,7 @@ def page_forms(app, role, ids):
             if action.startswith(SKIP_ACTIONS):
                 continue
             found.setdefault((key_of(action), tuple(f["name"] for f in form["fields"])), (url, form))
-    _CRAWLED[(id(app), role)] = found
+    _CRAWLED[(app.config["DB_PATH"], role)] = found
     return found
 
 
@@ -298,7 +305,7 @@ def try_forms(app, role, ids, found, only=None):
                     if r.status_code in (301, 302, 303):
                         follow(client, r)
                     again = [f for f in forms_of(follow(client, client.get(url)).get_data(as_text=True))
-                             if key_of(f["action"] or url) == akey and [x["name"] for x in f["fields"]] == [x["name"] for x in form["fields"]]]
+                             if (f["action"] or url) == (form["action"] or url) and [x["name"] for x in f["fields"]] == [x["name"] for x in form["fields"]]]
                     if not again:
                         out.append((akey, name, "gone"))
                         continue
@@ -325,7 +332,10 @@ def test_no_form_falls_whatever_one_field_holds(world, role):
     app, ids = world
     found = page_forms(app, role, ids)
     assert len(found) >= FORMS_AT_LEAST[role], (role, len(found))          # the crawl is real, not a row of redirects to «Вход»
-    broken = [(a, f, o) for a, f, o in try_forms(app, role, ids, found) if o == 500 or str(o).startswith("ERROR")]
+    done = try_forms(app, role, ids, found)
+    broken = [(a, f, o) for a, f, o in done if o == 500 or str(o).startswith("ERROR")]
+    answered = [o for _a, _f, o in done if not isinstance(o, int)]          # 302/200: kept, not kept, gone — not a refusal
+    assert len(answered) >= 0.6 * len(done), (role, len(answered), len(done))   # a broken session/CSRF would answer 400/403 to all
     assert not broken, "role %s:\n" % role + "\n\n".join("%s [%s]: %s" % b for b in broken)
 
 
