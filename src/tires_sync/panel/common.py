@@ -271,7 +271,7 @@ OPEN = frozenset({
 SECTION_OF = {}
 for _section, _endpoints in {
     "home": ("index", "analytics_page"),
-    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_add", "order_move",
+    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_sale_mark", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
                "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_inbox_answer",
@@ -461,7 +461,7 @@ SECTION_OF.update(ui_new_page="setup",                           # «Новый 
                   as_point_start="self", as_point_stop="self",   # «Работать как …»: check_access lets them by AS_POINT_PAGES
                   as_client_start="self", as_driver_start="self", work_as_page="self")
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
-NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
+NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "order_item_sale_mark": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "orders_km_mark_page": "supplier", "orders_km_mark_run": "supplier", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
          "connections_account_live": "publish", "connections_account_stock": "publish",
@@ -552,8 +552,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
 # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
-SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
-NEEDS.update(settings_calc_terms_recount="money")
+SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders",
+                  settings_calc_terms_recount_undo_page="analytics", settings_calc_terms_recount_undo="orders")     # «Отменить пересчёт»
+NEEDS.update(settings_calc_terms_recount="money", settings_calc_terms_recount_undo="money")
 SECTION_OF.update(settings_calc_terms_general="orders", settings_calc_terms_general_undo="orders")   # «ЕЖ для всех товаров» (2026-12-24):
 NEEDS.update(settings_calc_terms_general="money", settings_calc_terms_general_undo="money")             # the owner only, as the recount
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the

@@ -151,6 +151,9 @@ def _audit_text(entry: dict) -> str:
     if action == "sales_terms_recount":
         return "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %d, прибыль %s → %s ₽" % (
             len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"))
+    if action == "sales_terms_recount_undo":
+        return "Отменён пересчёт продаж (запись журнала №%s): продаж %d, прибыль %s → %s ₽, пропущено %d" % (
+            d.get("audit_id", "?"), len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"), len(d.get("skipped") or []))
     if action == "calc_term_added":
         return "Условия расчёта: %s · %s · %s, поставщик %s %% + ЁЖ %s %%, с %s" % (
             d.get("brand_key", "?"), {"": "все сезоны", "winter": "зима", "summer": "лето", "all": "всесезон"}.get(d.get("season"), "?"),
@@ -947,6 +950,9 @@ _MORE_TEXTS = {
     "order_item_purchase": lambda d: ("Заказ №%s: позиция перенесена объединением с закупкой вручную %s (автоматическая была %s)" % (_q(d.get("order")), _rub(d.get("to")), _rub(d.get("from")))
                                       if d.get("source") == "merge" else
                                       "Заказ №%s: закупочная цена позиции %s → %s" % (_q(d.get("order")), _rub(d.get("from")), _rub(d.get("to")))),
+    "order_item_sale_mark": lambda d: "Заказ №%s: %s, прибыль позиции %s → %s" % (
+        _q(d.get("order")), "отмечено «Распродажа» (без бонуса бренда)" if d.get("on") else "снята отметка «Распродажа»", _rub(d.get("было")),
+        _rub(d.get("станет"))),
     "orders_bulk_delete": lambda d: "Удаление разом (новый вид, «Список»): в «Удалённые» %d (№%s), не удалены %s%s" % (
         len(d.get("orders") or []), ", №".join(str(i) for i in (d.get("orders") or [])[:50]) or "—", _q(d.get("refused")),
         "; остановлено: база была занята" if d.get("stopped") else ""),
