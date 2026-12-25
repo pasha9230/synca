@@ -76,7 +76,12 @@ def heat_rows(ch: dict) -> List[dict]:
 
 
 def spec_of(key: str, ch: dict) -> export_any.Spec:
-    return heat_spec(ch) if key == "heat" else TABLES[key][0]
+    if key == "heat":
+        return heat_spec(ch)
+    spec = TABLES[key][0]
+    if key.startswith("trend_") and (ch.get("trend") or {}).get("prev") is False:       # «Не сравнивать»: no column of the period before
+        return export_any.Spec(spec.section, spec.title, [f for f in spec.fields if f.key != "prev_revenue"], filename=spec.filename)
+    return spec
 
 
 def rows_of(key: str, ch: dict) -> List[dict]:
