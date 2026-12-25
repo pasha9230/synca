@@ -20,6 +20,7 @@ switch too. Kept in app_state (one JSON); a change is in the journal of actions 
 from __future__ import annotations
 
 import json
+import re
 from typing import Dict, List, Tuple
 
 from . import store
@@ -46,6 +47,14 @@ FLAGS: Tuple[Tuple[str, str, str], ...] = (
      "Цена комплекта (4 шт) в карточке шины и «с монтажом», если цена монтажа задана ниже; «4 шт» первой кнопкой; после выбора точки — часы "
      "и кнопка «Маршрут»; после «Подтвердить» — что дальше; «заказ на точке» — часы, маршрут, монтаж; после выдачи — один раз совет про болты "
      "и давление; «Не знаю размер» — где посмотреть размер."),
+    ("catalog", "Каталог и поиск",
+     "Меню внизу: «Каталог», «Поиск», «Мои заказы», «Связаться». Каталог кнопками: сезон → ширина → профиль → радиус, на кнопке — число "
+     "вариантов; популярные размеры (список ниже), «Мой прошлый размер». Список по 5 с «Ещё 5», сортировка, фильтры (бренд, шипы, цена, "
+     "наличие на точке), карточка с фото и ценой за 4 шт; кнопки меняют то же сообщение. Поиск словами: размер, бренд (с опечаткой), "
+     "модель. Не нашёл или не понял — честно и сразу кнопки связи."),
+    ("cars", "Подбор по машине",
+     "В каталоге кнопка «Подбор по машине»: марка → модель → заводские размеры. Список машин — «Машины и размеры» (ссылка ниже). "
+     "Работает вместе с «Каталог и поиск»."),
 )
 FLAG_KEYS = tuple(f[0] for f in FLAGS)
 GREETING_SCENARIO = ("Здравствуйте! Подберу шины из наличия и оформлю заказ. Напишите размер, например 205/55 R16 зима, или нажмите "
@@ -84,6 +93,15 @@ TEXTS: Tuple[Tuple[str, str, str], ...] = (
     ("done_tip", "На шаг впереди: после выдачи (один раз)",
      "Через несколько десятков километров проверьте затяжку болтов. Давление смотрите на табличке в проёме двери."),
     ("size_help", "На шаг впереди: «Не знаю размер»", "Размер написан на боковине шины, например 205/55 R16. Напишите его сюда."),
+    ("cat_greet", "Каталог: приветствие",
+     "Здравствуйте! Помогу подобрать шины из наличия и оформить заказ. Нажмите «Каталог» внизу или напишите размер, бренд или модель, "
+     "например «nokian 205/55 16 шипы»."),
+    ("cat_season", "Каталог: первый шаг", "Подбор шин: выберите сезон. На кнопке — сколько вариантов в наличии."),
+    ("cat_search", "Каталог: кнопка «Поиск»", "Напишите размер, бренд или модель, например «205/55 R16», «nokian 205 55 16 шипы»."),
+    ("cat_none", "Каталог: ничего не нашлось", "Такого размера или модели сейчас нет в наличии."),
+    ("cat_unclear", "Каталог: не понял запрос", "Не понял запрос. Напишите размер, например 205/55 R16, бренд или модель, или откройте «Каталог»."),
+    ("cat_help", "Каталог: как связаться (под «нет» и «не понял»)", "Можно оставить заявку или заказать звонок — менеджер поможет подобрать."),
+    ("cat_lead", "Каталог: «Оставить заявку»", "Напишите одним сообщением, что нужно: размер, сезон, машину. Передам менеджеру."),
 )
 TEXT_KEYS = tuple(t[0] for t in TEXTS)
 DEFAULTS = {k: v for k, _l, v in TEXTS}
@@ -152,6 +170,45 @@ def mount_prices(conn) -> Dict[int, int]:
     return out
 
 
+POPULAR_MAX = 12
+PHONE = re.compile(r"^\+?[0-9][0-9 ()\-]{5,22}$")
+LINK_MAX = 300
+
+
+def popular_sizes(conn) -> List[str]:
+    """«Популярные размеры» of the catalog, as the owner wrote them («205/55 R16»); none — no quick buttons."""
+    got = _data(conn).get("popular")
+    return [str(s) for s in got if isinstance(s, str)][:POPULAR_MAX] if isinstance(got, list) else []
+
+
+def shop_phone(conn) -> str:
+    """The phone to call shown under «нет» / «не понял»; '' — not shown."""
+    return str(_data(conn).get("phone") or "")
+
+
+def site_link(conn) -> str:
+    """The link of the request on the site (https); '' — the button is not shown."""
+    link = str(_data(conn).get("link") or "")
+    return link if link.startswith("https://") else ""
+
+
+def _popular_of(raw: str) -> List[str]:
+    from . import bot_parse
+    out = []
+    for line in str(raw or "").replace(",", "\n").replace(";", "\n").splitlines():
+        if not line.strip():
+            continue
+        got = bot_parse.size(line)
+        if not (got.get("width") and got.get("profile") and got.get("diameter")):
+            raise ValueError("Популярные размеры: «%s» — нужен полный размер, например 205/55 R16." % line.strip()[:30])
+        text = "%d/%d R%d" % (got["width"], got["profile"], got["diameter"])
+        if text not in out:
+            out.append(text)
+    if len(out) > POPULAR_MAX:
+        raise ValueError("Популярных размеров — не больше %d." % POPULAR_MAX)
+    return out
+
+
 def money(value) -> str:
     return "{:,}".format(int(value)).replace(",", " ")
 
@@ -195,6 +252,13 @@ def save(conn, form, now: str, author: str) -> List[str]:
         if not price.isdigit() or not 0 < int(price) <= MOUNT_MAX:
             raise ValueError("Цена монтажа R%d: целое число рублей до %s." % (r, money(MOUNT_MAX)))
         new_mount[str(r)] = int(price)
+    new_popular = _popular_of(form.get("popular") or "")
+    new_phone = " ".join(str(form.get("phone") or "").split())
+    if new_phone and not PHONE.match(new_phone):
+        raise ValueError("Телефон для звонка: цифры, например +7 900 000-00-00.")
+    new_link = str(form.get("link") or "").strip()
+    if new_link and (not new_link.startswith("https://") or len(new_link) > LINK_MAX or " " in new_link):
+        raise ValueError("Ссылка на заявку на сайте: адрес, начинающийся с https://.")
     changed, detail = [], {}
     was_on = {k: bool((old.get("on") or {}).get(k)) for k in FLAG_KEYS}
     for key, label, _hint in FLAGS:
@@ -213,6 +277,12 @@ def save(conn, form, now: str, author: str) -> List[str]:
     if old_mount != new_mount:
         changed.append("Цена монтажа комплекта")
         detail["mount"] = {"было": _mount_line(old_mount), "стало": _mount_line(new_mount)}
+    for name, label, before, after in (("popular", "Популярные размеры", ", ".join(popular_sizes(conn)), ", ".join(new_popular)),
+                                       ("phone", "Телефон для звонка", shop_phone(conn), new_phone),
+                                       ("link", "Ссылка на заявку на сайте", str(old.get("link") or ""), new_link)):
+        if before != after:
+            changed.append(label)
+            detail[name] = {"было": before or "—", "стало": after or "—"}
     version = consent_version(conn)
     if any(text(conn, k) != (new_texts.get(k) or DEFAULTS[k]) for k in CONSENT_TEXTS):
         version += 1
@@ -220,6 +290,6 @@ def save(conn, form, now: str, author: str) -> List[str]:
     if not changed:
         return []
     store.set_state(conn, KEY, json.dumps({"on": new_on, "texts": new_texts, "zones": new_zones, "mount": new_mount,
-                                           "consent_version": version}, ensure_ascii=False))
+                                           "consent_version": version, "popular": new_popular, "phone": new_phone, "link": new_link}, ensure_ascii=False))
     store.write_audit(conn, now, author, "bot_setup", detail)
     return changed

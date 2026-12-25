@@ -113,7 +113,8 @@ def register(app) -> None:
             "conn_bots_setup.html", tabs={"active": "bots", "services": reliability.status(conn)}, flags=bot_setup.FLAGS,
             on=bot_setup.flags(conn), texts=bot_setup.TEXTS, values=bot_setup.texts(conn), zones=rows, text_max=bot_setup.TEXT_MAX,
             cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED), mount=bot_setup.mount_prices(conn), radii=bot_setup.MOUNT_RADII,
-            consent_version=bot_setup.consent_version(conn)))
+            consent_version=bot_setup.consent_version(conn), popular="\n".join(bot_setup.popular_sizes(conn)), phone=bot_setup.shop_phone(conn),
+            link=bot_setup.site_link(conn)))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -132,6 +133,46 @@ def register(app) -> None:
         except ValueError as err:
             flash(str(err), "error")
         return redirect("/connections/bots/setup")
+
+    # ---- «Подключения → Боты → Машины и размеры» (bot_cars: «Подбор по машине» of the bot and GET /api/site/v1/cars) ----------------
+
+    @app.route("/connections/bots/cars")
+    @login_required
+    def connections_bots_cars_page():
+        from .. import bot_cars, bot_setup
+        conn = get_conn()
+        resp = make_response(render_template(
+            "conn_bots_cars.html", tabs={"active": "bots", "services": reliability.status(conn)}, rows=bot_cars.all_rows(conn), blank=3,
+            history=bot_cars.history(conn), cars_on=bot_setup.on(conn, "cars"), catalog_on=bot_setup.on(conn, "catalog")))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/connections/bots/cars", methods=["POST"])
+    @login_required
+    def connections_bots_cars():
+        from .. import bot_cars
+        request.max_form_parts = 8 * (bot_cars.ROWS_MAX + 30)          # one field per cell: the table of a few hundred cars fits
+        try:
+            changed = bot_cars.save_form(get_conn(), request.form, local_iso(), author())
+            flash("Сохранено: %s." % ", ".join(changed) if changed else "Изменений нет.")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots/cars")
+
+    @app.route("/connections/bots/cars/import", methods=["POST"])
+    @login_required
+    def connections_bots_cars_import():
+        from .. import bot_cars
+        raw = request.form.get("json", "")
+        upload = request.files.get("file")
+        if upload is not None and upload.filename:
+            raw = upload.read(2 * 1024 * 1024 + 1).decode("utf-8", "replace")
+        try:
+            changed, count = bot_cars.import_json(get_conn(), raw, local_iso(), author(), replace=request.form.get("replace") == "1")
+            flash("Импорт: прочитано %d машин; %s." % (count, ", ".join(changed) if changed else "изменений нет"))
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots/cars")
 
     @app.route("/connections/bots/telegram/token", methods=["POST"])
     @login_required

@@ -24,7 +24,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 MOSCOW_AUDIT = frozenset({
     "delivery_assign", "delivery_remove", "delivery_seen", "delivery_money", "delivery_collect", "delivery_drop", "delivery_expense", "delivery_partial", "b2b_cash_driver",   # «Доставки» и панель водителя (delivery, 2026-12-17): local_iso
     "supplier_mail_template", "supplier_mail_sent", "supplier_returns_schedule", "supplier_returns_draft",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
-    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route", "bot_setup", "bot_ask_sent", "bot_partner_lead", "bot_consent", "bot_forget",   # the bot-seller (bot.py, routes_bot): local_iso
+    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route", "bot_setup", "bot_ask_sent", "bot_partner_lead", "bot_consent", "bot_forget", "bot_cars",   # the bot-seller (bot.py, routes_bot): local_iso
     "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso

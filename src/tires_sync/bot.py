@@ -334,9 +334,24 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
         conn.rollback()
         log.exception("the bot failed on a message")
         out = [{"text": "Не получилось ответить. Попробуйте ещё раз или нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
+    _dress(conn, d, event, out)
     _save(conn, d, now)
     conn.commit()
     return d, out
+
+
+def _dress(conn, d, event, out: List[Out]) -> None:
+    """The catalog on (bot_catalog): the menu under the chat is its own («Каталог», «Поиск», …); a button of the catalog edits the message it
+    was under (the transport gets its id as "edit_id")."""
+    from . import bot_catalog
+    if not bot_catalog.on(conn):
+        return
+    for o in out:
+        if o.get("menu") or o.get("remove_kb"):
+            o["menu_rows"] = bot_catalog.menu_rows(d)
+    mid = event.get("message_id")
+    if mid and out and out[0].get("edit"):
+        out[0]["edit_id"] = str(mid)[:32]
 
 
 def _items(conn, load, now):
@@ -345,7 +360,7 @@ def _items(conn, load, now):
 
 def _reset(state: dict) -> None:
     """A new start: the search and the checkout go, the name the buyer gave and the mark he came with stay."""
-    kept = {k: state[k] for k in ("client_name", "src") if state.get(k)}
+    kept = {k: state[k] for k in ("client_name", "src", "pmark", "last_size") if state.get(k)}
     state.clear()
     state.update(kept)
 
@@ -382,17 +397,25 @@ def _start(conn, d, text, now, load) -> List[Out]:
     if mark and links:
         state["src"] = mark.lower()
     if mark.lower() == "partner" and bot_setup.on(conn, "partners"):
+        state["pmark"] = 1                                  # «Партнёрам» in the menu of the catalog (bot_catalog.menu_rows)
         return bot_partner.start(conn, d)
     if mark and links:
         low = mark.lower()
         if low.startswith("size-"):
             got = bot_parse.size(low[5:].replace("-", " ").replace("_", " "))
             if got.get("width") and got.get("profile"):
+                from . import bot_catalog
+                if bot_catalog.on(conn):                     # the catalog: the steps of that size (the season with its numbers)
+                    state["cat"] = {"q": dict(got, _auto=[]), "f": {}, "off": 0, "view": "q"}
+                    return [{"text": bot_setup.text(conn, "cat_greet"), "menu": True}] + bot_catalog.step(conn, d, _items(conn, load, now))
                 state["q"] = dict(got)
                 state["offset"] = 0
                 return _search(_items(conn, load, now), state, conn=conn)
         if low == "kanal":
             return [{"text": bot_setup.text(conn, "greet_kanal"), "menu": True}]
+    from . import bot_catalog
+    if bot_catalog.on(conn):                                # the greeting with the menu, then the first step of the catalog at once
+        return [{"text": bot_setup.text(conn, "cat_greet"), "menu": True}] + bot_catalog.start(conn, d, _items(conn, load, now))
     return [{"text": GREETING, "menu": True}]
 
 
@@ -449,10 +472,29 @@ def _menu(conn, d, code, now, load) -> List[Out]:
         return _search(_items(conn, load, now), state, conn=conn)
     if code == "orders":
         return bot_order.mine(conn, d)
-    from . import bot_setup
+    from . import bot_catalog, bot_setup
     if bot_setup.on(conn, "ask"):                            # the next text goes to the manager (bot_ask)
         state["ask"] = 1
+    if bot_catalog.on(conn):
+        return bot_catalog.contact(conn, d)
     return [{"text": CONTACT, "buttons": [[("Позвоните мне", "call")]]}]
+
+
+def _cat_menu(conn, d, code, now, load) -> List[Out]:
+    """The menu of the catalog (bot_catalog): «Каталог», «Поиск», «Мои заказы», «Связаться», «Партнёрам»."""
+    from . import bot_catalog, bot_partner, bot_setup
+    state = d["state"]
+    if code in ("cat", "search"):
+        state.pop("co", None)
+    if code == "cat":
+        return bot_catalog.start(conn, d, _items(conn, load, now))
+    if code == "search":
+        return [{"text": bot_setup.text(conn, "cat_search")}]
+    if code == "partner" and state.get("pmark") and bot_setup.on(conn, "partners"):
+        return bot_partner.start(conn, d)
+    if code == "partner":
+        return bot_catalog.start(conn, d, _items(conn, load, now))
+    return _menu(conn, d, code, now, load)
 
 
 COMMANDS = {"/zakazy": "orders", "/vopros": "contact"}
@@ -479,6 +521,11 @@ def _text(conn, d, text, now, load) -> List[Out]:
         return bot_contacts.show_consent(conn, d)
     if bot_setup.on(conn, "ahead") and NO_SIZE.search(text):
         return _no_size(conn)
+    from . import bot_catalog
+    if bot_catalog.on(conn):
+        cat_word = bot_catalog.menu_word(text)
+        if cat_word:
+            return _cat_menu(conn, d, cat_word, now, load)
     word = _menu_word(text) or (COMMANDS.get(text.strip().lower(), "") if bot_setup.on(conn, "faq") or bot_setup.on(conn, "ask") else "")
     if word:
         return _menu(conn, d, word, now, load)
@@ -520,6 +567,8 @@ def _text(conn, d, text, now, load) -> List[Out]:
             d["phone"] = found
             return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(found),
                      "buttons": [[("Позвоните мне", "call")]]}]
+    if bot_catalog.on(conn):                                 # the search in plain words: the list, «нет» with the near ones, «не понял»
+        return bot_catalog.search(conn, d, text, _items(conn, load, now)) or bot_catalog.not_understood(conn, d)
     if not got["size"] and got["season"] is None and got["studs"] is None:
         if bot_setup.on(conn, "ask") and missed + 1 >= 2:    # twice in a row: the next text goes to the manager
             state["ask"] = 1
@@ -555,6 +604,12 @@ def _button(conn, d, data, now, load) -> List[Out]:
     state.pop("miss", None)
     q = state.setdefault("q", {})
     code, _sep, value = data.partition(":")
+    from . import bot_catalog
+    if bot_catalog.on(conn):
+        if code == "c":
+            return bot_catalog.button(conn, d, value, _items(conn, load, now), now)
+        if code in bot_catalog.MENU_CODES or code in ("pick", "new"):
+            return _cat_menu(conn, d, {"pick": "cat", "new": "cat"}.get(code, code), now, load)
     if code in MENU_DATA:
         return _menu(conn, d, code, now, load)
     if code == "new":

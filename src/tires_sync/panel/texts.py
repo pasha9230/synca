@@ -851,6 +851,9 @@ _MORE_TEXTS = {
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
     "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
     "bot_setup": lambda d: "Бот: ответы и заказ — изменены настройки",
+    "bot_cars": lambda d: "Машины и размеры (%s): %s" % ("импорт" if d.get("how") == "import" else "таблица", ", ".join(
+        "%s %d" % (w, len(d[k])) for k, w in (("added", "добавлено"), ("changed", "изменено"), ("removed", "удалено"), ("returned", "возвращено"))
+        if isinstance(d.get(k), list) and d.get(k)) or "без изменений"),
     "bot_ask_sent": lambda d: "Бот: вопросы покупателей переданы менеджеру (%s)" % _q(d.get("questions")),
     "bot_consent": lambda d: "Бот: покупатель дал согласие на обработку данных (диалог №%s, версия текста %s)" % (d.get("dialog", ""), d.get("version", "")),
     "bot_forget": lambda d: "Бот: покупатель просит удалить его данные (диалог №%s) — задача ответственному" % d.get("dialog", ""),

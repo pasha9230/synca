@@ -115,6 +115,17 @@ def _int_arg(name: str, default=None, low: int = 0, high: int = 10 ** 12):
     return int(raw)
 
 
+@api.route("/cars")
+def cars():
+    """«Машины и размеры» of the panel (bot_cars): the cars and their factory sizes for the site's choice by the car."""
+    from .. import bot_cars
+
+    def handle(conn):
+        found = bot_cars.api_list(conn)
+        return jsonify(cars=found, count=len(found))
+    return _get(handle)
+
+
 @api.route("/catalog")
 def catalog():
     def handle(conn):
