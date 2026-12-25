@@ -1467,6 +1467,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "review_ask", "due_at", "TEXT NOT NULL DEFAULT ''")
     _add_column(conn, "order_item", "purchase_manual", "INTEGER NOT NULL DEFAULT 0")   # 1: the purchase was typed by hand, WebMIM does not overwrite it
     _add_column(conn, "order_item", "purchase_auto", "REAL NOT NULL DEFAULT 0")   # the purchase a hand one (purchase_manual 2) replaced: «Вернуть автоматическую»
+    _add_column(conn, "order_item", "sale_mark", "INTEGER NOT NULL DEFAULT 0")   # 1: «Распродажа» marked by hand — no bonus of the brand (the owner 2026-12-25)
     _add_column(conn, "account", "chats_enabled", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "account", "feed_enabled", "INTEGER NOT NULL DEFAULT 1")
     _add_column(conn, "avito_chat", "history_tried_at", "TEXT NOT NULL DEFAULT ''")
@@ -1646,6 +1647,10 @@ def _migrate(conn) -> None:
     # cycles is not a sale). Откат: the code back; the columns stay unread.
     _add_column(conn, "supplier_sale", "stock_seen", "INTEGER NOT NULL DEFAULT -1")
     _add_column(conn, "supplier_sale", "stock_sold", "INTEGER NOT NULL DEFAULT 0")
+    # «Работа с поставщиком → Адресаты» (mail_book, 2026-12-25): what a recipient is for, its point (NULL: all), deleted (hidden, can come back)
+    _add_column(conn, "mail_recipient", "uses", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "mail_recipient", "point_id", "INTEGER")
+    _add_column(conn, "mail_recipient", "deleted", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS driver_expense (expense_id INTEGER PRIMARY KEY, driver TEXT NOT NULL, source TEXT NOT NULL, "
                  "at TEXT NOT NULL, author TEXT NOT NULL)")
     # «Чаты → Точки / Клиенты B2B» in Telegram (messenger_tg.py, the owner 2026-12-17): the notifications sent (a reply to one goes to its

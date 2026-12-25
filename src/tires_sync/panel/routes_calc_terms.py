@@ -91,7 +91,8 @@ def register(app):
     @login_required
     def settings_calc_terms_recount_page():
         _owner()
-        return render_template("settings_calc_terms_recount.html", found=terms_recount.plan(get_conn()))
+        conn = get_conn()
+        return render_template("settings_calc_terms_recount.html", found=terms_recount.plan(conn), recounts=terms_recount.recounts(conn))
 
     @app.route("/settings/calc-terms/recount", methods=["POST"])
     @login_required
@@ -105,6 +106,35 @@ def register(app):
             flash("Пересчитано продаж: %d, прибыль изменилась на %s ₽. Запись в журнале." % (done["changed"], done["diff"]), "ok")
         except ValueError as err:
             flash(str(err), "error")
+        return redirect("/settings/calc-terms/recount")
+
+    # «Отменить пересчёт» (terms_recount.undo_plan / undo_apply, 2026-12-25): the owner only; the preview reads only, the write needs the
+    # token of the very list shown; a recount is undone once
+    @app.route("/settings/calc-terms/recount/<int:audit_id>/undo")
+    @login_required
+    def settings_calc_terms_recount_undo_page(audit_id):
+        _owner()
+        try:
+            found = terms_recount.undo_plan(get_conn(), audit_id)
+        except ValueError as err:
+            flash(str(err), "error")
+            return redirect("/settings/calc-terms/recount")
+        return render_template("settings_calc_terms_recount_undo.html", found=found)
+
+    @app.route("/settings/calc-terms/recount/<int:audit_id>/undo", methods=["POST"])
+    @login_required
+    def settings_calc_terms_recount_undo(audit_id):
+        _owner()
+        if request.form.get("confirm") != "1":
+            flash("Отмена не подтверждена: ничего не записано.", "error")
+            return redirect("/settings/calc-terms/recount/%d/undo" % audit_id)
+        try:
+            done = terms_recount.undo_apply(get_conn(), audit_id, request.form.get("token", ""), local_iso(), author())
+            flash("Пересчёт отменён: продаж %d вернулись к прежней прибыли (изменение %s ₽), пропущено %d. Запись в журнале."
+                  % (done["changed"], done["diff"], done["skipped"]), "ok")
+        except ValueError as err:
+            flash(str(err), "error")
+            return redirect("/settings/calc-terms/recount/%d/undo" % audit_id)
         return redirect("/settings/calc-terms/recount")
 
     @app.route("/settings/calc-terms/add", methods=["POST"])

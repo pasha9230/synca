@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{# «Закрыть период по шагам» (the owner 2026-12-24; close_wizard.py, routes_finance_split): the steps top to bottom, each ✓/✗ with its hint and
+   «Исправить»; «Закрыть период» only when all five are ✓ (the server checks them again). The owner and the partner only. #}
+{% block title %}Закрыть период · Tires Sync{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Закрыть период по шагам<span class="help-q" tabindex="0" data-tip="Проверьте шаги сверху вниз. Кнопка «Закрыть период» включится, когда все пять шагов будут с ✓. Отменить закрытие нельзя.">?</span></h1></div></header>
+{% set ftab = "split" %}{% include "_finance_tabs.html" %}
+{% if done %}
+<section class="card" style="margin-bottom:var(--s-4)" data-close-done><div class="card-body">
+<h2 style="margin-top:0">Период {{ done.start|day }}–{{ done.end|day }} закрыт ✓</h2>
+<p>Что сделать дальше:</p>
+<ol>
+<li><a class="btn btn--primary" style="min-height:44px" href="/finance/split/period/{{ done.id }}/act.xlsx" data-close-act>Скачать акт (.xlsx)</a></li>
+<li style="margin-top:var(--s-3)"><a class="btn btn--secondary" style="min-height:44px" href="/points/payouts" data-close-payouts>Отметить выплаты точкам</a></li>
+<li style="margin-top:var(--s-3)"><a class="btn btn--secondary" style="min-height:44px" href="/finance/money" data-close-partners>Расчёт с партнёрами (Касса и долги)</a></li>
+</ol>
+<p class="small muted">Исправить что-то в закрытом периоде можно только корректировкой следующего периода («Деление прибыли → Корректировки»).</p>
+</div></section>
+{% endif %}
+<form method="get" action="/finance/close#step-match" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-close-form>
+<label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ w.start }}"></label>
+<label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ w.end }}"></label>
+<label class="field"><span class="label">Чистая по вашему расчёту, ₽</span><input class="input" name="mine" value="{{ mine }}" inputmode="decimal" placeholder="например 233 245" maxlength="40" data-close-mine></label>
+<button class="btn btn--primary" style="min-height:44px">Проверить</button>
+</form>
+<section class="card" style="margin-bottom:var(--s-4)" data-close-steps><div class="card-body">
+<ol class="close-steps" style="list-style:none;padding:0;margin:0">
+{% for s in w.steps %}<li id="step-{{ s.key }}" data-step="{{ s.key }}" data-ok="{{ 1 if s.ok else 0 }}" style="padding:var(--s-3) 0;border-bottom:1px solid var(--gray-200,#EAECF0)">
+<strong class="{{ 'text-ok' if s.ok else 'text-err' }}">{{ '✓' if s.ok else '✗' }} {{ loop.index }}. {{ s.title }}</strong>
+{% if s.key == "match" and w.net is not none %}<div class="row" style="gap:var(--s-4);flex-wrap:wrap;margin:var(--s-2) 0" data-close-numbers>
+<span>Чистая в панели: <strong data-close-net>{{ w.net|money }}</strong></span>
+<span>Шин продано: <strong data-close-sold>{{ w.sold }}</strong> шт</span>
+<span>Точкам к выплате: <strong data-close-points>{{ w.points|money }}</strong></span>
+{% if w.mine is not none %}<span>Ваша: <strong>{{ w.mine|money }}</strong></span>{% endif %}</div>{% endif %}
+{% if s.key == "match" and w.diff is not none and not s.ok %}<div class="text-err" style="font-size:1.4em;font-weight:700" data-close-diff>{{ s.text }}</div>
+{% else %}<div class="small">{{ s.text }}</div>{% endif %}
+{% if s.fix and not s.ok %}<a class="btn btn--secondary" style="min-height:44px;margin-top:var(--s-2)" href="{{ s.fix }}" data-step-fix>{{ s.fix_text }}</a>{% endif %}
+</li>{% endfor %}
+</ol>
+{% if not done and can_post("finance_close_do") %}
+<form method="post" action="/finance/close" style="margin-top:var(--s-4)" data-once data-close-submit
+      data-confirm-title="Закрыть период {{ w.start|day }}–{{ w.end|day }}?"
+      data-confirm="Отменить закрытие нельзя. Чистая прибыль {{ w.net|money if w.net is not none else '—' }}, шин {{ w.sold if w.sold is not none else '—' }} шт. Расчёт сохранится как есть, правки периода станут запрещены."
+      data-confirm-ok="Закрыть период" data-confirm-danger>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ w.start }}"><input type="hidden" name="to" value="{{ w.end }}"><input type="hidden" name="mine" value="{{ mine }}">
+<button class="btn btn--primary" style="min-height:44px" {% if not w.ready %}disabled{% endif %} data-close-button>Закрыть период</button>
+{% if not w.ready %}<span class="small muted">Включится, когда все шаги будут с ✓.</span>{% else %}<span class="small muted">Отменить закрытие нельзя.</span>{% endif %}
+</form>{% endif %}
+</div></section>
+<p class="small muted"><a href="/finance/split?from={{ w.start }}&to={{ w.end }}">Подробный расчёт — «Деление прибыли»</a></p>
+{% endblock %}

@@ -40,7 +40,7 @@
 <div><button class="btn btn--primary">Добавить ящик</button></div></form>{% endif %}
 </div></section>
 
-<section class="card" id="people"><div class="card-head"><h3>Адресаты (кому)</h3><span class="sub">Справочник: имя, почта, роль. Выключенный адресат не показывается в выборе.</span></div>
+<section class="card" id="people"><div class="card-head"><h3>Адресаты (кому)</h3><span class="sub">Справочник: имя, почта, роль. Выключенный адресат не показывается в выборе. Для чего и для какой точки, удаление, галочки, история — <a href="/supplier/recipients">«Работа с поставщиком → Адресаты»</a>.</span></div>
 <div class="card-body stack">
 {% for r in people %}{% if edit %}<form method="post" action="/connections/mail/recipients/{{ r.id }}" class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-once data-mail-person="{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Имя</span><input class="input" name="name" maxlength="80" value="{{ r.name }}" required></label>
