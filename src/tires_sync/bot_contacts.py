@@ -45,7 +45,8 @@ def masked(phone: str) -> str:
 
 def has_consent(conn, d: dict) -> bool:
     from . import bot_setup
-    row = conn.execute("SELECT version FROM bot_consent WHERE dialog_id = ? ORDER BY id DESC LIMIT 1", (d["id"],)).fetchone()
+    row = conn.execute("SELECT version FROM bot_consent WHERE dialog_id = ? AND phone = ? ORDER BY id DESC LIMIT 1",   # the consent for this very phone
+                       (d["id"], d.get("phone") or "")).fetchone()
     return row is not None and int(row[0]) == bot_setup.consent_version(conn)
 
 
@@ -110,7 +111,7 @@ def take_phone(conn, d: dict, phone: str, how: str, own, items, now: str) -> Lis
     if own is False:
         co.update(step="foreign", phone_wait=phone)
         return [{"text": _text(conn, "foreign") + "\n" + clients.display(phone), "remove_kb": True,
-                 "buttons": [[("Да, верно", "pc:y"), ("Нет, отправлю свой", "pc:n")]]}]
+                 "buttons": [[("Да, верно", "pc:y"), ("Нет, отправлю свой", "pc:n")], [("Отменить", "co:x")]]}]
     return accept(conn, d, phone, how, items, now)
 
 
@@ -154,6 +155,9 @@ def change_phone(conn, d: dict) -> List[bot.Out]:
 def forget(conn, d: dict, text: str, now: str) -> List[bot.Out]:
     """«Удалите мои данные»: a task «Другое» to each of the people of the requests (the dialog, the phone), the bell; nothing deleted here."""
     from . import critical, site_api, tasks
+    if str(d["state"].get("forget_at") or "")[:10] == now[:10]:     # one request a day per dialog: no spam of the tasks
+        return [{"text": _text(conn, "forget_done"), "menu": True}]
+    d["state"]["forget_at"] = now
     to = bot.recipients(conn)
     client_id = clients._by_phone(conn, d["phone"]) if d["phone"] else None
     where = bot.TRANSPORTS.get(d["transport"], d["transport"])

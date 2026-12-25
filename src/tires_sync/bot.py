@@ -497,6 +497,9 @@ def _text(conn, d, text, now, load) -> List[Out]:
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
     if step == "name" and not bot_parse.size(text):
         return bot_order.take_name(conn, d, text, _items(conn, load, now))
+    if step in ("foreign", "known") and bot_parse.is_phone(text):    # a typed number instead of the buttons: as on «phone»
+        co.pop("phone_wait", None)
+        step = co["step"] = "phone"
     if step == "phone" and (bot_parse.is_phone(text) or not bot_parse.size(text)):
         return bot_order.take_phone(conn, d, clients.normalize(text) if bot_parse.is_phone(text) else "", _items(conn, load, now), how="typed",
                                     now=now)
@@ -628,7 +631,8 @@ def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
 
 def _phone(conn, d, phone, now, load) -> List[Out]:
     from . import bot_order
-    if (d["state"].get("co") or {}).get("step") == "phone":
+    if (d["state"].get("co") or {}).get("step") in ("phone", "foreign", "known"):   # a contact on «номер другого человека?» / «всё верно?» — as on «phone»
+        d["state"]["co"].pop("phone_wait", None)
         return bot_order.take_phone(conn, d, phone, _items(conn, load, now), how="contact", own=d.get("contact_own"), now=now)
     if not phone:
         return [{"text": "Не похоже на номер телефона. " + ASK_PHONE, "ask_phone": True}]
