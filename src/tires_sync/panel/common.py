@@ -622,6 +622,10 @@ SECTION_OF.update(supplier_work_page="orders", supplier_returns_page="orders", s
 NEEDS.update(supplier_returns_schedule="supplier", supplier_returns_draft="supplier", supplier_returns_send="supplier",
              supplier_returns_drop="supplier", supplier_returns_agree="supplier", supplier_returns_taken="supplier",
              supplier_mail_template_new="supplier", supplier_mail_template_delete="supplier")
+# «Работа с поставщиком → Адресаты» (mail_book, the owner 2026-12-25): the same office people as «Возвраты»
+SECTION_OF.update(supplier_recipients_page="orders", supplier_recipients_export="orders", supplier_recipient_add="orders",
+                  supplier_recipient_save="orders", supplier_recipients_bulk="orders")
+NEEDS.update(supplier_recipient_add="supplier", supplier_recipient_save="supplier", supplier_recipients_bulk="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

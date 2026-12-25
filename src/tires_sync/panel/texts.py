@@ -989,7 +989,8 @@ _MORE_TEXTS = {
         "sender_add": "добавлен ящик %s", "sender_save": "ящик %s изменён", "sender_on": "ящик %s включён", "sender_off": "ящик %s выключен",
         "sender_password_removed": "у ящика %s удалён пароль приложения"}.get(d.get("do"), "") % _q(d.get("address"))
         if str(d.get("do", "")).startswith("sender") else {
-        "recipient_save": "адресат %s сохранён", "recipient_on": "адресат %s включён", "recipient_off": "адресат %s выключен"}.get(
+        "recipient_save": "адресат %s сохранён", "recipient_on": "адресат %s включён", "recipient_off": "адресат %s выключен",
+        "recipient_add": "добавлен адресат %s", "recipient_delete": "адресат %s удалён", "recipient_restore": "адресат %s возвращён"}.get(
             d.get("do"), "") % _q("%s <%s>" % (d.get("name"), d.get("email"))) if str(d.get("do", "")).startswith("recipient")
         else "по умолчанию для «%s» изменено" % _q(d.get("purpose"))),
     "delivery_assign": lambda d: "Доставки: в рейс водителю %s на %s — заказы %s" % (_q(d.get("driver")), d.get("day", ""),
