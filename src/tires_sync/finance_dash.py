@@ -749,9 +749,9 @@ def _terms_of_orders(conn, start: str, end: str) -> List[Tuple[int, dict]]:
         part = ids[i:i + 500]
         cards = {r[0]: dict(zip(names, r)) for r in conn.execute("SELECT %s FROM order_card WHERE id IN (%s)" % (", ".join(names), ",".join("?" * len(part))), part)}
         items: Dict[int, List[dict]] = {}
-        for row in conn.execute("SELECT order_id, brand_key, season, diameter, qty, supplier_price FROM order_item WHERE order_id IN (%s)"
-                                % ",".join("?" * len(part)), part):
-            items.setdefault(row[0], []).append(dict(zip(("brand_key", "season", "diameter", "qty", "supplier_price"), row[1:])))
+        cols = ("brand_key", "season", "diameter", "qty", "supplier_price", "goods_id", "purchase_manual", "sale_mark")   # the sale and «Распродажа» too
+        for row in conn.execute("SELECT order_id, %s FROM order_item WHERE order_id IN (%s)" % (", ".join(cols), ",".join("?" * len(part))), part):
+            items.setdefault(row[0], []).append(dict(zip(cols, row[1:])))
         for oid, card in sorted(cards.items()):
             got = calc_terms.order_margin(items.get(oid, []), terms, calc_terms.order_day(conn, card), pricing)
             if got is not None:

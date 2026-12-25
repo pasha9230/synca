@@ -12,7 +12,7 @@ from test_order_purchase import card_html, items, new_order
 from test_order_window import setup
 from test_roles import person
 from panel_helpers import post
-from tires_sync import orders, supplier_sale
+from tires_sync import calc_terms, orders, supplier_sale
 
 
 def test_the_rule_a_marked_position_has_no_bonus_and_keeps_its_purchase_and_ezh():
@@ -100,3 +100,22 @@ def test_the_card_button_confirms_was_and_will_and_the_right_is_money(tmp_path, 
     assert "sale-mark" not in card_html(chats, cid)
     r = chats.post("/orders/%d/items/%d/sale-mark" % (cid, item["id"]), data={"csrf": "tok", "on": "0"})
     assert r.status_code == 403 and items(conn, cid)["100"]["sale_mark"] == 1
+
+
+def test_the_mark_goes_with_the_tyre_on_a_merge_and_the_dashboard_line_reads_it(tmp_path, monkeypatch):
+    """Ревью #384: объединение заказов переносит позицию со своей отметкой; строка «по Условиям расчёта» Дашборда её видит."""
+    from tires_sync import finance_dash, order_merge
+    conn = order_db(tmp_path)
+    a, b = order(conn), order(conn)
+    orders.update_card(conn, b, {"point_id": str(orders.get_card(conn, a)["point"]["id"])}, NOW, "owner")   # one point: a merge needs it
+    item = orders.get_card(conn, a)["items"][0]
+    orders.set_sale_mark(conn, item["id"], True, NOW, "owner")
+    new = order_merge.merge(conn, [a, b], stage(conn, "at_point"), NOW, "o", client_from=a)
+    marks = sorted(i["sale_mark"] for i in orders.get_card(conn, new)["items"] if int(i["qty"]) > 0)
+    assert marks == [0, 1]
+    orders.move_card(conn, new, stage(conn, "done"), NOW, "owner")
+    seen = []
+    real = calc_terms.order_margin
+    monkeypatch.setattr(calc_terms, "order_margin", lambda items, *a, **k: seen.extend(items) or real(items, *a, **k))
+    finance_dash._terms_of_orders(conn, "2026-01-01", "2026-12-31")
+    assert sorted(int(i["sale_mark"]) for i in seen if int(i["qty"]) > 0) == [0, 1]     # the dashboard's line reads the mark
