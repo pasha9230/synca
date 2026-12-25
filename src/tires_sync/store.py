@@ -1646,6 +1646,10 @@ def _migrate(conn) -> None:
     # cycles is not a sale). Откат: the code back; the columns stay unread.
     _add_column(conn, "supplier_sale", "stock_seen", "INTEGER NOT NULL DEFAULT -1")
     _add_column(conn, "supplier_sale", "stock_sold", "INTEGER NOT NULL DEFAULT 0")
+    # «Работа с поставщиком → Адресаты» (mail_book, 2026-12-25): what a recipient is for, its point (NULL: all), deleted (hidden, can come back)
+    _add_column(conn, "mail_recipient", "uses", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "mail_recipient", "point_id", "INTEGER")
+    _add_column(conn, "mail_recipient", "deleted", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS driver_expense (expense_id INTEGER PRIMARY KEY, driver TEXT NOT NULL, source TEXT NOT NULL, "
                  "at TEXT NOT NULL, author TEXT NOT NULL)")
     # «Чаты → Точки / Клиенты B2B» in Telegram (messenger_tg.py, the owner 2026-12-17): the notifications sent (a reply to one goes to its
