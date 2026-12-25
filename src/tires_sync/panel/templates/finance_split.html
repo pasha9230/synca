@@ -98,10 +98,9 @@
 {% for p in people %}<tr><td>{{ p.name }}</td>{% for a in accs %}<td>{{ p.per_account.get(a.label, 0)|money }}</td>{% endfor %}<td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td>{{ p.result|money }}</td><td><strong>{{ p.todo }}</strong></td></tr>{% endfor %}
 </tbody></table></div></details>
 </section>
-{% if not snapshot and not closed and post_ok %}<form method="post" action="/finance/split/close" class="card card-body" style="margin-bottom:var(--s-4)" data-once data-confirm-title="Закрыть период {{ start|day }}–{{ end|day }}?" data-confirm="Расчёт сохранится как есть, правки расходов и записей периода станут запрещены. Исправление — только корректировкой следующего периода." data-confirm-ok="Закрыть">{{ csrf }}
-<button class="btn btn--primary" {% if result.problems or not result.members %}disabled{% endif %}>Закрыть период и получить акт</button>
-<span class="small muted">Фиксирует расчёт, выдаёт акт .xlsx.</span></form>{% endif %}
-{% if not snapshot and not closed %}<p class="small" style="margin-bottom:var(--s-4)" data-close-wizard-hint><a href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a> — проверка импорта, пересчёта и сверка чистой с вашей перед закрытием.</p>{% endif %}
+{% if not snapshot and not closed and post_ok %}<div class="card card-body" style="margin-bottom:var(--s-4)" data-split-close-link><a class="btn btn--primary" style="min-height:44px" href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a>
+<span class="small muted">Сначала проверки (импорт, пересчёт, сверка чистой), потом закрытие и акт .xlsx. Отменить закрытие нельзя.</span></div>{% endif %}
+{% if not snapshot and not closed and not post_ok %}<p class="small" style="margin-bottom:var(--s-4)" data-close-wizard-hint><a href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a> — проверка импорта, пересчёта и сверка чистой с вашей перед закрытием.</p>{% endif %}
 {% endif %}
 {% if not snapshot %}
 <h2 id="split-records" style="margin:var(--s-5) 0 var(--s-3)">Корректировки и импорт</h2>
