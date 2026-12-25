@@ -91,6 +91,25 @@ def is_hello(text: str) -> bool:
     return bool(_HELLO.match(text or ""))
 
 
+# the topics of «Ответы без менеджера» (the scenario 2026-12-25, bot_setup.TEXTS faq_*): read only when the owner switched them on
+TOPICS = (
+    ("points", re.compile(r"адрес|где\s+(?:вы|наход|забрать|точк|магазин)|куда\s+(?:ехать|подъехать|приехать)|часы\s+работ|режим\s+работ|"
+                          r"во\s+сколько|до\s+скольки|когда\s+работаете|самовывоз", re.IGNORECASE)),
+    ("pay", re.compile(r"оплат|предоплат|картой|наличн(?:ыми|ые)", re.IGNORECASE)),
+    ("term", re.compile(r"срок|когда\s+(?:привез|будет|доставят|придут|получ|можно\s+забрать)|сколько\s+ждать|как\s+быстро", re.IGNORECASE)),
+    ("delivery", re.compile(r"доставк|доставит|доставля|курьер", re.IGNORECASE)),
+    ("mount", re.compile(r"монтаж|балансир|переобу", re.IGNORECASE)),
+    ("warranty", re.compile(r"гаранти|возврат|вернуть|обмен|брак", re.IGNORECASE)),
+    ("year", re.compile(r"год\s+выпуска|какого\s+года|дата\s+(?:выпуска|производства)|свеж", re.IGNORECASE)),
+    ("manager", re.compile(r"скидк|рассрочк|кредит|юр\.?\s*лиц|юрлиц|сч[её]т(?!чик)|ндс|безнал|документ|чек\b|хранени", re.IGNORECASE)),
+)
+
+
+def topics(text: str) -> list:
+    """The topics of «Ответы без менеджера» the text asks about, in the order of TOPICS."""
+    return [name for name, rx in TOPICS if rx.search(text or "")]
+
+
 def parse(text: str) -> dict:
     """{"size": {...}, "season": .., "studs": .., "question": bool} of one message."""
     return {"size": size(text), "season": season(text), "studs": studs(text), "question": is_question(text)}

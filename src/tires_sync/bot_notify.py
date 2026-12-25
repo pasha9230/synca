@@ -6,7 +6,11 @@ Every minute (chats-sync → tick): the orders of bot_order whose stage is furth
 the furthest one when the order jumped (no «оформлен» after «приехал»); a step back and forward again never repeats. The texts are of
 «Шаблонов сообщений» («Клиенту в бот: …»): switched off — nothing goes, the step counts as passed. A message the messenger did not
 take is tried again on the next ticks (TRIES in all), then left; it never stops anything else (the order, the stages, the other
-orders). Each attempt is in the journal of the dialog («Чаты → Бот») and in «Уведомления клиенту» of the order."""
+orders). Each attempt is in the journal of the dialog («Чаты → Бот») and in «Уведомления клиенту» of the order.
+
+«Отменён» (the scenario 2026-12-25): when «Клиенту в бот: заказ отменён» is switched on (off by default), an order of the bot that came
+to «Отмена» after the switch-on is told once (cancel_told); taken back into work and cancelled again — told again. One try: a message the
+messenger did not take is noted as not delivered."""
 from __future__ import annotations
 
 import logging
@@ -62,6 +66,7 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
     conn.execute("UPDATE bot_order SET told = 0, tries = 0 WHERE order_id > 0 AND told > 0 AND order_id IN (SELECT c.id FROM order_card c "
                  "JOIN order_stage s ON s.id = c.stage_id WHERE s.code IN (%s))" % ",".join("'%s'" % c for c in CLOSED))
     conn.commit()
+    _cancelled(conn, now, since, sender_for, done)
     rows = conn.execute(
         "SELECT b.token, b.order_id, b.told, b.tries, s.code, d.id, d.transport, d.chat_id, %s FROM bot_order b "
         "JOIN order_card c ON c.id = b.order_id JOIN order_stage s ON s.id = c.stage_id JOIN bot_dialog d ON d.id = b.dialog_id "
@@ -112,6 +117,45 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
             log.exception("the bot's notice of order %s was not noted", order_id)
         done["sent" if sent else "failed"] += 1
     return done
+
+
+def _cancelled(conn, now: str, since: str, sender_for, done: Dict[str, int]) -> None:
+    """The buyers of the orders cancelled since the text was switched on are told once (compare-and-set on cancel_told)."""
+    from . import message_texts, order_templates, orders, site_api, store
+    conn.execute("UPDATE bot_order SET cancel_told = 0 WHERE cancel_told != 0 AND order_id IN (SELECT c.id FROM order_card c "
+                 "JOIN order_stage s ON s.id = c.stage_id WHERE s.code != 'cancel')")
+    conn.commit()
+    key = message_texts.BOT_CANCELLED
+    if not message_texts.enabled(conn, key):
+        return
+    on_at = store.get_state(conn, message_texts.ON_AT_KEY % key) or ""
+    rows = conn.execute(
+        "SELECT b.token, b.order_id, d.id, d.transport, d.chat_id FROM bot_order b JOIN order_card c ON c.id = b.order_id "
+        "JOIN order_stage s ON s.id = c.stage_id JOIN bot_dialog d ON d.id = b.dialog_id WHERE b.order_id > 0 AND b.cancel_told = 0 "
+        "AND s.code = 'cancel' AND b.created_at >= ? AND c.entered_at >= ? ORDER BY b.created_at LIMIT ?", (since, on_at, BATCH)).fetchall()
+    senders_: Dict[str, Optional[bot.Sender]] = {}
+    for token, order_id, dialog_id, transport, chat_id in rows:
+        if transport not in senders_:
+            senders_[transport] = sender_for(transport)
+        send = senders_[transport]
+        if send is None:
+            continue
+        if conn.execute("UPDATE bot_order SET cancel_told = 1 WHERE token = ? AND cancel_told = 0", (token,)).rowcount != 1:
+            conn.rollback()
+            continue
+        conn.commit()
+        sent = 0
+        try:
+            values = order_templates.values(conn, orders.get_card(conn, order_id), now)
+            text = clean(message_texts.text(conn, key, **values))
+            sent = bot.deliver(conn, {"id": dialog_id, "chat_id": chat_id, "transport": transport}, [{"text": text, "order_id": order_id}], send, now)
+            site_api.add_notices(conn, order_id, [{"channel": transport, "status": "cancelled", "delivered": bool(sent), "at": now}], now,
+                                 source="bot", author="bot")
+            conn.commit()
+        except Exception:                                          # one order never stops the others
+            conn.rollback()
+            log.exception("the bot's notice of the cancel of order %s failed", order_id)
+        done["sent" if sent else "failed"] += 1
 
 
 def senders(conn, box, http) -> Callable[[str], Optional[bot.Sender]]:

@@ -10,7 +10,14 @@ for the buyer; never the purchase, the supplier or the manager's notes.
 Guards: a press of «Подтвердить» makes one order only (bot_order.token is the key: a second press, a repeat of the messenger, two
 workers at once — the first order is told); at most «Заказов в день из одного чата» (bot.day_limit) orders a day of one chat; the price
 and the stock are checked again at «Подтвердить» (changed: a new summary). The terms (сроки, оплата, гарантия) are never promised:
-«подтвердит менеджер»."""
+«подтвердит менеджер».
+
+The scenario 2026-12-25 (switch «delivery» of bot_setup, off by default): after the pieces «Заберу на точке» / «Нужна доставка»; a delivery
+is a zone with its price (bot_setup.zones: names and sums in the panel), its address; a pickup asks «Монтаж на точке: да / нет» (paid at the
+point, not in the sum of the tyres). All of it goes to the summary and to the comment of the order — never into its sums.
+
+The name, the phone (and the address of a delivery) are asked in ONE place, collect_contacts(): the order and the request of a partner
+(bot_partner.py) both go through it, so the way the contacts are taken changes there only."""
 from __future__ import annotations
 
 import logging
@@ -25,7 +32,8 @@ log = logging.getLogger(__name__)
 QTY_MAX = 20                                   # «Другое количество»: more than this is a talk with a manager
 NAME_MAX = 60
 CONFIRMED = "Наличие, цену и срок подтвердит менеджер."
-STEPS = ("qty", "qty_other", "point", "name", "phone", "confirm")
+STEPS = ("qty", "qty_other", "how", "zone", "point", "mount", "name", "phone", "address", "confirm")
+ADDRESS_MAX = 200
 
 
 def _money(value) -> str:
@@ -116,7 +124,51 @@ def quantity(conn, d: dict, value: str, items: dict, now: str) -> List[bot.Out]:
         return [{"text": "Можно заказать от 1 до %d шт. Если нужно больше, нажмите «Позвоните мне» — менеджер поможет." % QTY_MAX,
                  "buttons": [[("Позвоните мне", "call")], cancel_row()]}]
     co["qty"] = qty                                             # more than in stock: taken, the manager tells (the stock is never told)
+    from . import bot_setup
+    if bot_setup.on(conn, "delivery"):
+        co["step"] = "how"
+        return [{"text": "Как удобно получить заказ?", "buttons": [[("Заберу на точке", "dl:pick"), ("Нужна доставка", "dl:ship")], cancel_row()]}]
     return _ask_point(conn, d)
+
+
+def how(conn, d: dict, value: str) -> List[bot.Out]:
+    """«Заберу на точке» → the point (then mounting); «Нужна доставка» → the zone."""
+    from . import bot_setup
+    co = d["state"].get("co") or {}
+    if value == "ship":
+        co.update(how="ship", step="zone", point=0)
+        co.pop("mount", None)
+        zones = bot_setup.zones(conn)
+        return [{"text": "Куда доставить? Выберите зону:\n" + "\n".join("• %s — %s ₽" % (n, bot_setup.money(p)) for n, p in zones),
+                 "buttons": [[("%s — %s ₽" % (n, bot_setup.money(p)), "z:%d" % i)] for i, (n, p) in enumerate(zones)] + [cancel_row()]}]
+    co["how"] = "pick"
+    co.pop("zone", None)
+    return _ask_point(conn, d)
+
+
+def pick_zone(conn, d: dict, value: str, items: dict) -> List[bot.Out]:
+    from . import bot_setup
+    co = d["state"].get("co") or {}
+    zones = bot_setup.zones(conn)
+    if not value.isdigit() or int(value) >= len(zones):
+        return how(conn, d, "ship")
+    co["zone"] = [zones[int(value)][0], zones[int(value)][1]]
+    return collect_contacts(conn, d, items)
+
+
+def mount(conn, d: dict, value: str, items: dict) -> List[bot.Out]:
+    co = d["state"].get("co") or {}
+    co["mount"] = value == "1"
+    return collect_contacts(conn, d, items)
+
+
+def _after_point(conn, d: dict, items: Optional[dict]) -> List[bot.Out]:
+    co = d["state"]["co"]
+    if co.get("how") == "pick":
+        co["step"] = "mount"
+        return [{"text": "Монтаж на точке нужен? Оплачивается на точке, в сумму шин не входит.",
+                 "buttons": [[("Да, поставить на точке", "mt:1"), ("Нет", "mt:0")], cancel_row()]}]
+    return collect_contacts(conn, d, items)
 
 
 def _ask_point(conn, d: dict) -> List[bot.Out]:
@@ -124,7 +176,7 @@ def _ask_point(conn, d: dict) -> List[bot.Out]:
     found = points(conn)
     if len(found) <= 1:                                         # one point (or none: the manager tells): nothing to choose
         co["point"] = found[0]["id"] if found else 0
-        return _ask_name(d)
+        return _after_point(conn, d, None)
     co["step"] = "point"
     lines = ["• " + _point_line(p) for p in found]
     return [{"text": "Где удобно забрать заказ?\n" + "\n".join(lines),
@@ -136,7 +188,7 @@ def pick_point(conn, d: dict, value: str) -> List[bot.Out]:
     if not value.isdigit() or _point(conn, int(value)) is None:
         return _ask_point(conn, d)
     co["point"] = int(value)
-    return _ask_name(d)
+    return _after_point(conn, d, None)
 
 
 def _ask_name(d: dict) -> List[bot.Out]:
@@ -145,6 +197,34 @@ def _ask_name(d: dict) -> List[bot.Out]:
     known = (d["state"].get("client_name") or d["name"] or "").strip()[:NAME_MAX]
     rows = [[(known[:40], "nm:keep")]] if known else []
     return [{"text": "Как к вам обращаться? Напишите имя%s." % (" или нажмите кнопку" if known else ""), "buttons": rows + [cancel_row()]}]
+
+
+def collect_contacts(conn, d: dict, items: Optional[dict]) -> List[bot.Out]:
+    """THE one step of the contacts (the owner chooses between a Mini App and the chat with a consent — it changes here only): the name, the
+    phone (unless the dialog has one), the address of a delivery; all there — the summary of the flow (the order, a partner's request)."""
+    co = d["state"]["co"]
+    if not co.get("name"):
+        return _ask_name(d)
+    if not d["phone"]:
+        co["step"] = "phone"
+        return [{"text": "Отправьте номер телефона кнопкой «Отправить мой номер» внизу или напишите его, например +7 900 000-00-00.",
+                 "ask_phone": True}]
+    if co.get("how") == "ship" and not co.get("address"):
+        co["step"] = "address"
+        return [{"text": "Напишите адрес доставки: город, улица, дом, квартира или подъезд.", "buttons": [cancel_row()]}]
+    if co.get("flow") == "partner":
+        from . import bot_partner
+        return bot_partner.summary(conn, d)
+    return summary(conn, d, items or {})
+
+
+def take_address(conn, d: dict, text: str, items: dict) -> List[bot.Out]:
+    co = d["state"]["co"]
+    address = " ".join(str(text or "").split())[:ADDRESS_MAX]
+    if len(address) < 5 or not any(ch.isalpha() for ch in address):
+        return [{"text": "Напишите адрес словами: город, улица, дом.", "buttons": [cancel_row()]}]
+    co["address"] = address
+    return collect_contacts(conn, d, items)
 
 
 def take_name(conn, d: dict, text: str, items: dict) -> List[bot.Out]:
@@ -156,11 +236,7 @@ def take_name(conn, d: dict, text: str, items: dict) -> List[bot.Out]:
     if not name or not any(ch.isalpha() for ch in name):
         return [{"text": "Напишите, пожалуйста, имя буквами.", "buttons": [cancel_row()]}]
     co["name"] = name
-    if d["phone"]:
-        return summary(conn, d, items)
-    co["step"] = "phone"
-    return [{"text": "Отправьте номер телефона кнопкой «Отправить мой номер» внизу или напишите его, например +7 900 000-00-00.",
-             "ask_phone": True}]
+    return collect_contacts(conn, d, items)
 
 
 def take_phone(conn, d: dict, phone: str, items: dict) -> List[bot.Out]:
@@ -168,7 +244,7 @@ def take_phone(conn, d: dict, phone: str, items: dict) -> List[bot.Out]:
         return [{"text": "Не похоже на номер телефона. Отправьте его кнопкой «Отправить мой номер» или напишите, например +7 900 000-00-00.",
                  "ask_phone": True}]
     d["phone"] = phone
-    out = summary(conn, d, items)
+    out = collect_contacts(conn, d, items)
     out[0]["remove_kb"] = True
     return out
 
@@ -187,10 +263,21 @@ def summary(conn, d: dict, items: dict, lead: str = "") -> List[bot.Out]:
     lines += ["Проверьте заказ:", tire["title"], "%d шт × %s ₽ = %s ₽" % (qty, _money(price), _money(price * qty))]
     if qty > int(tire["offer"]["totalQty"]):
         lines.append("Столько может не оказаться в наличии — менеджер уточнит.")
-    lines += [
-              "Пункт выдачи: " + _point_line(_point(conn, co.get("point"))), "Имя: " + co["name"], "Телефон: " + clients.display(d["phone"]),
-              "", CONFIRMED]
+    lines += receive_lines(conn, co)
+    lines += ["Имя: " + co["name"], "Телефон: " + clients.display(d["phone"]), "", CONFIRMED]
     return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])], [("Другой телефон", "ph:new"), ("Отменить", "co:x")]]}]
+
+
+def receive_lines(conn, co: dict) -> List[str]:
+    """How the order is received, as the summary and the comment of the order say it."""
+    from . import bot_setup
+    if co.get("how") == "ship" and co.get("zone"):
+        return ["Доставка: %s — %s ₽ (в сумму шин не входит)" % (co["zone"][0], bot_setup.money(co["zone"][1])),
+                "Адрес доставки: " + str(co.get("address") or "")]
+    lines = ["Пункт выдачи: " + _point_line(_point(conn, co.get("point")))]
+    if co.get("how") == "pick" and "mount" in co:
+        lines.append("Монтаж на точке: " + ("да (оплата на точке, в сумму шин не входит)" if co["mount"] else "нет"))
+    return lines
 
 
 def change_phone(d: dict) -> List[bot.Out]:
@@ -202,7 +289,9 @@ def change_phone(d: dict) -> List[bot.Out]:
 
 
 def cancel(d: dict) -> List[bot.Out]:
-    d["state"].pop("co", None)
+    co = d["state"].pop("co", None) or {}
+    if co.get("flow") == "partner":
+        return [{"text": "Заявка отменена.", "menu": True}]
     return [{"text": "Оформление отменено. Можно подобрать другие шины.", "menu": True}]
 
 
@@ -268,6 +357,9 @@ def make(conn, d: dict, found: tuple, co: dict, now: str) -> int:
     point = _point(conn, co.get("point"))
     comment = "Заказ из бота %s%s, диалог №%d («Чаты → Бот»). Подтвердите с покупателем наличие, цену и срок." % (
         where, (" (@%s)" % d["username"]) if d["username"] else "", d["id"])
+    extra = (receive_lines(conn, co) if co.get("how") else []) + ([bot.source_words(d["state"].get("src"))] if d["state"].get("src") else [])
+    if extra:
+        comment += " " + ". ".join(extra) + "."
     fields = {"client_name": co["name"], "client_phone": d["phone"], "source": "bot", "responsible": bot.responsible(conn),
               "point_id": str(point["id"]) if point else "", "comment": comment[:orders.MAX_COMMENT]}
     season = inner["season"] if inner["season"] in ("winter", "summer", "all") else "all"

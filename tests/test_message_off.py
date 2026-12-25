@@ -16,8 +16,9 @@ COVERED = {"placed_client", "placed_manager", "intercity_placed", "intercity_shi
            "autosend_deal", "oth_point", "oth_ask", mt.WAIT_FOUND, mt.WAIT_ANALOG, mt.RESERVE_CLARIFY, mt.REVIEW_ASK, mt.RESERVE_ASK,
            mt.ASK_NUMBER, mt.MOVED_NOTE, mt.CALL_CLIENT, mt.AGREE_DUE, mt.HANDOVER_REMIND, mt.RETURN_STATUS, mt.RETURN_ASK, mt.RETURN_AGREED,
            mt.UNAGREED, mt.UNTOLD_POINT,
-           mt.BOT_ACCEPTED, mt.BOT_PLACED, mt.BOT_ARRIVED, mt.BOT_DONE}   # each is switched off by a test below (off() refuses any other);
-#                                                    the bot's four: tests/test_bot.py (test_the_bots_texts_switched_off_never_go)
+           mt.BOT_ACCEPTED, mt.BOT_PLACED, mt.BOT_ARRIVED, mt.BOT_DONE, mt.BOT_CANCELLED}   # each is switched off by a test below (off() refuses any other);
+#                                                    the bot's four: tests/test_bot.py (test_the_bots_texts_switched_off_never_go);
+#                                                    «заказ отменён» (off by default): tests/test_bot_scenario.py (test_the_cancel_is_told_once_only_when_switched_on)
 
 
 def off(conn, *keys):
@@ -41,7 +42,9 @@ def _vk_question_on(monkeypatch):
 
 def test_every_text_is_on_by_default_and_the_switch_is_kept_and_journaled(tmp_path):
     conn = store.connect(str(tmp_path / "x.db"))
-    assert all(mt.enabled(conn, t["key"]) for t in mt.TEXTS) and all(t["enabled"] for t in mt.listing(conn))
+    # every text is on, except the new ones off until switched on (the owner 2026-12-20: «Клиенту в бот: заказ отменён», 2026-12-25)
+    assert all(mt.enabled(conn, t["key"]) != (t["key"] in mt.DEFAULT_OFF) for t in mt.TEXTS)
+    assert all(t["enabled"] != (t["key"] in mt.DEFAULT_OFF) for t in mt.listing(conn))
     assert mt.switch(conn, mt.RESERVE_ASK, False, "owner", NOW) and not mt.enabled(conn, mt.RESERVE_ASK)
     assert not mt.switch(conn, mt.RESERVE_ASK, False, "owner", NOW)                     # already off: nothing more
     assert not mt.enabled_name(conn, mt.BY_KEY[mt.RESERVE_ASK]["name"]) and mt.enabled_name(conn, "Свой шаблон")
@@ -73,7 +76,8 @@ def test_the_page_switches_by_one_click_and_only_the_owner_and_the_partner_may(t
     page = client.get("/orders/templates").get_data(as_text=True)
     assert "Выключенное сообщение не отправляется никому; остальная работа заказа не меняется." in page
     for t in mt.TEXTS:
-        assert 'id="sw-%s"' % t["key"] in page and 'form="sw-%s" checked' % t["key"] in page, t["key"]
+        assert 'id="sw-%s"' % t["key"] in page, t["key"]
+        assert ('form="sw-%s" checked' % t["key"] in page) != (t["key"] in mt.DEFAULT_OFF), t["key"]
     r = client.post("/orders/templates/text/switch", data={"csrf": tok, "key": mt.RETURN_ASK}, headers={"X-Requested-With": "fetch"})
     assert r.get_json() == {"ok": True, "key": mt.RETURN_ASK, "on": False} and not mt.enabled(conn, mt.RETURN_ASK)
     page = client.get("/orders/templates").get_data(as_text=True)
