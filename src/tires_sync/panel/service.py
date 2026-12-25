@@ -1184,7 +1184,8 @@ def changes_from_settings_form(raw: dict, form) -> dict:
     if "pack4_form" in form:
         old = pack4_rules_of(raw)
         rules = set(old) - set(form.getlist("p4_del") if hasattr(form, "getlist") else [])
-        if form.get("p4_add"):
+        # a brand picked in the new row is added by «В черновик» (and Enter) too, not only by «Добавить правило»: it was dropped silently
+        if form.get("p4_add") or form.get("p4_brand", "").strip():
             if not form.get("p4_brand", "").strip():
                 raise ValueError("Выберите бренд для правила «за 4 шт.» (или «Все бренды»).")
             rules.add("%s|%s|%s" % (form["p4_brand"].strip(), form.get("p4_season", "*"), form.get("p4_d", "*").strip()))
