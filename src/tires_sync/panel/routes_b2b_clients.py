@@ -230,19 +230,38 @@ def register(app) -> None:
         except Exception:
             current_app.logger.exception("b2b programs: the positions below the floor")
             hidden = None
-        return render_template("b2b_programs.html", s=program.settings(conn), codes=program.CODES, rows=program.clients_table(conn, today, check),
-                               hidden=hidden,
+        hv = program.history_view(conn, today)
+        return render_template("b2b_programs.html", s=program.settings(conn, today), edit_v=hv["latest"], versions=hv, today=today,
+                               limits={r["code"]: r for r in money.limit_rows(conn)},
+                               rows=program.clients_table(conn, today, check), hidden=hidden,
                                check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
                                **section_values(conn, "programs"))
 
     @app.route("/b2b/programs", methods=["POST"])
     def b2b_programs_save():
         try:
-            changed = program.save_settings(get_conn(), request.form, now_iso(), author())
-            flash("Настройки программ сохранены." if changed else "Ничего не изменилось.", "ok")
-        except program.ProgramError as err:
+            from .routes_orders import local_iso
+            conn = get_conn()
+            before = set(program.codes(program.latest(conn)))
+            typed = money.level_limits_typed(request.form, list(before) + ["new"])
+            changed = program.save_settings(conn, request.form, now_iso(), author(), today=local_iso()[:10])
+            changed = money.save_level_limits(conn, typed, set(program.codes(program.latest(conn))) - before, now_iso(), author()) or changed
+            flash("Настройки программ сохранены. Уровни — новая версия с указанной даты, прежние остались в истории." if changed
+                  else "Ничего не изменилось.", "ok")
+        except (program.ProgramError, money.MoneyError) as err:
             _field_error(err)
         return redirect("/b2b/programs")
+
+    @app.route("/b2b/programs/version/<int:version_id>/undo", methods=["POST"])
+    def b2b_program_version_undo(version_id):
+        """«Отменить» the last version of the levels (not in force yet or in force from today): the version before it acts again."""
+        from .routes_orders import local_iso
+        try:
+            program.undo_version(get_conn(), version_id, now_iso(), author(), today=local_iso()[:10])
+            flash("Версия уровней отменена: снова действуют прежние настройки.", "ok")
+        except program.ProgramError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/programs#levels-history")
 
     # ---- «Настройки»: the client's panel (the owner 2026-12-08) ----------------------------------------------------------------------
 
@@ -253,7 +272,7 @@ def register(app) -> None:
         from .. import brand_info, client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
                                rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
-                               tiers=program.settings(get_conn())["tiers"], program=program.settings(get_conn()),
+                               tiers=program.settings(get_conn())["tiers"], program=program.settings(get_conn()), limit_rows=money.limit_rows(get_conn()),
                                **_waiting_values(get_conn(), "", "/b2b/settings#waiting"),
                                **section_values(get_conn(), "settings"))
 
@@ -313,7 +332,7 @@ def register(app) -> None:
         ps, cs = program.settings(conn), money.settings(conn)
         return render_template("b2b_client_new.html", form=form, error_field=error_field, staff=b2b.staff(conn), levels=b2b.levels(conn),
                                kinds=b2b.KINDS, made=made, today=date.today().isoformat(), tiers=ps["tiers"], first=program.tier_info(ps, ps["first"]),
-                               program_on=ps["on"], credit=cs, method_list=methods.METHODS, **section_values(conn, "clients")), status
+                               program_on=ps["on"], credit=cs, limit_rows=money.limit_rows(conn, cs), method_list=methods.METHODS, **section_values(conn, "clients")), status
 
     @app.route("/b2b/new")
     def b2b_client_new_page():
@@ -332,7 +351,7 @@ def register(app) -> None:
         from .routes_orders import local_iso
         conn = get_conn()
         try:                                        # «Уровень B2B», «Лимит долга»: checked before anything is written
-            tier, pin = program.clean_start(request.form)
+            tier, pin = program.clean_start(request.form, conn)
             limit = money.clean_limit(request.form.get("limit", ""))
             made = b2b.create(conn, request.form, now_iso(), author())
         except (b2b.ClientError, program.ProgramError, money.MoneyError) as err:
@@ -525,7 +544,7 @@ def register(app) -> None:
                                ref=referral.totals(conn, login), ref_s=referral.settings(conn), ref_paid=referral.payouts(conn, login),
                                ref_list=referral.listing(conn, login=login, limit=50), today=today, names=_names(conn),
                                progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
-                               history=program.history(conn, login), sources=program.SOURCES, codes=program.CODES,
+                               history=program.history(conn, login), sources=program.SOURCES,
                                prev=program.prev_month(month), next=program.next_month(month) if month < today[:7] else "",
                                **card_values(conn, login, "program"))
 
