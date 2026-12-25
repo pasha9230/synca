@@ -1,6 +1,7 @@
 """«Настройки заказов → Тик-Так» (tiktak.py, the owner 2026-12-08): the list of the own automations with their switch, the constructor
-«Когда → Если → Сделать», «Проверить на заказе» (nothing is done) and the journal of the firings. Only the administrator (role owner) creates,
-changes, switches and deletes (the owner 2026-12-08); who has «Настройка» to look (the partner) sees the page without forms.
+«Когда → Если → Сделать», «Проверить на заказе» (nothing is done) and the journal of the firings. Who holds the function «tiktak_edit» of
+«Роли и права» creates, changes, switches and deletes (the owner 2026-12-25: the administrator and the partner by default); the hours of
+the letters — the administrator; who only looks sees the page without forms. The built-in texts are listed with their switch (2026-12-25).
 A template of «Шаблоны сообщений» may be made right in the constructor (a message action, «Новый шаблон»)."""
 from __future__ import annotations
 

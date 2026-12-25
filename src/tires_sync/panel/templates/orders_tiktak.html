@@ -25,7 +25,7 @@
 <label class="field" style="width:90px"><span class="label">до, ч</span><input class="input" type="number" min="1" max="24" name="to" value="{{ mail_hours[1] }}"></label>
 <button class="btn btn--secondary btn--sm">Сохранить</button><span class="small muted">Вне этого времени письмо ждёт начала следующего.</span></form>
 {% else %}<span class="small">Письма поставщику из автодействий уходят с {{ mail_hours[0] }}:00 до {{ mail_hours[1] }}:00 (МСК).</span>{% endif %}</div></section>
-{% if bulk and (items or builtin) %}<form method="post" action="/orders/settings/tiktak/bulk" id="tiktak-bulk" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">{{ csrf }}
+{% if bulk and (items or (builtin and text_edit)) %}<form method="post" action="/orders/settings/tiktak/bulk" id="tiktak-bulk" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--s-3)">{{ csrf }}
 <span class="small muted">Отмеченные галочкой:</span><button class="btn btn--secondary btn--sm" name="on" value="1">Включить</button><button class="btn btn--secondary btn--sm" name="on" value="0">Выключить</button><span class="small muted">Сначала покажем «было → станет».</span></form>{% endif %}
 {% for i in items %}<section class="card" style="margin-bottom:var(--s-3)" data-tiktak="{{ i.id }}"><div class="card-body stack">
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center">{% if bulk %}<label class="check" style="min-width:44px;min-height:44px;display:inline-flex;align-items:center"><input type="checkbox" name="auto" value="{{ i.id }}" form="tiktak-bulk" aria-label="Отметить «{{ i.name }}»"></label>{% endif %}<b class="grow">{{ i.name }}</b>
