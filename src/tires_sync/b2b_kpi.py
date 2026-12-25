@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from typing import Dict, List, Optional, Tuple
@@ -445,6 +446,44 @@ def reward_of(conn, data: dict, got: dict, login: str, period: str) -> dict:
     return out
 
 
+def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
+    """The journal inside a write transaction (store.write_audit commits: the check and the write would part)."""
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?, ?, ?, ?)",
+                 (now, store.actor(author), action, json.dumps(detail, ensure_ascii=False)))
+
+
+def _locked(work):
+    """`work()` under one write lock (BEGIN IMMEDIATE, as b2b_money): a second press or a second tab waits and then sees what the first
+    wrote — the bonus balance never goes below 0, an award is never given twice; a decision already written — a clear refusal, not 500."""
+    from . import b2b_money
+
+    def run(conn, *args, **kwargs):
+        b2b_money._begin(conn)
+        try:
+            got = work(conn, *args, **kwargs)
+        except b2b_money.MoneyError as exc:
+            conn.rollback()
+            raise KpiError(str(exc), exc.field) from exc
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise KpiError("Решение по этому клиенту за период уже записано (второе нажатие или другая вкладка): обновите страницу.") from exc
+        except Exception:
+            conn.rollback()
+            raise
+        conn.commit()
+        return got
+    run.__doc__ = work.__doc__
+    return run
+
+
+def _check_open(conn, day: str, what: str, today: str = "") -> None:
+    """A closed period («Раздел прибыли → Закрыть период») never changes: a bonus given, written off or undone on its day is refused."""
+    from . import finance
+    text = finance.closed_text(conn, day, what, (today or day)[:10] or None, "")
+    if text:
+        raise KpiError(text)
+
+
 def _rub(value) -> str:
     return ("{:,.2f}".format(float(value)).replace(",", " ").rstrip("0").rstrip("."))
 
@@ -500,6 +539,7 @@ def _finished(period: str, today: str) -> bool:
     return bounds(period)[1] < today[:10]
 
 
+@_locked
 def give(conn, program_id: int, period: str, logins, today: str, now: str, author: str) -> List[str]:
     """«Начислить» (the office) for the chosen clients of a finished period that met the conditions and have no award yet: the bonus to
     the bonus balance, the discount of the next period, the level of the next month. Returns the logins given."""
@@ -515,13 +555,14 @@ def give(conn, program_id: int, period: str, logins, today: str, now: str, autho
         raise KpiError("Программа в этом периоде не действовала.")
     if not got["version"]["data"]["on"]:
         raise KpiError("Программа в этом периоде была выключена.")
+    if got["version"]["data"]["reward"]["method"] == "bonus":     # the expense «Бонусы B2B-клиентам» lands on today: not in a closed period
+        _check_open(conn, today[:10], "начисление бонуса KPI", today)
     done = []
     for row in got["rows"]:
         if row["login"] not in wanted or not row["met"] or row["award"] is not None or row["reward"]["skip"]:
             continue
         _write(conn, program_id, got["version"], period, row, today, now, author)
         done.append(row["login"])
-    conn.commit()
     return done
 
 
@@ -552,7 +593,7 @@ def _write(conn, program_id: int, version: dict, period: str, row: dict, today: 
     elif r["method"] == "tier":
         b2b_program.set_tier(conn, row["login"], r["tier"], "программа KPI «%s» за %s" % (name, period_words(period)), month, now, author,
                              source="kpi")
-    store.write_audit(conn, now, author, "b2b_kpi_award", {"login": row["login"], "program": int(program_id), "name": name, "period": period,
+    _audit(conn, now, author, "b2b_kpi_award", {"login": row["login"], "program": int(program_id), "name": name, "period": period,
                                                            "words": r["words"], "facts": row["facts"]})
     return aid
 
@@ -577,6 +618,7 @@ def refuse(conn, program_id: int, period: str, login: str, reason, today: str, n
                                                             "period": period, "reason": reason})
 
 
+@_locked
 def undo_award(conn, award_id: int, reason, now: str, author: str) -> dict:
     """«Отменить начисление» (or a refusal): the row stays, marked undone. A bonus leaves the bonus balance (refused while the balance
     would go below 0: undo the write-offs first); a discount stops; a level goes back to what the month had before (only while it is still
@@ -587,6 +629,10 @@ def undo_award(conn, award_id: int, reason, now: str, author: str) -> dict:
     found = award(conn, award_id)
     if found is None or found["undone_at"]:
         raise KpiError("Такого начисления нет или оно уже отменено: обновите страницу.")
+    if found["status"] == "accrued" and found["method"] == "bonus":   # its expense is on the day it was given: a closed period never changes
+        given = conn.execute("SELECT day FROM b2b_kpi_bonus WHERE award_id = ? AND kind = 'award' AND undone_at = ''", (int(award_id),)).fetchone()
+        if given:
+            _check_open(conn, given[0], "отмена начисления бонуса KPI", now)
     if found["status"] == "accrued" and found["method"] == "bonus" and float(found["amount"]) > bonus_balance(conn, found["login"]) + CENT:
         raise KpiError("Бонус уже списан: на бонусном балансе %s ₽. Сначала отмените списание." % _rub(bonus_balance(conn, found["login"])))
     conn.execute("UPDATE b2b_kpi_award SET undone_at = ?, undone_by = ?, undo_reason = ? WHERE id = ?", (now, author, reason, int(award_id)))
@@ -604,7 +650,7 @@ def undo_award(conn, award_id: int, reason, now: str, author: str) -> dict:
             else:                                               # the month had no row: the rule gives it again
                 conn.execute("DELETE FROM b2b_program_month WHERE login = ? AND month = ? AND kind = 'bought' AND source = 'kpi'",
                              (found["login"], found["month"]))
-    store.write_audit(conn, now, author, "b2b_kpi_award_undo", {"login": found["login"], "program": found["program_id"], "period": found["period"],
+    _audit(conn, now, author, "b2b_kpi_award_undo", {"login": found["login"], "program": found["program_id"], "period": found["period"],
                                                                 "status": found["status"], "method": found["method"],
                                                                 "amount": found["amount"], "reason": reason})
     return found
@@ -679,41 +725,52 @@ def bonus_entries(conn, login: str, limit: int = 100) -> List[dict]:
     return [dict(zip(keys, r), word="Начислен бонус" if r[1] == "award" else "Списан бонус") for r in rows]
 
 
+@_locked
 def writeoff(conn, login: str, form, today: str, now: str, author: str) -> float:
-    """«Списать бонус» (the office): the bonus counted toward an order (its number, optional) or a correction; a comment is needed; never
-    more than the bonus balance. It moves no money: not in ДДС, not a payment of the order (b2b_money); the bonus is counted in the profit
-    once, when it is given (the expense «Бонусы B2B-клиентам»)."""
+    """«Списать бонус» (the office) into an order of the client's catalog: the bonus pays the order on this sum (b2b_money «bonus_pay»:
+    «Ждут оплаты», the debt and the limit count it; not in ДДС, not in the balance) and leaves the bonus balance. Never more than the bonus
+    balance nor than what is left to pay; a closed day is refused. The bonus was counted in the profit once, when it was given (the
+    expense «Бонусы B2B-клиентам»): the write-off adds no expense. Check and write under one lock: a double press never takes the bonus
+    balance below 0."""
+    from . import b2b_money
     login = users.normalize(login)
     raw = str(form.get("amount") or "").strip().replace(" ", "").replace("\u00a0", "")
     if not _NUMBER.match(raw) or float(raw.replace(",", ".")) <= 0:
         raise KpiError("Сумма: число рублей больше 0.", "amount")
     amount = round(float(raw.replace(",", ".")), 2)
+    order = str(form.get("order") or "").strip().lstrip("№").strip()
+    if not order.isdigit():
+        raise KpiError("Номер заказа: бонус оплачивает заказ клиента — укажите его №.", "order")
+    comment = " ".join(str(form.get("comment") or "").split())[:REASON_MAX] or "оплата бонусом KPI"
     if amount > bonus_balance(conn, login) + CENT:
         raise KpiError("На бонусном балансе меньше: %s ₽." % _rub(bonus_balance(conn, login)), "amount")
-    comment = " ".join(str(form.get("comment") or "").split())[:REASON_MAX]
-    if not comment:
-        raise KpiError("Напишите, на что списан бонус (например «зачтён в заказ №123»).", "comment")
-    order = str(form.get("order") or "").strip().lstrip("№")
-    order_id = int(order) if order.isdigit() else None
-    if order and order_id is None:
-        raise KpiError("Номер заказа: только цифры.", "order")
-    conn.execute("INSERT INTO b2b_kpi_bonus (login, kind, amount, order_id, comment, day, at, author) VALUES (?, 'writeoff', ?, ?, ?, ?, ?, ?)",
-                 (login, amount, order_id, comment, today[:10], now, author))
-    store.write_audit(conn, now, author, "b2b_kpi_writeoff", {"login": login, "amount": amount, "order": order_id, "comment": comment})
+    day = today[:10]
+    _check_open(conn, day, "списание бонуса KPI", today)
+    money_id, order_id = b2b_money.bonus_pay(conn, login, int(order), amount, day, comment, now, author)
+    conn.execute("INSERT INTO b2b_kpi_bonus (login, kind, amount, order_id, comment, day, at, author, money_id) "
+                 "VALUES (?, 'writeoff', ?, ?, ?, ?, ?, ?, ?)", (login, amount, order_id, comment, day, now, author, money_id))
+    _audit(conn, now, author, "b2b_kpi_writeoff", {"login": login, "amount": amount, "order": order_id, "comment": comment})
     return amount
 
 
+@_locked
 def undo_writeoff(conn, login: str, entry_id: int, reason, now: str, author: str) -> None:
+    """«Отменить списание»: the payment of the order by the bonus is undone with it (b2b_money.undo — its return of an overpayment too) and
+    the bonus comes back to the bonus balance; the rows stay, marked undone. A closed day is refused."""
+    from . import b2b_money
     login = users.normalize(login)
     reason = " ".join(str(reason or "").split())[:REASON_MAX]
     if not reason:
         raise KpiError("Напишите причину отмены: она попадёт в журнал.", "reason")
-    row = conn.execute("SELECT amount, order_id FROM b2b_kpi_bonus WHERE id = ? AND login = ? AND kind = 'writeoff' AND undone_at = ''",
-                       (int(entry_id), login)).fetchone()
+    row = conn.execute("SELECT amount, order_id, day, money_id FROM b2b_kpi_bonus WHERE id = ? AND login = ? AND kind = 'writeoff' "
+                       "AND undone_at = ''", (int(entry_id), login)).fetchone()
     if row is None:
         raise KpiError("Такого списания нет или оно уже отменено: обновите страницу.")
+    _check_open(conn, row[2], "отмена списания бонуса KPI", now)
+    if row[3] is not None and conn.execute("SELECT 1 FROM b2b_money WHERE id = ? AND undone_at = ''", (row[3],)).fetchone():
+        b2b_money.undo(conn, login, row[3], reason, now, author, bonus=True)
     conn.execute("UPDATE b2b_kpi_bonus SET undone_at = ?, undone_by = ?, undo_reason = ? WHERE id = ?", (now, author, reason, int(entry_id)))
-    store.write_audit(conn, now, author, "b2b_kpi_writeoff_undo", {"login": login, "amount": row[0], "order": row[1], "reason": reason})
+    _audit(conn, now, author, "b2b_kpi_writeoff_undo", {"login": login, "amount": row[0], "order": row[1], "reason": reason})
 
 
 # ---- the discount of the next period in the client's catalog -----------------------------------------------------------------------

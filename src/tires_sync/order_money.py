@@ -60,7 +60,7 @@ def summary(conn, order_id: int, total, money: bool) -> dict:
         entries = []
         bids = op["ids"]
         for e in conn.execute("SELECT kind, amount, day, author FROM b2b_money WHERE login = ? AND order_id IN (%s) AND undone_at = '' "
-                              "AND kind IN ('pay', 'balance_pay', 'refund') ORDER BY day, id" % ",".join("?" * len(bids)), [login] + bids):
+                              "AND kind IN ('pay', 'balance_pay', 'bonus_pay', 'refund') ORDER BY day, id" % ",".join("?" * len(bids)), [login] + bids):
             entries.append({"kind": e[0], "amount": float(e[1]), "day": e[2], "by": e[3]})
         out.update(b2b=dict(op, entries=entries), total=op["total"], paid=op["paid"], rest=op["due"], state="b2b")
         return out

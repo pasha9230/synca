@@ -613,7 +613,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS b2b_kpi_award_one ON b2b_kpi_award (program_id
 CREATE INDEX IF NOT EXISTS b2b_kpi_award_login ON b2b_kpi_award (login, method);
 CREATE TABLE IF NOT EXISTS b2b_kpi_bonus (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,
     award_id INTEGER, order_id INTEGER, comment TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL,
-    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '', undo_reason TEXT NOT NULL DEFAULT '');
+    undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '', undo_reason TEXT NOT NULL DEFAULT '', money_id INTEGER);
 CREATE INDEX IF NOT EXISTS b2b_kpi_bonus_login ON b2b_kpi_bonus (login);
 -- «Продажи → B2B»: the money of a client (b2b_money.py, the owner 2026-12-08): every payment and advance (kind deposit / withdraw /
 -- balance_pay / pay; undone_at: undone, the row stays) and the limit set by hand (NULL: by the level)

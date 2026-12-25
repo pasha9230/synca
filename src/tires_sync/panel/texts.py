@@ -727,11 +727,11 @@ _MORE_TEXTS = {
         _q(d.get("login")), PROGRAM_TIERS.get(d.get("now"), _q(d.get("now"))), _q(d.get("month")), _q(d.get("reason"))) if d.get("now") else
         "Клиент %s: закрепление уровня «%s» снято (%s)" % (_q(d.get("login")), PROGRAM_TIERS.get(d.get("was"), _q(d.get("was"))), _q(d.get("month")))),
     "b2b_money": lambda d: "Клиент %s: %s %s ₽%s%s" % (
-        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса",
+        _q(d.get("login")), {"deposit": "зачислен аванс", "withdraw": "списано с баланса", "balance_pay": "оплата с баланса", "bonus_pay": "оплата бонусом KPI",
                              "pay": "оплата заказа", "refund": "переплата возвращена на баланс"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
         (" за заказ №%s" % _q(d.get("order"))) if d.get("order") else "", (" (%s)" % _q(d.get("comment"))) if d.get("comment") else ""),
     "b2b_money_undo": lambda d: "Клиент %s: отменена запись «%s» на %s ₽%s, причина: %s" % (
-        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса",
+        _q(d.get("login")), {"deposit": "аванс", "withdraw": "списание с баланса", "balance_pay": "оплата с баланса", "bonus_pay": "оплата бонусом KPI",
                              "pay": "оплата заказа", "refund": "возврат переплаты"}.get(d.get("kind"), _q(d.get("kind"))), _q(d.get("amount")),
         (" (заказ №%s)" % _q(d.get("order"))) if d.get("order") else "", _q(d.get("reason"))),
     "client_brand_flag": lambda d: "Клиент %s: бренды — %s" % (_q(d.get("login")), "; ".join(

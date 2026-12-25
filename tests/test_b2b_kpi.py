@@ -43,6 +43,22 @@ def bought(conn, pieces=10, total=50000.0, day="2026-09-15", **kw):
     return o
 
 
+def unpaid(conn, total=20000.0, pieces=4):
+    """An order of the client's catalog not paid: `total` ₽ due (b2b_money)."""
+    store.set_state(conn, b2b_money.SINCE_KEY, "2026-10-01")                       # «Считать с» of the money of B2B
+    o = shop_order(conn, created=NOW, program=False)
+    conn.execute("INSERT INTO order_item (order_id, goods_id, name, qty, sale_unit, supplier_price) VALUES (?, 'g', 'x', ?, ?, 1)",
+                 (o, pieces, total / pieces))
+    conn.commit()
+    return o
+
+
+def close(conn, start, end):
+    conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at, closed_by) VALUES (?, ?, '{}', ?, 'owner')",
+                 (start, end, NOW))
+    conn.commit()
+
+
 def snapshot(conn):
     return {t: conn.execute("SELECT * FROM %s ORDER BY 1" % t).fetchall()
             for t in ("b2b_money", "b2b_program_month", "b2b_credit", "app_state")}
@@ -155,9 +171,12 @@ def test_the_bonus_goes_to_the_bonus_balance_never_to_money_or_dds(tmp_path):
     assert kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner") == []       # never twice
     assert conn.execute("SELECT * FROM b2b_money").fetchall() == money_before
     assert b2b_money.balance(conn, "buyer") == 0 and b2b_money.dds_rows(conn, "2000-01-01") == {}
+    o = unpaid(conn)
     with pytest.raises(kpi.KpiError):
-        kpi.writeoff(conn, "buyer", {"amount": "1500", "comment": "заказ"}, TODAY, NOW, "owner")
-    kpi.writeoff(conn, "buyer", {"amount": "400", "comment": "зачтён в заказ", "order": "12"}, TODAY, NOW, "owner")
+        kpi.writeoff(conn, "buyer", {"amount": "1500", "order": str(o)}, TODAY, NOW, "owner")
+    with pytest.raises(kpi.KpiError):                                                # the bonus pays an order: its number is needed
+        kpi.writeoff(conn, "buyer", {"amount": "400", "comment": "заказ"}, TODAY, NOW, "owner")
+    kpi.writeoff(conn, "buyer", {"amount": "400", "comment": "зачтён в заказ", "order": str(o)}, TODAY, NOW, "owner")
     assert kpi.bonus_balance(conn, "buyer") == 600.0
     [aid] = [a["id"] for a in kpi.awards(conn, "buyer")]
     with pytest.raises(kpi.KpiError):                                                # written off: the award is not undone below 0
@@ -269,7 +288,8 @@ def test_the_office_pages_and_actions(tmp_path):
     assert kpi.bonus_balance(conn, "buyer") == 1000
     card = page(owner, "/b2b/c/buyer/program")
     assert "data-kpi-card" in card and "data-kpi-writeoff" in card
-    assert post(owner, "/b2b/c/buyer/kpi/writeoff", tok, amount="100", comment="зачтён").status_code == 302
+    o = unpaid(conn)
+    assert post(owner, "/b2b/c/buyer/kpi/writeoff", tok, amount="100", comment="зачтён", order=str(o)).status_code == 302
     assert kpi.bonus_balance(conn, "buyer") == 900
     journal = page(owner, "/b2b/c/buyer/journal")
     assert "программа KPI «Объём месяца»" in journal and "списан бонус" in journal
@@ -316,3 +336,72 @@ def test_a_bonus_given_is_the_expense_of_the_profit_on_its_day_never_dds(tmp_pat
     assert b2b_money.dds_rows(conn, "2000-01-01") == {}
     kpi.undo_award(conn, kpi.awards(conn, "buyer")[0]["id"], "ошибка", NOW, "owner")
     assert finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"] == before
+
+
+def test_the_bonus_written_off_pays_the_order_never_money_never_a_second_expense(tmp_path):
+    """The review 2026-12-25, «было → станет»: debt 20 000, bonus 1 000 → debt 19 000; ДДС as it was; the profit: the expense 1 000 only on
+    the day it was given."""
+    from tires_sync import finance_split
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    o = unpaid(conn, 20000)
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    kpi.give(conn, pid, "2026-09", ["buyer"], "2026-10-05", "2026-10-05T10:00:00", "owner")      # given on 05.10
+    inside = lambda day: None                                                      # noqa: E731 - no import
+    expenses = lambda: [(r["day"], r["amount"]) for r in finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"]  # noqa: E731
+                        if r["article"] == "Бонусы B2B-клиентам"]
+    assert b2b_money.order_pay(conn, o)["due"] == 20000 and expenses() == [("2026-10-05", 1000.0)]
+    dds = b2b_money.dds_rows(conn, "2000-01-01")
+    with pytest.raises(kpi.KpiError):                                              # never more than the order has left to pay
+        kpi.writeoff(conn, "buyer", {"amount": "1000", "order": str(unpaid(conn, 500))}, TODAY, NOW, "owner")
+    assert kpi.writeoff(conn, "buyer", {"amount": "1000", "order": str(o)}, TODAY, NOW, "owner") == 1000
+    pay = b2b_money.order_pay(conn, o)
+    assert (pay["due"], pay["paid"], pay["pay"]) == (19000, 1000, "partial") and kpi.bonus_balance(conn, "buyer") == 0
+    assert b2b_money.dds_rows(conn, "2000-01-01") == dds and b2b_money.balance(conn, "buyer") == 0
+    assert expenses() == [("2026-10-05", 1000.0)]                                  # once, on the day given: the write-off adds nothing
+    with pytest.raises(kpi.KpiError):                                              # a second press: the bonus balance never below 0
+        kpi.writeoff(conn, "buyer", {"amount": "1000", "order": str(o)}, TODAY, NOW, "owner")
+    [money] = conn.execute("SELECT id FROM b2b_money WHERE kind = 'bonus_pay'").fetchall()
+    with pytest.raises(b2b_money.MoneyError):                                      # undone only with its write-off
+        b2b_money.undo(conn, "buyer", money[0], "ошибка", NOW, "owner")
+    [wid] = [e["id"] for e in kpi.bonus_entries(conn, "buyer") if e["kind"] == "writeoff"]
+    kpi.undo_writeoff(conn, "buyer", wid, "ошибка", NOW, "owner")
+    assert b2b_money.order_pay(conn, o)["due"] == 20000 and kpi.bonus_balance(conn, "buyer") == 1000
+    assert conn.execute("SELECT COUNT(*) FROM b2b_money WHERE kind = 'bonus_pay' AND undone_at != ''").fetchone()[0] == 1
+
+
+def test_a_closed_period_keeps_the_bonus_and_refuses_its_changes(tmp_path):
+    from tires_sync import finance_split
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    o = unpaid(conn)
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    kpi.give(conn, pid, "2026-09", ["buyer"], "2026-10-02", "2026-10-02T10:00:00", "owner")
+    kpi.writeoff(conn, "buyer", {"amount": "300", "order": str(o)}, "2026-10-02", "2026-10-02T11:00:00", "owner")
+    close(conn, "2026-10-01", "2026-10-03")
+    for inside in (lambda day: None, lambda day: 1):                               # a closed day, a day of an import: the row stays
+        rows = finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"]
+        assert [(r["day"], r["amount"]) for r in rows if r["article"] == "Бонусы B2B-клиентам"] == [("2026-10-02", 1000.0)]
+    with pytest.raises(kpi.KpiError, match="закрыт"):
+        kpi.undo_award(conn, kpi.awards(conn, "buyer")[0]["id"], "ошибка", NOW, "owner")
+    [wid] = [e["id"] for e in kpi.bonus_entries(conn, "buyer") if e["kind"] == "writeoff"]
+    with pytest.raises(kpi.KpiError, match="закрыт"):
+        kpi.undo_writeoff(conn, "buyer", wid, "ошибка", NOW, "owner")
+    with pytest.raises(kpi.KpiError, match="закрыт"):
+        kpi.writeoff(conn, "buyer", {"amount": "100", "order": str(o)}, "2026-10-03", NOW, "owner")
+    pid2 = kpi.create(conn, dict(BASE, name="Ещё"), TODAY, NOW, "owner")
+    with pytest.raises(kpi.KpiError, match="закрыт"):
+        kpi.give(conn, pid2, "2026-09", ["buyer"], "2026-10-03", NOW, "owner")
+    assert kpi.bonus_balance(conn, "buyer") == 700
+
+
+def test_a_second_give_at_once_is_a_clear_refusal(tmp_path, monkeypatch):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    stale = kpi.results(conn, pid, "2026-09")                                      # the page of the second tab, read before the first press
+    kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
+    monkeypatch.setattr(kpi, "results", lambda *a, **k: stale)
+    with pytest.raises(kpi.KpiError, match="уже записано"):
+        kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
+    assert kpi.bonus_balance(conn, "buyer") == 1000
