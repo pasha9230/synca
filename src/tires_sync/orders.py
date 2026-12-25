@@ -1063,7 +1063,7 @@ def add_note(conn, card_id, text, now: str, author: str) -> None:
 
 
 ITEM_FIELDS = ("id, order_id, goods_id, code, name, brand_key, season, diameter, territory, qty, supplier_price, sale_unit, terms, fee_pct, promo_pct, "
-               "purchase_manual")
+               "purchase_manual, sale_mark")
 
 
 def _number(value, label: str, low: float, high: float, low_open: bool = False) -> float:
@@ -1094,8 +1094,8 @@ def item_money(item: dict, pricing: Optional[dict] = None, day: Optional[str] = 
     day of the order (the brand's % in force then, the owner 2026-12-04)."""
     terms = calc_terms.counted(item["terms"] or None, pricing, item.get("brand_key") or "", item.get("season") or "", item.get("diameter"),
                                day)
-    from .supplier_sale import is_hand, purchase_of          # a supplier's sale: its price is the purchase (the owner 2026-12-10)
-    price, clearance = purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]), is_hand(item))   # a hand one beats it
+    from .supplier_sale import is_hand, is_marked, purchase_of    # a supplier's sale: its price is the purchase (the owner 2026-12-10)
+    price, clearance = purchase_of(pricing, item.get("goods_id"), day, float(item["supplier_price"]), is_hand(item), is_marked(item))
     return economics.unit(price, float(item["sale_unit"]), terms or None, float(item["fee_pct"]),
                           float(item["promo_pct"]), int(item["qty"]), clearance=clearance)
 
@@ -1280,7 +1280,7 @@ def _purchase_sale_line(conn, card: dict, item_id: int, today: str):
     return {"id": row[0], "day": row[1], "pieces": int(row[3]), "sale_total": float(row[4]), "item": item}
 
 
-def _reprice_sale(conn, card: dict, line: dict, price: float, hand: bool) -> None:
+def _reprice_sale(conn, card: dict, line: dict, price: float, hand: bool, marked: Optional[bool] = None) -> None:
     """The sale line of a sold order gets the money of the new purchase, by the very count sales.add_sale wrote it with (the order's day,
     its kept terms, the commission and the promotion of the position); its id, day, revenue, point and order stay (terms_recount does the
     same). The ДДС rows of the sales are made again (finance_dds.refresh). No commit."""
@@ -1288,8 +1288,9 @@ def _reprice_sale(conn, card: dict, line: dict, price: float, hand: bool) -> Non
     pricing = calc_terms.pricing_of(conn)
     terms_day = calc_terms.order_day(conn, card)
     terms = calc_terms.counted(item["terms"] or None, pricing, item["brand_key"] or "-", item["season"], item["diameter"], terms_day)
-    from .supplier_sale import purchase_of
-    buy, clearance = purchase_of(pricing, item["goods_id"], terms_day or line["day"], float(price), hand)
+    from .supplier_sale import is_marked, purchase_of
+    marked = is_marked(item) if marked is None else marked                # «Распродажа» by hand (set_sale_mark): no bonus
+    buy, clearance = purchase_of(pricing, item["goods_id"], terms_day or line["day"], float(price), hand, marked)
     money = economics.unit(float(buy), line["sale_total"] / line["pieces"], terms, float(item["fee_pct"]), float(item["promo_pct"]),
                            line["pieces"], clearance=clearance)
     conn.execute("UPDATE sale SET price_total = ?, cost_total = ?, bonus_total = ?, monthly_total = ?, fee_total = ?, promo_total = ?, "
@@ -1399,6 +1400,59 @@ def reset_purchase(conn, item_id, now: str, author: str, today: Optional[str] = 
         conn.rollback()
         raise
     return {"price": auto}
+
+
+# «Распродажа» by hand (the owner 2026-12-25): a position bought at a sale of the supplier that is not in the panel's list
+# (supplier_sale) — no bonus nor discount of the brand, ЕЖ stays (calc_terms.profit_parts, `clearance`). Shown «было → станет»
+# before the click, the journal of the order and the audit keep it, the same button takes it off. A sold order: its sale line gets the
+# new money (_reprice_sale); a closed period: refused (_purchase_sale_line).
+
+def sale_mark_preview(conn, card: dict) -> Dict[int, dict]:
+    """{item id: {"on": marked now, "was" / "will": the bonus of the brand now / after the click, "profit_was" / "profit_will"}}
+    (item_money on the order's day). The card shows the bonus (the card shows no profit); the audit keeps the profit too."""
+    pricing = calc_terms.pricing_of(conn)
+    day = calc_terms.order_day(conn, card)
+    out = {}
+    for item in card["items"]:
+        if float(item.get("supplier_price") or 0) <= 0:
+            continue
+        on = int(item.get("sale_mark") or 0) == 1
+        was = item_money(item, pricing, day)
+        will = item_money(dict(item, sale_mark=0 if on else 1), pricing, day)
+        out[item["id"]] = {"on": on, "was": round(was["bonus"], 2), "will": round(will["bonus"], 2),
+                           "profit_was": round(was["margin"], 2), "profit_will": round(will["margin"], 2)}
+    return out
+
+
+def set_sale_mark(conn, item_id, on: bool, now: str, author: str, today: Optional[str] = None) -> dict:
+    """The mark «Распродажа» of a position on (on=True) or off. {"changed", "was", "will"} (the profit of the position)."""
+    _money_item(conn, item_id)
+    _lock_item(conn, item_id)
+    try:
+        row = conn.execute("SELECT order_id, name, sale_mark, supplier_price FROM order_item WHERE id = ?", (item_id,)).fetchone()
+        mark = 1 if on else 0
+        if int(row[2] or 0) == mark:
+            conn.rollback()
+            return {"changed": False}
+        card = get_card(conn, row[0])
+        line = _purchase_sale_line(conn, card, int(item_id), today or now[:10])
+        before = sale_mark_preview(conn, card).get(int(item_id)) or {}
+        conn.execute("UPDATE order_item SET sale_mark = ? WHERE id = ?", (mark, item_id))
+        if line is not None:
+            item = line["item"]
+            _reprice_sale(conn, card, line, float(item["supplier_price"]), _is_hand(item), bool(mark))
+        add_event(conn, row[0], now, author, "purchase", "«%s»: %s%s" % (        # no sums: the journal of the order; the audit keeps them
+            row[1], "отмечено «Распродажа» — без бонуса бренда, ЕЖ остаётся" if mark else "снята отметка «Распродажа» — снова с бонусом бренда",
+            "; продажа пересчитана" if line is not None else ""))
+        conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)", (now, author, "order_item_sale_mark", json.dumps({
+            "order": row[0], "item": int(item_id), "on": bool(mark), "было": before.get("profit_was"), "станет": before.get("profit_will"),
+            "бонус_было": before.get("was"), "бонус_станет": before.get("will"),
+            "sale": line["id"] if line is not None else None}, ensure_ascii=False)))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"changed": True, "was": before.get("profit_was"), "will": before.get("profit_will")}
 
 
 def refresh_purchase(conn, card_id, prices: Dict[str, float], source: str, now: str, author: str) -> int:
@@ -2148,7 +2202,8 @@ def record_sales(conn, card_id, day: str, now: str, author: str, today: str) -> 
                 name=it["name"], ad_kind="single", pieces=it["qty"], sale_total=float(it["sale_unit"]) * it["qty"],
                 supplier_price=float(it["supplier_price"]), terms=it["terms"] or None, fee_pct=float(it["fee_pct"]), promo_pct=float(it["promo_pct"]),
                 account_id=None, point=point, note="Заказ №%d" % card_id, now=now, author=author, today=today, source="order",
-                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day, hand=_is_hand(it)))
+                point_id=card["point"]["id"] if card["point"] else None, terms_day=terms_day, hand=_is_hand(it),
+                sale_mark=int(it.get("sale_mark") or 0) == 1))
     except Exception as err:
         for sale_id in ids:
             sales_store.reverse_sale(conn, sale_id, now, author, from_order=True)
