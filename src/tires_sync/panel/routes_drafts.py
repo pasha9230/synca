@@ -291,6 +291,10 @@ def register(app) -> None:
         wheel_brands = _wheel_brands(conn)
         wheel_settings = staging.effective_raw(conn)
         wheel_rules = wheel_settings.get("wheel_pricing", {})
+        if wheel_rules:                                     # a brand set before and gone from the unload now: still shown, its rule kept
+            wheel_brands = dict(wheel_brands or {})
+            for key in wheel_rules:
+                wheel_brands.setdefault(key, {"label": key, "count": 0})
         wheel_accounts = [{"id": a["id"], "name": connections.display_name(conn, a["id"]),
                            "addresses": connections.list_addresses(conn, a["id"]),
                            "selected": wheel_settings.get("wheel_accounts", {}).get(str(a["id"]), []),
@@ -388,6 +392,33 @@ def register(app) -> None:
                 staging.set_wheel_account(conn, account_id, addresses, now_iso(), expect=form.get("rev"))
             except (ValueError, StaleDraftError, staging.DraftChangedError) as err:
                 flash(str(err), "error")
+                return redirect("/settings/channels/general#pricing-wheels")
+            return review_or_back(conn, "/settings/channels/general#pricing-wheels")
+        if form.get("scope") == "wheels":                 # the whole table, one «Сохранить» (2026-12-25: a row's own button lost the rest)
+            try:
+                known = set(_wheel_brands(conn) or {}) | set(staging.effective_raw(conn).get("wheel_pricing") or {})
+                rules = staging.effective_raw(conn).get("wheel_pricing") or {}
+                wanted = {}
+                for brand in dict.fromkeys(form.getlist("wkey")):
+                    if brand not in known:
+                        raise ValueError("Бренд отсутствует в выгрузке дисков МИМ.")
+                    small, large = (form.get("%s|%s" % (k, brand), "").strip().replace(",", ".") for k in ("small", "large"))
+                    enabled = form.get("enabled|" + brand) == "1"
+                    if not small and not large and not enabled and brand not in rules:
+                        continue                        # a brand never set and left empty: nothing to save
+                    if not small or not large:
+                        raise ValueError("%s: укажите наценку до R17 и от R18." % brand)
+                    rule = (float(small), float(large), enabled)
+                    old = rules.get(brand) or {}
+                    if (old.get("pct_small"), old.get("pct_large"), bool(old.get("enabled"))) != rule:
+                        wanted[brand] = rule
+                if wanted:
+                    staging.set_wheel_pricing_many(conn, wanted, now_iso(), expect=form.get("rev"))
+            except (ValueError, StaleDraftError, staging.DraftChangedError) as err:
+                flash(str(err), "error")
+                return redirect("/settings/channels/general#pricing-wheels")
+            if not wanted:
+                flash("Изменений нет.")
                 return redirect("/settings/channels/general#pricing-wheels")
             return review_or_back(conn, "/settings/channels/general#pricing-wheels")
         if form.get("scope") == "wheel":
