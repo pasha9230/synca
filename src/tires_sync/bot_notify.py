@@ -99,8 +99,11 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
         handled += 1
         sent = 0
         try:
-            text = text_of(conn, order_id, rank, now)
-            sent = bot.deliver(conn, {"id": dialog_id, "chat_id": chat_id, "transport": transport}, [{"text": text, "order_id": order_id}], send, now)
+            out = ahead(conn, {"text": text_of(conn, order_id, rank, now), "order_id": order_id}, rank, dialog_id)
+            sent = bot.deliver(conn, {"id": dialog_id, "chat_id": chat_id, "transport": transport}, [out], send, now)
+            if sent and out.get("tip"):                            # the advice after the issue: once a dialog
+                conn.execute("INSERT OR IGNORE INTO bot_tip (dialog_id, order_id, at) VALUES (?,?,?)", (dialog_id, order_id, now))
+                conn.commit()
         except Exception:                                          # one order never stops the others
             conn.rollback()
             log.exception("the bot's notice of order %s failed", order_id)
@@ -117,6 +120,25 @@ def tick(conn, now: str, sender_for: Callable[[str], Optional[bot.Sender]]) -> D
             log.exception("the bot's notice of order %s was not noted", order_id)
         done["sent" if sent else "failed"] += 1
     return done
+
+
+def ahead(conn, out: dict, rank: int, dialog_id: int) -> dict:
+    """«На шаг впереди» (bot_setup «ahead», off by default): «на точке» — when to come, mounting, «Маршрут» to the order's point; «выдан» — once
+    a dialog the advice on the bolts and the pressure (out["tip"]: noted when delivered)."""
+    from . import bot_order, bot_setup
+    if not bot_setup.on(conn, "ahead"):
+        return out
+    if rank == 2:
+        out["text"] = (out["text"] + "\n" + bot_setup.text(conn, "ready_tail")).strip()
+        row = conn.execute("SELECT point_id FROM order_card WHERE id = ?", (out["order_id"],)).fetchone()
+        point = bot_order._point(conn, int(row[0])) if row and str(row[0] or "").isdigit() else None
+        url = bot_order.route_url(point)
+        if url:
+            out["buttons"] = [[("Маршрут", url)]]
+    if rank == 3 and conn.execute("SELECT 1 FROM bot_tip WHERE dialog_id = ?", (dialog_id,)).fetchone() is None:
+        out["text"] = (out["text"] + "\n\n" + bot_setup.text(conn, "done_tip")).strip()
+        out["tip"] = True
+    return out
 
 
 def _cancelled(conn, now: str, since: str, sender_for, done: Dict[str, int]) -> None:
