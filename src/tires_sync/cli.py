@@ -3230,7 +3230,8 @@ def _bot_tick(conn, box) -> None:
     given (bot_notify.tick). A failure is only a warning."""
     try:
         from . import bot_notify
-        if not conn.execute("SELECT 1 FROM bot_order WHERE order_id > 0 AND (told < 3 OR cancel_told != 1) LIMIT 1").fetchone():
+        if not conn.execute("SELECT 1 FROM bot_order b JOIN order_card c ON c.id = b.order_id JOIN order_stage s ON s.id = c.stage_id "
+                            "WHERE b.order_id > 0 AND (b.told < 3 OR (s.code = 'cancel') != (b.cancel_told = 1)) LIMIT 1").fetchone():
             return
         done = bot_notify.tick(conn, moscow_now().isoformat(timespec="seconds"), bot_notify.senders(conn, box, _http()))
         if done["sent"] or done["failed"]:

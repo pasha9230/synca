@@ -453,7 +453,7 @@ def _text(conn, d, text, now, load) -> List[Out]:
     asking = state.pop("ask", None)
     if bot_parse.is_hello(text):
         return _start(conn, d, text, now, load)
-    word = _menu_word(text) or COMMANDS.get(text.strip().lower(), "")
+    word = _menu_word(text) or (COMMANDS.get(text.strip().lower(), "") if bot_setup.on(conn, "faq") or bot_setup.on(conn, "ask") else "")
     if word:
         return _menu(conn, d, word, now, load)
     if text.strip().lower() == "/adresa" and bot_setup.on(conn, "faq"):
@@ -463,9 +463,9 @@ def _text(conn, d, text, now, load) -> List[Out]:
         return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
     co = state.get("co") or {}
     step = co.get("step")
-    if step == "address":
+    if step == "address" and not bot_parse.size(text):
         return bot_order.take_address(conn, d, text, _items(conn, load, now))
-    if step == "paddr":
+    if step == "paddr" and not bot_parse.size(text):
         return bot_partner.take_address(conn, d, text)
     if step == "qty_other":
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
