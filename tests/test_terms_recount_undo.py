@@ -95,6 +95,26 @@ def test_an_old_journal_record_without_was_will_gives_back_only_the_general_ezh_
     assert money(conn, a) == before and money(conn, b)["bonus"] == 500.0
 
 
+def test_a_record_of_the_recount_of_03_12_and_a_sale_whose_ezh_is_not_the_general_are_skipped(app_conn):
+    _app, conn = app_conn
+    a, b = old_sales(conn)
+    aid = recount(conn)
+    detail = json.loads(conn.execute("SELECT detail FROM audit WHERE id = ?", (aid,)).fetchone()[0])
+    for r in detail["rows"]:
+        r.pop("was"), r.pop("will")
+    conn.execute("UPDATE audit SET detail = ? WHERE id = ?", (json.dumps({k: v for k, v in detail.items() if k != "general_since"},
+                 ensure_ascii=False), aid))   # as the recount of 03.12 wrote it
+    conn.commit()
+    found = terms_recount.undo_plan(conn, aid)
+    assert found["rows"] == [] and {s["reason"] for s in found["skipped"]} == {"нет полных данных в журнале"}
+    conn.execute("UPDATE audit SET detail = ? WHERE id = ?", (json.dumps(detail, ensure_ascii=False), aid))   # general_since back
+    conn.execute("UPDATE sale SET monthly_total = 1200, cost_total = 9800 WHERE id = ?", (b,))   # ЕЖ ≠ 10 % × 10 000: not what the recount wrote
+    conn.commit()
+    found = terms_recount.undo_plan(conn, aid)
+    assert [r["id"] for r in found["rows"]] == [a]
+    assert [(s["id"], s["reason"]) for s in found["skipped"]] == [(b, "нет полных данных в журнале")]
+
+
 def test_an_old_record_row_whose_ezh_would_go_below_zero_is_skipped(app_conn):
     _app, conn = app_conn
     (a,) = old_sales(conn, ("2026-12-10",))

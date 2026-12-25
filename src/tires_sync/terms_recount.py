@@ -135,7 +135,8 @@ def apply(conn, token: str, now: str, author: str) -> dict:
 # The sales of one recount (its journal record) go back to the money they had before it. A row goes back only when the sale is still
 # exactly as the recount left it, not reversed and not in a closed period. A record written before 2026-12-25 has the profit only
 # («было»/«станет»): only its rows of the general ЕЖ (no bonus, no term of its own) go back — their purchase and bonus did not change, the
-# ЕЖ goes down by the same roubles the profit went up. Each recount is undone once (the journal «sales_terms_recount_undo» with its id).
+# ЕЖ goes down by the same roubles the profit went up — only a record of the general ЕЖ (its «general_since») and a sale whose ЕЖ is still the
+# general ЕЖ of its day. Each recount is undone once (the journal «sales_terms_recount_undo» with its id).
 
 UNDO_ACTION = "sales_terms_recount_undo"
 MONEY = ("cost", "bonus", "monthly", "margin")
@@ -248,14 +249,18 @@ def undo_plan(conn, audit_id=None) -> dict:
             except (KeyError, TypeError, ValueError):
                 skip("нет полных данных в журнале")
                 continue
+            if "general_since" not in rec["detail"]:      # a recount before the general ЕЖ (2026-12-03): it changed the purchase and the bonus
+                skip("нет полных данных в журнале")
+                continue
             if not _near(now_money["margin"], will_m):
                 skip("изменилась после пересчёта")
                 continue
             if days is None:
                 days = _order_days(conn)
             terms_day = days.get(sid) or day
-            if (abs(float(bonus)) >= EPS or calc_terms.pick(terms, brand, season, diameter, terms_day) is not None
-                    or calc_terms.general_on(pricing, terms_day) is None):        # not a row of the general ЕЖ: what it was is unknown
+            general = calc_terms.general_on(pricing, terms_day)
+            if (abs(float(bonus)) >= EPS or calc_terms.pick(terms, brand, season, diameter, terms_day) is not None or general is None
+                    or abs(float(monthly) - round(float(price) * general / 100.0, 2)) > 0.01 + 1e-9):   # not the general ЕЖ the recount wrote
                 skip("нет полных данных в журнале")
                 continue
             back_monthly = round(float(monthly) - (will_m - was_m), 2)

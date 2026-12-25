@@ -6,7 +6,7 @@
    list shown (its token); skipped sales stay as they are #}
 <section class="card" data-terms-recount-undo>
 <div class="card-head"><div><h3>Отмена пересчёта от {{ found.at|short_dt }}</h3>
-<span class="sub">Продажи вернутся к прибыли, какая была до пересчёта. Сейчас ничего не записано: проверьте список и нажмите «Отменить пересчёт».</span></div></div>
+<span class="sub">Продажи вернутся к прибыли, какая была до пересчёта. Сейчас ничего не записано: проверьте список и нажмите «Отменить пересчёт». После отмены эти продажи снова появятся в «Пересчитать продажи».</span></div></div>
 <div class="card-body stack">
 {% if found.rows %}
 <p><b>Продаж: {{ found.rows|length }}.</b> Прибыль сейчас {{ found.was|money }} → станет {{ found.will|money }} (изменение {{ found.diff|money }}).</p>

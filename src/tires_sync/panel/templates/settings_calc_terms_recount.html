@@ -24,7 +24,7 @@
 {# «Отменить пересчёт» (terms_recount.recounts / undo_plan, 2026-12-25): the last recounts of the journal; «Отменить» opens «было → станет» #}
 {% if recounts %}<section class="card" data-terms-recount-history>
 <div class="card-head"><div><h3>Последние пересчёты</h3>
-<span class="sub">Отмена вернёт продажам прибыль, какая была до пересчёта. Продажи, которые изменились после пересчёта, сторнированы или лежат в закрытом периоде, не трогаются — перед записью покажем список.</span></div></div>
+<span class="sub">Отмена вернёт продажам прибыль, какая была до пересчёта. Продажи, которые изменились после пересчёта, сторнированы или лежат в закрытом периоде, не трогаются — перед записью покажем список. После отмены продажи снова появятся в списке «Пересчитать продажи» выше.</span></div></div>
 <div class="card-body"><div class="table-wrap table-x"><table class="table table--plain">
 <thead><tr><th>Когда</th><th>Кто</th><th class="num">Продаж</th><th class="num">Прибыль ±</th><th></th></tr></thead>
 <tbody>{% for r in recounts %}<tr data-recount-id="{{ r.id }}"><td>{{ r.at|short_dt }}</td><td>{{ r.author }}</td><td class="num">{{ r.count }}</td><td class="num">{{ r.diff|money }}</td>
