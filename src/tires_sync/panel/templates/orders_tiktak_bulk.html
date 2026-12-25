@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Тик-Так: {{ "включить" if on else "выключить" }} отмеченные · Tires Sync{% endblock %}
+{# routes_tiktak.tiktak_bulk (the owner 2026-12-25): «было → станет» before switching several automations, «Подтвердить»; after it
+   (`done`: the changed rows) «Вернуть как было» switches exactly those back. #}
+{% block content %}
+{% include "_orders_settings_head.html" %}
+{% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endset %}
+{% macro state(v) %}<span class="badge {{ 'badge--ok' if v else 'badge--warn' }}">{{ "включено" if v else "выключено" }}</span>{% endmacro %}
+<h2>{% if done is none %}Проверьте: {{ "включить" if on else "выключить" }} отмеченные{% else %}Сделано{% endif %}</h2>
+<div class="table-x"><table class="table"><thead><tr><th>Автодействие</th><th>Было</th><th>Станет</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.name }} <span class="small muted">{{ "своё" if r.kind == "own" else "встроенное" }}</span></td><td>{{ state(r.was) }}</td>
+<td>{% if r.was == r.will %}<span class="small muted">без изменений</span>{% else %}{{ state(r.will) }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if done is none %}
+<form method="post" action="/orders/settings/tiktak/bulk" class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)">{{ csrf }}
+<input type="hidden" name="on" value="{{ '1' if on else '0' }}"><input type="hidden" name="confirm" value="1">
+{% for r in rows %}{% if r.kind == "own" %}<input type="hidden" name="auto" value="{{ r.id }}">{% else %}<input type="hidden" name="text" value="{{ r.key }}">{% endif %}{% endfor %}
+<button class="btn btn--primary">Подтвердить</button><a class="btn btn--secondary" href="/orders/settings/tiktak">Отмена</a>
+{% if on %}<span class="small muted">Свои автодействия срабатывают только на то, что произойдёт после включения.</span>{% endif %}</form>
+{% else %}
+<div class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)">
+{% if done %}<form method="post" action="/orders/settings/tiktak/bulk" class="inline">{{ csrf }}<input type="hidden" name="on" value="{{ '0' if on else '1' }}"><input type="hidden" name="confirm" value="1">
+{% for r in done %}{% if r.kind == "own" %}<input type="hidden" name="auto" value="{{ r.id }}">{% else %}<input type="hidden" name="text" value="{{ r.key }}">{% endif %}{% endfor %}
+<button class="btn btn--secondary">Вернуть как было</button></form>{% endif %}
+<a class="btn btn--primary" href="/orders/settings/tiktak">К списку</a></div>
+{% endif %}
+{% endblock %}
