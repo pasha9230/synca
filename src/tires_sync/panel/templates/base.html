@@ -160,6 +160,7 @@
 </main>
 {% endif %}
 <div id="toasts" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='photo-shrink.js') }}"></script>{# before app.js: its part 7 uses it #}
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 {% if session.get("user") %}<script src="{{ url_for('static', filename='export_any.js') }}" defer></script>{% endif %}{# «Выгрузить» (_export.html) #}
 {% if session.get("user") and can("alerts") %}<script src="{{ url_for('static', filename='bell.js') }}"></script>{% endif %}
