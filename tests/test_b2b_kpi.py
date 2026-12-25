@@ -296,3 +296,23 @@ def test_the_partner_looks_nobody_else(tmp_path, role):
     if role == "partner":
         html = page(other, "/b2b/kpi") + page(other, "/b2b/kpi/%d" % pid)
         assert "ro-form" in html and "data-kpi-give-btn" not in html and 'action="/b2b/kpi/%d"' % pid not in html
+
+
+def test_a_bonus_given_is_the_expense_of_the_profit_on_its_day_never_dds(tmp_path):
+    from tires_sync import finance_split
+    app, buyer, conn, _ = make_shop(tmp_path)
+    bought(conn)
+    inside = lambda day: None                                                      # noqa: E731 - no import
+    before = finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"]
+    pid = kpi.create(conn, BASE, TODAY, NOW, "owner")
+    assert finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"] == before      # nothing given: as before
+    kpi.give(conn, pid, "2026-09", ["buyer"], TODAY, NOW, "owner")
+    rows = finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"]
+    [line] = [r for r in rows if r["article"] == "Бонусы B2B-клиентам"]
+    assert (line["day"], line["amount"], line["auto"]) == (TODAY, 1000.0, True)
+    assert finance_split.target(line, finance_split.settings(conn))[0] == "common"
+    assert finance_split.period_expenses(conn, "2026-09-01", "2026-09-30", inside)["rows"] == \
+        [r for r in finance_split.period_expenses(conn, "2026-09-01", "2026-09-30", inside)["rows"] if r["article"] != "Бонусы B2B-клиентам"]
+    assert b2b_money.dds_rows(conn, "2000-01-01") == {}
+    kpi.undo_award(conn, kpi.awards(conn, "buyer")[0]["id"], "ошибка", NOW, "owner")
+    assert finance_split.period_expenses(conn, "2026-10-01", "2026-10-31", inside)["rows"] == before

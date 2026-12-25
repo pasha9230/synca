@@ -50,7 +50,7 @@
 
 {% if balances %}<section class="card"><div class="card-body stack" data-kpi-balances>
 <h3 style="margin:0">Бонусные балансы клиентов</h3>
-<p class="small muted" style="margin:0">Бонус — не деньги: в ДДС и в оплаты заказов не попадает. Списать бонус — в карточке клиента → «Программа».</p>
+<p class="small muted" style="margin:0">Бонус — не деньги: в ДДС и в оплаты заказов не попадает; в прибыли он — расход «Бонусы B2B-клиентам» в день начисления. Списать бонус — в карточке клиента → «Программа».</p>
 <div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th class="num">Бонус</th></tr></thead><tbody>
 {% for login, value in balances|dictsort %}<tr><td><a href="/b2b/c/{{ login }}/program#kpi">{{ names.get(login, login) }}</a></td><td class="num">{{ value|money_k }}</td></tr>{% endfor %}
 </tbody></table></div></div></section>{% endif %}

@@ -50,7 +50,7 @@
 <label class="field"><span class="label">Как считать</span><select class="input" name="bonus_kind">{% for k, v in BONUS_KINDS.items() %}<option value="{{ k }}"{% if d.reward.bonus_kind == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Сумма ₽ или %</span><input class="input" name="bonus" value="{{ num(d.reward.bonus) if d.reward.method == 'bonus' }}" inputmode="decimal" size="8"></label>
 </div>
-<p class="small muted" style="margin:0;padding-left:var(--s-5)">Бонус копится на бонусном балансе клиента и списывается в следующих заказах (офис списывает в карточке клиента). Это не деньги: в ДДС не попадает.</p>
+<p class="small muted" style="margin:0;padding-left:var(--s-5)">Бонус копится на бонусном балансе клиента и списывается в следующих заказах (офис списывает в карточке клиента). Это не деньги: в ДДС не попадает; в прибыли — расход «Бонусы B2B-клиентам» в день начисления.</p>
 <label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="method" value="terms"{% if d.reward.method == 'terms' %} checked{% endif %} style="width:22px;height:22px"> {{ METHODS.terms }}</label>
 <div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end;padding-left:var(--s-5)">
 <label class="field"><span class="label">Скидка к цене клиента, %</span><input class="input" name="pct" value="{{ num(d.reward.pct) if d.reward.method == 'terms' }}" inputmode="decimal" size="6"></label>

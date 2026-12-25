@@ -2,7 +2,7 @@
    decisions of the periods, the programs the client takes part in now. The owner changes, the partner looks. #}
 <section class="card" id="kpi"><div class="card-body stack" data-kpi-card>
 <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:var(--s-2)"><h3 style="margin:0">Программы-награды (KPI)</h3><a href="/b2b/kpi" class="small">Все программы →</a></div>
-<p style="margin:0">Бонусный баланс: <b data-kpi-balance>{{ kpi.balance|money_k }}</b> <span class="small muted">— не деньги: в ДДС и в оплаты заказов не попадает</span></p>
+<p style="margin:0">Бонусный баланс: <b data-kpi-balance>{{ kpi.balance|money_k }}</b> <span class="small muted">— не деньги: в ДДС и в оплаты заказов не попадает; в прибыли — расход «Бонусы B2B-клиентам» в день начисления</span></p>
 {% if kpi.cabinet and kpi.cabinet.programs %}<div class="small">Сейчас участвует: {% for m in kpi.cabinet.programs %}«{{ m.name }}» ({{ m.period_words }}: {% for b in m.bars %}{{ b.got|money if b.key == 'sum' else b.got }} из {{ b.need|money if b.key == 'sum' else b.need|int }}{% if b.key != 'sum' %} {{ b.unit }}{% endif %}{{ ", " if not loop.last }}{% endfor %}{{ ", выполнено" if m.met }}){{ "; " if not loop.last }}{% endfor %}</div>{% endif %}
 {% if kpi.cabinet and kpi.cabinet.discounts %}<div class="small">Действует доп. скидка: {% for d in kpi.cabinet.discounts %}{{ d.pct }} %{% if d.brands %} ({{ d.brands|join(", ") }}){% endif %}{{ "; " if not loop.last }}{% endfor %}</div>{% endif %}
 {% if can_post("b2b_kpi_writeoff") and kpi.balance > 0 %}<form method="post" action="/b2b/c/{{ login }}/kpi/writeoff" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-kpi-writeoff><input type="hidden" name="csrf" value="{{ csrf_token() }}">

@@ -9,8 +9,8 @@ the orders ≥ K; «все условия» or «любое»; optionally only t
 - «Купил за период» — as b2b_program.counts: the live sales (not reversed) of the client's catalog orders (b2b_program._order_sales:
   priced by «Продаёт» for a client that sells), an order that came in parts is one order (order_arrive.roots), the day of the sale.
 - The rewards: «bonus» — ₽ (a fixed sum or % of the sum of the period) to the client's BONUS balance (b2b_kpi_bonus, its own ledger:
-  never an income of ДДС, never in b2b_money — the open question of the owner: how a bonus spent on an order counts in the profit; until
-  then the office writes off the bonus by hand with a comment); «terms» — an extra discount % of the client's price for the next period
+  never an income of ДДС, never in b2b_money; the owner 2026-12-25: a bonus given is the expense «Бонусы B2B-клиентам» of the profit on
+  the day it is given — finance_split.period_expenses; the office writes off the bonus spent on an order by hand with a comment); «terms» — an extra discount % of the client's price for the next period
   (optionally for some brands; the guard of b2b_program acts always: client_catalog.visible → catalog_terms); «tier» — the level one or
   more steps up for the next month (b2b_program.set_tier, source «kpi»; only a client with «Продаёт», whose level prices it).
 - Given by the office by default (the list «выполнили» → «Начислить», «Отказать», «Отменить начисление» — kept with undone_at), or
@@ -651,6 +651,15 @@ def auto_give(conn, today: str, now: str) -> List[Tuple[int, str, List[str]]]:
 
 # ---- the bonus balance -----------------------------------------------------------------------------------------------------------
 
+EXPENSE_ARTICLE = "Бонусы B2B-клиентам"      # finance_split.period_expenses: the expense of the profit (the owner 2026-12-25)
+
+
+def bonus_by_day(conn, start: str, end: str) -> Dict[str, float]:
+    """Day → the bonuses given (live awards) that day: the expense «Бонусы B2B-клиентам» of «Раздел прибыли» and «Дашборд»."""
+    return {r[0]: round(float(r[1]) + 0.0, 2) for r in conn.execute(
+        "SELECT day, SUM(amount) FROM b2b_kpi_bonus WHERE kind = 'award' AND undone_at = '' AND day BETWEEN ? AND ? GROUP BY day", (start, end))}
+
+
 def bonus_balance(conn, login: str) -> float:
     row = conn.execute("SELECT COALESCE(SUM(CASE kind WHEN 'award' THEN amount ELSE -amount END), 0) FROM b2b_kpi_bonus WHERE login = ? "
                        "AND undone_at = ''", (users.normalize(login),)).fetchone()
@@ -672,8 +681,8 @@ def bonus_entries(conn, login: str, limit: int = 100) -> List[dict]:
 
 def writeoff(conn, login: str, form, today: str, now: str, author: str) -> float:
     """«Списать бонус» (the office): the bonus counted toward an order (its number, optional) or a correction; a comment is needed; never
-    more than the bonus balance. It moves no money: not in ДДС, not a payment of the order (b2b_money) — how a bonus counts in the profit
-    is the owner's open question."""
+    more than the bonus balance. It moves no money: not in ДДС, not a payment of the order (b2b_money); the bonus is counted in the profit
+    once, when it is given (the expense «Бонусы B2B-клиентам»)."""
     login = users.normalize(login)
     raw = str(form.get("amount") or "").strip().replace(" ", "").replace("\u00a0", "")
     if not _NUMBER.match(raw) or float(raw.replace(",", ".")) <= 0:
