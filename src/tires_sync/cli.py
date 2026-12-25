@@ -1451,8 +1451,8 @@ def _b2b_kpi(conn) -> None:
     once (b2b_kpi.auto_give). No program — nothing. A failure is only a warning."""
     try:
         from . import b2b_kpi
-        stamp = moscow_now().isoformat(timespec="seconds")
-        b2b_kpi.auto_give(conn, stamp[:10], stamp)
+        from datetime import datetime
+        b2b_kpi.auto_give(conn, moscow_now().date().isoformat(), datetime.utcnow().isoformat(timespec="seconds"))   # the journal: UTC
     except Exception as err:      # noqa: BLE001
         conn.rollback()
         print("предупреждение: начисления B2B-программ KPI не проверены (%s: %s)" % (type(err).__name__, str(err)[:120]), file=sys.stderr)

@@ -19,7 +19,7 @@
 {% if kpi.awards %}<div class="table-x"><table class="table"><thead><tr><th>Период</th><th>Решение</th><th>Кто, когда</th><th></th></tr></thead><tbody>
 {% for a in kpi.awards %}<tr data-kpi-award="{{ a.id }}"{% if a.undone_at %} class="muted"{% endif %}><td>{{ kpi.period_words(a.period) }}</td>
 <td class="small">{{ kpi.status[a.status] }}{% if a.status == 'accrued' %}{% if a.method == 'bonus' %} · бонус {{ a.amount|money_k }}{% elif a.method == 'terms' %} · скидка {{ a.pct }} % с {{ a.valid_from[8:10] }}.{{ a.valid_from[5:7] }} по {{ a.valid_to[8:10] }}.{{ a.valid_to[5:7] }}{% else %} · уровень на {{ a.month[5:7] }}.{{ a.month[:4] }}{% endif %}{% endif %}{% if a.reason %} — {{ a.reason }}{% endif %}{% if a.undone_at %} <span class="badge badge--neutral">отменено: {{ a.undo_reason }}</span>{% endif %}</td>
-<td class="small">{{ a.author }} · {{ a.at[:16]|replace("T", " ") }}</td>
+<td class="small">{{ a.author }} · {{ a.at|short_dt_utc }}</td>
 <td>{% if not a.undone_at and can_post("b2b_kpi_award_undo") %}<details><summary class="small" style="min-height:44px;display:flex;align-items:center">Отменить</summary><form method="post" action="/b2b/kpi/award/{{ a.id }}/undo" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ login }}"><input class="input" name="reason" maxlength="300" placeholder="причина" required aria-label="Причина отмены"><button class="btn btn--secondary btn--sm">Отменить решение</button></form></details>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 </div></section>
