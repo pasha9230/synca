@@ -36,6 +36,8 @@
 .dash-more-body{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:8px}
 .dash-filter-btns{display:flex;gap:8px;flex-wrap:wrap}
 /* KPI */
+.dash-kpis-more{display:none}
+.dash-f-worst{margin:8px 0 0;font-size:13px}
 .dash-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
 .dash-kpi{background:var(--d-card);border:1px solid var(--d-line);border-radius:6px;padding:12px 14px 8px}
 .dash-kpi-lbl{color:var(--d-text-2);font-size:13px}
@@ -205,3 +207,6 @@
   .dash-pts td,.dash-pts th{padding:6px 4px}
   .dash-pts{font-size:12px}
 }
+
+/* Дашборд 2.0 на телефоне: три первых показателя, остальные — по кнопке «ещё N показателей» */
+@media (max-width:640px){.dash-kpis:not(.is-open) .dash-kpi:nth-of-type(n+4){display:none}.dash-kpis-more{display:block;grid-column:1/-1;background:none;border:1px dashed var(--border,#ccc);border-radius:8px;padding:8px;color:inherit;font:inherit;cursor:pointer}}
