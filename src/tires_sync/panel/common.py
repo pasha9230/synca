@@ -271,7 +271,7 @@ OPEN = frozenset({
 SECTION_OF = {}
 for _section, _endpoints in {
     "home": ("index", "analytics_page"),
-    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_add", "order_move",
+    "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_sale_mark", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
                "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_inbox_answer",
@@ -423,8 +423,8 @@ SECTION_OF.update({name: "shop" for name in MSGR_CLIENT_PAGES})
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
-# «Тик-Так» (routes_tiktak, the owner 2026-12-08): «Настройка» to look; every change — the administrator only (the route checks the role)
-SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup")
+# «Тик-Так» (routes_tiktak): «Настройка» to look; the own automations — the function «tiktak_edit» (administrator and partner by default, 2026-12-25), the hours of letters — the administrator
+SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup", tiktak_bulk="setup")
 # «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
 # The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
@@ -460,7 +460,7 @@ SECTION_OF.update(ui_new_page="setup",                           # «Новый 
                   as_point_start="self", as_point_stop="self",   # «Работать как …»: check_access lets them by AS_POINT_PAGES
                   as_client_start="self", as_driver_start="self", work_as_page="self")
 # the dangerous actions: the right is needed on top of «менять» in the section (POST only)
-NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
+NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "order_item_sale_mark": "money", "supplier_sale_page": "money", "supplier_sale_preview": "money", "supplier_sale_apply": "money", "supplier_sale_brands": "money", "prices_bulk_page": "money", "prices_bulk_preview": "money", "prices_bulk_apply": "money", "prices_export_page": "money", "catalog_price_history": "money", "catalog_own_below": "money", "catalog_own_below_export": "money", "catalog_own_price": "money", "catalog_own_price_bulk": "money", "catalog_own_price_inline": "money", "wheel_own_price": "money", "catalog_market_token": "money", "catalog_market_switch": "money", "order_delete": "delete", "chat_delete": "delete", "deleted_restore": "delete",
          "orders_bulk_check": "bulk", "orders_bulk_run": "bulk", "orders_bulk_tag": "bulk", "orders_bulk_responsible": "bulk", "orders_bulk_delete": "delete", "orders_bulk_undo_run": "bulk", "orders_cleanup_run": "bulk", "orders_empty_delete": "delete", "orders_km_mark_page": "supplier", "orders_km_mark_run": "supplier", "chats_merge": "bulk",
          "draft_confirm": "publish", "feed_update_confirm": "publish", "pairs_forget": "publish", "pairs_not_pair": "publish", "feed_update_fetch": "publish", "history_rollback": "publish",
          "connections_account_live": "publish", "connections_account_stock": "publish",
@@ -551,8 +551,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
 # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
-SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
-NEEDS.update(settings_calc_terms_recount="money")
+SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders",
+                  settings_calc_terms_recount_undo_page="analytics", settings_calc_terms_recount_undo="orders")     # «Отменить пересчёт»
+NEEDS.update(settings_calc_terms_recount="money", settings_calc_terms_recount_undo="money")
 SECTION_OF.update(settings_calc_terms_general="orders", settings_calc_terms_general_undo="orders")   # «ЕЖ для всех товаров» (2026-12-24):
 NEEDS.update(settings_calc_terms_general="money", settings_calc_terms_general_undo="money")             # the owner only, as the recount
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
@@ -623,6 +624,10 @@ SECTION_OF.update(supplier_work_page="orders", supplier_returns_page="orders", s
 NEEDS.update(supplier_returns_schedule="supplier", supplier_returns_draft="supplier", supplier_returns_send="supplier",
              supplier_returns_drop="supplier", supplier_returns_agree="supplier", supplier_returns_taken="supplier",
              supplier_mail_template_new="supplier", supplier_mail_template_delete="supplier")
+# «Работа с поставщиком → Адресаты» (mail_book, the owner 2026-12-25): the same office people as «Возвраты»
+SECTION_OF.update(supplier_recipients_page="orders", supplier_recipients_export="orders", supplier_recipient_add="orders",
+                  supplier_recipient_save="orders", supplier_recipients_bulk="orders")
+NEEDS.update(supplier_recipient_add="supplier", supplier_recipient_save="supplier", supplier_recipients_bulk="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})

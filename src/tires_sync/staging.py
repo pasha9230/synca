@@ -386,6 +386,18 @@ def set_wheel_pricing(conn, brand: str, small: float, large: float, now: str, en
     _mutate(conn, fn, now, expect)
 
 
+def set_wheel_pricing_many(conn, rules: dict, now: str, expect: Optional[str] = None) -> None:
+    """Every brand of «Общие настройки → Диски» at once (one «Сохранить» for the table, 2026-12-25): {brand: (small, large, enabled)}."""
+    clean = {}
+    for brand, (small, large, enabled) in rules.items():
+        if not isinstance(brand, str) or not brand.strip() or len(brand) > 120:
+            raise ValueError("Некорректный бренд дисков.")
+        clean[brand] = {"pct_small": _pct(small, "до R17"), "pct_large": _pct(large, "от R18"), "enabled": bool(enabled)}
+    def fn(eff):
+        eff["wheel_pricing"].update(clean)
+    _mutate(conn, fn, now, expect)
+
+
 def set_wheel_account(conn, account_id: int, addresses, now: str, expect: Optional[str] = None) -> None:
     from .connections import PRIMARY_ACCOUNT
     if isinstance(account_id, bool) or not isinstance(account_id, int) or account_id < PRIMARY_ACCOUNT:
