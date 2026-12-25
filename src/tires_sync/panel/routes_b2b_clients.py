@@ -79,6 +79,13 @@ def _pay_back() -> str:
     return back if back.startswith(PAY_BACKS) and "//" not in back and "\\" not in back else "/b2b"
 
 
+def _kpi_card(conn, login: str, today: str) -> dict:
+    """«Программы (KPI)» of a client's card (b2b_kpi): the bonus balance and its entries, the awards, what the client sees."""
+    from .. import b2b_kpi
+    return {"balance": b2b_kpi.bonus_balance(conn, login), "entries": b2b_kpi.bonus_entries(conn, login), "awards": b2b_kpi.awards(conn, login, limit=50),
+            "cabinet": b2b_kpi.cabinet(conn, login, today), "period_words": b2b_kpi.period_words, "status": b2b_kpi.STATUS}
+
+
 def _field_error(err) -> None:
     flash(str(err), "field:" + err.field if err.field else "error")
 
@@ -546,7 +553,7 @@ def register(app) -> None:
                                progress=program.progress(conn, login, today, s), month_view=program.month_orders(conn, login, month),
                                history=program.history(conn, login), sources=program.SOURCES,
                                prev=program.prev_month(month), next=program.next_month(month) if month < today[:7] else "",
-                               **card_values(conn, login, "program"))
+                               kpi=_kpi_card(conn, login, today), **card_values(conn, login, "program"))
 
     @app.route("/b2b/c/<login>/program/models", methods=["POST"])
     def b2b_program_models_save(login):

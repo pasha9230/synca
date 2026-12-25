@@ -1,0 +1,15 @@
+{# «Мои программы» of «Личный кабинет» (routes_shop._cabinet, b2b_kpi.cabinet; the owner 2026-12-25): shown only while a program of «B2B →
+   Программы (KPI)» acts for the client or it has a bonus / a discount — its programs, the progress of the period, the reward, the bonus
+   balance, the discounts it has now. No script (CSP). Never our figures: only what the client bought and gets. #}
+{% if kpi %}<section class="card card-body" id="kpi" data-shop-kpi>
+<h2>Мои программы</h2>
+<p data-kpi-balance>Бонусный баланс: <b>{{ kpi.balance|money_k }}</b>{% if kpi.balance > 0 %} <span class="small muted">— зачитывается в следующих заказах, спросите менеджера</span>{% endif %}</p>
+{% for d in kpi.discounts %}<p data-kpi-discount>Сейчас действует доп. скидка <b>{{ "%g"|format(d.pct)|replace('.', ',') }} %</b>{% if d.brands %} на {{ d.brands|join(", ") }}{% endif %} — уже в ценах каталога.</p>{% endfor %}
+{% for m in kpi.programs %}<div class="stack" data-kpi-program>
+<h3>{{ m.name }} <span class="small muted">· {{ m.period_words }}, до {{ m.end[8:10] }}.{{ m.end[5:7] }}</span></h3>
+<p>Награда: {{ m.reward }}.</p>
+{% for b in m.bars %}<p>{{ b.label|replace(", от", "") }}: <b>{% if b.key == 'sum' %}{{ b.got|money }}</b> из {{ b.need|money }}{% else %}{{ b.got }}</b> из {{ b.need|int }} {{ b.unit }}{% endif %}{% if b.done %} ✓{% endif %}</p>
+<progress class="shop-program-bar" max="100" value="{{ b.pct }}" aria-label="{{ b.label }}">{{ b.pct }} %</progress>{% endfor %}
+<p class="small">{% if m.met %}<b>Условия выполнены</b> — награда будет начислена после конца периода.{% else %}Нужно {{ "все условия" if m.data.mode == "all" else "любое из условий" }}.{% endif %}</p>
+</div>{% endfor %}
+</section>{% endif %}

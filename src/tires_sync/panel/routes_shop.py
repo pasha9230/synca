@@ -375,7 +375,17 @@ def _cabinet(conn, login: str, pickup_error: str = "") -> dict:
     return {"points": _points(conn), "pickup": shop_cart.pickup(conn, login), "pickup_addresses": b2b_clients.addresses(conn, login, confirmed_only=True),
             "pickup_error": pickup_error, "money": b2b_money.summary(conn, login, local_iso()[:7]),     # «Баланс, лимит, долг» (2026-12-08)
             "referral": {"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)} if may or handed else None,
-            "level": _level(conn, login)}
+            "level": _level(conn, login), "kpi": _kpi(conn, login)}
+
+
+def _kpi(conn, login: str):
+    """«Мои программы» (b2b_kpi.cabinet): None when no program acts for the client and it has nothing of its own; a failure hides it."""
+    try:
+        from .. import b2b_kpi
+        return b2b_kpi.cabinet(conn, login, local_iso()[:10])
+    except Exception:                                          # noqa: BLE001 - the cabinet never falls for this block
+        current_app.logger.exception("shop: the KPI programs")
+        return None
 
 
 def _level(conn, login: str):

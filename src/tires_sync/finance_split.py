@@ -953,6 +953,21 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
                          "comment": "выдача, бонусы, KPI и корректировки точек за день — считается само", "author": "", "created_at": "",
                          "updated_at": "", "split_to": SPLIT_POINTS, "payer": None, "batch_id": None, "wallet": "", "order_id": None,
                          "file_id": None, "auto": True})
+    # «Бонусы B2B-клиентам» (the owner 2026-12-25, «Да, ОК»): a bonus of «Программы (KPI)» given to a client's bonus balance is our expense
+    # on the day it was given — one row a day; an award undone — no row. Never income in ДДС (b2b_kpi keeps its own ledger); its write-off
+    # into an order adds nothing (counted once). The days of an import and of a closed period keep it too: the file of an import does not
+    # hold it, and in a closed period nothing is given, written off or undone (b2b_kpi refuses). No program — no row: as before.
+    try:
+        from . import b2b_kpi
+        bonuses = b2b_kpi.bonus_by_day(conn, start, end)
+    except Exception:                    # noqa: BLE001 - a base without the table: as before
+        bonuses = {}
+    for day, amount in sorted(bonuses.items()):
+        if abs(amount) >= CENT:
+            rows.append({"id": None, "day": day, "article": b2b_kpi.EXPENSE_ARTICLE, "amount": amount,
+                         "comment": "бонусы программ KPI, начисленные B2B-клиентам за день — считается само", "author": "", "created_at": "",
+                         "updated_at": "", "split_to": "", "payer": None, "batch_id": None, "wallet": "", "order_id": None,
+                         "file_id": None, "auto": True})
     return {"rows": rows, "ignored": ignored, "replaced": replaced, "auto_total": round(total, 2)}
 
 

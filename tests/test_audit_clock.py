@@ -26,6 +26,8 @@ UTC_AUDIT = frozenset({
     "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings", "b2b_address_confirmed", "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "product_category", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
+    "b2b_kpi_version", "b2b_kpi_version_undo", "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff",   # «Программы (KPI)»:
+    "b2b_kpi_writeoff_undo",                                                                                                  # now_iso; the tick: UTC
     "as_point_start", "as_point_stop", "as_client_start", "as_client_stop", "as_driver_start", "as_driver_stop", "avito_price_config", "avito_price_queued", "avito_stock_config", "avito_upload_refused",
     "avito_upload_started", "brand_mapping_confirm", "brand_pct_plan_applied", "brand_pct_plan_cancelled", "brand_pct_planned", "call_listened", "client_merged", "client_pair_skipped", "client_pct_changed", "client_brand_flag",
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",

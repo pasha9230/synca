@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{# «B2B → Программы (KPI)» (routes_b2b_kpi, b2b_kpi; the owner 2026-12-25): the programs, «К начислению» (the last finished period),
+   the progress of the clients now, the bonus balances. The owner changes and gives, the partner looks. #}
+{% block title %}Программы (KPI) · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% set edit = can_post("b2b_kpi_create") %}
+<p class="small" style="margin:0 0 var(--s-3)"><a href="/b2b/programs">← Уровни клиентов («Продаёт»)</a></p>
+<section class="card"><div class="card-body stack" data-kpi-list>
+<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:var(--s-2)"><h3 style="margin:0">Программы-награды для B2B-клиентов</h3>
+{% if edit %}<a class="btn btn--primary" href="/b2b/kpi/new" data-kpi-new>Новая программа</a>{% endif %}</div>
+<p class="small muted" style="margin:0">Клиент выполнил условия за период — получает награду: бонус на бонусный баланс, доп. скидку на следующий период или уровень выше. Новая программа выключена, пока её не включат. Все суммы и условия задаёт администратор.</p>
+{% if progs %}<div class="table-x"><table class="table"><thead><tr><th>Программа</th><th>Кому</th><th>Условие</th><th>Награда</th><th>Начисление</th></tr></thead><tbody>
+{% for p in progs %}{% set w = words[p.id] %}<tr data-kpi-program="{{ p.id }}"><td><a href="/b2b/kpi/{{ p.id }}">{{ p.data.name }}</a>
+{% if p.acts %}<span class="badge badge--ok">действует</span>{% elif p.data.on and p.version.since > today %}<span class="badge badge--neutral">с {{ p.version.since[8:10] }}.{{ p.version.since[5:7] }}</span>{% else %}<span class="badge badge--neutral">выключена</span>{% endif %}
+<div class="small muted">{{ w.period }}</div></td>
+<td class="small">{{ w.who }}</td><td class="small">{{ w.conds }}</td><td class="small">{{ w.reward }}</td><td class="small">{{ w.accrue }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Программ пока нет.{% if edit %} Нажмите «Новая программа».{% endif %}</p>{% endif %}
+</div></section>
+
+{% if give %}<section class="card" id="give"><div class="card-body stack" data-kpi-give>
+<h3 style="margin:0">К начислению: итоги прошлого периода</h3>
+<p class="small muted" style="margin:0">Клиенты, выполнившие условия. Отметьте и нажмите «Начислить», или «Отказать» с причиной. Начисление можно отменить — запись останется в истории.</p>
+{% for g in give %}<div class="stack" data-kpi-give-program="{{ g.program.id }}">
+<h4 style="margin:0">{{ g.data.name }} · {{ period_words(g.period) }}</h4>
+{% if g.rows %}
+{% if edit and g.waiting %}<form method="post" action="/b2b/kpi/{{ g.program.id }}/give" id="give-{{ g.program.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="period" value="{{ g.period }}"></form>{% endif %}
+<div class="table-x"><table class="table"><thead><tr><th></th><th>Клиент</th><th class="num">Шин</th><th class="num">Сумма</th><th class="num">Заказов</th><th>Награда</th><th>Решение</th></tr></thead><tbody>
+{% for r in g.rows %}<tr data-kpi-row="{{ r.login }}"><td>{% if edit and r.award is none and r.reward and not r.reward.skip %}<input type="checkbox" name="login" value="{{ r.login }}" form="give-{{ g.program.id }}" checked aria-label="Начислить {{ r.name }}" style="width:24px;height:24px">{% endif %}</td>
+<td>{{ r.name }}</td><td class="num">{{ r.facts.tyres }}</td><td class="num">{{ r.facts.sum|round|int|money }}</td><td class="num">{{ r.facts.orders }}</td>
+<td class="small">{% if r.reward %}{{ r.reward.words }}{% if r.reward.skip %} <span class="badge badge--warn">{{ r.reward.skip }}</span>{% endif %}{% endif %}</td>
+<td class="small">{% if r.award %}<span class="badge {{ 'badge--ok' if r.award.status == 'accrued' else 'badge--neutral' }}">{{ status[r.award.status] }}</span>{% if r.award.reason %} — {{ r.award.reason }}{% endif %}
+{% if edit %}<form method="post" action="/b2b/kpi/award/{{ r.award.id }}/undo" class="row" style="gap:var(--s-1);margin-top:var(--s-1);flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input class="input" name="reason" placeholder="причина отмены" required maxlength="300"><button class="btn btn--secondary" style="min-height:44px">Отменить</button></form>{% endif %}
+{% elif edit and r.reward and not r.reward.skip %}<form method="post" action="/b2b/kpi/{{ g.program.id }}/refuse" class="row" style="gap:var(--s-1);flex-wrap:wrap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="period" value="{{ g.period }}"><input type="hidden" name="login" value="{{ r.login }}"><input class="input" name="reason" placeholder="причина отказа" required maxlength="300"><button class="btn btn--secondary" style="min-height:44px">Отказать</button></form>
+{% else %}<span class="muted">ждёт решения</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if edit and g.waiting %}<div><button class="btn btn--primary" form="give-{{ g.program.id }}" style="min-height:44px" data-kpi-give-btn>Начислить отмеченным</button></div>{% endif %}
+{% else %}<p class="small muted" style="margin:0">Никто не выполнил условия.</p>{% endif %}
+</div>{% endfor %}
+</div></section>{% endif %}
+
+<section class="card"><div class="card-body stack" data-kpi-progress>
+<h3 style="margin:0">Прогресс клиентов (текущий период)</h3>
+{% if progress %}<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th>Программа</th><th>Прогресс</th><th>Итог</th></tr></thead><tbody>
+{% for r in progress %}<tr><td><a href="/b2b/c/{{ r.login }}/program#kpi">{{ r.name }}</a></td><td class="small">{{ r.data.name }} · {{ period_words(r.period) }}</td>
+<td class="small">{% for b in r.bars %}<div>{% if b.key == 'sum' %}{{ b.got|money }} из {{ b.need|money }}{% else %}{{ b.got }} из {{ b.need|int }} {{ b.unit }}{% endif %}<br><progress max="100" value="{{ b.pct }}">{{ b.pct }} %</progress></div>{% endfor %}</td>
+<td>{% if r.met %}<span class="badge badge--ok">выполнено</span>{% else %}<span class="badge badge--neutral">в процессе</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Сейчас не действует ни одна программа.</p>{% endif %}
+</div></section>
+
+{% if balances %}<section class="card"><div class="card-body stack" data-kpi-balances>
+<h3 style="margin:0">Бонусные балансы клиентов</h3>
+<p class="small muted" style="margin:0">Бонус — не деньги: в ДДС и в баланс клиента не попадает; в прибыли он — расход «Бонусы B2B-клиентам» один раз, в день начисления. Списать бонус в оплату заказа — в карточке клиента → «Программа».</p>
+<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th class="num">Бонус</th></tr></thead><tbody>
+{% for login, value in balances|dictsort %}<tr><td><a href="/b2b/c/{{ login }}/program#kpi">{{ names.get(login, login) }}</a></td><td class="num">{{ value|money_k }}</td></tr>{% endfor %}
+</tbody></table></div></div></section>{% endif %}
+{% endblock %}

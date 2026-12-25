@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{# A program of «B2B → Программы (KPI)» (routes_b2b_kpi, b2b_kpi): the form (a new version from «Действует с»), «Проверить на прошлом
+   месяце» (nothing written), the history of the versions with «Отменить», the decisions of the periods. No script: every field is shown,
+   the reward's fields of the chosen way are read. The owner changes, the partner looks. #}
+{% block title %}{{ data.name if data else "Новая программа" }} · Программы (KPI) · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+{% set edit = can_post("b2b_kpi_save") %}
+{% set d = data or {"name": "", "on": False, "period": "month", "who": {"mode": "all", "tiers": [], "kinds": [], "clients": []}, "conds": {"tyres": None, "sum": None, "orders": None}, "mode": "all", "brands": [], "season": "", "reward": {"method": "bonus", "bonus_kind": "fix", "bonus": 0, "pct": 0, "pct_brands": [], "steps": 1}, "accrue": "office"} %}
+{% macro num(v) %}{% if v is not none %}{{ ("%g" % v) }}{% endif %}{% endmacro %}
+<p class="small" style="margin:0 0 var(--s-3)"><a href="/b2b/kpi">← Все программы</a></p>
+<section class="card"><div class="card-body stack" data-kpi-form>
+<h3 style="margin:0">{% if p %}{{ d.name }}{% if p.acts %} <span class="badge badge--ok">действует</span>{% else %} <span class="badge badge--neutral">не действует сейчас</span>{% endif %}{% else %}Новая программа{% endif %}</h3>
+{% if p %}<p class="small muted" style="margin:0">Изменение сохраняется новой версией с даты «Действует с». Период считается по версии, которая действовала в его первый день: версия с середины месяца начнёт действовать со следующего периода. Старые версии — в истории ниже, их можно отменить.</p>{% endif %}
+{% if edit %}<form method="post" action="{{ '/b2b/kpi/%d' % p.id if p else '/b2b/kpi/new' }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Название</span><input class="input" name="name" value="{{ d.name }}" maxlength="60" required></label>
+<label class="field"><span class="label">Период</span><select class="input" name="period">{% for k, v in PERIODS.items() %}<option value="{{ k }}"{% if d.period == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Действует с</span><input class="input" type="date" name="since" value="{{ since }}" required></label>
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="checkbox" name="on" value="1"{% if d.on %} checked{% endif %} style="width:24px;height:24px"> <b>Программа включена</b></label>
+</div>
+
+<fieldset class="stack" style="border:1px solid var(--gray-300);border-radius:8px;padding:var(--s-3);margin:0"><legend><b>1. Кому</b></legend>
+{% for k, v in WHO.items() %}<label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="who" value="{{ k }}"{% if d.who.mode == k %} checked{% endif %} style="width:22px;height:22px"> {{ v }}</label>{% endfor %}
+<div class="small muted">Уровни (по уровню клиента в первом месяце периода):</div>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for t in tiers %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="tiers" value="{{ t.code }}"{% if t.code in d.who.tiers %} checked{% endif %} style="width:22px;height:22px"> {{ t.name }}</label>{% endfor %}</div>
+<div class="small muted">Тип клиента:</div>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for k, v in kinds.items() %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="kinds" value="{{ k }}"{% if k in d.who.kinds %} checked{% endif %} style="width:22px;height:22px"> {{ v }}</label>{% endfor %}</div>
+<details{% if d.who.mode == 'clients' %} open{% endif %}><summary style="min-height:44px;display:flex;align-items:center">Выбранные клиенты ({{ d.who.clients|length }})</summary>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for c in people %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="clients" value="{{ c.login }}"{% if c.login in d.who.clients %} checked{% endif %} style="width:22px;height:22px"> {{ c.name }}</label>{% else %}<span class="small muted">B2B-клиентов пока нет.</span>{% endfor %}</div></details>
+</fieldset>
+
+<fieldset class="stack" style="border:1px solid var(--gray-300);border-radius:8px;padding:var(--s-3);margin:0"><legend><b>2. Условие</b></legend>
+<p class="small muted" style="margin:0">Считаются выполненные заказы клиента из его каталога за период (как для уровней). Пустое поле — условие не используется.</p>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
+<label class="field"><span class="label">Шин за период, от</span><input class="input" name="c_tyres" value="{{ num(d.conds.tyres) }}" inputmode="numeric" size="8"></label>
+<label class="field"><span class="label">Сумма заказов, от ₽</span><input class="input" name="c_sum" value="{{ num(d.conds.sum) }}" inputmode="decimal" size="10"></label>
+<label class="field"><span class="label">Число заказов, от</span><input class="input" name="c_orders" value="{{ num(d.conds.orders) }}" inputmode="numeric" size="8"></label>
+<label class="field"><span class="label">Нужно</span><select class="input" name="mode">{% for k, v in MODES.items() %}<option value="{{ k }}"{% if d.mode == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Только сезон</span><select class="input" name="season">{% for k, v in SEASONS.items() %}<option value="{{ k }}"{% if d.season == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+</div>
+<details{% if d.brands %} open{% endif %}><summary style="min-height:44px;display:flex;align-items:center">Только шины брендов (по желанию; выбрано {{ d.brands|length }})</summary>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for key, label in brands %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="brands" value="{{ key }}"{% if key in d.brands %} checked{% endif %} style="width:22px;height:22px"> {{ label }}</label>{% endfor %}
+{% for key in d.brands if key not in brands|map(attribute=0)|list %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="brands" value="{{ key }}" checked style="width:22px;height:22px"> {{ key|upper }}</label>{% endfor %}</div></details>
+</fieldset>
+
+<fieldset class="stack" style="border:1px solid var(--gray-300);border-radius:8px;padding:var(--s-3);margin:0"><legend><b>3. Награда</b></legend>
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="method" value="bonus"{% if d.reward.method == 'bonus' %} checked{% endif %} style="width:22px;height:22px"> {{ METHODS.bonus }}</label>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end;padding-left:var(--s-5)">
+<label class="field"><span class="label">Как считать</span><select class="input" name="bonus_kind">{% for k, v in BONUS_KINDS.items() %}<option value="{{ k }}"{% if d.reward.bonus_kind == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field"><span class="label">Сумма ₽ или %</span><input class="input" name="bonus" value="{{ num(d.reward.bonus) if d.reward.method == 'bonus' }}" inputmode="decimal" size="8"></label>
+</div>
+<p class="small muted" style="margin:0;padding-left:var(--s-5)">Бонус копится на бонусном балансе клиента и списывается в следующих заказах (офис списывает в карточке клиента). Это не деньги: в ДДС не попадает; в прибыли — расход «Бонусы B2B-клиентам» в день начисления.</p>
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="method" value="terms"{% if d.reward.method == 'terms' %} checked{% endif %} style="width:22px;height:22px"> {{ METHODS.terms }}</label>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end;padding-left:var(--s-5)">
+<label class="field"><span class="label">Скидка к цене клиента, %</span><input class="input" name="pct" value="{{ num(d.reward.pct) if d.reward.method == 'terms' }}" inputmode="decimal" size="6"></label>
+</div>
+<details{% if d.reward.pct_brands %} open{% endif %} style="padding-left:var(--s-5)"><summary style="min-height:44px;display:flex;align-items:center">Только на бренды (по желанию; выбрано {{ d.reward.pct_brands|length }})</summary>
+<div class="row" style="gap:var(--s-3);flex-wrap:wrap">{% for key, label in brands %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="pct_brands" value="{{ key }}"{% if key in d.reward.pct_brands %} checked{% endif %} style="width:22px;height:22px"> {{ label }}</label>{% endfor %}
+{% for key in d.reward.pct_brands if key not in brands|map(attribute=0)|list %}<label class="row" style="gap:var(--s-1);min-height:44px"><input type="checkbox" name="pct_brands" value="{{ key }}" checked style="width:22px;height:22px"> {{ key|upper }}</label>{% endfor %}</div></details>
+<p class="small muted" style="margin:0;padding-left:var(--s-5)">Скидка действует весь следующий период. Предохранитель из «Уровней» действует всегда: наш заработок с шины не опустится ниже заданного %.</p>
+<label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="method" value="tier"{% if d.reward.method == 'tier' %} checked{% endif %} style="width:22px;height:22px"> {{ METHODS.tier }}</label>
+<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end;padding-left:var(--s-5)">
+<label class="field"><span class="label">На сколько ступеней</span><select class="input" name="steps">{% for n in (1, 2, 3) %}<option value="{{ n }}"{% if d.reward.steps == n %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+</div>
+<p class="small muted" style="margin:0;padding-left:var(--s-5)">Только для клиентов с форматом «Продаёт» (у них уровень определяет цену). Закреплённый уровень не меняется.</p>
+</fieldset>
+
+<fieldset class="stack" style="border:1px solid var(--gray-300);border-radius:8px;padding:var(--s-3);margin:0"><legend><b>4. Как начисляется</b></legend>
+{% for k, v in ACCRUE.items() %}<label class="row" style="gap:var(--s-2);min-height:44px"><input type="radio" name="accrue" value="{{ k }}"{% if d.accrue == k %} checked{% endif %} style="width:22px;height:22px"> {{ v }}</label>{% endfor %}
+</fieldset>
+{% if edit %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap"><button class="btn btn--primary" style="min-height:44px">{{ "Сохранить" if p else "Создать программу" }}</button>
+{% if p %}<a class="btn btn--secondary" href="/b2b/kpi/{{ p.id }}?check=1#check" style="min-height:44px" data-kpi-check>Проверить на прошлом месяце</a>{% endif %}</div>
+</form>{% else %}{% if p %}<div><a class="btn btn--secondary" href="/b2b/kpi/{{ p.id }}?check=1#check" data-kpi-check>Проверить на прошлом месяце</a></div>{% endif %}</fieldset>{% endif %}
+</div></section>
+
+{% if chk %}<section class="card" id="check"><div class="card-body stack" data-kpi-check-result>
+<h3 style="margin:0">Проверка на прошлом периоде · {{ period_words(chk.period) }}</h3>
+<p class="small muted" style="margin:0">Программа в нынешнем виде, применённая к {{ period_words(chk.period) }}: кто выполнил бы условия и что получил бы. Ничего не записано и не начислено. Выполнили бы: {{ chk.met }}{% if chk.bonus_total %}, бонусов всего {{ chk.bonus_total|money_k }}{% endif %}.</p>
+{% if chk.rows %}<div class="table-x"><table class="table"><thead><tr><th>Клиент</th><th class="num">Шин</th><th class="num">Сумма</th><th class="num">Заказов</th><th>Итог</th></tr></thead><tbody>
+{% for r in chk.rows %}<tr data-check-client="{{ r.login }}"><td>{{ r.name }}</td><td class="num">{{ r.facts.tyres }}</td><td class="num">{{ r.facts.sum|money }}</td><td class="num">{{ r.facts.orders }}</td>
+<td class="small">{% if r.met %}<span class="badge badge--ok">выполнил</span> {{ r.reward.words }}{% if r.reward.skip %} <span class="badge badge--warn">{{ r.reward.skip }}</span>{% endif %}{% else %}<span class="muted">не выполнил</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted" style="margin:0">Программа ни для кого из клиентов.</p>{% endif %}
+</div></section>{% endif %}
+
+{% if p %}<section class="card" id="history"><div class="card-body stack" data-kpi-history>
+<h3 style="margin:0">История версий</h3>
+<div class="table-x"><table class="table"><thead><tr><th>Действует с</th><th>Что</th><th>Кто, когда</th><th></th></tr></thead><tbody>
+{% for v in p.versions %}<tr data-version="{{ v.id }}"><td>{{ v.since[8:10] }}.{{ v.since[5:7] }}.{{ v.since[:4] }}</td>
+<td class="small">{{ v.data.name }} · {{ "включена" if v.data.on else "выключена" }} · {{ PERIODS[v.data.period] }}
+{% if v.state == 'current' %} <span class="badge badge--ok">действует</span>{% elif v.state == 'future' %} <span class="badge badge--neutral">будет</span>{% elif v.state == 'undone' %} <span class="badge badge--neutral">отменена {{ v.undone_by }}</span>{% endif %}</td>
+<td class="small">{{ v.author }} · {{ v.at|short_dt_utc }}</td>
+<td>{% if edit and v.state != 'undone' and p.versions|selectattr("state", "ne", "undone")|list|length > 1 %}<form method="post" action="/b2b/kpi/{{ p.id }}/undo/{{ v.id }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary" style="min-height:44px">Отменить</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div></section>
+{% if awards %}<section class="card"><div class="card-body stack" data-kpi-awards>
+<h3 style="margin:0">Решения по периодам</h3>
+<div class="table-x"><table class="table"><thead><tr><th>Период</th><th>Клиент</th><th>Решение</th><th>Кто, когда</th></tr></thead><tbody>
+{% for a in awards %}<tr><td>{{ period_words(a.period) }}</td><td><a href="/b2b/c/{{ a.login }}/program#kpi">{{ names.get(a.login, a.login) }}</a></td>
+<td class="small">{{ status[a.status] }}{% if a.method == 'bonus' and a.status == 'accrued' %} · {{ a.amount|money_k }}{% elif a.method == 'terms' and a.status == 'accrued' %} · скидка {{ a.pct }} % до {{ a.valid_to[8:10] }}.{{ a.valid_to[5:7] }}{% elif a.method == 'tier' and a.status == 'accrued' %} · уровень на {{ a.month[5:7] }}.{{ a.month[:4] }}{% endif %}{% if a.reason %} — {{ a.reason }}{% endif %}{% if a.undone_at %} <span class="badge badge--neutral">отменено: {{ a.undo_reason }}</span>{% endif %}</td>
+<td class="small">{{ a.author }} · {{ a.at|short_dt_utc }}</td></tr>{% endfor %}
+</tbody></table></div></div></section>{% endif %}
+{% endif %}
+{% endblock %}
