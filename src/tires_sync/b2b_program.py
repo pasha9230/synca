@@ -187,7 +187,31 @@ def all_tiers(conn, today: Optional[str] = None) -> List[dict]:
                 if t["code"] not in seen:
                     seen.add(t["code"])
                     out.append(dict(t))
-    return out
+    return out[:1] + sorted(out[1:], key=lambda t: (int(t["from"]), int(t["orders"])))     # by the thresholds: «the level below» is real
+
+
+def _removed(conn, code: str) -> Optional[dict]:
+    """The figures of a level as the last version that had it (a level removed since), or None."""
+    for v in reversed(versions(conn)):
+        for t in v["tiers"]:
+            if isinstance(t, dict) and t.get("code") == code:
+                return t
+    return None
+
+
+def resolve(conn, s: dict, code: str) -> str:
+    """The level of the settings `s` a code acts as: itself; a level removed (a version with a date, even in the middle of a month) — the
+    nearest level of `s` below it by its thresholds (the last version that had it) — for the price, the step, the name and the limit."""
+    if code in codes(s):
+        return code
+    old = _removed(conn, code)
+    if old is None:
+        return s["tiers"][0]["code"]
+    found = s["tiers"][0]["code"]
+    for t in s["tiers"]:
+        if int(t["from"]) <= int(old.get("from") or 0) and int(t.get("orders") or 0) <= int(old.get("orders") or 0):
+            found = t["code"]
+    return found
 
 
 def _number(value, field: str, low: float, high: float, text: str) -> float:
@@ -282,17 +306,19 @@ def _ru_day(day: str) -> str:
     return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(str(day or "")) == 10 else "всегда"
 
 
-def in_use(conn, today: str) -> Dict[str, List[str]]:
-    """{level's code: [the clients]} of the levels a client has now: this month's level (the stored one or the rule's), a level set for a
-    later month, a pinned level. Such a level is never removed."""
+def in_use(conn, today: str, day: str = "") -> Dict[str, List[str]]:
+    """{level's code: [the clients]} of the levels a client has now: this month's level and the month of the version's day `day` (the
+    stored one or the rule's), a level set for a later month, a pinned level. Such a level is never removed."""
     month = month_of(today)
     out: Dict[str, List[str]] = {}
 
     def add(code, login):
         if code and login not in out.setdefault(code, []):
             out[code].append(login)
+    months = sorted({month, month_of(day)} if day and month_of(day) > month else {month})
     for login in sellers(conn):
-        add(tier_of(conn, login, month)["code"], login)
+        for m in months:
+            add(tier_of(conn, login, m, raw=True)["code"], login)
     for login, code in conn.execute("SELECT login, tier FROM b2b_program_month WHERE kind = 'bought' AND month >= ?", (month,)):
         add(code, login)
     for login, code in conn.execute("SELECT login, pin_tier FROM b2b_program_client WHERE pin_tier != ''"):
@@ -300,8 +326,8 @@ def in_use(conn, today: str) -> Dict[str, List[str]]:
     return out
 
 
-def _check_used(conn, kept: List[str], today: str, vs: List[dict]) -> None:
-    used = in_use(conn, today)
+def _check_used(conn, kept: List[str], today: str, vs: List[dict], day: str = "") -> None:
+    used = in_use(conn, today, day)
     gone = [code for code in used if code not in kept]
     if gone:
         names = {u["login"]: u["display_name"] or u["login"] for u in users.list_users(conn)}
@@ -328,7 +354,7 @@ def save_settings(conn, form, now: str, author: str, today: Optional[str] = None
         if str(base.get("from") or "") > day:
             raise ProgramError("Уже запланирована версия с %s: новая — не раньше этой даты (или сначала отмените запланированную)."
                                % _ru_day(base["from"]), "valid_from")
-        _check_used(conn, codes(new), today, vs)
+        _check_used(conn, codes(new), today, vs, day)
         version = dict(new, id=max(int(v.get("id") or 0) for v in vs) + 1, at=now, by=author, undone="", **{"from": day})
         store.set_state(conn, VERSIONS_KEY, json.dumps({"versions": vs + [version]}, ensure_ascii=False))   # the old value: the first version
     if on != was_on:
@@ -382,7 +408,7 @@ def undo_version(conn, version_id, now: str, author: str, today: Optional[str] =
     for v in _live(rest):
         if str(v.get("from") or "") > today:
             kept |= set(codes(v))
-    _check_used(conn, list(kept), today, rest)
+    _check_used(conn, list(kept), today, rest, str(found.get("from") or ""))
     found["undone"], found["undone_by"] = now, author
     store.set_state(conn, VERSIONS_KEY, json.dumps({"versions": vs}, ensure_ascii=False))
     store.write_audit(conn, now, author, "b2b_program_settings_undo",
@@ -595,9 +621,9 @@ def _computed(conn, login: str, month: str, s: dict) -> dict:
                 "reason": "", "stored": False}
     if first is None or month <= first:
         return {"month": month, "code": s["first"], "count": 0, "orders": 0, "source": "first", "reason": "", "stored": False}
-    was = tier_of(conn, login, prev_month(month), s)
+    was = tier_of(conn, login, prev_month(month), s, raw=True)
     orders_n, count = counts(conn, login, prev_month(month))
-    return {"month": month, "code": step(s, was["code"], count, orders_n), "count": count, "orders": orders_n, "source": "recount",
+    return {"month": month, "code": step(s, resolve(conn, s, was["code"]), count, orders_n), "count": count, "orders": orders_n, "source": "recount",
             "reason": "", "stored": False, "was": was["code"]}
 
 
@@ -618,13 +644,17 @@ def _pinned(conn, login: str, month: str) -> Optional[dict]:
             "reason": pin["reason"], "stored": True, "pinned": True}
 
 
-def tier_of(conn, login: str, month: str, s: Optional[dict] = None) -> dict:
+def tier_of(conn, login: str, month: str, s: Optional[dict] = None, raw: bool = False) -> dict:
     """The client's level of a month: the stored one (the recount of the 1st, the first month, a hand change), else as the rule gives it
-    (the recount has not run yet: the same figures it will write)."""
+    (the recount has not run yet: the same figures it will write). A level removed from `s` acts as the nearest level below it (resolve:
+    the code, the name, the discount); `raw` — the code as written, with its own name (the history of the client)."""
     s = s or settings(conn)
     login = users.normalize(login)
     found = _pinned(conn, login, month) or _stored(conn, login, month) or _computed(conn, login, month, s)
-    return dict(found, name=tier_name(conn, found["code"], s), pct=float(tier_info(s, found["code"])["pct"]))
+    if raw:
+        return dict(found, name=tier_name(conn, found["code"], s), pct=float(tier_info(s, resolve(conn, s, found["code"]))["pct"]))
+    code = resolve(conn, s, found["code"])
+    return dict(found, code=code, written=found["code"], name=tier_name(conn, code, s), pct=float(tier_info(s, code)["pct"]))
 
 
 def recount(conn, month: str, now: str, apply: bool = True) -> List[dict]:
@@ -727,7 +757,7 @@ def history(conn, login: str, limit: int = 24) -> List[dict]:
     s = settings(conn)
     rows = conn.execute("SELECT month FROM b2b_program_month WHERE login = ? AND kind = 'bought' ORDER BY month DESC LIMIT ?",
                         (users.normalize(login), limit)).fetchall()
-    return [tier_of(conn, login, r[0], s) for r in rows]
+    return [tier_of(conn, login, r[0], s, raw=True) for r in rows]
 
 
 def progress(conn, login: str, today: str, s: Optional[dict] = None) -> dict:
@@ -738,7 +768,7 @@ def progress(conn, login: str, today: str, s: Optional[dict] = None) -> dict:
     now = tier_of(conn, login, month, s)
     orders_n, count = counts(conn, login, month)
     s = settings(conn, next_month(month) + "-01")            # the next month's level and its goals: by the version of its 1st
-    nxt = now["code"] if now.get("pinned") else step(s, now["code"], count, orders_n)
+    nxt = resolve(conn, s, now["code"]) if now.get("pinned") else step(s, resolve(conn, s, now["code"]), count, orders_n)
     goals = [{"name": t["name"], "code": t["code"], "left": int(t["from"]) - count,
               "left_orders": max(0, int(t.get("orders") or 0) - orders_n)} for t in s["tiers"][(codes(s).index(nxt) if nxt in codes(s) else -1) + 1:]
              if not now.get("pinned")]                                  # a pinned level: the recount does not change it, no goals

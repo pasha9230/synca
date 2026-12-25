@@ -53,6 +53,9 @@ def test_the_saved_value_is_the_first_version_and_the_prices_stay_byte_for_byte(
     page(buyer)
     shop_photos.drain()                                                 # the photos are fetched after the first page: then it stays
     before_settings = bp.settings(conn)
+    assert before_settings == {"on": True, "first": "partner", "guard_pct": 3.0, "hand_bonus": "", "tiers": old["tiers"]}   # fixed figures
+    p = bp.pricer(conn, "buyer", TODAY)
+    assert (p.pct, p.guard_pct, p.tier) == (3.0, 3.0, "partner")
     assert before_settings == bp._legacy(old) and before_settings["first"] == "partner"
     before = page(buyer)
     before_prices = sorted(prices(before))
@@ -65,6 +68,23 @@ def test_the_saved_value_is_the_first_version_and_the_prices_stay_byte_for_byte(
     assert len(bp.versions(conn)) == 2 and bp.versions(conn)[0]["tiers"] == old["tiers"]      # the old value is kept as version 1
     assert bp.settings(conn, FUTURE)["tiers"][1]["pct"] == 9.0
     assert json.loads(store.get_state(conn, bp.SETTINGS_KEY))["tiers"] == old["tiers"]         # the old key is not rewritten
+
+
+def test_an_old_value_of_three_levels_without_orders_reads_as_before(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    old = {"on": False, "tiers": [{"code": "start", "name": "Старт", "from": 0, "pct": 2.0}, {"code": "partner", "name": "П", "from": 12, "pct": 3.0},
+                                  {"code": "key", "name": "К", "from": 80, "pct": 4.0}], "first": "partner", "guard_pct": 2.5, "hand_bonus": ""}
+    conn.execute("INSERT OR REPLACE INTO app_state VALUES (?, ?)", (bp.SETTINGS_KEY, json.dumps(old)))
+    conn.commit()
+    expected = {"on": False, "first": "partner", "guard_pct": 2.5, "hand_bonus": "",
+                "tiers": [{"code": "start", "name": "Старт", "from": 0, "orders": 0, "pct": 2.0},
+                          {"code": "partner", "name": "П", "from": 12, "orders": 5, "pct": 3.0},
+                          {"code": "key", "name": "К", "from": 80, "orders": 10, "pct": 4.0},
+                          {"code": "flagman", "name": "Флагман", "from": 81, "orders": 20, "pct": 5.0}]}
+    assert bp.settings(conn) == expected and bp.settings(conn, "2001-01-01") == expected
+    assert bp.versions(conn)[0]["tiers"] == expected["tiers"] and bp.versions(conn)[0]["from"] == ""
+    assert save(conn, valid_from=FUTURE, pct_key="4.2")                  # the first save keeps the old value as version 1
+    assert bp.settings(conn, TODAY) == dict(expected, on=False) and bp.versions(conn)[0]["tiers"] == expected["tiers"]
 
 
 def test_the_switch_alone_makes_no_version(tmp_path):
@@ -263,3 +283,41 @@ def test_the_partner_cannot_undo(tmp_path):
     other = as_user(app, conn, "who")
     assert other.post("/b2b/programs/version/2/undo", data={"csrf": "tok"}).status_code == 403
     assert bp.settings(conn, FUTURE)["tiers"][2]["pct"] == 4.5
+
+
+# ---- review 2026-12-25: a level removed by a dated version, the order of the limits ---------------------------------------------------
+
+def test_a_removed_level_acts_as_the_nearest_below_for_the_price_the_limit_and_the_step(tmp_path, monkeypatch):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    switch_on(conn)                                                       # FORM_ON: partner 12/5, key 36/10, flagman 72/20
+    form = {k: v for k, v in FORM_ON.items() if k not in ("hand_bonus",)}
+    assert bp.save_settings(conn, dict(form, drop_flagman="1", valid_from="2027-01-15"), NOW, "owner", today=TODAY)  # December: nobody has it
+    sell(conn, shop_order(conn), 80, "2026-12-21")                        # then December: 80 tyres
+    bp.recount(conn, "2027-01", "2027-01-01T00:05:00")                    # by the version of 01.01: «Флагман»
+    assert bp.tier_of(conn, "buyer", "2027-01", bp.settings(conn, "2027-01-14"))["code"] == "flagman"
+    mid = bp.tier_of(conn, "buyer", "2027-01", bp.settings(conn, "2027-01-15"))
+    assert (mid["code"], mid["name"], mid["pct"], mid["written"]) == ("key", "Ключевой", 4.0, "flagman")
+    assert bp.history(conn, "buyer")[0]["name"] == "Флагман"              # the client's history keeps what was written
+    monkeypatch.setattr(bp, "_today", lambda: "2027-01-16")
+    assert bp.pricer(conn, "buyer", "2027-01-16").pct == 4.0
+    lim = money.limit_of(conn, "buyer", "2027-01")
+    assert (lim["level"], lim["sum"]) == ("key", 300000)
+    assert bp.tier_of(conn, "buyer", "2027-02")["code"] == "partner"      # January: nothing bought — one step down from «Ключевой»
+    s = bp.settings(conn, "2027-01-15")
+    assert bp.resolve(conn, s, "flagman") == "key" and bp.resolve(conn, bp.settings(conn, TODAY), "flagman") == "flagman"
+
+
+def test_a_removed_level_in_the_middle_resolves_by_its_thresholds(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    save(conn, valid_from=FUTURE, drop_key="1")
+    assert bp.resolve(conn, bp.settings(conn, FUTURE), "key") == "partner" and bp.resolve(conn, bp.settings(conn, FUTURE), "zz") == "start"
+
+
+def test_the_levels_of_a_planned_version_go_by_their_thresholds_for_the_limit(tmp_path):
+    app, buyer, conn, _ = make_shop(tmp_path)
+    save(conn, valid_from=FUTURE, name_new="Серебро", orders_new="7", from_new="25", pct_new="3.5")
+    rows = money.limit_rows(conn)
+    assert [r["code"] for r in rows] == ["start", "partner", "t5", "key", "flagman"]
+    t5 = [r for r in rows if r["code"] == "t5"][0]
+    assert (t5["sum"], t5["from_name"]) == (200000, "Партнёр")
+    assert [t["code"] for t in bp.all_tiers(conn, TODAY)] == ["start", "partner", "t5", "key", "flagman"]
