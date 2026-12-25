@@ -62,19 +62,22 @@ AS_STOP_WHY = {"exit": "", "switch": " (переключился на другу
 CLIENT_DID = frozenset({"client_share_created", "client_pickup", "client_own_name", "shop_order_cancel", "b2b_request_new", "b2b_referral_new"})
 
 
-SUM = re.compile(r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?[ \u00a0\u202f]?₽")
-SUM_WORDS = {"purchase": "закуп", "profit": "прибыл"}
+# a sum in rubles; «R16 500 ₽», «№123 500 ₽», «205/55 500 ₽»: the size and the number are not its thousands. «своя цена N ₽» is our sale price
+SUM = re.compile(r"(своя цена \d[\d \u00a0\u202f]*₽)|(?:(?<![\w№])(?<!№ )(?<!\w[-/])\d{1,3}(?:[ \u00a0\u202f]\d{3})+|(?<!\d)\d+)(?:[.,]\d+)?[ \u00a0\u202f]?₽")
+SUM_WORDS = {"purchase": re.compile(r"\bзакуп(?:к|ок|оч)", re.I), "profit": re.compile(r"\bприбылью?\b", re.I)}
+SYSTEM_TEXTS = frozenset({"alert", "notice", "staff_note"})    # the records whose «text» the panel wrote; any other «text» is a person's
 PURCHASE_CHANGED = "Закупка у поставщика изменилась"           # purchase_alert.head: under it the prices of the positions, without «₽»
 
 
 def without_sums(text, hidden) -> str:
-    """A written text (an alert, a record of an order) for a person who may not see the money of `hidden` («purchase», «profit»): in a line
-    that names it every sum is «… ₽»; of «Закупка изменилась» only its first line stays."""
+    """A text the PANEL wrote (an alert, a record «webmim» of an order) for a person who may not see the money of `hidden` («purchase»,
+    «profit»): in a line that names it every sum is «… ₽»; of «Закупка изменилась» only its first line stays. Never for what people type
+    (notes, tasks, words of a client): the caller picks by the kind of the record, not by its words."""
     words = [SUM_WORDS[k] for k in hidden if k in SUM_WORDS]
     lines = str(text or "").split("\n")
     if "purchase" in hidden and PURCHASE_CHANGED in lines[0]:
         lines = lines[:1]
-    return "\n".join(SUM.sub("… ₽", line) if any(w in line.casefold() for w in words) else line for line in lines)
+    return "\n".join(SUM.sub(lambda m: m.group(1) or "… ₽", line) if any(w.search(line) for w in words) else line for line in lines)
 
 
 # the records of the journal with our purchase, profit or the supplier's bonus: action → (what it shows, the same record without the sums)
@@ -103,7 +106,7 @@ def audit_text(entry: dict, hidden=frozenset()) -> str:
     kind, words = _MONEY_TEXTS.get(entry["action"], (None, None))
     if kind in hidden and words:
         text = words(d)
-    elif hidden and isinstance(d.get("text"), str):                      # an alert, a notice, a person's bell: a text written then
+    elif hidden and entry["action"] in SYSTEM_TEXTS and isinstance(d.get("text"), str):
         text = _audit_text(dict(entry, detail=dict(d, text=without_sums(d["text"], hidden))))
     else:
         text = _audit_text(entry)

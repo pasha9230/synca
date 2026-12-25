@@ -929,14 +929,16 @@ def own_point():
     return user["point_id"] if user["role"] == "point" else None
 
 
-def hide_purchase(rows, field: str = "note") -> list:
-    """The rows (tasks, events of the calendar) with the sums of a text about the purchase («WebMIM: нужно сверить» names MIM's) taken out
-    for who may not see it."""
+def hide_purchase(rows) -> list:
+    """The rows (tasks, events of the calendar) for who may not see the purchase: the panel's own task «WebMIM: нужно сверить» without its
+    sums; any other task, a person's above all, as it is."""
     if sees("purchase"):
         return rows
+    from .. import alert_tasks
     from . import texts
     for row in rows:
-        row[field] = texts.without_sums(row.get(field), ("purchase",))
+        if alert_tasks.names_purchase(row):
+            row["note"] = texts.without_sums(row.get("note"), ("purchase",))
     return rows
 
 

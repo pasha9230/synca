@@ -13,7 +13,7 @@ import pytest
 
 import test_all_pages_no_500 as pages_test
 from test_all_pages_no_500 import NOW, addresses, build_world, client_of, no_network   # noqa: F401 (no_network: the fixture)
-from tires_sync import orders, purchase_alert, roles, store, users, webmim_cabinet
+from tires_sync import b2b_program, orders, purchase_alert, roles, store, users, webmim_cabinet
 
 ORDERS, UNLOAD, TYPED = 4273, 4391, 4519         # the purchase of a tyre: in the orders and the sales, of the unload, typed by hand
 OFF = {"money", "see_purchase", "see_profit", "see_bonus"}
@@ -95,6 +95,22 @@ def test_no_page_names_the_purchase_to_a_role_without_the_money(world):
     bad = {url: places for url, places in found.items() if url.split("?")[0] not in EXCEPTIONS}
     assert not bad, "\n".join("%s\n    %s" % (url, "\n    ".join(places)) for url, places in bad.items())
     assert opened >= 150, opened                                       # the session is real, not a row of refusals
+
+
+def test_no_page_names_the_purchase_to_a_point(world):
+    app, ids = world
+    pages, _skipped = addresses(app, ids)
+    found, opened = _leaks(client_of(app, "point", ids), pages + _files(app))
+    assert not found, "\n".join("%s\n    %s" % (url, "\n    ".join(places)) for url, places in found.items())
+    assert opened >= pages_test.OPENED_AT_LEAST["point"], opened
+
+
+def test_the_exceptions_are_still_needed(world, monkeypatch):
+    """A page of EXCEPTIONS that names the purchase no more must leave the list, or it would hide the next leak of that page."""
+    app, ids = world
+    monkeypatch.setattr(b2b_program.Pricer, "below_floor", lambda self, offer: {"rec": 9990, "floor": 9991})     # «Не показываются» is not empty
+    found, _opened = _leaks(client_of(app, "office", ids), [(url, "") for url in EXCEPTIONS])
+    assert sorted(found) == sorted(EXCEPTIONS), "уберите из EXCEPTIONS: %s" % ", ".join(sorted(set(EXCEPTIONS) - set(found)))
 
 
 def test_the_guard_sees_the_purchase_where_it_is(world):

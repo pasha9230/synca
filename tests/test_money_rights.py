@@ -49,8 +49,7 @@ def test_a_task_names_mims_sum_only_to_who_sees_the_purchase(panel):   # noqa: F
     app, conn, _fake = panel
     mine = card(conn, delivery_date="2026-10-08")
     partner, _ = role_person(app, "partner")
-    text = "Сверьте заказ с WebMIM. " + webmim_cabinet.SUM_DIFFERS % ("24111", "24222", "ПР-1")
-    tasks.add(conn, kind="other", title="WebMIM: нужно сверить", due_at=NOW[:16], note=text, now=NOW, author="owner", order_id=mine)
+    orders.add_event(conn, mine, NOW, "MIM", "webmim", webmim_cabinet.SUM_DIFFERS % ("24111", "24222", "ПР-1"), "yellow")    # it sets the task
     conn.commit()
     pages = ["/orders/%d" % mine, "/tasks?tab=all", "/calendar?day=%s" % NOW[:10]]
     for url in pages:
@@ -59,6 +58,34 @@ def test_a_task_names_mims_sum_only_to_who_sees_the_purchase(panel):   # noqa: F
     for url in pages:
         page = html(partner, url)
         assert "WebMIM: нужно сверить" in page and "24111" not in page and "24222" not in page, url
+
+
+BY_HAND = "Клиент закупает 4 шины за 20 000 ₽, доплата 5 000 ₽"
+NOTE = "Закупка у поставщика изменилась, говорит клиент\nзакупка у него 19 000 ₽\nжду до пятницы"
+
+
+@pytest.mark.parametrize("who", ["office", "point"])
+def test_what_people_wrote_is_never_changed(panel, who):   # noqa: F811
+    app, conn, _fake = panel
+    mine = card(conn, delivery_date="2026-10-08")
+    if who == "office":
+        client, login_name = role_person(app, "partner")[0], "owner"
+        switch_off(conn, SEES | {"money"})
+    else:
+        users.add_user(conn, "hand1", "длинный-пароль-1", NOW, role="point", point_id=orders.get_card(conn, mine)["point_id"])
+        client, login_name = app.test_client(), "hand1"
+        login(client)
+        with client.session_transaction() as session:
+            session.update(user="hand1", epoch=store.get_session_epoch(conn, "hand1"), csrf="tok")
+    tasks.add(conn, kind="other", title="Позвонить", due_at=NOW[:16], note=BY_HAND, now=NOW, author="owner", order_id=mine,
+              assignee=login_name, allowed={login_name})
+    orders.add_event(conn, mine, NOW, "owner", "note", BY_HAND)
+    orders.add_event(conn, mine, NOW, "owner", "note", NOTE)
+    conn.commit()
+    page = html(client, "/orders/%d" % mine)
+    assert page.count(BY_HAND) >= 2 and all(line in page for line in NOTE.split("\n"))
+    for url in ("/tasks?tab=all", "/calendar?view=day&day=%s" % NOW[:10]):
+        assert BY_HAND in html(client, url), url
 
 
 def test_the_journal_of_the_order_names_mims_sum_only_to_who_sees_the_purchase(panel):   # noqa: F811
@@ -116,6 +143,20 @@ def test_an_ordinary_sum_and_an_ordinary_alert_are_as_they_were():
         assert texts.audit_text(entry, every) == texts.audit_text(entry) and "000 ₽" in texts.audit_text(entry, every)
     assert texts.without_sums("закупка 12 345,60 ₽", ("purchase",)) == "закупка … ₽"
     assert texts.without_sums("вчера прибыль 12345.6 ₽\nзаказов 5", ("profit",)) == "вчера прибыль … ₽\nзаказов 5"
+    typed = {"action": "client_field", "detail": {"text": "закупка у клиента 5 000 ₽"}}
+    assert texts.audit_text(typed, every) == texts.audit_text(typed)                 # a person's words, not the panel's
+    arrived = {"action": "alert", "detail": {"text": "Шины прибыли, доплата 5 000 ₽"}}
+    assert "5 000 ₽" in texts.audit_text(arrived, every)
+
+
+@pytest.mark.parametrize("text, left", [
+    ("закупка R16 500 ₽", "закупка R16 … ₽"), ("закупка №123 500 ₽", "закупка №123 … ₽"), ("закупка № 123 500 ₽", "закупка № 123 … ₽"),
+    ("закупка 205/55 500 ₽", "закупка 205/55 … ₽"), ("закупка (24 111 ₽), 4 273,50 ₽ и 4273₽", "закупка (… ₽), … ₽ и … ₽"),
+    ("закупка -5 000 ₽", "закупка -… ₽"), ("Цена закупки из базы позиций: 4273 ₽", "Цена закупки из базы позиций: … ₽"),
+    ("Север · IKON R16 (TS1): своя цена 4 333 ₽, закупка 4 444 ₽", "Север · IKON R16 (TS1): своя цена 4 333 ₽, закупка … ₽"),
+])
+def test_only_the_sum_is_taken_out_of_a_line(text, left):
+    assert texts.without_sums(text, ("purchase",)) == left
 
 
 # --- the old address of «Список продаж» ------------------------------------------------------------------------------------------------

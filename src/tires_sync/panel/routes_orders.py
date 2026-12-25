@@ -1885,7 +1885,8 @@ def register(app) -> None:
         newest = events[0]["id"] if events else None                     # the journal is read up to its newest record, a hidden one too
         def seen_events(events):
             if not sees("purchase"):                                     # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
-                events = [dict(e, text=texts.without_sums(e["text"], ("purchase",))) for e in events if e["kind"] != "purchase"]    # MIM's sum too
+                events = [dict(e, text=texts.without_sums(e["text"], ("purchase",))) if e["kind"] == "webmim" else e     # MIM's sum, the
+                          for e in events if e["kind"] != "purchase"]                    # purchase of the base; what people wrote stays
             if own_point() is not None:                                  # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
                 events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
                 events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too

@@ -194,8 +194,6 @@ def register(app) -> None:
         for t in rows:
             t["site"] = site.get(t["id"])
         hide_purchase(rows)
-        if done:                                          # «Выполненные» show the note when there is no title
-            hide_purchase(rows, "brief")
         names = {}
         own = set(tasks.point_managers(conn, own_point())) if point else set()
         for t in rows:
