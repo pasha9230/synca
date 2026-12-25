@@ -145,6 +145,9 @@ def _audit_text(entry: dict) -> str:
     if action == "sales_terms_recount":
         return "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %d, прибыль %s → %s ₽" % (
             len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"))
+    if action == "sales_terms_recount_undo":
+        return "Отменён пересчёт продаж (запись журнала №%s): продаж %d, прибыль %s → %s ₽, пропущено %d" % (
+            d.get("audit_id", "?"), len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"), len(d.get("skipped") or []))
     if action == "calc_term_added":
         return "Условия расчёта: %s · %s · %s, поставщик %s %% + ЁЖ %s %%, с %s" % (
             d.get("brand_key", "?"), {"": "все сезоны", "winter": "зима", "summer": "лето", "all": "всесезон"}.get(d.get("season"), "?"),

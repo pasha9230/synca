@@ -551,8 +551,9 @@ NEEDS.update(ads_bid_set_price="money", ads_bid_undo="money", ads_bid_threshold=
 SECTION_OF.update(settings_calc_terms_page="analytics", settings_calc_terms_add="orders")
 NEEDS.update(settings_calc_terms_add="money")
 # «Пересчитать продажи с 01.12» (terms_recount, the owner 2026-12-03): the owner only (the views check the role), as the page above
-SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders")
-NEEDS.update(settings_calc_terms_recount="money")
+SECTION_OF.update(settings_calc_terms_recount_page="analytics", settings_calc_terms_recount="orders",
+                  settings_calc_terms_recount_undo_page="analytics", settings_calc_terms_recount_undo="orders")     # «Отменить пересчёт»
+NEEDS.update(settings_calc_terms_recount="money", settings_calc_terms_recount_undo="money")
 SECTION_OF.update(settings_calc_terms_general="orders", settings_calc_terms_general_undo="orders")   # «ЕЖ для всех товаров» (2026-12-24):
 NEEDS.update(settings_calc_terms_general="money", settings_calc_terms_general_undo="money")             # the owner only, as the recount
 # «Аналитика → Финансы» (routes_finance, the owner 2026-11-30): the pages are the analytics' (the money right), the writes «orders» with the
