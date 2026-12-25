@@ -148,6 +148,41 @@ def save_settings(conn, form, now: str, author: str) -> bool:
     return True
 
 
+def level_limits_typed(form, keys) -> Dict[str, Optional[int]]:
+    """The fields «Лимит долга, ₽» of «B2B → Программы» (limit_<key>), checked before anything is saved: {key: sum or None (empty)}."""
+    out: Dict[str, Optional[int]] = {}
+    for key in keys:
+        raw = str(form.get("limit_" + key) or "").strip().replace(" ", "").replace("\u00a0", "")
+        if raw and (not raw.isdigit() or int(raw) > LIMIT_MAX):
+            raise MoneyError("Лимит долга уровня: целое число рублей от 0.", "limit_" + key)
+        out[key] = int(raw) if raw else None
+    return out
+
+
+def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str, author: str) -> bool:
+    """The limits typed beside the levels in «B2B → Программы» (the owner 2026-12-25: «по дефолту они и так задаются в настройках»):
+    a sum typed — the level's limit; a level just added with the field empty — the limit of the nearest level below, written as its own;
+    an old level left empty keeps what it had. The same settings and journal as «Лимит долга». False: nothing changed."""
+    from . import b2b_program
+    was = settings(conn)
+    limits = dict(was["limits"])
+    tiers = b2b_program.all_tiers(conn)
+    for t in tiers:
+        code = t["code"]
+        value = typed.get("new" if code in new_codes else code)
+        if value is not None:
+            limits[code] = value
+        elif code in new_codes:
+            limits[code] = level_limit(conn, code, was, tiers)["sum"]
+    if limits == was["limits"]:
+        return False
+    new = {"on": was["on"], "limits": limits}
+    store.set_state(conn, SETTINGS_KEY, json.dumps(new))
+    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(new, since=was["since"]),
+                                                                 "names": {t["code"]: t["name"] for t in tiers}})
+    return True
+
+
 # ---- the orders and their payments --------------------------------------------------------------------------------------------------
 
 def _state(role: str, kind: str) -> str:

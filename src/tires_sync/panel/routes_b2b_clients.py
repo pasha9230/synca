@@ -232,6 +232,7 @@ def register(app) -> None:
             hidden = None
         hv = program.history_view(conn, today)
         return render_template("b2b_programs.html", s=program.settings(conn, today), edit_v=hv["latest"], versions=hv, today=today,
+                               limits={r["code"]: r for r in money.limit_rows(conn)},
                                rows=program.clients_table(conn, today, check), hidden=hidden,
                                check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
                                **section_values(conn, "programs"))
@@ -240,10 +241,14 @@ def register(app) -> None:
     def b2b_programs_save():
         try:
             from .routes_orders import local_iso
-            changed = program.save_settings(get_conn(), request.form, now_iso(), author(), today=local_iso()[:10])
+            conn = get_conn()
+            before = set(program.codes(program.latest(conn)))
+            typed = money.level_limits_typed(request.form, list(before) + ["new"])
+            changed = program.save_settings(conn, request.form, now_iso(), author(), today=local_iso()[:10])
+            changed = money.save_level_limits(conn, typed, set(program.codes(program.latest(conn))) - before, now_iso(), author()) or changed
             flash("Настройки программ сохранены. Уровни — новая версия с указанной даты, прежние остались в истории." if changed
                   else "Ничего не изменилось.", "ok")
-        except program.ProgramError as err:
+        except (program.ProgramError, money.MoneyError) as err:
             _field_error(err)
         return redirect("/b2b/programs")
 

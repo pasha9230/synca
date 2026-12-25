@@ -240,10 +240,18 @@ def test_the_owner_adds_a_level_on_the_page_and_undoes_it(tmp_path):
     assert post(owner, "/b2b/programs", tok, **dict(FORM_DEF, name_new="Серебро", orders_new="7", from_new="28", pct_new="3.5",
                                                     valid_from=today)).status_code == 302
     assert "t5" in bp.codes(bp.settings(conn, today))
+    assert money.settings(conn)["limits"]["t5"] == 200000                 # the field empty: the limit of «Партнёр», written as its own
+    assert post(owner, "/b2b/programs", tok, **dict(FORM_DEF, name_t5="Серебро", orders_t5="7", from_t5="28", pct_t5="3.5",
+                                                    limit_t5="250000", limit_key="", valid_from=today)).status_code == 302
+    assert money.settings(conn)["limits"]["t5"] == 250000 and money.settings(conn)["limits"]["key"] == 300000
+    assert post(owner, "/b2b/programs", tok, **dict(FORM_DEF, name_t5="Серебро", orders_t5="7", from_t5="28", pct_t5="3.5",
+                                                    limit_t5="abc", valid_from=today)).status_code == 302
+    assert money.settings(conn)["limits"]["t5"] == 250000
     html = page(owner, "/b2b/programs")
     assert "добавлен уровень Серебро" in html and "data-levels-undo" in html and "/b2b/programs/version/2/undo" in html
+    assert 'name="limit_t5" value="250000"' in html and "data-limit-new" in html
     settings_html = page(owner, "/b2b/settings")
-    assert 'name="limit_t5"' in settings_html and "data-limit-inherit" in settings_html
+    assert 'name="limit_t5" value="250000"' in settings_html
     assert post(owner, "/b2b/programs/version/2/undo", tok).status_code == 302
     assert "t5" not in bp.codes(bp.settings(conn, today))
 
