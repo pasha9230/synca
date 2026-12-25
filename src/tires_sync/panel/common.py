@@ -423,8 +423,8 @@ SECTION_OF.update({name: "shop" for name in MSGR_CLIENT_PAGES})
 # of a card as the card: an order's «Заказы», a client's «CRM» (never a point: not in POINT_PAGES)
 SECTION_OF.update(orders_fields_page="setup", orders_field_save="setup", orders_field_shift="setup", orders_task_type_save="setup",
                   order_fields_save="orders", client_fields_save="clients")
-# «Тик-Так» (routes_tiktak, the owner 2026-12-08): «Настройка» to look; every change — the administrator only (the route checks the role)
-SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup")
+# «Тик-Так» (routes_tiktak): «Настройка» to look; the own automations — the function «tiktak_edit» (administrator and partner by default, 2026-12-25), the hours of letters — the administrator
+SECTION_OF.update(tiktak_page="setup", tiktak_form="setup", tiktak_save="setup", tiktak_switch="setup", tiktak_copy="setup", tiktak_delete="setup", tiktak_mail_hours="setup", tiktak_bulk="setup")
 # «Подключения → Сайт» (routes_site, 2026-12-07): «Настройка»; the key and the settings — the right «connections» (the administrator).
 # The status of a request of the site — as a task (the office: routes_site checks may_take); «Позвонили клиенту» — «Заказы», never a point.
 SECTION_OF.update(connections_site_page="setup", connections_site="setup", connections_site_key="setup", connections_site_key_revoke="setup",
@@ -621,6 +621,10 @@ SECTION_OF.update(supplier_work_page="orders", supplier_returns_page="orders", s
 NEEDS.update(supplier_returns_schedule="supplier", supplier_returns_draft="supplier", supplier_returns_send="supplier",
              supplier_returns_drop="supplier", supplier_returns_agree="supplier", supplier_returns_taken="supplier",
              supplier_mail_template_new="supplier", supplier_mail_template_delete="supplier")
+# «Работа с поставщиком → Адресаты» (mail_book, the owner 2026-12-25): the same office people as «Возвраты»
+SECTION_OF.update(supplier_recipients_page="orders", supplier_recipients_export="orders", supplier_recipient_add="orders",
+                  supplier_recipient_save="orders", supplier_recipients_bulk="orders")
+NEEDS.update(supplier_recipient_add="supplier", supplier_recipient_save="supplier", supplier_recipients_bulk="supplier")
 NEEDS["catalog_oth_manual"] = "supplier"                         # the owner and the partner only (the lead 2026-11-03), never as a point
 NEEDS.update({e: "connections" for e, s in SECTION_OF.items() if s == "setup" and e not in NEEDS
               and e.startswith(("connections_", "account_", "addresses_", "point_rules", "photos_agent", "description_"))})
