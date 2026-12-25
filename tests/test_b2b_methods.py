@@ -60,6 +60,24 @@ def test_the_pickup_point_is_made_once_and_pays_only_its_own_fee(tmp_path):
     assert {"b2b_point_made", "point_rate", "b2b_program_models"} <= {r[0] for r in conn.execute("SELECT action FROM audit")}
 
 
+def test_a_fee_without_the_pickup_point_is_refused_not_dropped(tmp_path):
+    """The audit of 2026-12-25: the fee typed while «Пункт B2B-партнёра» is off was lost under «Сохранено.» — it is the rate of the client's
+    point, there is none yet. Now the save says so and changes nothing; with the switch on it is kept and shown again."""
+    app, buyer, conn = make(tmp_path)
+    with pytest.raises(bmeth.MethodError) as err:
+        bmeth.save(conn, "buyer", {"sells": "1", "issues": "", "fee": "100"}, TODAY, NOW, "owner")
+    assert err.value.args[0].startswith("Вознаграждение") and bmeth.point_of(conn, "buyer") is None
+    assert not bp.models(conn, "buyer")["sells"]                              # nothing half-saved
+    bmeth.save(conn, "buyer", {"issues": "", "fee": ""}, TODAY, NOW, "owner")  # empty: nothing to say
+    owner = app.test_client()
+    tok = login(owner)
+    r = post(owner, "/b2b/c/buyer/methods", tok, issues="", fee="100")
+    assert r.status_code == 302 and "Пункт B2B-партнёра" in page(owner, "/b2b/c/buyer")
+    post(owner, "/b2b/c/buyer/methods", tok, issues="1", fee="100")
+    assert bmeth.fee(conn, "buyer", TODAY) == 100
+    assert 'name="fee" inputmode="decimal" size="8" value="100"' in page(owner, "/b2b/c/buyer")      # saved → reopened → there
+
+
 def test_the_clients_point_is_never_offered(tmp_path):
     app, buyer, conn = make(tmp_path)
     bmeth.save(conn, "buyer", {"issues": "1"}, TODAY, NOW, "owner")
