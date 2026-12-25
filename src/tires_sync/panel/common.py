@@ -929,6 +929,17 @@ def own_point():
     return user["point_id"] if user["role"] == "point" else None
 
 
+def hide_purchase(rows, field: str = "note") -> list:
+    """The rows (tasks, events of the calendar) with the sums of a text about the purchase («WebMIM: нужно сверить» names MIM's) taken out
+    for who may not see it."""
+    if sees("purchase"):
+        return rows
+    from . import texts
+    for row in rows:
+        row[field] = texts.without_sums(row.get(field), ("purchase",))
+    return rows
+
+
 def point_income_open(conn) -> bool:
     """The sums of «Доход» of a point are shown: to the point while the owner's switch is on; to the office with the right «деньги» — in
     «Работать как точка» too: the mode never shows a person the money closed to them under their own name."""

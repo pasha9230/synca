@@ -9,7 +9,7 @@ from panel_helpers import login, make_app, post
 from test_point_income import panel as income_panel, switch
 from test_roles import person as role_person
 from test_webmim_create import card, panel   # noqa: F401 (panel: the fixture)
-from tires_sync import orders, purchase_alert, roles, sales, store, users, webmim_cabinet
+from tires_sync import orders, purchase_alert, roles, sales, store, tasks, users, webmim_cabinet
 from tires_sync.panel import texts
 
 NOW = "2026-10-07T12:00:00"
@@ -43,6 +43,22 @@ def test_the_check_with_the_supplier_names_the_prices_only_to_who_sees_the_purch
     switch_off(conn, off)
     page = html(partner, "/orders/%d" % mine)
     assert "цена у поставщика изменилась" in page and "в выгрузке 5000" not in page and "4000" not in page and "4\xa0000" not in page
+
+
+def test_a_task_names_mims_sum_only_to_who_sees_the_purchase(panel):   # noqa: F811
+    app, conn, _fake = panel
+    mine = card(conn, delivery_date="2026-10-08")
+    partner, _ = role_person(app, "partner")
+    text = "Сверьте заказ с WebMIM. " + webmim_cabinet.SUM_DIFFERS % ("24111", "24222", "ПР-1")
+    tasks.add(conn, kind="other", title="WebMIM: нужно сверить", due_at=NOW[:16], note=text, now=NOW, author="owner", order_id=mine)
+    conn.commit()
+    pages = ["/orders/%d" % mine, "/tasks?tab=all", "/calendar?day=%s" % NOW[:10]]
+    for url in pages:
+        assert "24111 ₽" in html(partner, url), url
+    switch_off(conn, {"see_purchase"})
+    for url in pages:
+        page = html(partner, url)
+        assert "WebMIM: нужно сверить" in page and "24111" not in page and "24222" not in page, url
 
 
 def test_the_journal_of_the_order_names_mims_sum_only_to_who_sees_the_purchase(panel):   # noqa: F811

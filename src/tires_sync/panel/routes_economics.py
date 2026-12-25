@@ -249,7 +249,7 @@ def register(app) -> None:
         conn = get_conn()
         rows, _, _, _ = filtered(conn, request.args)
         accounts, _ = _names(conn)
-        if not request.args.get("xf"):                                   # an old link: byte for byte the file of before
+        if not request.args.get("xf"):                                   # an old link: the file of before
             if not export_view.allowed(analytics_export.SALES):
                 abort(403)
             seen = {f.label for f in export_view.chosen(analytics_export.SALES, {})}
