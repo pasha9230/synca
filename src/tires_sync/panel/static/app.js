@@ -409,6 +409,16 @@
   var askWin = null;
   //     The pressed button may carry the question itself (a form of many actions: only this one asks).
   function asks(form, submitter) { return submitter && submitter.hasAttribute("data-confirm") ? submitter : form; }
+  //     A browser without requestSubmit (iOS before 16): form.submit() forgets the button — its address and its name=value are put on the form.
+  function sendAs(form, submitter) {
+    if (submitter && submitter.hasAttribute("formaction")) form.action = submitter.formAction;
+    if (submitter && submitter.name) {
+      var sent = document.createElement("input");
+      sent.type = "hidden"; sent.name = submitter.name; sent.value = submitter.value;
+      form.appendChild(sent);
+    }
+    form.submit();
+  }
   function askConfirm(form, submitter) {
     var by = asks(form, submitter);
     if (!askWin) {
@@ -433,7 +443,7 @@
       form.dataset.confirmed = "1";
       var field = form.querySelector("input[data-confirm-field]");          // the server takes the press as confirmed (else it asks on a page)
       if (field) field.value = "yes";
-      if (form.requestSubmit) form.requestSubmit(submitter && submitter.form === form ? submitter : undefined); else form.submit();
+      if (form.requestSubmit) form.requestSubmit(submitter && submitter.form === form ? submitter : undefined); else sendAs(form, submitter);
       setTimeout(function () { delete form.dataset.confirmed; }, 0);       // a send stopped on the way (a check of the browser) asks again next time
     };
     askWin.classList.add("is-open");

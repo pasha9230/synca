@@ -20,7 +20,7 @@
     sayState();
     var more = state.closest && state.closest("[data-notify-switch]"), press = more && more.querySelector("summary");
     if (!press) return;                                   // the words are inside «Уведомления»: a mark on the button says to look
-    if (state.textContent) press.setAttribute("data-note", ""); else press.removeAttribute("data-note");
+    if (!supported || Notification.permission === "denied" || !Ctx || muted()) press.setAttribute("data-note", ""); else press.removeAttribute("data-note");   // something is off, not «включены»
     press.title = state.textContent;
   }
   function sayState() {
@@ -158,19 +158,28 @@
   function hintOff() {
     try { return window.localStorage.getItem(HINT_OFF) === today(); } catch (e) { return false; }
   }
+  function bellMark(mute) {
+    var bell = document.getElementById && document.getElementById("bell-btn");
+    if (!bell || !bell.classList || mute === bell.classList.contains("is-mute")) return;
+    if (mute) bell.classList.add("is-mute"); else bell.classList.remove("is-mute");
+    bell.title = mute ? "Звук уведомлений выключен браузером: нажмите в любом месте страницы" : "";
+  }
   function soundIsOn() {                                  // the page sounds now: the mark goes, the next pages of the tab do not ask
     session(SOUND_ON, "1");
-    var bell = document.getElementById && document.getElementById("bell-btn");
-    if (bell && bell.classList && bell.classList.contains("is-mute")) { bell.classList.remove("is-mute"); bell.title = ""; }
+    bellMark(false);
     if (!hint) return;
     if (hint.className.indexOf("snd-hint--row") < 0) { hint.hidden = true; return; }
     hint.firstChild.textContent = "Звук включён";         // in the open list: the press on the bell let the sound, nothing jumps under the finger
     hint.firstChild.disabled = true;
   }
   function soundHint(want) {
-    if (!want || !Ctx || !muted() || !document.getElementById) { if (hint && !muted()) soundIsOn(); else if (hint) hint.hidden = true; return; }
-    var bell = document.getElementById("bell-btn"), pop = document.getElementById("bell-pop"), bar = document.querySelector(".topbar");
-    if (bell && bell.classList) { bell.classList.add("is-mute"); bell.title = "Звук уведомлений выключен браузером: нажмите в любом месте страницы"; }
+    if (!want || !Ctx || !muted() || !document.getElementById) {
+      if (hint && !muted()) soundIsOn(); else if (hint) hint.hidden = true;
+      bellMark(false);                                    // nothing waits any more: no sound is missed, the bell is as usual
+      return;
+    }
+    var pop = document.getElementById("bell-pop"), bar = document.querySelector(".topbar");
+    bellMark(true);
     if (hintOff() || session(SOUND_ON)) { if (hint) hint.hidden = true; return; }
     if (hint) { hint.hidden = false; return; }
     var wide = window.matchMedia && window.matchMedia("(min-width:1200px)").matches, place = wide ? bar : pop;

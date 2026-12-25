@@ -406,5 +406,5 @@
   body.ofc .as-point-btn,body.ofc .fav-star,body.ofc .navq-in{height:44px}
   body.ofc .fav-star{width:44px}
   body.ofc .navq-kbd{top:13px}
-  body.ofc .btn:not(.btn--xs),body.ofc .input:not(.input--sm),body.ofc .select:not(.select--sm){min-height:44px}
+  body.ofc .btn:not(.btn--xs):not(.btn--link):not(.btn--link-gray),body.ofc .input:not(.input--sm),body.ofc .select:not(.select--sm){min-height:44px}
 }
