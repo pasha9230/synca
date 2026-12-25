@@ -11,6 +11,7 @@ Read only. A slice the source cannot be cut by is said («в срезе не с�
 from __future__ import annotations
 
 import json
+from itertools import zip_longest
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
@@ -70,15 +71,18 @@ def _week_cuts(start: str, end: str) -> List[dict]:
 def trend(f: dict, d: dict) -> dict:
     """«Оборот и наценка»: by day and by week of the period; the period before (of the same length) day by day under it."""
     cur = by_day(f, d["start"], d["end"], d["chosen"])
-    old = by_day(f, d["prev_start"], d["prev_end"], d["chosen"])
+    shown = d.get("compare", "prev") != "none"
+    old = by_day(f, d["prev_start"], d["prev_end"], d["chosen"]) if shown else []
+    none = {"day": "", "revenue": 0.0, "profit": 0.0}            # the period before is shorter (a month back: 31 days against 30)
     days = [{"label": _dm(c["day"]), "day": c["day"], "revenue": c["revenue"], "profit": c["profit"], "pieces": c["pieces"],
-             "prev_day": o["day"], "prev_revenue": o["revenue"], "prev_profit": o["profit"]} for c, o in zip(cur, old)]
+             "prev_day": o["day"], "prev_revenue": o["revenue"], "prev_profit": o["profit"]}
+            for c, o in zip_longest(cur, old[:len(cur)], fillvalue=none)]
     weeks = []
     for w in _week_cuts(d["start"], d["end"]):
         inside = [x for x in days if w["start"] <= x["day"] <= w["end"]]
         weeks.append(dict(w, **{k: round(sum(x[k] for x in inside), 2) for k in ("revenue", "profit", "prev_revenue", "prev_profit")},
                           pieces=sum(x["pieces"] for x in inside)))
-    return {"days": days, "weeks": weeks, "step": "day" if len(days) <= DAYS_MAX else "week"}
+    return {"days": days, "weeks": weeks, "step": "day" if len(days) <= DAYS_MAX else "week", "prev": shown}
 
 
 def heat(days: List[dict], start: str, end: str) -> dict:
@@ -310,8 +314,11 @@ def funnel(conn, d: dict) -> dict:
             refused += 1
         elif mark == order_sheet.CANCELLED:
             cancelled += 1
+    drops = [(steps[i]["orders"] - steps[i + 1]["orders"], i) for i in range(len(steps) - 1)]
+    lost, at = max(drops, key=lambda x: (x[0], -x[1])) if drops else (0, 0)
+    worst = {"from": steps[at]["name"], "to": steps[at + 1]["name"], "lost": lost} if lost > 0 else None
     return {"steps": steps, "orders": len(cards), "cancelled": cancelled, "refused": refused,
-            "open": sum(1 for c in cards if c["kind"] == "open")}
+            "open": sum(1 for c in cards if c["kind"] == "open"), "worst": worst}
 
 
 # ---- the cards ----------------------------------------------------------------------------------------------------------------------------
@@ -345,8 +352,9 @@ def kpis(conn, f: dict, d: dict, items: Optional[List[dict]]) -> List[dict]:
             return round(sum(e["total"] for e in items if a <= e["day"] <= b), 2)
         accrued, accrued_old = total(d["start"], d["end"]), total(d["prev_start"], d["prev_end"])
         spark_fees = [total(w["start"], w["end"]) for w in weeks]
-    loss = fd.change("loss_pct", "Невыкуп + отмена", "pct", False, now["loss_pct"], before["loss_pct"])
-    fees = fd.change("accrued", "Начислено точкам", "money", None, accrued, accrued_old)
+    shown = d.get("compare", "prev") != "none"                 # «Не сравнивать»: no change on any card
+    loss = fd.change("loss_pct", "Невыкуп + отмена", "pct", False, now["loss_pct"], before["loss_pct"] if shown else None)
+    fees = fd.change("accrued", "Начислено точкам", "money", None, accrued, accrued_old if shown else None)
     pct = lambda v: ("%s %%" % fd._num(v)) if v is not None else "—"                  # noqa: E731
     out = [
         dict(cards["revenue"], extra="%d заказ(ов)" % now["orders"], spark=[w["revenue"] for w in weeks]),
