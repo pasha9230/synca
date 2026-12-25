@@ -351,6 +351,7 @@ def follow(conn, old_pricing: dict, new_pricing: dict) -> dict:
         return {"clients": 0, "lines": [], "out": []}
     logins = [r[0] for r in conn.execute("SELECT login FROM panel_user_role WHERE role = 'client' ORDER BY login")]
     lines, out = [], []
+    logins = [x for x in logins if x not in _deleted(conn)]           # deleted from the list («Пользователи → Удалить»): nothing to tell
     for login in logins:
         mine = rows(conn, login)
         for brand, moved in sorted(changed.items()):
@@ -436,3 +437,8 @@ def describe(data: Dict[str, Row]) -> List[str]:
         return ["% как у нас"]
     keys = sorted(data)
     return ["свой %%: %s%s" % (", ".join(k.upper() for k in keys[:3]), " и ещё %d" % (len(keys) - 3) if len(keys) > 3 else "")]
+
+
+def _deleted(conn) -> frozenset:
+    from .users_admin import deleted_logins
+    return deleted_logins(conn)

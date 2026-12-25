@@ -40,7 +40,7 @@ def register(app) -> None:
         conn = get_conn()
         today = _today()
         progs = kpi.programs(conn, today)
-        names = {c["login"]: c["name"] for c in kpi.clients(conn)}
+        names = {c["login"]: c["name"] for c in kpi.clients(conn, with_deleted=True)}
         return render_template("b2b_kpi.html", progs=progs, words={p["id"]: kpi.summary_words(conn, p["data"]) for p in progs},
                                give=kpi.to_give(conn, today), progress=kpi.progress_table(conn, today), balances=kpi.bonus_balances(conn),
                                names=names, period_words=kpi.period_words, status=kpi.STATUS, today=today, **section_values(conn, "programs"))
@@ -73,7 +73,7 @@ def register(app) -> None:
         chk = kpi.check(conn, pid, today) if request.args.get("check") == "1" else None
         since = kpi.bounds(kpi.next_period(kpi.period_of(found["data"]["period"], today)))[0]
         return render_template("b2b_kpi_program.html", p=found, data=found["data"], since=since, chk=chk, period_words=kpi.period_words,
-                               awards=kpi.awards(conn, program_id=pid, limit=50), names={c["login"]: c["name"] for c in kpi.clients(conn)},
+                               awards=kpi.awards(conn, program_id=pid, limit=50), names={c["login"]: c["name"] for c in kpi.clients(conn, with_deleted=True)},
                                status=kpi.STATUS, **_form_values(conn, today), **section_values(conn, "programs"))
 
     @app.route("/b2b/kpi/<int:pid>", methods=["POST"])

@@ -331,7 +331,15 @@ def undo_version(conn, program_id: int, version_id: int, now: str, author: str) 
 
 # ---- who takes part, what it bought ---------------------------------------------------------------------------------------------
 
-def clients(conn) -> List[dict]:
+def clients(conn, with_deleted: bool = False) -> List[dict]:
+    """The B2B clients of now: a client deleted from the list («Пользователи → Удалить») takes part in nothing more (the owner 2026-12-25);
+    `with_deleted` — every one, for the names of the past (the awards given)."""
+    from .users_admin import deleted_logins
+    gone = frozenset() if with_deleted else deleted_logins(conn)
+    return [c for c in _every_client(conn) if c["login"] not in gone]
+
+
+def _every_client(conn) -> List[dict]:
     """Every B2B client (a user with the role «client»): login, name, kind."""
     kinds = dict(conn.execute("SELECT login, kind FROM b2b_client"))
     return [{"login": u["login"], "name": u["display_name"] or u["login"], "kind": kinds.get(u["login"], "")}
@@ -865,15 +873,18 @@ def progress_table(conn, today: str) -> List[dict]:
 
 
 def to_give(conn, today: str) -> List[dict]:
-    """«К начислению»: per program, its last finished period — who met the conditions and has no decision yet (plus the decisions)."""
-    people = clients(conn)
+    """«К начислению»: per program, its last finished period — who met the conditions and has no decision yet (plus the decisions).
+    A client deleted from the list: only its decisions made (an award given stays in the period), never «ждёт начисления»."""
+    people = clients(conn, with_deleted=True)
+    from .users_admin import deleted_logins
+    gone = deleted_logins(conn)
     out = []
     for p in programs(conn, today):
         period = prev_period(period_of(p["data"]["period"], today))
         got = results(conn, p["id"], period, people)
         if got["version"] is None or not got["version"]["data"]["on"]:
             continue
-        rows = [r for r in got["rows"] if r["met"] or r["award"] is not None]
+        rows = [r for r in got["rows"] if (r["met"] and r["login"] not in gone) or r["award"] is not None]
         out.append({"program": p, "period": period, "data": got["version"]["data"], "rows": rows,
                     "waiting": [r for r in rows if r["award"] is None and not r["reward"]["skip"]]})
     return out

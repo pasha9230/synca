@@ -2037,4 +2037,24 @@
     var reseen = document.querySelector("[data-reseen]");
     if (reseen && reseen.scrollIntoView) reseen.scrollIntoView({block: "nearest"});
   })();
+
+  // 13g) После действия — та же вкладка-якорь (#tab-…, #levels): браузер не шлёт якорь серверу, поэтому ответ формы (panel/stay.py
+  //      возвращает вкладку, фильтры и страницу списка) приходит без него. Форма отправлена со страницы с якорем — та же страница
+  //      открывается с ним снова (без прокрутки: место держит 13d); вкладки, что слушают hashchange, переключаются.
+  (function () {
+    var KEY = "post-hash", mark = null;
+    try { mark = JSON.parse(sessionStorage.getItem(KEY) || "null"); sessionStorage.removeItem(KEY); } catch (e) { mark = null; }
+    function keep(form) {
+      if (!window.location.hash || (form && form.hasAttribute && form.hasAttribute("data-ajax"))) return;
+      try { sessionStorage.setItem(KEY, JSON.stringify({path: window.location.pathname, hash: window.location.hash, at: Date.now()})); } catch (e) { /* private mode */ }
+    }
+    window.addEventListener("submit", function (e) { if (!e.defaultPrevented) keep(e.target); });
+    document.addEventListener("change", function (e) { var f = e.target.closest && e.target.closest("form[data-autosubmit]"); if (f && (f.method || "").toLowerCase() === "post") keep(f); }, true);
+    var nav = window.performance && performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+    if (!mark || typeof mark.hash !== "string" || mark.path !== window.location.pathname || window.location.hash) return;
+    if ((nav && nav.type !== "navigate") || Date.now() - (mark.at || 0) > 60000) return;
+    if (!/^#[\w-]{1,80}$/.test(mark.hash) || !document.getElementById(mark.hash.slice(1))) return;
+    history.replaceState(history.state, "", window.location.pathname + window.location.search + mark.hash);
+    try { window.dispatchEvent(new HashChangeEvent("hashchange")); } catch (e) { /* an old browser: the tab by its default */ }
+  })();
 })();

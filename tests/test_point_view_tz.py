@@ -79,7 +79,7 @@ def test_a_press_returns_to_the_tab_it_came_from(tmp_path, clock):
 
     assert back("/my-point?tab=here").endswith("/my-point?tab=here")              # «На точке» is no longer the page without a tab
     assert back("/my-point?tab=oth").endswith("/my-point?tab=oth")
-    assert back("/my-point").endswith("/my-point") and back("/my-point?tab=moving").endswith("/my-point")
+    assert back("/my-point").endswith("/my-point") and back("/my-point?tab=moving").endswith("/my-point?tab=moving")   # panel/stay.py: the tab as it was
 
 
 def test_the_links_of_the_page_keep_the_chosen_tab(tmp_path, clock, view):
