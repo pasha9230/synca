@@ -350,7 +350,7 @@ for _section, _endpoints in {
               "b2b_kpi_page", "b2b_kpi_new_page", "b2b_kpi_create", "b2b_kpi_program_page", "b2b_kpi_save",   # «Программы (KPI)»
               "b2b_kpi_version_undo", "b2b_kpi_give", "b2b_kpi_refuse", "b2b_kpi_award_undo",   # (b2b_kpi, 2026-12-25)
               "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
-              "b2b_program_version_undo",                # «Отменить» a version of the levels (b2b_program, 2026-12-25)
+              "b2b_program_version_undo", "b2b_credit_limits_undo",   # «Отменить» a version of the levels / of the limits (2026-12-25)
               "b2b_methods_save", "b2b_address_confirm", "b2b_paid_mark", "b2b_cash_received", "b2b_cash_undo",   # «Как работает клиент», «подтверждён», «Ждут оплаты» (2026-12-10)
               "b2b_client_money", "b2b_money_deposit", "b2b_money_withdraw", "b2b_money_pay", "b2b_money_settle",   # «Оплаты» and
               "b2b_money_undo", "b2b_money_refund", "b2b_money_limit", "b2b_analytics_page", "b2b_credit_save",   # «Аналитика» (b2b_money, 2026-12-08)

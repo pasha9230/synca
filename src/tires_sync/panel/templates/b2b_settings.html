@@ -57,9 +57,20 @@
 <label class="row" style="gap:var(--s-2);min-height:44px"><input type="checkbox" name="on" value="1"{% if credit.on %} checked{% endif %}{% if not edit_credit %} disabled{% endif %}> <b>Лимит включён</b></label>
 <div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
 {% for r in limit_rows %}<label class="field" data-limit-row="{{ r.code }}"><span class="label">{{ r.name }}, ₽</span><input class="input" name="limit_{{ r.code }}" value="{{ r.sum if r.own else '' }}"{% if not r.own %} placeholder="{{ r.sum }}"{% endif %} inputmode="numeric" size="9" style="min-height:44px"{% if not edit_credit %} disabled{% endif %}>{% if not r.own %}<span class="hint" data-limit-inherit>Пусто — как у «{{ r.from_name or '—' }}»: {{ r.sum|money }}</span>{% endif %}</label>{% endfor %}
+<label class="field"><span class="label">Лимиты действуют с</span><input class="input" type="date" name="limits_from" value="{{ [today, limits_h.latest['from'] or today]|max }}" min="{{ today }}" required style="min-height:44px"{% if not edit_credit %} disabled{% endif %}></label>
 <label class="field"><span class="label">Считать с</span><input class="input" type="date" name="since" value="{{ credit.since }}"{% if not edit_credit %} disabled{% endif %}></label>
 </div>
-{% if edit_credit %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</div>{% endif %}
+{% if limits_h.planned %}<p class="small" style="margin:0" data-limits-planned>В полях — запланированные лимиты: они вступят в силу <b>{{ limits_h.latest["from"]|day }}</b>. Сейчас действуют прежние.</p>{% endif %}
+<p class="small muted" style="margin:0">Новые суммы лимитов сохраняются версией с датой «Лимиты действуют с»: до этой даты действуют прежние. Выключатель и «Считать с» меняются сразу.</p>
+{% if edit_credit %}<div><button class="btn btn--primary" style="min-height:44px">Сохранить</button></div></form>{% else %}</div>{% endif %}
+<details id="credit-history" data-limits-history><summary class="small" style="cursor:pointer;min-height:44px;display:flex;align-items:center">История лимитов долга ({{ limits_h.rows|length }})</summary>
+<div class="table-x"><table class="table table--plain"><thead><tr><th>Действует с</th><th>Кто и когда</th><th>Было → стало</th><th></th></tr></thead>
+<tbody>{% for v in limits_h.rows %}<tr data-limits-version="{{ v.id }}"><td>{{ v["from"]|day if v["from"] else "всегда" }}</td>
+<td class="small">{{ v.by }}{% if v.at %}, {{ v.at|short_dt }}{% endif %} · {{ {"current": "действует", "future": "запланировано", "old": "заменено", "undone": "отменено"}[v.state] }}</td>
+<td class="small">{{ v.changes|join("; ") }}</td>
+<td>{% if edit_credit and v.can_undo %}<form method="post" action="/b2b/credit/version/{{ v.id }}/undo" data-confirm-title="Отменить эти лимиты?" data-confirm="Сейчас в версии с {{ v['from']|day }}: {{ v.changes|join('; ') }}. После отмены станет: {{ v.back|join('; ') }}." data-confirm-ok="Отменить" data-limits-undo><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm" style="min-height:44px">Отменить</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted" style="margin:0">Отменить можно только последнюю версию, если она ещё не вступила в силу или вступила сегодня.</p>
+</details>
 </div></section>
 {% include "_b2b_waiting.html" %}
 {% endblock %}

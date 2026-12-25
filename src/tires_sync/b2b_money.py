@@ -106,45 +106,157 @@ def _comment(value) -> str:
 
 
 # ---- the settings -----------------------------------------------------------------------------------------------------------------
+# 2026-12-25 (the owner: «любой параметр — с „Действует с“, историей и отменой»): the limits of the levels are versions with «Действует с»,
+# an author and a time, a history «было → стало» and «Отменить» (as the levels of «Программы», b2b_program). The switch «on» and «Считать
+# с» act at once (not versioned). The limits saved before are the first version «действует всегда» (from ""): the same sums as before.
+# The client's limit on a day = the version in force that day.
 
-def settings(conn) -> dict:
-    out = json.loads(json.dumps(DEFAULTS))
+LIMITS_KEY = "b2b_credit.limits_versions"
+SEED_BY = "начальные настройки"
+
+
+def _saved(conn) -> dict:
     try:
         saved = json.loads(store.get_state(conn, SETTINGS_KEY) or "{}")
     except ValueError:
         saved = {}
-    if isinstance(saved, dict):
-        out["on"] = bool(saved.get("on", out["on"]))
-        if isinstance(saved.get("limits"), dict):            # the first four levels and any level added in «B2B → Программы» (2026-12-25)
-            for code, value in saved["limits"].items():
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    out["limits"][code] = int(value)
+    return saved if isinstance(saved, dict) else {}
+
+
+def _legacy_limits(saved: dict) -> Dict[str, int]:
+    out = dict(DEFAULTS["limits"])
+    if isinstance(saved.get("limits"), dict):            # the first four levels and any level added in «B2B → Программы» (2026-12-25)
+        for code, value in saved["limits"].items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                out[code] = int(value)
+    return out
+
+
+def limit_versions(conn) -> List[dict]:
+    """Every version of the limits (the undone ones too), by id. None saved: one version «действует всегда» of the value saved before."""
+    try:
+        got = json.loads(store.get_state(conn, LIMITS_KEY) or "null")
+    except ValueError:
+        got = None
+    if isinstance(got, dict) and isinstance(got.get("versions"), list):
+        out = [v for v in got["versions"] if isinstance(v, dict) and isinstance(v.get("limits"), dict)]
+        if out:
+            return sorted(out, key=lambda v: int(v.get("id") or 0))
+    return [{"id": 1, "from": "", "at": "", "by": SEED_BY, "undone": "", "limits": _legacy_limits(_saved(conn))}]
+
+
+def _live(vs: List[dict]) -> List[dict]:
+    return sorted((v for v in vs if not v.get("undone")), key=lambda v: (str(v.get("from") or ""), int(v.get("id") or 0)))
+
+
+def limits_on(conn, day: str, vs: Optional[List[dict]] = None) -> dict:
+    """The version of the limits in force on `day` (the latest «Действует с» not after it; the same day — the one saved later)."""
+    live = _live(vs if vs is not None else limit_versions(conn))
+    found = [v for v in live if str(v.get("from") or "") <= day]
+    return found[-1] if found else live[0]
+
+
+def latest_limits(conn, vs: Optional[List[dict]] = None) -> dict:
+    return _live(vs if vs is not None else limit_versions(conn))[-1]
+
+
+def _today() -> str:
+    from . import b2b_program
+    return b2b_program._today()
+
+
+def settings(conn, day: Optional[str] = None) -> dict:
+    """The switch, «Считать с» and the limits of the levels in force on `day` (today by default)."""
+    saved = _saved(conn)
+    out = {"on": bool(saved.get("on", DEFAULTS["on"])),
+           "limits": {k: int(v) for k, v in limits_on(conn, str(day or _today())[:10])["limits"].items()}}
     out["since"] = store.get_state(conn, SINCE_KEY) or ""
     return out
 
 
-def save_settings(conn, form, now: str, author: str) -> bool:
-    """«Лимит долга»: on/off, the limit of each level, «Считать с». The journal: b2b_credit_settings. False: nothing changed."""
-    from . import b2b_program
+def _from_day(form, today: str, base: dict) -> str:
+    """«Действует с» of a form (field «limits_from», else «valid_from» of «Программы»): not before today, not before a planned version.
+    The field absent — «действует всегда» (from "")."""
+    value = form.get("limits_from") if "limits_from" in form else form.get("valid_from") if "valid_from" in form else None
+    if value is None:
+        day = ""
+    else:
+        day = str(value).strip()
+        if not _DAY.match(day):
+            raise MoneyError("Лимит долга, «Действует с»: укажите дату.", "limits_from")
+        if day < today:
+            raise MoneyError("Лимит долга, «Действует с»: не раньше сегодняшнего дня.", "limits_from")
+    if str(base.get("from") or "") > day:
+        raise MoneyError("Лимиты уже запланированы с %s: новые — не раньше этой даты (или сначала отмените запланированные)."
+                         % _ru(base["from"]), "limits_from")
+    return day
+
+
+def _ru(day: str) -> str:
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(str(day or "")) == 10 else "всегда"
+
+
+def set_on(conn, on: bool, now: str, author: str) -> bool:
+    """The switch of the limit alone («Модули»): the versions of the limits and «Считать с» are not touched. Journal. False: no change."""
     was = settings(conn)
+    if bool(on) == was["on"]:
+        return False
+    store.set_state(conn, SETTINGS_KEY, json.dumps(dict(_saved(conn), on=bool(on))))
+    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(was, on=bool(on)), "names": _names(conn)})
+    return True
+
+
+def _names(conn) -> Dict[str, str]:
+    """The names of the levels by code (any version: a removed or a new level is named as in «Программы»)."""
+    from . import b2b_program
+    out = {}
+    for v in b2b_program.versions(conn):
+        for t in v["tiers"]:
+            out[t["code"]] = t["name"]
+    return out
+
+
+def _add_version(conn, limits: Dict[str, int], day: str, now: str, author: str, levels_id: Optional[int] = None) -> dict:
+    vs = limit_versions(conn)
+    base = latest_limits(conn, vs)
+    version = {"id": max(int(v.get("id") or 0) for v in vs) + 1, "from": day, "at": now, "by": author, "undone": "", "limits": limits}
+    if levels_id:
+        version["levels_id"] = int(levels_id)          # saved with that version of the levels («Программы»): undone with it
+    store.set_state(conn, LIMITS_KEY, json.dumps({"versions": vs + [version]}, ensure_ascii=False))   # the old value: the first version
+    return base
+
+
+def save_settings(conn, form, now: str, author: str, today: Optional[str] = None) -> bool:
+    """«Лимит долга»: on/off and «Считать с» (at once); the limit of each level — a new version «Действует с» (field «limits_from») when a
+    sum differs from the latest version. The journal: b2b_credit_settings. False: nothing changed."""
+    from . import b2b_program
+    today = str(today or now)[:10]
+    base = latest_limits(conn)
+    was = settings(conn, today)
     shown = [t["code"] for t in b2b_program.all_tiers(conn)]
-    new = {"on": form.get("on") == "1", "limits": {k: v for k, v in was["limits"].items() if k not in shown}}   # a removed level keeps its sum
+    limits = {k: v for k, v in base["limits"].items() if k not in shown}       # a removed level keeps its sum
     for code in shown:
         raw = str(form.get("limit_" + code) or "").strip().replace(" ", "")
         if not raw and code not in DEFAULTS["limits"]:      # a level added later: empty — the limit of the nearest level below
             continue
         if not raw.isdigit() or not 0 <= int(raw) <= LIMIT_MAX:
             raise MoneyError("Лимит уровня: целое число рублей от 0.", "limit_" + code)
-        new["limits"][code] = int(raw)
+        limits[code] = int(raw)
     since = str(form.get("since") or "").strip() or was["since"]
     if since and not _DAY.match(since):
         raise MoneyError("«Считать с»: дата ГГГГ-ММ-ДД.", "since")
-    if new == {"on": was["on"], "limits": was["limits"]} and since == was["since"]:
+    on = form.get("on") == "1"
+    changed_limits = limits != base["limits"]
+    if not changed_limits and on == was["on"] and since == was["since"]:
         return False
-    store.set_state(conn, SETTINGS_KEY, json.dumps(new))
+    day = _from_day(form, today, base) if changed_limits else None
+    if changed_limits:
+        _add_version(conn, limits, day, now, author)
+    store.set_state(conn, SETTINGS_KEY, json.dumps(dict(_saved(conn), on=on)))
     store.set_state(conn, SINCE_KEY, since)
     names = {t["code"]: t["name"] for t in b2b_program.all_tiers(conn)}
-    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(new, since=since), "names": names})
+    store.write_audit(conn, now, author, "b2b_credit_settings",
+                      {"was": dict(was, limits=base["limits"]), "now": {"on": on, "limits": limits, "since": since}, "names": names, "from": day})
     return True
 
 
@@ -159,28 +271,126 @@ def level_limits_typed(form, keys) -> Dict[str, Optional[int]]:
     return out
 
 
-def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str, author: str) -> bool:
+def check_level_limits(conn, form, today: str, typed: Dict[str, Optional[int]]) -> None:
+    """«Действует с» of the limits typed in «Программы», checked before the levels are saved (nothing half-saved): only when a sum would
+    change or a level is added."""
+    base = latest_limits(conn)["limits"]
+    if not (str(form.get("name_new") or "").strip() or any(v is not None and base.get(k) != v for k, v in typed.items() if k != "new")):
+        return
+    if "valid_from" in form or "limits_from" in form:
+        _from_day(form, today, latest_limits(conn))
+
+
+def save_level_limits(conn, typed: Dict[str, Optional[int]], new_codes, now: str, author: str, form=None, today: Optional[str] = None,
+                      levels_id: Optional[int] = None) -> bool:
     """The limits typed beside the levels in «B2B → Программы» (the owner 2026-12-25: «по дефолту они и так задаются в настройках»):
     a sum typed — the level's limit; a level just added with the field empty — the limit of the nearest level below, written as its own;
-    an old level left empty keeps what it had. The same settings and journal as «Лимит долга». False: nothing changed."""
+    an old level left empty keeps what it had. A new version from the form's «Уровни действуют с». False: nothing changed."""
     from . import b2b_program
-    was = settings(conn)
-    limits = dict(was["limits"])
+    today = str(today or now)[:10]
+    base = latest_limits(conn)
+    limits = dict(base["limits"])
     tiers = b2b_program.all_tiers(conn)
+    cur = dict(settings(conn), limits=base["limits"])
     for t in tiers:
         code = t["code"]
         value = typed.get("new" if code in new_codes else code)
         if value is not None:
             limits[code] = value
         elif code in new_codes:
-            limits[code] = level_limit(conn, code, was, tiers)["sum"]
-    if limits == was["limits"]:
+            limits[code] = level_limit(conn, code, cur, tiers)["sum"]
+    if limits == base["limits"]:
         return False
-    new = {"on": was["on"], "limits": limits}
-    store.set_state(conn, SETTINGS_KEY, json.dumps(new))
-    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": was, "now": dict(new, since=was["since"]),
-                                                                 "names": {t["code"]: t["name"] for t in tiers}})
+    day = _from_day(form or {}, today, base)
+    _add_version(conn, limits, day, now, author, levels_id)
+    s = settings(conn)
+    store.write_audit(conn, now, author, "b2b_credit_settings", {"was": dict(s, limits=base["limits"]), "now": dict(s, limits=limits),
+                                                                 "names": {t["code"]: t["name"] for t in tiers}, "from": day})
     return True
+
+
+def limits_undoable(conn, today: str, vs: Optional[List[dict]] = None) -> Optional[dict]:
+    """The version «Отменить» acts on: the last saved one (live) not in force yet or in force from today; never the only one."""
+    vs = vs if vs is not None else limit_versions(conn)
+    live = [v for v in vs if not v.get("undone")]
+    if len(live) < 2:
+        return None
+    last = max(live, key=lambda v: int(v.get("id") or 0))
+    return last if str(last.get("from") or "") >= today else None
+
+
+def undo_limits(conn, version_id, now: str, author: str, today: Optional[str] = None) -> dict:
+    """«Отменить» the last version of the limits: marked undone (kept in the history); the version before it acts again. Journal."""
+    today = str(today or now)[:10]
+    vs = limit_versions(conn)
+    found = limits_undoable(conn, today, vs)
+    if found is None or str(found["id"]) != str(version_id):
+        raise MoneyError("Отменить можно только последнюю версию лимитов, которая ещё не вступила в силу или вступила сегодня.", "undo")
+    found["undone"], found["undone_by"] = now, author
+    store.set_state(conn, LIMITS_KEY, json.dumps({"versions": vs}, ensure_ascii=False))
+    after = limits_on(conn, today, vs)
+    store.write_audit(conn, now, author, "b2b_credit_limits_undo", {"id": found["id"], "from": found.get("from") or "",
+                                                                   "was": found["limits"], "now": after["limits"], "names": _names(conn)})
+    return found
+
+
+def linked_limits(conn, levels_id, today: str) -> Optional[dict]:
+    """The version of the limits saved together with the version `levels_id` of the levels, when «Отменить» can still undo it."""
+    found = limits_undoable(conn, today)
+    return found if found is not None and int(found.get("levels_id") or 0) == int(levels_id) else None
+
+
+def undo_with_levels(conn, levels_id, now: str, author: str, today: str) -> Optional[dict]:
+    """«Отменить» a version of the levels: the limits saved with it in «Программы» are undone with it (when still undoable)."""
+    found = linked_limits(conn, levels_id, today)
+    return undo_limits(conn, found["id"], now, author, today) if found else None
+
+
+def _limits_diff(conn, was: Optional[dict], now: dict) -> List[str]:
+    from . import b2b_program
+    name = lambda c: b2b_program.tier_name(conn, c)     # noqa: E731
+    if was is None:
+        return ["начальные лимиты: " + "; ".join("%s %s ₽" % (name(c), "{:,}".format(int(v)).replace(",", " ")) for c, v in now.items())]
+    out = []
+    for c, v in now.items():
+        if c not in was:
+            out.append("«%s»: %s ₽" % (name(c), "{:,}".format(int(v)).replace(",", " ")))
+        elif int(was[c]) != int(v):
+            out.append("«%s»: %s → %s ₽" % (name(c), "{:,}".format(int(was[c])).replace(",", " "), "{:,}".format(int(v)).replace(",", " ")))
+    return out or ["без изменений"]
+
+
+def limits_history(conn, today: Optional[str] = None) -> dict:
+    """«История лимитов долга»: the versions, newest first, with the state, «было → стало» and whether «Отменить» acts on it."""
+    today = str(today or _today())[:10]
+    vs = limit_versions(conn)
+    current = limits_on(conn, today, vs)
+    undo = limits_undoable(conn, today, vs)
+    rows = []
+    for v in sorted(vs, key=lambda v: int(v.get("id") or 0), reverse=True):
+        before = [x for x in _live([x for x in vs if int(x.get("id") or 0) < int(v.get("id") or 0)])
+                  if str(x.get("from") or "") <= str(v.get("from") or "")]
+        prev = before[-1] if before else None
+        state = ("undone" if v.get("undone") else "future" if str(v.get("from") or "") > today else "current" if v is current else "old")
+        rows.append(dict(v, state=state, changes=_limits_diff(conn, prev["limits"] if prev else None, v["limits"]), can_undo=undo is v,
+                         back=_limits_diff(conn, v["limits"], prev["limits"]) if prev else []))
+    latest = latest_limits(conn, vs)
+    return {"rows": rows, "current": current, "latest": latest, "planned": latest is not current}
+
+
+def manual_history(conn, login: str, limit: int = 20) -> List[dict]:
+    """«История ручного лимита» of a client: the journal b2b_credit_limit (when, who, было → стало), newest first."""
+    login = users.normalize(login)
+    out = []
+    for at, author, detail in conn.execute("SELECT at, author, detail FROM audit WHERE action = 'b2b_credit_limit' AND detail LIKE ? "
+                                           "ORDER BY id DESC LIMIT ?", ('%' + json.dumps(login, ensure_ascii=False) + '%', limit * 3)):
+        try:
+            d = json.loads(detail)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("login") == login:
+            out.append({"at": at, "by": author, "was": d.get("was"), "now": d.get("now")})
+    return out[:limit]
 
 
 # ---- the orders and their payments --------------------------------------------------------------------------------------------------
@@ -422,10 +632,13 @@ def level_limit(conn, code: str, s: Optional[dict] = None, tiers: Optional[List[
     return {"sum": 0, "own": False, "from_code": "", "from_name": ""}
 
 
-def limit_rows(conn, s: Optional[dict] = None) -> List[dict]:
-    """«Лимит долга» by the levels: a row of every level of the settings (today's and the planned ones), its own sum or the one it takes."""
+def limit_rows(conn, s: Optional[dict] = None, latest: bool = False) -> List[dict]:
+    """«Лимит долга» by the levels: a row of every level of the settings (today's and the planned ones), its own sum or the one it takes.
+    `latest`: the sums of the latest version (the forms edit it; a planned one if any)."""
     from . import b2b_program
     s = s or settings(conn)
+    if latest:
+        s = dict(s, limits=latest_limits(conn)["limits"])
     tiers = b2b_program.all_tiers(conn)
     return [dict(level_limit(conn, t["code"], s, tiers), code=t["code"], name=t["name"]) for t in tiers]
 

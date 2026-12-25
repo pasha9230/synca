@@ -66,6 +66,12 @@ def audit_text(entry: dict) -> str:
     return "%s — сделал сотрудник: %s" % (text, entry["author"]) if entry["action"] in CLIENT_DID and acting(entry.get("author")) else text
 
 
+def _limit_sums(d: dict, key: str) -> str:
+    """«Старт 120000 ₽, …»: a level is named as in its settings (names in the record), else by the old names, else by its code."""
+    names = d.get("names") or {}
+    return ", ".join("%s %s ₽" % (_q(names[k]) if names.get(k) else PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in (d.get(key) or {}).items())
+
+
 def _audit_text(entry: dict) -> str:
     action, d = entry["action"], entry.get("detail") or {}
     if not isinstance(d, dict):                                          # a record is a dict; anything else shows its fields as «?»
@@ -771,11 +777,13 @@ _MORE_TEXTS = {
     "b2b_credit_limit": lambda d: "Клиент %s: лимит долга %s → %s" % (
         _q(d.get("login")), "по уровню" if d.get("was") is None else "%s ₽" % _q(d.get("was")),
         "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),
-    "b2b_credit_settings": lambda d: "B2B → Лимит долга: %s; %s; считать с %s" % (
+    "b2b_credit_limits_undo": lambda d: "B2B → Лимит долга: отменены лимиты с %s (%s); снова действуют: %s" % (
+        _q(d.get("from")) or "начала", _limit_sums(d, "was"), _limit_sums(d, "now")),
+    "b2b_credit_settings": lambda d: ("; лимиты действуют с %s" % _q(d.get("from")) if d.get("from") else "").join(["B2B → Лимит долга: %s; %s; считать с %s" % (
         "включён" if (d.get("now") or {}).get("on") else "выключен",
         ", ".join("%s %s ₽" % (_q((d.get("names") or {}).get(k)) if (d.get("names") or {}).get(k) else PROGRAM_TIERS.get(k, _q(k)), _q(v))
                   for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
-        _q((d.get("now") or {}).get("since"))),
+        _q((d.get("now") or {}).get("since"))), ""]),
     "b2b_referral_new": lambda d: "Партнёр %s передал клиента %s (передача №%s)" % (_q(d.get("login")), _q(d.get("name")) or "без имени", _q(d.get("referral"))),
     "b2b_referral_closed": lambda d: "Передача №%s партнёра %s: %s" % (
         _q(d.get("referral")), _q(d.get("login")), ("заказ №%s" % _q(d.get("order"))) if d.get("status") == "order" else "нечего предложить"),

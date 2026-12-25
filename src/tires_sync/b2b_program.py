@@ -692,7 +692,7 @@ def set_tier(conn, login: str, code: str, reason, month: str, now: str, author: 
     if pin_of(conn, login) is not None:
         raise ProgramError("Уровень закреплён: сначала снимите закрепление.", "tier")
     s = settings(conn)
-    was = tier_of(conn, login, month, s)
+    was = tier_of(conn, login, month, s, raw=True)                 # the journal's «было»: the level as written (a removed one too)
     conn.execute("INSERT OR REPLACE INTO b2b_program_month (login, month, kind, tier, count, orders, source, reason, at, author) "
                  "VALUES (?, ?, 'bought', ?, ?, ?, ?, ?, ?, ?)",
                  (login, month, code, was.get("count", 0), was.get("orders", 0), source if source in SOURCES else "manual", reason, now, author))
