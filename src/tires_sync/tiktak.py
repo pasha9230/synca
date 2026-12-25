@@ -1156,6 +1156,82 @@ def stats(conn, now: str) -> Dict[int, dict]:
     return out
 
 
+# ---- the list of «Тик-Так»: who an automation acts for, the built-in ones, the switch of several (the owner 2026-12-25) ---------------------
+
+TO_KINDS = {"client": "Клиенту", "point": "Точке", "manager": "Менеджеру", "supplier": "Поставщику", "system": "Системе (тег, этап, поле)"}
+_TEXT_TO = {"client": "client", "point": "point", "manager": "manager"}
+BULK_MAX = 300
+
+
+def recipients(conn, item: dict) -> List[str]:
+    """The keys of TO_KINDS an own automation acts for, in the order of its actions (the filter «Кому» of the list)."""
+    from . import order_templates as templates
+    out: List[str] = []
+    for action in item.get("actions") or []:
+        kind = action.get("kind")
+        if kind == "message":
+            try:
+                who = "client" if templates.get_template(conn, int(action.get("template") or 0))["audience"] == "client" else "point"
+            except (OrderError, ValueError, TypeError):
+                who = "client"
+        elif kind in ("task", "notify", "staff_message"):
+            who = "manager"
+        elif kind == "supplier_mail":
+            who = "supplier"
+        else:
+            who = "system"
+        if who not in out:
+            out.append(who)
+    return out
+
+
+def builtins(conn) -> List[dict]:
+    """The texts the panel sends by itself («Шаблоны сообщений», message_texts.TEXTS) as the built-in automations of the list: when they go
+    and to whom; their switch is the one of «Шаблоны сообщений» (message_texts.enabled / switch). Their logic is not changed here."""
+    from . import message_texts
+    return [{"key": t["key"], "name": t["name"], "when": t["when"], "to": [_TEXT_TO.get(t["to"], "manager")], "enabled": message_texts.enabled(conn, t["key"]),
+             "do": "сообщение " + {"client": "клиенту", "point": "точке в ВК", "manager": "менеджеру"}.get(t["to"], "менеджеру")}
+            for t in message_texts.TEXTS]
+
+
+def bulk_plan(conn, auto_ids, text_keys, on: bool) -> List[dict]:
+    """«Было → станет» of switching several at once: one row per chosen automation (own: `id`; built-in: `key`) with its state now and
+    after; an unknown or deleted one is left out. Nothing is changed."""
+    from . import message_texts
+    rows: List[dict] = []
+    seen_ids, seen_keys = set(), set()
+    for raw in list(auto_ids or [])[:BULK_MAX]:
+        if not str(raw).isdigit() or int(raw) in seen_ids:
+            continue
+        seen_ids.add(int(raw))
+        try:
+            item = get(conn, int(raw))
+        except TikTakError:
+            continue
+        rows.append({"kind": "own", "id": item["id"], "name": item["name"], "was": item["enabled"], "will": bool(on)})
+    for key in list(text_keys or [])[:BULK_MAX]:
+        if key in seen_keys or key not in message_texts.BY_KEY:
+            continue
+        seen_keys.add(key)
+        rows.append({"kind": "builtin", "key": key, "name": message_texts.BY_KEY[key]["name"], "was": message_texts.enabled(conn, key),
+                     "will": bool(on)})
+    return rows
+
+
+def bulk_apply(conn, rows: List[dict], now: str, who: str) -> List[dict]:
+    """Switches the rows of bulk_plan whose state changes (each with its own journal line, as one by one); returns the changed rows."""
+    from . import message_texts
+    changed = []
+    for row in rows:
+        if row["was"] == row["will"]:
+            continue
+        done = set_enabled(conn, row["id"], row["will"], now, who) if row["kind"] == "own" else message_texts.switch(conn, row["key"], row["will"], who, now)
+        if done:
+            changed.append(row)
+    conn.commit()
+    return changed
+
+
 # ---- the ready examples (off) ----------------------------------------------------------------------------------------------------------
 
 RESERVE_TEMPLATE = ("Клиенту: резерв истекает завтра", "client",
