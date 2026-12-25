@@ -381,8 +381,16 @@ def test_the_bot_picks_by_the_car(tmp_path):
     assert labels(outs)[0] == "205/55 R16 · 8" and "185/65" not in " ".join(labels(outs))      # only the sizes in stock
     _d, outs = press(w, "c:z:205-55-16")
     assert labels(outs)[:2] == ["Зима · 7", "Лето · 1"]
-    _d, outs = press(w, "c:cm:2")
-    assert "Сейчас таких шин нет" in outs[0]["text"] and "call" in datas(outs)
+    _d, outs = press(w, "c:cm:2")                                        # not a model shown: the makes again
+    assert "Выберите марку заново" in outs[0]["text"]
+    press(w, "c:car")
+    press(w, "c:cb:1")
+    _d, outs = press(w, "c:cm:0")
+    assert "Lada Vesta" in outs[0]["text"] and "Сейчас таких шин нет" in outs[0]["text"] and "call" in datas(outs)
+    press(w, "c:car")                                                     # the list changes between two presses: never another make
+    bot_cars.import_json(w["conn"], json.dumps([{"brand": "Audi", "model": "A4", "sizes": ["205/55 R16"]}]), NOW, "owner", replace=True)
+    _d, outs = press(w, "c:cb:0")
+    assert "Выберите марку заново" in outs[0]["text"] and labels(outs)[0] == "Audi"
 
 
 def test_cars_off_no_button_even_with_cars(tmp_path):
@@ -391,3 +399,65 @@ def test_cars_off_no_button_even_with_cars(tmp_path):
     _d, outs = say(w, {"text": "Каталог"})
     assert "c:car" not in datas(outs)
     assert bot_catalog.price_steps([1000, 2000, 3000, 4000]) == [2000, 3000] and bot_catalog.price_steps([5000]) == []
+
+
+# ---- after the review ------------------------------------------------------------------------------------------------------------------
+
+def test_a_long_message_id_of_max_is_kept_whole(tmp_path):
+    w = cw(tmp_path)
+    mid = "mid." + "0123456789abcdef" * 4
+    _d, outs = say(w, {"data": "c:new", "message_id": mid})
+    assert outs[0]["edit_id"] == mid
+
+
+def test_the_brand_and_the_studs_of_the_search_are_filters_that_can_be_taken_off(tmp_path):
+    w = cw(tmp_path)
+    _d, outs = say(w, {"text": "nokian 205/55 16 шипы"})
+    assert set(opened(outs)) == {"200", "201"} and "Фильтры: Nokian, шипы" in outs[0]["text"]
+    _d, outs = press(w, "c:f")
+    assert "Бренд: Nokian" in labels(outs) and "Шипы: шипованные" in labels(outs) and "Найдено: 2" in outs[0]["text"]
+    _d, outs = press(w, "c:fb:all")
+    assert "Бренд: все" in labels(outs) and "Найдено: 4" in outs[0]["text"]                  # 200, 201, 203, 209
+    press(w, "c:fs")                                                                         # studded → without studs
+    _d, outs = press(w, "c:fs")                                                              # → not important
+    assert "Шипы: не важно" in labels(outs) and "Найдено: 7" in outs[0]["text"]
+    _d, outs = press(w, "c:fb")
+    press(w, "c:fx")
+    _d, outs = press(w, "c:fb:0")                                       # the index of the list shown: Cordiant
+    assert "Бренд: Cordiant" in labels(outs)
+
+
+def test_the_tyres_of_no_season_and_the_way_back_to_the_catalog(tmp_path, monkeypatch):
+    import test_bot_catalog as me
+    base = me.offers
+    monkeypatch.setattr(me, "offers", lambda: base() + [make_offer(goods_id="211", code="TC211", brand_key="IKON TYRES", brand_raw="Ikon",
+                                                                   model_raw="Mystery", season=Season.UNKNOWN, base_price=4000.0)])
+    w = cw(tmp_path)
+    w["app"].config["BOT_LOAD"] = lambda conn: (me.offers(), settings(), None, None)
+    _d, outs = say(w, {"text": "Каталог"})
+    if any(l.startswith("Прочие") for l in labels(outs)):            # when the settings let such a tyre through, it has its button
+        _d, outs = press(w, "c:s:unknown")
+        assert "211" in opened(outs) or "Выберите" in outs[0]["text"]
+    _d, outs = say(w, {"text": "Поиск"})
+    assert "c:new" in datas(outs)
+    switch(w, catalog=True, ask=True)
+    _d, outs = press(w, "c:lead")
+    assert "c:new" in datas(outs)
+
+
+def test_cars_a_row_emptied_is_kept_removed_and_a_broken_json_is_a_clear_error(tmp_path):
+    w = cw(tmp_path, cars=True)
+    conn = w["conn"]
+    bot_cars.import_json(conn, json.dumps(CARS), NOW, "owner")
+    rows = bot_cars.all_rows(conn)
+    form = {"count": "3"}
+    for i, r in enumerate(rows[:2]):
+        form.update({"car_%d_brand" % i: r["brand"], "car_%d_model" % i: r["model"], "car_%d_sizes" % i: ", ".join(r["sizes"]),
+                     "car_%d_slug" % i: r["slug"], "car_%d_years" % i: r["years"]})
+    assert bot_cars.save_form(conn, form, NOW, "owner") == ["удалено 1"]                # the third row emptied
+    kept = {r["slug"]: r["off"] for r in bot_cars.all_rows(conn)}
+    assert kept == {"kia-rio": False, "kia-ceed": False, "lada-vesta": True}
+    with pytest.raises(ValueError):
+        bot_cars.import_json(conn, "[" * 100000 + "]" * 100000, NOW, "owner")
+    resp = w["owner"].post("/connections/bots/cars/import", data={"csrf": "tok", "json": "{oops"})
+    assert resp.status_code == 302

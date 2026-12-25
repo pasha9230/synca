@@ -29,8 +29,8 @@ from . import bot, bot_parse
 PAGE = 5
 BUTTONS_MAX = 48
 ORDER = ("season", "width", "profile", "diameter")
-SEASONS = {"winter": "Зима", "summer": "Лето", "all": "Всесезонные"}
-SEASON_ADJ = {"winter": "зимние", "summer": "летние", "all": "всесезонные"}
+SEASONS = {"winter": "Зима", "summer": "Лето", "all": "Всесезонные", "unknown": "Прочие"}     # «unknown»: the supplier did not say
+SEASON_ADJ = {"winter": "зимние", "summer": "летние", "all": "всесезонные", "unknown": ""}
 SORTS = (("cheap", "дешевле"), ("dear", "дороже"), ("pop", "популярные"))
 SORT_WORDS = dict(SORTS)
 M_CAT, M_SEARCH, M_ORDERS, M_CONTACT, M_PARTNER = "Каталог", "Поиск", "Мои заказы", "Связаться", "Партнёрам"
@@ -139,7 +139,7 @@ def lead(conn, d: dict) -> List[bot.Out]:
     if not bot_setup.on(conn, "ask"):
         return contact(conn, d)
     d["state"]["ask"] = 1
-    return [{"text": bot_setup.text(conn, "cat_lead")}]
+    return [{"text": bot_setup.text(conn, "cat_lead"), "buttons": [[("Каталог", "c:new")]]}]
 
 
 # ---- the matching ---------------------------------------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ def step(conn, d: dict, items, edit: bool = False) -> List[bot.Out]:
         rows: List[List[tuple]] = []
         if key == "season":
             text = head + bot_setup.text(conn, "cat_season")
-            rows.append([("%s · %d" % (SEASONS[s], counts[s]), "c:s:" + s) for s in ("winter", "summer", "all") if counts.get(s)])
+            rows.append([("%s · %d" % (SEASONS[s], counts[s]), "c:s:" + s) for s in SEASONS if counts.get(s)])
             if not any(q.get(k) for k in ("width", "profile", "diameter")):
                 quick = []
                 for size in bot_setup.popular_sizes(conn):
@@ -461,12 +461,13 @@ def _brands(items, st) -> List[tuple]:
 def brand_pick(conn, d: dict, items, value: str) -> List[bot.Out]:
     st = _st(d)
     brands = _brands(items, st)
+    shown = st.get("brands") or []
     if value == "all":
         st["f"].pop("brand", None)
-    elif value.isdigit():
-        if int(value) < len(brands):
-            st["f"]["brand"] = brands[int(value)][0]
+    elif value.isdigit() and int(value) < len(shown) and shown[int(value)] in {b for b, _n in brands}:
+        st["f"]["brand"] = shown[int(value)]                # by the name shown: a list changed meanwhile never picks another brand
     else:
+        st["brands"] = [b for b, _n in brands[:BUTTONS_MAX]]
         rows = [[("Все бренды", "c:fb:all")]]
         buttons = [("%s · %d" % (b, n), "c:fb:%d" % i) for i, (b, n) in enumerate(brands[:BUTTONS_MAX])]
         rows += [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [[("« Фильтры", "c:f")]]
@@ -534,32 +535,44 @@ def cars(conn, d: dict, items, code: str, value: str) -> List[bot.Out]:
     makes = sorted({r["brand"] for r in rows_}, key=str.lower)
     if not rows_:
         return start(conn, d, items, edit=True)
-    if code == "car":
-        buttons = [(m, "c:cb:%d" % i) for i, m in enumerate(makes[:96])]
-        rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)] + [[("« Каталог", "c:new")]]
-        return [{"text": "Выберите марку машины.", "buttons": rows, "edit": True}]
-    if code == "cb" and value.isdigit() and int(value) < len(makes):
-        make = makes[int(value)]
-        buttons = [("%s%s" % (r["model"], (" (%s)" % r["years"]) if r["years"] else ""), "c:cm:%d" % i) for i, r in enumerate(rows_)
-                   if r["brand"] == make][:96]
+    st = _st(d)
+    shown_makes, shown_cars = st.get("makes") or [], st.get("cars") or []
+    if code == "cb" and value.isdigit() and int(value) < len(shown_makes) and shown_makes[int(value)] in makes:
+        make = shown_makes[int(value)]
+        picked = [r for r in rows_ if r["brand"] == make][:96]
+        st["cars"] = [r["slug"] for r in picked]
+        buttons = [("%s%s" % (r["model"], (" (%s)" % r["years"]) if r["years"] else ""), "c:cm:%d" % i) for i, r in enumerate(picked)]
         rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [[("« Марки", "c:car")]]
         return [{"text": "%s: выберите модель." % make, "buttons": rows, "edit": True}]
-    if code == "cm" and value.isdigit() and int(value) < len(rows_):
-        car = rows_[int(value)]
-        buttons = []
-        for size in car["sizes"]:
-            got = bot_parse.size(size)
-            n = sum(1 for t in _tires(items) if _fits(t, got, keys=("width", "profile", "diameter")))
-            if n:
-                buttons.append(("%s · %d" % (_size_text(got), n), _size_data(got)))
-        name = "%s %s%s" % (car["brand"], car["model"], (" (%s)" % car["years"]) if car["years"] else "")
-        back = [("« Модели", "c:cb:%d" % makes.index(car["brand"]))]
-        if not buttons:
-            return [{"text": "%s: заводские размеры %s. Сейчас таких шин нет в наличии.\n\n%s" % (name, ", ".join(car["sizes"]) or "—", help_text(conn)),
-                     "buttons": [back] + help_rows(conn), "edit": True}]
-        return [{"text": "%s — заводские размеры. На кнопке — сколько вариантов в наличии." % name,
-                 "buttons": [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [back], "edit": True}]
-    return [{"text": "Список машин изменился. Выберите заново.", "buttons": [[("🚗 Подбор по машине", "c:car"), ("Каталог", "c:new")]], "edit": True}]
+    by_slug = {r["slug"]: r for r in rows_}
+    if code == "cm" and value.isdigit() and int(value) < len(shown_cars) and shown_cars[int(value)] in by_slug:
+        car = by_slug[shown_cars[int(value)]]
+        return _car_sizes(conn, d, items, car, makes)
+    if code in ("car", "cb", "cm"):                       # the list changed (or «Подбор по машине»): the makes again
+        st["makes"] = makes[:96]
+        buttons = [(m, "c:cb:%d" % i) for i, m in enumerate(makes[:96])]
+        rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)] + [[("« Каталог", "c:new")]]
+        return [{"text": "Выберите марку машины." if code == "car" else "Список машин изменился. Выберите марку заново.", "buttons": rows,
+                 "edit": True}]
+    return start(conn, d, items, edit=True)
+
+
+def _car_sizes(conn, d: dict, items, car: dict, makes: List[str]) -> List[bot.Out]:
+    """The factory sizes of the car with the number of tyres in stock; «« Модели» back."""
+    buttons = []
+    for size in car["sizes"]:
+        got = bot_parse.size(size)
+        n = sum(1 for t in _tires(items) if _fits(t, got, keys=("width", "profile", "diameter")))
+        if n:
+            buttons.append(("%s · %d" % (_size_text(got), n), _size_data(got)))
+    name = "%s %s%s" % (car["brand"], car["model"], (" (%s)" % car["years"]) if car["years"] else "")
+    shown = _st(d).get("makes") or []
+    back = [("« Модели", "c:cb:%d" % shown.index(car["brand"]))] if car["brand"] in shown else [("« Марки", "c:car")]
+    if not buttons:
+        return [{"text": "%s: заводские размеры %s. Сейчас таких шин нет в наличии.\n\n%s" % (name, ", ".join(car["sizes"]) or "—", help_text(conn)),
+                 "buttons": [back] + help_rows(conn), "edit": True}]
+    return [{"text": "%s — заводские размеры. На кнопке — сколько вариантов в наличии." % name,
+             "buttons": [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [back], "edit": True}]
 
 
 # ---- the buttons ----------------------------------------------------------------------------------------------------------------------
@@ -680,7 +693,7 @@ def _model_group(token: str, vocab: set) -> List[str]:
     lat = _latin(token)
     if lat in vocab:
         return [lat]
-    group = sorted(w for w in vocab if len(lat) >= 3 and w.startswith(lat))
+    group = sorted(w for w in vocab if len(lat) >= 3 and w.startswith(lat))[:20]
     if not group and len(lat) >= 4:
         group = difflib.get_close_matches(lat, list(vocab), n=3, cutoff=0.8)
     return list(group)
@@ -709,7 +722,7 @@ def read(text: str, items) -> dict:
         if brands and _latin(token) in {_latin(w) for b in brands for w in b.split()}:
             continue                                        # the second word of a brand
         group = _model_group(token, vocab)
-        if group:
+        if group and len(words) < 5:
             words.append(group)
     if words:
         q["words"] = words
@@ -723,10 +736,13 @@ def search(conn, d: dict, text: str, items) -> Optional[List[bot.Out]]:
     if not q:
         return None
     st = _st(d)
-    st.update(q=dict(q, _auto=[]), f={}, off=0, view="q", sort=st.get("sort") or "cheap", back=False)
+    base = {k: v for k, v in q.items() if k not in ("brand", "studs")}
+    st.update(q=dict(base, _auto=[]), f={k: q[k] for k in ("brand", "studs") if q.get(k)}, off=0, view="q",
+              sort=st.get("sort") or "cheap", back=False)
     st.pop("ids", None)
     if any(_fits(t, q) for t in _tires(items)):
         return show(conn, d, items, edit=False)
+    st["f"] = {}
     lead_text = bot_setup.text(conn, "cat_none")
     relaxed, what = dict(q), []
     for key, word in (("words", "модели"), ("studs", "шипов"), ("season", "сезона"), ("brand", "бренда")):
