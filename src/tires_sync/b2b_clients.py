@@ -783,7 +783,8 @@ def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str
     """The clients with the filters of the list: the search looks in the name, the login, the legal name, the INN, the phones, the contacts
     and the tags. A client deleted from the list («Пользователи → Удалить») is not here (its money of the past stays in the reports)."""
     from .users_admin import deleted_logins
-    gone = frozenset() if with_deleted else deleted_logins(conn)      # with_deleted: each card says «deleted» (a debt to show)
+    dead = deleted_logins(conn)
+    gone = frozenset() if with_deleted else dead                      # with_deleted: each card says «deleted» (a debt to show)
     counts = dict(conn.execute("SELECT login, COUNT(*) FROM b2b_address WHERE removed_at = '' GROUP BY login"))
     orders = dict(conn.execute("SELECT login, COUNT(*) FROM shop_order GROUP BY login"))
     pending = dict(conn.execute("SELECT login, COUNT(*) FROM b2b_request WHERE status = 'new' GROUP BY login"))
@@ -794,7 +795,7 @@ def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str
         if u["role"] != "client":
             continue
         card = info(conn, u["login"])
-        card["deleted"] = bool(with_deleted and u["login"] in _deleted_now(conn))
+        card["deleted"] = u["login"] in dead
         people = contacts(conn, u["login"])
         card.update(addresses=counts.get(u["login"], 0), orders=orders.get(u["login"], 0), pending=pending.get(u["login"], 0),
                     contacts=people)
@@ -855,8 +856,3 @@ def journal(conn, login: str, actions=JOURNAL_ACTIONS, limit: int = 100) -> List
             d = {}
         out.append({"at": at, "author": author, "action": action, "detail": d if isinstance(d, dict) else {}})
     return out
-
-
-def _deleted_now(conn) -> frozenset:
-    from .users_admin import deleted_logins
-    return deleted_logins(conn)
