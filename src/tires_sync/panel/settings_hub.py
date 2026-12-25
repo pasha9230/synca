@@ -242,7 +242,7 @@ def _endpoint(path: str) -> Optional[str]:
 
 # pages whose route checks a right itself (no item of the settings covers them any more): «Работа с поставщиком» (2026-12-24)
 GET_RIGHTS = {"supplier_mail_templates_page": "supplier", "supplier_mails_page": "supplier", "supplier_returns_page": "supplier",
-              "supplier_returns_draft_page": "supplier"}
+              "supplier_returns_draft_page": "supplier", "supplier_recipients_page": "supplier", "supplier_recipients_export": "supplier"}
 
 
 def opens(path: str) -> bool:
