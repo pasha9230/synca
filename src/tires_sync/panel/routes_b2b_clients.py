@@ -232,7 +232,7 @@ def register(app) -> None:
             hidden = None
         hv = program.history_view(conn, today)
         return render_template("b2b_programs.html", s=program.settings(conn, today), edit_v=hv["latest"], versions=hv, today=today,
-                               limits={r["code"]: r for r in money.limit_rows(conn)},
+                               limits={r["code"]: r for r in money.limit_rows(conn, latest=True)}, limits_h=money.limits_history(conn, today),
                                rows=program.clients_table(conn, today, check), hidden=hidden,
                                check=check, month=today[:7], prev=program.prev_month(today[:7]), sources=program.SOURCES,
                                **section_values(conn, "programs"))
@@ -244,8 +244,10 @@ def register(app) -> None:
             conn = get_conn()
             before = set(program.codes(program.latest(conn)))
             typed = money.level_limits_typed(request.form, list(before) + ["new"])
+            money.check_level_limits(conn, request.form, local_iso()[:10], typed)
             changed = program.save_settings(conn, request.form, now_iso(), author(), today=local_iso()[:10])
-            changed = money.save_level_limits(conn, typed, set(program.codes(program.latest(conn))) - before, now_iso(), author()) or changed
+            changed = money.save_level_limits(conn, typed, set(program.codes(program.latest(conn))) - before, now_iso(), author(),
+                                              form=request.form, today=local_iso()[:10]) or changed
             flash("Настройки программ сохранены. Уровни — новая версия с указанной даты, прежние остались в истории." if changed
                   else "Ничего не изменилось.", "ok")
         except (program.ProgramError, money.MoneyError) as err:
@@ -272,7 +274,8 @@ def register(app) -> None:
         from .. import brand_info, client_prices
         return render_template("b2b_settings.html", support=b2b.support_phone(get_conn()), stock=sr, stock_scale=shop_stock.scale(sr),
                                rec_pct=client_prices.rec_pct(get_conn()), made_rules=brand_info.rules(get_conn()), credit=money.settings(get_conn()),
-                               tiers=program.settings(get_conn())["tiers"], program=program.settings(get_conn()), limit_rows=money.limit_rows(get_conn()),
+                               tiers=program.settings(get_conn())["tiers"], program=program.settings(get_conn()), limit_rows=money.limit_rows(get_conn(), latest=True),
+                               limits_h=money.limits_history(get_conn(), _today()), today=_today(),
                                **_waiting_values(get_conn(), "", "/b2b/settings#waiting"),
                                **section_values(get_conn(), "settings"))
 
@@ -595,6 +598,7 @@ def register(app) -> None:
         from .. import b2b_cash as _cash
         return render_template("b2b_client_money.html", rows=rows, sm=money.summary(conn, login, local_iso()[:7], rows=rows),
                                entries=money.entries(conn, login), s=money.settings(conn), tiers=program.settings(conn)["tiers"],
+                               manual_h=money.manual_history(conn, login),
                                wallets=money.wallets(conn), wallet0=money.default_wallet(conn), dds_from=money.dds_from(conn),
                                today=local_iso()[:10], names=_names(conn), waiting=money.waiting(conn, login), pay_back="/b2b/c/%s/money#waiting" % login, pay_one=True,
                                cash_due=_cash.due(conn, login), cash_received=_cash.received(conn, login), cash_wallets=_cash.wallets(conn),
@@ -673,11 +677,22 @@ def register(app) -> None:
     def b2b_credit_save():
         """«B2B → Настройки → Лимит долга» (b2b_money.save_settings): the administrator."""
         try:
-            changed = money.save_settings(get_conn(), request.form, now_iso(), author())
-            flash("Лимит долга сохранён." if changed else "Ничего не изменилось.", "ok")
+            changed = money.save_settings(get_conn(), request.form, now_iso(), author(), today=_today())
+            flash("Лимит долга сохранён. Новые суммы — версия с указанной даты, прежние остались в истории." if changed
+                  else "Ничего не изменилось.", "ok")
         except money.MoneyError as err:
             _field_error(err)
         return redirect("/b2b/settings#credit")
+
+    @app.route("/b2b/credit/version/<int:version_id>/undo", methods=["POST"])
+    def b2b_credit_limits_undo(version_id):
+        """«Отменить» the last version of the limits of the levels (not in force yet or from today): the one before acts again."""
+        try:
+            money.undo_limits(get_conn(), version_id, now_iso(), author(), today=_today())
+            flash("Версия лимитов отменена: снова действуют прежние суммы.", "ok")
+        except money.MoneyError as err:
+            flash(str(err), "error")
+        return redirect("/b2b/settings#credit-history")
     # ---- «Передаёт»: the handoffs of the partners and their bonuses (b2b_referral, the owner 2026-12-08) -----------------------------
 
     @app.route("/b2b/referrals")

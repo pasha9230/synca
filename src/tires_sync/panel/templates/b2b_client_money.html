@@ -33,6 +33,9 @@
 <form method="post" action="/b2b/c/{{ login }}/money/limit" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-limit-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Лимит вручную, ₽ (пусто — по уровню)</span><input class="input" name="limit" inputmode="numeric" size="10" value="{{ sm.limit if sm.limit_manual else '' }}"></label>
 <button class="btn btn--secondary">Сохранить лимит</button></form>{% endif %}
+{% if manual_h %}<details data-manual-history><summary class="small" style="cursor:pointer;min-height:44px;display:flex;align-items:center">История ручного лимита ({{ manual_h|length }})</summary>
+<ul class="small" style="margin:0">{% for h in manual_h %}<li>{{ h.at|short_dt }}, {{ h.by }}: {{ "по уровню" if h.was is none else (h.was|money) }} → {{ "по уровню" if h.now is none else (h.now|money) }}</li>{% endfor %}</ul>
+<p class="small muted" style="margin:0">Ручной лимит действует сразу. Чтобы вернуть прежний, впишите его снова (или оставьте пусто — по уровню).</p></details>{% endif %}
 </div></section>
 
 <section class="card"><div class="card-body stack" data-money-orders>

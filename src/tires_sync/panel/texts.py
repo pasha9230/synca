@@ -752,11 +752,13 @@ _MORE_TEXTS = {
     "b2b_credit_limit": lambda d: "Клиент %s: лимит долга %s → %s" % (
         _q(d.get("login")), "по уровню" if d.get("was") is None else "%s ₽" % _q(d.get("was")),
         "по уровню" if d.get("now") is None else "%s ₽" % _q(d.get("now"))),
-    "b2b_credit_settings": lambda d: "B2B → Лимит долга: %s; %s; считать с %s" % (
+    "b2b_credit_limits_undo": lambda d: "B2B → Лимит долга: отменены лимиты с %s; снова действуют: %s" % (
+        _q(d.get("from")) or "начала", ", ".join("%s %s ₽" % (PROGRAM_TIERS.get(k, _q(k)), _q(v)) for k, v in (d.get("now") or {}).items())),
+    "b2b_credit_settings": lambda d: ("; лимиты действуют с %s" % _q(d.get("from")) if d.get("from") else "").join(["B2B → Лимит долга: %s; %s; считать с %s" % (
         "включён" if (d.get("now") or {}).get("on") else "выключен",
         ", ".join("%s %s ₽" % (_q((d.get("names") or {}).get(k)) if (d.get("names") or {}).get(k) else PROGRAM_TIERS.get(k, _q(k)), _q(v))
                   for k, v in ((d.get("now") or {}).get("limits") or {}).items()),
-        _q((d.get("now") or {}).get("since"))),
+        _q((d.get("now") or {}).get("since"))), ""]),
     "b2b_referral_new": lambda d: "Партнёр %s передал клиента %s (передача №%s)" % (_q(d.get("login")), _q(d.get("name")) or "без имени", _q(d.get("referral"))),
     "b2b_referral_closed": lambda d: "Передача №%s партнёра %s: %s" % (
         _q(d.get("referral")), _q(d.get("login")), ("заказ №%s" % _q(d.get("order"))) if d.get("status") == "order" else "нечего предложить"),
