@@ -15,14 +15,14 @@ import dataclasses
 import hashlib
 import json
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Response, abort, current_app, flash, redirect, render_template, request
 
 from .. import account_brands, channel_feed, channels, connections, store
 from . import channel_brands_tab
 from ..settings_store import active_settings
-from .common import author, get_conn, has_right, login_required, now, now_iso
+from .common import author, changed_after_check, get_conn, has_right, login_required, now, now_iso
 
 
 def _ru_day(day: str) -> str:
@@ -84,6 +84,69 @@ def register(app) -> None:
 
     def _offers(parsed):
         return list((getattr(parsed, "offers", None) or {}).values())
+
+    # --- after a save: what applies now (the owner 2026-12-25: «ничего не сохраняется и не применяется») -----------------------------
+
+    def _load_stamp():
+        """(the UTC time the first supplier's stored unload was downloaded, whether it is older than a day) — (None, False) unknown.
+        A day is the floor of suppliers.file_is_stale: the cycle reads a new unload every few minutes, a day without one means it stopped."""
+        from ..suppliers import file_is_stale
+        from .feed_update import unload_age
+        raw = unload_age(app.config["UNLOAD_PATH"])
+        try:
+            at = datetime.fromisoformat(raw) if raw else None
+        except ValueError:
+            at = None
+        if at is None:
+            return None, False
+        if at.tzinfo is not None:
+            at = at.astimezone(timezone.utc).replace(tzinfo=None)
+        return at, file_is_stale(at, now(), 0)
+
+    def _msk(at) -> str:
+        return (at + timedelta(hours=3)).strftime("%d.%m.%Y %H:%M") if at else "?"
+
+    def _applied(conn, channel, parsed, ref) -> str:
+        """The words after «Сохранено…». The site: its catalog rebuilt at once from the unload read for «было → станет» (the stock and the
+        prices of that unload, only the choice of the channel new) — the cycle does it too, but it may stand (the supplier's stocktaking
+        2026-12-21). An Avito account: its feed changes only in the cycle; when the unload is old, said so."""
+        at, stale = _load_stamp()
+        if channel == channels.SITE:
+            from .. import site_api, site_catalog
+            if parsed is None:
+                return "Сайт обновится, когда выгрузка поставщика снова прочитается."
+            if not site_api.has_key(conn):
+                return "Сайт не подключён («Подключения → Сайт»): каталог сайта не ведётся."
+            try:
+                done = site_catalog.refresh_from(conn, parsed, active_settings(conn), ref,
+                                                 (now() + timedelta(hours=3)).isoformat(timespec="seconds"))
+                conn.commit()
+            except Exception as err:                     # noqa: BLE001 - the settings are saved all the same; the cycle will apply them
+                conn.rollback()
+                current_app.logger.exception("site catalog after a channel save")
+                return "Сайт сейчас не обновлён (%s): обновится в ближайший цикл фида." % type(err).__name__
+            if done and done.get("skipped"):
+                return "Выгрузка поставщика пуста — каталог сайта не менялся."
+            moved = (" Изменено позиций: %d, снято: %d." % (done["changed"], done["removed"])) if done and (
+                done.get("changed") or done.get("removed")) else " Позиции сайта не изменились."
+            return "Сайт обновлён по выгрузке поставщика от %s.%s" % (_msk(at), moved)
+        if channels.account_of(channel) is not None and stale:
+            return "Выгрузка поставщика не обновляется с %s — в фид Авито попадёт после неё." % _msk(at)
+        return "Применится в ближайший цикл."
+
+    def _last_saved(conn, channel) -> str:
+        """« (последняя запись — 25.12.2026 14:05)» from the audit of the channel's settings, or nothing."""
+        row = conn.execute(
+            "SELECT at FROM audit WHERE action IN ('channel_export','channel_markup','channel_markup_cancel','channel_brand',"
+            "'site_price_mode','b2b_price_base','account_brands') AND (detail LIKE ? OR (action = 'site_price_mode' AND ?)) "
+            "ORDER BY id DESC LIMIT 1", ('%%"channel": "%s"%%' % channel, 1 if channel == channels.SITE else 0)).fetchone()
+        if not row or not row[0]:
+            return ""
+        try:
+            at = datetime.fromisoformat(row[0])
+        except ValueError:
+            return ""
+        return " (последняя запись — %s)" % _msk(at.astimezone(timezone.utc).replace(tzinfo=None) if at.tzinfo else at)
 
     # --- «Что выгружать» ---------------------------------------------------------------------------------------------------------
 
@@ -720,7 +783,7 @@ def register(app) -> None:
                            picked=request.form.getlist("add") + request.form.getlist("copy"))
         page = "terms" if tab == "prices" else tab
         if not changed:
-            flash("Изменений нет.")
+            flash("Уже сохранено%s: в форме то же, что записано." % _last_saved(conn, channel))
             return redirect("/settings/channels/%s?tab=%s" % (key, page))
         seen = _digest(tab, off, sorted(new_marks_day.items()), valid_from, mode, sorted((own or {}).items()), base, sorted(pending or ()))
         preview, perr = None, ""
@@ -759,6 +822,8 @@ def register(app) -> None:
                         preview["gone"] = sec_gone or "?"
         do = request.form.get("do")
         if do != "save" or request.form.get("seen") != seen:
+            if changed_after_check(request.form, seen):      # changed after «Проверить»: said in the window, nothing written
+                preview = dict(preview or {"error": perr}, changed_after=True)
             return _render(conn, channel, page, settings, parsed, off=off, marks=marks, valid_from=valid_from, mode=mode, base=base,
                            preview=preview or {"error": perr}, seen=seen, own=own, new_brand=new_brand, pending=pending)
         if preview and preview.get("big") and request.form.get("ack") != "1":
@@ -768,22 +833,25 @@ def register(app) -> None:
         if tab == "brands":
             n = channels.set_own(conn, channel, own, now_iso(), author()) + channels.set_pending(conn, channel, pending, now_iso(), author())
             waiting = len(pending)
-            flash("Свои бренды канала сохранены (изменений: %d). Применится в ближайший цикл.%s" % (
-                n, (" Ждут наценку и пока не выгружаются: %d." % waiting) if waiting else ""))
+            said = "Свои бренды канала сохранены (изменений: %d).%s" % (
+                n, (" Ждут наценку и пока не выгружаются: %d." % waiting) if waiting else "")
+            planned_only = False
         elif tab == "export":
-            said = channels.set_offs(conn, channel, off, now_iso(), author())
-            flash("Сохранено: %s. Применится в ближайший цикл." % ("; ".join(said) or "без изменений"))
+            said = "Сохранено: %s." % ("; ".join(channels.set_offs(conn, channel, off, now_iso(), author())) or "без изменений")
+            planned_only = False
         else:
-            said = channels.set_offs(conn, channel, off, now_iso(), author()) if off != stored_off else []
-            if mode is not None and mode != channels.site_price_mode(conn):
+            offs_said = channels.set_offs(conn, channel, off, now_iso(), author()) if off != stored_off else []
+            mode_moved = mode is not None and mode != channels.site_price_mode(conn)
+            if mode_moved:
                 channels.set_site_price_mode(conn, mode, now_iso(), author())
             if base is not None and base != channels.b2b_base(conn):
                 channels.set_b2b_base(conn, base, now_iso(), author())
             n = channels.set_marks(conn, channel, wanted, valid_from, today, now_iso(), author())
-            flash(("Запланировано изменений условий: %d, действуют с %s; применятся сами в этот день." % (n, _ru_day(valid_from)))
-                  if valid_from and n else "Сохранено (изменений условий: %d%s). Применится в ближайший цикл." % (
-                      n, ("; " + "; ".join(said)) if said else ""))
+            planned_only = bool(valid_from and n and not offs_said and not mode_moved)
+            said = (("Запланировано изменений условий: %d, действуют с %s; применятся сами в этот день." % (n, _ru_day(valid_from)))
+                    if valid_from and n else "Сохранено (изменений условий: %d%s)." % (n, ("; " + "; ".join(offs_said)) if offs_said else ""))
         conn.commit()
+        flash(said if planned_only else "%s %s" % (said, _applied(conn, channel, parsed, ref)))
         return redirect("/settings/channels/%s?tab=%s" % (key, page))
 
     def _typed_brand():

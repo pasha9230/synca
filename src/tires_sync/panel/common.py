@@ -1052,3 +1052,10 @@ def check_access():
     if export and not users.has_right(perms, export):
         abort(403)
     return None
+
+
+def changed_after_check(form, seen: str) -> bool:
+    """«Сохранить» pressed in a window «было → станет» whose form was changed after «Проверить» (its `seen` no longer matches the
+    values sent): nothing may be written — the window is shown again with the warning (the partial _changed_after.html, the owner
+    2026-12-25: «ничего не сохраняется» — the window used to come back silently)."""
+    return form.get("do") == "save" and bool(form.get("seen")) and form.get("seen") != seen
