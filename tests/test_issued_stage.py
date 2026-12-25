@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+from panel_helpers import post
 from test_mypoint import manager, press
-from test_vk_commands import _card, _stage, hook, ready, to_client, to_points
+from test_vk_commands import _stage, hook, ready, to_client, to_points
 from tires_sync import order_manager as mgr, order_report, orders
 
 PAST = "минуя «На точке, ждём клиента»"
@@ -45,7 +46,7 @@ def test_issued_of_a_new_order_is_still_doubtful(tmp_path):
     hook(app, conn, "выдал 600600")
     assert orders.get_card(conn, fresh)["stage"]["code"] == "new"
     [note] = [e for e in orders.list_events(conn, fresh) if e["text"].startswith("Спорная команда точки")]     # the order's feed (2026-12-25)
-    assert "слово «выдал» не подходит" in note["text"] and note["level"] == "yellow" and mgr.new_count(conn) == 0
+    assert "слово «выдал» не подходит" in note["text"] and note["level"] == "grey" and mgr.new_count(conn) == 0
 
 
 def test_my_point_shows_issued_for_an_order_on_its_way_and_closes_it(tmp_path):
@@ -66,3 +67,11 @@ def test_the_report_of_the_points_counts_an_issue_past_the_point(tmp_path):
     report = order_report.build(conn, "2026-01-01", "2030-12-31")
     [line] = report["lines"]
     assert line["orders"] == 1 and line["fee"] == order_report.POINT_FEE
+
+
+def test_the_owner_confirms_a_doubtful_issued_of_a_moving_order(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    hook(app, conn, "выдал")                                                                   # no number: doubtful
+    item = mgr.list_disputes(conn)[0]
+    post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no="5000100")
+    assert orders.get_card(conn, card)["stage"]["code"] == "done" and len(_past(conn, card)) == 1 and to_client(app) == []

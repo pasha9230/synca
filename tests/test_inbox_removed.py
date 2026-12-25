@@ -52,6 +52,22 @@ def test_a_disputed_command_goes_to_the_orders_feed_and_the_bot_still_answers(tm
     assert any("Спорная команда точки" in n for n in notes)
 
 
+def test_a_disputed_command_waits_in_the_journal_with_its_buttons_and_closes_with_nothing_sent(tmp_path):
+    """The function of «Входящие» kept (2026-12-25): «Журнал» → «Спорные команды точек» — «Выполнить» (test_vk_commands) or «Закрыть»."""
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    from test_vk_commands import hook
+    hook(app, conn, "приехал")                                                       # no number: disputed
+    [item] = order_manager.list_disputes(conn)
+    assert item["status"] == "dispute" and order_manager.new_count(conn) == 0       # no counter anywhere
+    page = client.get("/history").get_data(as_text=True)
+    assert 'id="disputes"' in page and "/orders/disputes/%d/dismiss" % item["id"] in page and "«приехал»" in page
+    said = len(to_points(app))
+    post(client, "/orders/disputes/%d/dismiss" % item["id"], tok)
+    assert order_manager.list_disputes(conn) == [] and len(to_points(app)) == said
+    assert orders.get_card(conn, card)["stage"]["code"] == "moving"
+    assert 'id="disputes"' not in client.get("/history").get_data(as_text=True)
+
+
 def test_the_waiting_lines_are_closed_once_with_their_texts_kept(tmp_path):
     path = tmp_path / "s.db"
     conn = store.connect(path)

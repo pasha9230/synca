@@ -274,7 +274,7 @@ for _section, _endpoints in {
     "orders": ("orders_page", "order_card_page", "order_oth_back", "order_storage_back", "order_arrived_message", "order_arrived_told", "order_merge_page", "order_merge", "order_unmerge", "order_chain_link", "order_chain_unlink", "order_again", "client_new_order", "order_oth_agreed", "order_oth_unagree", "order_oth_buyer", "order_oth_take", "order_oth_untake", "order_oth_at_point", "order_ad_position", "order_delete", "order_return_undo", "order_done_empty_note", "order_item_delete", "order_item_update", "order_item_purchase", "order_item_purchase_reset", "order_item_add", "order_move",
                "order_note", "order_sale", "order_sale_reverse", "order_save", "order_autosave", "order_point_sale", "order_task_run", "order_task_skip", "order_task_send",
                "order_messages_send",
-               "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page",
+               "order_want_delete", "order_want_update", "order_want_add", "orders_export_file", "orders_inbox_page", "orders_dispute_confirm", "orders_dispute_dismiss",
                "order_item_find", "order_new_page", "order_new", "order_blank", "orders_bulk_page", "orders_bulk_check",
                "orders_bulk_run", "orders_bulk_undo_page", "orders_bulk_undo_run", "orders_cleanup_page", "orders_cleanup_run", "orders_empty_delete", "orders_km_mark_page", "orders_km_mark_run",
                "orders_bulk_tag", "orders_bulk_responsible", "orders_bulk_delete",    # the side panel of «Список» in «Новый вид»
@@ -469,7 +469,7 @@ NEEDS = {"order_item_purchase": "money", "order_item_purchase_reset": "money", "
          "order_oth_agreed": ("supplier", "oth_return"),  # «Согласовано с поставщиком»: the owner, the partner and the operator (2026-12-04)
          "order_oth_unagree": "supplier",                 # «Отменить согласование»: the same people (the lead 2026-10-30)
          "order_oth_buyer": ("supplier", "oth_return"),   # «Есть покупатель — проверить в MIM»: as «Согласовано» (oth_buyer, 2026-12-08)
-         "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "share_new": "send",
+         "chat_send": "send", "chat_send_image": "send", "order_task_send": "send", "order_messages_send": "send", "orders_dispute_confirm": "send", "orders_dispute_dismiss": "send", "share_new": "send",
          "share_create": "send"}
 SECTION_OF.update(connections_account_price_push="setup")       # «Цены сразу через API» (price_push, 2026-11-03): the owner, like «Остатки»
 NEEDS.update(connections_account_price_push="publish")

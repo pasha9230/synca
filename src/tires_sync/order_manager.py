@@ -313,12 +313,18 @@ def handle_command(conn, message_id, sender, text, reply_order_no, now: str, del
         return answer
 
     def dispute(point, why, answer):
-        """Not unambiguous: nothing changes, the point is answered by the bot. No line of «Входящие» (removed 2026-12-25): a yellow record
-        in the order's feed when the order is known, else a note of «Журнал»."""
+        """Not unambiguous: nothing changes, the point is answered by the bot. No line of «Входящие» (removed 2026-12-25): a note of
+        «Журнал» and, when the order is known, a grey record of its feed (no alert, no task: the owner 2026-12-25 — no noise). The line
+        waits as DISPUTE_WAITS (never 'new': no counter anywhere); «Журнал» lists it with «Выполнить» (confirm) and «Закрыть» (dismiss)."""
         finish(DISPUTE + why, answer)
         try:
-            journal(conn, now, "Спорная команда точки «%s» не выполнена (%s): «%s»" % (point.get("name") or "?", why, str(text or "").strip()[:300]),
-                    order_id=state["order_id"], level="yellow")
+            conn.execute("INSERT OR IGNORE INTO manager_message (message_id, at, point_id, sender, text, status) VALUES (?,?,?,?,?,?)",
+                         (str(message_id), now, point["id"], str(sender), str(text or "").strip()[:MAX_TEXT], DISPUTE_WAITS))
+            line = "Спорная команда точки «%s» не выполнена (%s): «%s». Выполнить или закрыть — в «Журнале», блок «Спорные команды точек»." % (
+                point.get("name") or "?", why, str(text or "").strip()[:300])
+            journal(conn, now, line + (" Заказ №%s." % state["order_id"] if state["order_id"] else ""))
+            if state["order_id"]:
+                journal(conn, now, line, order_id=state["order_id"], level="grey")
             conn.commit()
         except Exception:                                          # noqa: BLE001  the answer to the point is what matters
             conn.rollback()
@@ -663,8 +669,8 @@ def _issue_yes_no(conn, done, said, asked, card_id, taken, late, point, now: str
         conn.execute("UPDATE order_command_log SET outcome = ? WHERE message_id = ?", (dispute[0], original))
         conn.commit()
         return done("«да»: %s" % (outcome or "ошибка при выполнении команды"), reply or "Не получилось выполнить команду. Напишите администратору.")
-    conn.execute("UPDATE manager_message SET status = 'answered', answer = ?, answered_at = ? WHERE message_id = ? AND status = 'new'",
-                 (reply, now, original))                                 # the line of «Входящие» of the «выдал» without a number is closed
+    conn.execute("UPDATE manager_message SET status = 'answered', answer = ?, answered_at = ? WHERE message_id = ? AND status IN ('new', ?)",
+                 (reply, now, original, DISPUTE_WAITS))                                 # the line of «Входящие» of the «выдал» without a number is closed
     conn.execute("UPDATE order_command_log SET outcome = ?, order_id = ? WHERE message_id = ?",
                  ("подтверждено точкой («да»): %s" % outcome, card["id"], original))
     conn.commit()
@@ -1275,17 +1281,17 @@ def journal(conn, now: str, text: str, order_id=None, level: str = "yellow", kin
 
 
 def missing_orders(conn, message_id: Optional[str] = None) -> List[dict]:
-    """The command of a point about a number the panel does not know (the owner 2026-10-24: the partner has probably not added the order;
-    they are told once in Telegram, vk_callback._tell_missing). Read from the journal of the commands (order_command_log): «Входящие» is
-    removed (2026-12-25) and the bell shows nothing of it, so only one message is asked for. {"id": 0, "at", "text"}."""
-    if not message_id:
-        return []
+    """The commands of the points about a number the panel does not know, while their line waits (the owner 2026-10-24: the partner has
+    probably not added the order; they are told). Since 2026-12-25 the line waits in «Журнал» → «Спорные команды точек» (DISPUTE_WAITS).
+    Newest first; `message_id`: that one only. {"id": the line, "at", "text"}."""
+    sql = ("SELECT m.id, m.at, COALESCE(p.name, ''), l.word, l.outcome FROM manager_message m JOIN order_command_log l ON l.message_id = m.message_id "
+           "LEFT JOIN point p ON p.id = m.point_id WHERE m.status IN ('new', ?) AND l.outcome LIKE ?" + (" AND m.message_id = ?" if message_id else "")
+           + " ORDER BY m.id DESC")
+    args = [DISPUTE_WAITS, DISPUTE + "заказа №% нет в CRM%"] + ([str(message_id)] if message_id else [])
     found = []
-    for at, sender, word, outcome in conn.execute("SELECT at, sender, word, outcome FROM order_command_log WHERE message_id = ? AND outcome LIKE ?",
-                                                  (str(message_id), DISPUTE + "заказа №% нет в CRM%")):
+    for item_id, at, point, word, outcome in conn.execute(sql, args):
         number = re.search(r"№(\d+)", outcome)
-        point = _point_of(conn, sender) or _handoff_point_of(conn, message_id) or _panel_point_of(conn, sender)
-        found.append({"id": 0, "at": at, "text": MISSING_ALERT % ((point or {}).get("name") or "?", number.group(1) if number else "?", word or "сообщение")})
+        found.append({"id": item_id, "at": at, "text": MISSING_ALERT % (point or "?", number.group(1) if number else "?", word or "сообщение")})
     return found
 
 
@@ -1364,6 +1370,11 @@ def list_inbox(conn, only_new: bool = False) -> List[dict]:
     return [_inbox_row(r) for r in conn.execute(INBOX_SQL + (" AND m.status = 'new'" if only_new else "") + " ORDER BY m.id DESC")]
 
 
+def list_disputes(conn) -> List[dict]:
+    """The doubtful commands of the points still waiting for a person («Журнал» → «Спорные команды точек», 2026-12-25), newest first."""
+    return [_inbox_row(r) for r in conn.execute(INBOX_SQL + " AND m.status = ? ORDER BY m.id DESC", (DISPUTE_WAITS,))]
+
+
 def get_message(conn, item_id) -> dict:
     row = conn.execute(INBOX_SQL + " AND m.id = ?", (item_id,)).fetchone()
     if row is None:
@@ -1386,6 +1397,7 @@ def answer(conn, message_id, text, now: str) -> None:
     conn.commit()
 
 
+DISPUTE_WAITS = "dispute"                            # a doubtful command waiting in «Журнал» (2026-12-25): not 'new', so no counter shows it
 DISMISS = "inbox_dismiss"                            # the audit's action of «Закрыть без ответа»
 
 
@@ -1395,9 +1407,9 @@ def dismiss(conn, item_id, now: str, author: str) -> dict:
     row = conn.execute("SELECT id, status, text, COALESCE(sender, '') FROM manager_message WHERE id = ?", (item_id,)).fetchone()
     if row is None:
         raise OrderError("Такого сообщения нет.")
-    if row[1] != "new":
+    if row[1] not in ("new", DISPUTE_WAITS):
         raise OrderError("Это сообщение уже закрыто." if row[1] == "ignored" else "На это сообщение уже ответили: закрыть без ответа нельзя.")
-    cur = conn.execute("UPDATE manager_message SET status = 'ignored', answered_at = ? WHERE id = ? AND status = 'new'", (now, item_id))
+    cur = conn.execute("UPDATE manager_message SET status = 'ignored', answered_at = ? WHERE id = ? AND status IN ('new', ?)", (now, item_id, DISPUTE_WAITS))
     if cur.rowcount != 1:
         raise OrderError("Это сообщение уже разобрано.")
     conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",

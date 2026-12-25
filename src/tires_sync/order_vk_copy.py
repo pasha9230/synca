@@ -9,7 +9,7 @@ move (no message for hundreds of orders at once) nor for the point's own command
 Once per event: the row of order_vk_copy is its mark (key UNIQUE: the event, the order, its moment on the stage) and the random_id of VK
 is made of it (vk_send.stable_id), so a second press, a retry or a second worker never sends twice. Sent at once inside a request of the
 panel (the community's key and the transports of the app); elsewhere (the timers) the minute's cycle sends what waits (flush).
-A failure of VK never breaks the press: a grey record of the order says it. Switches: «Подключения → ВК» (each event, on by default),
+A failure of VK never breaks the press: a grey record of the order says it (a copy that went adds nothing to the feed). Switches: «Подключения → ВК» (each event, on by default),
 with their history in «Журнал»."""
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ def _panel_sender(conn) -> Optional[Callable]:
 
 
 def deliver(conn, key: str, send: Callable, now: str) -> str:
-    """Send the copy `key` once (taken first: pending → sending); its outcome is a grey record of the order. Never raises."""
+    """Send the copy `key` once (taken first: pending → sending); only a failure is a grey record of the order. Never raises."""
     from . import orders, vk_send
     try:
         row = conn.execute("SELECT order_id, peer_id, text FROM order_vk_copy WHERE key = ?", (key,)).fetchone()
@@ -152,9 +152,8 @@ def deliver(conn, key: str, send: Callable, now: str) -> str:
             orders.add_event(conn, order_id, now, "система", "notify", "Копия события в ВК точки не отправлена: %s" % why, level="grey")
             conn.commit()
             return "error"
-        conn.execute("UPDATE order_vk_copy SET status = 'sent', error = '' WHERE key = ?", (key,))
-        orders.add_event(conn, order_id, now, "система", "notify", "Копия в ВК точки: %s" % text, level="grey")
-        conn.commit()
+        conn.execute("UPDATE order_vk_copy SET status = 'sent', error = '' WHERE key = ?", (key,))   # no record of its own: the feed
+        conn.commit()                                                                               # of the order stays as it was
         return "sent"
     except Exception:                                   # noqa: BLE001
         conn.rollback()

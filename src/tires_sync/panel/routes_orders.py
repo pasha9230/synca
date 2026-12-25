@@ -3598,6 +3598,57 @@ def register(app) -> None:
         failures are in the order's card and «Журнал». An old link opens «Журнал»."""
         return redirect("/history")
 
+    from .routes_vk import channel as inbox_channel                  # the bot's channel: VK to the points, Avito to the clients
+
+    def _to_point(conn, item, text) -> str:
+        """The bot's answer after «Выполнить» of a doubtful command goes to the point in VK, signed «(бот) »; a point of the panel sees it
+        on its «Рабочее место». What happened, for the flash."""
+        if not (str(item["sender"]).isascii() and str(item["sender"]).isdigit()):          # a line of the panel itself: nobody to write to
+            return ""
+        point = points.panel_point_of(conn, item["sender"])
+        if point is not None:
+            if text:
+                points.add_note(conn, point["id"], "answer", text, local_iso(), asked=item["text"])
+            return "Точка «%s» работает в панели: ответ показан на её «Рабочем месте»." % item["point"]
+        send = inbox_channel(app, conn, local_iso())[0]
+        if send is None:
+            return "В ВК не ушло: ключ сообщества не сохранён (Подключения → ВК). Ответьте точке вручную."
+        try:
+            send(item["sender"], manager.signed(text))
+        except Exception as err:      # noqa: BLE001
+            return "В ВК не ушло: %s Ответьте точке вручную." % err
+        return "Отправлено в ВК точке «%s»." % item["point"]
+
+    @app.route("/orders/disputes/<int:message_id>/confirm", methods=["POST"])
+    @login_required
+    def orders_dispute_confirm(message_id):
+        """«Журнал» → «Спорные команды точек» → «Выполнить» (2026-12-25, was «Входящие»): the command for the order named, with all its
+        checks (manager.confirm); the point hears the bot's answer."""
+        conn = get_conn()
+        try:
+            item = manager.get_message(conn, message_id)
+            _send, deliver, notify = inbox_channel(app, conn, local_iso())
+            reply = manager.confirm(conn, message_id, request.form.get("order_no"), local_iso(), author(), deliver, notify)
+            closed = conn.execute("SELECT status FROM manager_message WHERE id = ?", (message_id,)).fetchone()
+            if closed and closed[0] == "ignored":                          # «Закрыть» came meanwhile: nothing goes to the point
+                flash(("Выполнено. %s Команду тем временем закрыли: точке ничего не отправлено." % reply).strip())
+            else:
+                flash(("Выполнено. %s %s" % (reply, _to_point(conn, item, reply))).strip())
+        except orders.OrderError as err:
+            flash(str(err))
+        return redirect("/history#disputes")
+
+    @app.route("/orders/disputes/<int:message_id>/dismiss", methods=["POST"])
+    @login_required
+    def orders_dispute_dismiss(message_id):
+        """«Закрыть»: the doubtful command is closed, nothing goes to the point or the client (manager.dismiss)."""
+        try:
+            manager.dismiss(get_conn(), message_id, local_iso(), author())
+            flash("Закрыто. Точке ничего не отправлено.")
+        except orders.OrderError as err:
+            flash(str(err))
+        return redirect("/history#disputes")
+
     @app.route("/orders/inbox/answers")
     @login_required
     def orders_bot_answers_page():

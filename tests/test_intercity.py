@@ -13,6 +13,7 @@ from panel_helpers import post
 from test_mypoint import manager, press, token, workplace
 from test_point_undo import T1, T2, clock, told  # noqa: F401  (fixtures)
 from test_vk_commands import SENT, _card, _stage, hook, ready, to_client, to_points
+from inbox_notes import for_owner
 from tires_sync import (order_engine as engine, order_intercity as intercity, order_manager as mgr, order_notify, order_oth, order_reserve,
                         order_rules as rules, order_sheet, order_templates as templates, orders, point_log, store, users)
 
@@ -213,7 +214,7 @@ def test_vk_words_that_are_not_strictly_the_command_are_a_question_for_the_owner
     city(conn, card)
     orders.move_card(conn, card, _stage(conn, "at_point"), NOW, "o")
     hook(app, conn, text)
-    assert code(conn, card) == "at_point" and mgr.new_count(conn) == 1
+    assert code(conn, card) == "at_point" and for_owner(conn) == 1
 
 
 def test_vk_issued_or_no_show_of_an_order_to_another_city_goes_to_the_owner(tmp_path):
@@ -222,7 +223,7 @@ def test_vk_issued_or_no_show_of_an_order_to_another_city_goes_to_the_owner(tmp_
     orders.move_card(conn, card, _stage(conn, "at_point"), NOW, "o")
     hook(app, conn, "выдал 5000100")
     hook(app, conn, "клиент не пришёл 5000100", event="e2")
-    assert code(conn, card) == "at_point" and mgr.new_count(conn) == 2
+    assert code(conn, card) == "at_point" and for_owner(conn) == 2
     assert "передал курьеру 5000100" in to_points(app)[0][1]
     assert not any(e["level"] == "red" and "не пришёл" in e["text"] for e in orders.list_events(conn, card))
 
@@ -231,7 +232,7 @@ def test_vk_handed_to_the_courier_of_an_ordinary_order_is_a_question(tmp_path):
     app, client, tok, conn, pid, card = ready(tmp_path, SENT)
     orders.move_card(conn, card, _stage(conn, "at_point"), NOW, "o")
     hook(app, conn, "передал курьеру 5000100")
-    assert code(conn, card) == "at_point" and mgr.new_count(conn) == 1 and "не в другой город" in to_points(app)[-1][1]
+    assert code(conn, card) == "at_point" and for_owner(conn) == 1 and "не в другой город" in to_points(app)[-1][1]
 
 
 def test_the_owner_confirms_a_disputed_courier_word(tmp_path, tg):
@@ -382,7 +383,7 @@ def test_vk_here_of_an_order_to_another_city_goes_to_the_owner(tmp_path):
     city(conn, card)
     orders.move_card(conn, card, _stage(conn, "at_point"), NOW, "o")
     hook(app, conn, "на точке 5000100")
-    assert mgr.new_count(conn) == 1 and to_client(app) == []
+    assert for_owner(conn) == 1 and to_client(app) == []
 
 
 def test_the_undo_skips_a_shipped_message_still_waiting(tmp_path, clock, told):

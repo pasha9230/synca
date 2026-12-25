@@ -462,3 +462,72 @@ def test_arrived_after_a_move_by_hand_still_tells_the_bell_once(tmp_path):
     hook(app, conn, "приехал 5000100", event="h2")
     notes = [e for e in orders.list_events(conn, card) if e["text"].startswith("Поступили шины")]
     assert len(notes) == 1 and notes[0]["level"] == "yellow" and len(to_client(app)) == 1
+
+
+def test_the_owner_confirms_a_doubtful_arrival_and_then_the_client_is_told_once(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path, SENT)
+    hook(app, conn, "приехал")                                                                   # no number: waits
+    [item] = mgr.list_inbox(conn)
+    page = client.get("/history").get_data(as_text=True)
+    assert "Спорные команды точек" in page and "/orders/disputes/%d/confirm" % item["id"] in page and "нет номера заказа" in page   # «Журнал» (2026-12-25)
+    post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no="5000100")
+    assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and len(to_client(app)) == 1
+    assert to_points(app)[-1][1].startswith("(бот) ") and "подтвердил администратор" in to_points(app)[-1][1] and mgr.new_count(conn) == 0   # the panel's text: signed
+    post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no="5000100")              # a second press
+    assert len(to_client(app)) == 1
+    assert "подтверждено" in conn.execute("SELECT outcome FROM order_command_log").fetchone()[0]
+
+
+def test_a_refused_confirmation_leaves_the_line_waiting(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    hook(app, conn, "приехал")
+    [item] = mgr.list_inbox(conn)
+    for bad in ("", "abc", "999999"):
+        post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no=bad)
+    assert mgr.get_message(conn, item["id"])["status"] == "dispute" and orders.get_card(conn, card)["stage"]["code"] == "moving"
+
+
+def test_a_confirmation_after_the_arrival_was_told_does_not_tell_the_client_again(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path, SENT, (200, {"access_token": "t", "expires_in": 3600}), SENT)       # room for a wrong second send
+    hook(app, conn, "приехал 5000100")                                                          # told once
+    hook(app, conn, "приехал", event="e2")                                                       # a doubtful second one
+    item = mgr.list_inbox(conn)[0]
+    post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no="5000100")             # the same arrival: the same send mark
+    assert len(to_client(app)) == 1 and mgr.get_message(conn, item["id"])["status"] == "answered"
+
+
+def test_a_confirmation_keeps_the_rules_of_the_stage_and_of_the_point(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    hook(app, conn, "приехал")
+    item = mgr.list_inbox(conn)[0]
+    closed = _card(conn, pid, webmim="700700", code="at_point")
+    orders.move_card(conn, closed, _stage(conn, "done"), NOW, "o")
+    alien = _card(conn, points.save_point(conn, dict(name="Гамма")), webmim="700800")
+    for number in ("700700", "700800"):
+        post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no=number)
+    assert orders.get_card(conn, closed)["stage"]["code"] == "done" and orders.get_card(conn, alien)["stage"]["code"] == "moving"
+    assert mgr.get_message(conn, item["id"])["dispute"] and to_client(app) == []
+
+
+def test_the_journal_confirms_with_the_number_it_offers_and_with_the_panel_number_of_twins(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path, SENT)
+    twin = _card(conn, pid, webmim="5000100")
+    hook(app, conn, "приехал 5000100")
+    item = mgr.list_inbox(conn)[0]
+    assert item["dispute"].startswith("под №5000100 несколько заказов")
+    post(client, "/orders/disputes/%d/confirm" % item["id"], tok, order_no=str(card))
+    assert orders.get_card(conn, card)["stage"]["code"] == "at_point" and orders.get_card(conn, twin)["stage"]["code"] == "moving"
+
+
+def test_the_owner_cannot_confirm_a_command_for_an_order_of_no_point_and_is_told_why(tmp_path):
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    loose = orders.create_card(conn, dict(client_name="Пётр", webmim_number="600300"), NOW, "o")
+    hook(app, conn, "приехал")
+    [item] = mgr.list_inbox(conn)
+    try:
+        mgr.confirm(conn, item["id"], "600300", NOW, "o")
+    except orders.OrderError as err:
+        assert str(err) == "Заказ №600300 не назначен ни одной точке: поставьте точку в заказе или переведите его вручную."
+    else:
+        raise AssertionError("confirmed an order of no point")
+    assert orders.get_card(conn, loose)["stage"]["code"] == "new" and mgr.get_message(conn, item["id"])["status"] == "dispute"
