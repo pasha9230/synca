@@ -112,7 +112,8 @@ def attachments(out: bot.Out) -> list:
     photo = str(out.get("photo") or "")
     if photo.startswith("https://"):
         found.append({"type": "image", "payload": {"url": photo}})
-    rows = [[{"type": "callback", "text": label[:64], "payload": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
+    rows = [[({"type": "link", "text": label[:64], "url": data} if str(data).startswith("https://") else
+              {"type": "callback", "text": label[:64], "payload": data[:64]}) for label, data in row] for row in (out.get("buttons") or []) if row]
     if out.get("ask_phone"):
         rows = [[{"type": "request_contact", "text": "📞 Отправить мой номер"}]] + rows
     elif out.get("menu") and not rows:                   # Max has no keyboard under the chat: the menu as buttons of the message
