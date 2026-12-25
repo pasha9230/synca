@@ -23,6 +23,14 @@
 <p class="hint">Рублей за комплект из 4 шин по радиусу. Задана — в карточке шины бот пишет «с монтажом …». Пусто — не показывает.</p>
 <div class="row" style="gap:8px;flex-wrap:wrap">{% for r in radii %}<label class="field" style="flex:0 1 7rem"><span class="label">R{{ r }}</span><input class="input" type="number" min="1" name="mount_{{ r }}" value="{{ mount.get(r, '') }}" placeholder="₽" style="font-size:16px;min-height:44px"></label>{% endfor %}</div>
 </div></section>
+<section class="card"><div class="card-head"><h3>Каталог и поиск</h3></div>
+<div class="card-body stack">
+<p class="hint">Для галочки «Каталог и поиск». Пустое поле — кнопку или строку бот не показывает. Список машин для «Подбор по машине» — <a href="/connections/bots/cars">«Машины и размеры»</a>.</p>
+<label class="field"><span class="label">Популярные размеры (по одному в строке, например 205/55 R16) — быстрые кнопки в первом шаге каталога, если такие шины есть в наличии</span><textarea class="input" name="popular" rows="4" style="font-size:16px;width:100%">{{ popular }}</textarea></label>
+<label class="field"><span class="label">Телефон для звонка (пишется под «нет» и «не понял»)</span><input class="input" name="phone" value="{{ phone }}" placeholder="+7 900 000-00-00" inputmode="tel" style="font-size:16px;min-height:44px"></label>
+<label class="field"><span class="label">Ссылка на заявку на сайте (кнопка «Заявка на сайте»)</span><input class="input" name="link" value="{{ link }}" placeholder="https://…" inputmode="url" style="font-size:16px;min-height:44px"></label>
+<p class="hint">«Оставить заявку» появляется, когда включена галочка «Передавать вопросы покупателей менеджеру в Telegram».</p>
+</div></section>
 <section class="card"><div class="card-head"><h3>Тексты бота</h3></div>
 <div class="card-body stack">
 <p class="hint">Текст согласия: сейчас версия {{ consent_version }}. При изменении текста согласия или просьбы номера версия растёт; у каждого согласия покупателя сохраняется дата, время и версия.</p>
