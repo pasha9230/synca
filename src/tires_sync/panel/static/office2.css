@@ -181,8 +181,8 @@ body.o2-card .owin-tagin::placeholder{color:var(--gray-500)}
   body.o2-card .ohead-facts{order:2;flex:1 1 100%;justify-content:space-between;align-items:baseline}
   body.o2-card .ohead-facts dt,body.o2-card .ohead-more{display:none}
   body.o2-card .ohead-flow{order:3;margin-top:var(--s-1)}
-  body.o2-card .ohead-steps{flex-wrap:wrap;overflow:visible}      /* every stage in sight, its name whole */
-  body.o2-card .ohead-step{flex:0 0 auto;min-width:0;max-width:100%;min-height:40px;align-items:center;padding:0 6px;border:1px solid var(--gray-300);font-size:12px;text-align:left}
+  body.o2-card .ohead-steps{flex-wrap:wrap;overflow:visible;gap:var(--s-2)}      /* every stage in sight, its name whole */
+  body.o2-card .ohead-step{flex:0 0 auto;min-width:0;max-width:100%;min-height:44px;align-items:center;padding:0 8px;border:1px solid var(--gray-300);font-size:12px;text-align:left}
   body.o2-card .ohead-step::before{display:none}
   body.o2-card .ohead-step>span{display:inline}
   body.o2-card .ohead-step.is-done{background:var(--primary-100);border-color:var(--primary-100)}
