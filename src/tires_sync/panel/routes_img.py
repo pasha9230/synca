@@ -10,6 +10,7 @@ import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from pathlib import Path
 
 from flask import abort, send_file
@@ -19,12 +20,14 @@ from ..settings_store import active_settings
 from ..suppliers import supplier_of_id
 from ..fetcher import wheel_snapshot_path
 from ..webmim_wheels import parse_unload as parse_wheels
-from .common import get_conn
+from .common import get_conn, now
 from .data import load_merged, stale_unload
 
 NAME = re.compile(r"^([0-9A-Za-z.\-]{1,60})\.jpg$")
 TOKEN = re.compile(r"^[0-9a-f]{32}$")
 KINDS = photo_cache.KINDS
+FAILED_FOR = timedelta(minutes=15)           # a photo the supplier did not give is not asked for again this long (the memory of one process)
+FAILED_MAX = 5000
 
 
 def _wheels_here(conn, account_id: int) -> bool:
@@ -32,6 +35,20 @@ def _wheels_here(conn, account_id: int) -> bool:
     off, its disc ads leave the feed in the same cycle)."""
     from .. import categories
     return account_id == connections.PRIMARY_ACCOUNT or categories.wheels_on(conn, account_id)
+
+
+def _failed_lately(app, url: str) -> bool:
+    at = app.extensions.get("img_failed", {}).get(url)
+    return at is not None and timedelta(0) <= now() - at < FAILED_FOR
+
+
+def _note_failed(app, url: str) -> None:
+    """By the address of the picture, not by the position: a new address of the supplier is tried at once."""
+    failed, at = app.extensions.setdefault("img_failed", {}), now()
+    if len(failed) >= FAILED_MAX:                                   # the old ones never pile up
+        for old in [u for u, t in list(failed.items()) if at - t >= FAILED_FOR] or list(failed)[:FAILED_MAX // 2]:
+            failed.pop(old, None)
+    failed[url] = at
 
 
 def cache_dir(app) -> Path:
@@ -135,11 +152,16 @@ def register(app) -> None:
         fetch = app.config.get("PHOTO_FETCH") or share_photos.fetch
         data, kind = None, None
         for url in urls:
+            if _failed_lately(app, url):
+                continue
             try:
                 data, kind = fetch(url)
-                break
             except share_photos.PhotoError:
+                _note_failed(app, url)
                 continue
+            if kind not in KINDS:
+                _note_failed(app, url)
+            break
         if data is None:
             abort(404)
         if kind not in KINDS:
