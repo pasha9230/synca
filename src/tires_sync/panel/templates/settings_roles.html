@@ -54,6 +54,7 @@
 <form method="post" action="/settings/roles/table" id="role-form" data-role-form autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="m" value="{{ role.key }}"><input type="hidden" name="was.{{ role.key }}" value="{{ stamp }}">
 {% if groups|length > 1 %}<label class="field rl-search"><span class="label">Найти право</span><input class="input" type="search" data-roles-search placeholder="например: файл, закупка, цены"></label>
 <p class="muted small" data-roles-empty hidden>Ничего не нашлось. Попробуйте другое слово.</p>{% endif %}
+<div class="rl-rights">
 {% for g in groups %}{% set n = namespace(on=0) %}{% for it in g["items"] %}{% if (it.kind == "section" and role.perms.sections.get(it.key, 0)) or it.key in role.perms.rights and it.kind != "section" %}{% set n.on = n.on + 1 %}{% endif %}{% endfor %}
 <details class="rl-group" data-roles-group data-remember="roles-g-{{ g.key }}"{% if loop.first %} open{% endif %}><summary>{{ icon("chev", "i-sm") }}<span class="rl-gt"><b>{{ g.title }}</b><small>{{ g.about }}</small></span><span class="badge {{ 'badge--brand' if n.on else 'badge--neutral' }}" data-group-count>{{ n.on }} из {{ g["items"]|length }}</span></summary>
 {% for it in g["items"] %}{% if it.kind == "section" %}{% set lv = role.perms.sections.get(it.key, 0) %}
@@ -63,6 +64,7 @@
 <label class="rl-row" data-roles-row data-text="{{ it.text }}"><span class="rl-t">{{ it.title }}{% if it.hint %}<small>{{ it.hint }}</small>{% endif %}</span><input type="checkbox" name="m.{{ role.key }}.r.{{ it.key }}" value="1"{% if it.key in role.perms.rights %} checked{% endif %}></label>
 {% endif %}{% endfor %}</details>{% endfor %}
 <div class="rl-save" data-role-bar><span data-role-count class="muted small">Изменения действуют сразу после сохранения.</span><button type="button" class="btn btn--secondary rl-tap" data-role-cancel hidden>Отменить правки</button><button class="btn btn--primary rl-tap">Сохранить</button></div>
+</div>
 </form>
 {% if last %}<form method="post" action="/settings/roles/undo" class="rl-undo" data-confirm-title="Вернуть права как были?" data-confirm="Отменится: {{ changes(last.detail) }}. Это подействует сразу у всех людей с этой ролью." data-confirm-ok="Вернуть"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ role.key }}"><input type="hidden" name="entry" value="{{ last.id }}">
 <p class="small muted">Последнее изменение, {{ audit_dt(last) }}: {{ changes(last.detail) }}</p><button class="btn btn--secondary rl-tap">Вернуть как было</button></form>{% endif %}
