@@ -4,8 +4,10 @@
   who, when, было → стало); the page shows the last ones from there.
 - «days»: a session without an action of the person this long is over (common.session_valid; the polls of an open tab are no action).
 - The limits of wrong passwords in the last `minutes`: `pair` — one address and one login, `address` — one address, every login together,
-  `login` — one login from every address: then only the addresses the login was signed in from lately (KNOWN_DAYS) may still try, so that
-  a stranger never locks the person out."""
+  `login` — one login from every address. Over it an address has ONE try (common.login_blocked): the right password signs in at once,
+  so a stranger never locks the person out, and a guesser gets one password per address. A device the login was signed in from
+  (DEVICE_DAYS, a signed cookie) and an address it was signed in from lately (KNOWN_DAYS) keep the tries of `pair`.
+- The cookie of the session lives GRACE_DAYS longer than the term: the server ends the session itself and can say why."""
 from __future__ import annotations
 
 import json
@@ -15,6 +17,9 @@ from . import store
 
 KEY = "login_policy"
 KNOWN_DAYS = 30               # an address a login was signed in from this lately is its own one
+DEVICE_DAYS = 180             # the cookie «this device signed in with this login»: signed, gives no sign-in
+GRACE_DAYS = 30
+OVER = "Вход завершён. Войдите снова — и повторите действие."       # a button pressed on a page whose sign-in is no more
 # key: (the default, the least, the most, the title in the journal and in a refusal)
 FIELDS = {
     "days": (7, 1, 90, "Вход открыт без действий, дней"),

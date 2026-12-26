@@ -83,7 +83,7 @@
     if (button) button.disabled = true;
     fetch(form.action, {method: "POST", body: new FormData(form), credentials: "same-origin", headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
       .then(function (r) {
-        return r.json().catch(function () { return {ok: false, error: "Не отправлено: обновите страницу."}; });
+        return r.json().catch(function () { return {ok: false, error: r.redirected ? "Не отправлено, вход завершён: обновите страницу и войдите снова." : "Не отправлено: обновите страницу."}; });
       })
       .then(function (data) {
         if (!data.ok) { error.textContent = data.error || "Не отправлено."; error.hidden = false; return; }

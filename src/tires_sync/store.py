@@ -2070,6 +2070,21 @@ def add_login_failure(conn, ip: str, at: str, login: str = "", refused: bool = F
     conn.commit()
 
 
+def claim_login_try(conn, ip: str, at: str, login: str, since: str) -> Optional[int]:
+    """The one try an address has while the limit of a login is over: written as a failure before the password is read, in one statement (of
+    two requests at once only one gets it). Its id, None when the address has a wrong password for this login since `since`."""
+    cursor = conn.execute("INSERT INTO login_attempt (ip, at, login, refused) SELECT ?, ?, ?, 0 WHERE NOT EXISTS "
+                          "(SELECT 1 FROM login_attempt WHERE ip = ? AND login = ? AND at >= ? AND refused = 0)", (ip, at, login, ip, login, since))
+    conn.commit()
+    return cursor.lastrowid if cursor.rowcount == 1 else None
+
+
+def drop_login_try(conn, row_id: int) -> None:
+    """The try was with the right password: no failure."""
+    conn.execute("DELETE FROM login_attempt WHERE id = ?", (row_id,))
+    conn.commit()
+
+
 def count_login_failures(conn, ip: Optional[str], since: str, login: Optional[str] = None) -> int:
     """The wrong passwords since `since`: of one address (None — of all), of one login (None — of all)."""
     where, args = "at >= ? AND refused = 0", [since]

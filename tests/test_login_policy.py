@@ -60,12 +60,12 @@ def token_of(client) -> str:
 # ---- how long a sign-in lives ----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name, password", [("", "pw"), ("anna", PASSWORD)])
-def test_the_cookie_lives_seven_days(world, name, password):
+def test_the_cookie_outlives_the_seven_days_of_the_server(world, name, password):
     app, _conn, _clock = world
     _client, page = sign(app, name, password)
     cookie = next(c for c in page.headers.getlist("Set-Cookie") if c.startswith("session="))
     left = parsedate_to_datetime(re.search(r"Expires=([^;]+)", cookie).group(1)) - datetime.now(timezone.utc)
-    assert timedelta(days=6, hours=23) < left <= timedelta(days=7)
+    assert timedelta(days=36, hours=23) < left <= timedelta(days=37)      # the server ends the session itself and says why
 
 
 @pytest.mark.parametrize("name, password", [("", "pw"), ("anna", PASSWORD)])
@@ -120,6 +120,17 @@ def test_every_timer_of_the_scripts_asks_a_known_poll(world):
     assert common.POLLS <= {rule.endpoint for rule in app.url_map.iter_rules()}
     timers = {path.name for path in STATIC.glob("*.js") if "setInterval(" in path.read_text(encoding="utf-8")}
     assert timers == {"app.js", "bell.js", "messenger.js", "notify.js", "team.js"}
+    # a script that sets its own timer again is a poll too: every named function given to setTimeout, with what it does
+    again = {(path.name, *found) for path in STATIC.glob("*.js")
+             for found in re.findall(r"setTimeout\((\w+), *(\w+)\)", path.read_text(encoding="utf-8"))}
+    assert again == {
+        ("app.js", "ask", "EVERY"),                                       # the cabinet of MIM: order_webmim_cabinet
+        ("app.js", "ask", "250"), ("nav_search.js", "ask", "250"),        # after a letter typed in a search
+        ("office_catalog.js", "load", "DELAY"), ("shop_v2.js", "load", "DELAY"), ("app.js", "save", "2000"),     # after a field changed
+        ("notify.js", "tryRefresh", "WAIT"),                              # «Рабочее место» reloading itself: AUTO_RELOAD
+        ("app.js", "run", "60"), ("app.js", "close", "150"), ("app.js", "go", "0"), ("messenger.js", "ok", "200"), ("team.js", "ok", "200")}
+    with app.test_request_context("/orders/1/webmim/cabinet", method="POST"):
+        assert not common.person_acts()
     notify = (STATIC / "notify.js").read_text(encoding="utf-8")
     assert common.AUTO_RELOAD + "=" in notify and notify.index("auto(true)") < notify.index("window.location.replace(url)")
 
@@ -182,7 +193,34 @@ def test_a_button_of_a_tab_that_is_over_leads_to_the_sign_in_not_to_a_bare_error
     client.get("/alerts/feed")
     answer = post(client, "/users/main-name", tok, name="Х")
     assert answer.status_code == 302 and answer.headers["Location"].endswith("/login")
+    client.get("/login")
     assert client.post("/login", data={"login": "", "password": "pw"}).status_code == 400          # the sign-in form still needs its token
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Requested-With": "fetch"}])
+@pytest.mark.parametrize("url", ["/users/main-name", "/chats/refresh", "/login"])
+def test_a_form_sent_without_any_cookie_is_told_to_sign_in(world, url, headers):
+    """The cookie is gone (the laptop slept for weeks): no bare «400 Bad Request»; the scripts know the redirect to /login."""
+    app, conn, _clock = world
+    client = app.test_client()
+    answer = client.post(url, data={"csrf": "of-that-time", "name": "Х"}, headers=headers)
+    assert answer.status_code == 302 and answer.headers["Location"].endswith("/login?out=1")
+    assert "Set-Cookie" not in answer.headers                              # a form of another site never replaces the session of the person
+    assert "Вход завершён. Войдите снова — и повторите действие." in client.get("/login?out=1").get_data(as_text=True)
+    assert users.main_name(conn) != "Х"
+
+
+def test_a_wrong_token_of_a_signed_in_person_is_still_refused(world):
+    app, _conn, _clock = world
+    client = owner_in(app)
+    token_of(client)
+    assert client.post("/users/main-name", data={"csrf": "wrong", "name": "Х"}).status_code == 400
+    assert app.test_client().post("/no-such-page", data={}).status_code == 400
+
+
+def test_the_scripts_say_the_sign_in_is_over_not_the_connection():
+    for name in ("app.js", "bell.js", "messenger.js", "team.js", "templates.js"):
+        assert re.search("[Вв]ход завершён: обновите страницу и войдите снова", (STATIC / name).read_text(encoding="utf-8")), name
 
 
 def test_a_session_that_is_over_leaves_the_list_of_open_ones(world):
@@ -262,10 +300,74 @@ def test_guessing_one_login_from_many_addresses_closes_it_for_strangers_only(wor
     clock[0] += timedelta(days=29)
     for n in range(10):
         assert sign(app, name, "неверный-пароль", address="203.0.113.%d" % (100 + n))[1].status_code == 401
-    assert sign(app, name, password, address="203.0.113.200")[1].status_code == 429
+    first = sign(app, name, "неверный-пароль", address="203.0.113.200")[1]                # one try of a new address: read, wrong...
+    again = sign(app, name, password, address="203.0.113.200")[1]                         # ...and no more, right or not, with the same words
+    assert (first.status_code, again.status_code) == (429, 429)
+    assert "Слишком много попыток" in first.get_data(as_text=True) and "Слишком много попыток" in again.get_data(as_text=True)
     assert sign(app, name, password, address="198.51.100.1")[1].status_code == 302
     clock[0] += timedelta(minutes=15, seconds=1)
     assert sign(app, name, password, address="203.0.113.200")[1].status_code == 302       # what was turned away does not prolong it
+
+
+def hour_of_guessing(app, clock, name, addresses=4):
+    """An hour of guessing: every minute each of the addresses sends a wrong password."""
+    guessers = [app.test_client() for _ in range(addresses)]
+    tokens = [csrf_of(c) for c in guessers]
+    for _minute in range(60):
+        clock[0] += timedelta(minutes=1)
+        for n, (client, tok) in enumerate(zip(guessers, tokens)):
+            client.post("/login", data={"csrf": tok, "login": name, "password": "неверный-пароль"},
+                        headers={"X-Forwarded-For": "203.0.113.%d" % (100 + n)})
+
+
+@pytest.mark.parametrize("name, password", [("", "pw"), ("anna", PASSWORD)])
+def test_the_person_signs_in_from_a_new_address_while_the_guessing_goes_on(world, name, password):
+    app, conn, clock = world
+    hour_of_guessing(app, clock, name)
+    assert store.count_login_failures(conn, None, (clock[0] - timedelta(minutes=15)).isoformat(), name or "owner") >= 10
+    for n in range(3):                                                    # three new phones, each at its first go
+        assert sign(app, name, password, address="192.0.2.%d" % (n + 1))[1].status_code == 302
+    left = conn.execute("SELECT COUNT(*) FROM login_attempt WHERE ip LIKE '192.0.2.%'").fetchone()[0]
+    assert left == 0                                                      # the right password is no failure
+
+
+def test_a_known_device_signs_in_whatever_the_guessing(world):
+    app, _conn, clock = world
+    phone, page = sign(app, "anna", address="198.51.100.1")
+    cookie = next(c for c in page.headers.getlist("Set-Cookie") if c.startswith("tires_device="))
+    assert "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Max-Age=15552000" in cookie
+    client, _page = sign(app, "boris", address="198.51.100.1", client=phone)            # a shared computer: both are known
+    hour_of_guessing(app, clock, "anna")
+    assert sign(app, "anna", "неверный-пароль", "192.0.2.9", client)[1].status_code == 401     # a slip of the finger...
+    assert sign(app, "anna", PASSWORD, "192.0.2.9", client)[1].status_code == 302              # ...and in, from any address
+    for _ in range(4):
+        sign(app, "anna", "неверный-пароль", "192.0.2.9", client)
+    assert sign(app, "anna", PASSWORD, "192.0.2.9", client)[1].status_code == 429              # the limit of the pair stays
+
+
+def test_the_cookie_of_a_device_is_of_its_login_and_cannot_be_made_up(world):
+    app, _conn, clock = world
+    boris, _page = sign(app, "boris", address="198.51.100.1")
+    forged = app.test_client()
+    forged.set_cookie("tires_device", '["anna"]')
+    hour_of_guessing(app, clock, "anna")
+    for n, client in enumerate((boris, forged)):
+        assert sign(app, "anna", "неверный-пароль", "192.0.2.%d" % (n + 1), client)[1].status_code == 429
+        assert sign(app, "anna", PASSWORD, "192.0.2.%d" % (n + 1), client)[1].status_code == 429
+    assert forged.get("/chats").status_code == 302                        # and it signs nobody in
+
+
+def test_many_addresses_get_one_password_each(world):
+    app, conn, _clock = world
+    for n in range(10):
+        sign(app, "anna", "неверный-пароль", address="203.0.113.%d" % (100 + n))
+    for n in range(5):
+        for _ in range(4):
+            assert sign(app, "anna", "неверный-пароль", address="192.0.2.%d" % (n + 1))[1].status_code == 429
+    read = conn.execute("SELECT COUNT(*) FROM login_attempt WHERE ip LIKE '192.0.2.%' AND refused = 0").fetchone()[0]
+    assert read == 5
+    at = "2026-10-07T12:00:00"
+    assert store.claim_login_try(conn, "192.0.2.77", at, "anna", at) and store.claim_login_try(conn, "192.0.2.77", at, "anna", at) is None
 
 
 def test_an_address_of_long_ago_is_a_stranger(world):
@@ -274,6 +376,7 @@ def test_an_address_of_long_ago_is_a_stranger(world):
     clock[0] += timedelta(days=31)
     for n in range(10):
         sign(app, "anna", "неверный-пароль", address="203.0.113.%d" % (100 + n))
+    sign(app, "anna", "неверный-пароль", address="198.51.100.1")                          # its one try
     assert sign(app, "anna", address="198.51.100.1")[1].status_code == 429
 
 
@@ -295,6 +398,7 @@ def test_the_limits_come_from_the_settings(world):
         assert sign(app, "anna", "неверный-пароль")[1].status_code == 401
     assert sign(app, "anna")[1].status_code == 429
     sign(app, "anna", "неверный-пароль", address="203.0.113.77")
+    assert sign(app, "anna", "неверный-пароль", address="203.0.113.78")[1].status_code == 429     # the fifth: over «4 to one login»
     assert sign(app, "anna", address="203.0.113.78")[1].status_code == 429
 
 

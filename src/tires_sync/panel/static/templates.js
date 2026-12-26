@@ -46,7 +46,7 @@
     data.append("order", order ? order.value : "");
     btn.disabled = true;
     fetch("/orders/templates/text/preview", {method: "POST", body: data, headers: {"X-Requested-With": "fetch"}, credentials: "same-origin"})
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return r.redirected ? {ok: false, error: "Вход завершён: обновите страницу и войдите снова."} : r.json(); })
       .then(function (res) {
         out.hidden = false;
         if (!res.ok) { head.textContent = res.error || "Не удалось показать."; pre.textContent = ""; pre.hidden = true; return; }
@@ -76,16 +76,17 @@
       data.append("key", form.querySelector("input[name=key]").value);
       if (want) data.append("on", "1");
       box.disabled = true;
+      var over = false;
       if (out) out.textContent = "Сохраняю…";
       fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (r) { over = r.redirected; if (!r.ok || over) throw new Error(r.status); return r.json(); })
         .then(function (res) {
           if (!res.ok) throw new Error("no");
           box.checked = !!res.on;
           if (badge) badge.hidden = !!res.on;
           if (out) out.textContent = "Сохранено ✓";
         })
-        .catch(function () { box.checked = !want; if (out) out.textContent = "Не сохранено"; })
+        .catch(function () { box.checked = !want; if (out) out.textContent = over ? "Не сохранено, вход завершён: обновите страницу и войдите снова" : "Не сохранено"; })
         .then(function () { box.disabled = false; });
     });
   }

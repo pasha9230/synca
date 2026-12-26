@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from .. import functions, login_policy, roles, store, users
 
@@ -61,10 +62,12 @@ def check_csrf():
     # VK's and Avito's callbacks: their own secrets; «Хочу эти шины» of a buyer (/p/, routes_client_share): no session at all — the
     # token of the link, a limit per address and a trap field instead
     if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith("/hook/") and request.endpoint != "buyer_want":
-        if session.get("idle_out") and not session.get("user") and request.endpoint not in OPEN:
-            return redirect("/login")                    # a button of a tab whose sign-in ended by itself: the word why, nothing is done
         sent = request.form.get("csrf", "")
         expected = session.get("csrf", "")
+        if not session.get("user") and request.endpoint and (request.endpoint not in OPEN or (request.endpoint == "login" and not expected)):
+            # nobody is signed in (the sign-in ended while the page stood open): nothing is done, the sign-in page says why. The word goes in
+            # the address: a cookie set here would let another site's form replace the real session (SameSite=Lax does not send it)
+            return redirect("/login" if session.get("idle_out") else "/login?out=1")
         if not sent or not expected or not secrets.compare_digest(sent.encode("utf-8"), expected.encode("utf-8")):
             abort(400)
     return None
@@ -142,24 +145,66 @@ def _known_address(conn, login: str) -> bool:
         "SELECT DISTINCT ip FROM panel_login_log WHERE login = ? AND ok = 1 AND at >= ? AND ip != ''", (login, since)).fetchall())
 
 
-def login_blocked(conn, login: str = "") -> bool:
+DEVICE = "tires_device"        # the cookie of a known device: the logins signed in from this browser, signed; no session and no sign-in
+
+
+def _device_box():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="tires-device")
+
+
+def _device_logins() -> list:
+    try:
+        found = _device_box().loads(request.cookies.get(DEVICE, ""), max_age=login_policy.DEVICE_DAYS * 86400)
+    except BadData:
+        return []
+    return [x for x in found if isinstance(x, str)] if isinstance(found, list) else []
+
+
+def remember_device(response, login: str):
+    """After a good sign-in: this browser is a known device of the login (and of the few before it: a shared computer of a point)."""
+    key = _login_key(login)
+    value = _device_box().dumps([key] + [x for x in _device_logins() if x != key][:4])
+    response.set_cookie(DEVICE, value, max_age=login_policy.DEVICE_DAYS * 86400, httponly=True, samesite="Lax",
+                        secure=bool(current_app.config.get("SESSION_COOKIE_SECURE")))
+    return response
+
+
+def login_blocked(conn, login: str = "", inside: bool = False) -> bool:
     """Too many failed sign-ins in the window (the limits of «Безопасность и входы», login_policy): from this address to this login, from
-    this address to all of them, or to this login from everywhere — then only the login's own addresses go on, so that a stranger never
-    locks the person out. `login`: as typed; "" — a one-time link (an invitation, «Сбросить вход»), which has the count of its own. The
-    answer never depends on whether the login exists."""
+    this address to all of them, or to this login from everywhere. Over the last one a known device or address of the login goes on, any
+    other has one try: the right password always signs in from a new phone at the first go, a guesser with many addresses gets one password
+    per address. `login`: as typed; "" — a one-time link (an invitation, «Сбросить вход»), which has the count of its own; `inside`: the
+    person is signed in already (a new password): no limit over every address. The answer never depends on whether the login exists.
+    After a False: login_failed or login_passed."""
+    g.login_try = None
     limits, since, key, here = _policy(conn), _login_since(conn), _login_key(login), client_key()
     if store.count_login_failures(conn, here, since, key) >= limits["pair"] or store.count_login_failures(conn, here, since) >= limits["address"]:
         return True
-    if not key or store.count_login_failures(conn, None, since, key) < limits["login"] or _known_address(conn, key):
+    if not key or inside or store.count_login_failures(conn, None, since, key) < limits["login"] or key in _device_logins() \
+            or _known_address(conn, key):
+        return False
+    g.login_try = store.claim_login_try(conn, here, now_iso(), key, since)
+    if g.login_try is not None:
         return False
     login_failed(conn, login, refused=True)                 # turned away unread: the alert about guessing still hears it
     return True
 
 
-def login_failed(conn, login: str = "", refused: bool = False) -> None:
+def login_passed(conn) -> None:
+    """The password was right: the one try over the limit (login_blocked) is no failure."""
+    if g.get("login_try") is not None:
+        store.drop_login_try(conn, g.login_try)
+        g.login_try = None
+
+
+def login_failed(conn, login: str = "", refused: bool = False) -> bool:
     """Count a failed sign-in for this address and this login. A success never wipes the count: one's own login would otherwise reset the
-    guessing of another's password. Many failures from everywhere together (a botnet) tell the owner."""
-    store.add_login_failure(conn, client_key(), now_iso(), _login_key(login), refused)
+    guessing of another's password. Many failures from everywhere together (a botnet) tell the owner. True: it was the one try over the
+    limit of the login (counted already), the answer is that of a refusal."""
+    last = g.get("login_try") is not None
+    g.login_try = None
+    if not last:
+        store.add_login_failure(conn, client_key(), now_iso(), _login_key(login), refused)
     try:
         total = conn.execute("SELECT COUNT(*) FROM login_attempt WHERE at >= ?", (_login_since(conn),)).fetchone()[0]
         if total > LOGIN_ALERT_FAILURES:
@@ -169,6 +214,7 @@ def login_failed(conn, login: str = "", refused: bool = False) -> None:
             conn.commit()
     except Exception:                                       # noqa: BLE001 - the failure is counted; the sign-in page answers whatever the alert does
         logging.getLogger("tires_sync.panel").exception("the alert about failed sign-ins was not sent")
+    return last
 
 
 LOGIN_ALERT_RETRY = timedelta(minutes=5)       # Telegram did not take the alert: the next failed sign-in tries again this soon, not in an hour
@@ -214,6 +260,7 @@ POLLS = frozenset({
     "tasks_feed", "mypoint_feed",                          # the sound of the office and of a point (notify.js)
     "mypoint_notify_ask", "mypoint_notify_answer",         # «Разрешите уведомления» (notify.js): asked by the page, not by a press
     "chats_refresh",                                       # «Чаты» (app.js)
+    "order_webmim_cabinet",                                # «Проверить в кабинете MIM» of an order (app.js): a minute after the window opens
     "team_messages",                                       # «Сообщения» (team.js)
     "msgr_messages", "mypoint_msgr_messages", "shop_msgr_messages",     # the chat «Офис» (messenger.js)
 })

@@ -10,15 +10,18 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+  var over = false, OVER = "Вход завершён: обновите страницу и войдите снова";
   function load() {
+    over = false;
     return fetch("/alerts/feed", {credentials: "same-origin", headers: {"Accept": "application/json"}}).then(function (r) {
-      if (!r.ok || r.redirected) throw new Error(r.status);                    // an expired login answers with the login page
+      over = r.redirected;                                                     // an expired login answers with the login page
+      if (!r.ok || r.redirected) throw new Error(r.status);
       return r.json();
     });
   }
   function offline(on) {
     btn.classList.toggle("is-offline", on);
-    btn.title = on ? "Нет связи с панелью: уведомления не обновляются" : "";
+    btn.title = on ? (over ? OVER : "Нет связи с панелью: уведомления не обновляются") : "";
   }
   function fill(data) {
     list.textContent = "";
@@ -52,7 +55,7 @@
       if (withList) fill(data);
     }).catch(function () {
       offline(true);
-      if (withList) { list.textContent = ""; list.appendChild(el("div", "bell-empty", "Нет связи с панелью: обновите страницу")); }
+      if (withList) { list.textContent = ""; list.appendChild(el("div", "bell-empty", over ? OVER : "Нет связи с панелью: обновите страницу")); }
     });
   }
   function open() {

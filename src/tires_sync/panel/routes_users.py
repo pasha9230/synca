@@ -361,7 +361,7 @@ def register(app) -> None:
             flash("Новые пароли не совпали.", "field:new2")
             return redirect(back)
         conn = get_conn()
-        if login_blocked(conn, login):                                # a stolen session never guesses the current password
+        if login_blocked(conn, login, inside=True):                                # a stolen session never guesses the current password
             flash("Слишком много попыток. Подождите и повторите.", "field:old")
             return redirect(back)
         try:

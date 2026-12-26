@@ -138,13 +138,14 @@ def create_app(config: dict) -> Flask:
     from flask.sessions import SecureCookieSessionInterface
 
     class QuietPublicSessions(SecureCookieSessionInterface):
-        """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session. The cookie lives
-        the days of «Сколько держать вход открытым» (login_policy); that nobody acted for so long the server sees itself (session_valid)."""
+        """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session. That nobody acted
+        for the days of «Сколько держать вход открытым» (login_policy) the server sees itself (session_valid); the cookie lives GRACE_DAYS
+        longer, so that the person is told why instead of a bare refusal."""
 
         def open_session(self, app, request):
             if request.cookies.get(self.get_cookie_name(app)) and not self._quiet(request.path):
                 try:
-                    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.get(get_conn(), app.config)["days"])
+                    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.get(get_conn(), app.config)["days"] + login_policy.GRACE_DAYS)
                 except sqlite3.Error:                                # a busy base: the page itself says so, the term stays as it was
                     pass
             return super().open_session(app, request)
@@ -159,7 +160,7 @@ def create_app(config: dict) -> Flask:
             return path.startswith(("/s/", "/p/", "/hook/", "/static/")) or is_agent_path(path)
 
     app.session_interface = QuietPublicSessions()
-    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.FIELDS["days"][0])     # Flask has the key already (31 days)
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.FIELDS["days"][0] + login_policy.GRACE_DAYS)     # Flask has the key already (31 days)
     if int(app.config.get("TRUST_PROXY", 0) or 0):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(app.config["TRUST_PROXY"]), x_proto=1)     # nginx says https: links are https
     app.jinja_env.globals["csrf_token"] = csrf_token

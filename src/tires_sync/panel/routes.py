@@ -4,7 +4,10 @@ from flask import redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 
 from .. import login_policy, store, users, users_admin
-from .common import drop_session, drop_stale_session, epoch_login, get_conn, login_blocked, login_failed, now_iso, session_valid, shared_mark
+from .common import drop_session, drop_stale_session, epoch_login, get_conn, login_blocked, login_failed, login_passed, now_iso, \
+    remember_device, session_valid, shared_mark
+
+TOO_MANY = "Слишком много попыток. Подождите и повторите."
 
 
 def register(app) -> None:
@@ -15,7 +18,7 @@ def register(app) -> None:
             ip = request.remote_addr or "?"
             typed = request.form.get("login", "").strip().lower()
             if login_blocked(conn, typed or app.config["AUTHOR"]):
-                return render_template("login.html", error="Слишком много попыток. Подождите и повторите."), 429
+                return render_template("login.html", error=TOO_MANY), 429
             password = request.form.get("password", "")
             if not typed or typed == app.config["AUTHOR"]:
                 # the shared owner password (panel.env)
@@ -23,6 +26,7 @@ def register(app) -> None:
             else:
                 who = users.verify(conn, typed, password)
             if who:
+                login_passed(conn)
                 store.write_audit(conn, now_iso(), who, "login", {"ip": ip})
                 drop_session()
                 session.permanent = True
@@ -31,19 +35,23 @@ def register(app) -> None:
                 if who == app.config["AUTHOR"]:
                     session["pw"] = shared_mark()
                 session["sid"] = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
-                return redirect("/")              # the failures of the address stay: they end with the window, not with one's own login
-            login_failed(conn, typed or app.config["AUTHOR"])
+                # the failures of the address stay: they end with the window, not with one's own login
+                return remember_device(redirect("/"), who)
+            closed = login_failed(conn, typed or app.config["AUTHOR"])
             store.write_audit(conn, now_iso(), "system", "login_failed", {"login": typed[:40], "ip": ip})     # never the password
             main = app.config["AUTHOR"]                                      # an empty login is the main one
             wrong = users_admin.failed(conn, typed or main, ip, request.headers.get("User-Agent", ""), now_iso(), main)
             users_admin.tell_failed(conn, typed or main, wrong, now_iso(), main)                             # 3 in a row: the bell
+            if closed:                                       # over the limit of the login: the same answer whether the password was read or not
+                return render_template("login.html", error=TOO_MANY), 429
             return render_template("login.html", error="Неверный логин или пароль."), 401
         if session_valid():
             return redirect("/")
         if session.get("user"):
             drop_stale_session()
         days = session.get("idle_out")
-        return render_template("login.html", error=None, idle=login_policy.idle_text(days) if isinstance(days, int) else "")
+        why = login_policy.idle_text(days) if isinstance(days, int) else login_policy.OVER if request.args.get("out") else ""
+        return render_template("login.html", error=None, idle=why)
 
     @app.route("/logout", methods=["POST"])
     def logout():
