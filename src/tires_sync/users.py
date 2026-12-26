@@ -430,6 +430,8 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
     _check_own_role(conn, invite["role"], invite["role_id"])         # the own role was removed since: refused, the link stays
     try:
         terms = client_terms.from_invite(invite["client_terms"]) if invite["role"] == "client" else None
+        if terms is not None and invite["b2b_setup"] and json.loads(invite["b2b_setup"]).get("as", "point") != "point":
+            terms = None            # a person of a point / the owner of a client (b2b_groups): no conditions of its own — the point's are used
     except client_terms.TermsError as err:
         raise UserError(str(err)) from err
     login = normalize(login)

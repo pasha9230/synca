@@ -329,3 +329,24 @@ def test_the_card_of_a_b2b_client_has_delete_at_the_bottom(tmp_path):
     assert r.status_code == 302 and r.headers["Location"].endswith("/b2b") and users_admin.deleted_at(conn, "solo2")
     assert post(owner, "/users/beta/delete", tok, next="https://example.com/").headers["Location"].endswith("/users")
     assert "Метка для фильтра" in page(owner, "/b2b/c/buyer")
+
+
+def test_a_refused_invitation_sent_again_makes_no_second_company_and_a_deleted_person_frees_the_point(tmp_path):
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    bad = {"csrf": tok, "role": "client", "display_name": "X", "inv_company": "new", "inv_company_name": "Сеть Повтор", "inv_as": "owner"}
+    assert owner.post("/users/invite", data=bad).status_code == 400
+    ok = dict(bad, inv_as="point")
+    assert owner.post("/users/invite", data=ok).status_code == 302 and owner.post("/users/invite", data=ok).status_code == 302
+    assert [c["name"] for c in groups.companies(conn)].count("Сеть Повтор") == 1
+    # beta's person deleted: the point may leave the company (the deleted one is not counted)
+    groups.remove_member(conn, cid, "m-beta", NOW, "owner")
+    assert groups.leave(conn, "beta", NOW, "owner") and groups.company_of(conn, "beta") is None
+    # the partner and the client never delete nor bring back
+    users.add_user(conn, "zaman3", PASSWORD, NOW, role="partner")
+    partner = as_user(app, conn, "zaman3")
+    assert post(partner, "/b2b/company/%d/members/m-alfa/remove" % cid, "tok").status_code == 403
+    assert post(partner, "/b2b/company/%d/restore" % cid, "tok").status_code == 403
+    assert post(as_user(app, conn, "boss"), "/b2b/company/%d/members/m-alfa/remove" % cid, "tok").status_code in (302, 403)
+    assert groups.member(conn, "m-alfa") and not __import__("tires_sync.users_admin", fromlist=["x"]).deleted_at(conn, "m-alfa")

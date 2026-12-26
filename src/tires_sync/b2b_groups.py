@@ -274,7 +274,7 @@ def join(conn, login: str, company_id, now: str, author: str) -> bool:
     was = company_of(conn, login)
     if was == comp["id"]:
         return False
-    if was and conn.execute("SELECT 1 FROM b2b_member WHERE point_login = ?", (login,)).fetchone():
+    if was and _bound(conn, login):
         raise GroupError("У точки есть пользователи другой компании: сначала перенесите их на другую точку или удалите.", "point")
     old = company(conn, was) if was else None
 
@@ -290,13 +290,19 @@ def join(conn, login: str, company_id, now: str, author: str) -> bool:
     return True
 
 
+def _bound(conn, point: str) -> bool:
+    """A person (not deleted) is bound to the point: it cannot leave nor move to another company."""
+    from .users_admin import deleted_at
+    return any(not deleted_at(conn, r[0]) for r in conn.execute("SELECT login FROM b2b_member WHERE point_login = ?", (point,)))
+
+
 def leave(conn, login: str, now: str, author: str) -> bool:
     """The point is on its own again (works as before the company). Refused while a person of the company is bound to it."""
     login = _need_point(conn, login)
     was = company_of(conn, login)
     if not was:
         return False
-    if conn.execute("SELECT 1 FROM b2b_member WHERE point_login = ?", (login,)).fetchone():
+    if _bound(conn, login):
         raise GroupError("У точки есть пользователи: сначала перенесите их на другую точку или удалите.", "point")
     old = company(conn, was)
 
@@ -535,6 +541,10 @@ def invite_setup(conn, form, now: str, author: str) -> str:
         return ""
     company_id = None
     if choice == "new":
+        same = next((c for c in companies(conn) if c["name"].casefold() == _text(form.get("inv_company_name"), TEXT_MAX["name"]).casefold()), None)
+        if same:                                       # sent again after a refusal: the company made the first time, not a second one
+            choice = str(same["id"])
+    if choice == "new":
         if role != AS_POINT:
             raise GroupError("У новой компании ещё нет точек: приглашённый станет её первой точкой. Владельца и пользователей добавьте потом.", "inv_as")
         try:
@@ -597,8 +607,13 @@ def apply_invite(conn, login: str, text: str, now: str) -> List[str]:
     company_id = data.get("company")
     comp = company(conn, company_id) if company_id else None
     if company_id and (comp is None or comp["removed_at"]):
-        return ["компания удалена после приглашения: привяжите клиента в «B2B → Компании»"]
+        problems.append("компания удалена после приглашения: привяжите клиента в «B2B → Компании»")
+        comp = None
+        if data.get("as") in (AS_OWNER, AS_MEMBER):
+            return problems
     if data.get("as") in (AS_OWNER, AS_MEMBER):
+        if len(members(conn, comp["id"])) >= MAX_MEMBERS:
+            return ["у компании уже %d пользователей: добавьте человека в «B2B → Компании», когда освободится место" % MAX_MEMBERS]
         point = users.normalize(data.get("point", "")) if data.get("as") == AS_MEMBER else ""
         if point and point not in point_logins(conn, comp["id"]):
             return ["точка ушла из компании после приглашения: выберите точку пользователю в «B2B → Компании»"]
