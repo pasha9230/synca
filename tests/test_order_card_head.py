@@ -63,9 +63,10 @@ def test_a_press_moves_forward_back_and_over_a_stage(w):  # noqa: F811
     client, cid = client_of(w, "owner"), w["ids"]["a"]
     by_code = {s["code"]: s["id"] for s in orders.list_stages(w["conn"])}
     client.post("/orders/%d/save" % cid, data={"csrf": csrf(client), "stage_id": str(by_code["moving"])})
-    assert orders.get_card(w["conn"], cid)["stage"]["code"] == "new"                 # no point, no transfer: the server refuses, as before
-    orders.update_card(w["conn"], cid, dict(point_id=str(w["pid"]), transfer_number="26R-1234567"), "2026-10-07T12:00:00", "o")
+    assert orders.get_card(w["conn"], cid)["stage"]["code"] == "new"                 # no point, no date of delivery: the server refuses, as before
+    orders.update_card(w["conn"], cid, dict(point_id=str(w["pid"]), transfer_number="26R-1234567", delivery_date="2026-10-10"), "2026-10-07T12:00:00", "o")
     w["conn"].commit()
+    assert orders.gaps_to_place(w["conn"], orders.get_card(w["conn"], cid)) == []
     for code in ("talk", "moving", "talk", "new"):
         assert by_code[code] in stage_buttons(head(html(client, "/orders/%d" % cid)))
         r = client.post("/orders/%d/save" % cid, data={"csrf": csrf(client), "stage_id": str(by_code[code])})
