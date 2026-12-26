@@ -327,7 +327,7 @@ def _tasks(conn, start, end, now, sc, f) -> List[dict]:
             href = "/tasks" + ("?view=done" if done else "")
         title = t["kind_label"] + (": " + t["title"] if t["title"] else "")
         out.append(_event(t["due_at"], "task", title, time=t["due_at"][11:16], note=t["note"], href=href, done=done, color=t["color"],
-                          late=not done and t["due_at"] < now[:16], order_id=t["order_id"], person=t["assignee"], task_id=t["id"]))
+                          late=not done and t["due_at"] < now[:16], order_id=t["order_id"], person=t["assignee"], task_id=t["id"], created_by=t["created_by"]))
     return out
 
 

@@ -57,10 +57,11 @@ def _seed_module():
     return module
 
 
-def build_world(root: Path):
+def build_world(root: Path, purchase=None, unload_price=None):
+    """`purchase`, `unload_price`: as seed.build (tests/test_purchase_guard.py)."""
     from tires_sync.panel import create_app
     seed = _seed_module()
-    made = seed.build(root, now=NOW_DT)
+    made = seed.build(root, now=NOW_DT, purchase=purchase, unload_price=unload_price)
     app = create_app({
         "TESTING": True, "SECRET_KEY": "test-secret",
         "PASSWORD_HASH": generate_password_hash("pw", method="pbkdf2:sha256:1000"),
@@ -71,12 +72,12 @@ def build_world(root: Path):
     conn = store.connect(made["db"])
     ids = {"card": made["own_orders"][0], "point": made["points"][0], "account": made["accounts"][0], "chat": made["chats"][0],
            "orders": made["orders"]}
-    _more_data(app, conn, ids)
+    _more_data(app, conn, ids, purchase or 4000)
     conn.close()
     return app, ids
 
 
-def _more_data(app, conn, ids):
+def _more_data(app, conn, ids, purchase=4000):
     from tires_sync import (b2b_methods, b2b_money, b2b_program, b2b_referral, b2b_clients, calls, channels, client_terms, clients,
                             connections, custom_fields, delivery, finance, finance_ledger, inquiry, km_files, oth_return_act, orders,
                             point_cash, point_payouts, roles, sales,
@@ -102,7 +103,7 @@ def _more_data(app, conn, ids):
     conn.commit()
     # --- point payouts: one «Рассчитан» (the case of the 500 of «Движение денег», PR #359) -----------------------------------------
     sales.add_sale(conn, day="2026-12-10", goods_id="100", brand_key="IKON TYRES", season="winter", diameter=16, name="IKON", ad_kind="single",
-                   pieces=4, sale_total=20000.0, supplier_price=4000, terms=None, fee_pct=0, promo_pct=0, account_id=None, point="", point_id=pid,
+                   pieces=4, sale_total=20000.0, supplier_price=purchase, terms=None, fee_pct=0, promo_pct=0, account_id=None, point="", point_id=pid,
                    note="Заказ №%d" % done, now=NOW, author="owner", today=TODAY, source="order")
     point_payouts.settle(conn, [(pid, "order:%d" % done)], "2026-12-01", "2026-12-31", NOW, "owner", today=TODAY)
     point_payouts.fix_items(conn, [(pid, "order:%d" % done)], "issue", 100, "сверка", NOW, "owner", today=TODAY)
