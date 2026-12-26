@@ -89,8 +89,8 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-table .c-price b{font-size:16px}
 /* «−» 4 «+» and the button with the sum of the quantity (_shop_icons.buy_form, the owner's mock-up 2026-12-26) */
 .shop-buy{display:flex;gap:8px;align-items:stretch;justify-content:flex-end;margin:0}
-.shop-qty{display:inline-flex;flex:none;height:44px;border:1px solid var(--cl-border);border-radius:8px;background:#fff}
-.shop-qty-b{width:40px;border:0;border-radius:8px;background:none;color:var(--cl-text);font-size:20px;line-height:1;cursor:pointer}
+.shop-qty{display:inline-flex;flex:none;height:44px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px var(--cl-border)}
+.shop-qty-b{width:44px;border:0;border-radius:8px;background:none;color:var(--cl-text);font-size:20px;line-height:1;cursor:pointer}
 .shop-qty-b:hover{background:var(--cl-fill)}
 .shop-qty-b:disabled{color:var(--cl-text-3);opacity:.5;cursor:default}
 body.shop .shop-qty .input{width:44px;height:100%;padding:0;border:0;border-radius:0;background:none;box-shadow:none;text-align:center;font-size:16px;font-weight:600;
@@ -626,7 +626,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 
 /* the filters in one line (_shop_filters.html, the owner's mock-up 2026-12-26): the size, the season, the brand and «Все фильтры» — a checkbox
    opens the block, no script needed. «Расширенные фильтры» on a computer: the line is the fields themselves, .shop-ffx is the rest */
-.shop-ff{min-width:0}
+.shop-ff{min-width:0;scroll-margin-top:64px}
 .shop .page:has(.shop-ff)>.msgs:empty{display:none}
 .shop .page:has(.shop-ff)>[data-shop-tabs]{margin-bottom:0!important}
 .shop-ff-toggle{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
@@ -657,7 +657,8 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 @media (max-width:1239px){
   .shop-v2-main .shop-ff-open{display:none}
   .shop-ff--2 .shop-fhead-t{display:none}
-  .shop .shop-ff-done{display:flex;height:44px;margin-top:8px;cursor:pointer}
+  .shop .shop-ff-done{display:flex;width:100%;height:44px;margin-top:8px}
+  .shop-ff .shop-o2f button.o2-reset{display:none}
 }
 @media (min-width:1240px){
   .shop-ff--2 .shop-fbar{display:none}
@@ -685,12 +686,30 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-cartbar b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .shop-cartbar:focus-visible{outline:2px solid var(--cl-primary);outline-offset:2px}
 .shop:has(.shop-cartbar) .shop-share-bar{bottom:68px}
-@media (min-width:721px){.shop:has(.shop-cartbar) .mg-dock{bottom:76px}}
-@media (max-width:720px){
-  .shop-cartbar{bottom:calc(84px + env(safe-area-inset-bottom))}
-  .shop:has(.shop-cartbar) .shop-share-bar{bottom:calc(140px + env(safe-area-inset-bottom))}
+/* «Офис» (.mg-dock) of the catalog never over «В корзину» (2026-12-26): on a computer and a tablet — under the menu on the left, on a phone —
+   one row over the bottom menu: beside the cart's line, a round icon; no cart yet — the whole row is its own */
+@media (min-width:721px){
+  .shop:has(.shop-results) .mg-dock{left:20px;right:auto;bottom:16px}
+  .shop:has(.shop-results):has(.mg-dock) .shop-menu{padding-bottom:80px}
 }
-@media (max-width:760px){.shop:has(.shop-cartbar) .mg-dock{bottom:calc(140px + env(safe-area-inset-bottom))}}
+@media (min-width:721px) and (max-width:1000px){
+  .shop:has(.shop-results) .mg-dock{left:12px;width:48px;padding:0;justify-content:center}
+  .shop:has(.shop-results) .mg-dock-label{display:none}
+  .shop:has(.shop-results) .mg-dock-n{position:absolute;top:-4px;right:-4px}
+}
+@media (max-width:720px){
+  .shop-cartbar{bottom:calc(84px + env(safe-area-inset-bottom));gap:8px;padding:0 12px;font-size:13px}
+  .shop:has(.mg-dock) .shop-cartbar{margin-right:56px}
+  .shop:has(.shop-results) .mg-dock{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:12;justify-content:center;min-height:44px;border:1px solid var(--cl-border);border-radius:10px;background:#fff;color:var(--cl-text)}
+  .shop:has(.shop-cartbar) .mg-dock{left:auto;width:48px;height:48px;padding:0;border:0;border-radius:24px;background:var(--brand-600,#6941c6);color:#fff}
+  .shop:has(.shop-cartbar) .mg-dock-label{display:none}
+  .shop:has(.shop-cartbar) .mg-dock-n{position:absolute;top:-4px;right:-4px}
+  .shop:has(.shop-results):has(.mg-dock):not(:has(.shop-cartbar)) .page{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+  .shop:has(.shop-results):has(.mg-dock) .shop-share-bar,.shop:has(.shop-cartbar) .shop-share-bar{bottom:calc(140px + env(safe-area-inset-bottom))}
+  /* the row stands on its own ground: the list ends above it, a button is never half under «Офис» */
+  .shop:has(.shop-results):has(.mg-dock)::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:11;height:calc(140px + env(safe-area-inset-bottom));border-top:1px solid var(--cl-border-2);background:#fff}
+  .shop:has(.shop2-sheet:target) .mg-dock{display:none}
+}
 /* «Продаёт» of «B2B → Программы» (b2b_program): the recommended price under the client's own, «Ваш уровень», «Ваша выгода» */
 .shop-rec{display:block;font-size:12px;font-weight:400;color:var(--cl-text-3,#6e7781);white-space:nowrap}
 .shop-program{margin-bottom:14px}

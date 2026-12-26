@@ -105,7 +105,7 @@ def test_the_buyer_sees_the_photos_the_cards_and_no_country(tmp_path):
         assert country not in html, country
     assert 'style="' not in html                                                        # the CSP of /p/: styles of our files only
     assert html.count('name="want"') == 2 and html.count("data-want") == 2 and 'form="want-form"' in html
-    assert "<script" not in no_catalog_script(html)
+    assert "<script" not in html
 
 
 def test_the_whole_path_of_a_request_to_the_client(tmp_path):

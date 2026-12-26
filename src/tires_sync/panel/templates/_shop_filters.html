@@ -20,7 +20,7 @@
 <div class="shop-ff-body">
 {% if fview == 2 %}{% include "_shop_filters2.html" %}{% else %}
 <div class="o2 shop-o2f"><section class="card o2-cat-filters">
-<form method="get" action="{{ base }}" class="filters o2-filters">
+<form method="get" action="{{ base }}" class="filters o2-filters" id="shop-ff-form">
 <input type="hidden" name="o" value="{{ f.sort }}">{% if f.descending %}<input type="hidden" name="r" value="1">{% endif %}{% if view == "tiles" %}<input type="hidden" name="v" value="tiles">{% endif %}
 {% call filter_rows(pick, f.size_text, f.unknown, f.query, f.season, f.studs, filters_reset, "Размер, бренд, модель", recent=recent or ()) %}
 {% if wh_both %}<div class="field" id="f-wh"><span class="label">Склад</span><div class="seg">
@@ -29,6 +29,6 @@
 {% endcall %}
 </form>{% if cart %}<div class="shop-fhead">{{ fview_toggle() }}</div>{% endif %}{# drawn after the form, shown above it (shop.css) #}
 </section></div>{% endif %}
-<label for="shop-ff" class="btn btn--primary shop-ff-done">Показать шины</label>
+<button form="shop-ff-form" class="btn btn--primary shop-ff-done">Показать шины</button>{# sends the form (no script needed); «Расширенные» — shop_v2.js asks the rows and folds the block #}
 </div></div>
 {% if cart %}<script src="{{ url_for('static', filename='shop_catalog.js') }}" defer></script>{# the quantity and the sum of «В корзину», the chips of the filters: our own file only (g.shop_script) #}{% endif %}

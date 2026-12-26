@@ -7,7 +7,7 @@
   "use strict";
   var form = document.querySelector("form[data-fv2]");
   if (!form) return;
-  var DELAY = 1000, timer = null, seq = 0;
+  var DELAY = 1000, timer = null, seq = 0, flush = [];
 
   function found(text) {
     var el = document.querySelector(".shop-results [data-found]");
@@ -71,6 +71,8 @@
     box.querySelectorAll("[data-brand-mode]").forEach(function (radio) {
       radio.addEventListener("change", function () {
         name = radio.value === "x" ? "xb" : "b";
+        var caption = box.querySelector("[data-brand-label]");          // the folded line says it too: «Бренд: кроме»
+        if (caption) caption.textContent = radio.value === "x" ? "Бренд: кроме" : "Бренд";
         chips.querySelectorAll("input[type=hidden]").forEach(function (h) { h.name = name; });
         later();                                           // the block stays open: only the rows are asked anew
       });
@@ -155,6 +157,11 @@
       return /^\d{1,3}$/.test(raw) ? String(parseInt(raw, 10)) : "";
     }
 
+    flush.push(function () {                               // «Показать шины» with a size typed and not chosen yet: it counts
+      var v = input.value.trim() && typedValue();
+      if (v) take(v);
+      close();
+    });
     input.addEventListener("focus", open);
     input.addEventListener("click", open);
     input.addEventListener("input", function () { open(); narrow(); });
@@ -176,7 +183,8 @@
         if (last) { last.remove(); mark(); later(); }
       }
     });
-    input.addEventListener("blur", function () {
+    input.addEventListener("blur", function (e) {
+      if (e.relatedTarget && e.relatedTarget.type === "submit" && e.relatedTarget.form === form) return;      // the submit takes the text itself
       setTimeout(function () {
         if (box.contains(document.activeElement)) return;
         close();
@@ -211,5 +219,15 @@
   });
   var mixed = form.querySelector("[data-ms-mixed]");
   if (mixed) mixed.addEventListener("change", now);       // other fields: the page anew at once
-  form.addEventListener("submit", function (e) { e.preventDefault(); clearTimeout(timer); found("Подбираем…"); load(); });
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    flush.forEach(function (f) { f(); });
+    clearTimeout(timer);
+    found("Подбираем…");
+    load();
+    if (!e.submitter || !e.submitter.classList.contains("shop-ff-done")) return;
+    var toggle = document.getElementById("shop-ff"), line = document.querySelector(".shop-ff");      // «Показать шины»: fold, the tyres in sight
+    toggle.checked = false;
+    if (line.getBoundingClientRect().top < 0) line.scrollIntoView();
+  });
 })();

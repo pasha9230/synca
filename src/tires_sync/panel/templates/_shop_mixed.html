@@ -4,10 +4,11 @@
 {% from "_ui.html" import icon %}
 {% from "_shop_icons.html" import season_icons, buy_form with context %}
 {% set cols = 4 + (1 if "season" not in hidden else 0) + (1 if "wh" not in hidden else 0) + (1 if "stock" not in hidden else 0) + (1 if "price" not in hidden else 0) + (1 if cart else 0) %}
+{% set placed = {} %}{# a tyre may stand in several sets: the place to come back to after «В корзину» is its first row (an id is one per page) #}
 {% macro line(r, axis) -%}
 <tr class="shop-kit-line{% if cart %} has-buy{% endif %}">
 <td class="c-photo w-thumb">{% if r.photo %}<img class="thumb" src="{{ r.photo }}" alt="" width="36" height="36" loading="lazy">{% else %}<div class="thumb">нет фото</div>{% endif %}</td>
-<td class="c-brand"{% if r.key %} id="t-{{ r.key }}"{% endif %}>{{ r.brand }}</td><td class="c-tire">{{ r.model or r.name }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} <span class="badge badge--neutral">RunFlat</span>{% endif %}</td>
+<td class="c-brand"{% if r.key and r.key not in placed %}{% set _ = placed.update({r.key: 1}) %} id="t-{{ r.key }}"{% endif %}>{{ r.brand }}</td><td class="c-tire">{{ r.model or r.name }} <span class="muted">{{ r.load }}{{ r.speed }}</span>{% if r.runflat %} <span class="badge badge--neutral">RunFlat</span>{% endif %}</td>
 <td class="c-size">{% if axis %}<span class="shop-kit-axis">{{ axis }}</span> {% endif %}{{ r.size }}</td>
 {% if "season" not in hidden %}<td class="c-season">{{ season_icons(r) }}</td>{% endif %}
 {% if "wh" not in hidden %}<td class="c-wh">{{ r.warehouse }}</td>{% endif %}
