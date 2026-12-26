@@ -10,7 +10,7 @@ from flask import abort, current_app, flash, g, redirect, render_template, reque
 from .. import dash_export, finance, finance_dash, finance_dash_more, finance_dash_plan
 from . import export_view
 from ..users import person_name
-from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required
+from .common import NEEDS, SECTION_OF, author, current_user, get_conn, login_required, shows
 from .routes_finance import ROLES, _who
 from .routes_orders import local_iso
 
@@ -49,8 +49,9 @@ def register(app) -> None:
 
     def _data(conn, args):
         chosen = {k: args.get(k, "").strip()[:120] for k in finance_dash.SLICES if args.get(k, "").strip()}
-        return finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
-                                      visual=True, compare_to=args.get("cmp", ""))
+        found = finance_dash.dashboard(conn, args.get("p", "").strip(), local_iso()[:10], args.get("from", ""), args.get("to", ""), chosen,
+                                       visual=True, compare_to=args.get("cmp", ""))
+        return finance_dash_more.without_sums(found, shows("profit"), shows("bonus"))
 
     @app.route(PAGE + "/export")
     @login_required
@@ -60,6 +61,8 @@ def register(app) -> None:
         key = request.args.get("tb", "")
         if key not in dash_export.KEYS:
             abort(404)
+        if key == "waterfall" and not shows("profit"):
+            abort(403)
         charts = _data(get_conn(), request.args)["charts"]
         try:
             return export_view.send(dash_export.spec_of(key, charts), lambda fields: dash_export.rows_of(key, charts))
@@ -112,10 +115,15 @@ def register(app) -> None:
         if not finance_dash_plan.MONTH.match(month):
             month = today[:7]
         all_plans = finance_dash_plan.plans(conn)
+        targets, journal, progress = finance_dash_plan.TARGETS, finance_dash_plan.journal(conn), _progress(conn, month, today)
+        if not shows("profit"):                               # the plan of the net profit and its fact: hidden with the profit
+            targets = tuple(t for t in targets if t[0] != "net")
+            journal = [dict(e, text=finance_dash_plan.without_net(e["text"])) for e in journal]
+            rows = [r for r in progress["rows"] if r["key"] != "net"] if progress else []
+            progress = dict(progress, rows=rows) if rows else None
         return render_template("finance_dash_plan.html", month=month, plan=all_plans.get(month, {}), plans=all_plans,
-                               targets=finance_dash_plan.TARGETS, month_name=finance_dash_plan.month_name,
-                               journal=finance_dash_plan.journal(conn), can_plan=_admin(),
-                               progress=_progress(conn, month, today))
+                               targets=targets, month_name=finance_dash_plan.month_name,
+                               journal=journal, can_plan=_admin(), progress=progress)
 
     @app.route(PAGE + "/plan", methods=["POST"])
     @login_required

@@ -927,23 +927,27 @@ def _label(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()[:SHARE_LABEL_MAX]
 
 
-def export_csv(report: dict, labels: Optional[Dict[str, str]] = None) -> str:
+def export_csv(report: dict, labels: Optional[Dict[str, str]] = None, columns=None) -> str:
+    """The CSV of before. `columns`: the keys of the sums the person may see (None: every one)."""
     import csv
     import io
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";", lineterminator="\n")
     labels = labels or SHARE_LABELS
-    writer.writerow(["Точка", "Заказов", "Шин", "Выручка", "Закупка", "Прибыль", "Выплата точке", "Чистая прибыль", sales_store._safe(labels["owner"]), sales_store._safe(labels["partner"])])
+    keys = ("point", "orders", "pieces", "sale", "cost", "margin", "fee", "net", "owner", "partner")
+    kept = [i for i, k in enumerate(keys) if columns is None or k in columns]
+    put = lambda line: writer.writerow([line[i] for i in kept])           # noqa: E731
+    put(["Точка", "Заказов", "Шин", "Выручка", "Закупка", "Прибыль", "Выплата точке", "Чистая прибыль", sales_store._safe(labels["owner"]), sales_store._safe(labels["partner"])])
     for r in report["lines"] + [report["total"]]:
-        writer.writerow([sales_store._safe(r["point"]), r["orders"], r["pieces"]] + [sales_store._money(r[k]) for k in ("sale", "cost", "margin", "fee", "net", "owner", "partner")])
+        put([sales_store._safe(r["point"]), r["orders"], r["pieces"]] + [sales_store._money(r[k]) for k in ("sale", "cost", "margin", "fee", "net", "owner", "partner")])
     handoff = report.get("handoff") or {}
     if handoff.get("clients"):
-        writer.writerow(["Переданные клиенты (входят в строки выше)", handoff["clients"], "", "", "", "", sales_store._money(handoff["fee"]), "", "", ""])
+        put(["Переданные клиенты (входят в строки выше)", handoff["clients"], "", "", "", "", sales_store._money(handoff["fee"]), "", "", ""])
     manual = report.get("manual")
     if manual:
-        writer.writerow(["%s (не входят в итог)" % MANUAL, "", manual["pieces"]] + [sales_store._money(manual[k]) for k in ("sale", "cost", "margin")]
+        put(["%s (не входят в итог)" % MANUAL, "", manual["pieces"]] + [sales_store._money(manual[k]) for k in ("sale", "cost", "margin")]
                         + ["", "", "", ""])
     webmim = report.get("webmim") or {}
     if webmim.get("count"):                                    # the purchase of these positions is WebMIM's, not the one the sales wrote
-        writer.writerow(["Закупка из заказов WebMIM (боевой сервер), позиций", "%d из %d" % (webmim["count"], webmim["positions"]), "", "", "", "", "", "", "", ""])
+        put(["Закупка из заказов WebMIM (боевой сервер), позиций", "%d из %d" % (webmim["count"], webmim["positions"]), "", "", "", "", "", "", "", ""])
     return "﻿" + out.getvalue()
