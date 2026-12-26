@@ -262,7 +262,7 @@ def test_the_card_has_three_columns_and_the_live_window(w):
     text = html(client_of(w, "owner"), "/orders/%d" % w["ids"]["a"])
     assert [int(x) for x in re.findall(r'data-cc="(\d)"', text)] == [0, 1, 2]
     assert 'value="7712345"' in text and "внутр." not in text and "Колонки по умолчанию" not in text    # the head: «← Заказы» only (the owner 08.11)
-    for hook in ("form[data-owin]".replace("form[data-owin]", "data-owin"), 'class="owin-stages"', "data-autosave", 'action="/orders/%d/note"' % w["ids"]["a"],
+    for hook in ("form[data-owin]".replace("form[data-owin]", "data-owin"), 'class="ohead-steps"', "data-autosave", 'action="/orders/%d/note"' % w["ids"]["a"],
                  "data-feed-tabs", 'id="wants"'):
         assert hook in text, hook
     assert 'id="money"' not in text and "Продажа и расчёты" not in text and "Что делать сейчас" not in text

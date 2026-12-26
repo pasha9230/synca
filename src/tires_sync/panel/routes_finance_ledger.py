@@ -289,6 +289,9 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         start, end = _period(request.args, local_iso()[:10])
+        same = next((p for p in fs.periods(conn) if p["start"] == start and p["end"] == end), None)
+        if same:                         # the very days of a closed period: its act as it was closed, never a count anew «не закрыт»
+            return redirect("/finance/split/period/%d/act.xlsx" % same["id"])
         try:
             result = fs.compute(conn, start, end)
         except finance.FinanceError as err:
