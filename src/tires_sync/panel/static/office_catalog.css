@@ -7,9 +7,9 @@
 .oc-axis-t{flex:0 0 110px;font-size:13px;font-weight:600;padding-bottom:10px}
 .oc-glue{display:flex;align-items:stretch;min-width:0;flex:0 1 auto}
 .oc-ms{position:relative;display:flex;flex-direction:column;width:132px;min-width:0;padding-top:16px}
-.oc-ms-label{position:absolute;top:0;left:2px;font-size:11px;color:var(--o2-text-3);line-height:14px}
+.oc-ms-label{position:absolute;top:0;left:2px;font-size:12px;color:var(--o2-text-3);line-height:14px}
 .oc-ms-n{position:absolute;top:10px;right:-6px;z-index:3;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#D92D20;
-  color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:600}
+  color:#fff;font-size:12px;line-height:18px;text-align:center;font-weight:600}
 .oc-ms-n[hidden]{display:none}
 .oc-ms-box{flex:1;display:flex;flex-direction:column;min-height:38px;border:1px solid var(--o2-border-2);background:var(--o2-bg, #fff);cursor:text}
 .oc-glue>.oc-ms+.oc-ms .oc-ms-box{border-left:0}
@@ -39,7 +39,7 @@
 .oc-ms-list [role=option]:hover,.oc-ms-list [role=option].is-active{background:var(--o2-primary-bg)}
 .oc-ms-list [role=option][aria-selected=true]{color:var(--o2-primary);font-weight:600}
 .oc-ms-list [role=option][aria-selected=true]::after{content:" ✓"}
-.oc-bm{position:absolute;top:-2px;right:4px;display:flex;gap:8px;font-size:11px;color:var(--o2-text-3)}
+.oc-bm{position:absolute;top:-2px;right:4px;display:flex;gap:8px;font-size:12px;color:var(--o2-text-3)}
 .oc-bm label{display:inline-flex;align-items:center;gap:3px;cursor:pointer}
 .oc-bm input{margin:0}
 .oc-mixed{white-space:nowrap}
@@ -47,7 +47,7 @@
 .o2 .o2-wstud{width:15px;height:15px}
 .o2 .o2-spike{fill:#D92D20;stroke:#fff;stroke-width:1.2}
 .o2-kit-head th{background:var(--o2-primary-bg);color:var(--o2-primary);font-weight:600;text-align:left;padding:6px 12px}
-.o2-kit-axis{display:inline-block;min-width:38px;font-size:11px;color:var(--o2-text-3)}
+.o2-kit-axis{display:inline-block;min-width:38px;font-size:12px;color:var(--o2-text-3)}
 .o2-kit-none td{color:var(--o2-text-3);padding:8px 12px}
 @media (max-width:720px){
   .oc-row{gap:8px}

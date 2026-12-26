@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from typing import Dict, List, Optional
 
 from . import finance_dash as fd
+from .order_receipt import plural
 
 WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 SEASONS = ("Зима", "Лето", "Всесезон")
@@ -32,6 +33,10 @@ DAYS_MAX = 62                       # longer periods open on the weeks
 def _days(start: str, end: str) -> List[str]:
     a, b = date.fromisoformat(start), date.fromisoformat(end)
     return [(a + timedelta(days=i)).isoformat() for i in range((b - a).days + 1)]
+
+
+def _orders(n: int) -> str:
+    return "%d %s" % (n, plural(n, ("заказ", "заказа", "заказов")))
 
 
 def _dm(day: str) -> str:
@@ -357,11 +362,11 @@ def kpis(conn, f: dict, d: dict, items: Optional[List[dict]]) -> List[dict]:
     fees = fd.change("accrued", "Начислено точкам", "money", None, accrued, accrued_old if shown else None)
     pct = lambda v: ("%s %%" % fd._num(v)) if v is not None else "—"                  # noqa: E731
     out = [
-        dict(cards["revenue"], extra="%d заказ(ов)" % now["orders"], spark=[w["revenue"] for w in weeks]),
+        dict(cards["revenue"], extra=_orders(now["orders"]), spark=[w["revenue"] for w in weeks]),
         dict(cards["profit"], extra="маржинальность " + pct(now["margin"]), spark=[w["profit"] for w in weeks]),
         dict(cards["net"], extra="после всех расходов", spark=[w["net"] for w in weeks]),
         dict(cards["pieces"], extra="%s в день" % fd._num(now["per_day"]), spark=[w["pieces"] for w in weeks]),
-        dict(cards["avg_order"], extra="%d заказ(ов)" % now["orders"], spark=[w["avg_order"] for w in weeks]),
+        dict(cards["avg_order"], extra=_orders(now["orders"]), spark=[w["avg_order"] for w in weeks]),
         dict(loss, extra="невыкуп %s · отмена %s" % (pct(now["refuse_pct"]), pct(now["cancel_pct"])) if now["pieces"] else "нет продаж за период",
              spark=[w["loss_pct"] for w in weeks]),
         dict(cards.get("avito_per_tyre") or fd.change("avito_per_tyre", "Авито на 1 проданную шину", "money", False, None, None),
