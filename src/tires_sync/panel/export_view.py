@@ -47,6 +47,7 @@ FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("or
               ("ads", "margin"): "profit", ("ads", "profit"): "profit", ("ads", "romi"): "profit", ("ads_brands", "profit"): "profit"}
 # the files with the turnover beside: by the rule of their pages (common.sums_seen), a column left never gives back the hidden one
 TOGETHER = ("anl_", "fin_", "dash_", "ads")
+MONEY_STAYS = ("dash_", "ads")           # their columns were the right «money»'s already: the window goes on marking them «₽»
 
 
 def allowed(spec: export_any.Spec) -> bool:
@@ -69,7 +70,8 @@ def _visible(spec: export_any.Spec) -> export_any.Spec:
         if f.key in kinds:
             if kinds[f.key] not in seen:
                 continue
-            f = dataclasses.replace(f, who=export_any.OFFICE)          # seen by its own function (never a point nor a client: sees)
+            if not spec.section.startswith(MONEY_STAYS):
+                f = dataclasses.replace(f, who=export_any.OFFICE)      # seen by its own function (never a point nor a client: sees)
         fields.append(f)
     return dataclasses.replace(spec, fields=fields)
 

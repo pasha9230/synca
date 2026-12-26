@@ -228,6 +228,7 @@ def test_with_every_switch_on_the_pages_and_the_files_are_as_before(world, who):
     page = get("/dashboard?p=custom&from=2026-10-20&to=2026-11-30")
     names = re.findall(r'data-kpi="([^"]+)"', page)
     assert names == ["revenue", "profit", "net", "pieces", "avg_order", "loss_pct", "avito_per_tyre", "accrued"], names
+    assert re.search(r"Наценка, ₽ <span[^>]*Видно только с правом на деньги", page)          # the window «Выгрузить» marks the money as before
     split = get("/finance/split?from=2026-10-20&to=2026-11-30")
     assert "data-no-profit" not in split and "/finance/split/export.xlsx" in split and "data-split-shares" in split and "data-split-result" in split
     dds = get("/finance/dds/export.xlsx?" + _ALL)
