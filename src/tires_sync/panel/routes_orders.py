@@ -1936,6 +1936,7 @@ def register(app) -> None:
         return render_template(
             office_page("order_card.html"), messages=messages, open_messages=open_messages, mim_window=mim_window,
             **({"layout": card_layout(conn, session.get("user"))} if office_new() else {}),
+            side_stages=orders.RETURN_STAGES,                            # «На ОТХ» and the return: the folded list of the strip (office2/_order_head.html)
             own_sale=own_point() is not None and card_id in points.own_sales(conn, own_point()),     # «Заказы» of the point: no «Возврат»
             delete_arrived=_delete_arrived(conn, card_id) if own_point() is None else "",          # the owner 2026-11-28: always warned
             return_unagreed=orders.unagreed_return(conn, card) if own_point() is None else None,   # «Оформить возврат»: only with a reason

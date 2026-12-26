@@ -121,9 +121,76 @@ body.o2-card .order-chat .o2-cl-line .btn{height:40px}
 body.o2-card .order-chat .o2-cl-line .chat-photo-pick{height:40px;width:36px}
 body.o2-card .order-chat .chat-send-note{white-space:normal}
 body.o2-card .order-chat .o2-cl-none{text-align:center}
+/* the head of an order above the columns (the owner's mockup 2026-12-26, office2/_order_head.html): one line of facts, the next stage, «Ещё»; the
+   strip of the stages under it, each a button. The window keeps the tags, light too (a new order: its title) */
+body.o2-card .ohead{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);padding:var(--s-3) var(--s-4);border:1px solid var(--gray-200);border-radius:var(--r-md);background:var(--gray-0)}
+body.o2-card .ohead .o2c-head{padding:0;border:0;background:none}
+body.o2-card .ohead-title{margin:0;font-size:var(--fs-2xl);font-weight:700;line-height:1.2;color:var(--gray-900);white-space:nowrap}
+body.o2-card .ohead-title small{display:block;font-size:var(--fs-sm);font-weight:500;color:var(--gray-500)}
+body.o2-card .ohead-facts{display:flex;flex:1 1 0;min-width:0;gap:var(--s-4);margin:0}
+body.o2-card .ohead-facts>div{min-width:0;flex:0 1 auto}
+body.o2-card .ohead-facts dt{font-size:var(--fs-xs);color:var(--gray-500)}
+body.o2-card .ohead-facts dd{margin:0;font-size:var(--fs-md);color:var(--gray-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.o2-card .ohead-facts>div:has(.ohead-sum),body.o2-card .ohead-facts>div:has([data-stage-since]){flex:none}
+body.o2-card .ohead-facts .ohead-sum{font-weight:600;font-variant-numeric:tabular-nums}
+body.o2-card .ohead .owin-next{margin-left:auto;height:auto;min-height:36px;max-width:300px;white-space:normal;text-align:left;line-height:1.25}
+body.o2-card .ohead .owin-menu{margin-left:auto}
+body.o2-card .ohead .owin-next+.owin-menu{margin-left:0}
+body.o2-card .ohead .owin-menu>summary{min-height:36px;height:auto;padding:0 var(--s-3);font-size:var(--fs-md);color:var(--gray-700)}
+body.o2-card .ohead .owin-menu>summary:hover{color:var(--gray-900)}
+body.o2-card .ohead .menu>summary .i{transform:rotate(90deg);flex:none}
+body.o2-card .ohead-flow{flex:1 1 100%;min-width:0;display:flex;align-items:flex-start;gap:var(--s-1)}
+body.o2-card .ohead-steps{position:relative;flex:1 1 auto;min-width:0;display:flex;gap:var(--s-1);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
+body.o2-card .ohead-step{position:relative;flex:1 1 0;min-width:76px;display:flex;align-items:flex-start;justify-content:center;padding:10px 3px 6px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:var(--fs-xs);line-height:1.3;text-align:center;color:var(--gray-600)}
+body.o2-card .ohead-step::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;border-radius:2px;background:var(--gray-200)}
+body.o2-card .ohead-step>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+body.o2-card button.ohead-step,body.o2-card summary.ohead-step{cursor:pointer}
+body.o2-card :is(button,summary).ohead-step:hover{background:var(--gray-100);color:var(--gray-900)}
+body.o2-card :is(button,summary).ohead-step:focus-visible{outline:2px solid var(--primary-600);outline-offset:-2px}
+body.o2-card .ohead-step.is-done{color:var(--gray-700)}
+body.o2-card .ohead-step.is-done::before{background:var(--primary-300)}
+body.o2-card .ohead-step.is-current{color:var(--primary-700);font-weight:600}
+body.o2-card .ohead-step.is-current::before{background:var(--primary-600)}
+body.o2-card .ohead-step.is-stopped{color:var(--err-700);font-weight:600}
+body.o2-card .ohead-step.is-stopped::before{background:var(--err-600)}
+body.o2-card .ohead [aria-busy]{opacity:.6;pointer-events:none}
+body.o2-card .ohead-side{flex:0 0 auto}
+body.o2-card .ohead-side>summary{width:120px}
+body.o2-card .ohead-side>summary>span{display:block}
+body.o2-card .ohead-side>summary .i{vertical-align:-2px}
+body.o2-card .ohead-side .menu-list{max-width:min(300px,calc(100vw - 48px))}
+body.o2-card .ohead-side .menu-item{white-space:normal}
+body.o2-card .ohead-side .menu-item.is-current{font-weight:600;color:var(--primary-700);cursor:default}
+body.o2-card .ohead-mark{margin:0}
+body.o2-card .owin-head{background:none;padding:var(--s-4) var(--s-5) 0}
+body.o2-card .owin-head .entity-title{color:var(--gray-900)}
+body.o2-card .owin-head .owin-tags{margin-top:0}
+body.o2-card .owin-head .entity-head+.owin-tags{margin-top:var(--s-3)}
+body.o2-card .owin-tag{background:var(--gray-100);color:var(--gray-700)}
+body.o2-card .owin-tag-x{color:var(--gray-500)}
+body.o2-card .owin-tag-x:hover{color:var(--gray-900);background:var(--gray-200)}
+body.o2-card .owin-tagin{color:var(--gray-900);border-color:var(--gray-300)}
+body.o2-card .owin-tagin::placeholder{color:var(--gray-500)}
+@media (max-width:1239px) and (min-width:761px){body.o2-card .ohead-facts{order:1;flex:1 1 100%}body.o2-card .ohead-flow{order:2}}      /* a narrow window: the facts on a line of their own */
+@media (max-width:760px){                       /* a phone: the number and «Ещё», the client and the sum, the strip, the next stage across */
+  body.o2-card .ohead{gap:var(--s-1) var(--s-2);padding:var(--s-2) var(--s-3) var(--s-3)}
+  body.o2-card .ohead .o2c-back{width:44px;overflow:hidden;font-size:0;justify-content:center;margin-left:-12px}
+  body.o2-card .ohead .o2c-back .i{width:20px;height:20px}
+  body.o2-card .ohead-title{flex:1 1 0;min-width:0;white-space:normal;font-size:var(--fs-xl)}
+  body.o2-card .ohead-title small{display:inline-block;white-space:nowrap}
+  body.o2-card .ohead .owin-menu{order:1}
+  body.o2-card .ohead .owin-menu>summary{min-height:44px}
+  body.o2-card .ohead-facts{order:2;flex:1 1 100%;justify-content:space-between;align-items:baseline}
+  body.o2-card .ohead-facts dt,body.o2-card .ohead-more{display:none}
+  body.o2-card .ohead-flow{order:3;margin-top:var(--s-1)}
+  body.o2-card .ohead-steps{scrollbar-width:none}
+  body.o2-card .ohead-step{flex:0 0 auto;min-width:80px;max-width:132px;min-height:48px}
+  body.o2-card .ohead-side>summary{width:104px;min-height:48px}
+  body.o2-card .ohead .owin-menu-list{bottom:calc(64px + env(safe-area-inset-bottom));max-height:calc(100dvh - 212px)}      /* between «Ещё» and the bottom menu: covers neither */
+  body.o2-card .ohead .owin-next{order:4;flex:1 1 100%;max-width:none;min-height:44px;justify-content:center;text-align:center}
+}
 /* the window in a column: its own grid follows the column (container queries) */
 body.o2-card .o2c-scroll .owin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-body.o2-card .o2c-scroll .owin-stages{flex-wrap:wrap;overflow-x:visible}       /* every stage seen in a column: the strip wraps */
 @container (max-width:560px){
   body.o2-card .o2c-scroll .owin-grid{grid-template-columns:minmax(0,1fr)}
   body.o2-card .owin-add{flex-wrap:wrap}

@@ -1,0 +1,34 @@
+{# The head of an order in «Новый вид» (the owner's mockup 2026-12-26), above the three columns: the number, the client, the point, the sum, since
+   when the stage; the button of the next stage and «Ещё»; the strip of the stages. Every stage of the funnel (its settings, never a list
+   here) is a button of the window's form (form="ow-main"): one press saves the window and moves the order, no question — the server checks
+   what the stage needs (the owner 2026-12-26). The stages of «На ОТХ» and the return (orders.RETURN_STAGES) fold
+   into a list on the right. The page scrolls the strip to the current stage itself (office2.js). #}
+{% import "_order_head_ui.html" as oh with context %}
+{% from "_ui.html" import icon %}
+{% set ro = not can_post("order_save") %}{% set can_delete = can_post("order_delete") %}
+{% set flow = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "-" if c.intercity.on else "shipped")|list %}{# «Отправлен»: an order to another city only #}
+{% set ns = namespace(main=[], side=[]) %}
+{% for s in flow %}{% if s.code in side_stages %}{% set ns.side = ns.side + [s] %}{% else %}{% set ns.main = ns.main + [s] %}{% endif %}{% endfor %}
+{% set side_now = ns.side|selectattr("id", "equalto", c.stage_id)|first %}
+{% set moving = c.stage.kind in ("open", "won") %}
+{% macro step(s, cls) %}{% if s.id == c.stage_id %}<span class="{{ cls }} is-current" aria-current="step" title="{{ s.name }}"><span>{{ s.name }}</span></span>{% elif ro %}<span class="{{ cls }}{{ ' is-done' if moving and s.position < c.stage.position else '' }}" title="{{ s.name }}"><span>{{ s.name }}</span></span>{% else %}<button class="{{ cls }}{{ ' is-done' if moving and s.position < c.stage.position else '' }}" form="ow-main" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}" title="Перенести на этап «{{ s.name }}»"><span>{{ s.name }}</span></button>{% endif %}{% endmacro %}
+<section class="ohead" aria-label="Шапка заказа" data-order-head>
+{% if not ro %}<button class="sr-only" form="ow-main" tabindex="-1" aria-hidden="true">Сохранить</button>{% endif %}{# the first button of the form in the page is the one Enter presses: Enter in a field saves, it never moves the order #}
+<header class="o2c-head"><a class="o2c-back" href="/orders">{{ icon("arrow-left", "i-sm") }}Заказы</a></header>
+<h1 class="ohead-title" id="ow-title-kind">Заказ № {{ c.id }}{% if c.webmim_number %} <small>MIM {{ c.webmim_number }}</small>{% endif %}</h1>
+<dl class="ohead-facts">
+<div><dt>Клиент</dt><dd id="ow-title" title="{{ entity.title }}" data-head-fact="client_name">{{ entity.title }}</dd></div>
+<div class="ohead-more"><dt>Точка</dt><dd title="{{ c.point.name if c.point else "" }}" data-head-fact="point_id">{{ c.point.name if c.point else "Не выбрана" }}</dd></div>
+{% if c['items'] %}<div><dt>Итого</dt><dd class="ohead-sum" data-order-sum>{{ totals.sale|money }}</dd></div>{% endif %}
+<div class="ohead-more"><dt>На этапе</dt><dd data-stage-since>{% if not stage_day %}{{ days }} дн.{% elif stage_at %}с {{ stage_at|short_dt }}{% else %}с {{ stage_day|day }}{% endif %}</dd></div>
+</dl>
+{% if not ro %}{{ oh.next_button(out=true) }}{% endif %}
+{{ oh.more(ro, can_delete, out=true) }}
+<div class="ohead-flow">
+<div class="ohead-steps" role="group" aria-label="Этапы заказа{% if not ro %}: нажмите, чтобы сохранить окно и перенести заказ{% endif %}" data-steps>
+{% for s in ns.main %}{{ step(s, "ohead-step") }}{% endfor %}
+{% if not moving %}<span class="ohead-step is-stopped" aria-current="step" title="{{ c.stage.name }}"><span>{{ c.stage.name }}</span></span>{% endif %}</div>
+{% if ns.side %}<details class="menu ohead-side"><summary class="ohead-step{{ ' is-current' if side_now }}"{% if side_now %} aria-current="step"{% endif %} title="{% if side_now %}Этап «{{ side_now.name }}». {% endif %}{{ ns.side|map(attribute="name")|join(", ") }}"><span>{{ side_now.name if side_now else "ОТХ и возврат" }} {{ icon("chev", "i-sm") }}</span></summary>
+<div class="menu-list">{% for s in ns.side %}{{ step(s, "menu-item") }}{% endfor %}</div></details>{% endif %}
+</div>
+</section>

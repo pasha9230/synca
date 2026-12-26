@@ -1231,6 +1231,8 @@
             saved = value;
             try { var shown = JSON.parse(was.value); shown[field.name] = res.value; was.value = JSON.stringify(shown); } catch (e) { /* «Сохранить» takes all */ }
             show("сохранено", false);
+            var fact = document.querySelector('[data-head-fact="' + field.name + '"]');          // the head of the order names the client and the point
+            if (fact) fact.title = fact.textContent = field.tagName === "SELECT" ? field.options[field.selectedIndex].text : value.trim() || "Клиент без имени";
             if (isDate) return supplierRefresh(url.replace(/\/autosave$/, ""), show);
           })
           .catch(function () { if (isDate) supplierBusy(false); show("Не сохранено: проверьте соединение", true); })

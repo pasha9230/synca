@@ -82,8 +82,9 @@ def test_the_board_shows_the_date_on_the_order(w):
 
 def test_the_card_shows_the_date_next_to_the_status(w):
     text = page(w, "/orders/%d" % w["cid"])
-    if w["view"] == "new":                      # the stage once, in the strip, «с 04.11 10:00» (audit 14, the owner 08.11): no chip, no head line
-        assert re.search(r'class="owin-stage is-current"[^>]*>%s · с 04\.11 \d\d:\d\d</span>' % re.escape(w["name"]), text)
+    if w["view"] == "new":                      # the stage once, in the strip; «На этапе с 04.11 10:00» in the head (the owner's mockup 2026-12-26)
+        assert re.search(r'class="ohead-step is-current"[^>]*><span>%s</span></span>' % re.escape(w["name"]), text)
+        assert re.search(r"<dt>На этапе</dt><dd data-stage-since>с 04\.11 \d\d:\d\d</dd>", text)
         assert 'class="o2c-stage"' not in text and not re.search(r'<span class="badge badge--\w+">%s' % re.escape(w["name"]), text)
         return
     assert re.search(r'<span class="badge badge--\w+">%s 04\.11</span>' % re.escape(w["name"]), text)
@@ -93,7 +94,7 @@ def test_a_date_of_another_year_names_the_year(w):
     entered(w, "2025-12-31T10:00:00")
     assert "%s 31.12.2025" % w["name"] in list_row(page(w, "/orders?v=list"), w["cid"])
     if w["view"] == "new":
-        assert re.search(r"%s · с 31\.12\.2025" % re.escape(w["name"]), page(w, "/orders/%d" % w["cid"]))
+        assert re.search(r"data-stage-since>с 31\.12\.2025", page(w, "/orders/%d" % w["cid"]))
         return
     assert "%s 31.12.2025" % w["name"] in board_card(page(w, "/orders"), w["cid"])
     assert "%s 31.12.2025</span>" % w["name"] in page(w, "/orders/%d" % w["cid"])
@@ -107,7 +108,7 @@ def test_an_order_with_no_moment_shows_the_status_without_a_date(w, value):
     assert "data-stage-date" not in board_card(page(w, "/orders"), w["cid"])
     text = page(w, "/orders/%d" % w["cid"])
     if w["view"] == "new":                      # no moment: the days, as before
-        assert re.search(r'class="owin-stage is-current"[^>]*>%s · 0 дн\.</span>' % re.escape(w["name"]), text)
+        assert "data-stage-since>0 дн.</dd>" in text
         return
     assert re.search(r'<span class="badge badge--\w+">%s</span>' % re.escape(w["name"]), text)
 
@@ -115,7 +116,11 @@ def test_an_order_with_no_moment_shows_the_status_without_a_date(w, value):
 def test_the_card_shows_the_tyres_sum_under_the_clients_name_the_same_as_in_the_money_part(w):
     add_item(w)
     text = page(w, "/orders/%d" % w["cid"]).replace("\xa0", " ")
-    head = re.search(r'id="ow-title"[^>]*>Анна</h1><div class="entity-under">Итого <b data-order-sum>([^<]+)</b></div>', text)
+    if w["view"] == "new":                      # beside the client's name, in the one line of the head (2026-12-26)
+        assert 'id="ow-title" title="Анна"' in text
+        head = re.search(r'<dt>Итого</dt><dd class="ohead-sum" data-order-sum>([^<]+)</dd>', text)
+    else:
+        head = re.search(r'id="ow-title"[^>]*>Анна</h1><div class="entity-under">Итого <b data-order-sum>([^<]+)</b></div>', text)
     assert head and head.group(1).startswith("20 000")
     assert ('<p class="ocard-sum">Итого <b>%s</b>' % head.group(1) in text) == (w["view"] == "old")   # «Новый вид»: no «Продажа и расчёты» (the owner 08.11)
     assert "Итого: <b>%s</b>" % head.group(1) in text                 # the line under the positions: the same number, the same word

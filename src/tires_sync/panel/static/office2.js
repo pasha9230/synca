@@ -132,6 +132,17 @@
     apply();
   }
 
+  // 2a) The head of the order: the strip of the stages shows the current one (the strip moves, never the page); a press of the head shows
+  //     at once that it went (its buttons stand outside of the window's form, app.js marks only those inside); «Назад» frees them
+  var steps = document.querySelector("[data-steps]"), now = steps && steps.querySelector("[aria-current]");
+  if (now) steps.scrollLeft = now.offsetLeft - (steps.clientWidth - now.offsetWidth) / 2;
+  else if (steps && document.querySelector(".ohead-side .is-current")) steps.scrollLeft = steps.scrollWidth;      // «На ОТХ»: its list is next to the end
+  var headButtons = function () { return document.querySelectorAll('[data-order-head] button[form="ow-main"]'); };
+  document.addEventListener("submit", function (e) {
+    if (e.target.id === "ow-main" && !e.defaultPrevented) headButtons().forEach(function (b) { b.setAttribute("aria-busy", "true"); });
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) headButtons().forEach(function (b) { b.removeAttribute("aria-busy"); }); });
+
   // 3) The card's «Лента»: Все / Заметки / Этапы / Чат / Система
   var tabs = document.querySelector("[data-feed-tabs]"), feed = document.querySelector("[data-feed]");
   if (tabs && feed) {
