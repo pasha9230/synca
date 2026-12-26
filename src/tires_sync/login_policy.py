@@ -90,6 +90,13 @@ def history(conn, limit: int = 5) -> List[dict]:
     return [{"at": r[0], "author": r[1], "text": told(json.loads(r[2] or "{}"))} for r in rows]
 
 
+def refusal_text(minutes: int) -> str:
+    """The one answer of the sign-in page to every refusal over a limit: which limit it was is not said."""
+    one, few = minutes % 10 == 1 and minutes % 100 != 11, minutes % 10 in (2, 3, 4) and minutes % 100 not in (12, 13, 14)
+    return "Слишком много попыток. Подождите %d %s или войдите с устройства, с которого уже входили." % (
+        minutes, "минуту" if one else "минуты" if few else "минут")
+
+
 def idle_text(days: int) -> str:
     """What the sign-in page says to a person whose session was over by itself."""
     one, few = days % 10 == 1 and days % 100 != 11, days % 10 in (2, 3, 4) and days % 100 not in (12, 13, 14)

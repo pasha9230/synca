@@ -38,11 +38,16 @@
   window.addEventListener("scroll", function () { if (mark && nearBottom()) hideMark(); }, {passive: true});
 
   function pull() {
-    if (!live || busy || document.hidden) return Promise.resolve();
+    if (window.tiresSignedOut) clearInterval(timer);                        // the sign-in is over: no more looks until the page is loaded again
+    if (!live || busy || document.hidden || window.tiresSignedOut) return Promise.resolve();
     busy = true;
     var stay = nearBottom();
     return fetch("/team/" + id + "/messages?after=" + last + "&seen=1", {credentials: "same-origin", headers: {"Accept": "application/json"}})
-      .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+      .then(function (r) {
+        if (r.redirected) { window.tiresSignedOut = true; clearInterval(timer); }
+        if (!r.ok || r.redirected) throw new Error(r.status);
+        return r.json();
+      })
       .then(function (data) {
         if (data.last && data.last > last) {
           var empty = list.querySelector("[data-no-msgs]");
@@ -60,7 +65,7 @@
       .catch(function () { /* no connection: the next look tries again */ })
       .then(function () { busy = false; });
   }
-  setInterval(pull, EVERY);
+  var timer = setInterval(pull, EVERY);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pull(); });
 
   var form = box.querySelector("[data-team-send]");

@@ -9,7 +9,7 @@ from __future__ import annotations
 from flask import abort, flash, jsonify, redirect, render_template, request
 
 from .. import order_call, order_notify, tasks, users
-from .common import author, can, current_user, get_conn, login_required, own_point, safe_path
+from .common import author, can, current_user, get_conn, hide_purchase, login_required, own_point, safe_path
 from .routes_alerts import may_take
 from .routes_design import office_page, point_page
 from .routes_orders import local_iso
@@ -127,7 +127,7 @@ def register(app) -> None:
         for t in found:
             t["late"] = t["due_at"] < now[:16]
             t["assignee_name"] = users.person_name(conn, t["assignee"], _main(app))
-        return found
+        return hide_purchase(found)
 
     def task_people() -> list:
         conn = get_conn()
@@ -193,6 +193,7 @@ def register(app) -> None:
         site = site_api.callbacks_of_tasks(conn, [t["id"] for t in rows]) if not point else {}
         for t in rows:
             t["site"] = site.get(t["id"])
+        hide_purchase(rows)
         names = {}
         own = set(tasks.point_managers(conn, own_point())) if point else set()
         for t in rows:

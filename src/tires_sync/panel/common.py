@@ -145,14 +145,25 @@ def _known_address(conn, login: str) -> bool:
         "SELECT DISTINCT ip FROM panel_login_log WHERE login = ? AND ok = 1 AND at >= ? AND ip != ''", (login, since)).fetchall())
 
 
-DEVICE = "tires_device"        # the cookie of a known device: the logins signed in from this browser, signed; no session and no sign-in
+DEVICE = "tires_device"        # the cookie of a known device: marks of the logins signed in from this browser, signed; no session and no sign-in
 
 
 def _device_box():
     return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="tires-device")
 
 
-def _device_logins() -> list:
+def _device_mark(login: str) -> str:
+    """A login in that cookie: only its HMAC — whoever reads the cookie of a shared computer learns no login."""
+    key = current_app.config["SECRET_KEY"]
+    return hmac.new(key.encode("utf-8") if isinstance(key, str) else key, ("tires-device-login:" + login).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _known_device(login: str) -> bool:
+    mark = _device_mark(login)
+    return any([hmac.compare_digest(mark.encode(), x.encode("utf-8")) for x in _device_marks()])         # a list: every one is compared
+
+
+def _device_marks() -> list:
     try:
         found = _device_box().loads(request.cookies.get(DEVICE, ""), max_age=login_policy.DEVICE_DAYS * 86400)
     except BadData:
@@ -162,8 +173,8 @@ def _device_logins() -> list:
 
 def remember_device(response, login: str):
     """After a good sign-in: this browser is a known device of the login (and of the few before it: a shared computer of a point)."""
-    key = _login_key(login)
-    value = _device_box().dumps([key] + [x for x in _device_logins() if x != key][:4])
+    mark = _device_mark(_login_key(login))
+    value = _device_box().dumps([mark] + [x for x in _device_marks() if x != mark][:4])
     response.set_cookie(DEVICE, value, max_age=login_policy.DEVICE_DAYS * 86400, httponly=True, samesite="Lax",
                         secure=bool(current_app.config.get("SESSION_COOKIE_SECURE")))
     return response
@@ -180,7 +191,7 @@ def login_blocked(conn, login: str = "", inside: bool = False) -> bool:
     limits, since, key, here = _policy(conn), _login_since(conn), _login_key(login), client_key()
     if store.count_login_failures(conn, here, since, key) >= limits["pair"] or store.count_login_failures(conn, here, since) >= limits["address"]:
         return True
-    if not key or inside or store.count_login_failures(conn, None, since, key) < limits["login"] or key in _device_logins() \
+    if not key or inside or store.count_login_failures(conn, None, since, key) < limits["login"] or _known_device(key) \
             or _known_address(conn, key):
         return False
     g.login_try = store.claim_login_try(conn, here, now_iso(), key, since)
@@ -941,7 +952,8 @@ def _enter(user: dict, key: str) -> bool:
         point = acting_point(conn, user["real_role"], session.get(key))
         if point is None:
             return False
-        user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], perms=roles.as_point(perms, conn),
+        user.update(role="point", point_id=point["id"], as_point=point["id"], as_point_name=point["name"], own_money=users.has_right(perms, "money"),
+                    perms=roles.as_point(perms, conn),
                     acting="point", acting_name=point["name"])
         g.team_as_point = {login: point["id"]}           # «Сообщения» (team_chat._acting_point): that point's chats, no admin
         return True
@@ -1062,6 +1074,29 @@ def own_point():
     """The point a manager of a point is limited to; None for everybody else."""
     user = current_user()
     return user["point_id"] if user["role"] == "point" else None
+
+
+def hide_purchase(rows) -> list:
+    """The rows (tasks, events of the calendar) for who may not see the purchase: the panel's own task «WebMIM: нужно сверить» without its
+    sums; any other task, a person's above all, as it is."""
+    if sees("purchase"):
+        return rows
+    from .. import alert_tasks
+    from . import texts
+    for row in rows:
+        if alert_tasks.names_purchase(row):
+            row["note"] = texts.without_sums(row.get("note"), ("purchase",))
+    return rows
+
+
+def point_income_open(conn) -> bool:
+    """The sums of «Доход» of a point are shown: to the point while the owner's switch is on; to the office with the right «деньги» — in
+    «Работать как точка» too: the mode never shows a person the money closed to them under their own name."""
+    from ..order_report import income_shown
+    user = current_user()
+    if own_point() is None:
+        return has_right("money")
+    return income_shown(conn) and (user["as_point"] is None or bool(user.get("own_money")))
 
 
 def _card_point(card_id):

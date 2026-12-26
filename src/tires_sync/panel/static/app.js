@@ -6,7 +6,7 @@
   // Вход завершён, пока страница была открыта: сервер отвечает переходом на /login. Тогда так и сказать, а не «проверьте соединение»
   var SIGNED_OUT = "Вход завершён: обновите страницу и войдите снова.";
   function signedIn(r) {
-    if (r.redirected && /\/login(\?|$)/.test(r.url || "")) { var gone = new Error("signed out"); gone.signedOut = true; throw gone; }
+    if (r.redirected && /\/login(\?|$)/.test(r.url || "")) { var gone = new Error("signed out"); gone.signedOut = window.tiresSignedOut = true; throw gone; }
     return r;
   }
   function whyNot(err, text) { return err && err.signedOut ? SIGNED_OUT : text; }
@@ -931,7 +931,14 @@
       var live = doc.getElementById("chats-live");
       if (live && !held) sig = box.dataset.sig = live.dataset.sig;           // held: the next poll asks again, the panel catches up once nothing is half typed
     }
+    function signedOut() {                           // no more questions to the server until the page is loaded again: the bar says to sign in
+      window.clearInterval(timer);
+      var bar = document.getElementById("chats-offline"), text = bar && bar.querySelector(".flash-text");
+      if (text) text.textContent = SIGNED_OUT;
+      offline(true);
+    }
     function ask() {
+      if (window.tiresSignedOut) { signedOut(); return; }
       if (busy || document.hidden) return;
       busy = true;
       var data = new FormData();
@@ -941,7 +948,7 @@
         .then(function (res) {                      // the bar hides only when the page is as fresh as the server: nothing new, or read and refilled
           if (!(res.sig && res.sig !== sig) && !stale()) { misses = 0; offline(false); return null; }
           return fetch(box.dataset.page || window.location.href, {credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})   // the order window reads its chat's page
-            .then(function (r) { if (!r.ok || r.redirected) throw new Error("page"); return r.text(); })
+            .then(function (r) { if (!signedIn(r).ok || r.redirected) throw new Error("page"); return r.text(); })
             .then(function (html) {
               misses = 0;                            // the connection is there: a page it cannot read is no «Нет связи»
               try { refill(new DOMParser().parseFromString(html, "text/html")); }
@@ -950,17 +957,13 @@
             });
         })
         .catch(function (err) {
+          if (err && err.signedOut) { signedOut(); return; }
           misses += 1;
-          if (err && err.signedOut) {                // no use to ask any more: the bar says to sign in
-            var bar = document.getElementById("chats-offline"), text = bar && bar.querySelector(".flash-text");
-            if (text) text.textContent = SIGNED_OUT;
-            misses = 2;
-          }
           if (misses >= 2) offline(true);
         })
         .then(function () { busy = false; });
     }
-    window.setInterval(ask, 15000);
+    var timer = window.setInterval(ask, 15000);
   })();
   document.addEventListener("click", function (e) {   // «В лист ожидания» in the head of a chat: the form «Клиент ждёт эту шину» opens where it stands (the owner 2026-11-09)
     var b = e.target.closest && e.target.closest("[data-chat-wait-open]"), box = document.getElementById("chat-wait");
@@ -1866,7 +1869,7 @@
       var data = new FormData();
       data.append("csrf", box.getAttribute("data-csrf"));
       fetch(url, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { if (r.redirected) return {signedOut: true}; if (!r.ok) throw new Error("answer"); return r.json(); })
+        .then(function (r) { if (r.redirected) { window.tiresSignedOut = true; return {signedOut: true}; } if (!r.ok) throw new Error("answer"); return r.json(); })
         .then(function (r) {
           if (r.signedOut) { stop("Вход завершён: обновите страницу и войдите снова."); return; }
           if (manual && !r.final && r.retry_in) { stop("Кабинет MIM только что спрашивали: повторить можно через " + r.retry_in + " с."); return; }

@@ -12,9 +12,9 @@
   }
   var over = false, OVER = "Вход завершён: обновите страницу и войдите снова";
   function load() {
-    over = false;
+    if (window.tiresSignedOut) { over = true; clearInterval(timer); return Promise.reject(new Error("signed out")); }    // until the page is loaded again
     return fetch("/alerts/feed", {credentials: "same-origin", headers: {"Accept": "application/json"}}).then(function (r) {
-      over = r.redirected;                                                     // an expired login answers with the login page
+      if (r.redirected) { over = window.tiresSignedOut = true; clearInterval(timer); }                                                     // an expired login answers with the login page
       if (!r.ok || r.redirected) throw new Error(r.status);
       return r.json();
     });
@@ -70,5 +70,5 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
   document.addEventListener("click", function (e) { if (!pop.hidden && !document.getElementById("bell").contains(e.target)) close(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(!pop.hidden); });
-  setInterval(function () { if (!document.hidden) refresh(!pop.hidden); }, 60000);
+  var timer = setInterval(function () { if (!document.hidden) refresh(!pop.hidden); }, 60000);
 })();

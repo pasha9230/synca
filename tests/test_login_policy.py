@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import pytest
+from itsdangerous import URLSafeTimedSerializer
 
 from panel_helpers import login, make_app, post
 from tires_sync import store, users, users_admin
@@ -134,6 +137,65 @@ def test_every_timer_of_the_scripts_asks_a_known_poll(world):
         assert not common.person_acts()
     notify = (STATIC / "notify.js").read_text(encoding="utf-8")
     assert common.AUTO_RELOAD + "=" in notify and notify.index("auto(true)") < notify.index("window.location.replace(url)")
+
+
+STOPS = r"""
+const fs = require("fs"), [file, before] = process.argv.slice(2), timers = {}, onDoc = {}, urls = [];
+let ids = 0;
+const el = (own) => new Proxy(Object.assign(function () {}, {own: own || {}}), {
+  get: (t, k) => k in t.own ? t.own[k] : k === "length" ? 0 : k === Symbol.iterator ? [][Symbol.iterator] : k === Symbol.toPrimitive ? () => "" : k === "forEach" ? () => {} :
+    k === "getAttribute" ? (n) => (t.own.attrs || {})[n] ?? null : k === "hasAttribute" ? (n) => n in (t.own.attrs || {}) : k === "querySelector" ? () => el() : k === "querySelectorAll" ? () => [] : el(),
+  set: (t, k, v) => { t.own[k] = v; return true; }, apply: () => el()});
+const page = {
+  "app.js": {id: {"chats-live": el({dataset: {sig: "1", csrf: "t"}}), "chats-offline": el({dataset: {}})}},
+  "bell.js": {id: {"bell-btn": el(), "bell-pop": el({hidden: true}), "bell-list": el(), "bell-badge": el(), "bell-close": el(), "bell": el()}},
+  "notify.js": {},
+  "team.js": {q: {"[data-team-chat]": el({attrs: {"data-team-chat": "1", "data-live": "1"}})}},
+  "messenger.js": {q: {".page [data-msgr], #mg-chat [data-msgr]": el({attrs: {"data-msgr": "/m"}}),
+    "[data-msgr-dock]": el({attrs: {"data-msgr-dock": "/m"}}), "[data-msgr-pop]": el({hidden: true})}},
+}[file.split(/[\\/]/).pop()];
+global.document = {addEventListener: (k, f) => (onDoc[k] = onDoc[k] || []).push(f), removeEventListener() {}, dispatchEvent() {}, querySelector: (s) => (page.q || {})[s] || null, querySelectorAll: () => [],
+  getElementById: (i) => (page.id || {})[i] || null, createElement: () => el(), body: el(), documentElement: el(), hidden: false, visibilityState: "visible", cookie: "", title: "", currentScript: null, hasFocus: () => true};
+global.window = global;
+Object.assign(global, {addEventListener() {}, removeEventListener() {}, location: {href: "https://panel.example/x", pathname: "/x", hash: ""}, matchMedia: () => ({matches: false, addEventListener() {}}), scrollTo() {},
+  localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}}, FormData: function () { this.append = () => {}; }, DOMParser: function () {},
+  MutationObserver: function () { return {observe() {}}; },
+  setInterval: (f) => { timers[++ids] = f; return ids; }, clearInterval: (i) => { delete timers[i]; }, setTimeout: () => 0, clearTimeout() {},
+  fetch: (url) => { urls.push(url); return Promise.resolve({ok: true, status: 200, redirected: true, url: "https://panel.example/login?out=1", json: () => Promise.reject(new Error("html")), text: () => Promise.resolve("")}); }});
+if (before) global.tiresSignedOut = true;
+try { eval(fs.readFileSync(file, "utf8")); } catch (e) { if (!/app\.js$/.test(file)) throw e; }
+const calm = () => new Promise((ok) => setImmediate(() => setImmediate(ok)));
+(async () => {
+  const had = Object.keys(timers).length;
+  await calm();
+  for (let i = 0; i < 5; i++) { for (const f of Object.values(timers)) { f(); await calm(); } }
+  (onDoc.visibilitychange || []).forEach((f) => f());
+  await calm();
+  console.log(JSON.stringify({had, left: Object.keys(timers).length, asked: urls.length}));
+})();
+"""
+
+
+@pytest.mark.parametrize("name", ["app.js", "bell.js", "messenger.js", "notify.js", "team.js"])
+def test_a_poll_stops_for_good_once_the_sign_in_is_over(tmp_path, name):
+    """Each question of a forgotten tab went on to /login, where nginx takes ten a minute from an address: the tabs kept people out."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    harness = tmp_path / "stops.js"
+    harness.write_text(STOPS, encoding="utf-8")
+
+    def run(*more):
+        done = subprocess.run([node, str(harness), str(STATIC / name), *more], capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr[-800:]
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    alone = run()
+    assert alone["had"] >= 1 and alone["asked"] == 1 and alone["left"] == 0         # asked once, told to sign in, silent
+    told = run("signed-out")
+    assert told["asked"] == 0                                                       # another script of the page has learned it already
+    if name != "messenger.js":
+        assert told["left"] == 0
 
 
 def test_the_page_of_a_point_reloading_itself_is_no_action(world):
@@ -304,7 +366,8 @@ def test_guessing_one_login_from_many_addresses_closes_it_for_strangers_only(wor
     first = sign(app, name, "неверный-пароль", address="203.0.113.200")[1]                # one try of a new address: read, wrong...
     again = sign(app, name, password, address="203.0.113.200")[1]                         # ...and no more, right or not, with the same words
     assert (first.status_code, again.status_code) == (429, 429)
-    assert "Слишком много попыток" in first.get_data(as_text=True) and "Слишком много попыток" in again.get_data(as_text=True)
+    words = "Слишком много попыток. Подождите 15 минут или войдите с устройства, с которого уже входили."
+    assert words in first.get_data(as_text=True) and words in again.get_data(as_text=True)
     assert sign(app, name, password, address="198.51.100.1")[1].status_code == 302
     clock[0] += timedelta(minutes=15, seconds=1)
     assert sign(app, name, password, address="203.0.113.200")[1].status_code == 302       # what was turned away does not prolong it
@@ -337,6 +400,8 @@ def test_a_known_device_signs_in_whatever_the_guessing(world):
     phone, page = sign(app, "anna", address="198.51.100.1")
     cookie = next(c for c in page.headers.getlist("Set-Cookie") if c.startswith("tires_device="))
     assert "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Max-Age=15552000" in cookie
+    marks = URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="tires-device").loads(cookie.split("=", 1)[1].split(";")[0])
+    assert len(marks) == 1 and re.fullmatch("[0-9a-f]{64}", marks[0])     # no login to read in it
     client, _page = sign(app, "boris", address="198.51.100.1", client=phone)            # a shared computer: both are known
     hour_of_guessing(app, clock, "anna")
     assert sign(app, "anna", "неверный-пароль", "192.0.2.9", client)[1].status_code == 401     # a slip of the finger...
