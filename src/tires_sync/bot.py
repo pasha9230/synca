@@ -335,7 +335,10 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
     text = " ".join(str(event.get("text") or "").split())[:TEXT_MAX]
     data = str(event.get("data") or "")[:64]
     phone = clients.normalize(event.get("phone") or "") if event.get("phone") else ""
-    shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "")
+    photo = str(event.get("photo") or "")[:300]
+    caption = " ".join(str(event.get("caption") or "").split())[:TEXT_MAX]
+    shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "") \
+        or (("[фото] " + caption).strip() if photo else "")
     note(conn, d["id"], "in", shown or "[сообщение без текста]", now)
     conn.commit()                                     # the message is kept whatever the answer does
     try:
@@ -345,6 +348,8 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
             out = _button(conn, d, data, now, load)
         elif text:
             out = _text(conn, d, text, now, load)
+        elif photo:
+            out = _photo(conn, d, photo, caption, now)
         else:
             out = [{"text": "Я понимаю только текст. " + HELP}]
     except Exception:
@@ -359,6 +364,18 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
     _save(conn, d, now)
     conn.commit()
     return d, out
+
+
+def _photo(conn, d, file_id: str, caption: str, now: str) -> List[Out]:
+    """A photo of the buyer (Telegram): to the manager as a question (bot_ask 'photo', with «Ответить») while «photos» and «ask» are on;
+    else as before — the bot reads text only."""
+    from . import bot_ask, bot_setup
+    d["state"].pop("ask", None)
+    order_id = int(d["state"].pop("ask_order", 0) or 0)
+    if not (bot_setup.on(conn, "photos") and bot_setup.on(conn, "ask")):
+        return [{"text": "Я понимаю только текст. " + HELP}]
+    bot_ask.queue(conn, d, (("По заказу №%d: " % order_id) if order_id else "") + caption, now, kind="photo", ref=order_id, file=file_id)
+    return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
 
 
 def _dress(conn, d, event, out: List[Out]) -> None:
@@ -571,6 +588,7 @@ def _text(conn, d, text, now, load) -> List[Out]:
     state = d["state"]
     missed = int(state.pop("miss", 0) or 0)
     asking = state.pop("ask", None)
+    asked_order = int(state.pop("ask_order", 0) or 0)          # «Мои заказы → Вопрос №…»: the question carries the order
     if bot_parse.is_hello(text):
         if _keeps_checkout(state, text, now):                # a greeting during a live checkout: it stays
             return _co_hello(conn, d)
@@ -594,7 +612,10 @@ def _text(conn, d, text, now, load) -> List[Out]:
     if command == "/adresa":
         return _addresses(conn)
     if asking and bot_setup.on(conn, "ask"):                 # after «Связаться» / two misses: this text is the question
-        bot_ask.queue(conn, d, text, now)
+        if asked_order:
+            bot_ask.queue(conn, d, "По заказу №%d: %s" % (asked_order, text), now, ref=asked_order)
+        else:
+            bot_ask.queue(conn, d, text, now)
         return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
     co = state.get("co") or {}
     step = co.get("step")
@@ -668,6 +689,7 @@ def _button(conn, d, data, now, load) -> List[Out]:
     from . import bot_order, bot_partner
     state = d["state"]
     state.pop("ask", None)
+    state.pop("ask_order", None)
     state.pop("miss", None)
     q = state.setdefault("q", {})
     code, _sep, value = data.partition(":")
@@ -691,12 +713,20 @@ def _button(conn, d, data, now, load) -> List[Out]:
         return bot_order.cancel(d)
     if code == "ok" and value:
         return bot_order.confirm(conn, d, value, _items(conn, load, now), now)
+    if code == "ed" and co.get("step") == "confirm":
+        return bot_order.edit(conn, d, value, _items(conn, load, now))
+    if code == "oq":
+        return bot_order.order_question(conn, d, value)
+    if code in ("ox", "oxy"):
+        return bot_order.cancel_ask(conn, d, value, code == "oxy", now)
+    if code == "oxn":
+        return bot_order.mine(conn, d)
     if code == "q" and co.get("step") in ("qty", "qty_other"):
         return bot_order.quantity(conn, d, value, _items(conn, load, now), now)
     if code == "p" and co.get("step") == "point":
-        return bot_order.pick_point(conn, d, value)
+        return bot_order.pick_point(conn, d, value, _items(conn, load, now))
     if code == "dl" and co.get("step") == "how" and value in ("pick", "ship"):
-        return bot_order.how(conn, d, value)
+        return bot_order.how(conn, d, value, _items(conn, load, now))
     if code == "z" and co.get("step") == "zone":
         return bot_order.pick_zone(conn, d, value, _items(conn, load, now))
     if code == "mt" and co.get("step") == "mount" and value in ("0", "1"):

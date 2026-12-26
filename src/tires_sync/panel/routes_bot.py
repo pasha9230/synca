@@ -106,7 +106,7 @@ def register(app) -> None:
     @app.route("/connections/bots/setup")
     @login_required
     def connections_bots_setup_page():
-        from .. import bot_setup, message_texts
+        from .. import bot_ask, bot_setup, message_texts
         conn = get_conn()
         zones = bot_setup.zones(conn)
         rows = [zones[i] if i < len(zones) else ("", "") for i in range(bot_setup.ZONES_MAX)]
@@ -115,7 +115,7 @@ def register(app) -> None:
             on=bot_setup.flags(conn), texts=bot_setup.TEXTS, values=bot_setup.texts(conn), zones=rows, text_max=bot_setup.TEXT_MAX,
             cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED), mount=bot_setup.mount_prices(conn), radii=bot_setup.MOUNT_RADII,
             consent_version=bot_setup.consent_version(conn), popular="\n".join(bot_setup.popular_sizes(conn)), phone=bot_setup.shop_phone(conn),
-            link=bot_setup.site_link(conn)))
+            link=bot_setup.site_link(conn), staff_warning=bot_ask.warning(conn, app.config.get("SECRET_BOX"))))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 

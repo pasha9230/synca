@@ -1713,6 +1713,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "bot_order", "cancel_told", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS bot_ask (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
                  "text TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0)")
+    # The owner 2026-12-26 (bot_ask.py): the same queue carries the new order and the partner's request of the bot (kind 'order' / 'lead', ref —
+    # the order or the request), the buyer's request to cancel an order ('cancel', ref — the order) and a photo of the buyer ('photo', file —
+    # Telegram's file_id); 'q' — a question as before. Откат: the code back; the columns stay unread.
+    _add_column(conn, "bot_ask", "kind", "TEXT NOT NULL DEFAULT 'q'")
+    _add_column(conn, "bot_ask", "ref", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "bot_ask", "file", "TEXT NOT NULL DEFAULT ''")
     # The contacts of the bot (bot_contacts.py, the owner 2026-12-25, variant Б): bot_consent — the consent a buyer gave with his number (the
     # dialog, when, the version of the consent's text, how: contact — the button, typed — written by hand); bot_tip — the dialogs told the
     # advice after the issue (once a dialog). Откат: the code back; the tables stay unread.

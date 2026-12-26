@@ -210,9 +210,28 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
         event["phone"] = str(contact["phone_number"])
         sender_id = (msg.get("from") or {}).get("id")      # the own number: contact.user_id == from.id (another's has another or none)
         event["contact_own"] = sender_id is not None and contact.get("user_id") is not None and str(contact["user_id"]) == str(sender_id)
+    elif isinstance(msg.get("photo"), list) and msg["photo"]:
+        best = photo_of(msg["photo"])                       # a photo of the buyer (bot.handle → bot_ask, the switch «photos»)
+        if best:
+            event["photo"] = best
+            event["caption"] = str(msg.get("caption") or "")
+        else:
+            event["text"] = ""
     else:
         event["text"] = str(msg.get("text") or "")
     return str(chat["id"]), event, ""
+
+
+PHOTO_PICK = 5 * 1024 * 1024        # the largest size of the photo not above this (the notifications' sendPhoto takes ≤ 10 MB)
+
+
+def photo_of(sizes: list) -> str:
+    """The file_id of the largest size of a photo (Telegram gives several) within PHOTO_PICK; '' — none."""
+    good = [p for p in sizes if isinstance(p, dict) and p.get("file_id") and int(p.get("file_size") or 0) <= PHOTO_PICK]
+    if not good:
+        return ""
+    best = max(good, key=lambda p: (int(p.get("width") or 0) * int(p.get("height") or 0), int(p.get("file_size") or 0)))
+    return str(best["file_id"])[:300]
 
 
 def _person(who) -> dict:

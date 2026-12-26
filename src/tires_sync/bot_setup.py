@@ -1,7 +1,7 @@
 """«Подключения → Боты → Ответы и заказ» (the owner 2026-12-25, the scenario of the bot): the switches of what the bot-seller does beyond the
 search and the order of 2026-12-10, the texts it answers with and the zones of delivery. The admin panel is the head: every text, sum and
 switch is here, the code keeps only the defaults (the words of the scenario). Every switch is OFF until the owner turns it on — then the bot
-behaves exactly as before.
+behaves exactly as before (but «staff», DEFAULT_ON).
 
 - faq — the answers without a manager (addresses and hours, payment, the term, delivery, mounting, warranty, the year of make); a discount,
   an instalment, a company, an invoice — «подскажет менеджер» (and the question goes to the manager when «ask» is on);
@@ -12,6 +12,11 @@ behaves exactly as before.
 - partners — /start partner: the request of a partner (B2B → Заявки), never in the menu.
 - contacts — the contacts «as in other bots» in Telegram (bot_contacts.py): the name of the profile, the own number by request_contact with
   the consent in the same step (kept with its version: consent_version, +1 at each change of its texts), a known buyer only confirms;
+- staff — the new order and the partner's request of the bot → the people of the bot's requests in Telegram with «Открыть в панели» (bot_ask;
+  the owner 2026-12-26: ON by default — a message to the staff, not to the buyers; the bell is there whatever the switch);
+- orders_more — «Мои заказы»: «Маршрут», «Вопрос по заказу», «Отменить» (only a request to the manager); «Изменить кол-во / точку» in the
+  summary of the order;
+- photos — a photo of the buyer (Telegram) → the manager as a question (bot_ask, with «Ответить»);
 - ahead — «на шаг впереди»: the price of a set (and «с монтажом» by mount_prices, only when set), «4 шт» first, the hours and «Маршрут»
   of the point, what is next after «Подтвердить», «на точке» with the route, the advice after the issue once, «Не знаю размер».
 
@@ -55,8 +60,20 @@ FLAGS: Tuple[Tuple[str, str, str], ...] = (
     ("cars", "Подбор по машине",
      "В каталоге кнопка «Подбор по машине»: марка → модель → заводские размеры. Список машин — «Машины и размеры» (ссылка ниже). "
      "Работает вместе с «Каталог и поиск»."),
+    ("staff", "Новый заказ и заявка партнёра — ответственному в Telegram",
+     "Ответственному за заявки бота (выбирается на странице «Боты») приходит сообщение в Telegram с кнопкой «Открыть в панели»; "
+     "колокольчик в панели — всегда. Нужен Telegram сотрудника в «Настройки → Уведомления». Включено по умолчанию: это сообщение "
+     "сотрудникам, не покупателям."),
+    ("orders_more", "«Мои заказы»: Маршрут, Вопрос по заказу, Отменить; «Изменить» в проверке заказа",
+     "Под активным заказом: «Маршрут» (карта точки), «Вопрос по заказу» (следующий текст — менеджеру с номером заказа; работает при "
+     "включённой передаче вопросов), «Отменить» — только просьба менеджеру, бот заказ не отменяет, повторно не передаётся. В проверке "
+     "заказа до «Подтвердить» — «Изменить кол-во» и «Изменить точку» (или «Изменить получение» при доставке), остальное сохраняется."),
+    ("photos", "Фото покупателя — менеджеру в Telegram",
+     "Фото (с подписью) из Telegram-бота уходит ответственному за заявки бота как вопрос, с кнопкой «Ответить». Работает при включённой "
+     "передаче вопросов менеджеру. В Max бот, как раньше, просит написать текстом."),
 )
 FLAG_KEYS = tuple(f[0] for f in FLAGS)
+DEFAULT_ON = frozenset({"staff"})             # the owner 2026-12-26: a message to the staff, not to the buyers — on until switched off
 GREETING_SCENARIO = ("Здравствуйте! Подберу шины из наличия и оформлю заказ. Напишите размер, например 205/55 R16 зима, или нажмите "
                      "«Подобрать шины».")
 TEXTS: Tuple[Tuple[str, str, str], ...] = (
@@ -112,6 +129,11 @@ TEXTS: Tuple[Tuple[str, str, str], ...] = (
      "Похоже на размер шины. Сейчас нужно количество — напишите число штук, например 4. Чтобы искать другой размер, нажмите «Отменить»."),
     ("points_head", "/adresa без «Частых вопросов»: заголовок списка точек", "Наши точки:"),
     ("points_none", "/adresa без «Частых вопросов»: точек нет", "Адреса подскажет менеджер. Нажмите «Позвоните мне»."),
+    ("order_ask", "«Мои заказы → Вопрос по заказу»: просьба написать вопрос",
+     "Напишите вопрос по заказу одним сообщением — передам менеджеру."),
+    ("cancel_sure", "«Мои заказы → Отменить»: переспросить", "Передать менеджеру просьбу отменить заказ?"),
+    ("cancel_done", "«Мои заказы → Отменить»: просьба передана", "Передал менеджеру."),
+    ("cancel_again", "«Мои заказы → Отменить»: просьба уже передана", "Эту просьбу я уже передал менеджеру."),
 )
 TEXT_KEYS = tuple(t[0] for t in TEXTS)
 DEFAULTS = {k: v for k, _l, v in TEXTS}
@@ -134,13 +156,13 @@ def _data(conn) -> dict:
 
 
 def on(conn, flag: str) -> bool:
-    """The switch; every one is off until the owner turns it on."""
-    return bool((_data(conn).get("on") or {}).get(flag))
+    """The switch; every one is off until the owner turns it on, but those of DEFAULT_ON (on until switched off)."""
+    return bool((_data(conn).get("on") or {}).get(flag, flag in DEFAULT_ON))
 
 
 def flags(conn) -> Dict[str, bool]:
     got = _data(conn).get("on") or {}
-    return {k: bool(got.get(k)) for k in FLAG_KEYS}
+    return {k: bool(got.get(k, k in DEFAULT_ON)) for k in FLAG_KEYS}
 
 
 def text(conn, key: str) -> str:
@@ -270,7 +292,7 @@ def save(conn, form, now: str, author: str) -> List[str]:
     if new_link and (not new_link.startswith("https://") or len(new_link) > LINK_MAX or " " in new_link):
         raise ValueError("Ссылка на заявку на сайте: адрес, начинающийся с https://.")
     changed, detail = [], {}
-    was_on = {k: bool((old.get("on") or {}).get(k)) for k in FLAG_KEYS}
+    was_on = flags(conn)
     for key, label, _hint in FLAGS:
         if was_on[key] != new_on[key]:
             changed.append(label)
