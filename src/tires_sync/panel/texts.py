@@ -698,6 +698,8 @@ _MORE_TEXTS = {
     "user_password": lambda d: ("Пользователь %s сменил свой пароль" if d.get("self") else "Пароль пользователя %s изменён") % _q(d.get("login")),
     "invite_created": lambda d: "Создано приглашение: %s, действует до %s" % (_role(d.get("role"), d.get("role_name")), _q(d.get("expires"))),
     "invite_revoked": lambda d: "Приглашение №%s отозвано" % _q(d.get("id")),
+    "links_revoked": lambda d: "Отозваны ссылки, выданные пользователем %s: приглашений %d, сбросов входа %d" % (
+        _q(d.get("login")), int(d.get("invites") or 0), int(d.get("resets") or 0)),
     "login_reset_created": lambda d: "Сброс входа выдан для %s, действует до %s" % (_q(d.get("login")), _q(d.get("expires"))),
     "login_reset_revoked": lambda d: "Сброс входа №%s для %s отозван" % (_q(d.get("id")), _q(d.get("login"))),
     "login_reset_used": lambda d: "Вход сброшен: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
