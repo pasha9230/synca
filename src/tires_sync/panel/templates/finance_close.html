@@ -20,7 +20,7 @@
 <form method="get" action="/finance/close#step-match" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-close-form>
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ w.start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ w.end }}"></label>
-<label class="field"><span class="label">Чистая по вашему расчёту, ₽</span><input class="input" name="mine" value="{{ mine }}" inputmode="decimal" placeholder="например 233 245" maxlength="40" data-close-mine></label>
+{% if not w.closed %}<label class="field"><span class="label">Чистая по вашему расчёту, ₽</span><input class="input" name="mine" value="{{ mine }}" inputmode="decimal" placeholder="например 233 245" maxlength="40" data-close-mine></label>{% endif %}
 <button class="btn btn--primary" style="min-height:44px">Проверить</button>
 </form>
 <section class="card" style="margin-bottom:var(--s-4)" data-close-steps><div class="card-body">
@@ -51,5 +51,6 @@
 {% if not w.ready %}<span class="small muted">Включится, когда все шаги будут с ✓.</span>{% else %}<span class="small muted">Отменить закрытие нельзя.</span>{% endif %}
 </form>{% endif %}
 </div></section>
-<p class="small muted"><a href="/finance/split?from={{ w.start }}&to={{ w.end }}">Подробный расчёт — «Деление прибыли»</a></p>
+{# a closed period: its saved count only — «Деление прибыли» by the dates would count it anew #}
+<p class="small muted">{% if w.closed %}<a href="/finance/split/period/{{ w.closed.id }}" data-close-detail>Подробный расчёт закрытого периода</a>{% else %}<a href="/finance/split?from={{ w.start }}&to={{ w.end }}" data-close-detail>Подробный расчёт — «Деление прибыли»</a>{% endif %}</p>
 {% endblock %}

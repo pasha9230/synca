@@ -76,7 +76,8 @@ def test_a_closed_period_shows_the_saved_numbers_and_no_cross(world, monkeypatch
         assert "data-close-button" not in html and "data-close-saved" in html and "уже закрыт" in html
         assert re.sub(r"\D", "", re.search(r"data-close-net>([^<]*)<", html).group(1)) == "%d" % round(saved["net"])
         assert re.sub(r"\D", "", re.search(r"data-close-points>([^<]*)<", html).group(1)) == "%d" % round(saved["points"])
-        assert "/finance/split/period/" in html
+        assert "/finance/split/period/" in html and "/finance/split?from=" not in html and "data-close-mine" not in html
+        assert re.search(r"data-close-sold>([^<]*)<", html).group(1).strip() == str(saved["sold"])
     again = close(client, "24100")                 # a hand-made POST: refused with its own words, still one period
     assert again.status_code == 302 and "closed=" not in again.headers["Location"] and len(fs.periods(conn)) == 1
     assert "уже закрыт" in client.get(again.headers["Location"]).get_data(as_text=True)
