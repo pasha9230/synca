@@ -318,6 +318,18 @@ def _cart_view(app, conn, login: str) -> dict:
             "pickup": shop_cart.pickup(conn, login), "need_address": shop_cart.NEED_ADDRESS}
 
 
+def _cart_bar(app, conn, login: str):
+    """«В корзине N шт · сумма» of the catalog: what of the cart can be bought now, at the client's own prices (as «Корзина» counts it);
+    None: nothing such. A failure only leaves the line out."""
+    try:
+        view = _cart_view(app, conn, login) if shop_cart.cart(conn, login) else None
+    except Exception:
+        current_app.logger.exception("the cart's line of the catalog failed")
+        return None
+    qty = sum(r["qty"] for r in view["rows"] if r["ok"]) if view else 0
+    return {"qty": qty, "total": view["total"]} if qty else None
+
+
 def _points(conn) -> list:
     """Our points a client picks up at (a point of the tests or of a B2B client never)."""
     from .. import b2b_methods
@@ -460,8 +472,8 @@ def register(app) -> None:
         conn, login = get_conn(), current_user()["login"]
         fview = cc.filters_view(conn, login)
         values = catalog(app, conn, login, "/shop", photos=True, cart=True, new=ui_new(), fview=fview)
-        if fview == 2:
-            g.shop_script = True                    # «Вид 2» updates the rows by itself: its own script of /static (the CSP lets only it)
+        g.shop_script = True        # our own files of /static only (the CSP): the quantity and the sum (shop_catalog.js), the rows of «Вид 2»
+        values["cart_bar"] = _cart_bar(app, conn, login)
         f = values["f"]                             # «Недавние» and «Колонки» of the client's own page only (never the owner's preview)
         recent = cc.remember_sizes(conn, login, cc.searched_sizes(f.widths, f.heights, f.diameters, f.sizes), now().isoformat(timespec="seconds"))
         here = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS]
@@ -538,7 +550,7 @@ def register(app) -> None:
             flash("В корзине: %d шт. %s." % (qty, shop_cart._client_name(found[0])), "ok")
         except shop_cart.CartError as err:
             flash(str(err), "error")
-        return redirect(back or "/shop")
+        return redirect((back or "/shop") + "#t-" + request.form["key"])          # back at the same tyre, not at the top of the page
 
     @app.route("/shop/cart")
     def shop_cart_page():

@@ -48,6 +48,10 @@
       var fresh = doc.querySelector(".shop-results"), old = document.querySelector(".shop-results");
       if (!fresh || !old) throw new Error("no rows");
       old.parentNode.replaceChild(document.importNode(fresh, true), old);
+      document.querySelectorAll("[data-ff-part]").forEach(function (part) {              // the chips and «Все фильтры (N)» of the line
+        var now = doc.querySelector('[data-ff-part="' + part.getAttribute("data-ff-part") + '"]');
+        if (now) part.innerHTML = now.innerHTML;
+      });
       history.replaceState(null, "", url);
     }).catch(function () { if (mine === seq) location.href = url; });
   }
@@ -68,7 +72,7 @@
       radio.addEventListener("change", function () {
         name = radio.value === "x" ? "xb" : "b";
         chips.querySelectorAll("input[type=hidden]").forEach(function (h) { h.name = name; });
-        now();
+        later();                                           // the block stays open: only the rows are asked anew
       });
     });
     var options = Array.prototype.slice.call(list.querySelectorAll("[role=option]"));
