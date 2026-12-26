@@ -5,7 +5,7 @@
 {% block title %}ДДС · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="ДДС — движение денег: сколько было, сколько пришло и ушло, сколько стало. Деньги клиентов и закупку у поставщика панель считает сама по продажам заказов («авто»); остальное — из «Журнала операций»; выплаты точкам — из раздела «Выплаты точкам». Поставщик — не наши деньги, а расчёт: долг или депозит. Видят только администратор и партнёр.">?</span></h1></div></header>
-{% set ftab, mtab = "money", "dds" %}{% include "_finance_tabs.html" %}
+{% set p_ok, z_ok, b_ok = shows("profit"), shows("purchase"), shows("bonus") %}{% set ftab, mtab = "money", "dds" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_dds_open") %}
 {% set q = "from=" ~ start ~ "&to=" ~ end ~ "&g=" ~ r.group %}
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="g" value="{{ r.group }}"><input type="hidden" name="v" value="{{ view }}">{% endset %}
@@ -27,10 +27,10 @@
 <div class="tiles tiles--row" style="margin-bottom:var(--s-4)" data-dds-tiles>
 <div class="tile"><span class="tile-label">Деньги на {{ start|day }}</span><span class="tile-value">{{ r.total.start|money }}</span><span class="tile-sub">у участников и точек</span></div>
 <div class="tile tile--ok"><span class="tile-label">Пришло</span><span class="tile-value">{{ r.total.in|money }}</span><span class="tile-sub">от клиентов {{ r.income|money }}</span></div>
-<div class="tile tile--err"><span class="tile-label">Ушло</span><span class="tile-value">{{ r.total.out|money }}</span><span class="tile-sub">поставщику {{ r.supplier_paid|money }} · прочее {{ (r.total.out - r.supplier_paid)|money }}</span></div>
+<div class="tile tile--err"><span class="tile-label">Ушло</span><span class="tile-value">{{ r.total.out|money }}</span>{% if z_ok %}<span class="tile-sub">поставщику {{ r.supplier_paid|money }} · прочее {{ (r.total.out - r.supplier_paid)|money }}</span>{% endif %}</div>
 <div class="tile tile--brand"><span class="tile-label">Деньги на {{ end|day }}</span><span class="tile-value" data-dds-total-end>{{ r.total.end|money }}</span><span class="tile-sub">{{ (r.total.end - r.total.start)|money_delta }} за период</span></div></div>
 {% if checks %}<section class="card" style="margin-bottom:var(--s-4)" data-dds-checks><div class="card-head"><h3>Проверить</h3><span class="sub">{{ checks|length }}</span></div><div class="card-body"><ul class="small" style="margin:0;padding-left:1.2em">
-{% for c in checks %}<li class="{{ 'text-err' if c.level == 'err' else '' }}" data-dds-check>{{ c.text }}{% if c.link %} <a href="{{ c.link }}">открыть</a>{% endif %}</li>{% endfor %}</ul></div></section>{% endif %}
+{% for c in checks %}<li class="{{ 'text-err' if c.level == 'err' else '' }}" data-dds-check>{{ c.text|seen_sums }}{% if c.link %} <a href="{{ c.link }}">открыть</a>{% endif %}</li>{% endfor %}</ul></div></section>{% endif %}
 <div class="grid-2" style="margin-bottom:var(--s-4)">
 <section class="card" data-dds-wallets><div class="card-head"><h3>Где лежат деньги</h3><span class="sub">на {{ end|day }}</span></div>
 <div class="card-body table-x"><table class="table"><thead><tr><th>Кошелёк</th><th>На начало</th><th>Пришло</th><th>Ушло</th><th>На конец</th></tr></thead><tbody>
@@ -38,31 +38,31 @@
 <tr class="strong"><td>Итого деньги</td><td>{{ r.total.start|money }}</td><td>{{ r.total.in|money }}</td><td>{{ r.total.out|money }}</td><td>{{ r.total.end|money }}</td></tr></tbody></table>
 <p class="small muted">Перемещения между кошельками (сдача наличных, «выдано на расходы», выплата участнику) видны по строкам, но «Итого» не меняют.</p></div></section>
 <div>
-<section class="card" style="margin-bottom:var(--s-4)" data-dds-supplier><div class="card-head"><h3>Поставщик</h3><span class="sub">не наши деньги — расчёт</span></div><div class="card-body table-x"><table class="table"><tbody>
+{% if z_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-dds-supplier><div class="card-head"><h3>Поставщик</h3><span class="sub">не наши деньги — расчёт</span></div><div class="card-body table-x"><table class="table"><tbody>
 <tr><td>{% if r.supplier.start < 0 %}Долг{% else %}Депозит{% endif %} на {{ start|day }}</td><td>{{ r.supplier.start|money }}</td></tr>
 <tr><td>Закупили (по проданным заказам) <span class="small muted">авто</span></td><td>{{ (0 - r.supplier.bought)|money_delta }}</td></tr>
 <tr><td>Оплатили <span class="small muted">вручную</span></td><td>{{ r.supplier.paid|money_delta }}</td></tr>
 {% if r.supplier.back %}<tr><td>Вернул поставщик</td><td>{{ (0 - r.supplier.back)|money_delta }}</td></tr>{% endif %}
 {% if r.supplier.typed %}<tr><td>Введён остаток</td><td>{{ r.supplier.typed|money_delta }}</td></tr>{% endif %}
 <tr class="strong"><td>{% if r.supplier.end < 0 %}Должны поставщику{% else %}Депозит у поставщика{% endif %} на {{ end|day }}</td><td data-dds-supplier-end>{{ r.supplier.end|money }}</td></tr></tbody></table>
-<p class="small muted">Оплата поставщику — «перевод» в журнале: из кошелька того, кто платил, в «Поставщик».</p></div></section>
+<p class="small muted">Оплата поставщику — «перевод» в журнале: из кошелька того, кто платил, в «Поставщик».</p></div></section>{% endif %}
 {% if expected %}<section class="card" data-dds-expected><div class="card-head"><h3>Ожидается</h3><span class="sub">панель уже знает</span></div><div class="card-body table-x"><table class="table"><tbody>
 <tr><td>От клиентов: заказы «На точке» ({{ expected.orders }})</td><td>{{ expected.clients|money_delta }}</td></tr>
 <tr><td>Точкам к выплате сейчас («Выплаты точкам»)</td><td>{% if expected.points is none %}не посчитано{% else %}{{ (0 - expected.points)|money_delta }}{% endif %}</td></tr>
-<tr><td>Поставщик ({% if expected.supplier < 0 %}долг{% else %}депозит{% endif %})</td><td>{{ expected.supplier|money_delta }}</td></tr>
-<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr>
+{% if z_ok %}<tr><td>Поставщик ({% if expected.supplier < 0 %}долг{% else %}депозит{% endif %})</td><td>{{ expected.supplier|money_delta }}</td></tr>
+<tr class="strong"><td>Деньги после всех расчётов</td><td>{{ expected.after|money }}</td></tr>{% endif %}
 {% if b2b_due %}<tr data-dds-b2b-due><td>Долг B2B-клиентов: ждут оплаты {{ b2b_due.count }} зак. <a href="/b2b#waiting">отметить оплату</a><div class="small muted">справочно, в итог выше не входит: оплата B2B попадает в ДДС днём отметки</div></td><td>{{ b2b_due.sum|money }}</td></tr>{% endif %}</tbody></table></div></section>{% endif %}
 </div></div>
 <section class="card" style="margin-bottom:var(--s-4)" data-dds-buckets><div class="card-head"><h3>Пришло и ушло {% if r.group == "month" %}по месяцам{% elif r.group == "week" %}по неделям{% else %}по дням{% endif %}</h3></div><div class="card-body table-x">
 {% if r.by_bucket %}{% set top = [r.by_bucket|map(attribute="income")|max, r.by_bucket|map(attribute="expense")|max, 1]|max %}<table class="table"><thead><tr><th>Период</th><th>Пришло</th><th>Ушло</th><th>Чистый поток</th><th>Перемещения</th></tr></thead><tbody>
 {% for b in r.by_bucket %}<tr><td>{{ b.name }}</td><td>{{ b.income|money }}<div style="height:6px;border-radius:3px;background:var(--ok-500);width:{{ (100 * b.income / top)|round(0) }}%;min-width:2px"></div></td><td>{{ b.expense|money }}<div style="height:6px;border-radius:3px;background:var(--err-500);width:{{ (100 * b.expense / top)|round(0) }}%;min-width:2px"></div></td><td>{{ b.net|money_delta }}</td><td>{{ b.transfer|money }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">За период движений нет.</p>{% endif %}</div></section>
-<section class="card" style="margin-bottom:var(--s-4)" data-dds-match id="dds-match"><div class="card-head"><h3>Сверка: прибыль ↔ деньги</h3><span class="help-q" tabindex="0" data-tip="Почему прибыль не равна приросту денег: чистая прибыль периода из «Раздела прибыли» против изменения денег (пришло − ушло). Разница раскладывается на понятные части.">?</span></div><div class="card-body">
+{% if p_ok and z_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-dds-match id="dds-match"><div class="card-head"><h3>Сверка: прибыль ↔ деньги</h3><span class="help-q" tabindex="0" data-tip="Почему прибыль не равна приросту денег: чистая прибыль периода из «Раздела прибыли» против изменения денег (пришло − ушло). Разница раскладывается на понятные части.">?</span></div><div class="card-body">
 {% set m = r.match %}{% if m.error %}<p class="text-err">{{ m.error }}</p>{% else %}
 <div class="table-x"><table class="table"><tbody><tr><td>Чистая прибыль периода (раздел прибыли)</td><td>{{ m.net|money }}</td></tr>
 <tr><td>Изменение денег: пришло {{ r.total.in|money }} − ушло {{ r.total.out|money }}</td><td>{{ m.flow|money }}</td></tr>
 <tr class="strong"><td>Разница</td><td data-dds-diff>{{ m.diff|money }}</td></tr>
 {% for l in m.lines %}<tr data-dds-line><td>{{ l.name }}<div class="small muted">{{ l.why }}</div></td><td>{{ l.amount|money_delta }}</td></tr>{% endfor %}
-{% if m.rest|abs >= 1 %}<tr class="text-err"><td>Не объяснено</td><td>{{ m.rest|money_delta }}</td></tr>{% endif %}</tbody></table></div>{% endif %}</div></section>
+{% if m.rest|abs >= 1 %}<tr class="text-err"><td>Не объяснено</td><td>{{ m.rest|money_delta }}</td></tr>{% endif %}</tbody></table></div>{% endif %}</div></section>{% endif %}
 
 {% elif view == "report" %}
 {% set rep = r.report %}

@@ -15,17 +15,17 @@
 
 <section class="card" id="points"><div class="card-head"><h3>Точки и деньги</h3></div><div class="card-body stack">
 <p class="small muted" style="margin:0">У каждой точки свои долг и лимит, уровень и скидка, бонусы, оплаты и заказы — как в её карточке. «Итого» — сумма по точкам.</p>
-<div class="table-x"><table class="table" data-points><thead><tr><th>Точка</th><th>Адрес</th><th class="num">Долг</th><th class="num">Лимит</th><th class="num">Осталось</th><th class="num">Баланс</th><th class="num">Бонусы</th><th>Уровень</th><th class="num">Заказов в месяце</th><th>Статус</th>{% if rw %}<th></th>{% endif %}</tr></thead><tbody>
+<div class="table-x"><table class="table" data-points><thead><tr><th>Точка</th><th>Адрес</th>{% if has_right("money") %}<th class="num">Долг</th><th class="num">Лимит</th><th class="num">Осталось</th><th class="num">Баланс</th><th class="num">Бонусы</th>{% endif %}<th>Уровень</th><th class="num">Заказов в месяце</th><th>Статус</th>{% if rw %}<th></th>{% endif %}</tr></thead><tbody>
 {% for p in points %}{% set r = money.rows[p.login] %}<tr data-point="{{ p.login }}"{% if p.status == "off" %} class="muted"{% endif %}>
 <td><a href="/b2b/c/{{ p.login }}"><b>{{ p.name }}</b></a><br><span class="small muted">{{ p.login }}{% if p.phone %} · {{ p.phone|phone }}{% endif %}</span></td>
 <td class="small">{{ p.address or "—" }}{% if p.addresses > 1 %} <span class="muted">(ещё {{ p.addresses - 1 }})</span>{% endif %} <a class="small" href="/b2b/c/{{ p.login }}/addresses">адреса</a></td>
-<td class="num">{% if r.debt > 0 %}<a href="/b2b/c/{{ p.login }}/money"><b>{{ r.debt|money }}</b></a>{% else %}0{% endif %}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.left|money }}</td>
-<td class="num">{{ r.balance|money }}</td><td class="num">{{ r.bonus|money }}</td><td class="small">{% if r.level %}{{ r.level.name }} <span class="muted">−{{ "%g"|format(r.level.pct) }} %</span>{% else %}—{% endif %}</td>
+{% if has_right("money") %}<td class="num">{% if r.debt > 0 %}<a href="/b2b/c/{{ p.login }}/money"><b>{{ r.debt|money }}</b></a>{% else %}0{% endif %}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.left|money }}</td>
+<td class="num">{{ r.balance|money }}</td><td class="num">{{ r.bonus|money }}</td>{% endif %}<td class="small">{% if r.level %}{{ r.level.name }} <span class="muted">−{{ "%g"|format(r.level.pct) }} %</span>{% else %}—{% endif %}</td>
 <td class="num">{{ r.orders }}</td><td class="small">{{ statuses[p.status] }}</td>
 {% if rw %}<td><form method="post" action="/b2b/company/{{ comp.id }}/leave"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="point" value="{{ p.login }}"><button class="btn btn--link-gray btn--sm" title="Точка станет отдельным клиентом; её деньги не меняются">Убрать из компании</button></form></td>{% endif %}</tr>
-{% else %}<tr><td colspan="{{ 11 if rw else 10 }}" class="muted">Точек пока нет: перенесите существующего клиента или создайте новую точку.</td></tr>{% endfor %}
-{% if points %}{% set t = money.total %}<tr data-total><td colspan="2"><b>Итого по компании</b></td><td class="num"><b>{{ t.debt|money }}</b></td><td class="num"><b>{{ t.limit|money }}</b></td><td class="num"><b>{{ t.left|money }}</b></td>
-<td class="num"><b>{{ t.balance|money }}</b></td><td class="num"><b>{{ t.bonus|money }}</b></td><td></td><td class="num"><b>{{ t.orders }}</b></td><td></td>{% if rw %}<td></td>{% endif %}</tr>{% endif %}
+{% else %}<tr><td colspan="{{ (11 if rw else 10) - (0 if has_right("money") else 5) }}" class="muted">Точек пока нет: перенесите существующего клиента или создайте новую точку.</td></tr>{% endfor %}
+{% if points %}{% set t = money.total %}<tr data-total><td colspan="2"><b>Итого по компании</b></td>{% if has_right("money") %}<td class="num"><b>{{ t.debt|money }}</b></td><td class="num"><b>{{ t.limit|money }}</b></td><td class="num"><b>{{ t.left|money }}</b></td>
+<td class="num"><b>{{ t.balance|money }}</b></td><td class="num"><b>{{ t.bonus|money }}</b></td>{% endif %}<td></td><td class="num"><b>{{ t.orders }}</b></td><td></td>{% if rw %}<td></td>{% endif %}</tr>{% endif %}
 </tbody></table></div>
 {% if rw %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <form method="post" action="/b2b/company/{{ comp.id }}/join" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">

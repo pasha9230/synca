@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from flask import abort, flash, redirect, render_template, request
 
 from .. import ads_spend, ads_tree, users, user_prefs
-from .common import current_user, get_conn, local_today, login_required, now_iso, safe_path
+from .common import current_user, get_conn, local_today, login_required, now_iso, safe_path, shows
 
 PERIOD_NAMES = {7: "7 дней", 30: "30 дней", 90: "90 дней"}
 FILTER_NAMES = {"": "Все объявления", "sales": "Только с продажами", "spend": "Только с расходами"}
@@ -20,6 +20,7 @@ REASON_NAMES = {ads_spend.NO_CHAT: "у заказа нет чата Авито �
                 ads_spend.NO_FEED: "чат или звонок аккаунта без фида", ads_spend.CALL_NO_ITEM: "звонок без объявления, аккаунт без фида",
                 ads_spend.MANUAL: "продажа вручную"}
 PATH = "/economics/ads"
+PROFIT_COLUMNS = ("margin", "profit", "romi")        # with «Видеть прибыль» off: neither the columns nor a sort by them
 
 
 def address(p: int, g, s: str, d: str, f: str, start: str = "", end: str = "", a=None, b: str = "", q: str = "") -> str:
@@ -72,6 +73,8 @@ def register(app) -> None:
         else:
             levels = ads_tree.saved_levels(conn, login)
         sort = request.args.get("s", "")
+        if sort in PROFIT_COLUMNS and not shows("profit"):
+            sort = ""
         desc = request.args.get("d", "") != "asc"
         if any(k in request.args for k in ("f", "a", "b", "flt")):           # «Фильтры» chosen: kept for the next visit
             chosen = {"f": request.args.get("f", ""), "a": request.args.get("a", ""), "b": request.args.get("b", "")}
@@ -120,7 +123,9 @@ def register(app) -> None:
         conn, login = get_conn(), current_user()["login"]
         data, explicit, saved, start_raw, end_raw = _ads_data(conn, login)
         hidden = set(ads_tree.hidden_columns(conn, login))
-        shown = [c for c in ads_tree.COLUMNS if c[0] not in hidden and c[0] in data["filled"] | {"spend"}]
+        profit = shows("profit")
+        columns = [c for c in ads_tree.COLUMNS if profit or c[0] not in PROFIT_COLUMNS]
+        shown = [c for c in columns if c[0] not in hidden and c[0] in data["filled"] | {"spend"}]
         state = {"p": data["days"], "g": data["levels"], "s": data["sort"], "d": "" if data["desc"] else "asc", "f": data["only"], "start": start_raw if explicit or saved else "", "end": end_raw if explicit or saved else "",
                  "a": data["account"] or "", "b": data["brand"], "q": data["query"]}
 
@@ -129,10 +134,11 @@ def register(app) -> None:
 
         grouping = next((k for k, (_, lv) in GROUPINGS.items() if tuple(data["levels"]) == lv), "")
         return render_template("ads_analytics.html", data=data, periods=PERIOD_NAMES, filters=FILTER_NAMES, reasons=REASON_NAMES,
-                               levels=ads_tree.LEVELS, columns=ads_tree.COLUMNS, shown=shown, hidden=hidden, url=url,
+                               levels=ads_tree.LEVELS, columns=columns, shown=shown, hidden=hidden, url=url,
                                here=url(), no_data=ads_tree.NO_DATA, today=local_today().isoformat(), groupings=GROUPINGS, grouping=grouping,
                                good_up=ads_tree.GOOD_UP, chart={"series": data["series"], "brands": [
-                                   {"name": b["name"], "spend": b["m"]["spend"], "pieces": b["m"]["pieces"], "profit": b["m"]["profit"]}
+                                   dict({"name": b["name"], "spend": b["m"]["spend"], "pieces": b["m"]["pieces"]},
+                                        **({"profit": b["m"]["profit"]} if profit else {}))
                                    for b in data["brands"]]},
                                xport=_xport(state))
 
@@ -143,6 +149,9 @@ def register(app) -> None:
         perms = current_user()["perms"]
         if users.level(perms, "analytics") < users.VIEW or not users.has_right(perms, "money"):     # one's own setting of a page one sees
             abort(403)
-        ads_tree.save_columns(get_conn(), current_user()["login"], request.form.getlist("show"), now_iso())
+        conn, login, show = get_conn(), current_user()["login"], request.form.getlist("show")
+        if not shows("profit"):                                     # not offered in the form: the choice of before stays
+            show = [k for k in show if k not in PROFIT_COLUMNS] + [k for k in PROFIT_COLUMNS if k not in ads_tree.hidden_columns(conn, login)]
+        ads_tree.save_columns(conn, login, show, now_iso())
         back = safe_path(request.form.get("back", ""))
         return redirect(back if back.startswith(PATH) else PATH)

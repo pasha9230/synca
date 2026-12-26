@@ -95,7 +95,7 @@
           datasets: [
             { label: "Расход", data: data.brands.map(function (b) { return b.spend; }), backgroundColor: s1 },
             { label: "Прибыль после рекламы", data: data.brands.map(function (b) { return b.profit; }), backgroundColor: s2 }
-          ]
+          ].filter(function (ds, i) { return i === 0 || data.brands.some(function (b) { return b.profit !== undefined; }); })
         },
         options: {
           indexAxis: "y", maintainAspectRatio: false,

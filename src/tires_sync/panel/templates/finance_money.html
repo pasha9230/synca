@@ -18,7 +18,7 @@
 <div class="money-tiles" data-money-tiles>
 <div class="money-tile is-main"><div class="small muted">В кассе</div><div class="v" data-kassa-after>{{ kassa.after|money }}</div><div class="small muted">{% if kassa.card %}из них на карте держателя {{ kassa.card|money }} · {% endif %}на {{ start|day }} было {{ kassa.before|money }}</div></div>
 <div class="money-tile is-debt"><div class="small muted">Должны кассе</div><div class="v" data-owed-total>{{ owed_total|money }}</div><div class="small muted">точки {{ owed.point|money }} · люди {{ owed.person|money }} · B2B {{ owed.b2b|money }} (на сегодня)</div></div>
-<div class="money-tile"><div class="small muted">Поставщик</div><div class="v">{% if supplier.prepay_on %}{{ supplier.prepay|money }}{% else %}{{ (-supplier.oth)|money }}{% endif %}</div><div class="small muted">{% if supplier.prepay_on %}предоплата у поставщика · {% endif %}долг за ОТХ {{ supplier.oth|money }}</div></div>
+{% if shows("purchase") %}<div class="money-tile"><div class="small muted">Поставщик</div><div class="v">{% if supplier.prepay_on %}{{ supplier.prepay|money }}{% else %}{{ (-supplier.oth)|money }}{% endif %}</div><div class="small muted">{% if supplier.prepay_on %}предоплата у поставщика · {% endif %}долг за ОТХ {{ supplier.oth|money }}</div></div>{% endif %}
 <div class="money-tile"><div class="small muted">Вернуть расходы</div><div class="v">{{ back_total|money }}</div><div class="small muted">{% if back %}платили из своих: {% for p in back %}{{ p.name }} {{ p.back|money }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}никто не платил из своих{% endif %}</div></div>
 </div>
 
@@ -89,19 +89,19 @@
 </tbody></table></div><p class="small muted">Сколько точке положено — в разделе «Выплаты точкам» (ставки, бонусы, KPI).</p></div>
 </section>
 
-<section class="card" data-money-supplier>
+{% if shows("purchase") %}<section class="card" data-money-supplier>
 <div class="card-body"><h2>Поставщик</h2>
 <p>Долг за ОТХ: <b>{{ supplier.oth|money }}</b> — продали шины с ОТХ на {{ supplier.oth_cost|money }}, оплатили («Оплата поставщику за ОТХ») {{ supplier.oth_paid|money }}.</p>
 {% if supplier.prepay_on %}<p>Предоплата у поставщика: <b>{{ supplier.prepay|money }}</b>. Сверяйте с остатком в кабинете поставщика.</p>{% else %}<p class="small muted">Предоплата поставщику не считается (включается в настройках денег ниже).</p>{% endif %}
-</div></section>
+</div></section>{% endif %}
 
-<section class="card" data-money-back>
+{% if shows("profit") %}<section class="card" data-money-back>
 <div class="card-body row" style="justify-content:space-between;flex-wrap:wrap"><h2>Если делить прибыль сейчас</h2><a href="/finance/split?from={{ start }}&to={{ end }}">Деление прибыли ↗</a></div>
 <div class="card-body" style="padding-top:0">{% if split_problems %}<p class="small" data-split-problems>Посчитано не полностью: {{ split_problems|join(" ") }}</p>{% endif %}{% if people %}<div class="table-x"><table class="table"><thead><tr><th>Кто</th><th class="num">Доля</th><th class="num">+ вернуть</th><th class="num">− на руках</th><th class="num">Итог</th></tr></thead><tbody>
 {% for p in people %}<tr><td>{{ p.name }}</td><td class="num">{{ p.share|money }}</td><td class="num">{{ p.back|money }}</td><td class="num">{{ p.hand|money }}</td><td class="num">{{ p.result|money }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="muted">Деление прибыли за этот период не посчитать — откройте «Деление прибыли».</p>{% endif %}
 <p class="small muted">Доли считает «Деление прибыли» как сейчас. Здесь — только чем рассчитаются: принятое на карту и не сданное зачитывается, расходы из своих — возвращаются.</p></div>
-</section>
+</section>{% endif %}
 </div>
 </div>
 

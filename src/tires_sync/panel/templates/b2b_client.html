@@ -20,7 +20,7 @@
 {% if key == "issues" %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
 <label class="field{% if error_field == 'fee' %} is-err{% endif %}"><span class="label">Вознаграждение, ₽ за выданную шину</span><input class="input" name="fee" inputmode="decimal" size="8" value="{{ ('%.2f'|format(methods.fee)).replace('.00', '') if methods.fee else '' }}" placeholder="не задано"></label>
 <p class="small muted" style="margin:0;flex:1;min-width:220px">Пусто — ничего не начисляется. Начисляется как у наших точек: один раз за заказ, когда шины выданы клиенту или возвращены. Новая сумма действует с сегодняшнего дня.{% if methods.point_id %} Точка клиента: <a href="/points/payouts?p={{ methods.point_id }}">«{{ methods.point_name }}»</a> — выбирайте её в заказах, которые везём к нему.{% endif %}</p></div>
-{% if partner_cash %}<p style="margin:0" data-partner-cash>Наличные за выдачу: партнёр должен <b>{{ partner_cash.due|money }}</b> · <a href="/b2b/c/{{ login }}/money#cash-due">Отметить «Получено»</a></p>{% endif %}{% endif %}
+{% if partner_cash and has_right("money") %}<p style="margin:0" data-partner-cash>Наличные за выдачу: партнёр должен <b>{{ partner_cash.due|money }}</b> · <a href="/b2b/c/{{ login }}/money#cash-due">Отметить «Получено»</a></p>{% endif %}{% endif %}
 </div>{% endfor %}
 {% if mw %}<div><button class="btn btn--primary">Сохранить</button></div></form>{% else %}</fieldset>{% endif %}
 </div></section>
@@ -33,12 +33,12 @@
 <p class="small muted" style="margin:0">Рекомендованная цена в каталоге клиента = его цена + {{ '%g'|format(pr.rec_pct) }} % («B2B → Настройки»).</p>
 </div></section>
 
-<section class="card" style="margin-top:var(--s-4)" id="limit"><div class="card-head"><h3>Лимит долга</h3></div><div class="card-body stack" data-client-limit>
+{% if has_right("money") %}<section class="card" style="margin-top:var(--s-4)" id="limit"><div class="card-head"><h3>Лимит долга</h3></div><div class="card-body stack" data-client-limit>
 <p style="margin:0">Лимит: <b data-limit-sum>{{ limit.sum|money }}</b> <span class="small muted" data-limit-kind>({% if limit.manual %}свой{% else %}по уровню «{% for t in tiers if t.code == limit.level %}{{ t.name }}{% endfor %}» из «<a href="/b2b/settings#credit">B2B → Настройки</a>»{% endif %})</span>{% if not credit.on %} · <span class="small muted">лимит выключен в «B2B → Настройки»: заказы не останавливаются</span>{% endif %}. Долг и оплаты — во вкладке «<a href="/b2b/c/{{ login }}/money">Оплаты</a>».</p>
 {% if can_post("b2b_money_limit") %}<form method="post" action="/b2b/c/{{ login }}/money/limit" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="main">
 <label class="field"><span class="label">Свой лимит, ₽ (пусто — по уровню)</span><input class="input" name="limit" inputmode="numeric" size="10" value="{{ limit.sum if limit.manual else '' }}"></label>
 <button class="btn btn--secondary">Сохранить лимит</button></form>{% endif %}
-</div></section>
+</div></section>{% endif %}
 
 <section class="card" style="margin-top:var(--s-4)" id="status"><div class="card-head"><h3>Статус и вход</h3></div><div class="card-body stack">
 <p style="margin:0">Логин: <b>{{ login }}</b> · сейчас <b>{{ statuses[card.status] }}</b> — {{ status_hints[card.status] }}.</p>

@@ -171,7 +171,7 @@ PLACES: Tuple[Place, ...] = (
           ("Пункт выдачи B2B",)),
     Place("b2b_referrals", "page", "Передачи клиентов B2B", "/b2b/referrals", "Продажи → B2B → Передачи", "sales", lambda: can("users"),
           "передаёт клиентов бонус за клиента"),
-    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Деньги и отчёты → Отчёты", "money", lambda: can("users"),
+    Place("b2b_analytics", "page", "Аналитика B2B", "/b2b/analytics", "Деньги и отчёты → Отчёты", "money", lambda: can("users") and has_right("money"),
           "отчёт b2b продажи клиентов"),
     Place("shares", "page", "Ссылки для клиентов", "/shares", "Продажи", "sales", lambda: can("chats"),
           "ссылка подборка поделиться отправить клиенту"),

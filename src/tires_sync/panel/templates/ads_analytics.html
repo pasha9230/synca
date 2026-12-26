@@ -78,7 +78,7 @@
 <div class="dash-kpi" data-kpi="cpa"><div class="dash-kpi-lbl">Реклама на 1 проданную шину</div><div class="dash-kpi-val">{% if t.m.cpa is none %}—{% else %}{{ t.m.cpa|money }}{% endif %}</div><div class="dash-kpi-sub"><span></span>{{ kdelta("cpa") }}</div>
 {% set fin = finance_brief(data.since, data.until) %}{% if fin and fin.accounts %}<div class="dash-kpi-sub" data-finance-brief><span>Авито на 1 шину по «Разделу прибыли»: {% for name, a in fin.accounts.items() %}{{ name }} — <b>{{ a.avito_per_tyre|money }}</b>{{ "; " if not loop.last }}{% endfor %}{% if fin.avito_per_tyre is not none %}; всего {{ fin.avito_per_tyre|money }}{% endif %} · <a href="/dashboard?p=custom&from={{ data.since }}&to={{ data.until }}">Дашборд</a></span></div>{% endif %}</div>
 <div class="dash-kpi" data-kpi="drr"><div class="dash-kpi-lbl">ДРР</div><div class="dash-kpi-val">{% if t.m.drr is none %}—{% else %}{{ t.m.drr|pct }} %{% endif %}</div><div class="dash-kpi-sub"><span>выручка {{ t.m.revenue|money }}</span>{{ kdelta("drr") }}</div></div>
-<div class="dash-kpi" data-kpi="profit"><div class="dash-kpi-lbl">Прибыль после рекламы</div><div class="dash-kpi-val{% if t.m.profit < 0 %} ads-neg{% endif %}">{{ t.m.profit|money }}</div><div class="dash-kpi-sub"><span>маржа {{ t.m.margin|money }}</span>{{ kdelta("profit") }}</div></div>
+{% if shows("profit") %}<div class="dash-kpi" data-kpi="profit"><div class="dash-kpi-lbl">Прибыль после рекламы</div><div class="dash-kpi-val{% if t.m.profit < 0 %} ads-neg{% endif %}">{{ t.m.profit|money }}</div><div class="dash-kpi-sub"><span>маржа {{ t.m.margin|money }}</span>{{ kdelta("profit") }}</div></div>{% endif %}
 <div class="dash-kpi" data-kpi="contacts"><div class="dash-kpi-lbl">Контакты</div><div class="dash-kpi-val">{{ '{:,}'.format(t.m.contacts)|replace(',', ' ') }}</div><div class="dash-kpi-sub"><span>цена {% if t.m.cpl is none %}—{% else %}{{ t.m.cpl|money }}{% endif %}</span>{{ kdelta("contacts") }}</div></div>
 </section>
 
@@ -104,12 +104,12 @@
 <div class="dash-box"><canvas id="ads-trend" role="img" aria-label="График расхода и продаж"></canvas></div>
 <div class="dash-table table-x"><table class="table small"><thead><tr><th>День</th><th class="num">Расход</th><th class="num">Продано шин</th></tr></thead><tbody>
 {% for d in data.series %}<tr><td>{{ d.day[8:10] }}.{{ d.day[5:7] }}</td><td class="num">{{ d.spend|money }}</td><td class="num">{{ d.pieces }}</td></tr>{% endfor %}</tbody></table></div></section>
-<section class="dash-card c5" data-chart-card="brands"><div class="dash-card-head"><div><h3>Куда уходит реклама и что приносит<span class="help-q" tabindex="0" data-tip="Бренды по расходу (первые {{ data.brands|length }}): сколько ушло на рекламу и сколько осталось после неё (маржа − расход).">?</span></h3><div class="dash-hint">Бренды по расходу</div></div>
+<section class="dash-card c5" data-chart-card="brands"><div class="dash-card-head"><div><h3>Куда уходит реклама и что приносит<span class="help-q" tabindex="0" data-tip="Бренды по расходу (первые {{ data.brands|length }}): сколько ушло на рекламу{% if shows("profit") %} и сколько осталось после неё (маржа − расход){% endif %}.">?</span></h3><div class="dash-hint">Бренды по расходу</div></div>
 <div class="dash-tools">{% if xport %}{{ export_button(xport["brands"], cls="dash-tbl") }}{% endif %}<button class="dash-tbl" type="button" data-ads-table aria-pressed="false">Таблица</button></div></div>
-{% if data.brands %}<div class="dash-legend"><span><i class="s1"></i>Расход</span><span><i class="s2"></i>Прибыль после рекламы</span></div>
-<div class="dash-box"><canvas id="ads-brands" role="img" aria-label="Расход и прибыль по брендам"></canvas></div>
-<div class="dash-table table-x"><table class="table small"><thead><tr><th>Бренд</th><th class="num">Расход</th><th class="num">Продано шин</th><th class="num">На шину</th><th class="num">Прибыль после рекламы</th></tr></thead><tbody>
-{% for b in data.brands %}<tr><td>{{ b.name }}</td><td class="num">{{ b.m.spend|money }}</td><td class="num">{{ b.m.pieces }}</td><td class="num">{% if b.m.cpa is none %}—{% else %}{{ b.m.cpa|money }}{% endif %}</td><td class="num">{{ value("profit", b.m) }}</td></tr>{% endfor %}</tbody></table></div>
+{% if data.brands %}<div class="dash-legend"><span><i class="s1"></i>Расход</span>{% if shows("profit") %}<span><i class="s2"></i>Прибыль после рекламы</span>{% endif %}</div>
+<div class="dash-box"><canvas id="ads-brands" role="img" aria-label="Расход{% if shows("profit") %} и прибыль{% endif %} по брендам"></canvas></div>
+<div class="dash-table table-x"><table class="table small"><thead><tr><th>Бренд</th><th class="num">Расход</th><th class="num">Продано шин</th><th class="num">На шину</th>{% if shows("profit") %}<th class="num">Прибыль после рекламы</th>{% endif %}</tr></thead><tbody>
+{% for b in data.brands %}<tr><td>{{ b.name }}</td><td class="num">{{ b.m.spend|money }}</td><td class="num">{{ b.m.pieces }}</td><td class="num">{% if b.m.cpa is none %}—{% else %}{{ b.m.cpa|money }}{% endif %}</td>{% if shows("profit") %}<td class="num">{{ value("profit", b.m) }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="dash-empty">Нет расходов и продаж за период</p>{% endif %}</section>
 <section class="dash-card c12" data-ads-eaters><div class="dash-card-head"><div><h3>Расход есть, продаж нет<span class="help-q" tabindex="0" data-tip="Объявления, за которые Авито взяло деньги за период, а продаж по ним не было. Первые {{ data.eaters|length }} по расходу.">?</span></h3>
 <div class="dash-hint">Что сделать: проверить цену, фото и наличие; снизить цену просмотра или снять с продвижения</div></div></div>
@@ -155,7 +155,7 @@
 {% else %}
 <div class="empty"><p>За период нет расходов и продаж по объявлениям{% if data.query or data.account or data.brand %} с выбранными фильтрами{% endif %}.</p></div>
 {% endif %}
-<p class="small muted ads-pad" data-ads-none><b>Без объявления:</b> {{ data.none.count }} заказов и продаж, {{ data.none.pieces }} шт., выручка {{ data.none.revenue|money }}, маржа {{ data.none.margin|money }} — не связаны с объявлением через чат или звонок.{% for key, n in data.none.reasons.items() if n %} {{ reasons[key]|capitalize }}: {{ n }}.{% endfor %}</p>
+<p class="small muted ads-pad" data-ads-none><b>Без объявления:</b> {{ data.none.count }} заказов и продаж, {{ data.none.pieces }} шт., выручка {{ data.none.revenue|money }}{% if shows("profit") %}, маржа {{ data.none.margin|money }}{% endif %} — не связаны с объявлением через чат или звонок.{% for key, n in data.none.reasons.items() if n %} {{ reasons[key]|capitalize }}: {{ n }}.{% endfor %}</p>
 </section>
 <div hidden id="ads-data" data-json='{{ chart|tojson }}'></div>{# no inline script tag (CSP, test_review3_fixes); tojson escapes the quote, <, > and & #}
 {% endif %}

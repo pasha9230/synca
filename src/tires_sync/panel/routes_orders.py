@@ -649,8 +649,9 @@ FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "de
 
 
 def _b2b_due(conn, flags: dict) -> dict:
-    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»)."""
-    if not flags.get("b2bdue"):
+    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»).
+    The sums are the right «money»'s: without it the filter keeps its orders, the block is not there."""
+    if not flags.get("b2bdue") or not has_right("money"):
         return {}
     from .. import b2b_money
     from .. import b2b_cash
@@ -1259,7 +1260,8 @@ def register(app) -> None:
         if not request.args.get("xf"):                                   # an old address «Скачать CSV»: byte for byte the CSV of before
             if not export_view.allowed(spec):
                 abort(403)
-            resp = app.response_class(order_report.export_csv(report, labels), mimetype="text/csv")
+            seen = {f.key for f in export_view.chosen(spec, {})}
+            resp = app.response_class(order_report.export_csv(report, labels, seen), mimetype="text/csv")
             resp.headers["Content-Disposition"] = 'attachment; filename="orders-report-%s_%s.csv"' % (start, end)
             resp.headers["Cache-Control"] = "no-store"
             return resp
