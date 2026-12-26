@@ -156,8 +156,8 @@ def parse(conn, channel: str, settings, offers, form, all_channels: Iterable[str
     if mass:
         picked = set(form.getlist("pick"))
         targets = {b for b in picked if b in table and form.get("del|" + b) != "1"}
-        if form.get("mass_new") == "1":
-            targets |= set(added)
+        if form.get("mass_new") == "1":                 # «и добавляемым»: the ticked ones and the rows «новый, не сохранён» (2026-12-25)
+            targets |= set(added) | {b for b in table if b not in mine and form.get("del|" + b) != "1"}
         if not targets:
             raise ValueError("«Задать наценку выбранным»: отметьте бренды в таблице (или добавляемые бренды с галочкой «и добавляемым»).")
         for brand in sorted(targets):

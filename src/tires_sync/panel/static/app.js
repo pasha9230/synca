@@ -476,41 +476,15 @@
   // 7) Фото в чат: браузер уменьшает снимок до 1600 px (JPEG) до отправки, иначе фото с телефона не пройдёт по размеру запроса (1 МБ).
   //    Форма ответа одна: текст уходит вместе с фото тем же запросом (сервер шлёт сначала фото, потом текст); без фото форма уходит как обычно.
   //    Если браузер фото не открыл (например, HEIC не в Safari), небольшой файл уходит как есть, большой не отправляется.
-  var PHOTO_SIDE = 1600, PHOTO_RAW_MAX = 900 * 1024;
+  //    Само уменьшение — photo-shrink.js (общее с чеками водителя и ДДС).
+  var photoShrink = (window.tiresPhoto && window.tiresPhoto.shrink) || function () { return Promise.reject(new Error("photo-shrink.js not loaded")); };   // the file did not load: a small photo goes as it is
+  var PHOTO_RAW_MAX = (window.tiresPhoto && window.tiresPhoto.rawMax) || 900 * 1024;
   var photoNote = function (form, text) {
     var note = form.querySelector("[data-photo-note]");
     if (note) { note.textContent = text; note.classList.add("text-err"); }
     clearTimeout(form.sendWatch); form.sendWatch = null;                 // the send is over: the watch of part 7d must not overwrite this note
     delete form.dataset.sent;
     form.querySelectorAll("button").forEach(function (b) { b.removeAttribute("aria-busy"); });
-  };
-  var photoShrink = function (file) {
-    return new Promise(function (resolve, reject) {
-      // the photo is read as a data: address: the policy of the panel allows images from data: but not from blob:, so a blob: picture never opened
-      var reader = new FileReader(), img = new Image();
-      img.onload = function () {
-        var scale = Math.min(1, PHOTO_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-        var canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-        var ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        var encode = function (quality) {                                // a very detailed photo is encoded again, coarser, until it fits the request
-          canvas.toBlob(function (blob) {
-            if (!blob) { reject(new Error("toBlob")); return; }
-            if (blob.size > PHOTO_RAW_MAX && quality > 0.5) { encode(quality - 0.15); return; }
-            resolve(blob);
-          }, "image/jpeg", quality);
-        };
-        encode(0.85);
-      };
-      img.onerror = function () { reject(new Error("decode")); };
-      reader.onload = function () { img.src = reader.result; };
-      reader.onerror = function () { reject(new Error("read")); };
-      reader.readAsDataURL(file);
-    });
   };
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -2030,4 +2004,11 @@
     });
     sync();
   });
+
+  // «Вы изменили данные после проверки» (common.changed_after_check, 2026-12-25): the window «было → станет» with the warning is brought
+  // into view; the page itself keeps its place.
+  (function () {
+    var reseen = document.querySelector("[data-reseen]");
+    if (reseen && reseen.scrollIntoView) reseen.scrollIntoView({block: "nearest"});
+  })();
 })();

@@ -35,7 +35,7 @@ UTC_AUDIT = frozenset({
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",
     "connection_config", "daily_summary",
     "description_template_set", "economics_params", "feed_now_refused", "feed_now_started", "feed_update_failed", "feed_updated_manually",
-    "invite_created", "invite_revoked", "login", "login_failed", "login_reset_created", "login_reset_revoked", "login_reset_used",
+    "invite_created", "invite_revoked", "links_revoked", "login", "login_failed", "login_reset_created", "login_reset_revoked", "login_reset_used",
     "main_display_name", "mapping_confirm", "market_switch", "market_token", "match_not_pair", "match_not_pair_undo", "match_pair_forget",
     "match_pair_unforget", "message_template_changed", "message_template_switched", "notice", "old_model_name", "oth_manual",
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "stock_own_module", "stock_place_added", "stock_move", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "health_fail", "health_ok", "settings_cancel",

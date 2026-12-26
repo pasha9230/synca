@@ -21,6 +21,7 @@
 {% macro window(what) %}
 {% if preview %}<section class="card" id="was-will" data-was-will style="border:2px solid var(--primary-500)"><div class="card-head"><h3>{{ name }}: проверьте перед сохранением</h3></div>
 <div class="card-body stack">
+{% if preview.changed_after %}{% include "_changed_after.html" %}{% endif %}
 {% if preview.error %}<p class="small">{{ preview.error }}</p>{% else %}
 <div class="grid-2 small">
 <div>{{ "На сайте позиций" if is_site else ("Позиций в файле" if extra else ("Позиций у клиентов (без их условий)" if is_b2b else "Объявлений")) }}: <b>{{ preview.before }}</b> → <b>{{ preview.after }}</b></div>
@@ -39,7 +40,7 @@
 {% for l in preview.sections %}<tr><td>{{ l.label }}</td><td>{{ l.was }}</td><td><b>{{ l.will }}</b></td></tr>{% endfor %}
 </tbody></table></div><p class="small muted">Диски: сколько проходят выбор канала, наценки и минимальный остаток; точное число объявлений решит цикл фида.</p>{% endif %}
 {% if preview.big %}<label class="check" data-ack><input type="checkbox" name="ack" value="1"> <b>{% if preview.gone == "?" %}Понимаю: {{ "с сайта" if is_site else ("с канала" if extra else "с аккаунта") }} снимутся позиции выключенных значений (сколько — не посчитано){% else %}Понимаю: {{ "с сайта" if is_site else ("с канала" if extra else "с аккаунта") }} снимется {{ preview.gone }} {{ plural(preview.gone, "позиция", "позиции", "позиций") }}{% endif %}</b></label>{% endif %}
-<p class="small muted">Применится: в ближайший цикл фида{% if what == "terms" %} (условия — с даты «Действует с»){% endif %}. Id объявлений, адреса и телефоны не меняются. Запись в «Историю».</p>
+<p class="small muted">Применится: {% if is_site %}на сайте — сразу после сохранения, по последней выгрузке поставщика{% else %}в ближайший цикл фида{% endif %}{% if what == "terms" %} (условия — с даты «Действует с»){% endif %}. Id объявлений, адреса и телефоны не меняются. Запись в «Историю».</p>
 <input type="hidden" name="seen" value="{{ seen }}">
 </div>
 <div class="card-foot"><a class="btn btn--secondary" href="/settings/channels/{{ key }}?tab={{ what }}">Отмена</a><button class="btn btn--primary" name="do" value="save">Сохранить</button></div></section>

@@ -446,7 +446,8 @@ SECTION_OF.update(connections_site_page="setup", connections_site="setup", conne
 # «Чаты → Бот» — «Чаты» of the office (routes_bot refuses a point), an answer by hand — the right «send».
 SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
                   connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
-                  connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats")
+                  connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats",
+                  connections_bots_setup_page="setup", connections_bots_setup="setup")
 SECTION_OF.update(finance_dash_export="analytics", ads_analytics_export="analytics", points_payouts_export="analytics")   # «Выгрузить» (export_any): as their pages
 SECTION_OF.update(points_analytics_export="analytics", economics_export="analytics", economics_funnel_export="analytics",
                   analytics_export=SECTION_OF.get("analytics_page", "home"))      # «Выгрузить» of «Аналитика» (2026-12-16): as their pages
@@ -487,7 +488,7 @@ SECTION_OF.update(connections_account_price_push="setup")       # «Цены с�
 NEEDS.update(connections_account_price_push="publish")
 NEEDS.update(connections_bots="connections", connections_bots_tg_token="connections", connections_bots_tg_on="connections",
              connections_bots_tg_off="connections", connections_bots_tg_route="connections", connections_bots_tg_check="connections", connections_bots_max_token="connections", connections_bots_max_on="connections",
-             connections_bots_max_off="connections", chats_bot_send="send")
+             connections_bots_max_off="connections", chats_bot_send="send", connections_bots_setup="connections")
 NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
 NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",
              orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
@@ -1069,3 +1070,10 @@ def check_access():
     if export and not users.has_right(perms, export):
         abort(403)
     return None
+
+
+def changed_after_check(form, seen: str) -> bool:
+    """«Сохранить» pressed in a window «было → станет» whose form was changed after «Проверить» (its `seen` no longer matches the
+    values sent): nothing may be written — the window is shown again with the warning (the partial _changed_after.html, the owner
+    2026-12-25: «ничего не сохраняется» — the window used to come back silently)."""
+    return form.get("do") == "save" and bool(form.get("seen")) and form.get("seen") != seen

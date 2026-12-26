@@ -13,7 +13,11 @@ a person who may still write in «Чаты» (active, the office, «Чаты: м
 number of its order, never a price nor another dialog. Only the text is taken (a photo or a file — in the panel).
 
 When: the news go out in the hours of the answers (messenger.settings, 10–18 by default); the messages written outside wait for the start
-(one notification per dialog, «и ещё N»). Switched off by «Настройки чата → Уведомлять в Telegram». Nothing here raises to its caller."""
+(one notification per dialog, «и ещё N»). Switched off by «Настройки чата → Уведомлять в Telegram». Nothing here raises to its caller.
+
+The questions of the buyers of the bot-seller (bot_ask.py, the switch «ask» of «Подключения → Боты → Ответы и заказ») ride the same rows:
+msgr_tg / msgr_tg_wait keep their dialog as a negative chat id (-bot_dialog.id), the button is «botq:<dialog>»; the answer goes to the buyer
+in the bot (bot_ask.answer). They work while that switch is on, whatever «Уведомлять в Telegram» of the chats says."""
 from __future__ import annotations
 
 import json
@@ -225,27 +229,39 @@ def _answer_to(conn, tg_chat: str, chat_id: int, login: str, text: str, now: str
 def take(conn, box, update: dict, now: str, http: Transport = urllib_transport, token: str = "") -> bool:
     """One update of the bot: True — it was an answer to a dialog (or its button), taken here; False — not ours."""
     try:
-        return _take(conn, update, now, http, token or _token(conn, box))
+        return _take(conn, update, now, http, token or _token(conn, box), box)
     except Exception as err:                                # noqa: BLE001 - never raises
         conn.rollback()
         print("предупреждение: ответ из Telegram в чат точки не принят (%s)" % type(err).__name__, file=sys.stderr)
         return False
 
 
-def _take(conn, update: dict, now: str, http: Transport, token: str) -> bool:
-    if not token or not isinstance(update, dict) or not ms.settings(conn)["tg"]:
+def _bot_on(conn) -> bool:
+    from . import bot_setup
+    return bot_setup.on(conn, "ask")
+
+
+def _ours(conn, chat_id) -> bool:
+    """A row of a dialog of «Чаты» (positive) while their switch is on, of the bot (negative) while «ask» is on."""
+    return _bot_on(conn) if int(chat_id) < 0 else bool(ms.settings(conn)["tg"])
+
+
+def _take(conn, update: dict, now: str, http: Transport, token: str, box=None) -> bool:
+    chats_on = bool(ms.settings(conn)["tg"]) if token and isinstance(update, dict) else False
+    if not token or not isinstance(update, dict) or not (chats_on or _bot_on(conn)):
         return False
     query = update.get("callback_query")
     if isinstance(query, dict):
         data = str(query.get("data") or "")
-        if not data.startswith("msgr:"):
+        if not (data.startswith("msgr:") and chats_on) and not (data.startswith("botq:") and _bot_on(conn)):
             return False
         _api(http, token, "answerCallbackQuery", {"callback_query_id": str(query.get("id") or "")})
         msg = query.get("message") or {}
         chat = msg.get("chat") or {}
         tg_chat = str(chat.get("id"))
         found = conn.execute("SELECT chat_id, login FROM msgr_tg WHERE tg_chat = ? AND tg_msg = ?", (tg_chat, int(msg.get("message_id") or 0))).fetchone()
-        if found is None or str(found[0]) != data[5:] or not _private(chat, query.get("from")):
+        wanted = data[5:] if data.startswith("msgr:") else "-" + data[5:]
+        if found is None or str(found[0]) != wanted or not _private(chat, query.get("from")):
             return True
         if tg_chat not in chats_of(conn, found[1]) or not can_answer(conn, found[1]):
             _say(http, token, tg_chat, "Отвечать в этот чат вы больше не можете.")
@@ -253,6 +269,9 @@ def _take(conn, update: dict, now: str, http: Transport, token: str) -> bool:
         until = (datetime.fromisoformat(now[:19]) + timedelta(minutes=ANSWER_MINUTES)).isoformat(timespec="seconds")
         conn.execute("INSERT OR REPLACE INTO msgr_tg_wait (tg_chat, chat_id, login, until) VALUES (?,?,?,?)", (tg_chat, found[0], found[1], until))
         conn.commit()
+        if int(found[0]) < 0:
+            _say(http, token, tg_chat, "Напишите ответ покупателю — следующее сообщение уйдёт ему в бот. /cancel — отмена.")
+            return True
         row = ms.chat(conn, found[0])
         _say(http, token, tg_chat, "Напишите ответ для: %s — следующее сообщение уйдёт в чат панели. /cancel — отмена." % (
             ms.name_of(conn, row) if row else "диалог"))
@@ -269,7 +288,11 @@ def _take(conn, update: dict, now: str, http: Transport, token: str) -> bool:
     if isinstance(reply, dict):
         target = conn.execute("SELECT chat_id, login FROM msgr_tg WHERE tg_chat = ? AND tg_msg = ?",
                               (tg_chat, int(reply.get("message_id") or 0))).fetchone()
+    if target is not None and not _ours(conn, target[0]):
+        target = None
     waiting = conn.execute("SELECT chat_id, login FROM msgr_tg_wait WHERE tg_chat = ? AND until >= ?", (tg_chat, now[:19])).fetchone()
+    if waiting is not None and not _ours(conn, waiting[0]):
+        waiting = None
     if text.strip() == "/cancel":
         if waiting is None:
             return False
@@ -286,6 +309,10 @@ def _take(conn, update: dict, now: str, http: Transport, token: str) -> bool:
     chat_id, login = target
     if tg_chat not in chats_of(conn, login) or not can_answer(conn, login):
         _say(http, token, tg_chat, "Отвечать в этот чат вы больше не можете.")
+        return True
+    if int(chat_id) < 0:
+        from . import bot_ask
+        _say(http, token, tg_chat, bot_ask.answer(conn, box, -int(chat_id), login, text, now, http), reply_to=int(msg.get("message_id") or 0))
         return True
     _answer_to(conn, tg_chat, chat_id, login, text, now, http, token, int(msg.get("message_id") or 0))
     return True
@@ -343,7 +370,7 @@ def poll_tick(conn, box, now: str, http: Transport = urllib_transport) -> int:
 
 
 def _poll(conn, box, now: str, http: Transport) -> int:
-    if not ms.settings(conn)["tg"]:
+    if not ms.settings(conn)["tg"] and not _bot_on(conn):
         return 0
     token = _token(conn, box)
     if not token or same_bot(conn, box):

@@ -100,6 +100,38 @@ def register(app) -> None:
             flash(str(err), "error")
         return redirect("/connections/bots")
 
+    # ---- «Подключения → Боты → Ответы и заказ» (bot_setup, the scenario 2026-12-25) ------------------------------------------------
+
+    @app.route("/connections/bots/setup")
+    @login_required
+    def connections_bots_setup_page():
+        from .. import bot_setup, message_texts
+        conn = get_conn()
+        zones = bot_setup.zones(conn)
+        rows = [zones[i] if i < len(zones) else ("", "") for i in range(bot_setup.ZONES_MAX)]
+        resp = make_response(render_template(
+            "conn_bots_setup.html", tabs={"active": "bots", "services": reliability.status(conn)}, flags=bot_setup.FLAGS,
+            on=bot_setup.flags(conn), texts=bot_setup.TEXTS, values=bot_setup.texts(conn), zones=rows, text_max=bot_setup.TEXT_MAX,
+            cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED)))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/connections/bots/setup", methods=["POST"])
+    @login_required
+    def connections_bots_setup():
+        from .. import bot_setup, message_texts
+        conn = get_conn()
+        try:
+            changed = bot_setup.save(conn, request.form, local_iso(), author())
+            cancel = request.form.get("on_cancel") == "1"
+            if message_texts.switch(conn, message_texts.BOT_CANCELLED, cancel, author(), local_iso()):
+                changed.append("Сообщать об отмене заказа")
+            conn.commit()
+            flash("Сохранено: %s." % ", ".join(changed) if changed else "Изменений нет.")
+        except ValueError as err:
+            flash(str(err), "error")
+        return redirect("/connections/bots/setup")
+
     @app.route("/connections/bots/telegram/token", methods=["POST"])
     @login_required
     def connections_bots_tg_token():
@@ -235,7 +267,7 @@ def register(app) -> None:
         def work():
             conn = store.open_db(app.config["DB_PATH"])          # the schema is the app's already: no migration a message
             try:
-                with lock_of(key):
+                with lock_of(key), app.app_context():                  # a thread has no context of the request: the clock (local_iso), http()
                     job(conn)
             except Exception:                                          # noqa: BLE001 — logged without the address (the secret)
                 conn.rollback()
@@ -277,6 +309,8 @@ def register(app) -> None:
                 return
             bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
                               answer=lambda q: bot_telegram.answer_button(link, tok, q))
+            from .. import bot_ask                                # a question of the buyer: to the manager at once (else the next minute)
+            bot_ask.forward_tick(c, box, local_iso(), link)
         found = bot_telegram.event_of(update)
         after_answer(job, ("tg", found[0]) if found else None)
         return app.response_class("ok", status=200, mimetype="text/plain")
@@ -307,6 +341,8 @@ def register(app) -> None:
             link, base = http(), bot_max.api_base(c)
             bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
                          answer=lambda cb: bot_max.answer_button(link, base, tok, cb))
+            from .. import bot_ask
+            bot_ask.forward_tick(c, box, local_iso(), link)
         found = bot_max.event_of(update)
         after_answer(job, ("max", found[0]) if found else None)
         return app.response_class("ok", status=200, mimetype="text/plain")

@@ -1700,6 +1700,12 @@ def _migrate(conn) -> None:
     if conn.execute("SELECT 1 FROM manager_message WHERE status = 'new' LIMIT 1").fetchone():
         conn.execute("UPDATE manager_message SET status = 'ignored', answered_at = ? WHERE status = 'new'", (moscow_iso(),))
         conn.commit()
+    # The bot-seller, the scenario of 2026-12-25: cancel_told — the buyer was told in the bot that the order was cancelled (bot_notify: 1 told,
+    # 0 again once the order is back in work); bot_ask — a question of a buyer queued for the manager in Telegram (bot_ask.py: sent_at '' —
+    # waits, else when it went or 'off' / 'none' / 'failed'). Откат: the code back; the column and the table stay unread.
+    _add_column(conn, "bot_order", "cancel_told", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE TABLE IF NOT EXISTS bot_ask (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
+                 "text TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0)")
     # «Копия событий заказа в ВК точки» (order_vk_copy.py, the owner 2026-12-25): one row per event of an order (key UNIQUE: never twice).
     # Откат: the code back; the table stays unread.
     conn.execute("CREATE TABLE IF NOT EXISTS order_vk_copy (key TEXT PRIMARY KEY, order_id INTEGER NOT NULL, event TEXT NOT NULL, "

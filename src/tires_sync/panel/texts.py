@@ -651,6 +651,8 @@ _MORE_TEXTS = {
     "user_password": lambda d: ("Пользователь %s сменил свой пароль" if d.get("self") else "Пароль пользователя %s изменён") % _q(d.get("login")),
     "invite_created": lambda d: "Создано приглашение: %s, действует до %s" % (_role(d.get("role"), d.get("role_name")), _q(d.get("expires"))),
     "invite_revoked": lambda d: "Приглашение №%s отозвано" % _q(d.get("id")),
+    "links_revoked": lambda d: "Отозваны ссылки, выданные пользователем %s: приглашений %d, сбросов входа %d" % (
+        _q(d.get("login")), int(d.get("invites") or 0), int(d.get("resets") or 0)),
     "login_reset_created": lambda d: "Сброс входа выдан для %s, действует до %s" % (_q(d.get("login")), _q(d.get("expires"))),
     "login_reset_revoked": lambda d: "Сброс входа №%s для %s отозван" % (_q(d.get("id")), _q(d.get("login"))),
     "login_reset_used": lambda d: "Вход сброшен: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
@@ -863,6 +865,9 @@ _MORE_TEXTS = {
     "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
     "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
+    "bot_setup": lambda d: "Бот: ответы и заказ — изменены настройки",
+    "bot_ask_sent": lambda d: "Бот: вопросы покупателей переданы менеджеру (%s)" % _q(d.get("questions")),
+    "bot_partner_lead": lambda d: "Бот: заявка партнёра → «B2B → Заявки» (№%s)" % d.get("lead", ""),
     "bot_settings": lambda d: "Настройки бота: %s" % ("свои настройки канала «Бот»" if d.get("mode") == "own" else "как сайт"),
     "site_callback": lambda d: "Заявка с сайта «Перезвоните мне» №%s: задачи %s" % (d.get("callback", "—"), ", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "site_callback_status": lambda d: "Заявка с сайта №%s: %s" % (d.get("callback", "—"), {"called": "перезвонили", "no_answer": "не дозвонились",

@@ -109,3 +109,30 @@ def test_a_site_category_keeps_the_choice_of_pr_198_and_resets_the_caches(tmp_pa
     categories.save(conn, {}, {channels.SITE: (old, categories.applied(old, channels.SITE, {"truck": False}))}, NOW, "owner")
     assert sorted(built(conn, settings)) == ["1"]                              # the choice of before still acts
     assert channel_feed.store_version(conn) != version                         # the bot and the files of the channels rebuild at once
+
+
+def test_a_change_after_the_check_is_said_in_the_window_and_nothing_is_written(tmp_path):
+    """«Проверить» → a box changed in the open window → «Сохранить»: the window comes back with the warning (common.changed_after_check,
+    the same as «Каналы продаж → канал»), nothing saved; checked again — saved."""
+    app = make_app(tmp_path)
+    conn = store.connect(app.config["DB_PATH"])
+    connections.create_account(conn, "Тестовый", NOW, "owner")
+    conn.commit()
+    client = app.test_client()
+    tok = login(client)
+    html = client.get("/settings/categories").get_data(as_text=True)
+    cells = re.findall(r'name="cell" value="([^"]+)"', html)
+    on = re.findall(r'name="on" value="([^"]+)" checked', html)
+    data = {"csrf": tok, "cell": cells, "on": [c for c in on if c != "c|truck|site"], "do": "preview"}
+    page = client.post("/settings/categories", data=data).get_data(as_text=True)
+    assert "data-reseen" not in page
+    seen = re.search(r'name="seen" value="([0-9a-f]+)"', page).group(1)
+    changed = dict(data, on=[c for c in data["on"] if c != "c|truck|avito-1"], do="save", seen=seen, ack="1")
+    r = client.post("/settings/categories", data=changed)
+    again = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Вы изменили данные после проверки" in again
+    assert again.index("data-reseen") > again.index('id="was-will"')
+    assert channels.offs(conn, channels.SITE)["sections"] == set() and channels.offs(conn, "avito:1")["sections"] == set()
+    seen2 = re.search(r'name="seen" value="([0-9a-f]+)"', again).group(1)
+    assert client.post("/settings/categories", data=dict(changed, seen=seen2)).status_code == 302
+    assert channels.offs(conn, channels.SITE)["sections"] == {"truck"} and "truck" in channels.offs(conn, "avito:1")["sections"]
