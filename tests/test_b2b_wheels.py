@@ -12,6 +12,7 @@ from test_shop_cart import checkout, second_client
 from test_webmim_wheels import wheel
 from tires_sync import b2b_program, b2b_wheels, categories, channels, connections, orders, shop_cart, store
 from tires_sync.fetcher import wheel_snapshot_path
+from tires_sync.panel import shop_photos
 from tires_sync.settings_store import active_settings, confirm_draft, create_draft
 
 
@@ -47,6 +48,7 @@ def money(html):
 def test_off_by_default_the_clients_pages_stay_as_they_were(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     page(client)                                                                           # the photos made once
+    shop_photos.drain()                                                                    # in the background: the next page has them all (else it differs)
     before = page(client)
     discs(app, conn)
     assert categories.channel_cell(channels.offs(conn, channels.B2B), channels.B2B, "wheels") is False

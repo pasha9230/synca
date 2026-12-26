@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from .. import login_policy
 from ..categories import words as _category_words
 
 RUN_TEXT = {
@@ -691,6 +692,7 @@ _MORE_TEXTS = {
     "defaults_handed": lambda d: "Ответственный по умолчанию %s → %s: %s" % (_q(d.get("from")), _q(d.get("to")), "; ".join(d.get("places") or [])),
     "user_deleted": lambda d: "Пользователь %s удалён из списка%s" % (_q(d.get("login")), ("; заказы, задачи и чаты переданы %s" % _q(d.get("to"))) if d.get("to") else ""),
     "user_restored": lambda d: "Пользователь %s восстановлен (выключен)" % _q(d.get("login")),
+    "login_policy": lambda d: "Безопасность и входы — %s" % (login_policy.told(d) or "без изменений"),
     "session_ended": lambda d: "Завершена сессия пользователя %s" % _q(d.get("login")),
     "sessions_ended": lambda d: "Завершены все сессии пользователя %s" % _q(d.get("login")),
     "tasks_handed": lambda d: "Задачи %s переданы %s" % (_q(d.get("from")), _q(d.get("to"))),
@@ -913,6 +915,9 @@ _MORE_TEXTS = {
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
     "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
     "bot_setup": lambda d: "Бот: ответы и заказ — изменены настройки",
+    "bot_cars": lambda d: "Машины и размеры (%s): %s" % ("импорт" if d.get("how") == "import" else "таблица", ", ".join(
+        "%s %d" % (w, len(d[k])) for k, w in (("added", "добавлено"), ("changed", "изменено"), ("removed", "удалено"), ("returned", "возвращено"))
+        if isinstance(d.get(k), list) and d.get(k)) or "без изменений"),
     "bot_ask_sent": lambda d: "Бот: вопросы покупателей переданы менеджеру (%s)" % _q(d.get("questions")),
     "bot_consent": lambda d: "Бот: покупатель дал согласие на обработку данных (диалог №%s, версия текста %s)" % (d.get("dialog", ""), d.get("version", "")),
     "bot_forget": lambda d: "Бот: покупатель просит удалить его данные (диалог №%s) — задача ответственному" % d.get("dialog", ""),

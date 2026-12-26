@@ -77,7 +77,8 @@ def test_a_wrong_current_password_counts_as_a_failed_sign_in(tmp_path):
     assert r.status_code == 302 and users.verify(conn, "staff1", PASSWORD) == "staff1"      # the right one is refused too: the count is full
     assert "Слишком много попыток" in client.get("/account/password").get_data(as_text=True)
     other = app.test_client()
-    assert sign(other, csrf_of(other), "pw").status_code == 429                   # the same address: the sign-in page is closed as well
+    assert sign(other, csrf_of(other), PASSWORD, login="staff1").status_code == 429     # the same address and login: the sign-in page is closed as well
+    assert sign(other, csrf_of(other), "pw").status_code == 302                   # another person of that address is not (the owner 2026-12-26)
 
 
 def told(monkeypatch):
@@ -92,8 +93,10 @@ def told(monkeypatch):
 def test_many_failures_from_everywhere_tell_the_owner_once_and_lock_nobody(tmp_path, monkeypatch):
     said = told(monkeypatch)
     client = make_app(tmp_path, TRUST_PROXY=1).test_client()
+    own = client.application.test_client()
+    assert sign(own, csrf_of(own), "pw", address="10.9.9.9").status_code == 302         # the owner's own address (known since 2026-12-26)
     tok = csrf_of(client)
-    for n in range(common.LOGIN_ALERT_FAILURES + 5):
+    for n in range(common.LOGIN_ALERT_FAILURES + 5):                                     # past 10 they are turned away unread, the alert hears them
         sign(client, tok, "bad", address="10.0.%d.%d" % (n // 4, n % 4))
     assert len(said) == 1 and "больше 30 неудачных входов" in said[0]
     assert sign(client, tok, "pw", address="10.9.9.9").status_code == 302              # an address of its own still signs in
@@ -132,7 +135,7 @@ def test_a_failing_alert_never_breaks_the_sign_in_page(tmp_path, monkeypatch):
     client = make_app(tmp_path, TRUST_PROXY=1).test_client()
     tok = csrf_of(client)
     codes = {sign(client, tok, "bad", address="10.1.%d.%d" % (n // 4, n % 4)).status_code for n in range(common.LOGIN_ALERT_FAILURES + 2)}
-    assert codes == {401}
+    assert codes == {401, 429}                               # past 10 of one login: turned away (2026-12-26), never a 500
 
 
 def test_opening_a_wrong_invitation_link_counts_nothing_only_sending_its_form_does(tmp_path):
@@ -220,7 +223,7 @@ def test_the_open_pages_are_exactly_these():
         "buyer_page", "buyer_photo", "buyer_want",             # the buyer's page of a B2B client's set: its own token (tests/test_client_share.py)
         "channel_feed_public",                                 # the file of an added channel of «Каналы продаж»: its own token (tests/test_channels_flex.py)
         "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
-        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.wheels", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel", "site_api.order_patch", "site_api.clients_upsert"}   # the site of the shop: its own bearer key (tests/test_site_api.py)
+        "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.wheels", "site_api.orders_quote", "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel", "site_api.order_patch", "site_api.clients_upsert", "site_api.cars"}   # the site of the shop: its own bearer key (tests/test_site_api.py)
 
 
 def test_no_address_prefix_opens_a_page_without_a_sign_in(tmp_path):
