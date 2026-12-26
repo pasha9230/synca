@@ -3,8 +3,8 @@
    2026-10-30, the prototype docs/ux/prototype-2026-10-30: renderClientDesk, renderClient, .cl-*): the colours and sizes of Ant Design;
    no script (the CSP of /shop): the sheet of the filters on a phone is a checkbox and its labels. */
 body.shop{min-width:0}
-body.shop,.shop-cat{--cl-primary:#1677ff;--cl-primary-bg:#e6f4ff;--cl-error:#ff4d4f;--cl-layout:#f5f5f5;--cl-border:#d9d9d9;
-  --cl-border-2:#f0f0f0;--cl-text:rgba(0,0,0,.88);--cl-text-2:rgba(0,0,0,.65);--cl-text-3:rgba(0,0,0,.45);--cl-fill:rgba(0,0,0,.04);
+body.shop,.shop-cat{--cl-primary:#1677ff;--cl-primary-bg:#e6f4ff;--cl-error:#cf1322;--cl-layout:#f5f5f5;--cl-border:#d9d9d9;
+  --cl-border-2:#f0f0f0;--cl-text:rgba(0,0,0,.88);--cl-text-2:rgba(0,0,0,.65);--cl-text-3:rgba(0,0,0,.58);--cl-fill:rgba(0,0,0,.04);
   background:var(--cl-layout);color:var(--cl-text);font-size:14px;line-height:1.5714}
 /* «Новый вид» «Строгий» (body.ui-new, план 2026-11-02): те же токены клиента, другие значения; без класса ничего не меняется */
 body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg:#F3F4F6;--cl-layout:#FFFFFF;--cl-border:#D0D7DE;--cl-border-2:#E4E7EB;
@@ -46,7 +46,7 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
   .shop-app{grid-template-columns:72px minmax(0,1fr)}
   .shop .shop-menu{padding:16px 8px}
   .shop-nav .shop-link{font-size:0;justify-content:center;padding:10px 0}
-  .shop-nav .shop-link .shop-count{position:absolute;top:2px;right:4px;font-size:10px;line-height:16px;padding:0 5px;margin:0}
+  .shop-nav .shop-link .shop-count{position:absolute;top:2px;right:4px;font-size:12px;line-height:16px;padding:0 5px;margin:0}
   .shop-nav .shop-link .wn-dot{position:absolute;top:6px;right:10px;margin:0}
 }
 .shop-top-right{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap}
@@ -173,10 +173,10 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
   .shop .shop-nav .shop-link .i{width:22px;height:22px}
   .shop-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--cl-border-2);display:grid;
     grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding-bottom:env(safe-area-inset-bottom)}
-  .shop-nav a{flex-direction:column;justify-content:center;gap:3px;min-height:60px;padding:6px 2px;font-size:11px;border:0;position:relative}
+  .shop-nav a{flex-direction:column;justify-content:center;gap:3px;min-height:60px;padding:6px 2px;font-size:12px;border:0;position:relative}
   .shop-nav .wn-dot{position:absolute;top:8px;left:calc(50% + 8px);margin:0}
   .shop-nav a .i{width:22px;height:22px}
-  .shop-nav a .shop-count{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;line-height:18px;font-size:11px}
+  .shop-nav a .shop-count{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;line-height:18px;font-size:12px}
   .shop-cat{display:block}
   .shop-side{display:none;position:fixed;left:0;right:0;bottom:0;z-index:40;max-height:85vh;overflow:auto;border-radius:16px 16px 0 0;
     box-shadow:0 -6px 24px rgba(0,0,0,.15);padding:16px 16px 24px}
@@ -481,9 +481,9 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-v2-axis-t{flex:0 0 110px;font-size:13px;font-weight:600;padding-bottom:10px}
 .shop-ms-glue{display:flex;align-items:stretch;min-width:0;flex:0 1 auto}
 .shop-ms{position:relative;display:flex;flex-direction:column;width:132px;min-width:0;padding-top:16px}
-.shop-ms-label{position:absolute;top:0;left:2px;font-size:11px;color:var(--cl-text-3);line-height:14px}
+.shop-ms-label{position:absolute;top:0;left:2px;font-size:12px;color:var(--cl-text-3);line-height:14px}
 .shop-ms-n{position:absolute;top:10px;right:-6px;z-index:3;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#D92D20;
-  color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:600}
+  color:#fff;font-size:12px;line-height:18px;text-align:center;font-weight:600}
 .shop-ms-n[hidden]{display:none}
 .shop-ms-box{flex:1;display:flex;flex-direction:column;min-height:38px;border:1px solid var(--cl-border);background:#fff;cursor:text}
 .shop-ms-glue>.shop-ms+.shop-ms .shop-ms-box{border-left:0}
@@ -539,7 +539,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 }
 /* the mixed-width sets: «Комплект N» a band over its two rows */
 .shop-kit-head th{background:var(--cl-primary-bg);color:var(--cl-primary);font-weight:600;text-align:left;padding:6px 12px}
-.shop-kit-axis{display:inline-block;min-width:42px;font-size:11px;color:var(--cl-text-3)}
+.shop-kit-axis{display:inline-block;min-width:42px;font-size:12px;color:var(--cl-text-3)}
 .shop-kit-none td{color:var(--cl-text-3);padding:8px 12px}
 @media (max-width:720px){
   .shop-v2{padding:12px}
@@ -562,7 +562,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-search-top input { flex:1; min-width:0; }
 .shop-brand-mode { display:flex; gap:12px; justify-content:flex-end; font-size:12px; }
 .shop-stock { position:relative; width:100px; }
-.shop-stock span { position:absolute; top:-7px; left:10px; background:white; padding:0 4px; font-size:11px; }
+.shop-stock span { position:absolute; top:-7px; left:10px; background:white; padding:0 4px; font-size:12px; }
 .shop-stock input { width:100%; text-align:center; }
 .shop-v2-foot { display:flex; justify-content:space-between; align-items:end; gap:16px; flex-wrap:wrap; }
 .shop-extra summary { cursor:pointer; color:var(--cl-primary); list-style:none; }
@@ -573,7 +573,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-filter-option { display:inline-flex; align-items:center; border:1px solid var(--cl-border-2); border-radius:6px; padding:10px; cursor:pointer; }
 .shop-filter-option:has(input:checked) { background:#eeecff; color:var(--cl-primary); }
 
-.shop-v2-reset[aria-disabled="true"]{color:#a4a9b1;pointer-events:none}
+.shop-v2-reset[aria-disabled="true"]{color:var(--cl-text-3);pointer-events:none}
 
 /* a phone: the filters folded into «Фильтры (N)» (_shop_filters.html, the audit 2026-12-04); no script — the checkbox opens them.
    A computer: the button hidden, the block as before */
@@ -705,3 +705,9 @@ body.shop{--sw-on:var(--cl-primary)}
   .shop .shop2-change>summary{padding:12px 0;margin:-8px 0;line-height:20px}
   .shop .shop2-drop .btn{min-height:44px}
 }
+/* fingers and fields of a phone (2026-12-26): the pages of the list, «Подробнее»; a field under 16 px makes iPhone zoom the page in */
+@media (max-width:720px){
+  .shop .pager a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+  .shop input:not([type=checkbox]):not([type=radio]),.shop select:not([hidden]),.shop textarea:not([hidden]){font-size:16px}
+}
+.shop-ms:focus-within .shop-ms-in:focus-visible{box-shadow:inset 0 -2px 0 var(--cl-primary)}

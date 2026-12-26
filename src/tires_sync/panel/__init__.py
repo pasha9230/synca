@@ -112,6 +112,7 @@ class SafeInt(IntegerConverter):
 
 
 def create_app(config: dict) -> Flask:
+    from . import body_limits
     app = Flask(__name__)
     app.url_map.converters["int"] = SafeInt                              # a number in an address has at most 15 digits: more is a 404, not a database error
     app.config.update(config)
@@ -119,7 +120,8 @@ def create_app(config: dict) -> Flask:
     if missing:
         raise RuntimeError("missing panel config: %s" % ", ".join(missing))
     app.config.setdefault("NOW", datetime.utcnow)
-    app.config.setdefault("MAX_CONTENT_LENGTH", 2 * 1024 * 1024)       # uploads are tables of a few hundred rows
+    if "MAX_CONTENT_LENGTH" not in config:                             # Flask has the key already (None): setdefault would leave no limit at all
+        app.config["MAX_CONTENT_LENGTH"] = body_limits.DEFAULT
     app.config.setdefault("AUTHOR", "owner")
     app.config.setdefault("MAX_LOGIN_FAILURES", 5)
     app.config.setdefault("LOGIN_WINDOW_SECONDS", 900)
@@ -402,6 +404,7 @@ def create_app(config: dict) -> Flask:
     from .. import users as _users
     _users.warm()
     app.teardown_appcontext(close_conn)
+    body_limits.register(app)                                          # first: check_csrf reads the form
     app.before_request(check_csrf)
     app.before_request(check_access)                                   # after the CSRF check: one right per page (common.SECTION_OF)
     from . import page_prefs
@@ -600,7 +603,12 @@ def create_app(config: dict) -> Flask:
 
     @app.errorhandler(413)
     def too_big_body(_err):                                              # a file over MAX_CONTENT_LENGTH: a plain page, not the bare error of Flask
-        return render_template("message.html", text="Файл слишком большой: вернитесь назад и выберите файл поменьше."), 413
+        from flask import jsonify, request
+        text = "Файл слишком большой: вернитесь назад и выберите файл поменьше."
+        if request.headers.get("X-Requested-With") == "fetch":           # a chat sends without a reload and shows the error itself
+            return jsonify(ok=False, error="Файл слишком большой: выберите файл поменьше."), 413
+        _forget_stale_session()
+        return render_template("message.html", text=text), 413
 
     def _forget_stale_session():                                         # a page of an error never draws the menu of a session that is over
         from flask import session
