@@ -198,7 +198,7 @@ def test_the_page_na_oth_the_return_button_and_the_menu(tmp_path):
     app, owner, tok, conn = panel(tmp_path)
     cid = card_at(conn, "oth", T)
     html = owner.get("/oth").get_data(as_text=True)
-    assert 'href="/oth"' in html and ">На ОТХ<" in html
+    assert 'href="/oth"' in html and ">Заказы на ОТХ<" in html
     assert "Nokian 205/55 R16" in html and "Бета" in html and 'href="/orders/%d"' % cid in html and "Вернуть поставщику" in html
     item = re.search(r'name="item" value="(\d+)"', html).group(1)
     r = post(owner, "/oth/return", tok, item=item)

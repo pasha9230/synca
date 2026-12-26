@@ -52,7 +52,7 @@ def sidebar(html):
 def sections(html):
     """[(key, title, [(href, text, lit)])] of the sidebar's folding sections."""
     out = []
-    for m in re.finditer(r'<nav class="sb-group" data-sec="(\w+)"[^>]*>.*?<span class="sb-label">([^<]+)</span>.*?</nav>', sidebar(html), re.S):
+    for m in re.finditer(r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)"[^>]*>.*?<span class="sb-label">([^<]+)</span>.*?</nav>', sidebar(html), re.S):
         links = [(a.group(2), re.sub(r"<[^>]+>", "", re.sub(r"<span class=\"sb-count.*?</span>", "", a.group(3))).strip(), "is-active" in a.group(1))
                  for a in re.finditer(r'<a class="(sb-link[^"]*)" href="([^"]+)"[^>]*>(.*?)</a>', m.group(0), re.S) if "sb-gear" not in a.group(1)]
         out.append((m.group(1), m.group(2), links))
@@ -70,7 +70,7 @@ def test_the_administrator_sees_seven_sections_in_order(app):
     names = {key: [text for _, text, _ in links] for key, _, links in sections(html)}
     assert names["orders"][:2] == ["Заказы", "Доставки"] and "Вопросы точек" not in names["orders"] and "Работа с поставщиком" in names["orders"]
     assert names["goods"][:3] == ["Каталог", "Новые позиции", "Сопоставления"] and "Распродажи" in names["goods"]
-    assert names["stock"] == ["Остатки по местам", "На ОТХ", "Наши точки"]
+    assert names["stock"] == ["Остатки по местам", "Заказы на ОТХ", "Наши точки"]
     assert names["money"][0] == "Касса и долги" and "Реклама" in names["money"] and "Выплаты точкам" in names["money"]
     assert names["team"] == ["Задачи", "Календарь", "Команда"]
 
@@ -99,14 +99,14 @@ def test_the_item_of_the_page_is_lit_and_only_it(app):
         html = c.get(url).get_data(as_text=True)
         on = [href for _, _, links in sections(html) for href, _, is_on in links if is_on]
         assert on == [lit], (url, on)
-        current = re.findall(r'<nav class="sb-group" data-sec="(\w+)" data-current>', html)
+        current = re.findall(r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)" data-current>', html)
         assert len(current) == 1, url
 
 
 def gears(html):
     """{section: (href, lit)} of the ⚙ «Настройки раздела» of the sidebar (step 5)."""
     return {m.group(1): (m.group(3), "is-active" in m.group(2)) for m in re.finditer(
-        r'<nav class="sb-group" data-sec="(\w+)".*?<a class="(sb-link sb-gear[^"]*)" href="([^"]+)" data-sb-gear>.*?</nav>', sidebar(html), re.S)}
+        r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)".*?<a class="(sb-link sb-gear[^"]*)" href="([^"]+)" data-sb-gear>.*?</nav>', sidebar(html), re.S)}
 
 
 def test_a_page_of_the_settings_lights_the_settings_not_a_section(app):
@@ -126,17 +126,20 @@ def test_a_setting_of_a_section_lights_its_gear_not_the_general_settings(app):
         assert [k for k, (_, lit) in gears(html).items() if lit] == [section], url
         assert not [href for _, _, links in sections(html) for href, _, on in links if on], url
         assert not re.search(r'<a class="sb-link is-active" href="[^"]+">[^<]*<svg[^>]*>.*?</svg>Настройки \(общие\)', sidebar(html), re.S), url
-        assert len(re.findall(r'<nav class="sb-group" data-sec="(\w+)" data-current>', html)) == 1, url
+        assert len(re.findall(r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)" data-current>', html)) == 1, url
 
 
-def test_every_section_with_settings_has_its_gear_last(app):
+def test_every_section_with_settings_has_its_gear_in_the_row_of_its_title(app):
     html = owner(app).get("/orders").get_data(as_text=True)
     found = gears(html)
     assert set(found) == {"sales", "orders", "goods", "stock", "money", "team"}
     for key, (href, _) in found.items():
         assert href == "/settings/section/" + key
-        sec = re.search(r'<nav class="sb-group" data-sec="%s".*?</nav>' % key, sidebar(html), re.S).group(0)
-        assert sec.rindex("data-sb-gear") > sec.rindex('class="sb-link"'), key       # the last item of its section
+        sec = re.search(r'<nav class="sb-group(?: is-closed)?" data-sec="%s".*?</nav>' % key, sidebar(html), re.S).group(0)
+        head = sec[sec.index('<div class="sb-head">'):sec.index('<div class="sb-items"')]
+        assert head.count("data-sb-gear") == sec.count("data-sb-gear") == 1, key     # not an item of the list (the mockup 2026-12-26)
+        assert head.index("</button>") < head.index("data-sb-gear"), key             # a link beside the button, not inside it
+        assert ">Настройки раздела</span>" in head, key                              # its name for a reader and the tip
 
 
 def test_a_chat_manager_sees_only_his_and_no_empty_section(app):
