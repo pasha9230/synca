@@ -51,7 +51,7 @@
   body.ofc .mbn-office button[aria-expanded=true]{color:var(--primary-600)}
   body.ofc .mbn-office .mbn-ico{position:relative;display:inline-flex}
   body.ofc .mbn-office .mbn-cnt{position:absolute;top:-6px;left:calc(100% - 8px);display:flex;gap:2px;pointer-events:none}
-  body.ofc .mbn-office .mbn-cnt .sb-count{margin:0;font-size:10px;line-height:16px;padding:0 5px;min-width:16px;text-align:center}
+  body.ofc .mbn-office .mbn-cnt .sb-count{margin:0;font-size:12px;line-height:16px;padding:0 5px;min-width:16px;text-align:center}
   body.ofc .mbn-office .mbn-t{max-width:100%;padding:0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   body.ofc .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   body.ofc.home-page .tile-value{font-size:var(--fs-md);line-height:1.4}
@@ -328,6 +328,7 @@
   body.ofc .card:has(>table.table),body.ofc .card:has(>form>table.table){overflow-x:auto}
   body.ofc .seg{flex-wrap:wrap;flex-shrink:1;min-width:0;max-width:100%}
   body.ofc .card-head{flex-wrap:wrap}
+  body.ofc .card-head h3{white-space:normal;min-width:0}
 }
 
 /* ---- the old view on a phone (when «Новый вид» is off): the size boxes, the strip of stages, the words of the switches ---- */
@@ -395,4 +396,15 @@
   body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td.small{text-align:left}
   body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td.small::before{content:none}
   body.ofc table.m-cards>tfoot>tr[data-excl-totals]>td:empty{display:none}
+}
+/* ---- a tablet too (2026-12-26): the menu, the top bar and the buttons by a finger up to 1023, not only on a phone ---- */
+@media (max-width:1023px){
+  body.ofc .sb-link,body.ofc .sb-fold,body.ofc .as-point-item,body.ofc .menu-item,body.ofc .snav a.i,body.ofc .navq-hit{min-height:44px}
+  body.ofc .snav a.i{display:flex;align-items:center}
+  body.ofc .sb-foot>a{display:inline-flex;align-items:center;min-height:44px}
+  body.ofc .sb-foot .icon-btn{width:44px;height:44px}
+  body.ofc .as-point-btn,body.ofc .fav-star,body.ofc .navq-in{height:44px}
+  body.ofc .fav-star{width:44px}
+  body.ofc .navq-kbd{top:13px}
+  body.ofc .btn:not(.btn--xs):not(.btn--link):not(.btn--link-gray),body.ofc .input:not(.input--sm),body.ofc .select:not(.select--sm){min-height:44px}
 }

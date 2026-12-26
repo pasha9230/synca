@@ -5,7 +5,7 @@ The file is read in the request and never kept: its rows go back to the page in 
 and counts; only «Сохранить расчёт» writes — a snapshot (finance_file_calc). Nothing is written to the orders nor to the Google table."""
 from __future__ import annotations
 
-from flask import abort, flash, redirect, render_template, request, session
+from flask import abort, flash, redirect, render_template, request
 
 from .. import finance_file as ff
 from .common import author, get_conn, login_required
@@ -46,13 +46,6 @@ def _page(**ctx):
 
 
 def register(app) -> None:
-    def roomy_body():
-        """The upload and the rows sent back are bigger than the panel's limit of a form; set before the form is read (check_csrf)."""
-        if request.method == "POST" and request.path.startswith(PAGE + "/") and session.get("user"):   # never for a stranger
-            request.max_content_length = BODY_MAX
-            request.max_form_memory_size = BODY_MAX
-    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
-
     @app.route(PAGE)
     @login_required
     def finance_file_page():

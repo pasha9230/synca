@@ -5,13 +5,13 @@
 {% if can_post("description_save") %}<form method="post" action="/accounts/{{ account.id }}/description" class="stack-lg">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <header class="page-head"><div><div class="crumbs"><a href="/connections/avito/{{ account.id }}">Аккаунты Авито</a>{{ icon("chev", "i-sm") }}<span>Шаблон описания</span></div><h1>Шаблон описания</h1><p class="sub">Аккаунт {{ account_label(account.id) }}. Этот текст попадает в описание каждого объявления аккаунта. Подстановки в фигурных скобках заменяются данными позиции; если значения нет (например, страны), строка с этой подстановкой пропускается. {% if custom %}Сейчас используется ваш шаблон.{% else %}Сейчас используется стандартный шаблон.{% endif %}</p></div>
-<div class="actions"><button name="action" value="reset" class="btn btn--link-gray">Сбросить к стандартному</button><button name="action" value="preview" class="btn btn--secondary">Предпросмотр</button><button name="action" value="save" class="btn btn--primary">Сохранить</button></div></header>
+<div class="actions"><button name="action" value="reset" class="btn btn--link-gray" data-confirm-title="Вернуть стандартный текст?" data-confirm="Ваш текст описания удалится, вернуть его нельзя. Во всех объявлениях аккаунта будет стандартное описание." data-confirm-ok="Сбросить" data-confirm-danger>Сбросить к стандартному</button><button name="action" value="preview" class="btn btn--secondary">Предпросмотр</button><button name="action" value="save" class="btn btn--primary">Сохранить</button></div></header>
 {% for e in errors %}<div class="flash flash--err">{{ icon("alert") }}<div class="flash-text">{{ e }}</div></div>{% endfor %}
 <div class="grid-main-side" style="grid-template-columns:minmax(0,1fr) 320px">
 <div class="stack-lg">
 <section class="card"><div class="card-body stack-sm">
 <span class="label">Текст шаблона</span>
-<textarea class="textarea textarea--code" name="template" style="min-height:340px">{{ text }}</textarea>
+<textarea class="textarea textarea--code" name="template" aria-label="Текст шаблона описания" style="min-height:340px">{{ text }}</textarea>
 <span class="hint">Длина шаблона — не более 6000 символов. Переводы строк сохраняются как есть.</span>
 </div></section>
 <section class="card">

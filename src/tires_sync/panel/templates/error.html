@@ -1,8 +1,12 @@
 {% extends "shop_base.html" if current_user().role == "client" else "base.html" %}
 {% from "_ui.html" import icon %}
 {% block title %}{{ title }} · Tires Sync{% endblock %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}{# a point on a phone: its own frame and sections, not the computer's 1280 (2026-12-26) #}
+{% block body_class %}{% if session.get("user") and current_user().role == "point" %}pt-ui pt-plain-page{% endif %}{% endblock %}
+{% block head %}{% if session.get("user") and current_user().role == "point" %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}{% endblock %}
 {% block content %}
 <div class="card"><div class="empty"><div class="empty-icon">{{ icon("lock" if code == 403 else "alert") }}</div><h3>{{ title }}</h3><p>{{ text }}</p><a class="btn btn--secondary" href="/">На главную</a></div></div>
+{% if code != 500 and session.get("user") and current_user().role == "point" %}{% with section="" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}
 {% endblock %}
 {% block auth %}
 <h3>{{ title }}</h3><p class="muted">{{ text }}</p><a class="btn btn--secondary" href="/login">Войти</a>

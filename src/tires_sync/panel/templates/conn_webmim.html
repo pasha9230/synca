@@ -58,8 +58,8 @@
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="table-x"><table class="table"><thead><tr><th>Точка</th><th>Склад MIM из списка</th><th>или номер вручную</th></tr></thead><tbody>
 {% for p in oth_points %}<tr data-oth-point="{{ p.id }}"><td>{{ p.name }}</td>
-<td><select class="input" name="storage_{{ p.id }}" style="min-height:44px"><option value="">— не выбран —</option>{% for s in oth_list.rows %}<option value="{{ s.id }}"{% if p.storage and p.storage.id == s.id %} selected{% endif %}>№{{ s.id }} {{ s.name }}{% if s.parent %} ({{ s.parent }}){% endif %}</option>{% endfor %}{% if p.storage and not (oth_list.rows|selectattr("id", "equalto", p.storage.id)|list) %}<option value="{{ p.storage.id }}" selected>№{{ p.storage.id }}{% if p.storage.name %} {{ p.storage.name }}{% endif %} (введён вручную)</option>{% endif %}</select></td>
-<td><input class="input mono" name="manual_{{ p.id }}" inputmode="numeric" maxlength="20" placeholder="номер склада" style="min-height:44px;max-width:180px"></td></tr>{% endfor %}
+<td><select class="input" name="storage_{{ p.id }}" aria-label="{{ p.name }}: склад" style="min-height:44px"><option value="">— не выбран —</option>{% for s in oth_list.rows %}<option value="{{ s.id }}"{% if p.storage and p.storage.id == s.id %} selected{% endif %}>№{{ s.id }} {{ s.name }}{% if s.parent %} ({{ s.parent }}){% endif %}</option>{% endfor %}{% if p.storage and not (oth_list.rows|selectattr("id", "equalto", p.storage.id)|list) %}<option value="{{ p.storage.id }}" selected>№{{ p.storage.id }}{% if p.storage.name %} {{ p.storage.name }}{% endif %} (введён вручную)</option>{% endif %}</select></td>
+<td><input class="input mono" name="manual_{{ p.id }}" aria-label="{{ p.name }}: номер склада вручную" inputmode="numeric" maxlength="20" placeholder="номер склада" style="min-height:44px;max-width:180px"></td></tr>{% endfor %}
 </tbody></table></div>
 <div class="card-foot"><button class="btn btn--primary" style="min-height:44px">Сохранить склады</button></div>
 {% if can_post("connections_oth_storages_save") %}</form>{% else %}</fieldset>{% endif %}
@@ -78,6 +78,6 @@
 <section class="card" id="add">
 <div class="card-head"><h3>Добавить поставщика</h3><span class="sub">Ещё одно подключение WebMIM со своим каталогом: бренды, проценты и сопоставления отдельные, объявления публикуются во все аккаунты Авито</span></div>
 {% if can_post("connections_add_supplier") %}<form method="post" action="/connections/suppliers" class="card-foot">{% else %}<fieldset disabled class="ro-form" style="border:0;padding:0;margin:0;min-width:0">{% endif %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<input class="input" style="max-width:320px" name="name" placeholder="Название поставщика" maxlength="60"><button class="btn btn--primary">{{ icon("plus") }}Добавить поставщика</button>{% if can_post("connections_add_supplier") %}</form>{% else %}</fieldset>{% endif %}
+<input class="input" style="max-width:320px" name="name" aria-label="Название нового поставщика" placeholder="Название поставщика" maxlength="60"><button class="btn btn--primary">{{ icon("plus") }}Добавить поставщика</button>{% if can_post("connections_add_supplier") %}</form>{% else %}</fieldset>{% endif %}
 </section>
 {% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{# «B2B → Компании → + Новая компания» (routes_b2b_groups, 2026-12-25) #}
+{% block title %}Новая компания · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+<section class="card"><div class="card-head"><h3>Новая компания</h3></div><div class="card-body">
+<form method="post" action="/b2b/companies/new" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{% set v = form %}{% set ef = error_field %}{% include "_b2b_company_fields.html" %}
+<div class="row" style="gap:var(--s-3)"><button class="btn btn--primary">Создать</button><a class="btn btn--link-gray" href="/b2b/companies">Отмена</a></div>
+</form></div></section>
+{% endblock %}

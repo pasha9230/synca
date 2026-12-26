@@ -184,17 +184,21 @@ def _money(value) -> str:
     return ("%.2f" % value).replace(".", ",")        # Russian Excel reads «9150,50» as a number and «9150.50» as a date
 
 
-def export_csv(rows: List[dict], accounts: Optional[Dict[int, str]] = None) -> str:
+def export_csv(rows: List[dict], accounts: Optional[Dict[int, str]] = None, columns=None) -> str:
+    """The CSV of the sales. `columns`: the names of the columns the person may see (None: every one)."""
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(["Дата", "Позиция", "Бренд", "Сезон", "Радиус", "Вид", "Шин", "Цена поставщика", "Выручка", "Закупка", "Бонус", "ЕЖ",
-                     "Комиссия", "Реклама", "Прибыль", "Аккаунт", "Точка", "Заметка", "Источник"])
+    head = ["Дата", "Позиция", "Бренд", "Сезон", "Радиус", "Вид", "Шин", "Цена поставщика", "Выручка", "Закупка", "Бонус", "ЕЖ",
+                     "Комиссия", "Реклама", "Прибыль", "Аккаунт", "Точка", "Заметка", "Источник"]
+    kept = [i for i, name in enumerate(head) if columns is None or name in columns]
+    writer.writerow([head[i] for i in kept])
     accounts = accounts or {}
     for r in rows:
         account = accounts.get(r["account_id"], r["account_id"]) if r["account_id"] is not None else ""
-        writer.writerow([r["day"], _safe(r["name"]), _safe(r["brand_key"]), SEASON_NAMES.get(r["season"], r["season"]), "R%d" % r["diameter"],
+        line = [r["day"], _safe(r["name"]), _safe(r["brand_key"]), SEASON_NAMES.get(r["season"], r["season"]), "R%d" % r["diameter"],
                          KIND_NAMES.get(r["ad_kind"], r["ad_kind"]), r["pieces"], _money(r["price_total"]), _money(r["sale_total"]),
                          _money(r["cost_total"]), _money(r["bonus_total"]), _money(r["monthly_total"]), _money(r["fee_total"]),
                          _money(r["promo_total"]), _money(r["margin_total"]), _safe(account), _safe(r["point"]), _safe(r["note"]),
-                         SOURCE_NAMES.get(r["source"], r["source"])])
+                         SOURCE_NAMES.get(r["source"], r["source"])]
+        writer.writerow([line[i] for i in kept])
     return "\ufeff" + out.getvalue()

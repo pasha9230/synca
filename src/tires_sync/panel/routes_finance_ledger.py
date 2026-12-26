@@ -5,12 +5,12 @@ from __future__ import annotations
 
 from urllib.parse import quote, urlencode
 
-from flask import Response, abort, flash, redirect, render_template, request, session
+from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
 from . import export_view
-from .common import author, current_user, get_conn, login_required
-from .routes_finance import ROLES, _names, _period, _who, recipients_view
+from .common import author, get_conn, login_required
+from .routes_finance import _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
 PAGE, DDS = "/finance/ledger", "/finance/dds"
@@ -52,13 +52,6 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 
 def register(app) -> None:
-    def roomy_body():
-        """A receipt of 5 MB is bigger than the panel's limit of a form; set before the form is read (check_csrf)."""
-        if request.method == "POST" and request.path == PAGE and session.get("user") and current_user()["role"] in ROLES:
-            request.max_content_length = fl.BODY_MAX
-            request.max_form_memory_size = fl.BODY_MAX
-    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
-
     @app.route(PAGE)
     @login_required
     def finance_ledger_page():

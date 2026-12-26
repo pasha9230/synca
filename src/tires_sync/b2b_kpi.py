@@ -342,8 +342,9 @@ def clients(conn, with_deleted: bool = False) -> List[dict]:
 def _every_client(conn) -> List[dict]:
     """Every B2B client (a user with the role «client»): login, name, kind."""
     kinds = dict(conn.execute("SELECT login, kind FROM b2b_client"))
+    people = frozenset(r[0] for r in conn.execute("SELECT login FROM b2b_member"))     # a person of a company (b2b_groups): no client of its own
     return [{"login": u["login"], "name": u["display_name"] or u["login"], "kind": kinds.get(u["login"], "")}
-            for u in users.list_users(conn) if u["role"] == "client"]
+            for u in users.list_users(conn) if u["role"] == "client" and u["login"] not in people]
 
 
 def _level(conn, login: str, month: str) -> str:

@@ -26,7 +26,7 @@
 <td><label class="check"><input type="checkbox" name="del|{{ r.brand }}" value="1"{% if r.removed %} checked{% endif %}> убрать</label></td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<p class="muted" data-cb-empty>Своих брендов пока нет: канал выгружает только общие бренды.</p>{% endif %}
-<fieldset class="stack" style="border:1px solid var(--gray-200);border-radius:8px;padding:10px" data-mass-own><legend class="small strong">Задать наценку выбранным</legend>
+<fieldset class="stack" style="min-width:0;border:1px solid var(--gray-200);border-radius:8px;padding:10px" data-mass-own><legend class="small strong">Задать наценку выбранным</legend>
 <div class="table-x"><table class="table small"><thead><tr>{% for s, sn in seasons.items() %}<th>{{ sn }}, %<br><span class="muted">до R17 · от R18</span></th>{% endfor %}</tr></thead><tbody><tr>{% for s in seasons %}<td>{{ pct_cell("mass", s, none) }}</td>{% endfor %}</tr></tbody></table></div>
 <label class="check small"><input type="checkbox" name="mass_new" value="1" checked> и добавляемым брендам (отмеченным ниже)</label>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn--secondary cb-btn" name="do" value="preview">Задать выбранным и проверить</button><span class="small muted">Отмечено: <b data-picked>0</b>. Пустой сезон не меняется.</span></div>

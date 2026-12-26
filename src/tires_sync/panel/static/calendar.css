@@ -40,7 +40,7 @@
 .cal-page .cal-cell{min-height:110px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .cal-page .cal-cell+.cal-cell{border-left:1px solid var(--gray-200)}
 .cal-page .cal-cell.is-other{background:var(--gray-50)}
-.cal-page .cal-cell.is-other .cal-date{color:var(--gray-400)}
+.cal-page .cal-cell.is-other .cal-date{color:var(--gray-500)}
 .cal-page .cal-cell.is-today .cal-date{color:var(--primary-700)}
 .cal-page .cal-date{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--gray-700);text-decoration:none!important}
 .cal-page .cal-count{font-size:var(--fs-xs);font-weight:600;padding:0 6px;border-radius:var(--r-full);background:var(--gray-100,#EAEEF2);color:var(--gray-600)}

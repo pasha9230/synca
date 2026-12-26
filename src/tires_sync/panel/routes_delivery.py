@@ -10,7 +10,7 @@ from __future__ import annotations
 import secrets
 from datetime import date, timedelta
 
-from flask import abort, current_app, flash, redirect, render_template, request, session
+from flask import abort, current_app, flash, redirect, render_template, request
 
 from .. import delivery, orders
 from .common import author, can, current_user, get_conn, login_required
@@ -26,14 +26,6 @@ def _token() -> str:
 
 
 def register(app) -> None:
-    def roomy_body():
-        """The photo of a receipt is bigger than the panel's limit of a form; set before the form is read (check_csrf)."""
-        if request.method == "POST" and request.path == "/driver/expense" and session.get("user"):
-            from .. import finance_ledger
-            request.max_content_length = finance_ledger.BODY_MAX
-            request.max_form_memory_size = finance_ledger.BODY_MAX
-    app.before_request_funcs.setdefault(None, []).insert(0, roomy_body)
-
     # ---- the office ------------------------------------------------------------------------------------------------------------
 
     def _office_day() -> str:

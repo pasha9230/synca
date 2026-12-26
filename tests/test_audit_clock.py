@@ -24,6 +24,8 @@ UTC_AUDIT = frozenset({
     "b2b_request_new", "b2b_request_rejected", "b2b_status", "b2b_lead_in_work", "b2b_lead_rejected", "b2b_lead_client",
     "b2b_program_models", "b2b_program_settings", "b2b_program_settings_undo", "b2b_credit_limits_undo", "b2b_program_tier", "b2b_program_pin", "b2b_support_phone", "b2b_stock_rules", "b2b_rec_pct", "b2b_made_rule",
     "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings", "b2b_address_confirmed", "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
+    "b2b_company_created", "b2b_company_saved", "b2b_company_removed", "b2b_point_joined", "b2b_point_left",   # «Компании» (b2b_groups)
+    "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on", "b2b_member_password",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "product_category", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "b2b_kpi_version", "b2b_kpi_version_undo", "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff",   # «Программы (KPI)»:
@@ -33,7 +35,7 @@ UTC_AUDIT = frozenset({
     "client_field", "client_pct_followed", "client_saved", "client_split", "client_tagged", "client_unmerged", "client_warehouses_changed",
     "connection_config", "daily_summary",
     "description_template_set", "economics_params", "feed_now_refused", "feed_now_started", "feed_update_failed", "feed_updated_manually",
-    "invite_created", "invite_revoked", "login", "login_failed", "login_reset_created", "login_reset_revoked", "login_reset_used",
+    "invite_created", "invite_revoked", "links_revoked", "login", "login_failed", "login_reset_created", "login_reset_revoked", "login_reset_used",
     "main_display_name", "mapping_confirm", "market_switch", "market_token", "match_not_pair", "match_not_pair_undo", "match_pair_forget",
     "match_pair_unforget", "message_template_changed", "message_template_switched", "notice", "old_model_name", "oth_manual",
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "stock_own_module", "stock_place_added", "stock_move", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "health_fail", "health_ok", "settings_cancel",

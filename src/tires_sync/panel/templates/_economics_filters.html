@@ -6,7 +6,7 @@
 <label title="Лето"><input type="radio" name="s" value="summer"{% if flt.season == "summer" %} checked{% endif %}><span class="ico-sun">{{ icon("sun") }}</span><span class="sr-only">Лето</span></label>
 <label title="Зима"><input type="radio" name="s" value="winter"{% if flt.season == "winter" %} checked{% endif %}><span class="ico-snow">{{ icon("snow") }}</span><span class="sr-only">Зима</span></label>
 <label title="Всесезонные"><input type="radio" name="s" value="all"{% if flt.season == "all" %} checked{% endif %}><span class="ico-sun">{{ icon("sun") }}</span><span class="ico-snow">{{ icon("snow") }}</span><span class="sr-only">Всесезонные</span></label></div></div>
-<div class="field" style="width:140px"><span class="label">Радиус</span><select class="select" name="d"><option value="">Все</option>{% for d in sizes %}<option value="{{ d }}"{% if flt.diameter == d %} selected{% endif %}>R{{ d }}</option>{% endfor %}</select></div>
+<div class="field" style="width:140px"><span class="label">Радиус</span><select class="select" name="d" aria-label="Радиус"><option value="">Все</option>{% for d in sizes %}<option value="{{ d }}"{% if flt.diameter == d %} selected{% endif %}>R{{ d }}</option>{% endfor %}</select></div>
 <noscript><button class="btn btn--secondary" style="height:40px">Показать</button></noscript>
 <a class="btn btn--link-gray" style="height:40px" href="{{ action }}{% if brand %}?brand={{ brand|urlencode }}{% endif %}">Сбросить</a>
 </form>

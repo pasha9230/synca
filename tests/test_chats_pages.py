@@ -682,9 +682,10 @@ def test_after_an_unsure_photo_send_the_page_warns_not_to_send_it_again(tmp_path
     assert len([c for c in app.config["AVITO_HTTP"].calls if c[1].endswith("/messages/image")]) == 1
 
 
-def test_a_body_over_the_limit_of_the_panel_gets_a_plain_message_not_an_empty_page(tmp_path):
+def test_a_body_over_the_limit_of_the_panel_gets_a_plain_message_not_an_empty_page(tmp_path, monkeypatch):
+    from tires_sync.panel import body_limits
     app, client, tok, conn, tanya = _sendable_page(tmp_path)
-    app.config["MAX_CONTENT_LENGTH"] = 1024
+    monkeypatch.setattr(body_limits, "limit_for", lambda path: (1024, None))         # the chat has a limit of its own (body_limits.ROOMY)
     response = _send_photo(client, tanya, tok, "a" * 24, _photo())
     assert response.status_code == 413 and "слишком большой" in response.get_data(as_text=True)
 

@@ -15,7 +15,7 @@ from flask import abort, current_app, flash, g, jsonify, redirect, render_templa
 
 from .. import order_points as points, order_report, point_notify as pn, point_summary as ps, tasks, users
 from . import income_view
-from .common import author, can, current_user, get_conn, has_right, login_required, now_iso, own_point, safe_path
+from .common import author, can, current_user, get_conn, login_required, now_iso, own_point, point_income_open, safe_path
 from .routes_design import point_page
 from .routes_orders import local_iso
 
@@ -181,7 +181,7 @@ def register(app) -> None:
             issued = _issued(conn, point_id, today)
             week = dict(ps.counts(conn, point_id, start, end, issued), start=start, end=end)
             month = dict(ps.counts(conn, point_id, first, today, issued), start=first, end=today, name=ps.month_name(first))
-            show_money = order_report.income_shown(conn) if own_point() is not None else has_right("money")
+            show_money = point_income_open(conn)
             kpi = rubles = None
             if show_money or today >= order_report.KPI_FROM:                    # one count of the report: the KPI and the sums
                 report = order_report.build(conn, min(start, first[:10]), today)   # the count is by days: the calendar month

@@ -13,11 +13,12 @@ expenses of a run (the owner 2026-12-18). #}
 <label class="drv-field"><span>Сумма, ₽</span><input class="drv-input" name="amount" inputmode="decimal" required></label>
 <div class="drv-ways">{% for key, word in articles.items() %}<label><input type="radio" name="article" value="{{ key }}"{% if loop.first %} checked{% endif %}> {{ word }}</label>{% endfor %}</div>
 <div class="drv-ways">{% for key, word in sources.items() %}<label><input type="radio" name="source" value="{{ key }}"{% if loop.first %} checked{% endif %}> {{ word|capitalize }}</label>{% endfor %}</div>
-<label class="drv-field"><span>Фото чека (по желанию)</span><input class="drv-input" type="file" name="photo" accept="image/*,application/pdf"></label>
+<label class="drv-field"><span>Фото чека (по желанию)</span><input class="drv-input" type="file" name="photo" accept="image/*,application/pdf" data-shrink-photo><span class="drv-muted" data-shrink-note role="status"></span></label>
 <label class="drv-field"><span>Комментарий (по желанию)</span><input class="drv-input" name="comment" maxlength="300"></label>
 <button class="drv-btn">Записать расход</button></form>
 {% if spent %}<ul class="drv-ops">{% for e in spent %}<li><span>{{ e.day|day }} · {{ e.article }}{% if e.file_id %} · чек{% endif %}</span><strong>{{ e.amount|money }}</strong></li>{% endfor %}</ul>{% endif %}</section>
 <section class="drv-card" data-driver-ops><h2>Движение</h2>
 {% if hands.ops %}<ul class="drv-ops">{% for o in hands.ops %}<li><span>{{ o.day|day }} · {{ o.what }}</span><strong>{{ o.amount|money }}</strong></li>{% endfor %}</ul>
 {% else %}<div class="drv-muted">Пока ничего.</div>{% endif %}</section>
+<script src="{{ url_for('static', filename='photo-shrink.js') }}"></script>{# the photo of a receipt made smaller; without it the form works as is #}
 {% endblock %}

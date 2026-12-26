@@ -13,8 +13,8 @@ h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:#475467;margin:0 0 1
 .big{font-size:40px;font-weight:800;line-height:1.1;margin:6px 0}.ok{color:#18794e}.err{color:#c01c1c}
 .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row b{white-space:nowrap}.row.in{padding-left:14px;color:#475467}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two .box{margin:0}.mid{font-size:26px;font-weight:800}
-.label{color:#475467;font-size:14px}.foot{display:flex;justify-content:space-between;color:#98a2b3;font-size:12px;margin-top:10px}
-.bar{height:10px;background:#2e6fd8;border-radius:5px}.note{color:#98a2b3;font-size:13px}
+.label{color:#475467;font-size:14px}.foot{display:flex;justify-content:space-between;color:#667085;font-size:12px;margin-top:10px}
+.bar{height:10px;background:#2e6fd8;border-radius:5px}.note{color:#667085;font-size:13px}
 .draft{background:#fff4e5;border:1px solid #f5c27a;border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:14px}
 </style></head><body><div class="deck">
 {% if draft %}<div class="draft">Черновик: период ещё не закрыт, цифры могут измениться.</div>{% endif %}
@@ -41,7 +41,7 @@ h1{font-size:28px;margin:0 0 4px;font-weight:800}.sub{color:#475467;margin:0 0 1
 <section class="sheet" data-card="lines"><h1>{{ "По дням" if c.by_day else "По неделям" }}</h1><p class="sub">оборот и чистая прибыль</p>
 <div class="box">{% for l in c.lines %}<div style="margin:0 0 10px"><div class="row" style="padding:0"><span>{{ l.start|day }}{% if l.end != l.start %}–{{ l.end|day }}{% endif %}</span><b>{{ rub(l.revenue) }}</b></div>
 <div class="bar" style="width:{{ (100 * [l.revenue, 0]|max / c.lines_max)|round(1) }}%"></div><div class="label">чистая {{ rub(l.net) }} · {{ l.pieces }} шин</div></div>{% endfor %}</div>
-{% if c.best %}<p class="note">Лучшая {{ "неделя" if not c.by_day else "день" }} по прибыли: {{ c.best.start|day }}{% if c.best.end != c.best.start %}–{{ c.best.end|day }}{% endif %}.</p>{% endif %}
+{% if c.best %}<p class="note">{{ "Лучшая неделя" if not c.by_day else "Лучший день" }} по прибыли: {{ c.best.start|day }}{% if c.best.end != c.best.start %}–{{ c.best.end|day }}{% endif %}.</p>{% endif %}
 <div class="foot"><span>Период {{ c.short }}</span><span>3/6</span></div></section>
 
 <section class="sheet" data-card="sold"><h1>Что продаём</h1><p class="sub">по проданным шинам</p>

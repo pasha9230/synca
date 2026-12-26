@@ -10,7 +10,7 @@
 <button class="btn btn--primary">Показать</button></form>
 {% if money is not none %}<section class="card" style="margin-bottom:var(--s-4)"><div class="card-head"><h3>Продажи и прибыль</h3><span class="sub">по дню продажи; как в отчёте по заказам</span>{% if xport.points %}<span class="ml-auto">{{ export_button(xport.points, cls="btn btn--secondary btn--sm") }}</span>{% endif %}<a class="btn btn--link small{% if not xport.points %} ml-auto{% endif %}" href="/orders/report?from={{ start }}&to={{ end }}">Отчёт по точкам</a></div>
 {% if money.has_data %}<div class="card-body tiles tiles--row">
-<div class="tile"><span class="tile-label">Выручка</span><span class="tile-value">{{ money.revenue|money }}</span><span class="tile-sub">{{ money.orders }} заказ(ов), {{ money.pieces }} шин</span></div>
+<div class="tile"><span class="tile-label">Выручка</span><span class="tile-value">{{ money.revenue|money }}</span><span class="tile-sub">{{ money.orders }} {{ plural(money.orders, "заказ", "заказа", "заказов") }}, {{ money.pieces }} шин</span></div>
 <div class="tile"><span class="tile-label">Прибыль</span><span class="tile-value">{{ money.profit|money }}</span><span class="tile-sub">до выплат точкам</span></div>
 <div class="tile"><span class="tile-label">Чистая прибыль</span><span class="tile-value">{{ money.net|money }}</span><span class="tile-sub">точкам {{ money.point_fees|money }}</span></div>
 <div class="tile"><span class="tile-label">{{ labels.owner }} / {{ labels.partner }}</span><span class="tile-value">{{ money.owner|money }}</span><span class="tile-sub">{{ labels.partner }} {{ money.partner|money }}</span></div>

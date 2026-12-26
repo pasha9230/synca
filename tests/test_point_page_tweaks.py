@@ -29,8 +29,7 @@ def test_notify_button_is_in_the_head_beside_the_alerts(tmp_path, view):
     assert alerts < button and between.count("<a ") == 0                                    # right after «Оповещения», nothing between
     assert re.search(r'<button type="button" class="[^"]*(btn--secondary|p2-ico)[^"]*" data-notify-enable hidden>Включить уведомления</button>', top)
     assert "data-notify-box" not in page and 'class="mp-notify"' not in page                 # no line of its own over the search
-    after = page[page.index("</header>"):]
-    assert re.match(r'</header>\n<p class="[^"]*(mp|p2)-notify-state" data-notify-state></p>', after)   # small, under the head
+    assert "data-notify-state" in top and "data-notify-state" not in page[page.index("</header>"):]   # its state inside «Уведомления» (2026-12-26)
 
 
 def test_no_notify_button_for_the_owner(tmp_path, view):
@@ -39,12 +38,13 @@ def test_no_notify_button_for_the_owner(tmp_path, view):
     assert "data-notify-enable" not in page and "data-notify-state" not in page
 
 
-def test_the_state_line_takes_no_room_when_empty():
+def test_the_state_line_does_not_move_the_page():
+    """2026-12-26: the words are inside «Уведомления», the button gets a mark: the list under the head stays where it is."""
     from pathlib import Path
     static = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static"
-    assert ".mp-notify-state:empty{display:none}" in (static / "mypoint.css").read_text(encoding="utf-8")
+    bell = (static / "bell.css").read_text(encoding="utf-8")
+    assert ".notify-switch-hint:empty{display:none}" in bell and ".notify-switch>summary[data-note]::before" in bell
     css = (static / "point2.css").read_text(encoding="utf-8")
-    assert ".p2-notify-state:empty{display:none}" in css
     assert ".p2-head-acts:has(.p2-notify-on:not([hidden])){flex-wrap:wrap}" in css           # a phone: the head wraps, it does not break
 
 

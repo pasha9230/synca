@@ -246,7 +246,7 @@
 <form method="post" action="/reviews/templates/{{ t.id }}/delete" class="inline" data-once data-confirm-title="Удалить шаблон?" data-confirm="Шаблон ответа исчезнет из списка." data-confirm-ok="Удалить" data-confirm-danger>{{ hidden() }}<button class="btn btn--link-gray btn--xs">Удалить</button></form>
 </div>{% else %}<p class="small muted" style="margin:0">Шаблонов пока нет.</p>{% endfor %}
 <form method="post" action="/reviews/templates" class="rv-tpl-form rv-tpl-new" data-once>{{ hidden() }}
-<textarea class="textarea" name="body" rows="2" maxlength="1000" placeholder="Новый шаблон ответа"></textarea><div><button class="btn btn--secondary btn--sm">{{ icon("plus") }}Добавить шаблон</button></div></form>
+<textarea class="textarea" name="body" rows="2" maxlength="1000" aria-label="Новый шаблон ответа" placeholder="Новый шаблон ответа"></textarea><div><button class="btn btn--secondary btn--sm">{{ icon("plus") }}Добавить шаблон</button></div></form>
 </div></section>
 {% endif %}
 {% endblock %}

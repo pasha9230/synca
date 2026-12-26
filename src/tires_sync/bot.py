@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -191,25 +192,33 @@ QUESTIONS = {"diameter": ("Какой радиус (диаметр диска)?"
              "profile": ("Какой профиль (высота)?", "%d", "h")}
 
 
-def _card(tire: dict) -> Out:
-    """One offer: the photo, the name, the season, the price of one and of a set, the stock in words; «Хочу эти»."""
+def _card(tire: dict, mount: Optional[Dict[int, int]] = None) -> Out:
+    """One offer: the photo, the name, the season, the price of one and of a set, the stock in words; «Хочу эти». `mount` ({radius: the
+    price of mounting a set}, «на шаг впереди» on): «Комплект 4 шт — N ₽» and «с монтажом» when the owner set the price of that radius."""
     price = int(tire["offer"]["price"])
     total = int(tire["offer"]["totalQty"])
     qty = min(SET, total)
     season = SEASON_WORDS.get(tire["season"], "")
     if tire["season"] == "winter":
         season += ", шипы" if tire["studded"] else ", без шипов"
-    lines = [tire["title"], season, "%s ₽ за 1 шт · %s ₽ за %d шт" % (_money(price), _money(price * qty), qty),
-             "В наличии: " + stock_words(total)]
+    sums = "%s ₽ за 1 шт · %s ₽ за %d шт" % (_money(price), _money(price * qty), qty)
+    if mount is not None and qty == SET:
+        sums = "%s ₽ за 1 шт · комплект %d шт — %s ₽" % (_money(price), SET, _money(price * SET))
+        fit = mount.get(int(tire.get("diameter") or 0))
+        if fit:
+            sums += ", с монтажом %s ₽" % _money(price * SET + fit)
+    lines = [tire["title"], season, sums, "В наличии: " + stock_words(total)]
     return {"text": "\n".join(l for l in lines if l), "photo": (tire.get("images") or [""])[0],
             "buttons": [[("Выбрать", "buy:" + tire["id"])]]}
 
 
-def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
+def _search(items: Dict[str, tuple], state: dict, lead: str = "", conn=None) -> List[Out]:
     """The next question (the size: width, profile, radius; then the season; then the studs of a winter tyre) — a single choice is taken
     by itself — or the offers, SHOW at a time with «Ещё» / «Назад»."""
     q = state.setdefault("q", {})
     head_text = ((lead + "\n") if lead else "")
+    from . import bot_setup
+    ahead = conn is not None and bot_setup.on(conn, "ahead")
     pool = _pool(items, q)
     if not pool:
         text = "По этим условиям сейчас ничего нет в наличии."
@@ -225,7 +234,8 @@ def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
             continue
         question, label, code = QUESTIONS[key]
         buttons = [(label % v, "%s:%d" % (code, v)) for v in values[:BUTTONS_MAX]]
-        return [{"text": head_text + question + ("" if len(values) <= BUTTONS_MAX else " Или напишите размер."), "buttons": _rows(buttons, 4)}]
+        rows_ = _rows(buttons, 4) + ([[("Не знаю размер", "nosize")]] if ahead and not any(q.get(k) for k, _f in DIMS) else [])
+        return [{"text": head_text + question + ("" if len(values) <= BUTTONS_MAX else " Или напишите размер."), "buttons": rows_}]
     if not q.get("season"):
         seasons = [s_ for s_ in ("winter", "summer", "all") if any(t["season"] == s_ for t in pool)]
         if len(seasons) > 1:
@@ -242,7 +252,8 @@ def _search(items: Dict[str, tuple], state: dict, lead: str = "") -> List[Out]:
         start = 0
     state["offset"] = start
     shown = pool[start:start + SHOW]
-    out = [_card(t) for t in shown]
+    mount = bot_setup.mount_prices(conn) if ahead else None
+    out = [_card(t, mount) for t in shown]
     rest = len(pool) - start - len(shown)
     size = "%s/%s R%s" % (q.get("width"), q.get("profile"), q.get("diameter"))
     head = "Нашлось вариантов: %d (%s). Показаны %d–%d." % (len(pool), size, start + 1, start + len(shown))
@@ -303,6 +314,7 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
     """(the dialog, the answers) to one event of a buyer: {"text"} a message, {"data", "label"} a button, {"phone"} a contact; "name" and
     "username" as the messenger gives them. The event is in the journal; the answers are kept by deliver() once sent."""
     d = dialog(conn, transport, chat_id, str(event.get("name") or ""), str(event.get("username") or ""), now)
+    d["contact_own"] = event.get("contact_own")          # Telegram: the contact is the sender's own (True), another's (False); else None
     text = " ".join(str(event.get("text") or "").split())[:TEXT_MAX]
     data = str(event.get("data") or "")[:64]
     phone = clients.normalize(event.get("phone") or "") if event.get("phone") else ""
@@ -378,7 +390,7 @@ def _start(conn, d, text, now, load) -> List[Out]:
             if got.get("width") and got.get("profile"):
                 state["q"] = dict(got)
                 state["offset"] = 0
-                return _search(_items(conn, load, now), state)
+                return _search(_items(conn, load, now), state, conn=conn)
         if low == "kanal":
             return [{"text": bot_setup.text(conn, "greet_kanal"), "menu": True}]
     return [{"text": GREETING, "menu": True}]
@@ -434,7 +446,7 @@ def _menu(conn, d, code, now, load) -> List[Out]:
         state.pop("q", None)
         state.pop("co", None)
         state["offset"] = 0
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     if code == "orders":
         return bot_order.mine(conn, d)
     from . import bot_setup
@@ -444,6 +456,13 @@ def _menu(conn, d, code, now, load) -> List[Out]:
 
 
 COMMANDS = {"/zakazy": "orders", "/vopros": "contact"}
+NO_SIZE = re.compile(r"не\s+знаю\s+(?:какой\s+|свой\s+)?размер|(?:где|как)\s+(?:посмотреть|узнать|найти)\s+(?:свой\s+)?размер", re.IGNORECASE)
+
+
+def _no_size(conn) -> List[Out]:
+    """«Не знаю размер» («на шаг впереди»): where the size is written; no scheme, no choice by the car."""
+    from . import bot_setup
+    return [{"text": bot_setup.text(conn, "size_help"), "buttons": [[("Подобрать кнопками", "new"), ("Позвоните мне", "call")]]}]
 
 
 def _text(conn, d, text, now, load) -> List[Out]:
@@ -453,6 +472,13 @@ def _text(conn, d, text, now, load) -> List[Out]:
     asking = state.pop("ask", None)
     if bot_parse.is_hello(text):
         return _start(conn, d, text, now, load)
+    from . import bot_contacts
+    if bot_setup.on(conn, "contacts") and bot_contacts.FORGET.search(text):     # «удалите мои данные»: a task to the people of the requests
+        return bot_contacts.forget(conn, d, text, now)
+    if bot_contacts.on(conn, d) and text.strip("📄 ").lower() == "текст согласия":
+        return bot_contacts.show_consent(conn, d)
+    if bot_setup.on(conn, "ahead") and NO_SIZE.search(text):
+        return _no_size(conn)
     word = _menu_word(text) or (COMMANDS.get(text.strip().lower(), "") if bot_setup.on(conn, "faq") or bot_setup.on(conn, "ask") else "")
     if word:
         return _menu(conn, d, word, now, load)
@@ -471,8 +497,12 @@ def _text(conn, d, text, now, load) -> List[Out]:
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
     if step == "name" and not bot_parse.size(text):
         return bot_order.take_name(conn, d, text, _items(conn, load, now))
+    if step in ("foreign", "known") and bot_parse.is_phone(text):    # a typed number instead of the buttons: as on «phone»
+        co.pop("phone_wait", None)
+        step = co["step"] = "phone"
     if step == "phone" and (bot_parse.is_phone(text) or not bot_parse.size(text)):
-        return bot_order.take_phone(conn, d, clients.normalize(text) if bot_parse.is_phone(text) else "", _items(conn, load, now))
+        return bot_order.take_phone(conn, d, clients.normalize(text) if bot_parse.is_phone(text) else "", _items(conn, load, now), how="typed",
+                                    now=now)
     if state.get("pending") and bot_parse.is_phone(text):
         found = clients.normalize(text)
         if found:
@@ -515,7 +545,7 @@ def _sized(conn, d, got, now, load, lead: str) -> List[Out]:
     if got["studs"] is not None:
         q["studs"] = got["studs"]
     state["offset"] = 0
-    return _search(_items(conn, load, now), state, lead)
+    return _search(_items(conn, load, now), state, lead, conn=conn)
 
 
 def _button(conn, d, data, now, load) -> List[Out]:
@@ -529,7 +559,7 @@ def _button(conn, d, data, now, load) -> List[Out]:
         return _menu(conn, d, code, now, load)
     if code == "new":
         _reset(state)
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     if code == "call":
         return _ask_or_do(conn, d, {"kind": "call"}, now, load)
     if code == "buy" and value:
@@ -553,29 +583,42 @@ def _button(conn, d, data, now, load) -> List[Out]:
         return bot_partner.button(conn, d, value)
     if code == "pk" and value:
         return bot_partner.confirm(conn, d, value, now)
+    if code == "nm" and value == "edit":
+        from . import bot_contacts
+        return bot_contacts.edit_name(conn, d)
     if code == "nm" and co.get("step") == "name":
         return bot_order.take_name(conn, d, "\x00keep", _items(conn, load, now))
     if code == "ph" and value == "new":
-        return bot_order.change_phone(d)
+        return bot_order.change_phone(d, conn)
+    if code in ("kc", "pc", "cs"):
+        from . import bot_contacts
+        if code == "cs":
+            return bot_contacts.show_consent(conn, d)
+        if code == "kc" and co.get("step") == "known":
+            return bot_contacts.known(conn, d, value, _items(conn, load, now))
+        if code == "pc" and co.get("step") == "foreign":
+            return bot_contacts.foreign(conn, d, value, _items(conn, load, now), now)
+    if code == "nosize":
+        return _no_size(conn)
     if code in ("more", "back"):
         state["offset"] = max(int(state.get("offset") or 0) + (SHOW if code == "more" else -SHOW), 0)
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     if code in ("d", "wd", "h") and value.isdigit():
         key = {"d": "diameter", "wd": "width", "h": "profile"}[code]
         q[key] = int(value)
         state["offset"] = 0
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     if code == "s" and value in SEASON_WORDS:
         if q.get("season") != value:
             q.pop("studs", None)
         q["season"] = value
         state["offset"] = 0
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     if code == "st" and value in ("0", "1", "any"):
         q["season"] = "winter"
         q["studs"] = "any" if value == "any" else value == "1"
         state["offset"] = 0
-        return _search(_items(conn, load, now), state)
+        return _search(_items(conn, load, now), state, conn=conn)
     return [{"text": "Эта кнопка устарела. Нажмите «Подобрать шины» или напишите размер.", "menu": True}]
 
 
@@ -588,8 +631,9 @@ def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
 
 def _phone(conn, d, phone, now, load) -> List[Out]:
     from . import bot_order
-    if (d["state"].get("co") or {}).get("step") == "phone":
-        return bot_order.take_phone(conn, d, phone, _items(conn, load, now))
+    if (d["state"].get("co") or {}).get("step") in ("phone", "foreign", "known"):   # a contact on «номер другого человека?» / «всё верно?» — as on «phone»
+        d["state"]["co"].pop("phone_wait", None)
+        return bot_order.take_phone(conn, d, phone, _items(conn, load, now), how="contact", own=d.get("contact_own"), now=now)
     if not phone:
         return [{"text": "Не похоже на номер телефона. " + ASK_PHONE, "ask_phone": True}]
     d["phone"] = phone

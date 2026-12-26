@@ -2,7 +2,7 @@
    «Тёмная тема» (.dash[data-theme="dark"], запоминается в браузере). Палитра серий проверена на различимость при дальтонизме. */
 .dash{
   --d-bg:transparent; --d-card:var(--gray-0,#fff); --d-line:#E4E7EB; --d-grid:#EEF0F3;
-  --d-text:#1F2328; --d-text-2:#59636E; --d-muted:#8C959F; --d-soft:#EEF2FF;
+  --d-text:#1F2328; --d-text-2:#59636E; --d-muted:#59636E; --d-soft:#EEF2FF;
   --d-s1:#2a78d6; --d-s1-soft:rgba(42,120,214,.45); --d-s2:#eb6834; --d-s3:#1baf7a; --d-other:#B4BBC3;
   --d-q1:#cde2fb; --d-q2:#9ec5f4; --d-q3:#6da7ec; --d-q4:#3987e5; --d-q5:#256abf; --d-q6:#184f95; --d-q7:#0d366b;
   --d-good:#1A7F37; --d-good-bg:#ECFDF3; --d-warn:#9A6700; --d-warn-bg:#FFF8E1; --d-bad:#CF222E; --d-bad-bg:#FEF3F2;
@@ -91,7 +91,7 @@
 .dash-donut{position:relative;height:150px}
 .dash-donut-c{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
 .dash-donut-c b{font-size:15px;display:block}
-.dash-donut-c span{font-size:11px;color:var(--d-text-2)}
+.dash-donut-c span{font-size:12px;color:var(--d-text-2)}
 .dash-shares{list-style:none;margin:0;padding:0;font-size:13px}
 .dash-shares li{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--d-line)}
 .dash-shares li:last-child{border:0}
@@ -120,9 +120,9 @@
 .dash-cbar em{font-style:normal;min-width:64px}
 .dash-cbar .b{height:10px;border-radius:0 3px 3px 0;background:var(--d-s1);flex:none}
 .dash-cbar .b.r{background:var(--d-s2)} .dash-cbar .b.g{background:var(--d-s3)}
-.dash-tag{font-size:11px;padding:1px 6px;border-radius:10px;background:var(--d-bad-bg);color:var(--d-bad);font-weight:600;white-space:nowrap}
+.dash-tag{font-size:12px;padding:1px 6px;border-radius:10px;background:var(--d-bad-bg);color:var(--d-bad);font-weight:600;white-space:nowrap}
 /* Тепловая карта */
-.dash-heat{display:grid;gap:3px;font-size:11px;color:var(--d-text-2)}
+.dash-heat{display:grid;gap:3px;font-size:12px;color:var(--d-text-2)}
 .dash-heat-cell{height:28px;border-radius:3px;display:grid;place-items:center;font-variant-numeric:tabular-nums;color:var(--d-text);background:var(--d-grid)}
 .dash-heat-cell.lv4,.dash-heat-cell.lv5,.dash-heat-cell.lv6{color:var(--d-ink-hi)}
 .dash[data-theme="dark"] .dash-heat-cell.lv1,.dash[data-theme="dark"] .dash-heat-cell.lv2,.dash[data-theme="dark"] .dash-heat-cell.lv3{color:var(--d-text)}
@@ -130,7 +130,7 @@
 .dash-heat-cell.out{background:transparent;border:1px dashed var(--d-line)}
 .dash-heat-rh{display:flex;align-items:center}
 .dash-heat-ch{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dash-scale{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--d-text-2);margin-top:8px}
+.dash-scale{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--d-text-2);margin-top:8px}
 .dash-ramp{display:flex;gap:2px}
 .dash-ramp i{width:18px;height:10px;border-radius:2px}
 .dash-all{margin:16px 0}

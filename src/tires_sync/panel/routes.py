@@ -34,8 +34,9 @@ def register(app) -> None:
                 return redirect("/")              # the failures of the address stay: they end with the window, not with one's own login
             login_failed(conn)
             store.write_audit(conn, now_iso(), "system", "login_failed", {"login": typed[:40], "ip": ip})     # never the password
-            wrong = users_admin.failed(conn, typed or app.config["AUTHOR"], ip, request.headers.get("User-Agent", ""), now_iso())
-            users_admin.tell_failed(conn, typed, wrong, now_iso())                                           # 3 in a row: the bell
+            main = app.config["AUTHOR"]                                      # an empty login is the main one
+            wrong = users_admin.failed(conn, typed or main, ip, request.headers.get("User-Agent", ""), now_iso(), main)
+            users_admin.tell_failed(conn, typed or main, wrong, now_iso(), main)                             # 3 in a row: the bell
             return render_template("login.html", error="Неверный логин или пароль."), 401
         if session_valid():
             return redirect("/")

@@ -7,7 +7,7 @@
 <section class="card"><div class="card-body stack">
 {% for a in answers %}<div class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:center"><span class="{{ '' if a.enabled else 'muted' }}"><b>{{ a.keywords }}</b> → {{ a.answer }}</span>
 {% if can_post("orders_bot_answer_toggle") %}<form method="post" action="/orders/inbox/answers/{{ a.id }}/toggle" class="ml-auto"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--xs">{{ "Выключить" if a.enabled else "Включить" }}</button></form>{% endif %}
-{% if can_post("orders_bot_answer_delete") %}<form method="post" action="/orders/inbox/answers/{{ a.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--xs">Удалить</button></form>{% endif %}</div>
+{% if can_post("orders_bot_answer_delete") %}<form method="post" action="/orders/inbox/answers/{{ a.id }}/delete" data-confirm-title="Удалить автоответ?" data-confirm="«{{ a.keywords }}»: бот больше не ответит на эти слова." data-confirm-ok="Удалить" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--xs">Удалить</button></form>{% endif %}</div>
 {% else %}<p class="muted">Автоответов пока нет.</p>{% endfor %}
 {% if can_post("orders_bot_answer_add") %}<form method="post" action="/orders/inbox/answers/add" class="row" style="gap:var(--s-2);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field" style="width:240px"><span class="label">Слова через запятую</span><input class="input" name="keywords" maxlength="200" placeholder="график, часы работы"></label>
