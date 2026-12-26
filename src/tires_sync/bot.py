@@ -43,6 +43,7 @@ LIMIT_MAX = 50
 TEXT_MAX = 1000
 BUTTONS_MAX = 24                       # options of one question (radii, widths, profiles)
 TTL = timedelta(minutes=10)
+CO_KEEP = timedelta(hours=6)           # a greeting keeps the checkout only this long after its last step; older — left, the start
 SEASON_WORDS = {"winter": "Зимние", "summer": "Летние", "all": "Всесезонные"}
 MANAGER = ("Это подскажет менеджер: сроки, оплату, доставку и гарантию он уточнит сам. Нажмите «Позвоните мне» — "
            "он свяжется с вами.")
@@ -351,6 +352,10 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
         log.exception("the bot failed on a message")
         out = [{"text": "Не получилось ответить. Попробуйте ещё раз или нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
     _dress(conn, d, event, out)
+    if d["state"].get("co"):
+        d["state"]["co_at"] = now                        # the last step of the checkout (a greeting keeps it only CO_KEEP after)
+    else:
+        d["state"].pop("co_at", None)
     _save(conn, d, now)
     conn.commit()
     return d, out
@@ -529,8 +534,21 @@ def _addresses(conn) -> List[Out]:
         return [{"text": _faq_text(conn, "points"), "menu": True}]
     found = bot_order.points(conn)
     if not found:
-        return [{"text": "Адреса подскажет менеджер. Нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
-    return [{"text": "Наши точки:\n" + "\n".join("• " + bot_order._point_line(p) for p in found), "menu": True}]
+        return [{"text": bot_setup.text(conn, "points_none"), "buttons": [[("Позвоните мне", "call")]]}]
+    return [{"text": bot_setup.text(conn, "points_head") + "\n" + "\n".join("• " + bot_order._point_line(p) for p in found), "menu": True}]
+
+
+def _keeps_checkout(state: dict, text: str, now: str) -> bool:
+    """A greeting proper during a live checkout of an order (its last step within CO_KEEP): the checkout stays. «Меню», «начать»,
+    «старт», /start, the request of a partner and a checkout left long ago — the start, as before."""
+    co = state.get("co") or {}
+    if not co.get("step") or co.get("flow") == "partner" or not bot_parse.is_greeting(text):
+        return False
+    try:
+        at = datetime.fromisoformat(str(state.get("co_at") or "")[:19])
+        return datetime.fromisoformat(now[:19]) - at <= CO_KEEP
+    except ValueError:
+        return False
 
 
 def _co_hello(conn, d) -> List[Out]:
@@ -554,7 +572,7 @@ def _text(conn, d, text, now, load) -> List[Out]:
     missed = int(state.pop("miss", 0) or 0)
     asking = state.pop("ask", None)
     if bot_parse.is_hello(text):
-        if (state.get("co") or {}).get("step") and not text.strip().lower().startswith("/start"):   # a greeting word during the checkout: it stays
+        if _keeps_checkout(state, text, now):                # a greeting during a live checkout: it stays
             return _co_hello(conn, d)
         return _start(conn, d, text, now, load)
     from . import bot_contacts
@@ -587,8 +605,7 @@ def _text(conn, d, text, now, load) -> List[Out]:
     if step == "qty_other":
         sized = bot_parse.size(text)
         if sized.get("width") and sized.get("profile"):         # a size is not a wrong number: asked again
-            return [{"text": "Похоже на размер шины. Сейчас нужно количество — напишите число штук, например 4. "
-                             "Чтобы искать другой размер, нажмите «Отменить».", "buttons": [bot_order.cancel_row()]}]
+            return [{"text": bot_setup.text(conn, "qty_size"), "buttons": [bot_order.cancel_row()]}]
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
     if step == "name" and not bot_parse.size(text):
         return bot_order.take_name(conn, d, text, _items(conn, load, now))
@@ -743,10 +760,10 @@ def _consent_ask(conn, d, action: dict) -> List[Out]:
 
 
 def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
-    if d["phone"] and not _needs_consent(conn, d):
-        return _do(conn, d, action, now, load)
     if _needs_consent(conn, d):
         return _consent_ask(conn, d, action)
+    if d["phone"]:
+        return _do(conn, d, action, now, load)
     d["state"]["pending"] = action
     return [{"text": ASK_PHONE, "ask_phone": True}]
 

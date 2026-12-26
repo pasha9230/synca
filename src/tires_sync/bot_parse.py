@@ -28,6 +28,7 @@ _QUESTION = re.compile(r"срок|когда\s+(?:привез|будет|дос
                        r"чек|документ|счёт|счет|ндс|юр\.?\s*лиц", re.IGNORECASE)
 _PHONE = re.compile(r"^[\s+()\-\d]{10,20}$")
 _HELLO = re.compile(r"^\s*(?:/start|привет|здравств|добрый|начать|старт|меню)", re.IGNORECASE)
+_GREETING = re.compile(r"^\s*(?:привет|здравств|добрый)", re.IGNORECASE)     # a greeting proper; «меню», «начать», «старт» — the start
 
 
 def _num(text: str) -> int:
@@ -88,6 +89,11 @@ def is_phone(text: str) -> bool:
 
 
 HELLO_WORDS = 4                         # a greeting is short: «Добрый день!», «Привет», «Меню»
+
+
+def is_greeting(text: str) -> bool:
+    """A greeting proper («привет», «здравствуйте», «добрый день»), not «меню» / «начать» / «старт» / «/start» (the start anew)."""
+    return is_hello(text) and bool(_GREETING.match(text or ""))
 
 
 def is_hello(text: str) -> bool:

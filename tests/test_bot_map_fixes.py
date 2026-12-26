@@ -3,10 +3,12 @@
 quantity and the texts of the catalog. Synthetic data only; nothing leaves the test."""
 from __future__ import annotations
 
+import json
+
 from test_bot import NOW, add_points, load_of, say, world
 from test_bot import setup  # noqa: F401 — the fixture of the bot's tests
 from test_bot_scenario import datas, switch, texts
-from tires_sync import bot, bot_max, bot_parse, bot_setup
+from tires_sync import bot, bot_max, bot_order, bot_parse, bot_setup
 
 
 # ---- 1. a greeting is only a short greeting ------------------------------------------------------------------------------------------
@@ -38,6 +40,53 @@ def test_a_greeting_during_the_checkout_keeps_it(tmp_path):
     assert d["state"]["co"]["qty"] == 4
     d, outs = say(w, {"text": "/start"})                            # the command itself still starts anew
     assert "co" not in d["state"]
+
+
+def test_menu_and_nachat_during_the_checkout_start_anew_as_before(tmp_path):
+    w = world(tmp_path)
+    for word in ("Меню", "Начать", "старт"):
+        say(w, {"data": "buy:100"})
+        d, outs = say(w, {"text": word})
+        assert "co" not in d["state"] and outs[0]["text"] != bot_setup.DEFAULTS["co_hello"]
+
+
+def test_a_checkout_left_long_ago_is_not_kept_by_a_greeting(tmp_path):
+    w = world(tmp_path)
+    d, _o = say(w, {"data": "buy:100"})
+    assert d["state"]["co_at"] == NOW
+    state = dict(d["state"], co_at="2026-10-22T05:00:00")              # the last step 31 hours before
+    w["conn"].execute("UPDATE bot_dialog SET state = ? WHERE id = ?", (json.dumps(state, ensure_ascii=False), d["id"]))
+    w["conn"].commit()
+    d, outs = say(w, {"text": "Здравствуйте"})
+    assert "co" not in d["state"] and "co_at" not in d["state"] and outs[0]["text"] != bot_setup.DEFAULTS["co_hello"]
+
+
+def test_a_greeting_during_the_request_of_a_partner_starts_anew(tmp_path):
+    w = world(tmp_path)
+    switch(w, partners=True, links=True)
+    d, _o = say(w, {"text": "/start partner"})
+    assert (d["state"].get("co") or {}).get("flow") == "partner"
+    d, outs = say(w, {"text": "Привет"})
+    assert outs[0]["text"] != bot_setup.DEFAULTS["co_hello"] and "co" not in d["state"]
+
+
+def test_the_new_texts_are_the_owners(tmp_path, monkeypatch):
+    w = world(tmp_path)
+    form = {"t_qty_size": "Нужно число.", "t_points_none": "Звоните.", "t_points_head": "Точки:"}
+    form.update({"zone_name_%d" % i: n for i, (n, _p) in enumerate(bot_setup.zones(w["conn"]))})
+    form.update({"zone_price_%d" % i: str(p) for i, (_n, p) in enumerate(bot_setup.zones(w["conn"]))})
+    bot_setup.save(w["conn"], form, NOW, "owner")
+    with monkeypatch.context() as m:
+        m.setattr(bot_order, "points", lambda conn: [])                  # no points of pickup
+        _d, outs = say(w, {"text": "/adresa"})
+    assert outs[0]["text"] == "Звоните."
+    add_points(w["conn"])
+    _d, outs = say(w, {"text": "/adresa"})
+    assert outs[0]["text"].startswith("Точки:\n")
+    say(w, {"data": "buy:100"})
+    say(w, {"data": "q:other"})
+    _d, outs = say(w, {"text": "205/55 R16"})
+    assert outs[0]["text"] == "Нужно число."
 
 
 # ---- 2. the commands always work ----------------------------------------------------------------------------------------------------
@@ -148,7 +197,7 @@ def test_a_size_on_other_quantity_is_asked_again(tmp_path):
     say(w, {"data": "buy:100"})
     say(w, {"data": "q:other"})
     d, outs = say(w, {"text": "205 55 16"})
-    assert "Похоже на размер шины" in outs[0]["text"] and d["state"]["co"]["step"] == "qty_other" and "qty" not in d["state"]["co"]
+    assert outs[0]["text"] == bot_setup.DEFAULTS["qty_size"] and d["state"]["co"]["step"] == "qty_other" and "qty" not in d["state"]["co"]
     d, _o = say(w, {"text": "3"})
     assert d["state"]["co"]["qty"] == 3
 
