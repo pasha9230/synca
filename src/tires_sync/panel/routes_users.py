@@ -283,7 +283,7 @@ def register(app) -> None:
         now = now_iso()
         names = {u["login"]: u["display_name"] for u in users.list_users(conn)}
         open_rows = conn.execute("SELECT login FROM panel_session WHERE ended = '' GROUP BY login ORDER BY MAX(seen) DESC LIMIT 200").fetchall()
-        return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed,
+        return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed, log_days=users_admin.LOG_DAYS,
                                sessions=[dict(s, login=r[0]) for r in open_rows for s in users_admin.sessions(conn, r[0], now)],
                                names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn),
                                policy=login_policy.get(conn, app.config), fields=login_policy.FIELDS, changes=login_policy.history(conn))
