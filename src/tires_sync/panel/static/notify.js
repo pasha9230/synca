@@ -239,7 +239,11 @@
     var last = Math.max(reloaded, Number(session(LAST)) || 0);
     return Date.now() - last < EVERY;
   }
+  function auto(on) {                                     // the reload is the page's own, not a press: it does not prolong the sign-in (common.person_acts)
+    try { document.cookie = "tires_auto=" + (on ? "1; max-age=15" : "; max-age=0") + "; path=/my-point; SameSite=Lax"; } catch (e) { /* no cookies */ }
+  }
   function reload() {
+    auto(true);
     reloaded = Date.now();
     session(LAST, String(reloaded));
     var url = String(window.location.href).split("#")[0];
@@ -263,6 +267,7 @@
   }
 
   if (PAGE) {
+    auto(false);
     ["click", "keydown", "touchstart", "pointerdown", "wheel", "input", "scroll"].forEach(function (name) {
       document.addEventListener(name, moved, {passive: true, capture: true});
     });

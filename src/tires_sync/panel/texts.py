@@ -1,6 +1,7 @@
 """Plain-Russian wording for things the system stores as codes."""
 from __future__ import annotations
 
+from .. import login_policy
 from ..categories import words as _category_words
 
 RUN_TEXT = {
@@ -644,6 +645,7 @@ _MORE_TEXTS = {
     "defaults_handed": lambda d: "Ответственный по умолчанию %s → %s: %s" % (_q(d.get("from")), _q(d.get("to")), "; ".join(d.get("places") or [])),
     "user_deleted": lambda d: "Пользователь %s удалён из списка%s" % (_q(d.get("login")), ("; заказы, задачи и чаты переданы %s" % _q(d.get("to"))) if d.get("to") else ""),
     "user_restored": lambda d: "Пользователь %s восстановлен (выключен)" % _q(d.get("login")),
+    "login_policy": lambda d: "Безопасность и входы — %s" % (login_policy.told(d) or "без изменений"),
     "session_ended": lambda d: "Завершена сессия пользователя %s" % _q(d.get("login")),
     "sessions_ended": lambda d: "Завершены все сессии пользователя %s" % _q(d.get("login")),
     "tasks_handed": lambda d: "Задачи %s переданы %s" % (_q(d.get("from")), _q(d.get("to"))),

@@ -3,8 +3,8 @@ from __future__ import annotations
 from flask import redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 
-from .. import store, users, users_admin
-from .common import drop_session, epoch_login, get_conn, login_blocked, login_failed, now_iso, session_valid, shared_mark
+from .. import login_policy, store, users, users_admin
+from .common import drop_session, drop_stale_session, epoch_login, get_conn, login_blocked, login_failed, now_iso, session_valid, shared_mark
 
 
 def register(app) -> None:
@@ -13,9 +13,9 @@ def register(app) -> None:
         if request.method == "POST":
             conn = get_conn()
             ip = request.remote_addr or "?"
-            if login_blocked(conn):
-                return render_template("login.html", error="Слишком много попыток. Подождите и повторите."), 429
             typed = request.form.get("login", "").strip().lower()
+            if login_blocked(conn, typed or app.config["AUTHOR"]):
+                return render_template("login.html", error="Слишком много попыток. Подождите и повторите."), 429
             password = request.form.get("password", "")
             if not typed or typed == app.config["AUTHOR"]:
                 # the shared owner password (panel.env)
@@ -32,7 +32,7 @@ def register(app) -> None:
                     session["pw"] = shared_mark()
                 session["sid"] = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
                 return redirect("/")              # the failures of the address stay: they end with the window, not with one's own login
-            login_failed(conn)
+            login_failed(conn, typed or app.config["AUTHOR"])
             store.write_audit(conn, now_iso(), "system", "login_failed", {"login": typed[:40], "ip": ip})     # never the password
             main = app.config["AUTHOR"]                                      # an empty login is the main one
             wrong = users_admin.failed(conn, typed or main, ip, request.headers.get("User-Agent", ""), now_iso(), main)
@@ -40,7 +40,10 @@ def register(app) -> None:
             return render_template("login.html", error="Неверный логин или пароль."), 401
         if session_valid():
             return redirect("/")
-        return render_template("login.html", error=None)
+        if session.get("user"):
+            drop_stale_session()
+        days = session.get("idle_out")
+        return render_template("login.html", error=None, idle=login_policy.idle_text(days) if isinstance(days, int) else "")
 
     @app.route("/logout", methods=["POST"])
     def logout():

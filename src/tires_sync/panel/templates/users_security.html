@@ -6,6 +6,21 @@
 {# «Настройки → Общие → Безопасность и входы» (the mockup 1/2, 2026-12-17): the open sessions of everybody, the sign-ins #}
 {% set here = "/users/security" ~ ("?failed=1" if only_failed else "") %}
 <header class="page-head"><div><div class="crumbs"><a href="{{ settings_hub().first or '/history' }}">Настройки</a>{{ icon("chev", "i-sm") }}<span>Общие</span></div><h1>Безопасность и входы<span class="help-q" tabindex="0" data-tip="Все входы в панель и открытые сессии. Три неверных пароля подряд для одного логина — строка в колокольчике администратора. Часть адреса скрыта; город не показываем — для него нужен внешний сервис.">?</span></h1></div></header>
+{% set edit = can_post("users_security_save") %}
+{% macro number(key, label, hint) %}<label class="field"><span class="label">{{ label }}</span><input class="input input--num" type="number" inputmode="numeric" name="{{ key }}" required min="{{ fields[key][1] }}" max="{{ fields[key][2] }}" value="{{ policy[key] }}"{% if not edit %} disabled{% endif %}><span class="hint">{{ hint }}</span></label>{% endmacro %}
+{% macro start(group) %}{% if edit %}<form method="post" action="/users/security/{{ group }}" class="uh-policy"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if only_failed %}<input type="hidden" name="failed" value="1">{% endif %}{% else %}<div class="uh-policy">{% endif %}{% endmacro %}
+{% macro stop() %}{% if edit %}<button class="btn btn--primary">Сохранить</button></form>{% else %}<p class="hint">Меняет администратор.</p></div>{% endif %}{% endmacro %}
+<div class="uh-grid uh-policies">
+<section class="card card-body" id="idle"><h2>Сколько держать вход открытым</h2>
+{{ start("idle") }}{{ number("days", "Дней без действий", "Если человек не открывал панель столько дней, она попросит войти снова. Для всех: офис, точки, клиенты, водители. От 1 до 90.") }}{{ stop() }}
+<p class="hint">Просто открытая вкладка действием не считается.</p></section>
+<section class="card card-body" id="limits"><h2>Неверные пароли</h2>
+{{ start("limits") }}{{ number("pair", "Ошибок одного человека", "Столько неверных паролей с одного адреса к одному логину — и этому адресу нужно подождать. Остальные с того же адреса входят как обычно.") }}
+{{ number("login", "Ошибок к одному логину со всех адресов", "Похоже на подбор: новые адреса ждут, а те, с которых этот человек входил за последние 30 дней, входят как обычно.") }}
+{{ number("address", "Ошибок с одного адреса ко всем логинам", "Похоже на подбор разных логинов: этот адрес ждёт целиком.") }}
+{{ number("minutes", "Сколько ждать, минут", "За столько же минут считаются ошибки.") }}{{ stop() }}</section>
+</div>
+{% if changes %}<details class="card card-body uh-policies"><summary>Кто и когда менял эти настройки</summary><ul class="uh-log">{% for c in changes %}<li><time>{{ c.at|dt_utc }}</time> <b>{{ (main_name or "Основной вход") if c.author == main_login else (names.get(c.author) or c.author) }}</b> · {{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
 <div class="uh-grid">
 <section class="card card-body"><h2>Открытые сессии</h2>
 <ul class="uh-log">{% for s in sessions %}<li><time>{{ s.seen|dt_utc }}</time> <a href="{{ '/users/u/' ~ s.login if s.login != main_login else '#' }}">{{ (main_name or "Основной вход") if s.login == main_login else (names.get(s.login) or s.login) }}</a> · {{ s.device or "устройство не определено" }}{% if s.ip %} · {{ s.ip }}{% endif %}{% if s.online %} <span class="badge badge--ok">в сети</span>{% endif %}
