@@ -52,6 +52,9 @@ def test_all_steps_ok_closes_the_period(world):
     r = close(client, "24100,4")                                                  # within the rounding of 1 ₽
     assert r.status_code == 302 and "closed=" in r.headers["Location"]
     assert [(p["start"], p["end"]) for p in fs.periods(conn)] == [(FROM, TO)]
+    export = client.get("/finance/split/export.xlsx?from=%s&to=%s" % (FROM, TO))            # the closed days: the act as it was closed
+    assert export.status_code == 302 and export.headers["Location"].endswith("/finance/split/period/%d/act.xlsx" % fs.periods(conn)[0]["id"])
+    assert client.get(export.headers["Location"]).status_code == 200
     done = client.get(r.headers["Location"]).get_data(as_text=True)
     assert "data-close-act" in done and 'href="/points/payouts"' in done
     assert ok_of(done)["period"] == "0"                                           # closed already: never a second time
