@@ -96,6 +96,22 @@ _MONEY_TEXTS = {
     "calc_terms_general_ezh": ("bonus", lambda d: "ЕЖ для всех товаров: изменён, действует с %s" % d.get("с", "?")),
     "calc_terms_general_ezh_undo": ("bonus", lambda d: "Отменено: ЕЖ для всех товаров с %s" % d.get("с", "?")),
     "calc_term_added": ("bonus", lambda d: "Условия расчёта: %s, с %s" % (d.get("brand_key", "?"), d.get("valid_from", "?"))),
+    # a markup or an own price «к закупке» with the sale price (public) gives the purchase back: without «Видеть закупку» no % (2026-12-27)
+    "own_price_confirmed": ("purchase", lambda d: "Свои цены, черновик №%s: изменены" % d.get("draft", "?")),
+    "own_price_ended": ("purchase", lambda d: "Своя цена закончилась: позиций %s" % _count(d.get("lines") or [])),
+    "own_price_rollback": ("purchase", lambda d: "Свои цены при откате к версии %s: изменены" % d.get("to_copy_of", "?")),
+    "own_price_draft": ("purchase", lambda d: "Своя цена в черновик №%s (%s)" % (d.get("draft") or "?", d.get("page") or "?")),
+    "client_terms_changed": ("purchase", lambda d: "Условия %s: изменены" % (
+        "роли «Клиент»" if d.get("subject") == "*" else "клиента %s" % _q(d.get("subject")))),
+    "client_pct_changed": ("purchase", lambda d: "Свой %% клиента %s: изменён" % _q(d.get("subject"))),
+    "client_pct_followed": ("purchase", lambda d: "Наш %% изменён — %% клиентов следом (клиентов %s)" % _q(d.get("clients"))),
+    "brand_pct_planned": ("purchase", lambda d: "Наценки брендов запланированы с %s: %s" % (
+        _q(d.get("valid_from")), ", ".join(_q(f[0]) for f in (d.get("fields") or [])[:20] if isinstance(f, (list, tuple)) and f) or "?")),
+    "brand_pct_plan_cancelled": ("purchase", lambda d: "Отменён план наценки: %s с %s" % (_q(d.get("pkey")), _q(d.get("valid_from")))),
+    "channel_markup": ("purchase", lambda d: "Каналы продаж · %s · %s %s: изменена наценка%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""),
+        d.get("brand", "?"), d.get("season", ""), (" с %s" % d.get("from")) if d.get("planned") else "")),
+    "channel_brand": ("purchase", lambda d: "Каналы продаж · %s · свой бренд %s: изменён" % (d.get("channel", "?"), d.get("brand", "?"))),
 }
 
 

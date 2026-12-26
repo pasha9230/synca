@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import abort, flash, redirect, render_template, request, session
 
 from .. import b2b_groups, b2b_methods, client_terms, login_policy, order_points as points, roles, store, users, users_admin
-from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
+from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso, shows
 
 
 def _user_field(message: str) -> str:
@@ -75,7 +75,7 @@ def register(app) -> None:
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=roles.choices(conn),
                                builtin_roles=users.ROLES, sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
-                               invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" else [],
+                               invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" and shows("purchase") else [],
                                invite_typed=bool(typed), invite_form=typed, b2b_choices=b2b_groups.invite_choices(conn) if tab == "invites" else [],
                                b2b_ways=b2b_methods.METHODS, invite_words=lambda text: b2b_groups.invite_words(conn, text), invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
                                main_name=users.main_name(conn), main_login=app.config["AUTHOR"], sheet_labels=_sheet_labels(conn), unsigned=users.UNSIGNED,
@@ -132,7 +132,8 @@ def register(app) -> None:
         conn = get_conn()
         role, f = request.form.get("role", ""), request.form
         try:
-            terms = client_terms.invite_terms(parse_form(f, "c_"), client_terms.parse_warehouses(f, "c_")) if role == "client" else ""
+            terms = client_terms.invite_terms(parse_form(f, "c_") if shows("purchase") else {},       # no own % without the purchase
+                                              client_terms.parse_warehouses(f, "c_")) if role == "client" else ""
             setup = b2b_groups.invite_setup(conn, f, now_iso(), author()) if role == "client" else ""     # company, point, ways of work
             token = users.create_invite(conn, role, _point(f.get("point_id")), f.get("display_name", ""), now_iso(), author(), terms, setup)
         except (client_terms.TermsError, b2b_groups.GroupError) as err:     # the form comes back with what was typed, the message under its field

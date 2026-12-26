@@ -12,8 +12,8 @@ from flask import abort, current_app, flash, make_response, redirect, render_tem
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .. import b2b_export, users_admin
 from . import export_view
-from .common import author, can, can_post, get_conn, has_right, now_iso
-from .texts import audit_text
+from .common import author, can, can_post, get_conn, has_right, now_iso, shows
+from .common import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("companies", "Компании", "/b2b/companies"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
                 ("programs", "Программы (KPI)", "/b2b/programs"), ("referrals", "Передачи", "/b2b/referrals"),
@@ -36,7 +36,12 @@ def _names(conn) -> dict:
 
 def section_values(conn, section_tab: str) -> dict:
     """What the head of the section draws (_b2b_head.html)."""
-    return {"section_tab": section_tab, "section_tabs": SECTION_TABS, "pending": b2b.pending_count(conn)}
+    return {"section_tab": section_tab, "section_tabs": _open_tabs(SECTION_TABS), "pending": b2b.pending_count(conn)}
+
+
+def _open_tabs(tabs) -> tuple:
+    """«Условия» (the clients' %, routes_client_terms) only for who may see the purchase: closed there, not linked here."""
+    return tabs if shows("purchase") else tuple(t for t in tabs if t[0] != "terms")
 
 
 def card_values(conn, login: str, tab: str) -> dict:
@@ -45,7 +50,7 @@ def card_values(conn, login: str, tab: str) -> dict:
     cid = b2b_groups.company_of(conn, login)
     return dict(section_values(conn, "clients"), login=login, info=users.get_role(conn, login), card=b2b.info(conn, login), tab=tab,
                 company=b2b_groups.company(conn, cid) if cid else None,
-                tabs=CARD_TABS, card_pending=b2b.pending_count(conn, login), kinds=b2b.KINDS, statuses=b2b.STATUSES)
+                tabs=_open_tabs(CARD_TABS), card_pending=b2b.pending_count(conn, login), kinds=b2b.KINDS, statuses=b2b.STATUSES)
 
 
 def _waiting_values(conn, login: str, back: str) -> dict:
