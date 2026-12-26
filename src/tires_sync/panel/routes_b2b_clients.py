@@ -12,7 +12,7 @@ from flask import abort, current_app, flash, make_response, redirect, render_tem
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .. import b2b_export, form_once
 from . import export_view
-from .common import author, can, can_post, get_conn, now_iso, once_answer, once_typed
+from .common import author, can, can_post, get_conn, now_iso, once_answer
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
@@ -819,8 +819,6 @@ def register(app) -> None:
                               once=request.form.get(form_once.FIELD, ""))
         if got["repeated"]:
             flash(form_once.SAID, "ok")
-        if got["changed"]:
-            once_typed()
         if got["paid"]:
             flash("Оплата записана: %s." % ", ".join("№%d — %s ₽" % (i, ("%.2f" % a).replace(".00", "")) for i, a in got["paid"]), "ok")
         for i, text in got["failed"]:

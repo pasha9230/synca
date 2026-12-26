@@ -566,8 +566,8 @@ def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author
     """«Оплачено» of one row or «Отметить выбранные оплаченными» (the owner 2026-12-10): each order is a payment «paid apart» (pay, the
     kind «pay») of the sum typed for it — by default all that is left — into `wallet` (empty: the wallet of the settings), dated today.
     An order already paid, cancelled or not a client's is told and skipped; the others are paid. `once`: the
-    key of the form (form_once), an order this very form paid already is only counted. {paid: [(id, sum)], failed: [(id, text)], repeated, changed}."""
-    paid, failed, repeated, changed = [], [], 0, False
+    key of the form (form_once), an order this very form paid already is only counted. {paid: [(id, sum)], failed: [(id, text)], repeated}."""
+    paid, failed, repeated = [], [], 0
     for order_id in dict.fromkeys(int(i) for i in order_ids):
         who = login_of_order(conn, order_id)
         if not who:
@@ -578,12 +578,12 @@ def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author
             failed.append((order_id, "заказ ещё не выполнен — предоплата вносится в «Оплатах» карточки клиента"))
             continue
         try:
-            got = pay(conn, who, order_id, {"amount": str(amounts.get(order_id, "") or "").strip(), "source": "manual", "wallet": wallet,
-                                            "day": today, form_once.FIELD: form_once.part(once, order_id)}, now, author, today)
+            sent = {"amount": str(amounts.get(order_id, "") or "").strip(), "source": "manual", "wallet": wallet}
+            key = form_once.of(dict(sent, **{form_once.FIELD: form_once.part(once, order_id)}))      # without the day: a repeat after midnight is the same
+            got = pay(conn, who, order_id, dict(sent, day=today), now, author, today, once=key)
         except form_once.Repeated as err:
             if err.changed:                                     # «Назад» and another sum: told as not written, never as written
                 failed.append((order_id, str(err)))
-                changed = True
             else:
                 repeated += 1
             continue
@@ -591,7 +591,7 @@ def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author
             failed.append((order_id, str(err)))
             continue
         paid.append((order_id, got))
-    return {"paid": paid, "failed": failed, "repeated": repeated, "changed": changed}
+    return {"paid": paid, "failed": failed, "repeated": repeated}
 
 
 # ---- the balance, the debt, the limit -------------------------------------------------------------------------------------------
@@ -746,10 +746,11 @@ def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> 
 
 
 @_locked
-def pay(conn, login: str, order_id, form, now: str, author: str, today: str = "") -> float:
+def pay(conn, login: str, order_id, form, now: str, author: str, today: str = "", once: str = "") -> float:
     """A payment of one order (the office): «from» balance or «manual» (paid apart: cash, a transfer); the sum by default — what is left
-    to pay; never more than that, from the balance never more than the balance. Returns the sum."""
-    form_once.take(conn, form_once.of(form), now)
+    to pay; never more than that, from the balance never more than the balance. `once`: the key with its own
+    mark (mark_paid), else of the form. Returns the sum."""
+    form_once.take(conn, once or form_once.of(form), now)
     login = users.normalize(login)
     order = _order_of(conn, login, order_id)
     if order is None:

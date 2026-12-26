@@ -19,7 +19,7 @@ from test_point_income import TODAY, panel
 
 NOW = "2026-12-07T12:00:00"
 SAID = "Уже записано: повторное нажатие не учтено"
-LOST = "НЕ записано: эта форма уже была отправлена раньше с другими данными"
+LOST = "Первая отправка этой формы уже записана — с прежними данными. Новые данные НЕ записаны."
 
 
 @pytest.fixture(autouse=True)
@@ -253,7 +253,45 @@ def test_every_money_form_with_a_key_is_blocked_in_the_browser_too():
     assert found == {"_b2b_waiting.html": 2, "_mypoint_income.html": 1, "b2b_client_money.html": 3, "b2b_client_program.html": 1, "finance.html": 3, "finance_dds.html": 1,
                      "finance_file.html": 1, "finance_ledger.html": 2,
                      "finance_money.html": 3, "finance_money_refund.html": 1, "finance_split.html": 1, "finance_split_import.html": 1,
-                     "points_payouts_adjust.html": 1, "shop_income.html": 1}
+                     "period_report.html": 1, "points_payouts_adjust.html": 1, "shop_income.html": 1}
+
+
+BACK_HARNESS = r"""
+const attrs = () => { const a = {"aria-busy": "true"}; return {setAttribute: (k, v) => (a[k] = v), removeAttribute: (k) => delete a[k], has: (k) => k in a}; };
+const formOf = (key) => { const b = attrs(); return {b, dataset: {}, matches: (s) => s === "form[data-once]", querySelector: (s) => key && s === 'input[name="once_key"]' ? {} : null,
+  querySelectorAll: (s) => s.indexOf("button") === 0 ? [b] : []}; };
+const out = {};
+[true, false].forEach((persisted) => {
+  const keyed = formOf(true), plain = formOf(false);
+  ALL = [keyed, plain];
+  ALL.forEach((form) => (handlers.doc.submit || []).forEach((f) => f({target: form, defaultPrevented: false, preventDefault() {}})));
+  const sent = ALL.every((f) => f.dataset.sent === "1" && f.b.has("aria-busy"));
+  (handlers.win.pageshow || []).forEach((f) => f({persisted}));
+  out[persisted] = [sent, !keyed.dataset.sent && !keyed.b.has("aria-busy"), plain.dataset.sent === "1" && plain.b.has("aria-busy")];
+});
+console.log(JSON.stringify(out));
+"""
+
+
+def test_back_releases_only_a_form_with_the_key(tmp_path):
+    """app.js after «Назад»: a form with the key of the server works again, one without it stays blocked (a repeat would write twice)."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from test_m2_tails import CHAT_SEND_HARNESS
+    from tires_sync import panel as pkg
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    browser = CHAT_SEND_HARNESS[:CHAT_SEND_HARNESS.index("const attrs")]
+    needle = 's === "form[data-photo-form]" && global.FORM ? [global.FORM] : []'
+    assert needle in browser
+    harness = tmp_path / "harness.js"
+    harness.write_text("let ALL = [];" + browser.replace(needle, 's === "form[data-once]" ? ALL : []') + BACK_HARNESS, encoding="utf-8")
+    app_js = Path(pkg.__file__).parent / "static" / "app.js"
+    got = subprocess.run([node, str(harness), str(app_js)], capture_output=True, text=True, timeout=30, check=True).stdout
+    assert json.loads(got.strip().splitlines()[-1]) == {"true": [True, True, True], "false": [True, True, True]}
 
 
 def test_an_opening_balance_once(tmp_path):
@@ -326,7 +364,8 @@ def test_the_partner_keeps_its_fee_once(tmp_path, monkeypatch, amount):
 # ---- «Назад» and other data: never lost quietly ---------------------------------------------------------------------------------------
 
 def _changed(client, conn, url, action, count, first, second, has=None):
-    """The form written, then sent again with other data: refused as an error, what was typed is given back, and the new form takes it."""
+    """The form written, then sent again with other data: refused as an error; the new form is clean (what was typed
+    is not put back: one more press would write it on top of the first record) and has its own key."""
     form = form_of(client.get(url).get_data(as_text=True), action, **(has or {}))
     assert press(client, form, **first).status_code == 302
     was = count()
@@ -334,9 +373,10 @@ def _changed(client, conn, url, action, count, first, second, has=None):
     page = client.get(answer.headers["Location"]).get_data(as_text=True)
     assert count() == was and LOST in page and SAID not in page
     assert re.search(r'flash--err"[^>]*>(?:(?!class="flash ).)*' + LOST, page, re.S)
-    assert "data-once-typed" in page and second["amount"] in page
-    assert "data-once-typed" not in client.get(answer.headers["Location"]).get_data(as_text=True)      # once
-    return form_of(page, action, **(has or {}))
+    new = form_of(page, action, **(has or {}))
+    assert "data-once-typed" not in page and second["amount"] not in sum(new["data"].values(), []) and second["amount"] not in answer.headers["Location"]
+    assert new["data"][form_once.FIELD] != form["data"][form_once.FIELD]
+    return new
 
 
 def test_an_advance_of_another_sum_with_the_old_form(tmp_path):
@@ -354,6 +394,49 @@ def test_waiting_for_payment_another_sum_with_the_old_form(tmp_path):
     press(owner, form, one=str(a), **{"amount_%d" % a: "3000"})
     page = owner.get(press(owner, form, one=str(a), **{"amount_%d" % a: "1000"}).headers["Location"]).get_data(as_text=True)
     assert bm.order_pay(conn, a)["paid"] == 3000 and LOST in page and SAID not in page
+
+
+def test_chosen_ones_paid_sent_again_with_one_changed(tmp_path):
+    """«Отметить выбранные оплаченными», «Назад», the sum of A corrected: A is refused as an error, B (the same) is not paid a second time —
+    also after a press of the clean table that follows."""
+    owner, conn = b2b(tmp_path)
+    a, b = b2b_order(conn, 10000, role="done"), b2b_order(conn, 8000, role="done")
+    form = form_of(owner.get("/b2b/c/buyer/money").get_data(as_text=True), "/b2b/paid")
+    chosen = {"many": "1", "pick": [str(a), str(b)], "amount_%d" % b: "200"}
+    press(owner, form, **dict(chosen, **{"amount_%d" % a: "100"}))
+    page = owner.get(press(owner, form, **dict(chosen, **{"amount_%d" % a: "150"})).headers["Location"]).get_data(as_text=True)
+    assert bm.order_pay(conn, a)["paid"] == 100 and bm.order_pay(conn, b)["paid"] == 200
+    assert "Заказ №%d: %s" % (a, LOST) in page and "Заказ №%d: %s" % (b, LOST) not in page and SAID in page
+    new = form_of(page, "/b2b/paid")["data"]
+    assert "pick" not in new and "150" not in new["amount_%d" % a] and "200" not in new["amount_%d" % b]
+
+
+def test_paid_sent_again_after_midnight_is_the_same_form(tmp_path):
+    """The day is the panel's, not the person's: it makes no «other data»."""
+    owner, conn = b2b(tmp_path)
+    a, key = b2b_order(conn, 10000, role="done"), form_once.new_key()
+    got = [bm.mark_paid(conn, [a], {a: "3000"}, "", NOW, "owner", day, once=key) for day in ("2026-12-07", "2026-12-08")]
+    assert got[0]["paid"] == [(a, 3000)] and (got[1]["repeated"], got[1]["paid"], got[1]["failed"]) == (1, [], [])
+    assert bm.order_pay(conn, a)["paid"] == 3000
+
+
+def test_a_part_paid_to_a_participant_once(tmp_path):
+    """«Кто кому сколько» → «Выплачено» of a closed period: two presses — one transfer; another sum with the old form — an error."""
+    from test_finance_split import do_import
+    from tires_sync import period_report as pr
+    client, conn, _ = money(tmp_path)
+    do_import(conn)
+    for i in pr.issues(conn, "2026-10-23", "2026-11-20"):
+        pr.set_done(conn, i["key"], i["title"], True, NOW, "owner")
+    rid = pr.close(conn, "custom", "2026-10-23", "2026-11-20", NOW, "owner")
+    conn.commit()
+    line = next(l for l in pr.settlements(conn, [pr.get(conn, rid)["period_id"]]) if l["left"] > 1000)
+    url, action, has = "/finance/report/%d" % rid, "/finance/report/settle", {"member": str(line["member"])}
+    said = twice(client, url, action, has, amount="100", day="2026-11-29")
+    assert rows(conn, "period_settle") == 1 and rows(conn, "finance_op") == 1 and SAID in said
+    _changed(client, conn, url, action, lambda: rows(conn, "finance_op"), {"amount": "111", "day": "2026-11-29"},
+             {"amount": "222", "day": "2026-11-29"}, has=has)
+    assert rows(conn, "period_settle") == 2
 
 
 def test_a_part_to_kassa_of_another_sum_with_the_old_form(tmp_path):

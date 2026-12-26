@@ -98,11 +98,13 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         try:
-            form_once.take(conn, form_once.of(request.form), local_iso())
+            once = form_once.of(request.form)
+            form_once.check(conn, once)                          # a repeat: nothing to count
             rows = _form_rows()
             start, end, chosen, extra, with_expenses = _inputs(rows)
             picked = ff.pick(rows, chosen, start, end)
             result = ff.calculate(conn, picked, start, end, extra, with_expenses) if picked else None
+            form_once.take(conn, once, local_iso())              # the write lock from here: the long count is over
             calc_id = ff.save(conn, request.form.get("title"), picked, result or {}, extra, with_expenses, local_iso(), author())
             conn.commit()
         except form_once.Repeated as err:

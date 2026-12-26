@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
-import json
 import logging
 import secrets
 from datetime import datetime, timedelta
@@ -50,28 +49,14 @@ def csrf_token() -> str:
 
 def once_field() -> Markup:
     """The hidden field of a form that writes money: its own key (form_once), another for every form drawn. autocomplete="off": «Назад» and a
-    reload never bring the key of before back into a new form. After once_answer the first one carries what was typed (app.js puts it back)."""
-    typed = session.pop("once_typed", None) if "once_typed" in session else None
-    return Markup('<input type="hidden" name="%s" value="%s" autocomplete="off"%s>') % (
-        form_once.FIELD, form_once.new_key(), Markup(' data-once-typed="%s"') % typed if typed else "")
-
-
-ONCE_TYPED_MAX = 1500              # the session is a cookie (4 KB): a longer form is typed again
-
-
-def once_typed() -> None:
-    """A form refused as «sent before with other data»: what was typed goes back into the new form of the page."""
-    typed = {k: v for k, v in request.form.lists() if k not in ("csrf", form_once.FIELD)}
-    text = json.dumps({"action": request.path, "values": typed})
-    if len(text) <= ONCE_TYPED_MAX:
-        session["once_typed"] = text
+    reload never bring the key of before back into a new form."""
+    return Markup('<input type="hidden" name="%s" value="%s" autocomplete="off">') % (form_once.FIELD, form_once.new_key())
 
 
 def once_answer(err) -> None:
-    """Says a form_once.Repeated: calmly when it is a double press, as an error when the data are others (nothing of them is written)."""
+    """Says a form_once.Repeated: calmly when it is a double press, as an error when the data are others (nothing of them is written). What was
+    typed is not put back into the new form: the first record may be the very operation, the person looks at the list first."""
     flash(str(err), "error" if err.changed else "ok")
-    if err.changed:
-        once_typed()
 
 
 AGENT_PREFIXES = ("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",     # the photo agent: a bearer token instead of a session
