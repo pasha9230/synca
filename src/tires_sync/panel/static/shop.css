@@ -87,9 +87,22 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-table .c-tire .muted{font-size:12px}
 .shop-table .c-size,.shop-table .c-season,.shop-table .c-wh,.shop-table .c-stock,.shop-table .c-price{white-space:nowrap}
 .shop-table .c-price b{font-size:16px}
-.shop-buy{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:0}
-.shop-buy .input{width:64px}
-.shop-in-cart{display:block;text-align:right;font-size:12px;color:var(--cl-text-3)}
+/* «−» 4 «+» and the button with the sum of the quantity (_shop_icons.buy_form, the owner's mock-up 2026-12-26) */
+.shop-buy{display:flex;gap:8px;align-items:stretch;justify-content:flex-end;margin:0}
+.shop-qty{display:inline-flex;flex:none;height:44px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px var(--cl-border)}
+.shop-qty-b{width:44px;border:0;border-radius:8px;background:none;color:var(--cl-text);font-size:20px;line-height:1;cursor:pointer}
+.shop-qty-b:hover{background:var(--cl-fill)}
+.shop-qty-b:disabled{color:var(--cl-text-3);opacity:.5;cursor:default}
+body.shop .shop-qty .input{width:44px;height:100%;padding:0;border:0;border-radius:0;background:none;box-shadow:none;text-align:center;font-size:16px;font-weight:600;
+  appearance:textfield;-moz-appearance:textfield}
+.shop-qty .input::-webkit-inner-spin-button,.shop-qty .input::-webkit-outer-spin-button{appearance:none;-webkit-appearance:none;margin:0}
+.shop-qty-b:focus-visible,body.shop .shop-qty .input:focus-visible,.shop .shop-buy-btn:focus-visible{outline:2px solid var(--cl-primary);outline-offset:2px}
+body.shop .shop-buy .shop-buy-btn{display:inline-flex;flex-direction:column;gap:3px;min-width:150px;height:auto;min-height:44px;padding:4px 10px;line-height:1.1;border-radius:8px}
+.shop-buy-t{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;font-size:14px}
+.shop-buy-t .i{width:14px;height:14px}
+.shop-buy-sum{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+body.shop .shop-buy .shop-buy-btn.is-in{background:var(--ok-50);border-color:var(--ok-200);color:var(--ok-700)}
+@media (scripting:none){.shop-qty-b,.shop-buy-sum{display:none}}
 .shop-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 .shop-tile{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--cl-border-2);border-radius:12px;padding:12px}
 .shop-tile-ph{height:110px;border-radius:8px;background:var(--cl-fill);display:flex;align-items:center;justify-content:center;overflow:hidden}
@@ -99,11 +112,14 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
 .shop-tile-meta{font-size:13px;color:var(--cl-text-2)}
 .shop-tile-price b{font-size:18px}
 .shop-tile .shop-buy{justify-content:stretch;margin-top:auto}
-.shop-tile .shop-buy .btn{flex:1}
-.shop-tile .shop-in-cart{text-align:left}
+.shop-tile .shop-buy{flex-direction:column}
+.shop-tile .shop-qty{justify-content:space-between}
+body.shop .shop-tile .shop-qty .input{flex:1;min-width:0}
+body.shop .shop-tile .shop-buy .shop-buy-btn{min-width:0;flex:none}
 .shop-tag{display:inline-block;height:22px;line-height:20px;padding:0 7px;border:1px solid var(--cl-border);border-radius:4px;font-size:12px;
   background:var(--cl-fill)}
 .shop .pager{padding:8px 0}
+.shop .pager a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
 
 /* the cart and the checkout, the orders, the profile */
 .shop-two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
@@ -212,7 +228,7 @@ body.shop.ui-new,.shop-cat:where(.ui-new *){--cl-primary:#4F46E5;--cl-primary-bg
   .shop-table .c-price b{font-size:18px}
   .shop-table .c-buy{grid-area:buy;padding-top:8px}
   .shop-buy{justify-content:stretch}
-  .shop-buy .btn{flex:1;height:40px}
+  .shop-buy .btn{flex:1}
   .shop-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .shop-cart-table,.shop-cart-table tbody{display:block}
   .shop-cart-table thead{display:none}
@@ -266,6 +282,14 @@ body.shop.ui-new .shop-top-in{max-width:none}
 .shop2-seg input:checked+span{background:#fff;color:var(--cl-text);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .shop2-results{gap:10px}
 .shop2-tools{display:flex;flex-direction:column;gap:10px}
+/* the sort of a phone: one button with its list; a computer: the four side by side */
+.shop2-sortd{display:none;position:relative}
+.shop2-sortd>summary{display:inline-flex;align-items:center;gap:4px;height:44px;padding:0 6px;list-style:none;cursor:pointer;font-weight:500;color:var(--cl-text);white-space:nowrap}
+.shop2-sortd>summary::-webkit-details-marker{display:none}
+.shop2-sortd>summary .i{width:14px;height:14px;transform:rotate(90deg)}
+.shop2-sortd-list{position:absolute;z-index:15;right:0;top:100%;min-width:180px;padding:4px;background:#fff;border:1px solid var(--cl-border);border-radius:8px;box-shadow:0 8px 24px rgba(16,24,40,.12)}
+.shop2-sortd-list a{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 12px;border-radius:4px;color:var(--cl-text);text-decoration:none}
+.shop2-sortd-list a[aria-current]{background:var(--cl-primary-bg);color:var(--cl-primary);font-weight:600}
 .shop2-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .shop2-title h1{margin:0;font-size:22px;font-weight:600}
 .shop2-searchrow{display:flex;gap:8px;align-items:center}
@@ -274,9 +298,32 @@ body.shop.ui-new .shop-top-in{max-width:none}
 .shop2-search .input{width:100%;height:38px;padding-left:34px;font-size:14px}
 .shop2-find{height:38px}
 .shop2-unfold{height:38px;gap:6px;white-space:nowrap}
-.shop2-sortrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.shop2-sortrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.shop2-sortrow .shop2-title{margin-right:auto}
+/* the marks of a tyre: the season by a word, the stock by the server's word; one main figure — the client's own price */
+.shop-ico-season--word{gap:4px;color:var(--cl-text-2);font-size:13px;white-space:nowrap}
+.shop2-pill{display:inline-block;padding:2px 8px;border-radius:12px;font-size:13px;line-height:18px;white-space:nowrap}
+.shop2-pill.is-ok{background:var(--ok-50);color:var(--ok-700)}
+.shop2-pill.is-few{background:var(--warn-50);color:var(--warn-700)}
+.shop2-pills{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.shop2-mine{display:block}
+.shop2-mine-t{display:block;font-size:12px;font-weight:400;color:var(--cl-text-3)}
+.shop2-mine b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--cl-text);white-space:nowrap}
+.shop2 .shop-rec,.shop2-cat.shop2 .shop-sell{font-size:12px;color:var(--cl-text-3);white-space:normal}
+.shop2 .shop-sell b{font-size:inherit;font-weight:400;white-space:nowrap}
+@media (min-width:721px) and (max-width:1239px){.shop2-sortrow .shop-seg-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.shop2-wide{display:none}}
+@media (min-width:721px) and (max-width:1239px){
+  .shop2-table .shop-buy{flex-direction:column}
+  .shop2-table .shop-qty{justify-content:space-between}
+  .shop2-table .shop2-th-photo{width:68px}
+  .shop .shop2-table .c-photo>*{display:flex}
+  .shop .shop2-table th,.shop .shop2-table td{padding-left:8px;padding-right:8px}
+}
+/* the name takes what the other columns leave: one line for an ordinary name, and the same widths before and after the font comes */
+@media (min-width:1240px){.shop2-table .c-tire{width:60%}}
+@media (min-width:721px){.shop2-table .shop2-mine-t,.shop2-table .shop2-pill-t{display:none}}
 .shop2-sort{display:inline-flex;background:var(--cl-fill);border-radius:6px;padding:2px;gap:2px}
-.shop2-sort a{height:28px;line-height:28px;padding:0 12px;border-radius:4px;color:var(--cl-text-2);text-decoration:none;font-size:13px;white-space:nowrap}
+.shop2-sort a{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border-radius:4px;color:var(--cl-text-2);text-decoration:none;font-size:13px;white-space:nowrap}
 .shop2-sort a.is-active{background:#fff;color:var(--cl-text);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .shop2-on{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .shop2-on-chip{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;border-radius:13px;background:var(--cl-primary-bg);
@@ -287,15 +334,17 @@ body.shop.ui-new .shop-top-in{max-width:none}
 .shop2-table{width:100%}
 .shop2-table th{white-space:nowrap}
 .shop2-table td{padding-top:8px;padding-bottom:8px}
-.shop2-th-photo{width:64px}
+.shop2-th-photo{width:108px}
+@media (min-width:721px){.shop2-table .c-photo{white-space:nowrap}.shop2-table .c-photo>*{display:inline-flex;vertical-align:middle}.shop .shop2-table .shop-more{margin-left:0}}
 .shop2-ph{display:flex;align-items:center;justify-content:center;width:52px;height:52px;object-fit:contain;border-radius:6px;background:#fff;
   border:1px solid var(--cl-border-2)}
 .shop2-nophoto{background:var(--cl-fill);color:var(--cl-text-3)}
 .shop2-nophoto .i{width:24px;height:24px}
 .shop2-tile-img{max-height:110px;max-width:100%}
 body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border:0}
-.shop2-name{line-height:1.35}
+.shop2-name{font-size:15px;font-weight:600;line-height:1.35;color:var(--cl-text);overflow-wrap:anywhere}
 .shop2-name b{font-weight:600}
+.shop2-tile .shop-tile-name{font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .shop2-sub{font-size:13px;color:var(--cl-text-2)}
 .shop2-origin-m{display:none}
 .shop2-tag{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border:1px solid var(--cl-border);border-radius:4px;font-size:12px;
@@ -304,9 +353,6 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop2-tag--winter{color:#0E7490;background:#ECFEFF;border-color:#A5F3FC}
 .shop2-tag--summer{color:#A16207;background:#FEFCE8;border-color:#FDE68A}
 .shop2-table .c-buy{width:1%}
-.shop2 .shop-buy .input{width:58px}
-.shop2-in-cart{display:flex;align-items:center;justify-content:flex-end;gap:3px;color:var(--cl-primary)}
-.shop2-in-cart .i{width:12px;height:12px}
 @media (min-width:721px){
   .shop2-cat.is-folded{grid-template-columns:minmax(0,1fr)}
   .shop2-cat.is-folded .shop2-side{display:none}
@@ -372,6 +418,9 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 /* the card of a tyre (#tire-N:target): a window on a computer, a sheet from the bottom on a phone */
 .shop2-open{color:inherit;text-decoration:none}
 .shop2-table tr,.shop2-tile{scroll-margin-top:72px}
+.shop [id^="t-"]{scroll-margin-top:140px}
+/* back at the tyre after «В корзину»: a refusal («Доступно N шт.») is read there, not at the top of the page */
+.shop .page:has(.shop-results)>.msgs:has(.flash--err){position:sticky;top:64px;z-index:15}
 .shop2-open:hover b{color:var(--cl-primary)}
 .shop2-sheet{display:none;position:fixed;inset:0;z-index:60;align-items:center;justify-content:center;padding:16px}
 .shop2-sheet:target{display:flex}
@@ -390,8 +439,7 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop2-sheet-dl dd{margin:0}
 .shop2-sheet-price b{font-size:22px}
 .shop2-sheet .shop-buy{justify-content:stretch}
-.shop2-sheet .shop-buy .btn{flex:1;height:40px}
-.shop2-sheet .shop2-in-cart{justify-content:flex-start}
+.shop2-sheet .shop-buy .btn{flex:1}
 @media (max-width:1000px){
   .shop2-two{grid-template-columns:minmax(0,1fr)}
 }
@@ -404,25 +452,35 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
   .shop2-searchrow .shop-ft-open .shop-count{position:absolute;top:-6px;right:-6px}
   .shop2-search .input{height:40px;font-size:16px}
   .shop2-find{display:none}
-  .shop2-sortrow{flex-wrap:nowrap;overflow-x:auto}
-  .shop2-sort{flex:1}
-  .shop2-sort a{flex:1;text-align:center;padding:0 6px}
-  .shop2-view{display:none}
-  .shop2-on{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+  .shop2-sortrow{flex-wrap:nowrap;gap:6px}
+  .shop2-title{flex:1;white-space:nowrap}
+  /* one line of 375 px: «Колонки» by its icon, «Список / Плитка» one button — the other view */
+  .shop2-sortrow .shop-cols>summary{width:44px;height:44px;min-height:44px;padding:0}
+  .shop2-sortrow .shop-seg-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .shop2-view{padding:0;background:#fff;border:1px solid var(--cl-border)}
+  .shop2-view a{width:42px;height:42px;padding:0}
+  .shop2-view a.is-active{display:none}
+  .shop2-on{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
   .shop2-on-chip,.shop2-on-reset{white-space:nowrap;flex:none}
   .shop .shop2-table-wrap{border:0;background:none;border-radius:0}
   .shop2-table td{padding:0}
-  .shop2-table .c-wh,.shop2-table .c-stock{align-self:center}
-  .shop2-table tr{grid-template-columns:56px minmax(0,1fr) auto;grid-template-areas:"photo tire tire" "photo season price" "photo wh stock";
-    background:#fff;border:1px solid var(--cl-border);border-radius:8px;margin-bottom:8px;padding:10px}
-  .shop2-table tr.has-buy{grid-template-areas:"photo tire tire" "photo season price" "photo wh stock" "buy buy buy"}
-  .shop2-ph{width:56px;height:56px}
+  .shop2-table tr,.shop2-table tr.has-buy{grid-template-columns:64px auto auto minmax(0,1fr);
+    grid-template-areas:"photo tire tire tire" "photo season stock wh" "price price price price" "buy buy buy buy";column-gap:8px;
+    background:#fff;border:1px solid var(--cl-border);border-radius:10px;margin-bottom:8px;padding:12px}
+  .shop2-table .c-season,.shop2-table .c-stock,.shop2-table .c-wh{align-self:center;justify-self:start;padding-top:4px;text-align:left}
+  .shop2-ph{width:64px;height:64px}
+  /* the tick of «Поделиться» in the corner of the card, the photo and the name keep their place */
+  .shop2-table tr{position:relative}
+  .shop2-table .shop-tick{position:absolute;top:2px;right:2px}
+  .shop2-table .c-tire{padding-right:36px}
   .shop2-origin-m{display:inline}
-  .shop2-table .c-season{color:inherit;padding-top:4px}
-  .shop2-table .c-price{align-self:center}
+  .shop2-table .c-season{color:inherit}
+  .shop2-table .c-price{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--cl-border-2);text-align:left}
+  .shop2-table .c-price .strong{font-size:22px}
+  .shop2-table .c-price>.shop-rec,.shop2-table .c-price>.shop-sell{text-align:right;min-width:0}
+  .shop2-wide,.shop2 .shop2-sort{display:none}
+  .shop2-sortd{display:block}
   .shop2-table .c-buy{width:auto}
-  .shop2 .shop-buy .input{width:64px;height:40px;font-size:16px}
-  .shop2-in-cart{justify-content:flex-start;margin-top:4px}
   .shop2-two{gap:12px}
   .shop2-line-bottom{flex-wrap:wrap}
   .shop2-stepper .btn{width:48px;height:44px}
@@ -530,13 +588,8 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop .shop-spike{fill:#D92D20;stroke:#fff;stroke-width:1.2}
 .shop-sort-i{width:12px;height:12px;vertical-align:-1px}
 .shop-seg--ico a{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
+.shop-seg--ico a{gap:6px}
 .shop-seg--ico .i{width:16px;height:16px}
-.shop-buy-btn{gap:4px}
-.shop-buy-btn .i{width:16px;height:16px}
-@media (min-width:721px){
-  .shop .shop-buy-btn{width:34px;padding:0;justify-content:center}
-  .shop .shop-buy-btn .shop-buy-t{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-}
 /* the mixed-width sets: «Комплект N» a band over its two rows */
 .shop-kit-head th{background:var(--cl-primary-bg);color:var(--cl-primary);font-weight:600;text-align:left;padding:6px 12px}
 .shop-kit-axis{display:inline-block;min-width:42px;font-size:12px;color:var(--cl-text-3)}
@@ -565,25 +618,97 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 .shop-stock span { position:absolute; top:-7px; left:10px; background:white; padding:0 4px; font-size:12px; }
 .shop-stock input { width:100%; text-align:center; }
 .shop-v2-foot { display:flex; justify-content:space-between; align-items:end; gap:16px; flex-wrap:wrap; }
-.shop-extra summary { cursor:pointer; color:var(--cl-primary); list-style:none; }
-.shop-extra summary::-webkit-details-marker { display:none; }
-.shop-extra summary .i { transform:rotate(90deg); }
-.shop-extra[open] summary .i { transform:rotate(-90deg); }
-.shop-extra .shop-v2-row { padding:16px 0; }
+.shop-extra { align-items:flex-end; }
 .shop-filter-option { display:inline-flex; align-items:center; border:1px solid var(--cl-border-2); border-radius:6px; padding:10px; cursor:pointer; }
 .shop-filter-option:has(input:checked) { background:#eeecff; color:var(--cl-primary); }
 
 .shop-v2-reset[aria-disabled="true"]{color:var(--cl-text-3);pointer-events:none}
 
-/* a phone: the filters folded into «Фильтры (N)» (_shop_filters.html, the audit 2026-12-04); no script — the checkbox opens them.
-   A computer: the button hidden, the block as before */
+/* the filters in one line (_shop_filters.html, the owner's mock-up 2026-12-26): the size, the season, the brand and «Все фильтры» — a checkbox
+   opens the block, no script needed. «Расширенные фильтры» on a computer: the line is the fields themselves, .shop-ffx is the rest */
+.shop-ff{min-width:0;scroll-margin-top:64px}
+.shop .page:has(.shop-ff)>.msgs:empty{display:none}
+.shop .page:has(.shop-ff)>[data-shop-tabs]{margin-bottom:0!important}
 .shop-ff-toggle{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.shop-ff-open{display:none}
+.shop-fbar{display:flex;gap:6px;min-width:0}
+.shop-fchip{flex:0 1 auto;font-size:14px;min-width:0;display:inline-flex;align-items:center;height:44px;padding:0 12px;border:1px solid var(--cl-border);border-radius:8px;background:#fff;
+  color:var(--cl-text-2);font-weight:500;cursor:pointer}
+.shop-fchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shop-ff-short{display:none}
+.shop-fchip.is-on{border-color:var(--cl-primary);background:var(--cl-primary-bg);color:var(--cl-primary);font-weight:600}
+.shop .shop-ff-open{flex:none;gap:6px;height:44px;padding:0 12px;cursor:pointer;white-space:nowrap}
+.shop-ff-toggle:checked~.shop-fbar .shop-ff-open,.shop-ff-toggle:checked~.shop-ff-body .shop-ff-open{border-color:var(--cl-primary);color:var(--cl-primary)}
+.shop-ff-toggle:focus-visible~.shop-fbar .shop-ff-open,.shop-ff-toggle:focus-visible~.shop-ff-body .shop-ff-open{outline:2px solid var(--cl-primary);outline-offset:2px}
+.shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}
+.shop-ff-body{margin-top:8px}
+.shop-ff .shop-v2,.shop-ff .shop-o2f{margin-bottom:0}
+.shop .shop-ff-done{display:none}
+@media (max-width:720px){.shop-fbar .shop-fchip,.shop .shop-fbar .shop-ff-open{padding:0 9px}.shop .shop-fbar .shop-ff-open{margin-left:auto;font-size:14px}
+  .shop-fbar .shop-fchip.is-on{font-size:13px;padding:0 8px}
+  .shop-fbar .shop-fchip[data-ff-focus=season]{flex-shrink:0}
+  .shop-fbar .shop-fchip[data-ff-focus=size]{flex-shrink:.3}
+  .shop-fbar:has(.is-on) .shop-ff-long{display:none}
+  .shop-fbar:has(.is-on) .shop-ff-short{display:inline}}
 @media (max-width:720px){
-  .shop-ff-open{display:flex;width:100%;justify-content:center;gap:6px;height:44px;margin-bottom:12px}
-  .shop-ff-toggle:focus-visible+.shop-ff-open{outline:2px solid var(--cl-primary);outline-offset:2px}
-  .shop-ff-toggle:checked+.shop-ff-open{background:var(--cl-primary-bg);color:var(--cl-primary)}
-  .shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}
+  .shop-v2-main .shop-v2-seg{display:flex;width:100%;flex-wrap:nowrap}
+  .shop-v2-main .shop-v2-seg label{flex:1 1 auto;justify-content:center;padding:0 6px;font-size:14px}
+  .shop-v2-main .shop-v2-seg .shop-ico{display:none}
+}
+@media (max-width:1239px){
+  .shop-v2-main .shop-ff-open{display:none}
+  .shop-ff--2 .shop-fhead-t{display:none}
+  .shop .shop-ff-done{display:flex;width:100%;height:44px;margin-top:8px}
+  .shop-ff .shop-o2f button.o2-reset{display:none}
+}
+@media (min-width:1240px){
+  .shop-ff--2 .shop-fbar{display:none}
+  .shop-ff--2 .shop-ff-toggle:not(:checked)~.shop-ff-body{display:block}
+  .shop-ff--2 .shop-ff-toggle:not(:checked)~.shop-ff-body .shop-ffx,.shop-ff--2 .shop-ff-toggle:not(:checked)~.shop-ff-body .shop-brand-mode{display:none}
+  .shop-ff--2 .shop-ff-body{margin-top:0}
+  .shop-v2-main{flex-wrap:nowrap;align-items:flex-end;gap:12px}
+  .shop-v2-main .shop-ms-glue{flex:0 0 auto}
+  .shop-v2-main .shop-ms{width:92px}
+  .shop-v2-main .shop-ms--brand{flex:1 1 150px;width:auto;min-width:140px}
+  .shop .shop-v2-main .shop-ff-open{height:40px}
+}
+.shop-ms:has(.shop-ms-chip) .shop-ms-box{border-color:var(--cl-primary)}
+.shop-v2-main .seg label:has(input:checked:not([value=""])){background:var(--cl-primary-bg);color:var(--cl-primary);box-shadow:inset 0 0 0 1px var(--cl-primary)}
+/* a value chosen in the line: beside the caret, not above it — the line keeps its height, the rows below do not move */
+.shop-v2-main .shop-ms-box{flex-direction:row;flex-wrap:wrap;min-height:40px}
+.shop-v2-main .shop-ms-chips{flex-direction:row;flex-wrap:wrap;padding:6px 0 6px 4px;max-width:100%}
+.shop-v2-main .shop-ms-in{flex:1 1 16px;width:16px}
+.shop-v2-main .shop-ms:has(.shop-ms-chip) .shop-ms-in{padding:0 2px}
+.shop-v2-main .shop-ms-chip{padding:0 2px 0 6px;gap:2px;min-width:0}
+/* the cart's line at the bottom of the window (_shop_cartbar.html): sticky, so the last row is never under it; on a phone over the menu */
+.shop-cartbar{position:sticky;bottom:12px;z-index:12;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;margin-top:4px;padding:0 16px;
+  border-radius:10px;background:#101828;color:#fff;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+.shop-cartbar:hover{color:#fff;background:#1D2939}
+.shop-cartbar b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.shop-cartbar:focus-visible{outline:2px solid var(--cl-primary);outline-offset:2px}
+.shop:has(.shop-cartbar) .shop-share-bar{bottom:68px}
+/* «Офис» (.mg-dock) of the catalog never over «В корзину» (2026-12-26): on a computer and a tablet — under the menu on the left, on a phone —
+   one row over the bottom menu: beside the cart's line, a round icon; no cart yet — the whole row is its own */
+@media (min-width:721px){
+  .shop:has(.shop-results) .mg-dock{left:20px;right:auto;bottom:16px}
+  .shop:has(.shop-results):has(.mg-dock) .shop-menu{padding-bottom:80px}
+}
+@media (min-width:721px) and (max-width:1000px){
+  .shop:has(.shop-results) .mg-dock{left:12px;width:48px;padding:0;justify-content:center}
+  .shop:has(.shop-results) .mg-dock-label{display:none}
+  .shop:has(.shop-results) .mg-dock-n{position:absolute;top:-4px;right:-4px}
+}
+@media (max-width:720px){
+  .shop-cartbar{bottom:calc(84px + env(safe-area-inset-bottom));gap:8px;padding:0 12px;font-size:13px}
+  .shop:has(.mg-dock) .shop-cartbar{margin-right:56px}
+  .shop:has(.shop-results) .mg-dock{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:12;justify-content:center;min-height:44px;border:1px solid var(--cl-border);border-radius:10px;background:#fff;color:var(--cl-text)}
+  .shop:has(.shop-cartbar) .mg-dock{left:auto;width:48px;height:48px;padding:0;border:0;border-radius:24px;background:var(--brand-600,#6941c6);color:#fff}
+  .shop:has(.shop-cartbar) .mg-dock-label{display:none}
+  .shop:has(.shop-cartbar) .mg-dock-n{position:absolute;top:-4px;right:-4px}
+  .shop:has(.shop-results):has(.mg-dock):not(:has(.shop-cartbar)) .page{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+  .shop:has(.shop-results):has(.mg-dock) .shop-share-bar,.shop:has(.shop-cartbar) .shop-share-bar{bottom:calc(140px + env(safe-area-inset-bottom))}
+  /* the row stands on its own ground: the list ends above it, a button is never half under «Офис» */
+  .shop:has(.shop-results):has(.mg-dock)::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:11;height:calc(140px + env(safe-area-inset-bottom));border-top:1px solid var(--cl-border-2);background:#fff}
+  .shop:has(.shop2-sheet:target) .mg-dock{display:none}
 }
 /* «Продаёт» of «B2B → Программы» (b2b_program): the recommended price under the client's own, «Ваш уровень», «Ваша выгода» */
 .shop-rec{display:block;font-size:12px;font-weight:400;color:var(--cl-text-3,#6e7781);white-space:nowrap}
@@ -604,7 +729,10 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
 @font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-cyrillic.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/golos-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
-body.shop{--font:"Golos Text",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--font-head:var(--font);font-family:var(--font)}
+/* until Golos is loaded: Arial of the same width and height, so that nothing on the page moves when it comes (measured 2026-12-26) */
+@font-face{font-family:"Golos Stand-in";font-style:normal;font-weight:400 500;src:local("Arial"),local("ArialMT");size-adjust:104.5%;ascent-override:94%;descent-override:21%;line-gap-override:0%}
+@font-face{font-family:"Golos Stand-in";font-style:normal;font-weight:600 700;src:local("Arial Bold"),local("Arial-BoldMT");size-adjust:101.5%;ascent-override:96.5%;descent-override:21.5%;line-gap-override:0%}
+body.shop{--font:"Golos Text","Golos Stand-in",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--font-head:var(--font);font-family:var(--font)}
 .shop .shop-logo{gap:2px;font:600 22px/1 var(--font);letter-spacing:-.02em;color:#1F2933}
 .shop-logo-sh{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:6px;background:#1F2933}
 .shop-logo-sh svg{fill:#F2B705;display:block}
@@ -698,7 +826,6 @@ body.shop{--sw-on:var(--cl-primary)}
 @media (max-width:720px){
   .shop .shop-logo{min-height:44px}
   .shop .tour-again{min-width:44px;min-height:44px}
-  .shop .shop2-sort a{height:44px;line-height:44px}
   .shop .shop-more,.shop .c-brand a.shop2-open,.shop .shop2-orders-table .c-no a,.shop .shop-orders-table .c-no a,.shop .shop2-cancel{display:inline-block;padding:15px 0;margin:-15px 0;min-height:0}
   .shop .shop2-name-link{padding:3px 0;margin:-3px 0}
   .shop .shop-back a{min-height:44px}
@@ -707,7 +834,6 @@ body.shop{--sw-on:var(--cl-primary)}
 }
 /* fingers and fields of a phone (2026-12-26): the pages of the list, «Подробнее»; a field under 16 px makes iPhone zoom the page in */
 @media (max-width:720px){
-  .shop .pager a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
   .shop input:not([type=checkbox]):not([type=radio]),.shop select:not([hidden]),.shop textarea:not([hidden]){font-size:16px}
 }
 .shop-ms:focus-within .shop-ms-in:focus-visible{box-shadow:inset 0 -2px 0 var(--cl-primary)}

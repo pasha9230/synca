@@ -80,7 +80,7 @@ def test_the_catalog_puts_a_tyre_in_the_cart_by_its_opaque_key_and_never_above_t
     first = keys(html)[0]
     assert "77001" not in html and "SECRETCODE" not in html                          # the key is no goods id, no code
     r = add(client, first, qty="5")
-    assert r.status_code == 302 and r.headers["Location"] == "/shop"
+    assert r.status_code == 302 and r.headers["Location"] == "/shop#t-" + first            # back at the same tyre (2026-12-26)
     add(client, first, qty="100")                                     # 5 + 100 > 12 in stock: refused, «Доступно 12 шт.» (2026-12-08)
     assert shop_cart.cart(conn, "buyer") == {"77001": 5} and "Доступно 12 шт. В корзине уже 5 шт." in page(client)
     add(client, first, qty="7")
