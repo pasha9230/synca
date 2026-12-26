@@ -18,8 +18,14 @@
 <p class="hint">Название и цена в рублях. Пустая строка — зоны нет. Цена доставки в сумму шин не входит и пишется в комментарий заказа.</p>
 {% for name, price in zones %}<div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" name="zone_name_{{ loop.index0 }}" value="{{ name }}" placeholder="Название зоны" aria-label="Название зоны {{ loop.index }}" style="font-size:16px;min-height:44px;flex:1 1 12rem"><input class="input" type="number" min="1" name="zone_price_{{ loop.index0 }}" value="{{ price }}" placeholder="₽" aria-label="Цена зоны {{ loop.index }}" style="font-size:16px;min-height:44px;max-width:9rem"></div>{% endfor %}
 </div></section>
+<section class="card"><div class="card-head"><h3>Цена монтажа комплекта (для «На шаг впереди»)</h3></div>
+<div class="card-body stack">
+<p class="hint">Рублей за комплект из 4 шин по радиусу. Задана — в карточке шины бот пишет «с монтажом …». Пусто — не показывает.</p>
+<div class="row" style="gap:8px;flex-wrap:wrap">{% for r in radii %}<label class="field" style="flex:0 1 7rem"><span class="label">R{{ r }}</span><input class="input" type="number" min="1" name="mount_{{ r }}" value="{{ mount.get(r, '') }}" placeholder="₽" style="font-size:16px;min-height:44px"></label>{% endfor %}</div>
+</div></section>
 <section class="card"><div class="card-head"><h3>Тексты бота</h3></div>
 <div class="card-body stack">
+<p class="hint">Текст согласия: сейчас версия {{ consent_version }}. При изменении текста согласия или просьбы номера версия растёт; у каждого согласия покупателя сохраняется дата, время и версия.</p>
 {% for key, label, default in texts %}<label class="field"><span class="label">{{ label }}</span><textarea class="input" name="t_{{ key }}" rows="3" maxlength="{{ text_max }}" style="font-size:16px;width:100%">{{ values[key] }}</textarea></label>{% endfor %}
 </div></section>
 <div class="card-foot" style="position:sticky;bottom:0"><button class="btn btn--primary" style="min-height:44px">Сохранить</button></div>

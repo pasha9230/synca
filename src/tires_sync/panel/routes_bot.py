@@ -112,7 +112,8 @@ def register(app) -> None:
         resp = make_response(render_template(
             "conn_bots_setup.html", tabs={"active": "bots", "services": reliability.status(conn)}, flags=bot_setup.FLAGS,
             on=bot_setup.flags(conn), texts=bot_setup.TEXTS, values=bot_setup.texts(conn), zones=rows, text_max=bot_setup.TEXT_MAX,
-            cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED)))
+            cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED), mount=bot_setup.mount_prices(conn), radii=bot_setup.MOUNT_RADII,
+            consent_version=bot_setup.consent_version(conn)))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 

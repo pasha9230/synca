@@ -91,10 +91,21 @@ def call(http: Transport, tok: str, method: str, payload: Optional[dict] = None)
     return data.get("result")
 
 
+def button(label: str, data: str) -> dict:
+    """A button under a message: a link («Маршрут»: data is an https address) or a press (callback_data ≤ 64 bytes)."""
+    if str(data).startswith("https://"):
+        return {"text": label[:64], "url": data}
+    return {"text": label[:64], "callback_data": data[:64]}
+
+
 def markup(out: bot.Out) -> Optional[dict]:
     if out.get("ask_phone"):
-        return {"keyboard": [[{"text": "📞 Отправить мой номер", "request_contact": True}]], "resize_keyboard": True, "one_time_keyboard": True}
-    rows = [[{"text": label[:64], "callback_data": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
+        rows = [[{"text": "📞 Отправить мой номер", "request_contact": True}]]
+        if out.get("consent"):                             # the contacts «as in other bots»: the text of the consent beside the number
+            from . import bot_contacts
+            rows.append([{"text": bot_contacts.CONSENT_LABEL}])
+        return {"keyboard": rows, "resize_keyboard": True, "one_time_keyboard": True}
+    rows = [[button(label, data) for label, data in row] for row in (out.get("buttons") or []) if row]
     if rows:
         return {"inline_keyboard": rows}
     if out.get("menu") or out.get("remove_kb"):           # the menu under the chat (it also takes the place of the phone's keyboard)
@@ -160,6 +171,8 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
     contact = msg.get("contact")
     if isinstance(contact, dict) and contact.get("phone_number"):
         event["phone"] = str(contact["phone_number"])
+        sender_id = (msg.get("from") or {}).get("id")      # the own number: contact.user_id == from.id (another's has another or none)
+        event["contact_own"] = sender_id is not None and contact.get("user_id") is not None and str(contact["user_id"]) == str(sender_id)
     else:
         event["text"] = str(msg.get("text") or "")
     return str(chat["id"]), event, ""
