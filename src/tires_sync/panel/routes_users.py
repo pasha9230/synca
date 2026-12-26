@@ -221,7 +221,7 @@ def register(app) -> None:
         work = users_admin.open_work(conn, login)
         return render_template("users_card.html", u=person, tab=tab, card_tabs=CARD_TABS, work=work, heirs=users_admin.heirs(conn, login),
                                defaults=users_admin.default_roles(conn, login), defaults_heir=users_admin.default_heir(conn, login),
-                               sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50),
+                               sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50), log_days=users_admin.LOG_DAYS,
                                actions=users_admin.actions(conn, login, 60 if tab == "journal" else 5), now=now,
                                restore_until=users_admin.restore_until, roles=roles.choices(conn),
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, sheet_labels=_sheet_labels(conn),

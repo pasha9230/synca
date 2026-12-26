@@ -34,7 +34,8 @@ LOG_DAYS = 180                # the journal of sign-ins («Входы») is kept
 # A row of a session is taken out only when no cookie can carry its mark any more. The cookie is signed with the time of the last request
 # it was given at (not later than `seen` + TOUCH_MINUTES, never after `ended`) and the panel reads it for the days of the setting +
 # GRACE_DAYS at most (panel/__init__.py), so: the longest term the setting allows + GRACE_DAYS + a day to spare. A row that goes sooner
-# would bring an ended session back: a mark without a row is a session of before the marks (common.session_valid)
+# would sign a living person out: a mark whose row is gone opens nothing (common.session_valid), so an ended session never comes back
+# either, whatever kept its cookie fresh (a page open to everybody signs the cookie anew without looking at the session)
 SESSION_KEEP_DAYS = login_policy.FIELDS["days"][2] + login_policy.GRACE_DAYS + 1
 STAFF_EXCLUDED = ("point", "client")
 

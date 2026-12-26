@@ -10,6 +10,7 @@ import itsdangerous
 import pytest
 
 from tires_sync import login_policy, store, users, users_admin
+from panel_helpers import login
 from test_login_policy import PASSWORD, START, owner_in, sign, world  # noqa: F401  (the panel with a clock of its own, «anna» and «boris»)
 
 
@@ -46,14 +47,29 @@ def old_cookie(app, monkeypatch, data, days):
 def test_a_person_who_works_every_day_is_never_signed_out_by_the_cleaning(world):
     app, conn, clock = world
     anna, _page = sign(app, "anna")
+    phone, _page = sign(app, "anna", address="203.0.113.9")              # her second device: the first is not her last open session
     mark = sids(conn, "anna")[0]
     for day in range(1, 201):
         clock[0] += timedelta(days=1)
         assert anna.get("/chats").status_code == 200, day
+        clock[0] += timedelta(minutes=10)
+        assert phone.get("/chats").status_code == 200, day
         if day % 20 == 0:
             sign(app, "boris")                                           # a sign-in of another person cleans
     assert mark in sids(conn)
     assert anna.get("/chats").status_code == 200
+
+
+def test_one_fresh_time_of_the_four_keeps_the_row(world):
+    _app, conn, _clock = world
+    now, old, fresh = "2027-06-01T12:00:00", "2026-10-01T12:00:00", "2027-05-30T12:00:00"
+    rows = {"all-old": (old, old, old, old), "all-old-open": (old, old, "", ""), "seen": (old, fresh, "", ""), "acted": (old, old, fresh, ""),
+            "ended": (old, old, old, fresh), "last-open": (old, fresh, fresh, "")}
+    for sid, (started, seen, acted, ended) in rows.items():
+        conn.execute("INSERT INTO panel_session (sid, login, started, seen, acted, ended) VALUES (?, 'anna', ?, ?, ?, ?)", (sid, started, seen, acted, ended))
+    conn.execute("UPDATE panel_session SET seen = '2027-05-31T12:00:00' WHERE sid = 'last-open'")
+    users_admin._prune(conn, now)
+    assert sorted(sids(conn)) == ["acted", "ended", "last-open", "seen"]
 
 
 def test_the_longest_term_of_the_setting_keeps_a_quiet_sign_in_alive(world):
@@ -109,9 +125,62 @@ def test_the_row_goes_only_when_the_cookie_is_not_read_any_more(world, monkeypat
     thief.set_cookie("session", old_cookie(app, monkeypatch, data, users_admin.SESSION_KEEP_DAYS))
     answer = thief.get("/chats")
     assert answer.status_code == 302 and answer.headers["Location"].endswith("/login")       # ...and its cookie is too old to be read
-    fresh = app.test_client()                                            # the check of the check: the same cookie signed today is read,
-    fresh.set_cookie("session", old_cookie(app, monkeypatch, data, 0))   # which is why a row must not go sooner
-    assert fresh.get("/chats").status_code == 200
+    fresh = app.test_client()                                            # and were it signed today (below: how), a mark without
+    fresh.set_cookie("session", old_cookie(app, monkeypatch, data, 0))   # its row opens nothing all the same
+    answer = fresh.get("/chats")
+    assert answer.status_code == 302 and answer.headers["Location"].endswith("/login")
+
+
+def test_an_ended_session_kept_fresh_by_the_open_pages_does_not_come_back(world):
+    app, conn, clock = world
+    term(conn, login_policy.FIELDS["days"][2])
+    anna, _page = sign(app, "anna")                                      # the cookie of the answer to the sign-in: no «acted» in it yet
+    mark = sids(conn, "anna")[0]
+    users_admin.end_session(conn, mark, stamp(clock), "owner")
+    for _ in range(5):                                                   # a page open to everybody and a form without its token sign the
+        clock[0] += timedelta(days=25)                                   # cookie anew and never look at the session
+        assert anna.get("/health").status_code in (200, 404, 503)
+        assert anna.post("/chats", data={}).status_code == 400
+    with anna.session_transaction() as session:
+        assert session.get("sid") == mark                                # the cookie still carries the mark
+    sign(app, "boris")
+    assert mark not in sids(conn)                                        # 125 days: the row is cleaned
+    answer = anna.get("/chats")
+    assert answer.status_code == 302 and answer.headers["Location"].endswith("/login")
+    assert anna.get("/chats").status_code == 302
+
+
+# ---- the sign-ins made before this change live on ---------------------------------------------------------------------------------------
+
+def test_a_sign_in_of_before_the_marks_lives_on(world):
+    app, conn, clock = world
+    client = app.test_client()
+    login(client)                                                        # no mark in the cookie and no row: as before 2026-12-17
+    with client.session_transaction() as session:
+        assert "sid" not in session
+    assert client.get("/").status_code == 200
+    clock[0] += timedelta(days=3)
+    sign(app, "boris")                                                   # the first sign-in after the change: it cleans
+    assert client.get("/").status_code == 200
+    clock[0] += timedelta(days=3)
+    assert client.get("/").status_code == 200
+
+
+def test_a_sign_in_of_before_the_term_of_seven_days_lives_on(world):
+    app, conn, clock = world
+    client, _page = sign(app, "anna")
+    conn.execute("DELETE FROM panel_session WHERE login = 'anna'")
+    conn.execute("INSERT INTO panel_session (sid, login, started, seen) VALUES ('old', 'anna', '2026-10-01T12:00:00', '2026-10-07T12:00:00')")
+    conn.commit()
+    with client.session_transaction() as session:                        # the cookie and the row the code of 17–26.12 made: a mark, a row,
+        session["sid"], session["seen"] = "old", "2026-10-07T12:00:00"   # no «acted» in either
+        session.pop("acted", None)
+    sign(app, "boris")
+    assert "old" in sids(conn)
+    assert client.get("/chats").status_code == 200
+    clock[0] += timedelta(days=6)
+    sign(app, "boris")
+    assert client.get("/chats").status_code == 200                       # and the term of the setting counts from her last request
 
 
 # ---- what goes and what stays ----------------------------------------------------------------------------------------------------------
