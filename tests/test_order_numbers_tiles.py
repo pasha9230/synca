@@ -87,9 +87,18 @@ def test_the_list_shows_both_numbers(w, state):
 
 
 @pytest.mark.parametrize("state", ["all", "off"])
-def test_the_dark_head_of_the_card_names_the_panel_and_the_webmim_numbers(w, state):
+def test_the_head_of_the_card_names_the_panel_and_the_webmim_numbers(w, state):
     view(w, state)
     client = owner(w)
+    if state == "all":                                    # «Новый вид» (the owner's mockup 2026-12-26): «Заказ № N», «MIM X», the client, above the columns
+        def light(cid):
+            text = html(client, "/orders/%d" % cid)
+            return text[text.index("data-order-head"):text.index("</dl>")]
+        both, bare = light(w["mim"]), light(w["wait"])
+        assert 'id="ow-title-kind">Заказ № %d <small>MIM 7712345</small></h1>' % w["mim"] in both
+        assert 'id="ow-title-kind">Заказ № %d</h1>' % w["wait"] in bare and "MIM" not in bare
+        assert both.index("ow-title-kind") < both.index('id="ow-title"')
+        return
     both = head(html(client, "/orders/%d" % w["mim"]))
     assert '<span class="entity-kind" id="ow-title-kind">№ панели %d · № MIM 7712345</span>' % w["mim"] in both
     bare = head(html(client, "/orders/%d" % w["wait"]))
