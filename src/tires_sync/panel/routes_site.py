@@ -28,6 +28,8 @@ def _error(status: int, code: str, message: str, extra=None):
     resp = jsonify(dict(extra or {}, error=code, message=message))
     resp.status_code = status
     resp.headers["Cache-Control"] = "no-store"
+    if status == 429:
+        resp.headers["Retry-After"] = "600"
     return resp
 
 
@@ -240,6 +242,7 @@ def callbacks():
             return 200, {"ok": True, "id": found}
         if not site_api.callbacks_on(conn):
             raise site_api.ApiError(503, "busy", "приём заявок с сайта выключен в панели")
+        site_api.check_limit(conn, local_iso())
         return 200, {"ok": True, "id": site_api.add_callback(conn, parsed, local_iso())}
     return _post(handle)
 
@@ -254,6 +257,7 @@ def leads():
             return 200, {"ok": True, "id": found}
         if not site_api.callbacks_on(conn):
             raise site_api.ApiError(503, "busy", "приём заявок с сайта выключен в панели")
+        site_api.check_limit(conn, local_iso())
         return 200, {"ok": True, "id": site_api.add_lead(conn, parsed, local_iso())}
     return _post(handle)
 
@@ -288,7 +292,7 @@ def register(app) -> None:
         resp = make_response(render_template(
             "conn_site.html", tabs={"active": "site", "services": reliability.status(conn)}, box_ok=app.config.get("SECRET_BOX") is not None,
             new_key=new_key, has_key=site_api.has_key(conn), min_stock=site_api.min_stock(conn), callbacks=site_api.callbacks_on(conn),
-            to=site_api.manager(conn), managers=site_api.managers(conn), new_secret=new_secret, hook_url=site_hooks.url(conn),
+            limits=site_api.limits(conn), limit_max=site_api.LIMIT_MAX, to=site_api.manager(conn), managers=site_api.managers(conn), new_secret=new_secret, hook_url=site_hooks.url(conn),
             has_secret=site_hooks.has_secret(conn), catalog_rev=site_catalog.rev(conn), outbox=site_hooks.pending(conn)))
         resp.headers["Cache-Control"] = "no-store"                       # the key is never kept by a cache nor put in a flash
         return resp
@@ -313,7 +317,8 @@ def register(app) -> None:
         try:
             site_api.save_settings(conn, min_stock_text=request.form.get("min_stock", ""), on=request.form.get("callbacks") == "1",
                                    to=request.form.get("to", "").strip(), now=local_iso(), author=author(),
-                                   hook_url=request.form.get("hook_url", ""))
+                                   hook_url=request.form.get("hook_url", ""), limit_hour=request.form.get("limit_hour"),
+                                   limit_day=request.form.get("limit_day"))
             flash("Настройки сайта сохранены.")
         except ValueError as err:
             flash(str(err), "error")

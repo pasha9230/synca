@@ -21,6 +21,11 @@ TOKEN_KEY = "site_api_token"            # app_state: sha256 of the key of the si
 MIN_STOCK_KEY = "site_min_stock"        # «Минимальный остаток для показа на сайте» (the catalog of stage 2 reads it)
 CALLBACKS_KEY = "site_callbacks_on"     # «Приём заявок с сайта»: "0" off, anything else on
 MANAGER_KEY = "site_callback_to"        # the login the requests go to; '' — the people of «Передать клиента» (chat_handover.recipients)
+LIMIT_HOUR_KEY = "site_limit_hour"      # «Не больше заявок с сайта за час / за сутки»: new requests and orders of the key together
+LIMIT_DAY_KEY = "site_limit_day"
+LIMIT_HOUR_DEFAULT, LIMIT_DAY_DEFAULT = 60, 300
+LIMIT_MAX = 100000
+LIMIT_TOLD_KEY = "site_limit_told"      # the hour the office was told that the limit is reached
 MIN_STOCK_DEFAULT = 2
 MIN_STOCK_MAX = 1000
 IDEM_DAYS = 7                           # a reply kept by its Idempotency-Key this long (the site repeats for a day at most)
@@ -82,6 +87,38 @@ def min_stock(conn) -> int:
     return int(raw) if raw and raw.isdigit() else MIN_STOCK_DEFAULT
 
 
+def limits(conn) -> tuple:
+    """(new requests an hour, a day) taken from the site."""
+    def number(key, default):
+        raw = store.get_state(conn, key)
+        return int(raw) if raw and raw.isdigit() and int(raw) else default
+    return number(LIMIT_HOUR_KEY, LIMIT_HOUR_DEFAULT), number(LIMIT_DAY_KEY, LIMIT_DAY_DEFAULT)
+
+
+def _taken(conn, since: str, test: bool) -> int:
+    if test:
+        return conn.execute("SELECT COUNT(*) FROM site_test_order WHERE created_at > ?", (since,)).fetchone()[0]
+    return conn.execute("SELECT (SELECT COUNT(*) FROM site_order WHERE linked_at > ?) + (SELECT COUNT(*) FROM site_callback WHERE received_at > ?) "
+                        "+ (SELECT COUNT(*) FROM site_lead WHERE received_at > ?)", (since, since, since)).fetchone()[0]
+
+
+def check_limit(conn, now: str, test: bool = False) -> None:
+    """Before a NEW request of the site (an order, «Перезвоните мне», «Стать партнёром»; a repeat of a known siteId never comes here):
+    ApiError 429 rate_limited over the limits of «Подключения → Сайт», the office told once an hour. The site keeps a 429 in its queue and
+    sends it again, so nothing is lost. Test orders have a count of their own: they never take the place of a buyer."""
+    per_hour, per_day = limits(conn)
+    moment = datetime.fromisoformat(now[:19])
+    for hours, limit, words in ((1, per_hour, "за час"), (24, per_day, "за сутки")):
+        if _taken(conn, (moment - timedelta(hours=hours)).isoformat(timespec="seconds"), test) < limit:
+            continue
+        if not test:
+            from . import critical
+            critical.note_once(conn, LIMIT_TOLD_KEY, now[:13], recipients(conn),
+                               "С сайта пришло слишком много заявок: предел %d %s. Новые заявки и заказы ждут на стороне сайта. Если это не "
+                               "накрутка — увеличьте предел в «Подключения → Сайт»." % (limit, words), now)
+        raise ApiError(429, "rate_limited", "слишком много заявок: не больше %d %s, повторите позже" % (limit, words))
+
+
 def callbacks_on(conn) -> bool:
     return store.get_state(conn, CALLBACKS_KEY) != "0"
 
@@ -97,8 +134,15 @@ def managers(conn) -> List[dict]:
             if u["active"] and u["role"] in chat_handover.OFFICE]
 
 
-def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, author: str, hook_url=None) -> None:
-    """`hook_url` None: «Адрес вебхука сайта» is not touched (site_hooks.clean_url: https only, empty — no webhooks)."""
+def _limit_number(raw, name: str) -> int:
+    text = str(raw or "").strip()
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= LIMIT_MAX:
+        raise ValueError("%s: целое число от 1 до %d." % (name, LIMIT_MAX))
+    return int(text)
+
+
+def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, author: str, hook_url=None, limit_hour=None, limit_day=None) -> None:
+    """`hook_url` None: «Адрес вебхука сайта» is not touched (site_hooks.clean_url: https only, empty — no webhooks); the limits as well."""
     from . import site_hooks
     text = str(min_stock_text or "").strip()
     hook = site_hooks.clean_url(hook_url) if hook_url is not None else None
@@ -106,10 +150,19 @@ def save_settings(conn, *, min_stock_text: str, on: bool, to: str, now: str, aut
         raise ValueError("Минимальный остаток: целое число от 0 до %d." % MIN_STOCK_MAX)
     if to and to not in {m["login"] for m in managers(conn)}:
         raise ValueError("Такого сотрудника офиса нет.")
+    new_limits = None
+    if limit_hour is not None or limit_day is not None:
+        new_limits = _limit_number(limit_hour, "Заявок за час"), _limit_number(limit_day, "Заявок за сутки")
+        if new_limits[1] < new_limits[0]:
+            raise ValueError("Заявок за сутки не может быть меньше, чем за час.")
     store.set_state(conn, MIN_STOCK_KEY, str(int(text)))
     store.set_state(conn, CALLBACKS_KEY, "1" if on else "0")
     store.set_state(conn, MANAGER_KEY, to)
     detail = {"min_stock": int(text), "callbacks": on, "to": to}
+    if new_limits is not None:
+        store.set_state(conn, LIMIT_HOUR_KEY, str(new_limits[0]))
+        store.set_state(conn, LIMIT_DAY_KEY, str(new_limits[1]))
+        detail["limit_hour"], detail["limit_day"] = new_limits
     if hook is not None:
         store.set_state(conn, site_hooks.URL_KEY, hook)
         detail["hook"] = bool(hook)
