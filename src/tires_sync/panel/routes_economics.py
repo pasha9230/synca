@@ -245,14 +245,15 @@ def register(app) -> None:
     @login_required
     def economics_sales_export():
         """«Выгрузить» of «Список продаж» (export_any, 2026-12-16; the reversed never go in, as before). An old address (no `xf`): the CSV
-        of before (sales.export_csv), the same file as ever."""
+        of before (sales.export_csv), only the columns the person sees in the window (export_view.chosen: «Видеть закупку / прибыль / бонус»)."""
         conn = get_conn()
         rows, _, _, _ = filtered(conn, request.args)
         accounts, _ = _names(conn)
-        if not request.args.get("xf"):                                   # an old link: byte for byte the file of before
+        if not request.args.get("xf"):                                   # an old link: the file of before
             if not export_view.allowed(analytics_export.SALES):
                 abort(403)
-            resp = current_app.response_class(sales_store.export_csv(rows, accounts), mimetype="text/csv")
+            seen = {f.label for f in export_view.chosen(analytics_export.SALES, {})}
+            resp = current_app.response_class(sales_store.export_csv(rows, accounts, seen), mimetype="text/csv")
             resp.headers["Content-Disposition"] = "attachment; filename=sales.csv"
             return resp
         try:

@@ -29,7 +29,7 @@ from .. import form_once, message_texts, point_notify
 from .. import order_prepay
 from .. import order_arrive, order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
 from . import income_view
-from .common import author, current_user, get_conn, has_right, login_required, once_answer, own_point
+from .common import author, current_user, get_conn, login_required, once_answer, own_point, point_income_open
 from .routes_design import point_page
 from .routes_orders import local_iso, local_now
 
@@ -567,7 +567,7 @@ def register(app) -> None:
         if own_point() is None:
             return False
         if "point_income_on" not in g:
-            g.point_income_on = order_report.income_shown(get_conn())
+            g.point_income_on = point_income_open(get_conn())
         return g.point_income_on
 
     app.jinja_env.globals["point_income_on"] = point_income_on
@@ -596,7 +596,7 @@ def register(app) -> None:
             error, form = done
         since = (date.fromisoformat(local_iso()[:10]) - timedelta(days=HANDED_DAYS)).isoformat()
         paid = {}                                                               # order → the bonus of a client handed over (ТЗ 80): the report's
-        if point_id is not None and _income_open(conn):
+        if point_id is not None and point_income_open(conn):
             paid = {e["order"]: e["handoff"] for e in order_report.point_income(conn, since, local_iso()[:10], point_id)["orders"] if e["handoff"]}
         # the rates of the banner: from BONUS_FROM on, the day the bonuses start (the owner 2026-11-25), so «+200 ₽» is said before it too
         rates = order_report.point_rates_now(conn, point_id, max(local_iso()[:10], order_report.BONUS_FROM)) if point_id is not None else {}
@@ -605,10 +605,6 @@ def register(app) -> None:
                                handed=mgr.point_handoffs(conn, point_id, since) if point_id is not None else [], seasons=mgr.SEASONS,
                                bonus=rates["handoff_fee"] if rates else 0, paid=paid, rates=rates, bonus_from=order_report.BONUS_FROM,
                                handoff_token=secrets.token_hex(12), handoff_error=error, handoff_form=form), 400 if error else 200
-
-    def _income_open(conn) -> bool:
-        """The sums of «Доход» are shown: to a point while the owner's switch is on; to the office with the money right (the owner checks them)."""
-        return order_report.income_shown(conn) if own_point() is not None else has_right("money")
 
     @app.route("/my-point/income")
     @login_required
@@ -619,7 +615,7 @@ def register(app) -> None:
         point_payouts. Its own point only (own_point); the rates and the sums only, nothing of the purchase, the profit or the prices; the
         switch off: the point gets 404, as if the page were not there."""
         conn = get_conn()
-        if not _income_open(conn):
+        if not point_income_open(conn):
             abort(404 if own_point() is not None else 403)
         point_id, point = _the_point(conn)
         view = income_view.build(conn, point_id, request.args, local_iso()[:10]) if point_id is not None else income_view.empty(request.args, local_iso()[:10])
@@ -632,7 +628,7 @@ def register(app) -> None:
     def mypoint_income_request():
         """«Вычли с кассы и получили бонусы» (ТЗ 95): a request to the office (a task to the admin); the sum stays until «Рассчитан»."""
         conn = get_conn()
-        if own_point() is None or not order_report.income_shown(conn):
+        if own_point() is None or not point_income_open(conn):
             abort(404)
         try:
             done = point_payouts.request(conn, own_point(), local_iso()[:10], local_iso(), author())
@@ -650,7 +646,7 @@ def register(app) -> None:
         from .. import point_cash
         from ..amounts import parse_amount
         conn = get_conn()
-        if own_point() is None or not order_report.income_shown(conn):
+        if own_point() is None or not point_income_open(conn):
             abort(404)
         try:
             try:
