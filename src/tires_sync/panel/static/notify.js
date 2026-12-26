@@ -17,6 +17,13 @@
 
   function showState() {
     if (!state) return;
+    sayState();
+    var more = state.closest && state.closest("[data-notify-switch]"), press = more && more.querySelector("summary");
+    if (!press) return;                                   // the words are inside «Уведомления»: a mark on the button says to look
+    if (!supported || Notification.permission === "denied" || !Ctx || muted()) press.setAttribute("data-note", ""); else press.removeAttribute("data-note");   // something is off, not «включены»
+    press.title = state.textContent;
+  }
+  function sayState() {
     if (!supported) {
       state.textContent = Ctx ? "Этот браузер не показывает уведомления: будет только звук." : "Этот браузер не показывает уведомления и не даёт звук: " + NOTHING;
       return;
@@ -38,10 +45,10 @@
   function unlock() {                                     // the browser lets a page sound only after a press on it
     try {
       if (Ctx) audio = audio || new Ctx();
-      if (audio && audio.state === "suspended") { var on = audio.resume(); if (on && on.then) on.then(function () { showState(); if (hint && !muted()) hint.hidden = true; }, function () {}); }
+      if (audio && audio.state === "suspended") { var on = audio.resume(); if (on && on.then) on.then(function () { showState(); if (!muted()) soundIsOn(); }, function () {}); }
     } catch (e) { if (!audio) Ctx = null; }               // WebAudio that cannot be made is none: no endless «Нажмите…»
     showState();
-    if (hint && !muted()) hint.hidden = true;
+    if (!muted()) soundIsOn();
   }
   ["click", "keydown", "touchstart"].forEach(function (name) { document.addEventListener(name, unlock, {passive: true}); });
 
@@ -142,23 +149,60 @@
     soundHint(data.sound !== false && (Number(data.hot.handovers) || 0) + (Number(data.hot.b2b_referrals) || 0) > 0);   // only what rings
   }
 
-  // «Включить звук» (2026-12-24): the browser lets a page sound only after a press on it — a small quiet button in the corner, while the
-  // sound of the handed clients is on, something is waiting and the page has not been pressed yet; any press on the page lets the sound
-  var hint = null;
+  // «Включить звук» (2026-12-24; moved off the content 2026-12-26): the browser lets a page sound only after a press on it — any press on the
+  // page lets the sound. While the sound is wanted and the page is mute: a quiet mark on the bell, and once a session of the tab the hint —
+  // in the free place of the top bar (a wide screen) or in the list of the bell (a phone, a tablet); nothing of the page moves or is covered.
+  // «×»: not today (this browser). The sound was on in this tab: the hint is not shown on its next pages, only the mark while they are mute.
+  var hint = null, HINT_OFF = "tires.sound.hint.off", SOUND_ON = "tires.sound.on";
+  function today() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function hintOff() {
+    try { return window.localStorage.getItem(HINT_OFF) === today(); } catch (e) { return false; }
+  }
+  function bellMark(mute) {
+    var bell = document.getElementById && document.getElementById("bell-btn");
+    if (!bell || !bell.classList || mute === bell.classList.contains("is-mute")) return;
+    if (mute) bell.classList.add("is-mute"); else bell.classList.remove("is-mute");
+    bell.title = mute ? "Звук уведомлений выключен браузером: нажмите в любом месте страницы" : "";
+  }
+  function soundIsOn() {                                  // the page sounds now: the mark goes, the next pages of the tab do not ask
+    session(SOUND_ON, "1");
+    bellMark(false);
+    if (!hint) return;
+    if (hint.className.indexOf("snd-hint--row") < 0) { hint.hidden = true; return; }
+    hint.firstChild.textContent = "Звук включён";         // in the open list: the press on the bell let the sound, nothing jumps under the finger
+    hint.firstChild.disabled = true;
+  }
   function soundHint(want) {
-    var show = want && !!Ctx && muted();
-    if (!show) { if (hint) hint.hidden = true; return; }
-    if (!hint && document.body && document.createElement) {
-      hint = document.createElement("button");
-      hint.type = "button";
-      hint.className = "snd-hint";
-      hint.setAttribute("data-sound-hint", "");
-      hint.textContent = "Включить звук уведомлений";
-      hint.title = "Браузер даёт звук только после нажатия на страницу. Выключить звук: «Настройки (общие) → Уведомления → Мои уведомления»";
-      hint.addEventListener("click", function () { unlock(); hint.hidden = true; });
-      document.body.appendChild(hint);
+    if (!want || !Ctx || !muted() || !document.getElementById) {
+      if (hint && !muted()) soundIsOn(); else if (hint) hint.hidden = true;
+      bellMark(false);                                    // nothing waits any more: no sound is missed, the bell is as usual
+      return;
     }
-    if (hint) hint.hidden = false;
+    var pop = document.getElementById("bell-pop"), bar = document.querySelector(".topbar");
+    bellMark(true);
+    if (hintOff() || session(SOUND_ON)) { if (hint) hint.hidden = true; return; }
+    if (hint) { hint.hidden = false; return; }
+    var wide = window.matchMedia && window.matchMedia("(min-width:1200px)").matches, place = wide ? bar : pop;
+    if (!place) return;
+    var on = document.createElement("button"), off = document.createElement("button");
+    hint = document.createElement("div");
+    hint.className = "snd-hint" + (wide ? "" : " snd-hint--row");
+    hint.setAttribute("data-sound-hint", "");
+    on.type = off.type = "button";
+    on.className = "snd-hint-on";
+    on.textContent = "Включить звук";
+    on.title = "Браузер даёт звук только после нажатия на страницу. Выключить звук совсем: «Настройки (общие) → Уведомления → Мои уведомления»";
+    on.addEventListener("click", unlock);
+    off.className = "snd-hint-off";
+    off.textContent = "×";
+    off.title = "Не напоминать сегодня";
+    off.setAttribute("aria-label", "Не напоминать о звуке сегодня");
+    off.addEventListener("click", function () {
+      try { window.localStorage.setItem(HINT_OFF, today()); } catch (e) { /* private window: this page only */ }
+      hint.hidden = true;
+    });
+    hint.appendChild(on); hint.appendChild(off);
+    if (wide) place.appendChild(hint); else place.insertBefore(hint, document.getElementById("bell-list"));
   }
 
   var memory = null;                                      // what this page has seen when the browser keeps nothing

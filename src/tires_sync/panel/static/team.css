@@ -57,6 +57,7 @@
   .tm-member-acts .btn,.tm-member-acts .select{min-height:44px}
 }
 @media (max-width:1023px){
-  body.pt-ui .tm-send{bottom:60px}                    /* above the sections of a point's phone (point.css .pt-nav) */
+  body.pt-ui .tm-send{bottom:calc(69px + env(safe-area-inset-bottom))}   /* above the sections of a point's phone (point.css .pt-nav; captions of two lines) */
+  body.pt-ui:has(.p2-nav):has(.mg-dock[data-msgr-dock]) .tm-send{bottom:calc(105px + env(safe-area-inset-bottom))}   /* and above the line «Офис» (messenger.css) */
   body.pt-ui.tm-page .tm-layout{padding-bottom:64px}  /* the last message never under them */
 }
