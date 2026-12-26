@@ -8,9 +8,9 @@
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Раздел прибыли за период: прибыль каналов продаж, все расходы до раздела, доли участников, возмещение расходов и деньги на руках. Видят только администратор и партнёр.">?</span></h1></div></header>
 {% set ftab = "split" %}{% include "_finance_tabs.html" %}
 <nav class="tabs" data-split-tabs>
-<a href="/finance/split?from={{ start }}&to={{ end }}" class="is-active" aria-current="page">Расчёт</a>
+<a href="{% if snapshot %}/finance/split/period/{{ closed.id }}{% else %}/finance/split?from={{ start }}&to={{ end }}{% endif %}" class="is-active" aria-current="page">Расчёт</a>
 <a href="/finance/split/settings">Настройки</a>
-<a href="#split-records">Корректировки и импорт</a>
+<a href="{% if snapshot %}/finance/split{% endif %}#split-records">Корректировки и импорт</a>
 </nav>
 {% set post_ok = can_post("finance_split_close") %}
 {% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% endset %}
@@ -21,7 +21,7 @@
 <button class="btn btn--primary">Посчитать</button>
 {% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% else %}
-<p><a class="btn btn--secondary" href="/finance/split?from={{ start }}&to={{ end }}">← К расчёту</a></p>
+<p><a class="btn btn--secondary" href="/finance/split" data-split-back>← К текущему расчёту</a></p>
 {% endif %}
 {% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-period-closed><div class="card-body"><strong>Период {{ closed.start|day }}–{{ closed.end|day }} закрыт</strong> {{ closed.closed_at|short_dt }}, {{ names(closed.closed_by) }}.
 {% if snapshot %}Ниже — расчёт на момент закрытия.{% else %}<a href="/finance/split/period/{{ closed.id }}">Расчёт на момент закрытия</a>.{% endif %}

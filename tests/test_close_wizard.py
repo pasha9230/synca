@@ -156,6 +156,8 @@ def test_the_very_days_of_a_closed_period_open_its_saved_count_and_the_act_needs
     assert r.status_code == 302 and r.headers["Location"].endswith("/finance/split/period/%d" % pid)
     assert client.get("/finance/split?from=%s&to=2026-11-19" % FROM).status_code == 200      # other days: the count, as before
     saved = client.get(r.headers["Location"]).get_data(as_text=True)
+    assert 'href="/finance/split" data-split-back' in saved and 'href="/finance/split#split-records"' in saved
+    assert "/finance/split?from=%s" % FROM not in saved                              # no link back onto the page itself
     assert "data-act-link" in saved and client.get("/finance/split/period/%d/act.xlsx" % pid).status_code == 200
     partner = as_user(app, conn, "partner1", "partner")
     assert partner.get("/finance/split/period/%d/act.xlsx" % pid).status_code == 200
