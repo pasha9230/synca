@@ -945,7 +945,15 @@ def journal_xlsx(rows: List[dict], start: str, end: str) -> bytes:
     return _bytes(book)
 
 
-def dds_xlsx(result: dict) -> bytes:
+def without_purchase(rows: List[dict]) -> List[dict]:
+    """The journal for who may not see the purchase: without the rows the panel counts by the sold orders («Закупка у поставщика»)."""
+    return [r for r in rows if not (r["src"] == "auto" and r["from"] == SUPPLIER)]
+
+
+def dds_xlsx(result: dict, purchase: bool = True, profit: bool = True) -> bytes:
+    """The book of ДДС; `purchase` / `profit` False («Роли и права»): without the supplier's account and the purchase of the sold orders,
+    without the sheet that ties the net profit to the money (it holds both)."""
+    from .finance_dds import ART_BUY
     from .finance_split import _cell
     book = _book()
     ws = book.active
@@ -955,14 +963,15 @@ def dds_xlsx(result: dict) -> bytes:
     _bold(ws, 2)
     for w in [w for w in result["wallets"] if w["money"]] + [dict(result["total"], name="Итого деньги")]:
         ws.append([_cell(w["name"]), w["start"], w["in"], w["out"], w["typed"], w["end"]])
-    s = result["supplier"]
-    ws.append([])
-    ws.append(["Поставщик (не наши деньги, расчёт): больше 0 — депозит, меньше 0 — долг"])
-    ws.append(["На начало, ₽", s["start"]])
-    ws.append(["Закупили (по проданным заказам), ₽", -s["bought"]])
-    ws.append(["Оплатили, ₽", s["paid"]])
-    ws.append(["Вернул поставщик, ₽", -s["back"]])
-    ws.append(["На конец, ₽", s["end"]])
+    if purchase:
+        s = result["supplier"]
+        ws.append([])
+        ws.append(["Поставщик (не наши деньги, расчёт): больше 0 — депозит, меньше 0 — долг"])
+        ws.append(["На начало, ₽", s["start"]])
+        ws.append(["Закупили (по проданным заказам), ₽", -s["bought"]])
+        ws.append(["Оплатили, ₽", s["paid"]])
+        ws.append(["Вернул поставщик, ₽", -s["back"]])
+        ws.append(["На конец, ₽", s["end"]])
     ws.column_dimensions["A"].width = 40
     rep = result["report"]
     wr = book.create_sheet("Отчёт по статьям")
@@ -995,8 +1004,12 @@ def dds_xlsx(result: dict) -> bytes:
     ws3.append(["Тип", "Статья", "Записей", "Сумма, ₽"])
     _bold(ws3, 1)
     for a in result["by_article"]:
+        if a["article"] == ART_BUY and not purchase:
+            continue
         ws3.append([a["kind_name"], _cell(a["article"]), a["count"], a["amount"]])
     ws3.column_dimensions["B"].width = 30
+    if not (purchase and profit):
+        return _bytes(book)
     m = result["match"]
     ws4 = book.create_sheet("Наценка и деньги")
     if m.get("error"):

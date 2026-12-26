@@ -12,7 +12,7 @@ from flask import abort, current_app, flash, make_response, redirect, render_tem
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .. import b2b_export
 from . import export_view
-from .common import author, can, can_post, get_conn, now_iso
+from .common import author, can, can_post, get_conn, has_right, now_iso
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
@@ -136,6 +136,7 @@ def register(app) -> None:
     @app.route("/b2b/waiting/export")
     def b2b_waiting_export():
         """«Выгрузить» of «Ждут оплаты»: of all the clients, or of one (`login`, its card)."""
+        has_right("money") or abort(403)
         conn = get_conn()
         rows = money.waiting(conn, request.args.get("login", "").strip()[:60])
         try:
@@ -602,6 +603,7 @@ def register(app) -> None:
     @app.route("/b2b/c/<login>/money")
     def b2b_client_money(login):
         """The client's balance, debt, limit; its orders with the payment of each; the payments and the advances (the journal)."""
+        has_right("money") or abort(403)
         from .routes_orders import local_iso
         conn = get_conn()
         login = client_or_404(conn, login)
@@ -673,6 +675,7 @@ def register(app) -> None:
     @app.route("/b2b/analytics")
     def b2b_analytics_page():
         """«B2B → Аналитика»: ordered (orders, pieces, ₽), paid, the debt, the average order — by month and by client."""
+        has_right("money") or abort(403)
         from .routes_orders import local_iso
         conn = get_conn()
         today = local_iso()[:10]

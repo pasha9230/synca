@@ -12,7 +12,7 @@ import hashlib
 
 from flask import session
 
-from .common import csrf_token, current_user, get_conn, has_right, local_today, now_iso, sees
+from .common import csrf_token, current_user, get_conn, has_right, local_today, now_iso, sees, sums_seen
 
 NEVER = ("point", "client")              # a point and a client never see our purchase, profit, bonus, ЕЖ — nor the office's fields
 
@@ -26,19 +26,27 @@ def money() -> bool:
 
 
 # a column switched per role in «Роли и права» (functions.py): (the section of the Spec, the field) → the function
-FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus"}
+FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus",
+            ("b2b_clients", "debt"): "money", ("b2b_clients", "limit"): "money", ("b2b_clients", "balance"): "money"}
 # the money columns of the pages that are not the analytics' (2026-12-14): each by its own «Видеть …» (common.sees), not the right «money»
 FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("orders", "profit"): "profit",
               ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase",
-              # «Аналитика» (analytics_export, 2026-12-16): the page is the money right's, the purchase / the profit / the bonus each by its own
-              ("anl_econ_brands", "profit"): "profit", ("anl_econ_brands", "margin_pct"): "profit", ("anl_econ_brands", "sold_profit"): "profit",
+              # «Аналитика» (analytics_export, 2026-12-16): the page is the money right's, the purchase / the profit / the bonus each by its own;
+              # «Маржа» there is a share of the supplier's price: with the profit it gives the price
+              ("anl_econ_brands", "profit"): "profit", ("anl_econ_brands", "margin_pct"): "purchase", ("anl_econ_brands", "sold_profit"): "profit",
               ("anl_econ_items", "supplier_price"): "purchase", ("anl_econ_items", "cost"): "purchase", ("anl_econ_items", "bonus"): "bonus",
-              ("anl_econ_items", "margin"): "profit", ("anl_econ_items", "set4"): "profit", ("anl_econ_items", "margin_pct"): "profit",
+              ("anl_econ_items", "margin"): "profit", ("anl_econ_items", "set4"): "profit", ("anl_econ_items", "margin_pct"): "purchase",
               ("anl_econ_items", "sold_profit"): "profit", ("anl_econ_funnel", "margin"): "profit",
               ("fin_sales", "price"): "purchase", ("fin_sales", "cost"): "purchase", ("fin_sales", "bonus"): "bonus",
               ("fin_sales", "monthly"): "bonus", ("fin_sales", "margin"): "profit",
               ("fin_report", "cost"): "purchase", ("fin_report", "margin"): "profit", ("fin_report", "net"): "profit",
-              ("fin_report", "owner"): "profit", ("fin_report", "partner"): "profit"}
+              ("fin_report", "owner"): "profit", ("fin_report", "partner"): "profit",
+              # «Дашборд» (dash_export): «Из наценки в чистую прибыль» is the profit whole, its file is refused (routes_finance_dash)
+              ("dash_trend_day", "profit"): "profit", ("dash_trend_week", "profit"): "profit", ("dash_sizes", "profit_per_tyre"): "profit",
+              ("dash_brands", "profit_per_tyre"): "profit",
+              ("ads", "margin"): "profit", ("ads", "profit"): "profit", ("ads", "romi"): "profit", ("ads_brands", "profit"): "profit"}
+# the files with the turnover beside: by the rule of their pages (common.sums_seen), a column left never gives back the hidden one
+TOGETHER = ("anl_", "fin_", "dash_", "ads")
 
 
 def allowed(spec: export_any.Spec) -> bool:
@@ -54,11 +62,12 @@ def _visible(spec: export_any.Spec) -> export_any.Spec:
     if not hidden and not kinds:
         return spec
     fields = []
+    seen = sums_seen() if spec.section.startswith(TOGETHER) else {kind for kind in kinds.values() if sees(kind)}
     for f in spec.fields:
         if f.key in hidden:
             continue
         if f.key in kinds:
-            if not sees(kinds[f.key]):
+            if kinds[f.key] not in seen:
                 continue
             f = dataclasses.replace(f, who=export_any.OFFICE)          # seen by its own function (never a point nor a client: sees)
         fields.append(f)

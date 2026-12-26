@@ -11,7 +11,7 @@ from flask import abort, current_app, flash, redirect, render_template, request,
 
 from .. import analytics_export, connections, economics, import_link, sales as sales_store, terms as terms_store
 from ..settings_store import get_active
-from .common import author, get_conn, local_today, login_required, now_iso, safe_path
+from .common import author, get_conn, local_today, login_required, now_iso, safe_path, shows
 from .routes_main import context
 from . import economics_view, export_view, service
 
@@ -89,7 +89,7 @@ def register(app) -> None:
     @login_required
     def economics_page():
         conn, rows, params, flt = rows_for(request.args)
-        brands = economics_view.by_brand(rows)
+        brands = by_brand(rows)
         pick = request.args.get("b", "")
         today = local_today()
         series = terms_store.snapshot_series(conn, pick, 30, today.isoformat())
@@ -104,6 +104,14 @@ def register(app) -> None:
             first_account=connections.display_name(conn, accounts[0]["id"]) if accounts else "", many_accounts=len(accounts) > 1,
             xport=export_view.window(analytics_export.BRANDS, "/economics/export", [("tb", "brands")] + list(keep(request.args).items())),
             fact_from=(today - timedelta(days=29)).isoformat(), fact_to=today.isoformat())
+
+    def by_brand(rows):
+        """The brands as economics_view orders them (by the profit); the profit hidden: by the turnover, the order would tell it."""
+        found = economics_view.by_brand(rows)
+        return found if shows("profit") else sorted(found, key=lambda b: (not b["in_feed"], -b["sale_total"], b["brand"]))
+
+    def brand_orders() -> tuple:
+        return (("profit", "margin") if shows("profit") else ()) + (("pct",) if shows("purchase") else ()) + ("stock", "name")
 
     def brand_fact(conn, brand, today):
         """The sales of the brand in 30 days and per position: {goods_id: {pieces, margin}}."""
@@ -121,7 +129,7 @@ def register(app) -> None:
                 "margin": lambda r: -(r["unit"]["margin"]) if r["unit"] else far,
                 "pct": lambda r: -(r["unit"]["margin_pct_price"]) if r["unit"] else far,
                 "stock": lambda r: -r["stock"], "name": lambda r: r["name"].lower()}
-        order = order if order in keys else "profit"
+        order = order if order in brand_orders() else brand_orders()[0]
         rows.sort(key=lambda r: (r["state"] != "feed", keys[order](r), r["name"].lower()))
         return order
 
@@ -140,7 +148,7 @@ def register(app) -> None:
                 fact_rows = import_link.drop_sales(conn, sales_store.list_sales(conn, (today - timedelta(days=29)).isoformat(), today.isoformat()))
                 fact_by_brand = {r["key"]: r for r in sales_store.breakdown(fact_rows, "brand")}
                 return export_view.send(analytics_export.BRANDS,
-                                        lambda fields: analytics_export.brand_rows(economics_view.by_brand(rows), fact_by_brand))
+                                        lambda fields: analytics_export.brand_rows(by_brand(rows), fact_by_brand))
             brand = request.args.get("brand", "")
             mine = [r for r in rows if r["brand"] == brand]
             if not mine:
@@ -171,7 +179,7 @@ def register(app) -> None:
         pager = {n: "/economics/brand?" + urlencode(dict(base, p=n)) for n in range(1, pages + 1)} if pages > 1 else {}
         return render_template(
             "economics_brand.html", brand=brand, rows=mine[(page - 1) * PAGE_SIZE: page * PAGE_SIZE], total=economics_view.summarize(mine),
-            potential=economics_view.if_enabled(mine), params=params, flt=flt, sizes=sorted({r["diameter"] for r in mine}), order=order,
+            potential=economics_view.if_enabled(mine), params=params, flt=flt, sizes=sorted({r["diameter"] for r in mine}), order=order, orders=brand_orders(),
             query=urlencode(keep(request.args)), fact=fact, fact_total=sales_store.summarize(fact_rows), pager=pager, page=page, pages=pages,
             total_rows=total_rows, xport=export_view.window(analytics_export.ITEMS, "/economics/export",
                                                           [("tb", "items"), ("brand", brand), ("o", order)] + list(keep(request.args).items())))
@@ -226,7 +234,9 @@ def register(app) -> None:
         keep_query = {k: v for k, v in request.args.items() if k in ("from", "to", "p", "b", "a", "pt", "g", "rev") and v}
         brands = sorted({r["brand_key"] for r in sales_store.list_sales(conn)})
         season_name = {"winter": "зима", "summer": "лето", "all": "всесезонные"}
-        breakdowns = [(title, head, [dict(r, label=label(r["key"])) for r in sales_store.breakdown(live, by)]) for title, head, by, label in (
+        parts = lambda by: sales_store.breakdown(live, by) if shows("profit") or by == "radius" else sorted(          # noqa: E731
+            sales_store.breakdown(live, by), key=lambda r: (-r["sale"], r["key"]))          # by the turnover: the order would tell the profit
+        breakdowns = [(title, head, [dict(r, label=label(r["key"])) for r in parts(by)]) for title, head, by, label in (
             ("По сезону", "Сезон", "season", lambda k: season_name.get(k, k)),
             ("По радиусу", "Радиус", "radius", lambda k: k),
             ("По бренду", "Бренд", "brand", lambda k: re.sub(r"^S\d+:", "", k)),
@@ -303,7 +313,8 @@ def register(app) -> None:
         try:
             pieces = _int(form.get("pieces")) or 0
             total = _amount(form.get("sale_total", ""))
-            price = _amount(form.get("supplier_price", "")) if form.get("supplier_price", "").strip() else float(offer.base_price)
+            typed = form.get("supplier_price", "").strip() if shows("purchase") else ""        # the field is not on the page then
+            price = _amount(typed) if typed else float(offer.base_price)
             account = _int(form.get("account_id"))
             if account is not None and account not in {a["id"] for a in connections.list_accounts(conn)}:
                 raise ValueError("Такого аккаунта Авито нет.")

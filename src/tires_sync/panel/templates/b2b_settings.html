@@ -72,5 +72,5 @@
 <p class="small muted" style="margin:0">Отменить можно только последнюю версию, если она ещё не вступила в силу или вступила сегодня.</p>
 </details>
 </div></section>
-{% include "_b2b_waiting.html" %}
+{% if has_right("money") %}{% include "_b2b_waiting.html" %}{% endif %}
 {% endblock %}

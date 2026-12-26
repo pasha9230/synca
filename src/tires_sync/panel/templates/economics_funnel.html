@@ -16,7 +16,7 @@
 <div class="tile"><span class="tile-label">Просмотры</span><span class="tile-value">{{ total.views }}</span><span class="tile-sub">уникальные, за период</span></div>
 <div class="tile"><span class="tile-label">Контакты</span><span class="tile-value">{{ total.contacts }}</span><span class="tile-sub">{{ (total.rate * 100)|pct }} % от просмотров · в избранное {{ total.favorites }}</span></div>
 <div class="tile"><span class="tile-label">Продано</span><span class="tile-value">{{ total.pieces }} шт.</span><span class="tile-sub">записано в «Продажи»</span></div>
-<div class="tile"><span class="tile-label">Маржа факта</span><span class="tile-value">{{ total.margin|money }}</span><span class="tile-sub">за период</span></div>
+{% if shows("profit") %}<div class="tile"><span class="tile-label">Маржа факта</span><span class="tile-value">{{ total.margin|money }}</span><span class="tile-sub">за период</span></div>{% endif %}
 </div>
 <div class="chips" style="padding:0 var(--s-5) var(--s-3)">
 <a class="chip{% if not pick %} is-active{% endif %}" href="/economics/funnel?p={{ days }}">Все {{ total.positions }}</a>
@@ -24,14 +24,14 @@
 </div>
 {% if xport %}<div class="row" style="justify-content:flex-end;padding:0 var(--s-5) var(--s-2)">{{ export_button(xport, cls="btn btn--secondary btn--sm") }}</div>{% endif %}
 <div class="table-wrap"><table class="table table--plain table--econ">
-<thead><tr><th>Объявление</th><th class="num">Цена</th><th class="num">Просмотры</th><th class="num">Контакты</th><th class="num">Избранное</th><th class="num">Контакт / просмотр</th><th class="num">Продано</th><th class="num">Маржа</th><th>Где проседает</th></tr></thead>
+<thead><tr><th>Объявление</th><th class="num">Цена</th><th class="num">Просмотры</th><th class="num">Контакты</th><th class="num">Избранное</th><th class="num">Контакт / просмотр</th><th class="num">Продано</th>{% if shows("profit") %}<th class="num">Маржа</th>{% endif %}<th>Где проседает</th></tr></thead>
 <tbody>{% for r in rows %}<tr>
 <td><div class="t-name"><span class="gname">{{ r.title }}</span></div><span class="xs muted">наблюдаем {{ r.observed_days }} дн.</span></td>
 <td class="num">{% if r.price %}{{ r.price|money }}{% else %}—{% endif %}</td>
 <td class="num">{{ r.views }}</td><td class="num">{{ r.contacts }}</td><td class="num">{{ r.favorites }}</td>
 <td class="num">{% if r.views %}{{ (r.rate * 100)|pct }} %{% else %}—{% endif %}</td>
 <td class="num">{% if r.pieces %}{{ r.pieces }} шт.{% else %}<span class="muted">—</span>{% endif %}</td>
-<td class="num">{% if r.pieces %}<b class="strong">{{ r.margin|money }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+{% if shows("profit") %}<td class="num">{% if r.pieces %}<b class="strong">{{ r.margin|money }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
 <td><span class="badge badge--{{ 'ok' if r.code in ('ok', 'selling') else ('neutral' if r.code == 'watching' else 'warn') }}" title="{{ r.advice }}">{{ r.label }}</span>{% if not r.reliable and r.code != 'watching' %}<div class="xs muted">мало данных</div>{% endif %}<div class="xs muted">{{ r.advice }}</div></td>
 </tr>{% endfor %}</tbody></table></div>
 {% if pager %}<nav class="pager" aria-label="Страницы">{% for n, url in pager.items() %}<a href="{{ url }}"{% if n == page %} class="is-active" aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endif %}

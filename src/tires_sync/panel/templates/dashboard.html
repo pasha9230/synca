@@ -26,7 +26,7 @@
 <a class="tile{% if day.orders_overdue %} tile--warn{% endif %}" href="/orders"><span class="tile-label">Просрочено</span><span class="tile-value">{{ day.orders_overdue }}</span><span class="tile-sub">дольше срока этапа</span></a>
 <a class="tile" href="/orders"><span class="tile-label">Новые сегодня</span><span class="tile-value">{{ day.orders_new_today }}</span><span class="tile-sub">заказов создано</span></a>{% endif %}
 {% if money_ok %}<a class="tile" href="/analytics"><span class="tile-label">Выручка</span><span class="tile-value">{{ day.money_today.revenue|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.revenue|money }}</span></a>
-<a class="tile" href="/analytics"><span class="tile-label">Прибыль</span><span class="tile-value">{{ day.money_today.profit|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.profit|money }}</span></a>{% endif %}
+{% if shows("profit") %}<a class="tile" href="/analytics"><span class="tile-label">Прибыль</span><span class="tile-value">{{ day.money_today.profit|money }}</span><span class="tile-sub">сегодня · 7 дней {{ day.money_week.profit|money }}</span></a>{% endif %}{% endif %}
 </div>{% elif full_dash %}<div class="home-h"><a class="home-more" href="/dashboard">Полный дашборд ›</a></div>{% endif %}
 {# «Избранное»: the person pins the places himself (the star ☆ of the top bar of a page, or «Добавить» below); at most fav_max #}
 <div class="home-h"><h2>Избранное</h2><span class="muted small">{{ fav|length }} из {{ fav_max }}</span></div>

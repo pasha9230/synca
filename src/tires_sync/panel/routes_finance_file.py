@@ -8,11 +8,13 @@ from __future__ import annotations
 from flask import abort, flash, redirect, render_template, request
 
 from .. import finance_file as ff
-from .common import author, get_conn, login_required
+from .common import SUMS_PAGES, author, get_conn, login_required
 from .routes_finance import _names, _who
 from .routes_orders import local_iso
 
 PAGE = "/finance/file"
+# the calculator of the split by a file: its result is the profit
+SUMS_PAGES.update({"finance_file_" + name: "profit" for name in ("page", "upload", "calc", "save", "open", "delete")})
 BODY_MAX = 16 * 1024 * 1024       # an export of the table and the rows sent back with the page (the panel's 2 MB is for small uploads)
 
 

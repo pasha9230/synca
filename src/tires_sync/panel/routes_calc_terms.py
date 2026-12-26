@@ -6,9 +6,13 @@ from __future__ import annotations
 from flask import abort, current_app, flash, redirect, render_template, request
 
 from .. import calc_terms, connections, terms_recount
-from .common import author, current_user, get_conn, local_today, login_required, now_iso
+from .common import SUMS_PAGES, author, current_user, get_conn, local_today, login_required, now_iso
 from .routes_orders import local_iso
 from . import service
+
+# the supplier's bonus and ЕЖ of every brand; the recount shows the profit «было → станет»
+SUMS_PAGES.update({"settings_calc_terms_" + name: "bonus" for name in ("page", "general", "general_undo", "add")})
+SUMS_PAGES.update({"settings_calc_terms_" + name: "profit" for name in ("recount_page", "recount", "recount_undo_page", "recount_undo")})
 
 
 def _who() -> None:

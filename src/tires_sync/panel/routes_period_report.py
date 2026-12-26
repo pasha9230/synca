@@ -9,11 +9,13 @@ from urllib.parse import urlencode
 from flask import Response, abort, current_app, flash, redirect, render_template, request
 
 from .. import finance, finance_ledger, order_channel, period_report as pr
-from .common import author, get_conn, login_required
+from .common import SUMS_PAGES, author, get_conn, login_required
 from .routes_finance import _names, _who
 from .routes_orders import local_iso, local_now
 
 PAGE = "/finance/report"
+# the act, the cards for a phone and «Кто кому сколько» are the split of the profit whole; the page itself hides its parts
+SUMS_PAGES.update({"finance_report_" + name: "profit" for name in ("act", "saved_act", "cards", "saved_cards", "send", "settle", "settle_undo")})
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
