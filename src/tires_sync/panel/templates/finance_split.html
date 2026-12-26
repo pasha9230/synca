@@ -25,7 +25,7 @@
 {% endif %}
 {% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-period-closed><div class="card-body"><strong>Период {{ closed.start|day }}–{{ closed.end|day }} закрыт</strong> {{ closed.closed_at|short_dt }}, {{ names(closed.closed_by) }}.
 {% if snapshot %}Ниже — расчёт на момент закрытия.{% else %}<a href="/finance/split/period/{{ closed.id }}">Расчёт на момент закрытия</a>.{% endif %}
-<a class="btn btn--primary btn--xs" href="/finance/split/period/{{ closed.id }}/act.xlsx" data-act-link>Скачать акт (.xlsx)</a>
+{% if has_right("export_finance") %}<a class="btn btn--primary btn--xs" href="/finance/split/period/{{ closed.id }}/act.xlsx" data-act-link>Скачать акт (.xlsx)</a>{% endif %}
 <div class="small muted">Правки расходов и записей этого периода запрещены. Исправление — корректировкой следующего периода.</div></div></section>{% endif %}
 {% if error %}<div class="card card-body text-err" style="margin-bottom:var(--s-4)" data-split-error>{{ error }}</div>{% endif %}
 {% if result %}
@@ -120,7 +120,7 @@
 {% if post_ok %}<form method="post" action="/finance/split/import" enctype="multipart/form-data" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap">{{ csrf }}
 <label class="field"><span class="label">Файл .xlsx</span><input class="input" type="file" name="file" accept=".xlsx" required></label><button class="btn btn--secondary">Загрузить и проверить</button></form>{% endif %}</div></section>
 {% if periods %}<section class="card" style="margin-bottom:var(--s-4)" data-split-periods><div class="card-head"><h3>Закрытые периоды</h3></div><div class="card-body"><ul class="small">
-{% for p in periods %}<li><a href="/finance/split/period/{{ p.id }}">{{ p.start|day }}–{{ p.end|day }}</a> · закрыт {{ p.closed_at|short_dt }}, {{ names(p.closed_by) }} · <a href="/finance/split/period/{{ p.id }}/act.xlsx">акт</a></li>{% endfor %}</ul></div></section>{% endif %}
+{% for p in periods %}<li><a href="/finance/split/period/{{ p.id }}">{{ p.start|day }}–{{ p.end|day }}</a> · закрыт {{ p.closed_at|short_dt }}, {{ names(p.closed_by) }}{% if has_right("export_finance") %} · <a href="/finance/split/period/{{ p.id }}/act.xlsx">акт</a>{% endif %}</li>{% endfor %}</ul></div></section>{% endif %}
 {% if events %}<details class="card" style="margin-bottom:var(--s-4)" data-finance-journal><summary class="card-body">Журнал раздела</summary><div class="card-body"><ul class="small">
 {% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}
 {% endif %}

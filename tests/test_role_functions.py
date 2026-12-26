@@ -50,8 +50,8 @@ def test_every_function_names_real_forms_of_one_section_and_right_and_every_expo
     for e, fn in functions.EXPORT_ENDPOINT.items():
         assert e in rules and fn in functions.BY_KEY, e
     files = {e for e, r in rules.items() if re.search(r"export|\.xlsx|\.csv", r.rule)}
-    documents = {"settings_channel_export", "orders_km_file_download", "orders_km_file_source", "finance_split_act", "finance_report_act",
-                 "finance_report_saved_act"}                           # a channel's feed, the files of MIM, the acts: not «Выгрузить»
+    documents = {"settings_channel_export", "orders_km_file_download", "orders_km_file_source", "finance_report_act",
+                 "finance_report_saved_act"}                           # a channel's feed, the files of MIM, the report's acts: not «Выгрузить» (the act of a closed split is, 2026-12-26)
     assert files - documents == set(functions.EXPORT_ENDPOINT)
     import tires_sync
     from pathlib import Path
