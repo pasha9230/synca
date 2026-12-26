@@ -9,6 +9,11 @@
     box.addEventListener("input", function () {
       var q = box.value.trim().toLowerCase().replace(/ё/g, "е"), found = false;
       if (q && !was) was = groups.map(function (g) { return g.open; });
+      groups.forEach(function (g) {                      // opened by the search: not what app.js (13f) remembers for the next page
+        var key = g.getAttribute("data-remember") || g.getAttribute("data-remember-off");
+        if (key && q) { g.removeAttribute("data-remember"); g.setAttribute("data-remember-off", key); }
+        else if (key) setTimeout(function () { if (!was) g.setAttribute("data-remember", key); }, 100);
+      });
       groups.forEach(function (group, n) {
         var any = false;
         group.querySelectorAll("[data-roles-row]").forEach(function (row) {

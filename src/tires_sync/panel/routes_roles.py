@@ -84,7 +84,8 @@ def register(app) -> None:
                                targets=roles.move_targets(conn, key), likes=[c for c in shown if c["key"] != key and not c["locked"]
                                                                              and roles.kind_of(c["base"]) == roles.kind_of(chosen["base"])],
                                points={p["id"]: p["name"] for p in points.list_points(conn)},
-                               main_login="" if users.exists(conn, main) else main, main_name=users.main_name(conn), **values)
+                               main_login="" if users.exists(conn, main) else main, main_name=users.main_name(conn), stamp=roles.stamp(chosen["perms"]),
+                               sample=roles.name_of(conn, chosen["base"]), **values)
 
     @app.route("/settings/roles/person/<login>", methods=["POST"])
     def settings_roles_person(login):
@@ -116,16 +117,20 @@ def register(app) -> None:
         """«Сохранить» of the chosen role: every role sent (`m` = its key) — the sections' levels and the ticks."""
         _owner_only()
         conn = get_conn()
-        done, last = [], ""
+        done, last, failed = [], "", False
         for key in request.form.getlist("m"):
             sections = {s: request.form.get("m.%s.s.%s" % (key, s)) for s in users.SECTIONS if request.form.get("m.%s.s.%s" % (key, s)) is not None}
             on = [k for k in roles.KEYS if request.form.get("m.%s.r.%s" % (key, k)) == "1"]
             last = key
             try:
+                shown, now_perms = request.form.get("was." + key), roles.role_perms(conn, key)
+                if shown and now_perms and shown != roles.stamp(now_perms):
+                    raise users.UserError("Права этой роли уже изменили на другой странице. Сейчас показаны новые: проверьте их и сохраните ещё раз.")
                 changed = roles.set_role(conn, key, sections, on, now_iso(), author())
             except users.UserError as err:
                 flash(str(err), "error")
-                last = ""
+                last = key if key in roles.choices(conn) else ""
+                failed = True
                 continue
             if changed:
                 done.append("«%s» — %s." % (changed["name"], role_words.changes(changed)))
@@ -133,7 +138,8 @@ def register(app) -> None:
             if refused:
                 flash("Не включилось: %s. Сначала включите право, без которого это не работает (подсказка под названием)."
                       % ", ".join("«%s»" % role_words.title(k) for k in refused), "error")
-        flash("Сохранено. " + " ".join(done) if done else "Изменений нет.", "ok")
+        if done or not failed:
+            flash("Сохранено. " + " ".join(done) if done else "Изменений нет.", "ok")
         return _to(last)
 
     def _press(key: str, what, text: str, gone: bool = False):

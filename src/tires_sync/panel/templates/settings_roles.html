@@ -38,7 +38,7 @@
 <label class="field"><span class="label">Название</span><input class="input" name="name" maxlength="40" required placeholder="например, Старший менеджер"></label>
 <label class="field"><span class="label">Взять за образец роль</span><select class="select" name="copy_from">{% for key, name in choices.items() if key != "owner" %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary rl-tap">Создать</button>
-<p class="muted small">Новая роль получит права образца, потом их можно поменять.</p></form></details>
+<p class="muted small">Новая роль получит права образца, потом их можно поменять. Раздел «Финансы» открывается только ролям по образцу «{{ "partner"|role_label }}».</p></form></details>
 {% if hidden %}<details class="rl-more" data-remember="roles-hidden"><summary class="btn btn--link-gray rl-tap">Скрытые роли: {{ hidden|length }}</summary>
 <ul class="rl-hidden">{% for c in hidden %}<li><b>{{ c.name }}</b><form method="post" action="/settings/roles/show"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ c.key }}"><button class="btn btn--secondary rl-tap">Показать снова</button></form></li>{% endfor %}</ul></details>{% endif %}
 </div></section>
@@ -46,11 +46,12 @@
 <section class="card rl-block" id="role" data-role="{{ role.key }}"><div class="card-head"><h3>Права роли «{{ role.name }}»</h3>{% if role.builtin and role.switched %}<span class="badge badge--warn">права изменены</span>{% endif %}</div>
 <div class="card-body">
 <p class="rl-lead">{% if role.names %}Действуют на: <b>{{ role.names|join(", ") }}</b>.{% elif role.key == "owner" and main_login %}Действуют на: <b>{{ main_name or main_login }}</b>.{% else %}Роль пока никому не назначена.{% endif %}
+{% if not role.builtin %}<span class="muted">Сделана по образцу «{{ sample }}»: что открыто только этому образцу, остаётся и здесь.</span>{% endif %}
 {% if role.base == "point" %}<span class="muted">Человек видит только свою точку, какие бы права ни стояли.</span>{% elif role.base == "client" %}<span class="muted">Клиент видит только свой кабинет: каталог, свои заказы и пароль.</span>{% elif role.base == "driver" %}<span class="muted">Водитель видит только свою панель: свои рейсы и свои деньги.</span>{% endif %}</p>
 {% if role.locked %}
 <div class="flash flash--info"><div class="flash-text">Администратору доступно всё: люди, роли, деньги, настройки, ключи. Забрать у него права или скрыть эту роль нельзя, чтобы панель не осталась без хозяина. Чтобы дать человеку меньше прав, смените ему роль в блоке «Люди».</div></div>
 {% else %}
-<form method="post" action="/settings/roles/table" id="role-form" data-role-form autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="m" value="{{ role.key }}">
+<form method="post" action="/settings/roles/table" id="role-form" data-role-form autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="m" value="{{ role.key }}"><input type="hidden" name="was.{{ role.key }}" value="{{ stamp }}">
 {% if groups|length > 1 %}<label class="field rl-search"><span class="label">Найти право</span><input class="input" type="search" data-roles-search placeholder="например: файл, закупка, цены"></label>
 <p class="muted small" data-roles-empty hidden>Ничего не нашлось. Попробуйте другое слово.</p>{% endif %}
 {% for g in groups %}{% set n = namespace(on=0) %}{% for it in g["items"] %}{% if (it.kind == "section" and role.perms.sections.get(it.key, 0)) or it.key in role.perms.rights and it.kind != "section" %}{% set n.on = n.on + 1 %}{% endif %}{% endfor %}

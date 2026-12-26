@@ -172,6 +172,28 @@ def test_a_built_in_role_is_hidden_and_comes_back(panel):
         roles.hide_builtin(conn, "viewer", NOW, "owner")
 
 
+def test_the_people_of_a_point_role_move_all_or_nobody(panel):
+    app, conn, owner = panel
+    pids = [points.save_point(conn, {"name": n, "manager_name": "А", "channel": "vk"}) for n in ("Альфа", "Бета")]
+    key = "r%d" % roles.create(conn, "Точка+", "point", NOW, "owner")
+    for login, pid in zip(("anna", "boris"), pids):
+        users.add_user(conn, login, PASSWORD, NOW, role="point", point_id=pid, role_id=int(key[1:]), display_name=login.title())
+    roles.set_user_perms(conn, "anna", {"chats": 0}, {}, NOW, "owner")
+    conn.execute("DELETE FROM point WHERE id = ?", (pids[1],))
+    conn.commit()
+    with pytest.raises(users.UserError, match="Boris"):
+        roles.remove(conn, key[1:], NOW, "owner", "point")
+    assert users.get_role(conn, "anna")["role_id"] == int(key[1:]) and users.get_role(conn, "anna")["own_perms"]
+    conn.execute("UPDATE panel_user_role SET active = 0, deleted_at = ? WHERE login = 'boris'", (NOW,))        # deleted: never blocks
+    conn.commit()
+    assert roles.remove(conn, key[1:], NOW, "owner", "point") == 2
+    for login, pid in zip(("anna", "boris"), pids):
+        info = users.get_role(conn, login)
+        assert (info["role"], info["role_id"], info["point_id"], info["own_perms"]) == ("point", None, pid, "")
+    assert sum(a["action"] == "user_role" for a in roles.journal(conn)) == 2 and conn_of(app).execute(
+        "SELECT removed FROM panel_role WHERE id = ?", (key[1:],)).fetchone()[0]
+
+
 # ---- the rights ----------------------------------------------------------------------------------------------------------------------
 
 def test_the_last_change_of_the_rights_goes_back(panel):
@@ -209,3 +231,28 @@ def test_opening_the_page_changes_nobodys_rights(panel):
         if key != "owner":
             assert form and "Изменений нет." in _post(owner, "table", m=key, **form), key            # saved as shown: nothing changes
     assert {u["login"]: roles.perms_of(conn, u["login"]) for u in users.list_users(conn)} == before
+
+
+def test_an_old_page_never_brings_a_right_back(panel):
+    app, conn, owner = panel
+    role_id = roles.create(conn, "Старший", "chats", NOW, "owner")
+    key = "r%d" % role_id
+    shown = roles.role_perms(conn, key)
+    mark = re.search(r'name="was\.%s" value="(\w+)"' % key, _page(owner, key)).group(1)
+    roles.set_role(conn, key, {}, shown["rights"] - {"send"}, NOW, "owner")
+    page = _post(owner, "table", **{"was." + key: mark}, **_role_form(role_id, shown["sections"], shown["rights"]))
+    assert "уже изменили" in page and "Изменений нет" not in page and "send" not in roles.role_perms(conn, key)["rights"]
+
+
+def test_a_change_made_on_the_old_page_of_a_role_is_never_jumped_over(panel):
+    app, conn, owner = panel
+    role_id = roles.create(conn, "Старший", "chats", NOW, "owner")
+    key, perms = "r%d" % role_id, roles.role_perms(conn, "chats")
+    roles.set_role(conn, key, {}, perms["rights"] - {"send"}, NOW, "owner")
+    entry = roles.last_change(conn, key)["id"]
+    now_on = roles.role_row(conn, role_id)["perms"]
+    roles.save(conn, role_id, "Старший", dict(now_on["sections"], orders=1), now_on["rights"], NOW, "owner")
+    assert roles.last_change(conn, key) is None and "Вернуть как было</button>" not in _page(owner, key)
+    with pytest.raises(users.UserError):
+        roles.undo_last(conn, key, entry, NOW, "owner")
+    assert "send" not in roles.role_perms(conn, key)["rights"]

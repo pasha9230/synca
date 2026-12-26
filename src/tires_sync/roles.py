@@ -18,6 +18,7 @@ still knows it by its key) and hidden instead of removed (panel_role.removed: ou
 the pages of a point, a client, a driver); a role with people goes only together with the role they move to (remove, hide)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Dict, List, Optional
@@ -375,7 +376,9 @@ def move_targets(conn, key: str) -> Dict[str, str]:
 
 
 def _leave(conn, key: str, move_to: str, now: str, author: str) -> int:
-    """Nobody has the role any more: no open invitation, its people moved to `move_to` (required when there are any). Returns how many."""
+    """Nobody has the role any more: no open invitation, its people moved to `move_to` (required when there are any).
+    Not committed: the caller's journal row does it. Returns how many."""
+    from . import client_terms, users_admin
     name, base = name_of(conn, _base_of(conn, key), None if key in users.ROLES else int(key[1:])), _base_of(conn, key)
     where, value = ("role_id IS NULL AND role = ?", key) if key in users.ROLES else ("role_id = ?", int(key[1:]))
     if conn.execute("SELECT COUNT(*) FROM panel_invite WHERE " + where + " AND used_at IS NULL AND revoked_at IS NULL AND expires > ?",
@@ -388,10 +391,18 @@ def _leave(conn, key: str, move_to: str, now: str, author: str) -> int:
         raise RoleError("У роли «%s» есть пользователи (%d): выберите, на какую роль их перевести." % (name, len(people)))
     if move_to not in move_targets(conn, key):
         raise RoleError("На эту роль перевести нельзя: выберите другую роль того же вида.")
-    if base == "point" and any(not u["point_id"] for u in people):
-        raise RoleError("У кого-то из людей роли «%s» не указана точка: укажите её в карточке человека." % name)
-    for u in people:
-        users.set_role(conn, u["login"], move_to, u["point_id"], u["display_name"], now, author)
+    if base == "point":                                      # looked at before anybody moves; a deleted person never blocks the role
+        alive = {row[0] for row in conn.execute("SELECT id FROM point")}
+        for u in people:
+            if u["point_id"] not in alive and not users_admin.deleted_at(conn, u["login"]):
+                raise RoleError("У «%s» нет точки (не указана или удалена): сначала выберите её в карточке человека." % (u["display_name"] or u["login"]))
+    to_base, to_id = resolve(conn, move_to)
+    names = dict(users._role_name_detail(conn, "from", None if key in users.ROLES else int(key[1:])), **users._role_name_detail(conn, "to", to_id))
+    for u in people:                                         # one transaction with the role itself: the caller's journal row commits
+        conn.execute("UPDATE panel_user_role SET role = ?, role_id = ?, perms = '', updated = ?, updated_by = ? WHERE login = ?",
+                     (to_base, to_id, now, author, u["login"]))
+        detail = dict({"login": u["login"], "from": base, "to": to_base, "point_id": u["point_id"]}, **names)
+        client_terms.audit(conn, now, store.actor(author), "user_role", dict(detail, own_dropped=True) if u["own_perms"] else detail, commit=False)
     return len(people)
 
 
@@ -658,12 +669,22 @@ def reset_builtin(conn, key: str, now: str, author: str) -> dict:
 
 
 def last_change(conn, key: str) -> Optional[dict]:
-    """The newest change of the rights of this role (the journal «role_funcs»), for «Вернуть как было»: {"id", "at", "author", "detail"}."""
-    for row in conn.execute("SELECT id, at, author, detail FROM audit WHERE action = 'role_funcs' ORDER BY id DESC"):
+    """The newest change of the rights of this role (the journal «role_funcs»), for «Вернуть как было»: {"id", "at", "author", "detail"}. None too when
+    the newest one was made on the old page of an own role («role_saved» with rights, before 2026-12-26): never an older one over it."""
+    for row in conn.execute("SELECT id, at, author, detail, action FROM audit WHERE action IN ('role_funcs', 'role_saved') ORDER BY id DESC"):
         detail = _load(row[3], {})
-        if detail.get("key") == key:
+        if row[4] == "role_saved":
+            if "r%s" % detail.get("id") == key and any(detail.get(k) for k in ("sections", "rights_on", "rights_off")):
+                return None
+        elif detail.get("key") == key:
             return {"id": row[0], "at": row[1], "author": row[2], "action": "role_funcs", "detail": detail}
     return None
+
+
+def stamp(perms: dict) -> str:
+    """A short mark of the rights a page showed: «Сохранить» of an old page never brings back a right taken away since."""
+    text = json.dumps([sorted(perms["sections"].items()), sorted(perms["rights"])])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def undo_last(conn, key: str, entry: int, now: str, author: str) -> dict:
