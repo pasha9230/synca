@@ -207,10 +207,12 @@
 
   var memory = null;                                      // what this page has seen when the browser keeps nothing
   function check() {
+    if (window.tiresSignedOut) { clearInterval(timer); return; }              // the sign-in is over: no more looks until the page is loaded again
     // «seen=1»: the tab is in front — only then may the feed count a showing of «Заказ должен был приехать» (arrival_remind, 2026-11-27)
     var url = FEED + (FEED === "/my-point/feed" && document.visibilityState === "visible" ? "?seen=1" : "");
     fetch(url, {credentials: "same-origin", headers: {"Accept": "application/json"}}).then(function (r) {
-      if (!r.ok || r.redirected) throw new Error(r.status);                    // an expired login answers with the login page
+      if (r.redirected) { window.tiresSignedOut = true; clearInterval(timer); }                      // an expired login answers with the login page
+      if (!r.ok || r.redirected) throw new Error(r.status);
       return r.json();
     }).then(function (data) {
       changed(data.rev);
@@ -283,7 +285,11 @@
     var last = Math.max(reloaded, Number(session(LAST)) || 0);
     return Date.now() - last < EVERY;
   }
+  function auto(on) {                                     // the reload is the page's own, not a press: it does not prolong the sign-in (common.person_acts)
+    try { document.cookie = "tires_auto=" + (on ? "1; max-age=15" : "; max-age=0") + "; path=/my-point; SameSite=Lax"; } catch (e) { /* no cookies */ }
+  }
   function reload() {
+    auto(true);
     reloaded = Date.now();
     session(LAST, String(reloaded));
     var url = String(window.location.href).split("#")[0];
@@ -307,6 +313,7 @@
   }
 
   if (PAGE) {
+    auto(false);
     ["click", "keydown", "touchstart", "pointerdown", "wheel", "input", "scroll"].forEach(function (name) {
       document.addEventListener(name, moved, {passive: true, capture: true});
     });
@@ -378,6 +385,6 @@
     button.addEventListener("click", askBrowser);
   }
   unlock();                                               // a site the browser trusts may sound at once; otherwise after a press
+  var timer = setInterval(check, EVERY);
   check();
-  setInterval(check, EVERY);
 })();

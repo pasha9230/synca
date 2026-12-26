@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import abort, flash, redirect, render_template, request, session
 
-from .. import client_terms, order_points as points, roles, store, users, users_admin
+from .. import client_terms, login_policy, order_points as points, roles, store, users, users_admin
 from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
 
 
@@ -285,7 +285,18 @@ def register(app) -> None:
         open_rows = conn.execute("SELECT login FROM panel_session WHERE ended = '' GROUP BY login ORDER BY MAX(seen) DESC LIMIT 200").fetchall()
         return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed,
                                sessions=[dict(s, login=r[0]) for r in open_rows for s in users_admin.sessions(conn, r[0], now)],
-                               names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn))
+                               names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn),
+                               policy=login_policy.get(conn, app.config), fields=login_policy.FIELDS, changes=login_policy.history(conn))
+
+    @app.route("/users/security/save", methods=["POST"])
+    def users_security_save():
+        """«Сколько держать вход открытым» and «Неверные пароли» of «Безопасность и входы»: `group` (login_policy.GROUPS)."""
+        try:
+            changed = login_policy.save(get_conn(), request.form.get("group", ""), request.form, now_iso(), author(), app.config)
+            flash("Сохранено." if changed else "Изменений нет: настройки уже такие.", "ok")
+        except login_policy.PolicyError as err:
+            flash(str(err), "error")
+        return redirect("/users/security?failed=1" if request.form.get("failed") == "1" else "/users/security")
 
     @app.route("/reset/<token>", methods=["GET", "POST"])
     def login_reset_page(token):
@@ -350,7 +361,7 @@ def register(app) -> None:
             flash("Новые пароли не совпали.", "field:new2")
             return redirect(back)
         conn = get_conn()
-        if login_blocked(conn):                                       # a stolen session never guesses the current password
+        if login_blocked(conn, login, inside=True):                                # a stolen session never guesses the current password
             flash("Слишком много попыток. Подождите и повторите.", "field:old")
             return redirect(back)
         try:
@@ -358,7 +369,7 @@ def register(app) -> None:
         except users.UserError as err:
             wrong = isinstance(err, users.WrongPassword)
             if wrong:
-                login_failed(conn)
+                login_failed(conn, login)
             flash(str(err), {"login": "error", "password": "field:new"}.get(_user_field(str(err)), "field:old" if wrong else "error"))
             return redirect(back)
         session["epoch"] = store.get_session_epoch(conn, login)          # this session stays, the others end
