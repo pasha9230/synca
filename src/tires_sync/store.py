@@ -547,6 +547,15 @@ CREATE TABLE IF NOT EXISTS b2b_client (login TEXT PRIMARY KEY, kind TEXT NOT NUL
     inn TEXT NOT NULL DEFAULT '', legal_address TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active', level_id INTEGER, source TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '', started_on TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+-- «B2B → Компании» (b2b_groups.py, the owner 2026-12-25): a company of two and more points; a point is a b2b_client (company_id names
+-- its company, its money stays by its login); a person (b2b_member) has a login of its own (role «client»), bound to a point
+-- (point_login) or, with point_login '', the owner of the client (every point)
+CREATE TABLE IF NOT EXISTS b2b_company (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, legal_name TEXT NOT NULL DEFAULT '',
+    inn TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', removed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_member (login TEXT PRIMARY KEY, company_id INTEGER NOT NULL, point_login TEXT NOT NULL DEFAULT '',
+    job TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS b2b_member_company ON b2b_member (company_id);
 CREATE TABLE IF NOT EXISTS b2b_contact (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS b2b_contact_login ON b2b_contact (login);
@@ -1437,6 +1446,12 @@ def _migrate(conn) -> None:
         conn.execute("UPDATE avito_ad SET first_seen = seen_at WHERE first_seen IS NULL")
         conn.commit()
     _add_column(conn, "account", "description_template", "TEXT")
+    # 2026-12-26 (login_policy.py): the last action of the person ('' — not known yet: `seen`, which the polls of an open tab move too);
+    # the login a wrong password was for and the attempts the limit of a login turned away
+    _add_column(conn, "panel_session", "acted", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "login_attempt", "login", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "login_attempt", "refused", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS login_attempt_login_at ON login_attempt (login, at)")
     if "own_photos" not in {row[1] for row in conn.execute("PRAGMA table_info(account)")}:
         # owner, 2026-10-27: own tire photos only in the accounts chosen for them; at first only the primary one.
         # The column and the primary's «on» land together: a crash in between must not leave the primary without photos.
@@ -1640,6 +1655,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
     # «Адреса» of a B2B client (the owner 2026-12-10): «подтверждён» — offered to the client; 1 = as every address was before
     _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
+    # «B2B → Компании» (b2b_groups, the owner 2026-12-25): the company of a point; NULL — a client on its own, as every client was before
+    _add_column(conn, "b2b_client", "company_id", "INTEGER")
     # «Вернули клиенту» of a prepayment (money_refund, the owner 2026-12-16): what «Предоплата» of the cards was before (JSON), for «Отменить»
     _add_column(conn, "money_refund", "prepay_was", "TEXT NOT NULL DEFAULT ''")
     # «Вернули клиенту» of a prepayment left in cash at the point (the owner 2026-12-16): '' — a transfer on a card (every row before), «cash»
@@ -1695,6 +1712,13 @@ def _migrate(conn) -> None:
     _add_column(conn, "bot_order", "cancel_told", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS bot_ask (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
                  "text TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0)")
+    # The contacts of the bot (bot_contacts.py, the owner 2026-12-25, variant Б): bot_consent — the consent a buyer gave with his number (the
+    # dialog, when, the version of the consent's text, how: contact — the button, typed — written by hand); bot_tip — the dialogs told the
+    # advice after the issue (once a dialog). Откат: the code back; the tables stay unread.
+    conn.execute("CREATE TABLE IF NOT EXISTS bot_consent (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
+                 "version INTEGER NOT NULL, how TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '')")
+    conn.execute("CREATE INDEX IF NOT EXISTS bot_consent_dialog ON bot_consent (dialog_id, id)")
+    conn.execute("CREATE TABLE IF NOT EXISTS bot_tip (dialog_id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL)")
     # «Копия событий заказа в ВК точки» (order_vk_copy.py, the owner 2026-12-25): one row per event of an order (key UNIQUE: never twice).
     # Откат: the code back; the table stays unread.
     conn.execute("CREATE TABLE IF NOT EXISTS order_vk_copy (key TEXT PRIMARY KEY, order_id INTEGER NOT NULL, event TEXT NOT NULL, "
@@ -2056,14 +2080,37 @@ def _day_before(at: str) -> str:
         return ""
 
 
-def add_login_failure(conn, ip: str, at: str) -> None:
-    conn.execute("INSERT INTO login_attempt (ip, at) VALUES (?,?)", (ip, at))
+def add_login_failure(conn, ip: str, at: str, login: str = "", refused: bool = False) -> None:
+    """A failed sign-in: the address and the login it was for ("" — a one-time link). `refused`: turned away unread by the limit of the
+    login; the alert about guessing counts it, the limits do not (else a guesser would keep the login closed for good)."""
+    conn.execute("INSERT INTO login_attempt (ip, at, login, refused) VALUES (?,?,?,?)", (ip, at, login, int(refused)))
     conn.execute("DELETE FROM login_attempt WHERE at < ?", (_day_before(at),))
     conn.commit()
 
 
-def count_login_failures(conn, ip: str, since: str) -> int:
-    return conn.execute("SELECT COUNT(*) FROM login_attempt WHERE ip = ? AND at >= ?", (ip, since)).fetchone()[0]
+def claim_login_try(conn, ip: str, at: str, login: str, since: str) -> Optional[int]:
+    """The one try an address has while the limit of a login is over: written as a failure before the password is read, in one statement (of
+    two requests at once only one gets it). Its id, None when the address has a wrong password for this login since `since`."""
+    cursor = conn.execute("INSERT INTO login_attempt (ip, at, login, refused) SELECT ?, ?, ?, 0 WHERE NOT EXISTS "
+                          "(SELECT 1 FROM login_attempt WHERE ip = ? AND login = ? AND at >= ? AND refused = 0)", (ip, at, login, ip, login, since))
+    conn.commit()
+    return cursor.lastrowid if cursor.rowcount == 1 else None
+
+
+def drop_login_try(conn, row_id: int) -> None:
+    """The try was with the right password: no failure."""
+    conn.execute("DELETE FROM login_attempt WHERE id = ?", (row_id,))
+    conn.commit()
+
+
+def count_login_failures(conn, ip: Optional[str], since: str, login: Optional[str] = None) -> int:
+    """The wrong passwords since `since`: of one address (None — of all), of one login (None — of all)."""
+    where, args = "at >= ? AND refused = 0", [since]
+    if ip is not None:
+        where, args = where + " AND ip = ?", args + [ip]
+    if login is not None:
+        where, args = where + " AND login = ?", args + [login]
+    return conn.execute("SELECT COUNT(*) FROM login_attempt WHERE " + where, args).fetchone()[0]
 
 
 class SynonymConflict(ValueError):

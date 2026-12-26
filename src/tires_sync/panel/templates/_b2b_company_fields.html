@@ -1,0 +1,7 @@
+{# The fields of a company (b2b_groups._clean_company): `v` the values, `ef` the field of the error #}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--s-3)">
+<label class="field{% if ef == 'name' %} is-err{% endif %}"><span class="label">Название компании</span><input class="input" name="name" maxlength="80" required value="{{ v.name or '' }}" placeholder="например, ООО «Пример»"></label>
+<label class="field"><span class="label">Юр. название (по желанию)</span><input class="input" name="legal_name" maxlength="120" value="{{ v.legal_name or '' }}"></label>
+<label class="field{% if ef == 'inn' %} is-err{% endif %}"><span class="label">ИНН (по желанию)</span><input class="input" name="inn" maxlength="12" inputmode="numeric" value="{{ v.inn or '' }}"></label>
+</div>
+<label class="field"><span class="label">Заметки (по желанию)</span><textarea class="input" name="notes" rows="2" maxlength="1000">{{ v.notes or '' }}</textarea></label>

@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 QTY_MAX = 20                                   # «Другое количество»: more than this is a talk with a manager
 NAME_MAX = 60
 CONFIRMED = "Наличие, цену и срок подтвердит менеджер."
-STEPS = ("qty", "qty_other", "how", "zone", "point", "mount", "name", "phone", "address", "confirm")
+STEPS = ("qty", "qty_other", "how", "zone", "point", "mount", "name", "known", "phone", "foreign", "address", "confirm")
 ADDRESS_MAX = 200
 
 
@@ -47,9 +47,33 @@ def cancel_row() -> List[tuple]:
 # ---- the points of pickup ------------------------------------------------------------------------------------------------------------
 
 def points(conn) -> List[dict]:
-    """Our points of pickup as the site has them (no test points): id, name, address."""
+    """Our points of pickup as the site has them (no test points): id, name, address, the link to the map."""
     from . import site_catalog
-    return [{"id": p["id"], "name": p["name"], "address": p["address"]} for p in site_catalog.points(conn)]
+    return [{"id": p["id"], "name": p["name"], "address": p["address"], "map": p.get("mapUrl") or ""} for p in site_catalog.points(conn)]
+
+
+def route_url(p: Optional[dict]) -> str:
+    """«Маршрут»: the point's own link to the map (https), else Yandex Maps searching its address; '' — no address."""
+    if not p:
+        return ""
+    if str(p.get("map") or "").startswith("https://"):
+        return p["map"]
+    if not p.get("address"):
+        return ""
+    from urllib.parse import quote
+    return "https://yandex.ru/maps/?text=" + quote("%s, %s" % (p["name"], p["address"]) if p.get("name") else p["address"])
+
+
+def point_out(conn, p: Optional[dict]) -> List[bot.Out]:
+    """«На шаг впереди»: the chosen point, its hours and «Маршрут» (a link button)."""
+    from . import bot_setup
+    if not p:
+        return []
+    url = route_url(p)
+    out = {"text": "Пункт выдачи: %s\n%s" % (_point_line(p), bot_setup.text(conn, "point_hours"))}
+    if url:
+        out["buttons"] = [[("Маршрут", url)]]
+    return [out]
 
 
 def _point(conn, point_id) -> Optional[dict]:
@@ -92,6 +116,9 @@ def start(conn, d: dict, goods_id: str, items: dict, now: str) -> List[bot.Out]:
     tire = found[0]
     state["co"] = {"goods": goods_id, "step": "qty"}
     buttons = [("2 шт", "q:2"), ("4 шт", "q:4")]                # always both: the buttons never tell the stock
+    from . import bot_setup
+    if bot_setup.on(conn, "ahead"):                             # «на шаг впереди»: a set of four first
+        buttons.reverse()
     return [{"text": "%s\nЦена: %s ₽ за 1 шт.\n\nСколько штук нужно?" % (tire["title"], _money(tire["offer"]["price"])),
              "buttons": [buttons + [("Другое", "q:other")], cancel_row()]}]
 
@@ -188,7 +215,9 @@ def pick_point(conn, d: dict, value: str) -> List[bot.Out]:
     if not value.isdigit() or _point(conn, int(value)) is None:
         return _ask_point(conn, d)
     co["point"] = int(value)
-    return _after_point(conn, d, None)
+    from . import bot_setup
+    lead = point_out(conn, _point(conn, co["point"])) if bot_setup.on(conn, "ahead") else []
+    return lead + _after_point(conn, d, None)
 
 
 def _ask_name(d: dict) -> List[bot.Out]:
@@ -202,10 +231,15 @@ def _ask_name(d: dict) -> List[bot.Out]:
 def collect_contacts(conn, d: dict, items: Optional[dict]) -> List[bot.Out]:
     """THE one step of the contacts (the owner chooses between a Mini App and the chat with a consent — it changes here only): the name, the
     phone (unless the dialog has one), the address of a delivery; all there — the summary of the flow (the order, a partner's request)."""
+    from . import bot_contacts
     co = d["state"]["co"]
-    if not co.get("name"):
+    if bot_contacts.on(conn, d):                                # «as in other bots» (the switch «contacts»): bot_contacts
+        asked = bot_contacts.collect(conn, d)
+        if asked is not None:
+            return asked
+    elif not co.get("name"):
         return _ask_name(d)
-    if not d["phone"]:
+    elif not d["phone"]:
         co["step"] = "phone"
         return [{"text": "Отправьте номер телефона кнопкой «Отправить мой номер» внизу или напишите его, например +7 900 000-00-00.",
                  "ask_phone": True}]
@@ -236,10 +270,14 @@ def take_name(conn, d: dict, text: str, items: dict) -> List[bot.Out]:
     if not name or not any(ch.isalpha() for ch in name):
         return [{"text": "Напишите, пожалуйста, имя буквами.", "buttons": [cancel_row()]}]
     co["name"] = name
+    co.pop("name_edit", None)
     return collect_contacts(conn, d, items)
 
 
-def take_phone(conn, d: dict, phone: str, items: dict) -> List[bot.Out]:
+def take_phone(conn, d: dict, phone: str, items: dict, how: str = "typed", own=None, now: str = "") -> List[bot.Out]:
+    from . import bot_contacts
+    if bot_contacts.on(conn, d) and now:
+        return bot_contacts.take_phone(conn, d, phone, how, own, items, now)
     if not phone:
         return [{"text": "Не похоже на номер телефона. Отправьте его кнопкой «Отправить мой номер» или напишите, например +7 900 000-00-00.",
                  "ask_phone": True}]
@@ -265,7 +303,15 @@ def summary(conn, d: dict, items: dict, lead: str = "") -> List[bot.Out]:
         lines.append("Столько может не оказаться в наличии — менеджер уточнит.")
     lines += receive_lines(conn, co)
     lines += ["Имя: " + co["name"], "Телефон: " + clients.display(d["phone"]), "", CONFIRMED]
-    return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])], [("Другой телефон", "ph:new"), ("Отменить", "co:x")]]}]
+    return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])]] + edit_rows(conn, d)}]
+
+
+def edit_rows(conn, d: dict) -> List[List[tuple]]:
+    """Under a summary: «Другой телефон», «Отменить»; with the contacts «as in other bots» «Изменить имя» too."""
+    from . import bot_contacts
+    if bot_contacts.on(conn, d):
+        return [[("Изменить имя", "nm:edit"), ("Другой телефон", "ph:new")], [("Отменить", "co:x")]]
+    return [[("Другой телефон", "ph:new"), ("Отменить", "co:x")]]
 
 
 def receive_lines(conn, co: dict) -> List[str]:
@@ -280,10 +326,13 @@ def receive_lines(conn, co: dict) -> List[str]:
     return lines
 
 
-def change_phone(d: dict) -> List[bot.Out]:
+def change_phone(d: dict, conn=None) -> List[bot.Out]:
     co = d["state"].get("co")
     if not co or co.get("step") != "confirm":
         return [{"text": "Нажмите «Подобрать шины», чтобы оформить заказ.", "menu": True}]
+    from . import bot_contacts
+    if conn is not None and bot_contacts.on(conn, d):
+        return bot_contacts.change_phone(conn, d)
     co["step"] = "phone"
     return [{"text": "Отправьте новый номер кнопкой «Отправить мой номер» внизу или напишите его.", "ask_phone": True}]
 
@@ -335,7 +384,11 @@ def confirm(conn, d: dict, token: str, items: dict, now: str) -> List[bot.Out]:
         raise
     state.pop("co", None)
     state["client_name"] = co["name"]
-    return [{"text": accepted_text(conn, order_id, now), "order_id": order_id, "menu": True}]
+    text = accepted_text(conn, order_id, now)
+    from . import bot_setup
+    if bot_setup.on(conn, "ahead"):                             # «на шаг впереди»: what is next, in the words of the scenario
+        text += "\n\n" + bot_setup.text(conn, "accepted_tail")
+    return [{"text": text, "order_id": order_id, "menu": True}]
 
 
 def accepted_text(conn, order_id: int, now: str) -> str:

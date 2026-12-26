@@ -1,0 +1,16 @@
+{% extends "shop_base.html" %}
+{# «Мои точки» of the owner of a B2B company (routes_b2b_groups, the owner 2026-12-25): every point's debt, limit, bonuses and the sums;
+   «Работать за точку» chooses whose catalog, cart and orders the panel shows #}
+{% block title %}Мои точки{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 var(--s-3)">Мои точки</h1>
+<p class="small muted" style="margin:0 0 var(--s-3)">{{ group.company }}: у каждой точки свои долг, лимит, бонусы и заказы. Точки и пользователей добавляет менеджер.</p>
+<div class="table-x"><table class="table" data-my-points><thead><tr><th>Точка</th><th>Адрес</th><th class="num">Долг</th><th class="num">Лимит</th><th class="num">Осталось</th><th class="num">Бонусы</th><th>Уровень</th><th class="num">Заказов в месяце</th><th></th></tr></thead><tbody>
+{% for p in points %}{% set r = money.rows[p.login] %}<tr data-point="{{ p.login }}"><td><b>{{ p.name }}</b>{% if p.login == group.point %} <span class="badge badge--ok">сейчас</span>{% endif %}</td><td class="small">{{ p.address or "—" }}</td>
+<td class="num">{{ r.debt|money }}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.left|money }}</td><td class="num">{{ r.bonus|money }}</td>
+<td class="small">{% if r.level %}{{ r.level.name }} (−{{ "%g"|format(r.level.pct) }} %){% else %}—{% endif %}</td><td class="num">{{ r.orders }}</td>
+<td>{% if p.login != group.point %}<form method="post" action="/shop/point"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="point" value="{{ p.login }}"><input type="hidden" name="back" value="/shop/company"><button class="btn btn--secondary btn--sm">Работать за точку</button></form>{% endif %}</td></tr>
+{% endfor %}
+{% set t = money.total %}<tr data-total><td colspan="2"><b>Итого</b></td><td class="num"><b>{{ t.debt|money }}</b></td><td class="num"><b>{{ t.limit|money }}</b></td><td class="num"><b>{{ t.left|money }}</b></td><td class="num"><b>{{ t.bonus|money }}</b></td><td></td><td class="num"><b>{{ t.orders }}</b></td><td></td></tr>
+</tbody></table></div>
+{% endblock %}
