@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from flask import current_app, flash, redirect, render_template, request
 
 from .. import finance, form_once, money_cash
-from .common import author, can_post, current_user, get_conn, login_required
+from .common import author, can_post, current_user, get_conn, login_required, once_answer
 from .routes_finance import _period, _who
 from .routes_orders import local_iso
 
@@ -125,11 +125,11 @@ def register(app) -> None:
         try:
             money_cash.add_handover(conn, form.get("receiver"), form.get("day") or local_iso()[:10], form.get("amount"), form.get("comment"),
                                     local_iso(), author(), local_iso()[:10], current_app.config["AUTHOR"],
-                                    once=form.get(form_once.FIELD, ""))
+                                    once=form_once.of(form))
             conn.commit()
         except form_once.Repeated as err:
             conn.rollback()
-            flash(str(err), "ok")
+            once_answer(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err), "error")
@@ -205,11 +205,11 @@ def register(app) -> None:
             return _refund_page(conn, order_id, group, confirm=shown)
         try:
             money_refund.add_refund(conn, args[0], args[1], args[2], args[3], args[4], args[5], local_iso(), author(), local_iso()[:10], main,
-                                    way=form.get("way", ""), once=form.get(form_once.FIELD, ""))
+                                    way=form.get("way", ""), once=form_once.of(form))
             conn.commit()
         except form_once.Repeated as err:
             conn.rollback()
-            flash(str(err), "ok")
+            once_answer(err)
             return redirect(_refund_back(order_id, group))
         except finance.FinanceError as err:
             conn.rollback()

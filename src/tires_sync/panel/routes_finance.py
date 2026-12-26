@@ -10,7 +10,7 @@ from flask import abort, current_app, flash, redirect, render_template, request
 
 from .. import finance, form_once
 from ..users import person_name
-from .common import author, can_post, current_user, get_conn, login_required
+from .common import author, can_post, current_user, get_conn, login_required, once_answer
 from .routes_orders import _responsible_options, local_iso
 
 ROLES = frozenset({"owner", "partner"})
@@ -238,7 +238,7 @@ def register(app) -> None:
         form = request.form
         row_id = form.get("id", "").strip()
         try:
-            form_once.take(conn, form.get(form_once.FIELD), local_iso())
+            form_once.take(conn, form_once.of(form), local_iso())
             if row_id:
                 if not row_id.isdigit():
                     abort(400)
@@ -259,7 +259,8 @@ def register(app) -> None:
             conn.commit()
         except form_once.Repeated as err:
             conn.rollback()
-            return _done(PAGE, str(err))
+            once_answer(err)
+            return redirect(_again(PAGE, form, row_id) if err.changed else _back(PAGE, form))
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
@@ -290,7 +291,7 @@ def register(app) -> None:
         staff = {o["login"] for o in _staff(conn)}
         from .. import orders
         try:
-            form_once.take(conn, form.get(form_once.FIELD), local_iso())
+            form_once.take(conn, form_once.of(form), local_iso())
             if row_id:
                 if not row_id.isdigit():
                     abort(400)
@@ -304,7 +305,8 @@ def register(app) -> None:
             conn.commit()
         except form_once.Repeated as err:
             conn.rollback()
-            return _done(CARD_NOW, str(err))
+            once_answer(err)
+            return redirect(_again(CARD_NOW, form, row_id) if err.changed else _back(CARD_NOW, form))
         except (finance.FinanceError, orders.OrderError) as err:
             conn.rollback()
             flash(str(err))

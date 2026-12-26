@@ -467,13 +467,14 @@ def _check_open_day(conn, day: str, today: Optional[str] = None, what: str = "К
 
 
 def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, now: str, author: str, pieces: Optional[int] = None,
-           hold: bool = False) -> int:
+           hold: bool = False, commit: bool = True) -> int:
     """«Корректировка» of what a point is paid (the owner 2026-11-25): a sum ± with a reason, on `day`; the counted sums stay as they are, the
     correction is an item of its own (owed until «Рассчитан»), shown to the point. Audited.
     `pieces` (the owner 2026-11-26, «по ручному подсчёту»): the tyres counted by hand — the sum is the point's fee of the issue for `day`
     a tyre × pieces (order_report.issue_fee: 75 ₽ a tyre), the reason starts with COUNTED; a sum typed too must be that sum.
     `hold` (the owner 2026-12-01, «Удержать»): the sum (typed or counted) is taken from the point — written below 0.
-    A day before LEDGER_FROM (not in the ledger) or in a closed period of «Раздел прибыли» (ClosedPeriod) is refused."""
+    A day before LEDGER_FROM (not in the ledger) or in a closed period of «Раздел прибыли» (ClosedPeriod) is refused.
+    `commit` False: one of several (adjust_many), the caller commits all or none."""
     if not conn.execute("SELECT 1 FROM point WHERE id = ?", (int(point_id),)).fetchone():
         raise PayoutError("Такой точки нет.")
     if str(day) < LEDGER_FROM:
@@ -508,7 +509,7 @@ def adjust(conn, point_id: int, amount: Optional[float], reason: str, day: str, 
     detail = {"point": int(point_id), "amount": amount, "reason": reason, "day": day, "id": adj_id}
     if pieces is not None:
         detail["pieces"] = pieces
-    store.write_audit(conn, now, author, "point_adjust", detail)
+    store.write_audit(conn, now, author, "point_adjust", detail, commit=commit)
     return adj_id
 
 
@@ -630,7 +631,8 @@ def adjust_many(conn, point_ids: Iterable[int], mode: str, amount: Optional[floa
         ids = []
         for r in plan["points"]:                     # by the count adjust() starts the reason with COUNTED itself
             ids.append(adjust(conn, r["point_id"], None if plan["pieces"] else abs(r["amount"]), plan["reason"], plan["day"], now, author,
-                              pieces=plan["pieces"], hold=mode == "hold"))
+                              pieces=plan["pieces"], hold=mode == "hold", commit=False))
+        conn.commit()
     except Exception:
         conn.rollback()
         raise

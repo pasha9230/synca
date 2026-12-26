@@ -25,11 +25,11 @@ from datetime import date, timedelta
 
 from flask import abort, current_app, flash, g, jsonify, redirect, render_template, request
 
-from .. import message_texts, point_notify
+from .. import form_once, message_texts, point_notify
 from .. import order_prepay
 from .. import order_arrive, order_intercity, order_manager as mgr, order_merge, order_oth, order_partial, oth_point_return, oth_point_sale, oth_return_act, oth_sale, point_log, search, order_points as points, order_report, order_reserve as reserve, order_templates as templates, orders, point_payouts, users
 from . import income_view
-from .common import author, current_user, get_conn, has_right, login_required, own_point
+from .common import author, current_user, get_conn, has_right, login_required, once_answer, own_point
 from .routes_design import point_page
 from .routes_orders import local_iso, local_now
 
@@ -657,9 +657,13 @@ def register(app) -> None:
                 amount = parse_amount(request.form.get("amount", ""))
             except ValueError:
                 raise point_payouts.PayoutError("Сумма: нужно число.")
-            done = point_cash.add(conn, own_point(), request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
+            done = point_cash.add(conn, own_point(), request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author(),
+                                  once=form_once.of(request.form))
             conn.commit()
             flash("Записано: сняли с кассы %s. К выплате теперь %s." % (income_view.rub(done["amount"]), income_view.rub(done["total"])))
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except point_payouts.PayoutError as err:
             conn.rollback()
             flash(str(err))

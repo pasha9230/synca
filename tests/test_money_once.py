@@ -3,6 +3,8 @@ has it and sent twice as it is (a double press, a page sent again after a lost a
 a refused form can be corrected and sent; a form without the key (a tab opened before, another caller) works as before. Made-up data."""
 from __future__ import annotations
 
+import io
+import re
 import threading
 from html.parser import HTMLParser
 
@@ -17,6 +19,7 @@ from test_point_income import TODAY, panel
 
 NOW = "2026-12-07T12:00:00"
 SAID = "Уже записано: повторное нажатие не учтено"
+LOST = "НЕ записано: эта форма уже была отправлена раньше с другими данными"
 
 
 @pytest.fixture(autouse=True)
@@ -239,7 +242,6 @@ def test_a_correction_of_the_points_once(tmp_path):
 
 def test_every_money_form_with_a_key_is_blocked_in_the_browser_too():
     """The key on the server and the button of app.js (data-once) go together; the forms of the audit have both."""
-    import re
     from pathlib import Path
     from tires_sync import panel as pkg
     found = {}
@@ -248,8 +250,166 @@ def test_every_money_form_with_a_key_is_blocked_in_the_browser_too():
             if "once_field()" in body:
                 found[path.name] = found.get(path.name, 0) + 1
                 assert re.search(r"\sdata-once\b", tag), (path.name, tag)
-    assert found == {"_b2b_waiting.html": 2, "b2b_client_money.html": 3, "b2b_client_program.html": 1, "finance.html": 3, "finance_ledger.html": 2,
-                     "finance_money.html": 3, "finance_money_refund.html": 1, "finance_split.html": 1, "points_payouts_adjust.html": 1}
+    assert found == {"_b2b_waiting.html": 2, "_mypoint_income.html": 1, "b2b_client_money.html": 3, "b2b_client_program.html": 1, "finance.html": 3, "finance_dds.html": 1,
+                     "finance_file.html": 1, "finance_ledger.html": 2,
+                     "finance_money.html": 3, "finance_money_refund.html": 1, "finance_split.html": 1, "finance_split_import.html": 1,
+                     "points_payouts_adjust.html": 1, "shop_income.html": 1}
+
+
+def test_an_opening_balance_once(tmp_path):
+    client, conn, _ = money(tmp_path)
+    said = twice(client, "/finance/money/dds?v=opens", "/finance/dds/open", wallet="supplier", day="2026-11-01", amount="-500")
+    assert rows(conn, "finance_wallet_open") == 1 and SAID in said
+
+
+def test_a_count_of_a_file_saved_once(tmp_path):
+    from test_finance_file import book, line, upload
+    client, conn, _ = money(tmp_path)
+    shown = upload(client, book([line("2026-11-10", "M-A", 4, 32000, 40000, "Точка-1", "Выполнено", "Р")])).get_data(as_text=True)
+    form = form_of(shown, "/finance/file/calc")
+    data = dict(form["data"], pick=["1"], title="Ноябрь", **{"from": "2026-11-01", "to": "2026-11-30"})
+    got = [client.post("/finance/file/save", data=data) for _ in range(2)]
+    assert [r.status_code for r in got] == [302, 302] and rows(conn, "finance_file_calc") == 1
+    assert SAID in client.get(got[1].headers["Location"]).get_data(as_text=True)
+
+
+def test_an_import_applied_once(tmp_path):
+    from test_finance_split import checked_file
+    client, conn, _ = money(tmp_path)
+    shown = client.post("/finance/split/import", data={"csrf": "tok", "file": (io.BytesIO(checked_file()), "check.xlsx")},
+                        content_type="multipart/form-data").get_data(as_text=True)
+    form = form_of(shown, "/finance/split/import/apply")
+    got = [press(client, form, acc_0="Акк-2", acc_1="Акк-1", **{"from": "2026-10-23", "to": "2026-11-20"}) for _ in range(2)]
+    assert [r.status_code for r in got] == [302, 302] and rows(conn, "finance_import") == 1
+    assert SAID in client.get(got[1].headers["Location"]).get_data(as_text=True)
+
+
+def test_an_import_waits_for_the_lock_before_it_looks_for_another(tmp_path, monkeypatch):
+    """Without a key too: the check «Уже есть импорт» is made under the write lock."""
+    from tires_sync import finance_split as fs
+    client, conn, _ = money(tmp_path)
+    seen = []
+    monkeypatch.setattr(fs, "_apply_import", lambda conn, *args: seen.append(conn.in_transaction) or 1)
+    fs.apply_import(conn, {}, {}, "", "", NOW, "owner")
+    conn.rollback()
+    assert seen == [True]
+
+
+def test_a_withdrawal_of_a_point_once(tmp_path):
+    from tires_sync import point_cash
+    app, owner, tok, conn, a, b = panel(tmp_path)
+    key = form_once.new_key()
+    sent = {form_once.FIELD: key, "day": TODAY, "amount": "100"}
+    point_cash.add(conn, a, TODAY, 100, "", NOW, "a", today=TODAY, once=form_once.of(sent))
+    with pytest.raises(form_once.Repeated) as err:
+        point_cash.add(conn, a, TODAY, 100, "", NOW, "a", today=TODAY, once=form_once.of(sent))
+    assert not err.value.changed and rows(conn, "point_cash") == 1
+    with pytest.raises(form_once.Repeated) as err:
+        point_cash.add(conn, a, TODAY, 200, "", NOW, "a", today=TODAY, once=form_once.of(dict(sent, amount="200")))
+    assert err.value.changed and rows(conn, "point_cash") == 1
+
+
+@pytest.mark.parametrize("amount", ["400", "20000"])
+def test_the_partner_keeps_its_fee_once(tmp_path, monkeypatch, amount):
+    """A part, and all the cash: the repeat of the whole sum is «Уже записано», not «Больше, чем наличных»."""
+    from test_b2b_income import _today, pickup
+    from test_b2b_partner_cash import given_out
+    from tires_sync import b2b_cash, point_cash
+    _today(monkeypatch)
+    monkeypatch.setattr(point_cash, "room", lambda conn, pid, today: {"total": 50000, "limit": 0, "available": 50000})
+    app, buyer, conn = make(tmp_path)
+    given_out(buyer, conn, pickup(conn))
+    said = twice(buyer, "/shop/income?tab=income", "/shop/income/cash", day="2026-12-10", amount=amount)
+    assert b2b_cash.owed_of(conn, "buyer")["due"] == 20000 - int(amount) and SAID in said
+
+
+# ---- «Назад» and other data: never lost quietly ---------------------------------------------------------------------------------------
+
+def _changed(client, conn, url, action, count, first, second, has=None):
+    """The form written, then sent again with other data: refused as an error, what was typed is given back, and the new form takes it."""
+    form = form_of(client.get(url).get_data(as_text=True), action, **(has or {}))
+    assert press(client, form, **first).status_code == 302
+    was = count()
+    answer = press(client, form, **second)
+    page = client.get(answer.headers["Location"]).get_data(as_text=True)
+    assert count() == was and LOST in page and SAID not in page
+    assert re.search(r'flash--err"[^>]*>(?:(?!class="flash ).)*' + LOST, page, re.S)
+    assert "data-once-typed" in page and second["amount"] in page
+    assert "data-once-typed" not in client.get(answer.headers["Location"]).get_data(as_text=True)      # once
+    return form_of(page, action, **(has or {}))
+
+
+def test_an_advance_of_another_sum_with_the_old_form(tmp_path):
+    owner, conn = b2b(tmp_path)
+    new = _changed(owner, conn, "/b2b/c/buyer/money", "/b2b/c/buyer/money/deposit", lambda: bm.balance(conn, "buyer"),
+                   {"amount": "5000"}, {"amount": "7000"})
+    press(owner, new, amount="7000")
+    assert bm.balance(conn, "buyer") == 12000
+
+
+def test_waiting_for_payment_another_sum_with_the_old_form(tmp_path):
+    owner, conn = b2b(tmp_path)
+    a = b2b_order(conn, 10000, role="done")
+    form = form_of(owner.get("/b2b/c/buyer/money").get_data(as_text=True), "/b2b/paid")
+    press(owner, form, one=str(a), **{"amount_%d" % a: "3000"})
+    page = owner.get(press(owner, form, one=str(a), **{"amount_%d" % a: "1000"}).headers["Location"]).get_data(as_text=True)
+    assert bm.order_pay(conn, a)["paid"] == 3000 and LOST in page and SAID not in page
+
+
+def test_a_part_to_kassa_of_another_sum_with_the_old_form(tmp_path):
+    owner, conn = anna(tmp_path)
+    new = _changed(owner, conn, "/finance/money", "/finance/money/handover", lambda: mc.owed_of(conn, "anna"),
+                   {"amount": "200"}, {"amount": "150"}, has={"receiver": "anna"})
+    press(owner, new, amount="150")
+    assert mc.owed_of(conn, "anna") == 150
+
+
+@pytest.mark.parametrize("url, action, table, typed", [
+    ("/finance", "/finance/expense", "finance_expense", {"article": "Домен"}),
+    ("/finance/money/card", "/finance/card", "finance_card_receipt", {"receiver": "owner"}),
+    ("/finance/ledger", "/finance/ledger", "finance_op", {"kind": "income", "article": "Наличные на точке", "w_from": "", "w_to": "points"})])
+def test_a_row_of_finance_changed_with_the_old_form_stays_open(tmp_path, url, action, table, typed):
+    """A change of a row sent again with another sum: not saved, said so, and the row is still open for the change (never a new row)."""
+    client, conn, _ = money(tmp_path)
+    press(client, form_of(client.get(url).get_data(as_text=True), action), amount="300", **typed)
+    edit = "op:1" if table == "finance_op" else "1"
+    new = _changed(client, conn, "%s?from=2026-11-01&to=2026-11-30&edit=%s" % (url, edit), action,
+                   lambda: conn.execute("SELECT amount FROM %s" % table).fetchall(), dict(typed, amount="444"), dict(typed, amount="555"))
+    assert new["data"]["id"] == ["1"]
+    press(client, new, amount="555", **typed)
+    assert conn.execute("SELECT amount FROM %s" % table).fetchall() == [(555.0,)]
+
+
+def test_another_file_is_other_data():
+    from werkzeug.datastructures import FileStorage, MultiDict
+    form = MultiDict([(form_once.FIELD, form_once.new_key()), ("a", "1"), ("csrf", "x")])
+    one, two = (FileStorage(io.BytesIO(data), "чек.png") for data in (b"1", b"2"))
+    assert form_once.of(form, [one]) == form_once.of(form, [one]) != form_once.of(form, [two])
+    assert one.read() == b"1"                                                         # read again by the one who keeps it
+
+
+# ---- all or nothing ----------------------------------------------------------------------------------------------------------------------
+
+def test_a_correction_of_several_points_is_one_write(tmp_path, monkeypatch):
+    """The second point fails: nothing of the first, no audit, the key is not spent — the same form sent again writes both."""
+    from tires_sync import point_payouts
+    app, owner, tok, conn, a, b = panel(tmp_path)
+    url = "/points/payouts/adjust/preview?points=%d&points=%d&mode=add&how=sum&amount=150&day=%s&reason_kind=bonus" % (a, b, TODAY)
+    form, real = form_of(owner.get(url).get_data(as_text=True), "/points/payouts/adjust"), point_payouts.adjust
+
+    def broken(conn, point_id, *args, **kwargs):
+        if point_id == b:
+            raise point_payouts.PayoutError("сбой")
+        return real(conn, point_id, *args, **kwargs)
+    monkeypatch.setattr(point_payouts, "adjust", broken)
+    press(owner, form)
+    assert rows(conn, "point_adjust") == 0 and rows(conn, "form_press") == 0
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'point_adjust'").fetchone()[0] == 0
+    monkeypatch.setattr(point_payouts, "adjust", real)
+    press(owner, form)
+    press(owner, form)
+    assert conn.execute("SELECT point_id, amount FROM point_adjust ORDER BY point_id").fetchall() == [(a, 150), (b, 150)]
+    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'point_adjust'").fetchone()[0] == 2
 
 
 # ---- the key itself ----------------------------------------------------------------------------------------------------------------------

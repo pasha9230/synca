@@ -93,8 +93,20 @@
     }, 0);
   });
 
+  // Форма с data-once снова свободна (часть 6)
+  var freeOnce = function (form) {
+    clearTimeout(form.onceWatch); form.onceWatch = null;
+    delete form.dataset.sent;
+    form.querySelectorAll("button[aria-busy]").forEach(function (b) { b.removeAttribute("aria-busy"); });
+  };
+
   // После «Назад» браузер возвращает страницу из кеша с заблокированными кнопками
   window.addEventListener("pageshow", function (e) {
+    // a form sent before «Назад» works again: a money form is kept from a double by its key on the server (form_once). The card of an order
+    // and the chat have rules of their own below
+    document.querySelectorAll("form[data-once]").forEach(function (form) {
+      if (form.dataset.sent && !form.matches("[data-owin], [data-photo-form]")) freeOnce(form);
+    });
     if (!e.persisted) return;
     var card = document.querySelector("form[data-owin]");                // the card of an order from the cache of «Назад»: read it again, so that
     if (card && !card.querySelector("[data-item-new]")) {                // the positions are fresh (З6); the answer to a POST (…/save with an error)
@@ -485,7 +497,34 @@
     if (form.dataset.sent) { e.preventDefault(); return; }
     form.dataset.sent = "1";
     form.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-busy", "true"); });
+    if (!form.querySelector('input[name="once_key"]')) return;           // without the key of the server a second send could write twice: stays blocked
+    form.onceWatch = setTimeout(function () {                            // still here: the connection broke or the panel does not answer
+      freeOnce(form);
+      if (pageToast) pageToast("Не отправилось или панель долго не отвечает. Попробуйте ещё раз: дважды не запишется.", "err");
+    }, 20000);
   });
+
+  // 6б) «НЕ записано: форма уже отправлена с другими данными» — введённое возвращается в чистую форму страницы (common.once_typed)
+  (function () {
+    var mark = document.querySelector("input[data-once-typed]"), typed;
+    if (!mark) return;
+    try { typed = JSON.parse(mark.getAttribute("data-once-typed")); } catch (e) { return; }
+    var has = function (name) { return Object.prototype.hasOwnProperty.call(typed.values, name); };
+    var own = Array.prototype.filter.call(document.querySelectorAll("form"), function (form) {      // the same form: the same address and hidden fields
+      if (form.getAttribute("action") !== typed.action || !form.querySelector('input[name="once_key"]')) return false;
+      if (has("id") && !form.querySelector('input[name="id"]')) return false;                       // a change of a row never becomes a new row
+      return Array.prototype.every.call(form.querySelectorAll('input[type="hidden"]'), function (f) {
+        return !f.name || f.name === "csrf" || f.name === "once_key" || (has(f.name) && typed.values[f.name].indexOf(f.value) >= 0);
+      });
+    })[0];
+    if (!own) return;
+    Array.prototype.forEach.call(own.elements, function (f) {
+      if (!f.name || f.tagName === "BUTTON" || f.type === "hidden" || f.type === "file" || f.type === "submit") return;
+      if (f.type === "checkbox" || f.type === "radio") f.checked = has(f.name) && typed.values[f.name].indexOf(f.value) >= 0;
+      else if (has(f.name)) f.value = typed.values[f.name][0];
+    });
+    for (var d = own.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+  })();
 
   // 7) Фото в чат: браузер уменьшает снимок до 1600 px (JPEG) до отправки, иначе фото с телефона не пройдёт по размеру запроса (1 МБ).
   //    Форма ответа одна: текст уходит вместе с фото тем же запросом (сервер шлёт сначала фото, потом текст); без фото форма уходит как обычно.

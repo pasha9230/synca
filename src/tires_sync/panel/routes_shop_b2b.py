@@ -16,8 +16,8 @@ import secrets
 
 from flask import abort, current_app, flash, redirect, request
 
-from .. import b2b_methods, b2b_program, b2b_referral, order_manager as mgr, order_report, orders, point_log, point_payouts
-from .common import author, current_user, get_conn
+from .. import b2b_methods, b2b_program, b2b_referral, form_once, order_manager as mgr, order_report, orders, point_log, point_payouts
+from .common import author, current_user, get_conn, once_answer
 from .routes_orders import local_iso
 
 ISSUE_TABS = {"moving": "Едут", "here": "На точке", "issued": "Выдано", "oth": "На ОТХ", "return": "Вернуть поставщику"}
@@ -213,12 +213,17 @@ def register(app) -> None:
             except ValueError:
                 raise point_payouts.PayoutError("Сумма: нужно число.")
             from .. import b2b_cash
+            form_once.check(conn, form_once.of(request.form))          # a repeat of the whole sum: said so, not «Больше, чем наличных»
             held = b2b_cash.owed_of(conn, login)
             if held is None or amount > held["due"] + 0.005:
                 raise point_payouts.PayoutError("Больше, чем наличных у вас: %s ₽." % ("%.2f" % (held["due"] if held else 0)).replace(".00", ""))
-            done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
+            done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author(),
+                                  once=form_once.of(request.form))
             conn.commit()
             flash("Записано: оставили себе %s ₽ из наличных." % ("%.2f" % done["amount"]).replace(".00", ""), "ok")
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except point_payouts.PayoutError as err:
             conn.rollback()
             flash(str(err), "error")

@@ -12,7 +12,7 @@ from flask import abort, current_app, flash, make_response, redirect, render_tem
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
 from .. import b2b_export, form_once
 from . import export_view
-from .common import author, can, can_post, get_conn, now_iso
+from .common import author, can, can_post, get_conn, now_iso, once_answer, once_typed
 from .texts import audit_text
 
 SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
@@ -626,7 +626,7 @@ def register(app) -> None:
             said = work(conn, login)
             flash(said if isinstance(said, str) else done, "ok")
         except form_once.Repeated as err:
-            flash(str(err), "ok")
+            once_answer(err)
         except money.MoneyError as err:
             _field_error(err)
         return redirect(back % login if back else "/b2b/c/%s/money" % login)
@@ -722,7 +722,7 @@ def register(app) -> None:
             said = work(get_conn())
             flash(said if isinstance(said, str) else done, "ok")
         except form_once.Repeated as err:
-            flash(str(err), "ok")
+            once_answer(err)
         except referral.ReferralError as err:
             _field_error(err)
         return redirect(back)
@@ -819,6 +819,8 @@ def register(app) -> None:
                               once=request.form.get(form_once.FIELD, ""))
         if got["repeated"]:
             flash(form_once.SAID, "ok")
+        if got["changed"]:
+            once_typed()
         if got["paid"]:
             flash("Оплата записана: %s." % ", ".join("№%d — %s ₽" % (i, ("%.2f" % a).replace(".00", "")) for i, a in got["paid"]), "ok")
         for i, text in got["failed"]:
@@ -835,10 +837,10 @@ def register(app) -> None:
         back = _pay_back()
         try:
             got = b2b_cash.receive(conn, login, request.form.get("amount", ""), request.form.get("wallet", ""), local_iso()[:10],
-                                   request.form.get("comment", ""), now_iso(), author(), once=request.form.get(form_once.FIELD, ""))
+                                   request.form.get("comment", ""), now_iso(), author(), once=form_once.of(request.form))
             flash("Получено %s ₽ наличными: в ДДС — перевод из «Наличных у точек»." % ("%.2f" % got["amount"]).replace(".00", ""), "ok")
         except form_once.Repeated as err:
-            flash(str(err), "ok")
+            once_answer(err)
         except b2b_cash.CashError as err:
             flash(str(err), "error")
         return redirect(back)

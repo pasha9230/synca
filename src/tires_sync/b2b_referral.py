@@ -335,7 +335,7 @@ def pay(conn, login: str, form, now: str, author: str, today: str = "") -> float
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")                             # never more than owed
     try:
-        form_once.take(conn, form.get(form_once.FIELD), now)    # a double press of a part of the sum: the key of the form
+        form_once.take(conn, form_once.of(form), now)    # a double press of a part of the sum: the key of the form
         return _pay(conn, login, month, raw, form, now, author, today)
     except Exception:
         conn.rollback()

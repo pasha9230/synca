@@ -566,8 +566,8 @@ def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author
     """«Оплачено» of one row or «Отметить выбранные оплаченными» (the owner 2026-12-10): each order is a payment «paid apart» (pay, the
     kind «pay») of the sum typed for it — by default all that is left — into `wallet` (empty: the wallet of the settings), dated today.
     An order already paid, cancelled or not a client's is told and skipped; the others are paid. `once`: the
-    key of the form (form_once), an order this very form paid already is only counted. {paid: [(id, sum)], failed: [(id, text)], repeated}."""
-    paid, failed, repeated = [], [], 0
+    key of the form (form_once), an order this very form paid already is only counted. {paid: [(id, sum)], failed: [(id, text)], repeated, changed}."""
+    paid, failed, repeated, changed = [], [], 0, False
     for order_id in dict.fromkeys(int(i) for i in order_ids):
         who = login_of_order(conn, order_id)
         if not who:
@@ -580,14 +580,18 @@ def mark_paid(conn, order_ids, amounts: Dict[int, str], wallet, now: str, author
         try:
             got = pay(conn, who, order_id, {"amount": str(amounts.get(order_id, "") or "").strip(), "source": "manual", "wallet": wallet,
                                             "day": today, form_once.FIELD: form_once.part(once, order_id)}, now, author, today)
-        except form_once.Repeated:
-            repeated += 1
+        except form_once.Repeated as err:
+            if err.changed:                                     # «Назад» and another sum: told as not written, never as written
+                failed.append((order_id, str(err)))
+                changed = True
+            else:
+                repeated += 1
             continue
         except MoneyError as err:
             failed.append((order_id, str(err)))
             continue
         paid.append((order_id, got))
-    return {"paid": paid, "failed": failed, "repeated": repeated}
+    return {"paid": paid, "failed": failed, "repeated": repeated, "changed": changed}
 
 
 # ---- the balance, the debt, the limit -------------------------------------------------------------------------------------------
@@ -709,7 +713,7 @@ def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
 def deposit(conn, login: str, form, now: str, author: str, today: str = "") -> dict:
     """«Зачислить аванс» (the administrator): the balance grows; then the sold orders are paid from it, the oldest first.
     Returns {"id", "amount", "paid": [order ids]}."""
-    form_once.take(conn, form.get(form_once.FIELD), now)
+    form_once.take(conn, form_once.of(form), now)
     login = users.normalize(login)
     amount = _amount(form.get("amount"))
     day = _day(form.get("day"), today or now, conn)
@@ -725,7 +729,7 @@ def deposit(conn, login: str, form, now: str, author: str, today: str = "") -> d
 @_locked
 def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> float:
     """«Вернуть / списать с баланса» (the administrator): the money of the balance given back or a correction; never below 0."""
-    form_once.take(conn, form.get(form_once.FIELD), now)
+    form_once.take(conn, form_once.of(form), now)
     login = users.normalize(login)
     amount = _amount(form.get("amount"))
     comment = _comment(form.get("comment"))
@@ -745,7 +749,7 @@ def withdraw(conn, login: str, form, now: str, author: str, today: str = "") -> 
 def pay(conn, login: str, order_id, form, now: str, author: str, today: str = "") -> float:
     """A payment of one order (the office): «from» balance or «manual» (paid apart: cash, a transfer); the sum by default — what is left
     to pay; never more than that, from the balance never more than the balance. Returns the sum."""
-    form_once.take(conn, form.get(form_once.FIELD), now)
+    form_once.take(conn, form_once.of(form), now)
     login = users.normalize(login)
     order = _order_of(conn, login, order_id)
     if order is None:

@@ -9,7 +9,7 @@ from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs, form_once
 from . import export_view
-from .common import author, get_conn, login_required
+from .common import author, get_conn, login_required, once_answer
 from .routes_finance import _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
@@ -27,6 +27,12 @@ def _filters(args) -> dict:
 def _back(page: str, form) -> str:
     keep = {k: form.get(k, "") for k in FILTERS + ("g", "v") if form.get(k, "")}
     return page + ("?" + urlencode(keep) if keep else "")
+
+
+def _again(form, src: str, row_id: str) -> str:
+    """Back to the page after a refusal; the row being changed stays open."""
+    back = _back(PAGE, form)
+    return back + ((("&" if "?" in back else "?") + "edit=%s:%s" % (src, row_id)) if row_id.isdigit() else "")
 
 
 def _row(form, file_id=None) -> dict:
@@ -90,7 +96,7 @@ def register(app) -> None:
         form = request.form
         src, row_id = form.get("src", ""), form.get("id", "").strip()
         try:
-            form_once.take(conn, form.get(form_once.FIELD), local_iso())
+            form_once.take(conn, form_once.of(form, request.files.values()), local_iso())
             file_id = None
             upload = request.files.get("file")
             if upload and upload.filename:
@@ -107,12 +113,12 @@ def register(app) -> None:
             conn.commit()
         except form_once.Repeated as err:
             conn.rollback()
-            text = str(err)
+            once_answer(err)
+            return redirect(_again(form, src, row_id) if err.changed else _back(PAGE, form))
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
-            back = _back(PAGE, form)
-            return redirect(back + ((("&" if "?" in back else "?") + "edit=%s:%s" % (src, row_id)) if row_id.isdigit() else ""))
+            return redirect(_again(form, src, row_id))
         flash(text)
         return redirect(_back(PAGE, form))
 
@@ -122,13 +128,15 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         try:
-            form_once.take(conn, request.form.get(form_once.FIELD), local_iso())
+            form_once.take(conn, form_once.of(request.form), local_iso())
             count = fl.add_bulk(conn, fl.parse_bulk(conn, request.form.get("rows", "")), local_iso(), author())
             conn.commit()
             text = "Записано строк: %d." % count
         except form_once.Repeated as err:
             conn.rollback()
-            text = str(err)
+            once_answer(err)
+            back = _back(PAGE, request.form)
+            return redirect(back + ("&" if "?" in back else "?") + "bulk=1" if err.changed else back)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
@@ -215,8 +223,12 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form_once.of(form), local_iso())
             fl.add_open(conn, form.get("wallet"), form.get("day"), form.get("amount"), form.get("comment"), local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
