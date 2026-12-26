@@ -1784,6 +1784,20 @@ def _overlap(conn, start: str, end: str) -> None:
 
 
 def apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author: str, verified: str = "") -> int:
+    """_apply_import under the write lock: of two presses at the same moment the second sees the import of the first (_overlap). Not
+    committed: the caller commits."""
+    begun = not conn.in_transaction
+    if begun:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        return _apply_import(conn, parsed, mapping, start, end, now, author, verified)
+    except Exception:
+        if begun:
+            conn.rollback()
+        raise
+
+
+def _apply_import(conn, parsed: dict, mapping: dict, start, end, now: str, author: str, verified: str = "") -> int:
     """Writes the checked period: its rows (finance_verified_row), its expenses into «Расходы» (one row a payer, the day = the period's
     end), «Выдано на расходы», «на руках» by participant, and the report «было → станет» against the panel. Nothing of the panel is
     changed or deleted; nothing goes to the orders nor to the Google table.

@@ -27,7 +27,7 @@ import json
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
-from . import finance
+from . import finance, form_once
 from .finance import FinanceError, _event, _money, _ru_day, check_amount, check_comment, check_day
 
 SETTINGS_KEY = "money_cash_settings"
@@ -447,7 +447,8 @@ def owed_of(conn, key: str, end: str = "2100-01-01", main_login: str = "owner") 
     return found["owed"] if found else 0.0
 
 
-def add_handover(conn, receiver, day, amount, comment, now: str, author: str, today: str, main_login: str = "owner", via_driver: str = "") -> int:
+def add_handover(conn, receiver, day, amount, comment, now: str, author: str, today: str, main_login: str = "owner", via_driver: str = "",
+                 once: str = "") -> int:
     """«Сдал в кассу»: the person (a point) handed over in cash what he took on his card. Never more than he owes on that day, never a
     day before the counting starts, in the future or in a closed period. Not committed: the caller commits."""
     cfg = settings(conn)
@@ -468,8 +469,9 @@ def add_handover(conn, receiver, day, amount, comment, now: str, author: str, to
     value = check_amount(amount)
     if conn.in_transaction:
         conn.commit()
-    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the row written under one lock: a double press never twice
+    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the row written under one lock: never more than the debt
     try:
+        form_once.take(conn, once, now)                   # a double press of a part of the debt: the key of the form
         return _add_handover(conn, role, key, day, value, comment, now, author, main_login, via_driver)
     except BaseException:
         conn.rollback()
