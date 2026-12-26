@@ -57,8 +57,33 @@ def test_all_steps_ok_closes_the_period(world):
     assert client.get(export.headers["Location"]).status_code == 200
     done = client.get(r.headers["Location"]).get_data(as_text=True)
     assert "data-close-act" in done and 'href="/points/payouts"' in done
-    assert ok_of(done)["period"] == "0"                                           # closed already: never a second time
-    assert close(client, "24100").status_code == 302 and len(fs.periods(conn)) == 1
+    assert close(client, "24100").status_code == 302 and len(fs.periods(conn)) == 1   # closed already: never a second time
+
+
+def test_a_closed_period_shows_the_saved_numbers_and_no_cross(world, monkeypatch):
+    """The coordinator for the owner 2026-12-26: right after the closing the page counted the period anew (another net, «точкам 0 ₽»)
+    under ✗. A closed period shows the numbers saved at the closing — whatever a new count would give — with no ✗ and no button."""
+    app, conn, client = world
+    r = close(client, "24100")
+    assert r.status_code == 302 and "closed=" in r.headers["Location"]
+    saved = fs.get_period(conn, fs.periods(conn)[0]["id"])["result"]["total"]
+    real = fs.compute
+
+    def other(c, start, end):                      # what a count after the closing may give: another net, nothing for the points
+        result = real(c, start, end)
+        result["total"] = dict(result["total"], net=result["total"]["net"] + 14975, points=0)
+        return result
+    monkeypatch.setattr(fs, "compute", other)
+    for html in (client.get(r.headers["Location"]).get_data(as_text=True), page(client), page(client, "1")):
+        assert ok_of(html) == {"period": "1"} and "✗" not in html
+        assert "data-close-button" not in html and "data-close-saved" in html and "уже закрыт" in html
+        assert re.sub(r"\D", "", re.search(r"data-close-net>([^<]*)<", html).group(1)) == "%d" % round(saved["net"])
+        assert re.sub(r"\D", "", re.search(r"data-close-points>([^<]*)<", html).group(1)) == "%d" % round(saved["points"])
+        assert "/finance/split/period/" in html and "/finance/split?from=" not in html and "data-close-mine" not in html
+        assert re.search(r"data-close-sold>([^<]*)<", html).group(1).strip() == str(saved["sold"])
+    again = close(client, "24100")                 # a hand-made POST: refused with its own words, still one period
+    assert again.status_code == 302 and "closed=" not in again.headers["Location"] and len(fs.periods(conn)) == 1
+    assert "уже закрыт" in client.get(again.headers["Location"]).get_data(as_text=True)
 
 
 @pytest.mark.parametrize("case", ["import", "recount", "mismatch", "empty"])
