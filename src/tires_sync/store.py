@@ -1706,6 +1706,13 @@ def _migrate(conn) -> None:
     _add_column(conn, "bot_order", "cancel_told", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS bot_ask (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
                  "text TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0)")
+    # The contacts of the bot (bot_contacts.py, the owner 2026-12-25, variant Б): bot_consent — the consent a buyer gave with his number (the
+    # dialog, when, the version of the consent's text, how: contact — the button, typed — written by hand); bot_tip — the dialogs told the
+    # advice after the issue (once a dialog). Откат: the code back; the tables stay unread.
+    conn.execute("CREATE TABLE IF NOT EXISTS bot_consent (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
+                 "version INTEGER NOT NULL, how TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '')")
+    conn.execute("CREATE INDEX IF NOT EXISTS bot_consent_dialog ON bot_consent (dialog_id, id)")
+    conn.execute("CREATE TABLE IF NOT EXISTS bot_tip (dialog_id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL)")
     # «Копия событий заказа в ВК точки» (order_vk_copy.py, the owner 2026-12-25): one row per event of an order (key UNIQUE: never twice).
     # Откат: the code back; the table stays unread.
     conn.execute("CREATE TABLE IF NOT EXISTS order_vk_copy (key TEXT PRIMARY KEY, order_id INTEGER NOT NULL, event TEXT NOT NULL, "
