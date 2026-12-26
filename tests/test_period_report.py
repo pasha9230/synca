@@ -365,7 +365,7 @@ def test_the_pages_cards_and_act(tmp_path):
     conn.commit()
     assert partner.get("/finance/report/%d/act.xlsx" % kept["id"]).status_code == 403
     assert partner.get("/finance/report/act.xlsx?kind=month&from=2026-11-01").status_code == 403
-    for url in ("/finance/report/%d" % kept["id"], "/finance/report?kind=week&from=2026-11-18"):
+    for url in ("/finance/report/%d" % kept["id"], "/finance/report?kind=month&from=2026-11-01"):     # a closed one and an open one
         seen = partner.get(url, follow_redirects=True)
         assert seen.status_code == 200 and "act.xlsx" not in seen.get_data(as_text=True), url
     assert "act.xlsx" in client.get("/finance/report/%d" % kept["id"]).get_data(as_text=True)
