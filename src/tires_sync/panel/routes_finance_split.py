@@ -8,7 +8,7 @@ import json
 
 from flask import Response, abort, flash, redirect, render_template, request, session
 
-from .. import finance, finance_split as fs
+from .. import finance, finance_split as fs, form_once
 from .common import author, get_conn, login_required
 from .routes_finance import _names, _period, _staff, _who
 from .routes_finance_file import BODY_MAX
@@ -201,9 +201,12 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form.get(form_once.FIELD), local_iso())
             fs.add_adjust(conn, form.get("day"), form.get("account"), form.get("amount"), form.get("reason"), form.get("period_id"),
                           local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            return _fail(err)
         except finance.FinanceError as err:
             return _fail(err)
         flash("Корректировка записана (видна в журнале).")
@@ -347,9 +350,13 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form.get(form_once.FIELD), local_iso())
             fs.add_advance(conn, form.get("day"), form.get("giver"), form.get("holder"), form.get("amount"), form.get("comment"),
                            local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            flash(str(err))
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))

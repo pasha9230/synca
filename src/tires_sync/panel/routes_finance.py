@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from flask import abort, current_app, flash, redirect, render_template, request
 
-from .. import finance
+from .. import finance, form_once
 from ..users import person_name
 from .common import author, can_post, current_user, get_conn, login_required
 from .routes_orders import _responsible_options, local_iso
@@ -238,6 +238,7 @@ def register(app) -> None:
         form = request.form
         row_id = form.get("id", "").strip()
         try:
+            form_once.take(conn, form.get(form_once.FIELD), local_iso())
             if row_id:
                 if not row_id.isdigit():
                     abort(400)
@@ -256,6 +257,9 @@ def register(app) -> None:
                                     split_to=form.get("split_to", ""), payer=form.get("payer", ""), wallet=form.get("wallet", ""))
                 text = "Расход записан."
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            return _done(PAGE, str(err))
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
@@ -286,6 +290,7 @@ def register(app) -> None:
         staff = {o["login"] for o in _staff(conn)}
         from .. import orders
         try:
+            form_once.take(conn, form.get(form_once.FIELD), local_iso())
             if row_id:
                 if not row_id.isdigit():
                     abort(400)
@@ -297,6 +302,9 @@ def register(app) -> None:
                                           form.get("comment"), local_iso(), author(), staff, _names(conn))
                 text = "Записано: получено на карту."
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            return _done(CARD_NOW, str(err))
         except (finance.FinanceError, orders.OrderError) as err:
             conn.rollback()
             flash(str(err))

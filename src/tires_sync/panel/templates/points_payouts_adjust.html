@@ -13,7 +13,7 @@
 {% if plan.points|length > 1 %}<tr class="strong"><td>Итого</td>{% if plan.pieces %}<td></td>{% endif %}<td>{{ "+" if plan.total > 0 else "−" }}{{ plan.total|abs|money }}</td><td>{{ plan.points|sum(attribute="before")|money }}</td><td>{{ plan.points|sum(attribute="after")|money }}</td></tr>{% endif %}
 </tbody></table></div>
 <div class="card-body" style="border-top:1px solid var(--gray-200)"><p class="sub">Каждой точке запишется своя строка корректировки с этой датой и причиной. Точка увидит её в «Доходе». Отменить можно во вкладке «Корректировки» → «Отменить корректировку».</p>
-<form method="post" action="/points/payouts/adjust" class="row" style="gap:var(--s-3);flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="1">
+<form method="post" action="/points/payouts/adjust" class="row" style="gap:var(--s-3);flex-wrap:wrap" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ once_field() }}<input type="hidden" name="confirm" value="1">
 {% for p in fields.points %}<input type="hidden" name="points" value="{{ p }}">{% endfor %}{% for k in ("mode", "how", "amount", "pieces", "day", "period_from", "period_to", "reason_kind", "reason") %}<input type="hidden" name="{{ k }}" value="{{ plan.day if k == 'day' else fields[k] }}">{% endfor %}
 {% for r in plan.points %}<input type="hidden" name="expect_{{ r.point_id }}" value="{{ '%.2f'|format(r.amount) }}">{% endfor %}
 {% if can_post("points_payouts_adjust") %}<button class="btn btn--primary" data-adjust-confirm>Записать: {{ "+" if plan.total > 0 else "−" }}{{ plan.total|abs|money }}</button>{% endif %}

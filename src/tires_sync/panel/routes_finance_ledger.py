@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 
 from flask import Response, abort, flash, redirect, render_template, request, session
 
-from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
+from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs, form_once
 from . import export_view
 from .common import author, current_user, get_conn, login_required
 from .routes_finance import ROLES, _names, _period, _who, recipients_view
@@ -97,6 +97,7 @@ def register(app) -> None:
         form = request.form
         src, row_id = form.get("src", ""), form.get("id", "").strip()
         try:
+            form_once.take(conn, form.get(form_once.FIELD), local_iso())
             file_id = None
             upload = request.files.get("file")
             if upload and upload.filename:
@@ -111,6 +112,9 @@ def register(app) -> None:
                 fl.add(conn, _row(form, file_id), local_iso(), author())
                 text = "Операция записана."
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            text = str(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
@@ -125,14 +129,19 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         try:
+            form_once.take(conn, request.form.get(form_once.FIELD), local_iso())
             count = fl.add_bulk(conn, fl.parse_bulk(conn, request.form.get("rows", "")), local_iso(), author())
             conn.commit()
+            text = "Записано строк: %d." % count
+        except form_once.Repeated as err:
+            conn.rollback()
+            text = str(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
             back = _back(PAGE, request.form)
             return redirect(back + ("&" if "?" in back else "?") + "bulk=1")
-        flash("Записано строк: %d." % count)
+        flash(text)
         return redirect(_back(PAGE, request.form))
 
     @app.route(PAGE + "/delete", methods=["POST"])

@@ -1350,6 +1350,8 @@ CREATE TABLE IF NOT EXISTS delivery_money (
     amount REAL NOT NULL, way TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS delivery_press (token TEXT PRIMARY KEY, at TEXT NOT NULL);
+-- form_press: the keys of the money forms already written (form_once): the same form sent twice writes once; kept for 7 days.
+CREATE TABLE IF NOT EXISTS form_press (token TEXT PRIMARY KEY, at TEXT NOT NULL);
 """
 
 

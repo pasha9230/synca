@@ -16,7 +16,7 @@ import json
 from datetime import date, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import order_report, orders, store
+from . import form_once, order_report, orders, store
 
 LEDGER_FROM = "2026-10-23"           # the first day the ledger keeps: the points were settled up to 2026-10-22 (the owner 2026-11-26)
 STATUSES = {"unpaid": "Не рассчитан", "paid": "Рассчитан", "extra": "Доплата", "over": "Переплата / к удержанию", "cash": "Снято с кассы"}
@@ -611,7 +611,8 @@ def adjust_plan(conn, point_ids: Iterable[int], mode: str, amount: Optional[floa
 
 
 def adjust_many(conn, point_ids: Iterable[int], mode: str, amount: Optional[float], pieces: Optional[int], day: str, reason: str,
-                now: str, author: str, expect: Optional[Dict[int, float]], today: Optional[str] = None) -> dict:
+                now: str, author: str, expect: Optional[Dict[int, float]], today: Optional[str] = None,
+                once: str = "") -> dict:
     """«Записать» of the preview: one correction a point (adjust: its item «adj:<id>», the audit), the sums counted again here; `expect`
     (point → the signed sum the person saw) is required — another sum now refuses it all. One write (BEGIN IMMEDIATE): all the points or
     none. Returns {ids, count, total}."""
@@ -622,6 +623,7 @@ def adjust_many(conn, point_ids: Iterable[int], mode: str, amount: Optional[floa
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        form_once.take(conn, once, now)
         plan = adjust_plan(conn, point_ids, mode, amount, pieces, day, reason, today)
         if {int(k): round(float(v), 2) for k, v in expect.items()} != {r["point_id"]: r["amount"] for r in plan["points"]}:
             raise PayoutError("Суммы изменились (ставка или точки): проверьте и подтвердите ещё раз.")

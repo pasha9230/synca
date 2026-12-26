@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import order_report, point_cash, point_payouts
+from .. import form_once, order_report, point_cash, point_payouts
 from .common import author, get_conn, login_required
 from .routes_orders import local_iso
 
@@ -462,8 +462,12 @@ def register(app) -> None:
         try:
             plan_in = _adjust_input(fields)
             done = point_payouts.adjust_many(conn, plan_in["points"], plan_in["mode"], plan_in["amount"], plan_in["pieces"], plan_in["day"],
-                                             plan_in["reason"], local_iso(), author(), expect, today=today)
+                                             plan_in["reason"], local_iso(), author(), expect, today=today,
+                                             once=request.form.get(form_once.FIELD, ""))
             conn.commit()
+        except form_once.Repeated as err:
+            flash(str(err))
+            return redirect(PAGE + "?tab=adjust")
         except point_payouts.PayoutError as err:
             conn.rollback()
             flash(str(err))
