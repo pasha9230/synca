@@ -123,7 +123,8 @@ def set_support_phone(conn, phone, now: str, author: str) -> str:
 
 def is_client(conn, login: str) -> bool:
     login = users.normalize(login)
-    return users.exists(conn, login) and users.get_role(conn, login)["role"] == "client"
+    return users.exists(conn, login) and users.get_role(conn, login)["role"] == "client" \
+        and not conn.execute("SELECT 1 FROM b2b_member WHERE login = ?", (login,)).fetchone()     # a person of a company (b2b_groups) is no client
 
 
 def _need_client(conn, login: str) -> str:

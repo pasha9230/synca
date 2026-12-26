@@ -395,8 +395,8 @@ for _section, _endpoints in {
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
              "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
              "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
-             "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",
-             "shop_company_page", "shop_point_switch"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)                                 # «Диски» (b2b_wheels, 2026-12-17)
+             "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",                                  # «Диски» (b2b_wheels, 2026-12-17)
+             "shop_company_page", "shop_point_switch"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section

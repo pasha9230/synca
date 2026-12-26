@@ -120,6 +120,7 @@ def test_a_switched_off_point_or_person_cannot_sign_in_and_the_point_keeps_its_p
     b2b.set_status(conn, "buyer", "off", NOW, "owner")
     r = alfa.get("/shop")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
+    assert users.verify(conn, "m-alfa", PASSWORD) is None                            # its sign-in is refused at once
     boss = as_user(app, conn, "boss")
     assert "Точка Альфа" not in page(boss) and "Точка Бета" in page(boss)              # the owner: the points switched on only
     b2b.set_status(conn, "buyer", "active", NOW, "owner")
@@ -151,6 +152,10 @@ def test_the_people_are_no_clients_of_their_own(tmp_path):
     from tires_sync import b2b_kpi, users_admin
     assert {c["login"] for c in b2b_kpi.clients(conn)} == {"buyer", "beta"}
     assert not {"m-alfa", "m-beta", "boss"} & {u["login"] for u in users_admin.people(conn, NOW)}
+    assert not b2b.is_client(conn, "m-alfa")
+    owner = app.test_client()
+    login(owner)
+    assert owner.get("/b2b/c/m-alfa").status_code == 404                              # no card, no money on a person's login
 
 
 # ---- the office ----------------------------------------------------------------------------------------------------------------

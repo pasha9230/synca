@@ -220,8 +220,8 @@ def save_company(conn, company_id, form, now: str, author: str) -> bool:
 def remove_company(conn, company_id, now: str, author: str) -> None:
     """Only an empty company (no point, no person): its row and journal stay (removed_at)."""
     comp = _need_company(conn, company_id)
-    if point_logins(conn, comp["id"]) or members(conn, comp["id"]):
-        raise GroupError("Удалить можно только пустую компанию: сначала уберите из неё точки и пользователей.")
+    if point_logins(conn, comp["id"]) or any(m["active"] for m in members(conn, comp["id"])):
+        raise GroupError("Удалить можно только компанию без точек и без включённых пользователей: сначала уберите точки и отключите пользователей.")
 
     def work():
         conn.execute("UPDATE b2b_company SET removed_at = ?, updated_at = ?, updated_by = ? WHERE id = ?", (now, now, author, comp["id"]))

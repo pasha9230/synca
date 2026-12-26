@@ -65,7 +65,7 @@
 {% set v = form %}{% set ef = error_field %}{% include "_b2b_company_fields.html" %}
 <div class="row"><button class="btn btn--primary">Сохранить</button></div>
 {% if rw %}</form>{% else %}</fieldset>{% endif %}
-{% if rw and not points and not people %}<form method="post" action="/b2b/company/{{ comp.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить пустую компанию</button></form>{% endif %}
+{% if rw and not points and not (people|selectattr("active")|list) %}<form method="post" action="/b2b/company/{{ comp.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Удалить пустую компанию</button></form>{% endif %}
 </div></section>
 
 <section class="card" style="margin-top:var(--s-4)" id="journal"><div class="card-head"><h3>История</h3></div><div class="card-body">
