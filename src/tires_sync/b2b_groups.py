@@ -542,8 +542,10 @@ def invite_setup(conn, form, now: str, author: str) -> str:
     company_id = None
     if choice == "new":
         same = next((c for c in companies(conn) if c["name"].casefold() == _text(form.get("inv_company_name"), TEXT_MAX["name"]).casefold()), None)
-        if same:                                       # sent again after a refusal: the company made the first time, not a second one
-            choice = str(same["id"])
+        if same and same["created_by"] == author and not point_logins(conn, same["id"]):
+            choice = str(same["id"])                   # sent again after a refusal: the empty company this person just made, not a second one
+        elif same:                                     # another firm of the same name: never put a new point into it silently
+            raise GroupError("Компания «%s» уже есть: выберите её в списке «Компания» или назовите новую иначе." % same["name"], "inv_company_name")
     if choice == "new":
         if role != AS_POINT:
             raise GroupError("У новой компании ещё нет точек: приглашённый станет её первой точкой. Владельца и пользователей добавьте потом.", "inv_as")

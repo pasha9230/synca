@@ -70,6 +70,9 @@ def register(app) -> None:
     @app.route("/shop/wheels/cart/add", methods=["POST"])
     def shop_wheels_cart_add():
         conn, login = get_conn(), current_user()["login"]
+        from .. import b2b_methods
+        if not b2b_methods.may_order(conn, login):          # «Заказывает у нас» off: «Свяжитесь с менеджером» (routes_shop)
+            return redirect("/shop/cart")
         back = safe_path(request.form.get("next", "")) if str(request.form.get("next", "")).startswith("/shop/wheels") else ""
         item = _by_token(app, _wheels(app, conn, login), request.form.get("key", ""))
         if item is None:

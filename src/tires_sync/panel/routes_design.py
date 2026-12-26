@@ -90,8 +90,9 @@ def work_as_choices(q: str = "") -> dict:
     if out["b2b"]:
         found = acting_people(conn, "client")
         names = {c["id"]: c["name"] for c in b2b_groups.companies(conn)}
+        of = b2b_groups.companies_of(conn)
         for c in found:                                  # a point of a company: «Компания › точка», the company's points side by side
-            cid = b2b_groups.company_of(conn, c["login"])
+            cid = of.get(c["login"])
             c["company"] = names.get(cid, "") if cid else ""
         found = sorted(found, key=lambda c: ((c["company"] or c["name"]).casefold(), c["company"] == "", c["name"].casefold()))
         for c in found:

@@ -340,6 +340,8 @@ def test_a_refused_invitation_sent_again_makes_no_second_company_and_a_deleted_p
     ok = dict(bad, inv_as="point")
     assert owner.post("/users/invite", data=ok).status_code == 302 and owner.post("/users/invite", data=ok).status_code == 302
     assert [c["name"] for c in groups.companies(conn)].count("Сеть Повтор") == 1
+    clash = dict(ok, inv_company_name="сеть тест")                                                # another firm of that name (any case)
+    assert owner.post("/users/invite", data=clash).status_code == 400 and groups.point_logins(conn, cid) == ["buyer", "beta"]
     # beta's person deleted: the point may leave the company (the deleted one is not counted)
     groups.remove_member(conn, cid, "m-beta", NOW, "owner")
     assert groups.leave(conn, "beta", NOW, "owner") and groups.company_of(conn, "beta") is None
