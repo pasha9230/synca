@@ -135,7 +135,7 @@ def test_a_failing_alert_never_breaks_the_sign_in_page(tmp_path, monkeypatch):
     client = make_app(tmp_path, TRUST_PROXY=1).test_client()
     tok = csrf_of(client)
     codes = {sign(client, tok, "bad", address="10.1.%d.%d" % (n // 4, n % 4)).status_code for n in range(common.LOGIN_ALERT_FAILURES + 2)}
-    assert codes == {401}
+    assert codes == {401, 429}                               # past 10 of one login: turned away (2026-12-26), never a 500
 
 
 def test_opening_a_wrong_invitation_link_counts_nothing_only_sending_its_form_does(tmp_path):

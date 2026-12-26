@@ -185,6 +185,7 @@ def test_a_late_task_of_the_chat_shows_on_the_folded_button(w):
     assert "Задачи (1)" in w["owner"].get("/chats/%d" % w["chat"]).get_data(as_text=True)
     assert late not in w["owner"].get("/chats/%d" % w["chat"]).get_data(as_text=True)
     w["app"].config["NOW"] = lambda: datetime(2026, 12, 1, 12, 0, 0)
+    login(w["owner"])                                       # days later: a sign-in without an action is over (login_policy)
     assert late in w["owner"].get("/chats/%d" % w["chat"]).get_data(as_text=True)
 
 

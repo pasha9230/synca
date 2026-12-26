@@ -377,4 +377,4 @@ def test_a_busy_journal_never_costs_the_alert_message(tmp_path, monkeypatch):
     client = make_app(tmp_path, TRUST_PROXY=1).test_client()
     tok = csrf_of(client)
     codes = {guess(client, tok, n) for n in range(common.LOGIN_ALERT_FAILURES + 2)}
-    assert codes == {401} and len(said) == 1
+    assert codes == {401, 429} and len(said) == 1             # past 10 of one login: turned away (2026-12-26)

@@ -288,11 +288,11 @@ def register(app) -> None:
                                names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn),
                                policy=login_policy.get(conn, app.config), fields=login_policy.FIELDS, changes=login_policy.history(conn))
 
-    @app.route("/users/security/<any(idle, limits):group>", methods=["POST"])
-    def users_security_save(group):
-        """«Сколько держать вход открытым» (idle) and «Неверные пароли» (limits) of «Безопасность и входы» (login_policy)."""
+    @app.route("/users/security/save", methods=["POST"])
+    def users_security_save():
+        """«Сколько держать вход открытым» and «Неверные пароли» of «Безопасность и входы»: `group` (login_policy.GROUPS)."""
         try:
-            changed = login_policy.save(get_conn(), group, request.form, now_iso(), author(), app.config)
+            changed = login_policy.save(get_conn(), request.form.get("group", ""), request.form, now_iso(), author(), app.config)
             flash("Сохранено." if changed else "Изменений нет: настройки уже такие.", "ok")
         except login_policy.PolicyError as err:
             flash(str(err), "error")

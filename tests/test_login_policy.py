@@ -199,7 +199,7 @@ def test_the_owner_changes_the_term_with_a_journal_and_it_works_at_once(world):
     owner, anna = owner_in(app), sign(app, "anna")[0]
     page = owner.get("/users/security").get_data(as_text=True)
     assert "Сколько держать вход открытым" in page and "Если человек не открывал панель столько дней, она попросит войти снова" in page
-    saved = post(owner, "/users/security/idle", token_of(owner), days="2")
+    saved = post(owner, "/users/security/save", token_of(owner), group="idle", days="2")
     assert saved.status_code == 302 and saved.headers["Location"].endswith("/users/security")
     page = owner.get("/users/security").get_data(as_text=True)
     assert 'name="days" required min="1" max="90" value="2"' in page and "Вход открыт без действий, дней: 7 → 2" in page
@@ -211,13 +211,13 @@ def test_the_owner_changes_the_term_with_a_journal_and_it_works_at_once(world):
     assert "прошло 2 дня без действий" in anna.get("/login").get_data(as_text=True)
 
 
-@pytest.mark.parametrize("group, data", [("idle", {"days": "0"}), ("idle", {"days": "91"}), ("idle", {"days": "семь"}), ("idle", {}),
+@pytest.mark.parametrize("group, data", [("idle", {"days": "0"}), ("idle", {"days": "91"}), ("idle", {"days": "семь"}), ("idle", {}), ("other", {"days": "9"}),
                                          ("limits", {"pair": "12", "login": "10", "address": "20", "minutes": "15"}),
                                          ("limits", {"pair": "5", "login": "10", "address": "20", "minutes": "0"})])
 def test_a_bad_number_changes_nothing(world, group, data):
     app, conn, _clock = world
     owner = owner_in(app)
-    post(owner, "/users/security/" + group, token_of(owner), **data)
+    post(owner, "/users/security/save", token_of(owner), group=group, **data)
     assert store.get_state(conn, "login_policy") is None
     assert "flash--err" in owner.get("/users/security").get_data(as_text=True)
 
@@ -227,9 +227,9 @@ def test_only_the_owner_changes_them(world, role):
     app, conn, _clock = world
     users.add_user(conn, "vera", PASSWORD, "2026-10-07T10:00:00", role=role)
     client, _page = sign(app, "vera")
-    assert post(client, "/users/security/idle", token_of(client), days="30").status_code == 403
+    assert post(client, "/users/security/save", token_of(client), group="idle", days="30").status_code == 403
     page = client.get("/users/security")
-    assert page.status_code in (200, 403) and "/users/security/idle" not in page.get_data(as_text=True)
+    assert page.status_code in (200, 403) and "/users/security/save" not in page.get_data(as_text=True)
 
 
 # ---- wrong passwords ---------------------------------------------------------------------------------------------------------------------
@@ -290,7 +290,7 @@ def test_the_answer_does_not_tell_whether_the_login_exists(world):
 def test_the_limits_come_from_the_settings(world):
     app, _conn, _clock = world
     owner = owner_in(app)
-    post(owner, "/users/security/limits", token_of(owner), pair="3", login="4", address="6", minutes="30")
+    post(owner, "/users/security/save", token_of(owner), group="limits", pair="3", login="4", address="6", minutes="30")
     for _ in range(3):
         assert sign(app, "anna", "неверный-пароль")[1].status_code == 401
     assert sign(app, "anna")[1].status_code == 429
