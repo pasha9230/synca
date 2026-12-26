@@ -3,7 +3,7 @@
    A new section = one line of `items`: href, icon, label, the prefixes that make it current, `bar` (on the phone's bar), `count`, `tour`. #}
 {% set p = request.path %}
 {% set items = [
-  {"href": "/shop", "icon": "tire", "label": "Каталог", "exact": True, "bar": True, "tour": "nav-catalog"},
+  {"href": "/shop", "icon": "tire", "label": "Каталог", "exact": True, "bar": True, "tour": "nav-catalog"}] + (shop_nav_front if shop_nav_front is defined else []) + [
   {"href": "/shop/cart", "icon": "cart", "label": "Корзина", "bar": True, "count": cart_count, "tour": "cart"},
   {"href": "/shop/orders", "icon": "clipboard", "label": "Мои заказы", "bar": True, "count": orders_count, "count_title": "Заказы в работе"},
   {"href": "/shop/shares", "icon": "send", "label": "Мои подборки", "also": ("/shop/share/",), "tour": "shares"},

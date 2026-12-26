@@ -350,3 +350,74 @@ def test_a_refused_invitation_sent_again_makes_no_second_company_and_a_deleted_p
     assert post(partner, "/b2b/company/%d/restore" % cid, "tok").status_code == 403
     assert post(as_user(app, conn, "boss"), "/b2b/company/%d/members/m-alfa/remove" % cid, "tok").status_code in (302, 403)
     assert groups.member(conn, "m-alfa") and not __import__("tires_sync.users_admin", fromlist=["x"]).deleted_at(conn, "m-alfa")
+
+
+# ---- the client's panel: each way of work gives its section, «Работать как» (the owner 2026-12-26) ------------------------------
+
+def test_hands_on_gives_the_section_right_after_the_catalog_and_the_button_under_the_header(tmp_path):
+    from tires_sync import b2b_methods
+    app, buyer, conn, cid = company(tmp_path)
+    b2b.create(conn, {"login": "ref1", "password": "другой-пароль-6", "name": "Передающий"}, NOW, "owner")
+    client = as_user(app, conn, "ref1")
+    html = page(client, "/shop")
+    assert "/shop/refer" not in html and client.get("/shop/refer").status_code == 404
+    b2b_methods.save(conn, "ref1", {"hands": "1", "issues": "1"}, NOW[:10], NOW, "owner")       # «B2B → Программы» stay off
+    html = page(client, "/shop")
+    nav = html[html.index('class="shop-nav"'):]
+    pos = [nav.index('href="%s"' % h) for h in ("/shop", "/shop/issue", "/shop/refer", "/shop/cart")]
+    assert pos == sorted(pos)                                                                     # Каталог, Выдача, Передать, Корзина
+    assert "data-refer-bar" in html and "data-refer-bar" not in page(client, "/shop/refer")
+    r = client.post("/shop/profile", data={"csrf": "tok", "part": "referral", "back": "/shop/refer", "name": "Пётр", "phone": "+79001112244",
+                                           "need": "зима R16"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/shop/refer")
+    assert "Пётр" in page(client, "/shop/refer")
+
+
+def test_work_as_shows_our_points_only_and_the_b2b_clients_by_company(tmp_path):
+    from tires_sync import b2b_methods, order_points
+    app, buyer, conn, cid = company(tmp_path)
+    b2b_methods.save(conn, "beta", {"issues": "1"}, NOW[:10], NOW, "owner")                      # its point «B2B: Точка Бета»
+    partner_point = b2b_methods.point_of(conn, "beta")
+    owner = app.test_client()
+    login(owner)
+    html = page(owner, "/work-as")
+    points_part = html[html.index("Наши точки"):html.index("Как B2B")]
+    assert "B2B:" not in points_part and 'value="%d"' % partner_point not in points_part
+    assert "Сеть Тест › Точка Альфа" in html and "Сеть Тест › Точка Бета" in html
+    assert order_points.get_point(conn, partner_point)                                             # the point itself stays: only the list
+
+
+def test_the_manager_and_his_phone_are_set_in_the_card(tmp_path):
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    users.add_user(conn, "manager2", PASSWORD, NOW, role="partner", display_name="Ирина")
+    html = page(owner, "/b2b/c/beta")
+    assert 'name="manager_phone"' in html and 'value="manager2"' in html                          # any active person of the office
+    r = post(owner, "/b2b/c/beta", tok, name="Точка Бета", manager="manager2", manager_phone="+7 900 111-22-33")
+    assert r.status_code == 302, re.findall(r'flash-text">([^<]+)', r.get_data(as_text=True))
+    contact = b2b.manager_contact(conn, "beta")
+    assert contact["phone"].endswith("9001112233") and contact["href"] and contact["name"] == "Ирина"
+    assert post(owner, "/b2b/c/beta", tok, name="Точка Бета", manager_phone="12").status_code == 400
+
+
+def test_orders_off_turns_the_cart_into_call_your_manager_and_prices_stay(tmp_path):
+    from tires_sync import b2b_methods
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    assert b2b_methods.may_order(conn, "buyer")                                                  # on for everyone by default
+    before = page(buyer, "/shop")
+    assert 'name="orders" value="1" checked' in page(owner, "/b2b/c/buyer")
+    assert post(owner, "/b2b/c/buyer/methods", tok, orders_shown="1").status_code == 302
+    assert not b2b_methods.may_order(conn, "buyer")
+    groups_sum = conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0]
+    html = page(buyer, "/shop/cart")
+    assert "data-contact-manager" in html and "Свяжитесь с менеджером" in html
+    assert buyer.post("/shop/checkout", data={"csrf": "tok", "way": "delivery"}).headers["Location"].endswith("/shop/cart")
+    assert conn.execute("SELECT COUNT(*) FROM order_card").fetchone()[0] == groups_sum
+    m_alfa = as_user(app, conn, "m-alfa")                                                         # its point's switch
+    assert "data-contact-manager" in page(m_alfa, "/shop/cart")
+    assert re.findall(r"\d[\d\s]*₽", page(buyer, "/shop")) == re.findall(r"\d[\d\s]*₽", before)  # the prices did not move
+    assert post(owner, "/b2b/c/buyer/methods", tok, orders_shown="1", orders="1").status_code == 302 and b2b_methods.may_order(conn, "buyer")
+    assert "«Заказывает у нас» выключено" in page(owner, "/b2b/c/buyer/journal")

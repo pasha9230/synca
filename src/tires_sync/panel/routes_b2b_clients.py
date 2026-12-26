@@ -427,7 +427,8 @@ def register(app) -> None:
         today = local_iso()[:10]
         from .. import b2b_cash
         state = methods.state(conn, login, today)
-        return render_template("b2b_client.html", methods=state, method_list=methods.METHODS,
+        return render_template("b2b_client.html", methods=state, method_list=methods.METHODS, orders_switch=methods.ORDERS,
+                               may_order=methods.may_order(conn, login),
                                partner_cash=b2b_cash.owed_of(conn, login) if state["point_id"] else None,
                                prices=methods.prices(conn, login, today), form=form or card,
                                limit=money.limit_of(conn, login, today[:7]), credit=money.settings(conn), tiers=program.settings(conn)["tiers"], error_field=error_field, staff=b2b.staff(conn), names=_names(conn),

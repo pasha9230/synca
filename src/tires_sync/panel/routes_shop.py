@@ -523,9 +523,20 @@ def register(app) -> None:
         cc.save_columns(conn, login, request.form.getlist("show"), now().isoformat(timespec="seconds"))
         return redirect(_back_to_catalog() or "/shop")
 
+    def _no_orders(conn, login: str) -> bool:
+        """«Заказывает у нас» off in the client's card (b2b_methods.may_order): the cart leads to «Свяжитесь с менеджером»."""
+        from .. import b2b_methods
+        return not b2b_methods.may_order(conn, login)
+
+    def _contact_page(conn, login: str):
+        from .. import b2b_clients
+        return _page("shop_contact.html", conn, login, contact=b2b_clients.manager_contact(conn, login))
+
     @app.route("/shop/cart/add", methods=["POST"])
     def shop_cart_add():
         conn, login = get_conn(), current_user()["login"]
+        if _no_orders(conn, login):
+            return redirect("/shop/cart")
         view = _offers(app, conn)
         gid = _goods_of(view, request.form.get("key", ""))
         found = _visible(app, conn, [view.offers[gid]], login) if gid is not None else []
@@ -543,6 +554,8 @@ def register(app) -> None:
     @app.route("/shop/cart")
     def shop_cart_page():
         conn, login = get_conn(), current_user()["login"]
+        if _no_orders(conn, login):
+            return _contact_page(conn, login)
         return _page("shop_cart.html", conn, login, **_cart_view(app, conn, login), **(_cart_new(conn, login) if ui_new() else {}))
 
     @app.route("/shop/cart/set", methods=["POST"])
@@ -572,6 +585,8 @@ def register(app) -> None:
     @app.route("/shop/checkout", methods=["POST"])
     def shop_checkout():
         conn, login = get_conn(), current_user()["login"]
+        if _no_orders(conn, login):
+            return redirect("/shop/cart")
         f = request.form
         view = _cart_view(app, conn, login)
         if not view["lines"]:                                    # a second press after the order: it is there, not an error
@@ -730,7 +745,7 @@ def register(app) -> None:
                 flash("Клиент передан (передача №%d): менеджер свяжется с ним." % rid, "ok")
             except b2b_referral.ReferralError as err:
                 flash(str(err), "error")
-            return redirect("/shop/profile#referral")
+            return redirect("/shop/refer" if f.get("back") == "/shop/refer" else "/shop/profile#referral")
         if ui_new():
             return _profile_new(conn, login, f)
         try:

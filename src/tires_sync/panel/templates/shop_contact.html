@@ -1,0 +1,13 @@
+{# «Заказывает у нас» off (b2b_methods.may_order, the owner 2026-12-26): instead of the cart — whom to call. No order is made here. #}
+{% extends "shop_base.html" %}
+{% block title %}Свяжитесь с менеджером{% endblock %}
+{% block content %}
+<h1 class="shop-h1">Свяжитесь с менеджером</h1>
+<section class="card card-body stack" data-contact-manager>
+<p style="margin:0">Заказы оформляет ваш менеджер: позвоните или напишите ему — он подберёт шины и оформит заказ.</p>
+{% if contact.name %}<p style="margin:0">Менеджер: <b>{{ contact.name }}</b></p>{% endif %}
+{% if contact.phone %}<p style="margin:0">Телефон: <a class="btn btn--primary" href="{{ contact.href }}" data-contact-phone>{{ contact.phone }}</a></p>
+{% else %}<p class="muted" style="margin:0">Телефон менеджера ещё не указан: напишите в «Чат с офисом».</p>{% endif %}
+<p style="margin:0"><a href="/shop">← В каталог</a></p>
+</section>
+{% endblock %}

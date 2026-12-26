@@ -560,7 +560,7 @@ def _split_text(d: dict) -> str:
 
 
 B2B_FIELDS = {"name": "название", "kind": "тип", "legal_name": "юр. название", "inn": "ИНН", "legal_address": "юр. адрес", "phone": "телефон",
-              "manager": "ответственный", "level_id": "уровень", "source": "источник", "tags": "теги", "notes": "заметки",
+              "manager": "ответственный", "manager_phone": "телефон менеджера", "level_id": "уровень", "source": "источник", "tags": "теги", "notes": "заметки",
               "started_on": "начало работы"}
 
 
@@ -788,6 +788,7 @@ _MORE_TEXTS = {
     "b2b_member_on": lambda d: "Компания %s: пользователю %s возвращён вход" % (_q(d.get("name")), _q(d.get("member"))),
     "b2b_member_password": lambda d: "Компания %s: пользователю %s выдан новый пароль" % (_q(d.get("name")), _q(d.get("member"))),
     "b2b_member_removed": lambda d: "Компания %s: пользователь %s удалён (30 дней можно восстановить)" % (_q(d.get("name")), _q(d.get("member"))),
+    "b2b_orders_switch": lambda d: "Клиент %s: «Заказывает у нас» %s" % (_q(d.get("login")), "включено" if d.get("on") else "выключено — вместо корзины «Свяжитесь с менеджером»"),
     "b2b_company_restored": lambda d: "Компания %s возвращена" % _q(d.get("name")),
     "b2b_invite_applied": lambda d: "Клиент %s принял приглашение: %s" % (_q(d.get("login")), d.get("words") or "без компании и направлений"),
     "b2b_invite_unfinished": lambda d: "Клиент %s принял приглашение, но не всё встало: %s" % (_q(d.get("login")), "; ".join(d.get("problems") or [])),

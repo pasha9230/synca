@@ -40,14 +40,23 @@ def income_tabs(conn, login: str) -> dict:
     return out
 
 
+def nav_front(conn, login: str) -> list:
+    """The sections of the ways of work, right after «Каталог» (the owner 2026-12-26): «Выдача» («Пункт B2B-партнёра») and «Передать
+    клиента» («Передаёт клиентов») — each switch of the card gives its section at once."""
+    items = []
+    if b2b_methods.issues(conn, login):
+        items.append({"href": "/shop/issue", "icon": "box-down", "label": "Выдача", "tour": "issue"})
+    if b2b_referral.may_hand(conn, login):
+        items.append({"href": "/shop/refer", "icon": "send", "label": "Передать клиента", "tour": "refer"})
+    return items
+
+
 def nav_extra(conn, login: str) -> list:
-    """The items of the client's menu (_shop_nav.html `shop_nav_extra`): «Выдача» and «Доход» when they are on."""
+    """The items at the end of the client's menu (_shop_nav.html `shop_nav_extra`): «Диски» and «Доход» when they are on."""
     items = []
     from .. import b2b_wheels
     if b2b_wheels.on(conn):                                  # «Диски» (2026-12-17): the cell of «Категории товаров» on
         items.append({"href": "/shop/wheels", "icon": "tire", "label": "Диски", "tour": "wheels"})
-    if b2b_methods.issues(conn, login):
-        items.append({"href": "/shop/issue", "icon": "box-down", "label": "Выдача", "tour": "issue"})
     if income_tabs(conn, login):
         items.append({"href": "/shop/income", "icon": "chart", "label": "Доход", "tour": "income"})
     return items
@@ -123,10 +132,24 @@ def register(app) -> None:
             user = current_user()
             if not user or user.get("role") != "client":
                 return {}
-            return {"shop_nav_extra": nav_extra(get_conn(), user["login"])}
+            conn = get_conn()
+            front = nav_front(conn, user["login"])
+            return {"shop_nav_extra": nav_extra(conn, user["login"]), "shop_nav_front": front,
+                    "shop_may_refer": any(it["href"] == "/shop/refer" for it in front)}
         except Exception:                                    # noqa: BLE001 - a menu item never breaks a page
             current_app.logger.exception("the client's menu items")
             return {}
+
+    @app.route("/shop/refer")
+    def shop_refer_page():
+        """«Передать клиента» (the owner 2026-12-26): its own section — the form, the client's handoffs and its bonuses. The form is the one
+        of «Личный кабинет» (routes_shop.shop_profile_save, part «referral»), back here."""
+        conn, login = get_conn(), current_user()["login"]
+        handed = b2b_referral.listing(conn, login=login, limit=30)
+        may = b2b_referral.may_hand(conn, login)
+        if not may and not handed:
+            abort(404)
+        return _page("shop_refer.html", conn, login, referral={"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)})
 
     @app.route("/shop/issue")
     def shop_issue_page():

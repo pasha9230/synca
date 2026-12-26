@@ -21,6 +21,7 @@
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти">{{ icon("logout") }}<span class="sr-only">Выйти</span></button></form>{% endif %}</div></div>
 </header>
 {% if me.b2b_group %}{% include "_shop_b2b_bar.html" %}{% endif %}
+{% if shop_may_refer is defined and shop_may_refer and request.path != "/shop/refer" %}<div class="shop-refer-bar" data-refer-bar style="display:flex;justify-content:flex-end;padding:var(--s-2) var(--s-4)"><a class="btn btn--primary btn--sm" href="/shop/refer" data-refer-open>Передать клиента</a></div>{% endif %}
 <div class="shop-app">
 <aside class="sidebar shop-menu">{% include "_shop_nav.html" %}</aside>{# the sections: on the left like a point's, on a phone at the bottom (the owner 2026-12-10) #}
 <main class="main"><div class="page">
