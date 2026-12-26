@@ -202,7 +202,10 @@ def people(conn, now: str) -> List[dict]:
     gone = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT login, deleted_at, deleted_by FROM panel_user_role WHERE deleted_at != ''")}
     idle_since = _since(now, days=IDLE_DAYS)
     out = []
+    company_people = frozenset(r[0] for r in conn.execute("SELECT login FROM b2b_member"))    # kept in «B2B → Компании» (b2b_groups)
     for row in users.list_users(conn):
+        if row["login"] in company_people:
+            continue
         last = seen.get(row["login"])
         row = dict(row, deleted_at=gone.get(row["login"], ("", ""))[0], deleted_by=gone.get(row["login"], ("", ""))[1], last=last,
                    kind=row["role"] if row["role"] in ("point", "client", "driver") else "staff",

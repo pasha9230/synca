@@ -15,7 +15,7 @@ from . import export_view
 from .common import author, can, can_post, get_conn, now_iso, once_answer
 from .texts import audit_text
 
-SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
+SECTION_TABS = (("clients", "Клиенты", "/b2b"), ("companies", "Компании", "/b2b/companies"), ("requests", "Заявки", "/b2b/requests"), ("terms", "Условия", "/b2b/terms"),
                 ("programs", "Программы (KPI)", "/b2b/programs"), ("referrals", "Передачи", "/b2b/referrals"),
                 ("analytics", "Аналитика", "/b2b/analytics"),
                 ("settings", "Настройки", "/b2b/settings"))
@@ -41,7 +41,10 @@ def section_values(conn, section_tab: str) -> dict:
 
 def card_values(conn, login: str, tab: str) -> dict:
     """What the head of a client's card draws (_b2b_client_head.html)."""
+    from .. import b2b_groups
+    cid = b2b_groups.company_of(conn, login)
     return dict(section_values(conn, "clients"), login=login, info=users.get_role(conn, login), card=b2b.info(conn, login), tab=tab,
+                company=b2b_groups.company(conn, cid) if cid else None,
                 tabs=CARD_TABS, card_pending=b2b.pending_count(conn, login), kinds=b2b.KINDS, statuses=b2b.STATUSES)
 
 
@@ -115,6 +118,12 @@ def register(app) -> None:
         from .routes_orders import local_iso
         f = {k: request.args.get(k, "").strip() for k in ("q", "status", "kind", "level", "manager")}
         clients = b2b.list_clients(conn, **f)
+        from .. import b2b_groups                   # «Компания» of a point (b2b_groups, 2026-12-25): the list groups the points under it
+        of = b2b_groups.companies_of(conn)
+        named = {c["id"]: c["name"] for c in b2b_groups.companies(conn)}
+        for c in clients:
+            c["company_id"] = of.get(c["login"])
+            c["company"] = named.get(c["company_id"], "")
         cash = money.figures(conn, [c["login"] for c in clients], local_iso()[:7])     # «Долг», «Лимит», «Баланс» (b2b_money)
         debtors = request.args.get("debt") == "1"
         if debtors:
@@ -148,7 +157,9 @@ def register(app) -> None:
     def b2b_page():
         conn = get_conn()
         clients, cash, f = _b2b_list(conn)
-        return render_template("b2b_clients.html", **_waiting_values(conn, "", "/b2b#waiting"), clients=clients, cash=cash, f=f, filtered=any(f.values()), levels=b2b.levels(conn),
+        from .. import b2b_groups
+        return render_template("b2b_clients.html", **_waiting_values(conn, "", "/b2b#waiting"), clients=clients, cash=cash,
+                               rows=b2b_groups.grouped(clients, conn), f=f, filtered=any(f.values()), levels=b2b.levels(conn),
                                xport=export_view.window(b2b_export.CLIENTS, "/b2b/export"),
                                staff=b2b.staff(conn), names=_names(conn), kinds=b2b.KINDS, statuses=b2b.STATUSES,
                                **section_values(conn, "clients"))
@@ -344,7 +355,10 @@ def register(app) -> None:
 
     def new_page(conn, form, error_field="", made=None, status=200):
         ps, cs = program.settings(conn), money.settings(conn)
+        from .. import b2b_groups
+        company = b2b_groups.company(conn, form.get("company") or request.args.get("company", ""))
         return render_template("b2b_client_new.html", form=form, error_field=error_field, staff=b2b.staff(conn), levels=b2b.levels(conn),
+                               company=company if company and not company["removed_at"] else None,
                                kinds=b2b.KINDS, made=made, today=date.today().isoformat(), tiers=ps["tiers"], first=program.tier_info(ps, ps["first"]),
                                program_on=ps["on"], credit=cs, limit_rows=money.limit_rows(conn, cs), method_list=methods.METHODS, **section_values(conn, "clients")), status
 
@@ -383,6 +397,12 @@ def register(app) -> None:
             current_app.logger.exception("b2b new client: the level, the formats or the limit")
             flash("Клиент %s создан, но формат, уровень или лимит не сохранились — проверьте их в карточке." % made["login"], "error")
             return redirect("/b2b/c/" + made["login"])
+        if request.form.get("company"):             # «+ Новая точка» of a company (b2b_groups): the new client is its point
+            from .. import b2b_groups
+            try:
+                b2b_groups.join(conn, made["login"], request.form.get("company"), now_iso(), author())
+            except b2b_groups.GroupError as err:
+                flash("Клиент %s создан, но в компанию не добавлен: %s" % (made["login"], err), "error")
         lead = request.form.get("lead", "")
         if lead:                                    # the client of a lead: the lead is «Принята», its person a contact
             try:

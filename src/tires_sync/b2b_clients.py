@@ -44,7 +44,8 @@ JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_passw
                    "b2b_money", "b2b_money_undo", "b2b_credit_limit", "client_brand_flag",
                    "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo",
                    "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
-                   "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo")
+                   "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
+                   "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -122,7 +123,8 @@ def set_support_phone(conn, phone, now: str, author: str) -> str:
 
 def is_client(conn, login: str) -> bool:
     login = users.normalize(login)
-    return users.exists(conn, login) and users.get_role(conn, login)["role"] == "client"
+    return users.exists(conn, login) and users.get_role(conn, login)["role"] == "client" \
+        and not conn.execute("SELECT 1 FROM b2b_member WHERE login = ?", (login,)).fetchone()     # a person of a company (b2b_groups) is no client
 
 
 def _need_client(conn, login: str) -> str:
@@ -787,8 +789,11 @@ def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str
     needle = " ".join(str(q or "").split()).casefold()
     digits = re.sub(r"\D", "", needle)
     out = []
+    from . import b2b_groups
+    people_of_companies = b2b_groups.member_logins(conn)      # a person of a company (b2b_groups) is no client of its own
+    company_hits = b2b_groups.search_hit(conn, needle) if needle else set()
     for u in users.list_users(conn):
-        if u["role"] != "client":
+        if u["role"] != "client" or u["login"] in people_of_companies:
             continue
         card = info(conn, u["login"])
         people = contacts(conn, u["login"])
@@ -802,7 +807,7 @@ def list_clients(conn, q: str = "", status: str = "", kind: str = "", level: str
             hay = " ".join([card["name"], card["login"], card["legal_name"], card["inn"], card["tags"], card["source"]]
                            + [c["name"] + " " + c["email"] for c in people]).casefold()
             phones = " ".join([card["phone"]] + [c["phone"] for c in people])
-            if needle not in hay and not (len(digits) >= 4 and digits in re.sub(r"\D", "", phones)):
+            if needle not in hay and not (len(digits) >= 4 and digits in re.sub(r"\D", "", phones)) and u["login"] not in company_hits:
                 continue
         out.append(card)
     order = {"active": 0, "paused": 1, "off": 2}

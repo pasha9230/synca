@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_export.html" import export_button %}
+{# «B2B → Компании» (routes_b2b_groups, the owner 2026-12-25): a company — the owner of two and more points; its points open under it #}
+{% block title %}Компании · B2B · Tires Sync{% endblock %}
+{% block content %}
+{% include "_b2b_head.html" %}
+<section class="card"><div class="card-body stack">
+<p class="small muted" style="margin:0">Компания — владелец нескольких точек шиномонтажа. У каждой точки свой адрес, свои деньги, долг и лимит, уровень, бонусы и заказы. Пользователь точки видит только свою точку, владелец клиента — все точки компании.</p>
+<form method="get" action="/b2b/companies" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
+<label class="field" style="flex:2 1 240px"><span class="label">Поиск</span><input class="input" type="search" name="q" value="{{ q }}" placeholder="компания, ИНН, точка, адрес, телефон, пользователь"></label>
+<button class="btn btn--secondary">Показать</button>{% if q %}<a class="btn btn--link-gray" href="/b2b/companies">Сбросить</a>{% endif %}
+</form>
+<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-3)"><h2 style="margin:0">Компании <span class="muted small">{{ items|length }}</span></h2>
+<div class="row" style="gap:var(--s-2)">{{ export_button(xport, cls="btn btn--secondary btn--sm") }}{% if can_post("b2b_company_create") %}<a class="btn btn--primary btn--sm" href="/b2b/companies/new">+ Новая компания</a>{% endif %}</div></div>
+{% for it in items %}{% set c = it.company %}{% set t = it.money.total %}
+<details class="card" data-company="{{ c.id }}"{% if q %} open{% endif %}><summary class="card-body row" style="justify-content:space-between;gap:var(--s-3);flex-wrap:wrap;cursor:pointer;min-height:44px">
+<span><b>{{ c.name }}</b>{% if c.inn %} <span class="small muted">· ИНН {{ c.inn }}</span>{% endif %}<br><span class="small muted">точек: {{ it.points|length }} · пользователей: {{ it.members|length }}</span></span>
+<span class="small">Долг <b data-total-debt>{{ t.debt|money }}</b> · Лимит {{ t.limit|money }} · Бонусы {{ t.bonus|money }}</span></summary>
+<div class="card-body stack" style="padding-top:0">
+<div class="table-x"><table class="table"><thead><tr><th>Точка</th><th>Адрес</th><th class="num">Долг</th><th class="num">Лимит</th><th class="num">Баланс</th><th class="num">Бонусы</th><th>Статус</th></tr></thead><tbody>
+{% for p in it.points %}{% set r = it.money.rows[p.login] %}<tr data-point="{{ p.login }}"{% if p.status == "off" %} class="muted"{% endif %}><td><a href="/b2b/c/{{ p.login }}"><b>{{ p.name }}</b></a><br><span class="small muted">{{ p.login }}</span></td>
+<td class="small">{{ p.address or "—" }}{% if p.addresses > 1 %} <span class="muted">(+{{ p.addresses - 1 }})</span>{% endif %}</td>
+<td class="num">{{ r.debt|money }}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.balance|money }}</td><td class="num">{{ r.bonus|money }}</td><td class="small">{{ statuses[p.status] }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Точек пока нет.</td></tr>{% endfor %}</tbody></table></div>
+<a class="btn btn--secondary btn--sm" href="/b2b/company/{{ c.id }}" style="align-self:flex-start">Открыть компанию</a></div></details>
+{% else %}<p class="muted" style="margin:0">{% if q %}Ничего не нашлось — <a href="/b2b/companies">сбросить поиск</a>.{% else %}Компаний пока нет{% if can_post("b2b_company_create") %}: «+ Новая компания»{% endif %}.{% endif %}</p>{% endfor %}
+</div></section>
+{% endblock %}

@@ -101,7 +101,7 @@ EXPORT_ENDPOINT: Dict[str, str] = {
     "points_analytics_export": "export_payouts", "analytics_export": "export_analytics", "economics_export": "export_analytics",
     "economics_funnel_export": "export_analytics",
     "ads_analytics_export": "export_ads", "reviews_export_file": "export_reviews", "shop_export_file": "export_shop",
-    "shop_orders_export": "export_shop", "supplier_recipients_export": "export_supplier"}
+    "shop_orders_export": "export_shop", "b2b_companies_export": "export_b2b", "supplier_recipients_export": "export_supplier"}
 
 # the window «Выгрузить» of a page (export_view.window): the section of its export_any.Spec → the function (the first prefix that fits; none overlap)
 SPEC_FN = (("orders", "export_orders"), ("km_", "export_km"), ("catalog", "export_catalog"), ("prices", "export_prices"),
