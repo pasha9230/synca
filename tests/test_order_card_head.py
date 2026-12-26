@@ -27,7 +27,7 @@ def put(w, cid, code):  # noqa: F811
     return stage
 
 
-@pytest.mark.parametrize("code", ["new", "placed", "oth", "done", "cancel"])
+@pytest.mark.parametrize("code", ["new", "placed", "shipped", "oth", "done", "cancel"])
 def test_every_stage_of_the_funnel_is_one_press_of_the_windows_form(w, code):  # noqa: F811
     flag(w, "all")
     cid = w["ids"]["a"]
@@ -35,7 +35,7 @@ def test_every_stage_of_the_funnel_is_one_press_of_the_windows_form(w, code):  #
     now = put(w, cid, code)
     text = html(client_of(w, "owner"), "/orders/%d" % cid)
     part = head(text)
-    flow = [s for s in orders.list_stages(w["conn"]) if s["kind"] in ("open", "won") and s["code"] != "shipped"]      # «Отправлен»: another city only
+    flow = [s for s in orders.list_stages(w["conn"]) if s["kind"] in ("open", "won") and (s["code"] != "shipped" or code == "shipped")]      # «Отправлен»: another city only, or the order is on it
     buttons = stage_buttons(part)
     assert set(buttons) == {s["id"] for s in flow} - {now["id"]}
     for tag in buttons.values():
@@ -62,6 +62,10 @@ def test_a_press_moves_forward_back_and_over_a_stage(w):  # noqa: F811
     flag(w, "all")
     client, cid = client_of(w, "owner"), w["ids"]["a"]
     by_code = {s["code"]: s["id"] for s in orders.list_stages(w["conn"])}
+    client.post("/orders/%d/save" % cid, data={"csrf": csrf(client), "stage_id": str(by_code["moving"])})
+    assert orders.get_card(w["conn"], cid)["stage"]["code"] == "new"                 # no point, no transfer: the server refuses, as before
+    orders.update_card(w["conn"], cid, dict(point_id=str(w["pid"]), transfer_number="26R-1234567"), "2026-10-07T12:00:00", "o")
+    w["conn"].commit()
     for code in ("talk", "moving", "talk", "new"):
         assert by_code[code] in stage_buttons(head(html(client, "/orders/%d" % cid)))
         r = client.post("/orders/%d/save" % cid, data={"csrf": csrf(client), "stage_id": str(by_code[code])})

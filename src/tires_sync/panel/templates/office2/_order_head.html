@@ -6,7 +6,7 @@
 {% import "_order_head_ui.html" as oh with context %}
 {% from "_ui.html" import icon %}
 {% set ro = not can_post("order_save") %}{% set can_delete = can_post("order_delete") %}
-{% set flow = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "-" if c.intercity.on else "shipped")|list %}{# «Отправлен»: an order to another city only #}
+{% set flow = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "-" if c.intercity.on or c.stage.code == "shipped" else "shipped")|list %}{# «Отправлен»: an order to another city only, and one that stands on it (the current stage is always in the strip) #}
 {% set ns = namespace(main=[], side=[]) %}
 {% for s in flow %}{% if s.code in side_stages %}{% set ns.side = ns.side + [s] %}{% else %}{% set ns.main = ns.main + [s] %}{% endif %}{% endfor %}
 {% set side_now = ns.side|selectattr("id", "equalto", c.stage_id)|first %}
