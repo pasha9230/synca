@@ -6,7 +6,7 @@
 {% block title %}Раздел прибыли · Tires Sync{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Финансы<span class="help-q" tabindex="0" data-tip="Раздел прибыли за период: прибыль каналов продаж, все расходы до раздела, доли участников, возмещение расходов и деньги на руках. Видят только администратор и партнёр.">?</span></h1></div></header>
-{% set ftab = "split" %}{% include "_finance_tabs.html" %}
+{% set p_ok, z_ok, b_ok = shows("profit"), shows("purchase"), shows("bonus") %}{% set ftab = "split" %}{% include "_finance_tabs.html" %}
 <nav class="tabs" data-split-tabs>
 <a href="/finance/split?from={{ start }}&to={{ end }}" class="is-active" aria-current="page">Расчёт</a>
 <a href="/finance/split/settings">Настройки</a>
@@ -19,54 +19,54 @@
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>
 <button class="btn btn--primary">Посчитать</button>
-{% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a>{% endif %}</form>
+{% if has_right("export_finance") and p_ok %}<a class="btn btn--secondary" href="/finance/split/export.xlsx?from={{ start }}&to={{ end }}" data-split-export>Выгрузить в .xlsx</a>{% endif %}</form>
 {% else %}
 <p><a class="btn btn--secondary" href="/finance/split?from={{ start }}&to={{ end }}">← К расчёту</a></p>
 {% endif %}
 {% if closed %}<section class="card" style="margin-bottom:var(--s-4)" data-period-closed><div class="card-body"><strong>Период {{ closed.start|day }}–{{ closed.end|day }} закрыт</strong> {{ closed.closed_at|short_dt }}, {{ names(closed.closed_by) }}.
 {% if snapshot %}Ниже — расчёт на момент закрытия.{% else %}<a href="/finance/split/period/{{ closed.id }}">Расчёт на момент закрытия</a>.{% endif %}
-<a class="btn btn--primary btn--xs" href="/finance/split/period/{{ closed.id }}/act.xlsx" data-act-link>Скачать акт (.xlsx)</a>
+{% if p_ok %}<a class="btn btn--primary btn--xs" href="/finance/split/period/{{ closed.id }}/act.xlsx" data-act-link>Скачать акт (.xlsx)</a>{% endif %}
 <div class="small muted">Правки расходов и записей этого периода запрещены. Исправление — корректировкой следующего периода.</div></div></section>{% endif %}
 {% if error %}<div class="card card-body text-err" style="margin-bottom:var(--s-4)" data-split-error>{{ error }}</div>{% endif %}
 {% if result %}
 {% set accs = result.accounts %}
 {% set people = result.people %}
 {% if not result.members %}<div class="card card-body" style="margin-bottom:var(--s-4)">Участники и доли не заданы: <a href="/finance/split/settings">Настройки раздела</a>.</div>{% endif %}
-{% for p in result.problems %}<div class="card card-body text-err" style="margin-bottom:var(--s-2)" data-split-problem>{{ p }}</div>{% endfor %}
-{% for n in result.notes %}<div class="card card-body small" style="margin-bottom:var(--s-2)" data-split-note>{{ n }}</div>{% endfor %}
+{% for p in result.problems %}<div class="card card-body text-err" style="margin-bottom:var(--s-2)" data-split-problem>{{ p|seen_sums }}</div>{% endfor %}
+{% for n in result.notes %}<div class="card card-body small" style="margin-bottom:var(--s-2)" data-split-note>{{ n|seen_sums }}</div>{% endfor %}
 {% for b in result.batches %}<div class="card card-body small" style="margin-bottom:var(--s-2)" data-split-batch>Дни {{ b.start|day }}–{{ b.end|day }} — из проверенного периода ({{ b.verified }}): строки и расходы из файла. <a href="/finance/split/import/{{ b.id }}">Строки и отчёт «было → станет»</a></div>{% endfor %}
 
 <section class="card" style="margin-bottom:var(--s-4)" data-split-people><div class="card-head"><h3>Итог за {{ result.start|day }}–{{ result.end|day }}</h3><span class="help-q" tabindex="0" data-tip="Итог = доля прибыли + вернуть свои расходы − деньги клиентов на руках. Плюс — получает из оборота, минус — отдаёт в оборот.">?</span></div>
-<div class="card-body"><div class="tiles">
+<div class="card-body">{% if p_ok %}<div class="tiles">
 {% for p in people %}<div class="tile {{ 'tile--ok' if p.result >= 0 else 'tile--err' }}" data-person="{{ p.id }}"><span class="tile-label">{{ p.name }}</span><span class="tile-value" data-result>{{ p.result|money }}</span>
 <span class="tile-sub"><strong>{{ p.todo }}</strong><br>доля {{ p.share|money }} + вернуть {{ p.back|money }} − на руках {{ p.hand|money }}</span></div>{% endfor %}
-</div>
+</div>{% else %}<p class="small muted" data-no-profit>Нет права видеть прибыль: доли и итог не показаны.</p>{% endif %}
 {% for r in result.driver_refund or [] %}<p class="small" style="margin:var(--s-3) 0 0" data-driver-refund="{{ r.key }}">{{ "Возместили" if snapshot else "Возместить" }} водителю {{ r.name }}: <strong>{{ r.amount|money }}</strong> <span class="muted">— расходы рейсов из своих. Они уже в расходах, доли не меняются; {{ "долг кассы погашен закрытием" if snapshot else "закрытие периода погасит этот долг кассы" }}.</span></p>{% endfor %}
 <div class="row small" style="gap:var(--s-5);flex-wrap:wrap;margin-top:var(--s-3)">
-<span>Прибыль с продаж <strong>{{ result.total.profit|money }}</strong></span>
+{% if p_ok %}<span>Прибыль с продаж <strong>{{ result.total.profit|money }}</strong></span>{% endif %}
 <span>Расходы до раздела <strong>{{ result.expenses_total|money }}</strong></span>
 {% if result.total.adjust %}<span>Корректировки <strong>{{ result.total.adjust|money }}</strong></span>{% endif %}
-<span>Делим <strong data-total="net">{{ result.total.net|money }}</strong></span>
+{% if p_ok %}<span>Делим <strong data-total="net">{{ result.total.net|money }}</strong></span>{% endif %}
 <span>Продано шин <strong>{{ result.total.sold }}</strong></span>
-{% if result.check is not none %}<span class="{% if result.check|abs < 1 %}text-ok{% else %}text-err{% endif %}" data-split-check>Проверка: {% if result.check|abs < 1 %}доли = чистая прибыль{% else %}не сходится на {{ result.check|money }}{% endif %}</span>{% endif %}
+{% if p_ok %}{% if result.check is not none %}<span class="{% if result.check|abs < 1 %}text-ok{% else %}text-err{% endif %}" data-split-check>Проверка: {% if result.check|abs < 1 %}доли = чистая прибыль{% else %}не сходится на {{ result.check|money }}{% endif %}</span>{% endif %}{% endif %}
 </div></div></section>
 
 <section class="card" style="margin-bottom:var(--s-4)" data-split-steps><div class="card-head"><h3>Как посчитано</h3><span class="sub">нажмите на шаг, чтобы раскрыть</span></div>
-<details class="card-body" data-split-accounts><summary><strong>1. Прибыль по каналам</strong> — {{ result.total.profit|money }}<span class="help-q" tabindex="0" data-tip="Наценка проданных шин (продажа − закупка) по каналу заказа: аккаунт Авито — по подписи «Аккаунт» таблицы заказов, сайт и свои каналы — по «Откуда» заказа.">?</span></summary>
+<details class="card-body" data-split-accounts><summary>{% if p_ok %}<strong>1. Прибыль по каналам</strong> — {{ result.total.profit|money }}{% else %}<strong>1. Продажи по каналам</strong>{% endif %}<span class="help-q" tabindex="0" data-tip="Наценка проданных шин (продажа − закупка) по каналу заказа: аккаунт Авито — по подписи «Аккаунт» таблицы заказов, сайт и свои каналы — по «Откуда» заказа.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th></th>{% for a in accs %}<th>{{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
 <tr><td>Продано шин, шт</td>{% for a in accs %}<td>{{ a.sold }}</td>{% endfor %}<td data-total="sold">{{ result.total.sold }}</td></tr>
 <tr><td>Шин, за которые платим точкам, шт</td>{% for a in accs %}<td>{{ a.pay }}</td>{% endfor %}<td data-total="pay">{{ result.total.pay }}</td></tr>
 <tr><td>Оборот продаж</td>{% for a in accs %}<td>{{ a.revenue|money }}</td>{% endfor %}<td data-total="revenue">{{ result.total.revenue|money }}</td></tr>
-<tr class="strong"><td>Прибыль с продаж (наценка)</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td data-total="profit">{{ result.total.profit|money }}</td></tr>
+{% if p_ok %}<tr class="strong"><td>Прибыль с продаж (наценка)</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td data-total="profit">{{ result.total.profit|money }}</td></tr>{% endif %}
 </tbody></table></div></details>
 <details class="card-body" data-split-costs><summary><strong>2. Расходы — вычитаются до раздела</strong> — {{ result.expenses_total|money }}<span class="help-q" tabindex="0" data-tip="Свои расходы канала (его Авито, подписка партнёра) — целиком на канал; выплаты точкам — по шинам, за которые платим точкам; прочие общие — по проданным шинам. Начисления точкам из раздела «Выплаты точкам» (выдача, бонусы, KPI, корректировки) добавляются сами по дню итога — кроме дней импорта и закрытых периодов.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th></th>{% for a in accs %}<th>{{ a.label }}</th>{% endfor %}<th>Всего</th></tr></thead><tbody>
-<tr><td>Прибыль с продаж</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td>{{ result.total.profit|money }}</td></tr>
+{% if p_ok %}<tr><td>Прибыль с продаж</td>{% for a in accs %}<td>{{ a.profit|money }}</td>{% endfor %}<td>{{ result.total.profit|money }}</td></tr>{% endif %}
 <tr><td>− Свои расходы канала</td>{% for a in accs %}<td>{{ a.own|money }}</td>{% endfor %}<td>{{ result.total.own|money }}</td></tr>
 <tr><td>− Точкам (по шинам к оплате)</td>{% for a in accs %}<td>{{ a.points|money }}</td>{% endfor %}<td>{{ result.total.points|money }}</td></tr>
 <tr><td>− Прочие общие (по проданным шинам)</td>{% for a in accs %}<td>{{ a.common|money }}</td>{% endfor %}<td>{{ result.total.common|money }}</td></tr>
 {% if result.total.adjust %}<tr><td>± Корректировки</td>{% for a in accs %}<td>{{ a.adjust|money }}</td>{% endfor %}<td>{{ result.total.adjust|money }}</td></tr>{% endif %}
-<tr class="strong"><td>Чистая прибыль канала</td>{% for a in accs %}<td>{{ a.net|money }}</td>{% endfor %}<td>{{ result.total.net|money }}</td></tr>
+{% if p_ok %}<tr class="strong"><td>Чистая прибыль канала</td>{% for a in accs %}<td>{{ a.net|money }}</td>{% endfor %}<td>{{ result.total.net|money }}</td></tr>{% endif %}
 </tbody></table></div>
 <details data-split-expenses><summary class="small">Расходы периода ({{ result.expenses|length }}){% if result.ignored %} · не учтено: {{ result.ignored|length }}{% endif %}</summary><div class="table-x">
 <table class="table"><thead><tr><th>Дата</th><th>Статья</th><th>Сумма</th><th>Чей</th><th>Кто платил</th><th>Комментарий</th></tr></thead><tbody>
@@ -75,13 +75,13 @@
 {% if result.replaced %}<p class="small muted" data-split-replaced>Записи «Выплата точкам» за дни, где начисления точкам считаются сами из раздела «Выплаты точкам», — не учтены (чтобы не дважды), не удалены:{% for e in result.replaced %} {{ e.day|day }} {{ e.amount|money }};{% endfor %}</p>{% endif %}
 {% if result.ignored %}<p class="small text-err" data-split-ignored>Записи в днях проверенного периода, которых нет в файле, — не учтены (файл — истина), не удалены:{% for e in result.ignored %} {{ e.day|day }} {{ e.article }} {{ e.amount|money }};{% endfor %}</p>{% endif %}
 </details></details>
-<details class="card-body" data-split-shares><summary><strong>3. Доли участников</strong> — {{ result.total.net|money }}<span class="help-q" tabindex="0" data-tip="Чистая прибыль канала × доля участника, действовавшая на дату продажи. Если доли поменялись внутри периода, дни до даты делятся по прежним долям, с неё — по новым.">?</span></summary>
+{% if p_ok %}<details class="card-body" data-split-shares><summary><strong>3. Доли участников</strong> — {{ result.total.net|money }}<span class="help-q" tabindex="0" data-tip="Чистая прибыль канала × доля участника, действовавшая на дату продажи. Если доли поменялись внутри периода, дни до даты делятся по прежним долям, с неё — по новым.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th>Канал · доли</th>{% for p in people %}<th>{{ p.name }}</th>{% endfor %}</tr></thead><tbody>
 {% for a in accs %}{% for v in (a.versions or [{"from": none, "shares": a.shares, "net": a.net, "one": true}]) %}
 <tr data-split-share-row><td>{{ a.label }}{% if not v.one %}, {% if v.from %}с {{ v.from|day }}{% else %}с начала{% endif %}{% endif %} ({{ v.net|money }}): {% for p in people %}{% set s = v.shares.get(p.id, v.shares.get(p.id|string, 0)) %}{{ ('%.4f'|format(s|float)).rstrip('0').rstrip('.') if s else '—' }}{% if not loop.last %} / {% endif %}{% endfor %} %</td>
 {% for p in people %}{% set s = v.shares.get(p.id, v.shares.get(p.id|string, 0)) %}<td>{{ (v.net * (s|float) / 100)|money if s else '—' }}</td>{% endfor %}</tr>{% endfor %}{% endfor %}
 <tr class="strong"><td>Доля прибыли</td>{% for p in people %}<td>{{ p.share|money }}</td>{% endfor %}</tr>
-</tbody></table></div></details>
+</tbody></table></div></details>{% endif %}
 <details class="card-body" data-split-back><summary><strong>4. Вернуть свои расходы</strong> — {{ people|sum(attribute="back")|money }}<span class="help-q" tabindex="0" data-tip="Кто оплатил расход из своих денег — получает его обратно. Деньги, выданные на расходы и не потраченные, возвращаются тому, кто их дал, и зачитываются у того, у кого они остались.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th></th>{% for p in people %}<th>{{ p.name }}</th>{% endfor %}</tr></thead><tbody>
 <tr><td>Оплатил из своих</td>{% for p in people %}<td>{{ p.paid|money }}</td>{% endfor %}</tr>
@@ -93,14 +93,14 @@
 <div class="table-x"><table class="table"><thead><tr><th></th>{% for p in people %}<th>{{ p.name }}</th>{% endfor %}</tr></thead><tbody>
 <tr class="strong"><td>На руках</td>{% for p in people %}<td>{{ p.hand|money }}</td>{% endfor %}</tr>
 </tbody></table></div></details>
-<details class="card-body" data-split-result><summary><strong>6. Итог</strong><span class="help-q" tabindex="0" data-tip="Доля + вернуть − на руках. Плюс — получает из оборота, минус — отдаёт в оборот.">?</span></summary>
+{% if p_ok %}<details class="card-body" data-split-result><summary><strong>6. Итог</strong><span class="help-q" tabindex="0" data-tip="Доля + вернуть − на руках. Плюс — получает из оборота, минус — отдаёт в оборот.">?</span></summary>
 <div class="table-x"><table class="table"><thead><tr><th>Кто</th>{% for a in accs %}<th>С канала {{ a.label }}</th>{% endfor %}<th>Доля прибыли</th><th>+ Вернуть</th><th>− На руках</th><th>Итог</th><th>Что сделать</th></tr></thead><tbody>
 {% for p in people %}<tr><td>{{ p.name }}</td>{% for a in accs %}<td>{{ p.per_account.get(a.label, 0)|money }}</td>{% endfor %}<td>{{ p.share|money }}</td><td>{{ p.back|money }}</td><td>{{ p.hand|money }}</td><td>{{ p.result|money }}</td><td><strong>{{ p.todo }}</strong></td></tr>{% endfor %}
-</tbody></table></div></details>
+</tbody></table></div></details>{% endif %}
 </section>
-{% if not snapshot and not closed and post_ok %}<div class="card card-body" style="margin-bottom:var(--s-4)" data-split-close-link><a class="btn btn--primary" style="min-height:44px" href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a>
-<span class="small muted">Сначала проверки (импорт, пересчёт, сверка чистой), потом закрытие и акт .xlsx. Отменить закрытие нельзя.</span></div>{% endif %}
-{% if not snapshot and not closed and not post_ok %}<p class="small" style="margin-bottom:var(--s-4)" data-close-wizard-hint><a href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a> — проверка импорта, пересчёта и сверка чистой с вашей перед закрытием.</p>{% endif %}
+{% if p_ok %}{% if not snapshot and not closed and post_ok %}<div class="card card-body" style="margin-bottom:var(--s-4)" data-split-close-link><a class="btn btn--primary" style="min-height:44px" href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a>
+<span class="small muted">Сначала проверки (импорт, пересчёт, сверка чистой), потом закрытие и акт .xlsx. Отменить закрытие нельзя.</span></div>{% endif %}{% endif %}
+{% if p_ok %}{% if not snapshot and not closed and not post_ok %}<p class="small" style="margin-bottom:var(--s-4)" data-close-wizard-hint><a href="/finance/close?from={{ start }}&to={{ end }}">Закрыть период по шагам</a> — проверка импорта, пересчёта и сверка чистой с вашей перед закрытием.</p>{% endif %}{% endif %}
 {% endif %}
 {% if not snapshot %}
 <h2 id="split-records" style="margin:var(--s-5) 0 var(--s-3)">Корректировки и импорт</h2>
@@ -120,7 +120,7 @@
 {% if post_ok %}<form method="post" action="/finance/split/import" enctype="multipart/form-data" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap">{{ csrf }}
 <label class="field"><span class="label">Файл .xlsx</span><input class="input" type="file" name="file" accept=".xlsx" required></label><button class="btn btn--secondary">Загрузить и проверить</button></form>{% endif %}</div></section>
 {% if periods %}<section class="card" style="margin-bottom:var(--s-4)" data-split-periods><div class="card-head"><h3>Закрытые периоды</h3></div><div class="card-body"><ul class="small">
-{% for p in periods %}<li><a href="/finance/split/period/{{ p.id }}">{{ p.start|day }}–{{ p.end|day }}</a> · закрыт {{ p.closed_at|short_dt }}, {{ names(p.closed_by) }} · <a href="/finance/split/period/{{ p.id }}/act.xlsx">акт</a></li>{% endfor %}</ul></div></section>{% endif %}
+{% for p in periods %}<li><a href="/finance/split/period/{{ p.id }}">{{ p.start|day }}–{{ p.end|day }}</a> · закрыт {{ p.closed_at|short_dt }}, {{ names(p.closed_by) }}{% if p_ok %} · <a href="/finance/split/period/{{ p.id }}/act.xlsx">акт</a>{% endif %}</li>{% endfor %}</ul></div></section>{% endif %}
 {% if events %}<details class="card" style="margin-bottom:var(--s-4)" data-finance-journal><summary class="card-body">Журнал раздела</summary><div class="card-body"><ul class="small">
 {% for e in events %}<li>{{ e.at|short_dt }} · {{ names(e.author) }} · {{ e.text }}</li>{% endfor %}</ul></div></details>{% endif %}
 {% endif %}

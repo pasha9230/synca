@@ -9,7 +9,7 @@ from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import finance, finance_dds, finance_ledger as fl, finance_split as fs
 from . import export_view
-from .common import author, get_conn, login_required
+from .common import SUMS_PAGES, author, get_conn, login_required, shows
 from .routes_finance import _names, _period, _who, recipients_view
 from .routes_orders import local_iso
 
@@ -17,6 +17,14 @@ PAGE, DDS = "/finance/ledger", "/finance/dds"
 DDS_NOW = "/finance/money/dds"                       # the page lives inside «Деньги» since 2026-12-15 (routes_money)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FILTERS = ("from", "to", "k", "a", "w", "acc", "o")
+
+
+SUMS_PAGES["finance_split_export"] = "profit"        # the act's book of any period: nothing but the split of the profit
+
+
+def _entries(conn, start: str, end: str) -> list:
+    rows = fl.entries(conn, start, end)
+    return rows if shows("purchase") else fl.without_purchase(rows)
 
 
 def _filters(args) -> dict:
@@ -62,12 +70,12 @@ def register(app) -> None:
         filters = _filters(request.args)
         finance_dds.refresh(conn, local_iso())                       # the rows the panel counts, as the sales are now
         conn.commit()
-        rows = fl.filtered(fl.entries(conn, start, end), **filters)
+        rows = fl.filtered(_entries(conn, start, end), **filters)
         edit, history = None, []
         wanted = request.args.get("edit", "") or request.args.get("history", "")
         if ":" in wanted:
             src, _, row_id = wanted.partition(":")
-            found = next((r for r in fl.entries(conn, "2000-01-01", "2100-01-01") if r["src"] == src and str(r["id"]) == row_id), None)
+            found = next((r for r in _entries(conn, "2000-01-01", "2100-01-01") if r["src"] == src and str(r["id"]) == row_id), None)
             if found is None:
                 flash("Такой записи нет (или она удалена).")
             elif request.args.get("edit"):
@@ -163,7 +171,7 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         start, end = _period(request.args, local_iso()[:10])
-        rows = fl.filtered(fl.entries(conn, start, end), **_filters(request.args))
+        rows = fl.filtered(_entries(conn, start, end), **_filters(request.args))
         try:                                                          # «Выгрузить» (export_any, 2026-12-10): the fields chosen, the old file by default
             return export_view.send(fl.journal_spec(), lambda fields: fl.journal_rows(rows), "zhurnal_%s_%s" % (start, end),
                                     caption="Журнал операций %s–%s" % (fl._ru_day(start), fl._ru_day(end)), dated=False)
@@ -259,7 +267,7 @@ def register(app) -> None:
         start, end = _dds_period(request.args, local_iso()[:10])
         result = fl.dds(conn, start, end, request.args.get("g", "week"), local_iso())
         conn.commit()
-        return _xlsx(fl.dds_xlsx(result), "dds_%s_%s.xlsx" % (start, end))
+        return _xlsx(fl.dds_xlsx(result, shows("purchase"), shows("profit")), "dds_%s_%s.xlsx" % (start, end))
 
     @app.route("/finance/split/export.xlsx")
     @login_required

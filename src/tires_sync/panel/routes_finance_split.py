@@ -9,7 +9,7 @@ import json
 from flask import Response, abort, flash, redirect, render_template, request
 
 from .. import finance, finance_split as fs
-from .common import author, get_conn, login_required
+from .common import SUMS_PAGES, author, get_conn, login_required, shows
 from .routes_finance import _names, _period, _staff, _who
 from .routes_finance_file import BODY_MAX
 from .routes_orders import local_iso
@@ -27,6 +27,17 @@ def _fail(err) -> Response:
     get_conn().rollback()
     flash(str(err))
     return redirect(_back())
+
+
+def _seen_event(event: dict) -> dict:
+    """A record of the journal for who may not see the profit: «Период … закрыт» without who gets how much."""
+    if event["action"] != "close" or shows("profit"):
+        return event
+    return dict(event, text=event["text"].partition(" закрыт: ")[0] + " закрыт")
+
+
+# nothing but the split of the profit: the act, the closing with its reconcile by the net profit
+SUMS_PAGES.update({"finance_close_page": "profit", "finance_close_do": "profit", "finance_split_act": "profit"})
 
 
 def _repeats_open(conn) -> int:
@@ -54,7 +65,7 @@ def register(app) -> None:
         return render_template("finance_split.html", tab="split", start=start, end=end, today=today, result=result, error=error,
                                closed=closed, data=fs.settings(conn), periods=fs.periods(conn), imports=fs.imports(conn),
                                adjusts=fs.list_adjusts(conn, start, end), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
-                               events=[e for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
+                               events=[_seen_event(e) for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
                                repeats_open=_repeats_open(conn))
 
     @app.route(PAGE + "/settings")
