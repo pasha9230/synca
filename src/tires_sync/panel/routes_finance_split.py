@@ -159,6 +159,9 @@ def register(app) -> None:
         from urllib.parse import urlencode
         back = "/finance/close?" + urlencode({"from": start, "to": end, "mine": mine})
         found = close_wizard.check(conn, start, end, mine)            # every step again: the page may be old, the form hand-made
+        if found["closed"]:
+            flash("Этот период уже закрыт: второй раз закрывать не нужно.")
+            return redirect(back)
         if not found["ready"]:
             flash("Период не закрыт: не все шаги выполнены. " + " ".join(s["text"] for s in found["steps"] if not s["ok"]))
             return redirect(back)
