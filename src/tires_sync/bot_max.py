@@ -112,12 +112,14 @@ def attachments(out: bot.Out) -> list:
     photo = str(out.get("photo") or "")
     if photo.startswith("https://"):
         found.append({"type": "image", "payload": {"url": photo}})
-    rows = [[{"type": "callback", "text": label[:64], "payload": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
+    rows = [[({"type": "link", "text": label[:64], "url": data} if str(data).startswith("https://") else
+              {"type": "callback", "text": label[:64], "payload": data[:64]}) for label, data in row] for row in (out.get("buttons") or []) if row]
     if out.get("ask_phone"):
         rows = [[{"type": "request_contact", "text": "📞 Отправить мой номер"}]] + rows
     elif out.get("menu") and not rows:                   # Max has no keyboard under the chat: the menu as buttons of the message
         codes = {label: code for code, label in bot.MENU_DATA.items()}
-        rows = [[{"type": "callback", "text": label, "payload": codes[label]} for label in row] for row in bot.MENU]
+        menu = out.get("menu_rows") or [[(label, codes[label]) for label in row] for row in bot.MENU]
+        rows = [[{"type": "callback", "text": label, "payload": code} for label, code in row] for row in menu]
     if rows:
         found.append({"type": "inline_keyboard", "payload": {"buttons": rows}})
     return found
@@ -127,6 +129,12 @@ def send(http: Transport, base: str, tok: str, user_id: str, out: bot.Out) -> No
     """One message to a buyer by his user_id; a photo Max cannot take: the text with the buttons alone."""
     text = str(out.get("text") or "")[:TEXT_LIMIT]
     found = attachments(out)
+    if out.get("edit_id"):                               # a button of the catalog: the message it was under is edited (PUT), else a new one
+        try:
+            call(http, base, tok, "PUT", "/messages?message_id=%s" % quote(str(out["edit_id"]), safe=""), {"text": text, "attachments": found})
+            return
+        except MaxError:
+            pass
     path = "/messages?user_id=%s" % quote(str(user_id), safe="")
     try:
         call(http, base, tok, "POST", path, {"text": text, "attachments": found})
@@ -175,7 +183,8 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
         user = cb.get("user") or {}
         if not user.get("user_id"):
             return None
-        return str(user["user_id"]), dict(_person(user), data=str(cb.get("payload") or "")), str(cb.get("callback_id") or "")
+        mid = ((update.get("message") or {}).get("body") or {}).get("mid")
+        return str(user["user_id"]), dict(_person(user), data=str(cb.get("payload") or ""), message_id=mid), str(cb.get("callback_id") or "")
     if kind == "bot_started":
         user = update.get("user") or {}
         if not user.get("user_id"):

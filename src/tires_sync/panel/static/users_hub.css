@@ -15,6 +15,10 @@
 .uh-log{list-style:none;padding:0;margin:0}
 .uh-log li{padding:6px 0;border-bottom:1px solid var(--gray-100,#F2F4F7);font-size:13px}
 .uh-log time{color:var(--gray-500,#667085);font-size:12px;display:inline-block;min-width:110px}
+.uh-policies{margin-bottom:var(--s-4,16px)}
+.uh-policy{display:grid;gap:var(--s-3,12px);margin-top:var(--s-2,8px)}
+.uh-policy .input{max-width:120px;min-height:44px;font-size:16px}
+.uh-policy .btn{justify-self:start;min-height:44px}
 .uh-delete{margin-top:var(--s-3,12px)}
 .uh-delete summary{display:inline-flex;list-style:none;cursor:pointer}
 .uh-delete summary::-webkit-details-marker{display:none}
