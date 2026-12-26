@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from test_bot import TOKEN, setup, turn_on, update, world  # noqa: F401 — the fixture of the bot's tests
+from test_bot import setup, turn_on, update, world  # noqa: F401 — the fixture of the bot's tests
 from test_bot import hook as tg_hook
 from test_bot_max import Fake as MaxFake, message
 from test_bot_max import hook as max_hook, turn_on as max_on
@@ -58,10 +58,12 @@ def test_a_thread_dead_in_the_middle_waits_for_the_stale_time_then_once(tmp_path
     assert bot_inbox.claim(w["conn"], "tg", "20", "2026-10-23T12:00:05") is not None   # taken by a thread that then died
     assert bot_inbox.claim(w["conn"], "tg", "20", "2026-10-23T12:00:06") is None        # a second taker gets nothing
     at(w, 1)
-    assert redeliver(w) == 0                                                          # «busy» for a minute: maybe still at work
-    at(w, 4)
+    assert redeliver(w) == 0                                                          # «busy» for minutes: maybe still at work
+    at(w, 9)
+    assert redeliver(w) == 0
+    at(w, 11)
     assert redeliver(w) == 1 and answers(w["fake"]) == 1
-    at(w, 5)
+    at(w, 12)
     assert redeliver(w) == 0 and answers(w["fake"]) == 1
 
 
@@ -118,11 +120,11 @@ def test_a_restart_in_the_middle_of_the_sending_sends_only_the_rest(tmp_path):
     tg_hook(w, secret, update(61, data="st:any"))
     assert len(w["fake"].named("sendPhoto")) == 1 and state(w, "tg", "61")[0] == "sending"
     w["app"].config["BOT_HTTP"] = w["fake"]
-    at(w, 4)
+    at(w, 11)
     assert redeliver(w) == 1
     photos = w["fake"].named("sendPhoto")
     assert len(photos) == 2 and photos[0] != photos[1]                                  # the second card only: none twice
-    at(w, 5)
+    at(w, 12)
     assert redeliver(w) == 0 and len(w["fake"].named("sendPhoto")) == 2
 
 
@@ -141,11 +143,11 @@ def test_a_restart_after_the_order_never_makes_a_second_one(tmp_path):
     orders_made = "SELECT COUNT(*) FROM order_card WHERE source = 'bot'"
     assert w["conn"].execute(orders_made).fetchone()[0] == 1 and not fake.named("sendMessage")
     w["app"].config["BOT_HTTP"] = fake
-    at(w, 4)
+    at(w, 11)
     assert redeliver(w) == 1
     first = list(fake.named("sendMessage"))
     assert first and w["conn"].execute(orders_made).fetchone()[0] == 1               # answered, the order is still one
-    at(w, 5)
+    at(w, 12)
     assert redeliver(w) == 0 and fake.named("sendMessage") == first                    # never twice
     w["app"].config["BOT_HOOK_RUN"] = lambda work: work()
     tg_hook(w, secret, update(16, data=ok))                                              # Telegram repeats the press
@@ -231,3 +233,53 @@ def test_max_is_kept_and_redelivered_the_same(tmp_path):
     w["app"].config["BOT_HOOK_RUN"] = lambda work: work()
     max_hook(w, secret, message("m2", "лето 225/45 R17"))                              # the normal way still answers at once
     assert len(fake.to("/messages?user_id=42")) > sent
+
+
+def test_a_slow_sending_is_never_taken_by_another_worker(tmp_path):
+    """Telegram slow (up to 30 s a call), several answers: the row is touched before each send, the timer of another worker (no common
+    lock between the processes) never takes it as dead — no answer twice."""
+    from tires_sync import store
+    w = world(tmp_path)
+    secret = turn_on(w)
+    tg_hook(w, secret, update(80, "зима 205/55 R16"))
+    real, clock, other = w["fake"], {"minute": 0}, []
+
+    def slow(method, url, headers, body):
+        if url.rsplit("/", 1)[1] == "sendPhoto":
+            clock["minute"] += 8                                                         # each card: 8 minutes of a dead slow Telegram
+            at(w, clock["minute"])
+            c = store.open_db(w["app"].config["DB_PATH"])                                # another worker of the panel
+            try:
+                other.append(bot_inbox.claim(c, "tg", "81", "2026-10-23T12:%02d:00" % clock["minute"]))
+            finally:
+                c.close()
+        return real(method, url, headers, body)
+    w["app"].config["BOT_HTTP"] = slow
+    real.calls.clear()
+    tg_hook(w, secret, update(81, data="st:any"))
+    assert len(real.named("sendPhoto")) == 2 and other == [None, None]
+    assert state(w, "tg", "81") == ("done", "")
+
+
+def test_the_switch_of_versions_an_update_the_old_code_took_is_not_answered_again(tmp_path):
+    w = world(tmp_path)
+    secret = turn_on(w)
+    w["conn"].execute("INSERT INTO bot_seen (transport, update_id, at) VALUES ('tg', '90', '2026-10-23T11:59:00')")   # the old worker took it
+    w["conn"].commit()
+    w["fake"].calls.clear()
+    tg_hook(w, secret, update(90, "зима 205/55 R16"))                                   # Telegram repeats it to the new code
+    assert answers(w["fake"]) == 0
+    tg_hook(w, secret, update(91, "зима 205/55 R16"))                                   # a new one: answered, marked for the old code too
+    assert answers(w["fake"]) == 1
+    assert w["conn"].execute("SELECT 1 FROM bot_seen WHERE transport = 'tg' AND update_id = '91'").fetchone()
+
+
+def test_a_question_answered_again_goes_to_the_manager_once(tmp_path):
+    from tires_sync import bot, bot_ask
+    w = world(tmp_path)
+    conn = w["conn"]
+    d = bot.dialog(conn, "tg", "777", "Пётр", "", "2026-10-23T12:00:00")
+    first = bot_ask.queue(conn, d, "Есть скидка?", "2026-10-23T12:00:00")
+    assert bot_ask.queue(conn, d, "Есть  скидка?", "2026-10-23T12:11:00") == first     # the same message once more (a restart)
+    assert conn.execute("SELECT COUNT(*) FROM bot_ask").fetchone()[0] == 1
+    assert bot_ask.queue(conn, d, "Есть скидка?", "2026-10-23T12:30:00") != first       # asked again later: a new question

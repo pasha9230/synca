@@ -325,43 +325,44 @@ def register(app) -> None:
     def kept_sending(c, transport: str, uid: str):
         """bot.handle has answered: the answers kept in bot_inbox before the first goes, each one counted once tried."""
         def wrap(d, outs, send_fn):
-            return kept_sending_fn(send_fn, bot_inbox.sending(c, transport, uid, d, outs, local_iso()))
+            return kept_sending_fn(send_fn, *bot_inbox.sending(c, transport, uid, d, outs, local_iso))
         return wrap
 
-    def answer_tg(c, update, uid) -> None:
+    def answer_tg(c, update, uid) -> int:
         box = app.config.get("SECRET_BOX")
         tok = bot_telegram.token(c, box)
         if not tok:
-            return
+            return 0
         link = http()
         from .. import messenger_tg                       # the same token as the notifications: the answers to the chats of the points first
         if messenger_tg.same_bot(c, box) and messenger_tg.take(c, box, update, local_iso(), link):
-            return
-        bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
+            return 1
+        return bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
                           answer=lambda q: bot_telegram.answer_button(link, tok, q), dedupe=False, before_send=kept_sending(c, "tg", uid))
 
-    def answer_max(c, update, uid) -> None:
+    def answer_max(c, update, uid) -> int:
         tok = bot_max.token(c, app.config.get("SECRET_BOX"))
         if not tok:
-            return
+            return 0
         link, base = http(), bot_max.api_base(c)
-        bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
+        return bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
                      answer=lambda cb: bot_max.answer_button(link, base, tok, cb), dedupe=False, before_send=kept_sending(c, "max", uid))
 
-    def send_rest(c, transport: str, uid: str, progress: dict) -> None:
+    def send_rest(c, transport: str, uid: str, progress: dict) -> int:
         """The sending was cut (a restart): only the answers not yet tried go; the engine is not asked again."""
         box = app.config.get("SECRET_BOX")
         send_fn = (bot_telegram if transport == "tg" else bot_max).sender(c, box, http())
         outs = progress.get("outs") if isinstance(progress.get("outs"), list) else []
         if send_fn is None or not outs:
-            return
+            return 0
         d = {"id": int(progress.get("dialog") or 0), "chat_id": str(progress.get("chat") or "")}
         start = int(progress.get("sent") or 0)
-        one_more = bot_inbox.sending(c, transport, uid, d, outs, local_iso(), sent=start)
-        bot.deliver(c, d, outs[start:], kept_sending_fn(send_fn, one_more), local_iso())
+        touch, one_more = bot_inbox.sending(c, transport, uid, d, outs, local_iso, sent=start)
+        return bot.deliver(c, d, outs[start:], kept_sending_fn(send_fn, touch, one_more), local_iso())
 
-    def kept_sending_fn(send_fn, one_more):
+    def kept_sending_fn(send_fn, touch, one_more):
         def send(chat, out):
+            touch()                                                   # alive: another worker never takes the row as dead
             try:
                 send_fn(chat, out)
             except bot.SendError:                                     # refused by the messenger: tried, not tried again
@@ -370,18 +371,18 @@ def register(app) -> None:
             one_more()
         return send
 
-    def process(c, transport: str, uid: str) -> bool:
-        """Answer one kept update once (bot_inbox: compare-and-set 'new' → 'busy' → 'sending' → 'done'). False — taken by another thread or
-        worker, done, given up."""
+    def process(c, transport: str, uid: str):
+        """Answer one kept update once (bot_inbox: compare-and-set 'new' → 'busy' → 'sending' → 'done'). The messages sent; None — taken by
+        another thread or worker, done, given up."""
         taken = bot_inbox.claim(c, transport, uid, local_iso())
         if taken is None:
-            return False
+            return None
         stage, body = taken
         try:
             if stage == "sending":
-                send_rest(c, transport, uid, body)
+                sent = send_rest(c, transport, uid, body)
             else:
-                (answer_tg if transport == "tg" else answer_max)(c, body, uid)
+                sent = (answer_tg if transport == "tg" else answer_max)(c, body, uid)
         except Exception:
             c.rollback()
             bot_inbox.release(c, transport, uid)                      # the timer tries again (at most bot_inbox.MAX_TRIES in all)
@@ -393,7 +394,7 @@ def register(app) -> None:
         except Exception:                                             # noqa: BLE001 — the answer is done; the minute cycle forwards it
             c.rollback()
             log.warning("the bot's questions were not forwarded at once")
-        return True
+        return sent or 0
 
     def event_of(transport: str, update):
         return (bot_telegram if transport == "tg" else bot_max).event_of(update)
@@ -431,7 +432,7 @@ def register(app) -> None:
                         found = None
                     try:
                         with lock_of((transport, found[0]) if found else None):
-                            if process(conn, transport, uid):
+                            if process(conn, transport, uid):          # only a row something was sent for is counted
                                 answered += 1
                     except Exception:                                  # noqa: BLE001 — one message never stops the others
                         conn.rollback()

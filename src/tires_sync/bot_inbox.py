@@ -20,7 +20,8 @@ from . import store
 
 # An answer later than this would only puzzle the buyer (he has written again or gone): such a message is shown to a person instead.
 REDELIVER_MINUTES = 15
-STALE_SECONDS = 180          # a row 'busy' this long: its thread died (a restart); the longest answer (the catalog, Telegram) is seconds
+STALE_SECONDS = 600          # a row 'busy'/'sending' untouched this long: its thread died (a restart). The thread touches it before each
+                             # send (a slow Telegram: up to 30 s a call); another worker (the lock is per process) never takes a live one
 GRACE_SECONDS = 20           # a fresh 'new' row is its webhook thread's: the timer leaves it alone this long
 MAX_TRIES = 3                # an update whose answer fails every time is not tried forever
 BATCH = 20                   # the timer: at most this many a run (HANDOFF §7: small portions a run)
@@ -43,6 +44,9 @@ def key_of(update_id, raw: dict) -> str:
 def put(conn, transport: str, update_id: str, update: dict, now: str) -> bool:
     """Keep an incoming update. True — new (to be answered); False — the messenger repeated one already kept (nothing to do)."""
     conn.execute("DELETE FROM bot_inbox WHERE at < ?", (_at(now, days=KEEP_DAYS),))
+    if conn.execute("SELECT 1 FROM bot_seen WHERE transport = ? AND update_id = ?", (transport, update_id[:64])).fetchone():
+        return False                     # the switch of versions: a worker of the code before took it (bot_seen) — never a second answer
+    conn.execute("INSERT OR IGNORE INTO bot_seen (transport, update_id, at) VALUES (?,?,?)", (transport, update_id[:64], now[:19]))
     made = conn.execute("INSERT OR IGNORE INTO bot_inbox (transport, update_id, at, body) VALUES (?,?,?,?)",
                         (transport, update_id, now[:19], json.dumps(update, ensure_ascii=False))).rowcount == 1
     conn.commit()
@@ -69,22 +73,29 @@ def claim(conn, transport: str, update_id: str, now: str) -> Optional[Tuple[str,
     return ("sending" if row[0] == "sending" else "new"), body
 
 
-def sending(conn, transport: str, update_id: str, d: dict, outs: list, now: str, sent: int = 0):
+def sending(conn, transport: str, update_id: str, d: dict, outs: list, clock, sent: int = 0):
     """The engine has answered (bot.handle committed: an order is made once, the state saved): the answers are kept here before the first
-    goes, and each one sent is counted — a restart in the middle sends only the rest (never the engine again: no second order, no answer
-    twice). Returns a function (sent one) → None."""
+    goes, and each one tried is counted — a restart in the middle sends only the rest (never the engine again: no second order, no answer
+    twice). `clock()` — the time now (local_iso): the row is touched before each send, so a slow sending is never taken as dead.
+    Returns (touch, one_more): touch() before a send, one_more() after it.
+    On purpose «sent» grows AFTER a send: a kill between Telegram's «ok» and this count sends that one answer again on the restart (a rare
+    double), the other way round it would be lost for good — an answer twice is better than none."""
     progress = {"chat": str(d["chat_id"]), "dialog": int(d["id"]), "outs": outs, "sent": sent}
 
-    def save(at: str) -> None:
+    def save() -> None:
         conn.execute("UPDATE bot_inbox SET state = 'sending', body = ?, taken_at = ? WHERE transport = ? AND update_id = ?",
-                     (json.dumps(progress, ensure_ascii=False, default=str), at[:19], transport, update_id))
+                     (json.dumps(progress, ensure_ascii=False, default=str), str(clock())[:19], transport, update_id))
         conn.commit()
-    save(now)
+    save()
+
+    def touch() -> None:
+        conn.execute("UPDATE bot_inbox SET taken_at = ? WHERE transport = ? AND update_id = ?", (str(clock())[:19], transport, update_id))
+        conn.commit()
 
     def one_more() -> None:
         progress["sent"] += 1
-        save(now)
-    return one_more
+        save()
+    return touch, one_more
 
 
 def done(conn, transport: str, update_id: str, now: str) -> None:
@@ -113,11 +124,11 @@ def expire(conn, now: str, event_of) -> List[dict]:
     """The updates given up — older than REDELIVER_MINUTES or out of tries, not answered — become 'skipped' (compare-and-set: one taker
     each). Returns them ({transport, chat, text}) for the journal; `event_of(transport, update)` → (chat id, event) or None."""
     old, stale = _at(now, minutes=REDELIVER_MINUTES), _at(now, seconds=STALE_SECONDS)
-    rows = conn.execute("SELECT transport, update_id, body FROM bot_inbox WHERE (at < ? OR tries >= ?) "
+    rows = conn.execute("SELECT transport, update_id, body, state FROM bot_inbox WHERE (at < ? OR tries >= ?) "
                         "AND (state = 'new' OR (state IN ('busy', 'sending') AND taken_at < ?)) ORDER BY at, rowid LIMIT ?",
                         (old, MAX_TRIES, stale, BATCH * 5)).fetchall()
     lost = []
-    for transport, update_id, body in rows:
+    for transport, update_id, body, was in rows:
         got = conn.execute("UPDATE bot_inbox SET state = 'skipped', done_at = ?, body = '' WHERE transport = ? AND update_id = ? "
                            "AND (state = 'new' OR (state IN ('busy', 'sending') AND taken_at < ?))", (now[:19], transport, update_id, stale)).rowcount == 1
         if not got:
@@ -131,7 +142,8 @@ def expire(conn, now: str, event_of) -> List[dict]:
         except Exception:                                   # noqa: BLE001 — an odd body is still counted
             found = None
         chat, event = (found[0], found[1]) if found else ("", {})
-        lost.append({"transport": transport, "chat": str(chat), "text": str(event.get("text") or event.get("label") or "")})
+        lost.append({"transport": transport, "chat": str(chat), "text": str(event.get("text") or event.get("label") or ""),
+                     "noted": was != "new"})          # 'busy'/'sending': bot.handle has the buyer's message in the dialog already
     conn.commit()
     return lost
 
@@ -149,8 +161,9 @@ def tell_lost(conn, lost: List[dict], now: str) -> None:
             continue
         if row[0] not in dialogs:
             dialogs.append(row[0])
-        if item["text"]:
-            bot.note(conn, row[0], "in", item["text"], now)
+        if item["text"] or item["noted"]:
+            if item["text"] and not item["noted"]:
+                bot.note(conn, row[0], "in", item["text"], now)
             bot.note(conn, row[0], "out", "Бот не ответил на это сообщение (панель перезапускалась). Ответьте покупателю вручную.", now,
                      author="система", failed=True)
     where = sorted({bot.TRANSPORTS.get(i["transport"], i["transport"]) for i in lost})

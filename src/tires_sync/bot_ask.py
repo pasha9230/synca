@@ -19,12 +19,17 @@ TRIES = 3
 KEEP_HOURS = 24                 # a question older than that is not sent any more (the switch was off, the network was down)
 BATCH = 20
 TEXT_MAX = 1000
+REPEAT_MINUTES = 15            # the same text of the same dialog within this: not queued twice (bot_inbox.REDELIVER_MINUTES)
 
 
 def queue(conn, d: dict, text: str, now: str) -> int:
     """The question waits for forward_tick; a bell row for the people of the requests at once (the panel sees it even without Telegram)."""
     from . import critical
     text = " ".join(str(text or "").split())[:TEXT_MAX]
+    since = (datetime.fromisoformat(now[:19]) - timedelta(minutes=REPEAT_MINUTES)).isoformat(timespec="seconds")
+    same = conn.execute("SELECT id FROM bot_ask WHERE dialog_id = ? AND text = ? AND at >= ? ORDER BY id DESC LIMIT 1", (d["id"], text, since)).fetchone()
+    if same:                       # the same question again (a message answered again after a restart, bot_inbox): one to the manager
+        return same[0]
     rid = conn.execute("INSERT INTO bot_ask (dialog_id, at, text) VALUES (?,?,?)", (d["id"], now, text)).lastrowid
     conn.commit()
     critical.note(conn, bot.recipients(conn), "Вопрос из бота %s: %s — «%s». Ответить: «Чаты → Бот»." % (
