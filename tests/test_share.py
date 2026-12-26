@@ -222,7 +222,7 @@ def test_photo_addresses_that_could_reach_our_own_network_are_refused(url):
 def test_management_pages_need_a_login_and_the_catalog_offers_the_button(tmp_path):
     app, client, tok = setup(tmp_path)
     assert app.test_client().get("/shares").status_code == 302
-    assert app.test_client().post("/shares", data={"g": ["1"]}).status_code == 400            # no csrf
+    assert app.test_client().post("/shares", data={"g": ["1"]}).headers["Location"] == "/login?out=1"            # nobody is signed in
     html = client.get("/catalog").get_data(as_text=True)
     assert 'formaction="/shares/new"' in html and "Ссылка для клиента" in html
     assert 'href="/shares"' in html

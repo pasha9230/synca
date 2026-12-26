@@ -41,6 +41,7 @@ def csrf_of(client) -> str:
 
 def sign(app, name, password=PASSWORD, address="203.0.113.5", client=None):
     client = client or app.test_client()
+    client.delete_cookie("session")                                       # signed out: the cookie of the device stays
     page = client.post("/login", data={"csrf": csrf_of(client), "login": name, "password": password}, headers={"X-Forwarded-For": address})
     return client, page
 
