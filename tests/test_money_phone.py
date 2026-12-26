@@ -37,7 +37,7 @@ def html(c, url):
 
 
 @pytest.mark.parametrize("url", ["/finance/money", "/finance/money/dds", "/finance/money/card", "/finance", "/finance/ledger", "/finance/split",
-                                 "/finance/report?kind=custom", "/dashboard?p=custom", "/points/payouts", "/orders/report", "/analytics"])
+                                 "/finance/report?kind=custom", "/dashboard?p=custom", "/points/payouts", "/points/payouts/analytics", "/orders/report", "/analytics"])
 def test_the_period_is_one_button_right_over_its_form(owner, url):
     page = html(owner, url + ("&" if "?" in url else "?") + PERIOD)
     found = re.findall(r'<details class="fin-period" data-period-btn>(.*?)</details>\s*(<\w+[^>]*>)', page, re.S)
@@ -97,8 +97,9 @@ def test_one_row_of_tabs_only_on_a_phone(owner):
 def test_the_period_in_words(owner):
     label = owner.application.jinja_env.globals["period_label"]
     year = date.today().year
-    assert label("%d-12-01" % year, "%d-12-17" % year) == "1–17 декабря"
-    assert label("%d-12-17" % year, "%d-12-17" % year) == "17 декабря"
-    assert label("%d-11-27" % year, "%d-12-24" % year) == "27 ноября – 24 декабря"
-    assert label("2024-12-29", "2025-01-04") == "29 декабря 2024 – 4 января 2025"
-    assert label("", "") == "Период: — — —"
+    with owner.application.app_context():
+        assert label("%d-12-01" % year, "%d-12-17" % year) == "1–17 декабря"
+        assert label("%d-12-17" % year, "%d-12-17" % year) == "17 декабря"
+        assert label("%d-11-27" % year, "%d-12-24" % year) == "27 ноября – 24 декабря"
+        assert label("2024-12-29", "2025-01-04") == "29 декабря 2024 – 4 января 2025"
+        assert label("", "") == "Период: — — —"
