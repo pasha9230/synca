@@ -70,6 +70,6 @@
 
 <section class="card" style="margin-top:var(--s-4)" id="journal"><div class="card-head"><h3>История</h3></div><div class="card-body">
 <div class="table-x"><table class="table"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead><tbody>
-{% for j in journal %}<tr><td class="small">{{ j.at[8:10] }}.{{ j.at[5:7] }}.{{ j.at[:4] }} {{ j.at[11:16] }}</td><td class="small">{{ user_names.get(j.author, j.author) }}</td><td class="small">{{ j.text }}</td></tr>
+{% for j in journal %}<tr><td class="small">{{ j.at|dt }}</td><td class="small">{{ user_names.get(j.author, j.author) }}</td><td class="small">{{ j.text }}</td></tr>
 {% else %}<tr><td colspan="3" class="muted">Пока пусто.</td></tr>{% endfor %}</tbody></table></div></div></section>
 {% endblock %}

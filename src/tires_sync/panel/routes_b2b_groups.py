@@ -66,6 +66,8 @@ def register(app) -> None:
 
     @app.route("/b2b/companies/new")
     def b2b_company_new_page():
+        if not can_post("b2b_company_create"):       # «Партнёр» only looks: no form it may not send (test_buttons_by_rights)
+            return redirect("/b2b/companies")
         conn = get_conn()
         return render_template("b2b_company_new.html", form={}, **section_values(conn, "companies"))
 
