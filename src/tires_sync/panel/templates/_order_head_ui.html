@@ -1,0 +1,37 @@
+{# The parts of the head of an order that both looks draw: the button of the next stage and the menu «Ещё». The window (_order_window.html)
+   draws them inside its form; office2/_order_head.html above the columns, outside of the form: out=true — the buttons name the form
+   (form="ow-main"), so a press saves the window and moves the order as before, and «Ещё» takes the rare actions too («Частичная выдача»,
+   «Объединить…», «Добавить заказ»; in the old view they stand in _order_merge.html). Import «with context». #}
+{% from "_ui.html" import icon %}
+
+{% macro next_button(out=false) %}
+{% if c.stage.code == "return_agree" %}{# The supplier agreement moves this order to «На возврат». #}
+{% elif c.stage.code == "return_given" %}{% if oth_plan and oth_plan.signed_at %}{% set next_stage = stages|selectattr("code", "equalto", "return")|first %}{% endif %}{# «На возврат»: only once the act is signed (the tyres went back) the amount closes it in «Вернули поставщику»; before, the act does it #}
+{% elif c.stage.kind == "open" %}{% set next_stage = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "return_given")|rejectattr("code", "equalto", "-" if c.intercity.on else "shipped")|selectattr("position", "gt", c.stage.position)|first %}{% endif %}{# «Возврат передан» is the point's act МХ-3, never a click of the window #}
+{% if next_stage %}<button class="btn btn--primary btn--sm owin-next" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ next_stage.id }}"{% if out %} form="ow-main"{% endif %} title="Сохранить окно и перенести заказ на этап «{{ next_stage.name }}»">Перевести в «{{ next_stage.name }}» {{ icon("arrow-right", "i-sm") }}</button>{% endif %}{% endmacro %}
+
+{% macro more(ro, can_delete, out=false) %}
+{% set merge_btn = not merge_into and not merge_sources and can_post("order_merge") %}{% set add_btn = can_post("order_chain_link") and current_user().role != "point" %}{# the same rights as in _order_merge.html #}
+{% if not ro or can_delete or (c.stage.code not in ("cancel", "return") and can_post("order_move")) or (out and (merge_btn or add_btn or partial_btn)) %}<details class="menu owin-menu"><summary{% if out %} class="btn btn--secondary"{% endif %}>{% if out %}Ещё{{ icon("chev", "i-sm") }}{% else %}Ещё ⋯{% endif %}</summary><div class="menu-list owin-menu-list">
+{% if out and (merge_btn or add_btn or partial_btn) %}<div data-order-actions><span class="menu-label">Действия</span>
+{% if partial_btn %}<a class="menu-item" href="/orders/{{ c.id }}/partial-issue" data-partial-open>Частичная выдача<span class="menu-hint">клиент забрал часть шин: остаток уйдёт отдельным заказом на ОТХ</span></a>{% endif %}
+{% if merge_btn %}<a class="menu-item" href="/orders/{{ c.id }}/merge" data-merge-open>Объединить с другими заказами точки</a>{% endif %}
+{% if add_btn %}<button type="submit" class="menu-item" form="ow-again" data-chain-again>Добавить заказ<span class="menu-hint">новый заказ этому клиенту: те же имя, телефон и точка, без шин</span></button>{% endif %}</div>{% endif %}
+{# «Ещё» in groups (the owner 2026-12-04: «топорно и неудобно»): Заказ · Возврат и отмена · Опасные действия. «Отмена», «Невыкуп» and
+   «Возврат поставщику» open one window (_order_finish.html) on their own tab: the same forms to /move, the rules of #89/#106 unchanged. The window is drawn
+   under the same condition as `closing` (order_card.html), so each item always finds its tab: «Невыкуп» wherever «Отмена» is (review #173:
+   «не выкупил» closes an order the point then gives back by «Возврат отдал», order_manager._return_from) #}
+{% set closing = c.stage.code not in ("cancel", "return") and can_post("order_move") %}
+{% set moves = [] if ro else stages|rejectattr("kind", "in", ["open", "won"])|rejectattr("code", "in", ["cancel", "return"])|rejectattr("id", "equalto", c.stage_id)|list %}
+{% set funnels = pipelines if not ro and pipelines is defined and pipelines|length > 1 and can_post("order_pipeline_move") else [] %}
+{% if moves or funnels %}<span class="menu-label">Заказ</span>
+{% for s in moves %}<button class="menu-item" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}"{% if out %} form="ow-main"{% endif %}>Перенести на этап «{{ s.name }}»</button>{% endfor %}
+{% for p in funnels if p.id != c.stage.pipeline_id %}<button class="menu-item" formaction="/orders/{{ c.id }}/pipeline" name="f" value="{{ p.id }}"{% if out %} form="ow-main"{% endif %} data-to-funnel title="Тот же этап по роли в другой воронке: деньги и таблица не меняются">Перенести в воронку «{{ p.name }}»</button>{% endfor %}{% endif %}{# the owner 2026-12-01 #}
+{% if closing or (return_undo and can_post("order_return_undo")) %}<span class="menu-label">Возврат и отмена</span>
+{% if closing %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="cancel">Отмена заказа…<span class="menu-hint">шины не приезжали · «О» в таблице</span></a>
+<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="refuse">Невыкуп…<span class="menu-hint">клиент отказался или не забрал · «Н»</span></a>
+{% if not own_sale %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="return">Возврат поставщику…<span class="menu-hint">шины уходят обратно поставщику</span></a>{% endif %}{% endif %}
+{% if return_undo and can_post("order_return_undo") %}<button class="menu-item" form="ow-return-undo">Отменить возврат поставщику…</button>{% endif %}{% endif %}
+{% if can_delete %}<span class="menu-label menu-label--danger">Опасные действия</span><button class="menu-item menu-item--danger" form="ow-delete">Удалить заказ…</button>
+<span class="small muted menu-note">Удаляется только из нашей базы: в Авито и WebMIM ничего не меняется. <a href="/deleted">Удалённые</a></span>{% endif %}
+</div></details>{% endif %}{% endmacro %}

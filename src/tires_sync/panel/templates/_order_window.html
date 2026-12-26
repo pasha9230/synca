@@ -4,6 +4,7 @@
    to /items/add, which saves its fields as «Сохранить» does (the owner 2026-10-26: «Точка» was lost). data-find-auto: the price the list put in the field,
    so that a price nobody changed is priced by the account of the window when saved. data-once: a double press adds nothing twice. #}
 {% import "_entity.html" as entity_ui %}
+{% import "_order_head_ui.html" as oh with context %}
 {% set card = c is defined %}
 {% set amount = v.special_amount %}
 {# without the right to change the order (the viewer, the manager of a point) the window is read-only: no form, the fields are disabled, no buttons;
@@ -16,47 +17,27 @@
 {% if ro %}<div id="ow-main"><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">{% else %}<form id="ow-main" method="post" action="{{ '/orders/%d/save' % c.id if card else '/orders/new' }}" data-once data-owin>
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if card %}<input type="hidden" name="was" value="{{ was }}">{% endif %}
 <button class="sr-only" tabindex="-1" aria-hidden="true">Сохранить</button>{% endif %}{# the first button is the one Enter presses: Enter in a field saves, it never moves the card #}
-<div class="owin-head">
 {% set pv = current_user().role == "point" %}{# a manager of a point (or working as one): no WebMIM in the window (the owner 2026-10-30) #}
-{% set tyres_sum %}{% if card and c['items'] %}Итого <b data-order-sum>{{ totals.sale|money }}</b>{% endif %}{% endset %}{# under the client's name (the owner 2026-11-04): the sum of «Продажа и расчёты»; «Итого», the one word of this sum (2026-11-06) #}
+{% set head_out = o2 and card %}{# «Новый вид»: the head and the stages of an order are above the columns (office2/_order_head.html, 2026-12-26); here the money to give back and the tags #}
+{% if not head_out or not ro or tags or c.intercity.on or refund_due(c.id) %}<div class="owin-head">
+{% if not head_out %}{% set tyres_sum %}{% if card and c['items'] %}Итого <b data-order-sum>{{ totals.sale|money }}</b>{% endif %}{% endset %}{# under the client's name (the owner 2026-11-04): the sum of «Продажа и расчёты»; «Итого», the one word of this sum (2026-11-06) #}
 {% if card and not pv %}{% set nums %}№ панели {{ c.id }}{% if c.webmim_number %} · № MIM {{ c.webmim_number }}{% endif %}{% endset %}{# the office (the owner 25.11): top left of the dark head, the panel's number and the WebMIM one; a point keeps point_entity's #}
-{% set head = {"type": "order", "kind": nums|trim, "title": entity.title, "hint": entity.hint} if o2 else dict(entity, kind=nums|trim, ref="") %}
+{% set head = dict(entity, kind=nums|trim, ref="") %}
 {% elif card %}{% set head = entity %}{% else %}{% set head = {"type": "order", "kind": "", "title": "Новый заказ"} %}{% endif %}
 {% call entity_ui.head(head, id="ow-title", title_class="owin-title", extra="owin-top", under=tyres_sum) %}
-{% if card and c.stage.code == "return_agree" %}{# The supplier agreement moves this order to «На возврат». #}
-{% elif card and c.stage.code == "return_given" %}{% if oth_plan and oth_plan.signed_at %}{% set next_stage = stages|selectattr("code", "equalto", "return")|first %}{% endif %}{# «На возврат»: only once the act is signed (the tyres went back) the amount closes it in «Вернули поставщику»; before, the act does it #}
-{% elif card and c.stage.kind == "open" %}{% set next_stage = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "return_given")|rejectattr("code", "equalto", "-" if c.intercity.on else "shipped")|selectattr("position", "gt", c.stage.position)|first %}{% endif %}{# «Возврат передан» is the point's act МХ-3, never a click of the window #}
 {# one button to the next stage of the flow (review 2026-10-21, 2.5): like a chip of the strip, it saves the window, then moves #}
 {% if o2 and not card and not ro %}<button class="btn btn--primary btn--sm owin-next" data-create-head>Создать заказ</button>{% endif %}{# the prototype of the audit: «Создать заказ» in the head too #}
-{% if next_stage and not ro %}<button class="btn btn--primary btn--sm owin-next" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ next_stage.id }}" title="Сохранить окно и перенести заказ на этап «{{ next_stage.name }}»">Перевести в «{{ next_stage.name }}» {{ icon("arrow-right", "i-sm") }}</button>{% endif %}
-{% if card and (not ro or can_delete or (c.stage.code not in ("cancel", "return") and can_post("order_move"))) %}<details class="menu owin-menu"><summary>Ещё ⋯</summary><div class="menu-list owin-menu-list">
-{# «Ещё» in groups (the owner 2026-12-04: «топорно и неудобно»): Заказ · Возврат и отмена · Опасные действия. «Отмена», «Невыкуп» and
-   «Возврат поставщику» open one window (_order_finish.html) on their own tab: the same forms to /move, the rules of #89/#106 unchanged. The window is drawn
-   under the same condition as `closing` (order_card.html), so each item always finds its tab: «Невыкуп» wherever «Отмена» is (review #173:
-   «не выкупил» closes an order the point then gives back by «Возврат отдал», order_manager._return_from) #}
-{% set closing = c.stage.code not in ("cancel", "return") and can_post("order_move") %}
-{% set moves = [] if ro else stages|rejectattr("kind", "in", ["open", "won"])|rejectattr("code", "in", ["cancel", "return"])|rejectattr("id", "equalto", c.stage_id)|list %}
-{% set funnels = pipelines if card and not ro and pipelines is defined and pipelines|length > 1 and can_post("order_pipeline_move") else [] %}
-{% if moves or funnels %}<span class="menu-label">Заказ</span>
-{% for s in moves %}<button class="menu-item" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}">Перенести на этап «{{ s.name }}»</button>{% endfor %}
-{% for p in funnels if p.id != c.stage.pipeline_id %}<button class="menu-item" formaction="/orders/{{ c.id }}/pipeline" name="f" value="{{ p.id }}" data-to-funnel title="Тот же этап по роли в другой воронке: деньги и таблица не меняются">Перенести в воронку «{{ p.name }}»</button>{% endfor %}{% endif %}{# the owner 2026-12-01 #}
-{% if closing or (return_undo and can_post("order_return_undo")) %}<span class="menu-label">Возврат и отмена</span>
-{% if closing %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="cancel">Отмена заказа…<span class="menu-hint">шины не приезжали · «О» в таблице</span></a>
-<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="refuse">Невыкуп…<span class="menu-hint">клиент отказался или не забрал · «Н»</span></a>
-{% if not own_sale %}<a class="menu-item" href="#finish" data-open-modal="finish-window" data-finish-part="return">Возврат поставщику…<span class="menu-hint">шины уходят обратно поставщику</span></a>{% endif %}{% endif %}
-{% if return_undo and can_post("order_return_undo") %}<button class="menu-item" form="ow-return-undo">Отменить возврат поставщику…</button>{% endif %}{% endif %}
-{% if can_delete %}<span class="menu-label menu-label--danger">Опасные действия</span><button class="menu-item menu-item--danger" form="ow-delete">Удалить заказ…</button>
-<span class="small muted menu-note">Удаляется только из нашей базы: в Авито и WebMIM ничего не меняется. <a href="/deleted">Удалённые</a></span>{% endif %}
-</div></details>{% endif %}{% endcall %}
+{% if card and not ro %}{{ oh.next_button() }}{% endif %}
+{% if card %}{{ oh.more(ro, can_delete) }}{% endif %}{% endcall %}
 {% if card %}{% set flow = stages|selectattr("kind", "in", ["open", "won"])|rejectattr("code", "equalto", "-" if c.intercity.on else "shipped")|list %}{# «Отправлен»: an order to another city only #}
-<div class="owin-stages" aria-label="Этапы заказа: нажмите, чтобы сохранить окно и перенести заказ">{% for s in flow %}{% if s.id == c.stage_id %}<span class="owin-stage is-current" aria-current="step">{{ s.name }} · {% if o2 %}{% if not stage_day %}{{ days }} дн.{% elif stage_at %}с {{ stage_at|short_dt }}{% else %}с {{ stage_day|day }}{% endif %}{% else %}{{ days }} дн.{% endif %}</span>{% elif ro %}<span class="owin-stage{{ ' is-done' if c.stage.kind in ('open', 'won') and s.position < c.stage.position else '' }}">{{ s.name }}</span>{% else %}<button class="owin-stage{{ ' is-done' if c.stage.kind in ('open', 'won') and s.position < c.stage.position else '' }}" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}" title="Перенести на этап «{{ s.name }}»">{{ s.name }}</button>{% endif %}{% endfor %}
-{% if c.stage.kind not in ("open", "won") %}<span class="owin-stage is-stopped" aria-current="step">{{ c.stage.name }} · {% if o2 %}{% if not stage_day %}{{ days }} дн.{% elif stage_at %}с {{ stage_at|short_dt }}{% else %}с {{ stage_day|day }}{% endif %}{% else %}{{ days }} дн.{% endif %}</span>{% endif %}</div>
-{% if not o2 %}<p class="owin-note">Этап «{{ c.stage.name }}» с {{ c.entered_at|short_dt }}{% if c.stage.hint %} · {{ c.stage.hint }}{% endif %}</p>{% endif %}{% endif %}{# «Новый вид»: the stage once, in the strip (audit 14) #}
-{% set rfd = refund_due(c.id) if card else none %}{% if rfd %}<div class="flash flash--err" data-refund-due style="margin:0 0 var(--s-3)">{{ icon("warn") }}<div class="flash-text"><b>Клиент платил {{ rfd.took|money }} — не возвращено {{ rfd.left|money }}</b> ({{ rfd.why }}). Верните деньги клиенту и отметьте это.{% if can_post("money_refund_add") %} <a class="btn btn--primary btn--sm" href="/finance/money/refund?order={{ c.id }}">Вернули клиенту</a>{% endif %}</div></div>{% endif %}
+<div class="owin-stages" aria-label="Этапы заказа: нажмите, чтобы сохранить окно и перенести заказ">{% for s in flow %}{% if s.id == c.stage_id %}<span class="owin-stage is-current" aria-current="step">{{ s.name }} · {{ days }} дн.</span>{% elif ro %}<span class="owin-stage{{ ' is-done' if c.stage.kind in ('open', 'won') and s.position < c.stage.position else '' }}">{{ s.name }}</span>{% else %}<button class="owin-stage{{ ' is-done' if c.stage.kind in ('open', 'won') and s.position < c.stage.position else '' }}" formaction="/orders/{{ c.id }}/save" name="stage_id" value="{{ s.id }}" title="Перенести на этап «{{ s.name }}»">{{ s.name }}</button>{% endif %}{% endfor %}
+{% if c.stage.kind not in ("open", "won") %}<span class="owin-stage is-stopped" aria-current="step">{{ c.stage.name }} · {{ days }} дн.</span>{% endif %}</div>
+<p class="owin-note">Этап «{{ c.stage.name }}» с {{ c.entered_at|short_dt }}{% if c.stage.hint %} · {{ c.stage.hint }}{% endif %}</p>{% endif %}
+{% endif %}{% set rfd = refund_due(c.id) if card else none %}{% if rfd %}<div class="flash flash--err" data-refund-due style="margin:0 0 var(--s-3)">{{ icon("warn") }}<div class="flash-text"><b>Клиент платил {{ rfd.took|money }} — не возвращено {{ rfd.left|money }}</b> ({{ rfd.why }}). Верните деньги клиенту и отметьте это.{% if can_post("money_refund_add") %} <a class="btn btn--primary btn--sm" href="/finance/money/refund?order={{ c.id }}">Вернули клиенту</a>{% endif %}</div></div>{% endif %}
 <div class="owin-tags"{% if not ro %} data-tags{% endif %}>{% if card and c.intercity.on %}<a class="badge badge--warn" href="#intercity" data-intercity-tag>В другой город</a> {% endif %}{% for t in tags %}<span class="owin-tag" data-tag="{{ t }}">{{ t }}{% if not ro %}<button type="button" class="owin-tag-x" data-tag-x aria-label="Убрать тег «{{ t }}»">{{ icon("x", "i-sm") }}</button>{% endif %}</span>{% endfor %}
 {% if not ro %}<input class="owin-tagin" list="ow-known-tags" maxlength="30" placeholder="+ тег" aria-label="Добавить тег (Enter)" data-tag-in><input type="hidden" name="tags" value="{{ tags|join(', ') }}" data-tag-value>
 <datalist id="ow-known-tags">{% for t in known_tags %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}</div>
-</div>
+</div>{% endif %}
 <div class="owin-body">
 <div class="owin-grid">
 <label class="field"><span class="label">Имя клиента{% if card and c.client and can("clients") %} · <a href="/clients/{{ c.client.id }}">карточка клиента №{{ c.client.id }}</a>{% endif %}</span><input class="input" name="client_name" value="{{ v.client_name or '' }}" maxlength="120"{{ auto }}{% if not card %} autofocus{% endif %}></label>

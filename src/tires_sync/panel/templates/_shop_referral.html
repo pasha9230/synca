@@ -2,7 +2,7 @@
 {% if referral %}<section class="card card-body" id="referral" data-shop-referral>
 <h2>Передать клиента</h2>
 {% if referral.may %}<p class="small muted">Передайте нам клиента — мы подберём шины и оформим заказ. За каждую шину выполненного заказа вам начисляется бонус.</p>
-<form method="post" action="/shop/profile" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="referral">
+<form method="post" action="/shop/profile" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="part" value="referral"><input type="hidden" name="back" value="{{ request.path }}">
 <label class="field"><span class="label">Имя клиента</span><input class="input" name="name" maxlength="80"></label>
 <label class="field"><span class="label">Телефон клиента</span><input class="input" type="tel" name="phone" required inputmode="tel" maxlength="40" placeholder="+7 900 000-00-00"></label>
 <label class="field"><span class="label">Что нужно</span><input class="input" name="need" maxlength="500" placeholder="например: зимние 205/55 R16, 4 шт."></label>
