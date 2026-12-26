@@ -72,7 +72,7 @@ def test_the_order_moves_a_section_keeps_the_rest_and_comes_back(tmp_path):
     assert nav(page(buyer, "/shop/look#menu")) == after                                            # the page lists the same order
     assert say(buyer, move="/shop", step="up").status_code == 302 and nav(page(buyer, "/shop")) == after   # already the first
     assert say(buyer, move="/not-a-section", step="down").status_code == 302 and nav(page(buyer, "/shop")) == after
-    assert audits(conn, "b2b_nav_moved")[0][1] == {"login": "buyer", "href": "/shop/calc", "up": True}
+    assert audits(conn, "b2b_nav_moved")[0][1] == {"login": "buyer", "href": "/shop/calc", "label": "Калькулятор", "up": True}
     assert "data-look-reset" in page(buyer, "/shop/look")
     assert say(buyer, reset="1").status_code == 302 and nav(page(buyer, "/shop")) == before
     assert b2b_look.order(conn, "buyer") == [] and audits(conn, "b2b_look_reset")

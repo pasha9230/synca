@@ -58,9 +58,9 @@ def arrange(items: list, kept: List[str]) -> list:
 
 
 def _write(conn, login: str, field: str, value: str, now: str, author: str) -> None:
+    # the look is no change of the card: «изменено» of the card (updated_at/by) stays the office's last edit; the journal has the look
     conn.execute("INSERT INTO b2b_client (login, %s, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT (login) DO UPDATE SET "
-                 "%s = excluded.%s, updated_at = excluded.updated_at, updated_by = excluded.updated_by" % (field, field, field),
-                 (users.normalize(login), value, now, author))
+                 "%s = excluded.%s" % (field, field, field), (users.normalize(login), value, now, author))
 
 
 def set_look(conn, login: str, key: str, now: str, author: str) -> bool:
@@ -77,7 +77,7 @@ def set_look(conn, login: str, key: str, now: str, author: str) -> bool:
     return True
 
 
-def move(conn, login: str, shown: List[str], href: str, step: int, now: str, author: str) -> bool:
+def move(conn, login: str, shown: List[str], href: str, step: int, now: str, author: str, label: str = "") -> bool:
     """Move the section `href` of the menu the client sees (`shown`, in its order now) one place up (step −1) or down (+1); journal
     «b2b_nav_moved». False — not in the menu or already at the edge."""
     from . import b2b_clients
@@ -91,7 +91,7 @@ def move(conn, login: str, shown: List[str], href: str, step: int, now: str, aut
     new[at], new[to] = new[to], new[at]
     rest = [h for h in order(conn, login) if h not in new]           # a section hidden now keeps its kept place at the end
     _write(conn, login, "nav_order", json.dumps((new + rest)[:ORDER_MAX], ensure_ascii=False), now, author)
-    b2b_clients._audit(conn, now, author, "b2b_nav_moved", {"login": users.normalize(login), "href": href, "up": step < 0})
+    b2b_clients._audit(conn, now, author, "b2b_nav_moved", {"login": users.normalize(login), "href": href, "label": label, "up": step < 0})
     conn.commit()
     return True
 
@@ -101,8 +101,7 @@ def reset(conn, login: str, now: str, author: str) -> bool:
     from . import b2b_clients
     if look(conn, login) == DEFAULT and not order(conn, login):
         return False
-    conn.execute("UPDATE b2b_client SET look = '', nav_order = '', updated_at = ?, updated_by = ? WHERE login = ?",
-                 (now, author, users.normalize(login)))
+    conn.execute("UPDATE b2b_client SET look = '', nav_order = '' WHERE login = ?", (users.normalize(login),))
     b2b_clients._audit(conn, now, author, "b2b_look_reset", {"login": users.normalize(login)})
     conn.commit()
     return True

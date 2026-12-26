@@ -5,7 +5,7 @@
    every press target ≥ 44 px on a phone (shop.css). .shop-cat sets its own tokens: each style names it too. */
 
 /* ---- the page «Вид кабинета» ---- */
-.shop-look-btn{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;border-radius:var(--r-md);
+.shop-look-btn{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:var(--r-md);
   color:var(--cl-text-2);text-decoration:none}
 .shop-look-btn:hover,.shop-look-btn.is-active{background:var(--cl-fill);color:var(--cl-primary)}
 .shop-look-btn:focus-visible{outline:0;box-shadow:var(--ring)}
