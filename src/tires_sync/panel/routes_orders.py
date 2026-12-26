@@ -22,7 +22,7 @@ from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
-from . import economics_view, export_view, service
+from . import economics_view, export_view, service, texts
 from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
@@ -1885,7 +1885,8 @@ def register(app) -> None:
         newest = events[0]["id"] if events else None                     # the journal is read up to its newest record, a hidden one too
         def seen_events(events):
             if not sees("purchase"):                                     # «Закупка: было → стало» (orders.set_purchase): «Видеть закупку»
-                events = [e for e in events if e["kind"] != "purchase"]
+                events = [dict(e, text=texts.without_sums(e["text"], ("purchase",))) if e["kind"] == "webmim" else e     # MIM's sum, the
+                          for e in events if e["kind"] != "purchase"]                    # purchase of the base; what people wrote stays
             if own_point() is not None:                                  # old records of «Письмо поставщику» (removed 2026-11-07): never the point's;
                 events = [e for e in events if e["kind"] != "supplier_mail" and not point_no_webmim(e)]     # nor WebMIM (the owner 2026-10-30)
                 events = [dict(e, author=POINT_SYSTEM) if POINT_NO_WEBMIM.search(str(e.get("author") or "")) else e for e in events]   # its author too
@@ -2032,7 +2033,7 @@ def register(app) -> None:
         except Exception:
             log.exception("the unload for «Сверка» of order %s", card["id"])
             parsed = None
-        return order_supplier.view(conn, card, parsed, local_iso())
+        return order_supplier.view(conn, card, parsed, local_iso(), sums=sees("purchase"))
 
     @app.route("/orders/<int:card_id>/tochki/placed", methods=["POST"])
     @login_required
@@ -2391,7 +2392,7 @@ def register(app) -> None:
         if result == "written":
             flash("Номер перемещения взят из кабинета MIM: %s." % orders._row(conn, card_id)["transfer_number"], "ok")
         for line in lines:
-            flash(line, placed_kind(line))
+            flash(line if sees("purchase") else texts.without_sums(line, ("purchase",)), placed_kind(line))
 
     @app.route("/orders/<int:card_id>/autosave", methods=["POST"])
     @login_required
@@ -2571,6 +2572,7 @@ def register(app) -> None:
             result = {"state": "error", "final": True, "text": "сбой панели, номер возьмёт почасовое чтение"}
         if not sees("purchase"):
             result = {k: v for k, v in result.items() if k not in ("sum", "purchase", "sum_differs")}
+            result["lines"] = [texts.without_sums(line, ("purchase",)) for line in result.get("lines") or []]
         return jsonify(result)
 
     @app.route("/orders/<int:card_id>/webmim/resolve", methods=["POST"])
