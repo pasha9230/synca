@@ -91,25 +91,73 @@ def call(http: Transport, tok: str, method: str, payload: Optional[dict] = None)
     return data.get("result")
 
 
+def button(label: str, data: str) -> dict:
+    """A button under a message: a link («Маршрут»: data is an https address) or a press (callback_data ≤ 64 bytes)."""
+    if str(data).startswith("https://"):
+        return {"text": label[:64], "url": data}
+    return {"text": label[:64], "callback_data": data[:64]}
+
+
 def markup(out: bot.Out) -> Optional[dict]:
     if out.get("ask_phone"):
-        return {"keyboard": [[{"text": "📞 Отправить мой номер", "request_contact": True}]], "resize_keyboard": True, "one_time_keyboard": True}
-    rows = [[{"text": label[:64], "callback_data": data[:64]} for label, data in row] for row in (out.get("buttons") or []) if row]
+        rows = [[{"text": "📞 Отправить мой номер", "request_contact": True}]]
+        if out.get("consent"):                             # the contacts «as in other bots»: the text of the consent beside the number
+            from . import bot_contacts
+            rows.append([{"text": bot_contacts.CONSENT_LABEL}])
+        return {"keyboard": rows, "resize_keyboard": True, "one_time_keyboard": True}
+    rows = [[button(label, data) for label, data in row] for row in (out.get("buttons") or []) if row]
     if rows:
         return {"inline_keyboard": rows}
     if out.get("menu") or out.get("remove_kb"):           # the menu under the chat (it also takes the place of the phone's keyboard)
-        return MENU_KEYBOARD
+        return menu_keyboard(out)
     return None
 
 
 MENU_KEYBOARD = {"keyboard": [[{"text": label} for label in row] for row in bot.MENU], "resize_keyboard": True, "is_persistent": True}
 
 
+def menu_keyboard(out: bot.Out) -> dict:
+    """The menu under the chat: the catalog's own (bot_catalog.menu_rows: [(label, code)]) when given, else the one of before."""
+    rows = out.get("menu_rows")
+    if not rows:
+        return MENU_KEYBOARD
+    return {"keyboard": [[{"text": label} for label, _code in row] for row in rows], "resize_keyboard": True, "is_persistent": True}
+
+
+def _edit(http: Transport, tok: str, chat_id: str, out: bot.Out, reply: Optional[dict]) -> bool:
+    """A button of the catalog: the message it was under is edited (editMessageText / editMessageMedia). True — done; False — it could not
+    be (a text to a photo, too old, deleted): that message is removed and a new one is sent."""
+    raw = str(out.get("edit_id") or "")
+    if not raw or not reply or "inline_keyboard" not in reply:
+        return False
+    mid = int(raw) if raw.isdigit() else raw
+    text = str(out.get("text") or "")
+    photo = str(out.get("photo") or "")
+    try:
+        if photo.startswith("https://") and len(text) <= CAPTION_LIMIT:
+            call(http, tok, "editMessageMedia", {"chat_id": chat_id, "message_id": mid, "reply_markup": reply,
+                                                 "media": {"type": "photo", "media": photo, "caption": text}})
+        else:
+            call(http, tok, "editMessageText", {"chat_id": chat_id, "message_id": mid, "text": text[:TEXT_LIMIT], "reply_markup": reply,
+                                                "disable_web_page_preview": True})
+        return True
+    except TelegramError as err:
+        if "not modified" in str(err):
+            return True
+    try:
+        call(http, tok, "deleteMessage", {"chat_id": chat_id, "message_id": mid})
+    except TelegramError:
+        pass
+    return False
+
+
 def send(http: Transport, tok: str, chat_id: str, out: bot.Out) -> None:
     """One message of the bot: a photo with its caption when it has an https photo (a photo Telegram cannot take: the text alone)."""
     reply = markup(out)
     if out.get("remove_kb") and reply and "inline_keyboard" in reply:          # the keyboard of the phone goes first, then the buttons
-        call(http, tok, "sendMessage", {"chat_id": chat_id, "text": "Номер получен.", "reply_markup": MENU_KEYBOARD})
+        call(http, tok, "sendMessage", {"chat_id": chat_id, "text": "Номер получен.", "reply_markup": menu_keyboard(out)})
+    if out.get("edit_id") and _edit(http, tok, chat_id, out, reply):
+        return
     text = str(out.get("text") or "")
     photo = str(out.get("photo") or "")
     if photo.startswith("https://") and len(text) <= CAPTION_LIMIT:
@@ -148,8 +196,8 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
         chat = msg.get("chat") or {}
         if chat.get("type") != "private" or chat.get("id") is None:
             return None
-        return str(chat["id"]), dict(_person(query.get("from")), data=str(query.get("data") or ""), label=_label(msg, query.get("data"))), \
-            str(query.get("id") or "")
+        return str(chat["id"]), dict(_person(query.get("from")), data=str(query.get("data") or ""), label=_label(msg, query.get("data")),
+                                     message_id=msg.get("message_id")), str(query.get("id") or "")
     msg = update.get("message")
     if not isinstance(msg, dict):
         return None
@@ -160,6 +208,8 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
     contact = msg.get("contact")
     if isinstance(contact, dict) and contact.get("phone_number"):
         event["phone"] = str(contact["phone_number"])
+        sender_id = (msg.get("from") or {}).get("id")      # the own number: contact.user_id == from.id (another's has another or none)
+        event["contact_own"] = sender_id is not None and contact.get("user_id") is not None and str(contact["user_id"]) == str(sender_id)
     else:
         event["text"] = str(msg.get("text") or "")
     return str(chat["id"]), event, ""

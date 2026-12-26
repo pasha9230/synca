@@ -10,15 +10,18 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+  var over = false, OVER = "Вход завершён: обновите страницу и войдите снова";
   function load() {
+    if (window.tiresSignedOut) { over = true; clearInterval(timer); return Promise.reject(new Error("signed out")); }    // until the page is loaded again
     return fetch("/alerts/feed", {credentials: "same-origin", headers: {"Accept": "application/json"}}).then(function (r) {
-      if (!r.ok || r.redirected) throw new Error(r.status);                    // an expired login answers with the login page
+      if (r.redirected) { over = window.tiresSignedOut = true; clearInterval(timer); }                                                     // an expired login answers with the login page
+      if (!r.ok || r.redirected) throw new Error(r.status);
       return r.json();
     });
   }
   function offline(on) {
     btn.classList.toggle("is-offline", on);
-    btn.title = on ? "Нет связи с панелью: уведомления не обновляются" : "";
+    btn.title = on ? (over ? OVER : "Нет связи с панелью: уведомления не обновляются") : "";
   }
   function fill(data) {
     list.textContent = "";
@@ -52,7 +55,7 @@
       if (withList) fill(data);
     }).catch(function () {
       offline(true);
-      if (withList) { list.textContent = ""; list.appendChild(el("div", "bell-empty", "Нет связи с панелью: обновите страницу")); }
+      if (withList) { list.textContent = ""; list.appendChild(el("div", "bell-empty", over ? OVER : "Нет связи с панелью: обновите страницу")); }
     });
   }
   function open() {
@@ -67,5 +70,5 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
   document.addEventListener("click", function (e) { if (!pop.hidden && !document.getElementById("bell").contains(e.target)) close(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(!pop.hidden); });
-  setInterval(function () { if (!document.hidden) refresh(!pop.hidden); }, 60000);
+  var timer = setInterval(function () { if (!document.hidden) refresh(!pop.hidden); }, 60000);
 })();

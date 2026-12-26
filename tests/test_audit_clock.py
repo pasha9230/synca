@@ -13,6 +13,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "tires_sync"
 
 UTC_AUDIT = frozenset({
     "mail_book",                                         # «Подключения → Почта»: now_iso, as the other connections
+    "login_policy",                                      # «Безопасность и входы» (login_policy, 2026-12-26): now_iso
     "session_ended", "sessions_ended", "shop_responsible_backup", "tasks_handed", "user_deleted", "user_restored", "defaults_handed",   # «Пользователи» (users_admin, 2026-12-17): now_iso
     "telegram_news",
     "notify_channel",                  # «Уведомления → Каналы» (routes_main: now_iso)
