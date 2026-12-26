@@ -336,6 +336,10 @@ def session_valid() -> bool:
     login = epoch_login(conn, user)
     if login is not None and (not users.exists(conn, login) or not users.is_active(conn, login)):      # the user was removed or switched off
         return False
+    if login is not None:                                              # a person of a B2B company whose point or company is no more
+        from .. import b2b_groups
+        if (b2b_groups.resolve(conn, login) or {}).get("blocked"):
+            return False
     if login is None and not secrets.compare_digest(str(session.get("pw", "")), shared_mark()):        # the shared password was changed
         return False
     if session.get("epoch") != store.get_session_epoch(conn, login):
@@ -413,7 +417,7 @@ OPEN = frozenset({
     "site_api.health", "site_api.callbacks", "site_api.leads", "site_api.notices", "site_api.unknown",
     "site_api.catalog", "site_api.catalog_changes", "site_api.catalog_item", "site_api.offers", "site_api.points", "site_api.wheels", "site_api.orders_quote",
     "site_api.orders_create", "site_api.orders_changes", "site_api.order_get", "site_api.order_cancel",
-    "site_api.order_patch", "site_api.clients_upsert",                                                    # the site of the shop (routes_site): its own bearer key
+    "site_api.order_patch", "site_api.clients_upsert", "site_api.cars",                                                   # the site of the shop (routes_site): its own bearer key
 })
 SECTION_OF = {}
 for _section, _endpoints in {
@@ -494,6 +498,9 @@ for _section, _endpoints in {
               "b2b_address_remove", "b2b_address_default", "b2b_client_orders", "b2b_client_journal",   # changes, the partner looks
               "b2b_programs_save", "b2b_client_program", "b2b_program_models_save", "b2b_program_tier_save",   # «Программы» (b2b_program)
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
+              "b2b_companies_page", "b2b_company_new_page", "b2b_company_create", "b2b_company_page", "b2b_company_save",   # «Компании»
+              "b2b_company_remove", "b2b_company_join", "b2b_company_leave", "b2b_member_add", "b2b_member_save",   # (b2b_groups, 2026-12-25)
+              "b2b_member_active", "b2b_member_password", "b2b_companies_export",
               "b2b_kpi_page", "b2b_kpi_new_page", "b2b_kpi_create", "b2b_kpi_program_page", "b2b_kpi_save",   # «Программы (KPI)»
               "b2b_kpi_version_undo", "b2b_kpi_give", "b2b_kpi_refuse", "b2b_kpi_award_undo",   # (b2b_kpi, 2026-12-25)
               "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
@@ -535,7 +542,8 @@ for _section, _endpoints in {
              "shop_address_request",                                                                                 # «Заявка на адрес» (B2B)
              "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
              "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
-             "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo"),                                 # «Диски» (b2b_wheels, 2026-12-17)
+             "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",                                  # «Диски» (b2b_wheels, 2026-12-17)
+             "shop_company_page", "shop_point_switch"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -586,7 +594,8 @@ SECTION_OF.update(connections_site_page="setup", connections_site="setup", conne
 SECTION_OF.update(connections_bots_page="setup", connections_bots="setup", connections_bots_tg_token="setup", connections_bots_tg_on="setup",
                   connections_bots_tg_off="setup", connections_bots_tg_route="setup", connections_bots_tg_check="setup", connections_bots_max_token="setup", connections_bots_max_on="setup",
                   connections_bots_max_off="setup", chats_bot_page="chats", chats_bot_send="chats",
-                  connections_bots_setup_page="setup", connections_bots_setup="setup")
+                  connections_bots_setup_page="setup", connections_bots_setup="setup",
+                  connections_bots_cars_page="setup", connections_bots_cars="setup", connections_bots_cars_import="setup")
 SECTION_OF.update(finance_dash_export="analytics", ads_analytics_export="analytics", points_payouts_export="analytics")   # «Выгрузить» (export_any): as their pages
 SECTION_OF.update(points_analytics_export="analytics", economics_export="analytics", economics_funnel_export="analytics",
                   analytics_export=SECTION_OF.get("analytics_page", "home"))      # «Выгрузить» of «Аналитика» (2026-12-16): as their pages
@@ -627,7 +636,8 @@ SECTION_OF.update(connections_account_price_push="setup")       # «Цены с�
 NEEDS.update(connections_account_price_push="publish")
 NEEDS.update(connections_bots="connections", connections_bots_tg_token="connections", connections_bots_tg_on="connections",
              connections_bots_tg_off="connections", connections_bots_tg_route="connections", connections_bots_tg_check="connections", connections_bots_max_token="connections", connections_bots_max_on="connections",
-             connections_bots_max_off="connections", chats_bot_send="send", connections_bots_setup="connections")
+             connections_bots_max_off="connections", chats_bot_send="send", connections_bots_setup="connections",
+             connections_bots_cars="connections", connections_bots_cars_import="connections")
 NEEDS.update(orders_km_mark_ids="supplier", orders_km_skip="supplier", orders_km_unskip="supplier")
 NEEDS.update(orders_km_file_make="supplier", orders_km_answer_upload="supplier", orders_km_file_layout="supplier",
              orders_km_file_sent="supplier", orders_km_file_unsend="supplier")   # «Списание КМ → Файлы»: make, upload, «Отправил», undo   # «Списание КМ» (routes_km): mark / take out — the owner and the partner (as km_mark); look: routes_km.LOOK
@@ -820,7 +830,8 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_address_request", "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                           "shop_export_file", "shop_orders_export",
-                          "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",
+                          "shop_company_page", "shop_point_switch"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # the driver (the owner 2026-12-17): his own panel, his own password and «Что нового», nothing else
 DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
@@ -850,6 +861,14 @@ def current_user() -> dict:
         user = {"login": login, "role": info["role"], "point_id": info["point_id"], "display_name": info["display_name"],
                 "real_role": info["role"], "real_login": login, "as_point": None, "as_point_name": "", "acting": "", "acting_name": "",
                 "perms": perms, "role_id": info.get("role_id")}
+        user["b2b_group"] = None
+        if login and info["role"] == "client":           # «B2B → Компании» (b2b_groups, 2026-12-25): a person of a company works as its point
+            from .. import b2b_groups
+            group = b2b_groups.resolve(get_conn(), login, str(session.get(b2b_groups.SESSION_KEY) or ""))
+            if group and not group.get("blocked"):
+                point = users.get_role(get_conn(), group["point"])
+                user.update(login=group["point"], display_name=point["display_name"], b2b_group=group)
+                g.acting_author = {group["point"]: login}        # store.actor: the journals name the person, never the point
         mode = next((key for key in MODES if session.get(key) is not None), None) if login else None
         if mode and not _enter(user, mode):
             end_as_point(login, "invalid")
@@ -909,7 +928,7 @@ def acting_point(conn, real_role: str, point_id):
 def acting_people(conn, role: str, login=None) -> list:
     """The clients (role «client») or the drivers one may work as: active and not deleted, by the name: [{"login", "name"}]; `login`: that one."""
     rows = conn.execute("SELECT u.login, COALESCE(r.display_name, '') FROM panel_user u JOIN panel_user_role r ON r.login = u.login "
-                        "WHERE r.role = ? AND r.active = 1 AND COALESCE(r.deleted_at, '') = ''" + (" AND u.login = ?" if login is not None else ""),
+                        "WHERE r.role = ? AND r.active = 1 AND COALESCE(r.deleted_at, '') = '' AND u.login NOT IN (SELECT login FROM b2b_member)" + (" AND u.login = ?" if login is not None else ""),
                         (role,) if login is None else (role, str(login))).fetchall()
     return sorted(({"login": r[0], "name": r[1].strip() or r[0]} for r in rows), key=lambda p: (p["name"].casefold(), p["login"]))
 

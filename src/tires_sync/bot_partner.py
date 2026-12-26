@@ -69,7 +69,8 @@ def summary(conn, d: dict) -> List[bot.Out]:
     co.update(step="confirm", token=secrets.token_hex(6))
     lines = ["Проверьте заявку:", "Как хотите работать: " + ", ".join(LABELS[f] for f in co.get("formats") or []),
              "Точка и адрес: " + co.get("address", ""), "Имя: " + co.get("name", ""), "Телефон: " + clients.display(d["phone"])]
-    return [{"text": "\n".join(lines), "buttons": [[("✅ Отправить заявку", "pk:" + co["token"])], [("Другой телефон", "ph:new"), ("Отменить", "co:x")]]}]
+    from . import bot_order
+    return [{"text": "\n".join(lines), "buttons": [[("✅ Отправить заявку", "pk:" + co["token"])]] + bot_order.edit_rows(conn, d)}]
 
 
 def confirm(conn, d: dict, token: str, now: str) -> List[bot.Out]:

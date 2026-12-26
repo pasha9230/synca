@@ -123,7 +123,10 @@ def verify(conn, login: str, password: str) -> Optional[str]:
     row = conn.execute("SELECT password_hash FROM panel_user WHERE login = ?", (login,)).fetchone()
     stored = row[0] if row else _dummy_hash()
     ok = check_password_hash(stored, password or "")
-    return login if row and ok and is_active(conn, login) else None
+    if not (row and ok and is_active(conn, login)):
+        return None
+    from . import b2b_groups                       # a person of a B2B company whose point or company is no more (b2b_groups, 2026-12-25)
+    return None if (b2b_groups.resolve(conn, login) or {}).get("blocked") else login
 
 
 # ---- roles and rights -------------------------------------------------------------------------------------------------------------
@@ -322,6 +325,8 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
     old = get_role(conn, login)
     if old["role"] != "client":
         raise UserError("Имя меняет администратор.")
+    if name != old["display_name"] and conn.execute("SELECT 1 FROM b2b_client WHERE login = ? AND company_id IS NOT NULL", (normalize(login),)).fetchone():
+        raise UserError("Название точки меняет менеджер: напишите ему.")       # «B2B → Компании»: the points are the office's (2026-12-25)
     conn.execute("UPDATE panel_user_role SET display_name = ?, updated = ?, updated_by = ? WHERE login = ?", (name, now, store.actor(normalize(login)), normalize(login)))
     store.write_audit(conn, now, normalize(login), "client_own_name", {"login": normalize(login), "from": old["display_name"], "to": name})
     conn.commit()
@@ -587,7 +592,8 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("money_recipient", "key"), ("money_recipient", "merged_into"),               # «Получатели денег» (finance_recipients.py)
                  ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
                  ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
-                 ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"))
+                 ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"),
+                 ("b2b_member", "login"), ("b2b_member", "point_login"))                       # «B2B → Компании» (b2b_groups, 2026-12-25)
 LOGIN_STATE_KEYS = ("orders_default_responsible", "shop_orders_responsible", "shop_orders_responsible_backup")   # orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY, .BACKUP_KEY
 DUTY_KEY, DUTY_TODAY_KEY = "handoff_duty", "handoff_duty_today"               # order_manager: {"0".."6": login}, {"date", "login"}
 TELEGRAM_KIND = "telegram_users"                                              # order_notify.KIND: {"chats": {login: chat}, "owner_login"}
