@@ -141,12 +141,12 @@ body.o2-card .ohead .owin-menu>summary:hover{color:var(--gray-900)}
 body.o2-card .ohead .menu>summary .i{transform:rotate(90deg);flex:none}
 body.o2-card .ohead-flow{flex:1 1 100%;min-width:0;display:flex;align-items:flex-start;gap:var(--s-1)}
 body.o2-card .ohead-steps{position:relative;flex:1 1 auto;min-width:0;display:flex;gap:var(--s-1);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
-body.o2-card .ohead-step{position:relative;flex:1 1 0;min-width:76px;display:flex;align-items:flex-start;justify-content:center;padding:10px 3px 6px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:var(--fs-xs);line-height:1.3;text-align:center;color:var(--gray-600)}
+body.o2-card .ohead-step{position:relative;flex:1 1 auto;min-width:78px;max-width:170px;display:flex;align-items:flex-start;justify-content:center;padding:10px 3px 6px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:var(--fs-xs);line-height:1.3;text-align:center;color:var(--gray-600)}
 body.o2-card .ohead-step::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;border-radius:2px;background:var(--gray-200)}
 body.o2-card .ohead-step>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
-body.o2-card button.ohead-step,body.o2-card summary.ohead-step{cursor:pointer}
-body.o2-card :is(button,summary).ohead-step:hover{background:var(--gray-100);color:var(--gray-900)}
-body.o2-card :is(button,summary).ohead-step:focus-visible{outline:2px solid var(--primary-600);outline-offset:-2px}
+body.o2-card button.ohead-step{cursor:pointer}
+body.o2-card button.ohead-step:hover{background:var(--gray-100);color:var(--gray-900)}
+body.o2-card button.ohead-step:focus-visible{outline:2px solid var(--primary-600);outline-offset:-2px}
 body.o2-card .ohead-step.is-done{color:var(--gray-700)}
 body.o2-card .ohead-step.is-done::before{background:var(--primary-300)}
 body.o2-card .ohead-step.is-current{color:var(--primary-700);font-weight:600}
@@ -154,13 +154,11 @@ body.o2-card .ohead-step.is-current::before{background:var(--primary-600)}
 body.o2-card .ohead-step.is-stopped{color:var(--err-700);font-weight:600}
 body.o2-card .ohead-step.is-stopped::before{background:var(--err-600)}
 body.o2-card .ohead [aria-busy]{opacity:.6;pointer-events:none}
-body.o2-card .ohead-side{flex:0 0 auto}
-body.o2-card .ohead-side>summary{width:120px}
-body.o2-card .ohead-side>summary>span{display:block}
-body.o2-card .ohead-side>summary .i{vertical-align:-2px}
-body.o2-card .ohead-side .menu-list{max-width:min(300px,calc(100vw - 48px))}
-body.o2-card .ohead-side .menu-item{white-space:normal}
-body.o2-card .ohead-side .menu-item.is-current{font-weight:600;color:var(--primary-700);cursor:default}
+body.o2-card .ohead-since{display:none}      /* a phone only: the head has no «На этапе» there */
+body.o2-card .ohead-step.is-side:not(.is-current){color:var(--gray-500)}
+body.o2-card .ohead-step.is-side:not(.is-current)::before{opacity:.6}
+body.o2-card .ohead-step.is-side-first{margin-left:var(--s-3)}
+body.o2-card .ohead-step.is-side-first::after{content:"";position:absolute;left:-9px;top:0;bottom:0;border-left:1px solid var(--gray-300)}
 body.o2-card .ohead-mark{margin:0}
 body.o2-card .owin-head{background:none;padding:var(--s-4) var(--s-5) 0}
 body.o2-card .owin-head .entity-title{color:var(--gray-900)}
@@ -183,9 +181,20 @@ body.o2-card .owin-tagin::placeholder{color:var(--gray-500)}
   body.o2-card .ohead-facts{order:2;flex:1 1 100%;justify-content:space-between;align-items:baseline}
   body.o2-card .ohead-facts dt,body.o2-card .ohead-more{display:none}
   body.o2-card .ohead-flow{order:3;margin-top:var(--s-1)}
-  body.o2-card .ohead-steps{scrollbar-width:none}
-  body.o2-card .ohead-step{flex:0 0 auto;min-width:80px;max-width:132px;min-height:48px}
-  body.o2-card .ohead-side>summary{width:104px;min-height:48px}
+  body.o2-card .ohead-steps{flex-wrap:wrap;overflow:visible}      /* every stage in sight, its name whole */
+  body.o2-card .ohead-step{flex:0 0 auto;min-width:0;max-width:100%;min-height:40px;align-items:center;padding:0 6px;border:1px solid var(--gray-300);font-size:12px;text-align:left}
+  body.o2-card .ohead-step::before{display:none}
+  body.o2-card .ohead-step>span{display:inline}
+  body.o2-card .ohead-step.is-done{background:var(--primary-100);border-color:var(--primary-100)}
+  body.o2-card .ohead-step.is-current{background:var(--primary-600);border-color:var(--primary-600);color:var(--gray-0)}
+  body.o2-card .ohead-step.is-stopped{background:var(--err-600);border-color:var(--err-600);color:var(--gray-0)}
+  body.o2-card .ohead-step.is-side:not(.is-current){background:var(--gray-100);border-color:var(--gray-100);color:var(--gray-600)}
+  body.o2-card .ohead-step.is-side-first{margin-left:0}
+  body.o2-card .ohead-step.is-side-first::after{display:none}
+  body.ofc.o2-card .o2c-colhead{min-height:44px;padding-top:0;padding-bottom:0}
+  body.o2-card .owin-head{padding:var(--s-1) var(--s-4) 0}
+  body.o2-card .owin-head+.owin-body{padding-top:var(--s-1)}
+  body.o2-card .ohead-since{display:inline;font-size:inherit;font-weight:500;white-space:pre}
   body.o2-card .ohead .owin-menu-list{bottom:calc(64px + env(safe-area-inset-bottom));max-height:calc(100dvh - 212px)}      /* between «Ещё» and the bottom menu: covers neither */
   body.o2-card .ohead .owin-next{order:4;flex:1 1 100%;max-width:none;min-height:44px;justify-content:center;text-align:center}
 }

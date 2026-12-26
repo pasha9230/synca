@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from test_office_orders_new_view import cheap_hashes, client_of, csrf, flag, html, w  # noqa: F401  (the fixtures of the same world)
-from tires_sync import orders
+from test_office_orders_new_view import NOW, cheap_hashes, client_of, csrf, flag, html, w  # noqa: F401  (the fixtures of the same world)
+from tires_sync import order_channel, order_merge, orders
 
 
 def head(text: str) -> str:
@@ -15,7 +15,7 @@ def head(text: str) -> str:
 
 
 def stage_buttons(part: str) -> dict:
-    """{stage id: tag} of the strip and of its folded list."""
+    """{stage id: tag} of the strip."""
     flow = part[part.index('class="ohead-flow"'):]
     return {int(re.search(r'value="(\d+)"', tag).group(1)): tag for tag in re.findall(r"<button[^>]*>", flow)}
 
@@ -43,19 +43,73 @@ def test_every_stage_of_the_funnel_is_one_press_of_the_windows_form(w, code):  #
         assert "data-confirm" not in tag and 'title="Перенести на этап «' in tag
     form = re.search(r'<form id="ow-main"[^>]*>', text).group(0)
     assert "data-confirm" not in form and 'method="post"' in form
-    assert len(re.findall(r'aria-current="step"', part[part.index("ohead-flow"):])) == (2 if code == "oth" else 1)     # «На ОТХ»: the folded list and its item
+    assert len(re.findall(r'aria-current="step"', part[part.index("ohead-flow"):])) == 1
     assert 'class="owin-stages"' not in text                                       # no second strip in the window
 
 
-def test_the_stages_of_oth_and_the_return_fold_into_the_list(w):  # noqa: F811
+def test_the_stages_of_oth_and_the_return_are_buttons_of_the_strip_not_of_a_list(w):  # noqa: F811
+    """One press for every stage (the owner 2026-12-26): last in the same strip, behind a line, never in a folded <details>."""
     flag(w, "all")
     part = head(html(client_of(w, "owner"), "/orders/%d" % w["ids"]["a"]))
-    side = part[part.index("ohead-side"):]
+    flow = part[part.index("data-steps"):]
+    assert "<details" not in flow and "<summary" not in flow
     by_code = {s["code"]: s for s in orders.list_stages(w["conn"])}
-    for code in orders.RETURN_STAGES:
-        assert by_code[code]["name"] in side, code
-    steps = part[part.index("data-steps"):part.index("ohead-side")]
-    assert not any(">%s<" % by_code[c]["name"] in steps for c in orders.RETURN_STAGES) and by_code["done"]["name"] in steps
+    buttons = stage_buttons(part)
+    side = [buttons[by_code[code]["id"]] for code in orders.RETURN_STAGES]
+    assert all("is-side" in tag for tag in side) and sum("is-side-first" in tag for tag in side) == 1
+    assert sum("is-side" in tag for tag in buttons.values()) == len(side)
+    assert max(flow.index(tag) for tag in buttons.values() if "is-side" not in tag) < min(flow.index(tag) for tag in side)
+
+
+def test_since_when_the_stage_is_on_the_chip_of_the_phone_too(w):  # noqa: F811
+    flag(w, "all")
+    for code in ("placed", "oth", "cancel"):
+        put(w, w["ids"]["a"], code)
+        part = head(html(client_of(w, "owner"), "/orders/%d" % w["ids"]["a"]))
+        since = re.search(r"data-stage-since>([^<]+)</dd>", part).group(1)
+        chip = part[part.index('aria-current="step"'):]
+        assert '<small class="ohead-since" aria-hidden="true"> · %s</small>' % since in chip[:chip.index("</small>") + 8], code
+
+
+def test_an_order_of_b2b_shows_the_stages_of_its_own_funnel(w):  # noqa: F811
+    flag(w, "all")
+    conn, cid, client = w["conn"], w["ids"]["a"], client_of(w, "owner")
+    pid = order_channel.ensure_b2b(conn, NOW)
+    r = client.post("/orders/%d/pipeline" % cid, data={"csrf": csrf(client), "f": str(pid)})
+    assert r.status_code == 302 and orders.get_card(conn, cid)["stage"]["pipeline_id"] == pid
+    part = head(html(client, "/orders/%d" % cid))
+    own = {s["id"] for s in orders.list_stages(conn, pid) if s["kind"] in ("open", "won") and s["code"] != "shipped"}
+    assert set(stage_buttons(part)) == own - {orders.get_card(conn, cid)["stage_id"]}
+    assert order_channel.B2B_NEW in part and "data-to-funnel" in part                # «Перенести в воронку …»: back to the first one
+
+
+def test_a_merged_order_keeps_its_blocks(w):  # noqa: F811
+    flag(w, "all")
+    conn, ids = w["conn"], [w["ids"]["a"], w["ids"]["b"]]
+    for cid in ids:
+        orders.update_card(conn, cid, dict(point_id=str(w["pid"]), delivery_date="2026-10-10"), NOW, "o")
+        put(w, cid, "placed")
+    stage = next(s for s in orders.list_stages(conn) if s["code"] == "placed")
+    new = order_merge.merge(conn, ids, stage["id"], NOW, "o", client_from=ids[0])
+    conn.commit()
+    client = client_of(w, "owner")
+    text = html(client, "/orders/%d" % new)
+    assert "Заказ № %d" % new in head(text) and stage_buttons(head(text)) and "Разъединить" in text
+    source = html(client, "/orders/%d" % ids[0])
+    assert "data-merged-into" in source and '/orders/%d"' % new in source and "is-stopped" in head(source)
+
+
+def test_the_money_owed_to_the_client_and_the_mark_of_the_point_stay(w):  # noqa: F811
+    flag(w, "all")
+    conn, cid = w["conn"], w["ids"]["a"]
+    put(w, cid, "cancel")
+    conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = 2000, point_id = ? WHERE id = ?", (w["pid"], cid))
+    conn.execute("INSERT INTO order_prepay (order_id, way, full, updated_at, updated_by) VALUES (?, 'cash', 1, ?, 't')", (cid, NOW))
+    conn.execute("INSERT INTO order_handoff (order_id, message_id, point_id, created_at) VALUES (?, 'm1', ?, ?)", (cid, w["pid"], NOW))
+    conn.commit()
+    text = html(client_of(w, "owner"), "/orders/%d" % cid)
+    assert "data-refund-due" in text and "Клиент платил" in text
+    assert "data-handed-order" in text and "data-handed-mark" in text and stage_buttons(head(text))
 
 
 def test_a_press_moves_forward_back_and_over_a_stage(w):  # noqa: F811

@@ -83,7 +83,7 @@ def test_the_new_view_of_the_card_draws_no_old_code(board):
     owner = client_of(board, "owner")
     for cid, stage in zip(board["ids"], board["stages"]):
         html = owner.get("/orders/%d" % cid).get_data(as_text=True)
-        assert re.search(r'class="(ohead-step|menu-item) is-(current|stopped)" aria-current="step"', html), stage["code"]    # the stage once, in the strip of the head (2026-12-26)
+        assert re.search(r'class="ohead-step( is-side)?( is-side-first)? is-(current|stopped)" aria-current="step"', html), stage["code"]    # the stage once, in the strip of the head (2026-12-26)
         assert not old_codes(html), (stage["code"], old_codes(html))
 
 

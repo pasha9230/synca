@@ -83,7 +83,7 @@ def test_the_board_shows_the_date_on_the_order(w):
 def test_the_card_shows_the_date_next_to_the_status(w):
     text = page(w, "/orders/%d" % w["cid"])
     if w["view"] == "new":                      # the stage once, in the strip; «На этапе с 04.11 10:00» in the head (the owner's mockup 2026-12-26)
-        assert re.search(r'class="ohead-step is-current"[^>]*><span>%s</span></span>' % re.escape(w["name"]), text)
+        assert re.search(r'class="ohead-step is-current"[^>]*><span>%s</span><small class="ohead-since" aria-hidden="true"> · с 04\.11 \d\d:\d\d</small></span>' % re.escape(w["name"]), text)
         assert re.search(r"<dt>На этапе</dt><dd data-stage-since>с 04\.11 \d\d:\d\d</dd>", text)
         assert 'class="o2c-stage"' not in text and not re.search(r'<span class="badge badge--\w+">%s' % re.escape(w["name"]), text)
         return
