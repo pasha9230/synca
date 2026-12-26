@@ -7,7 +7,7 @@ import re
 import pytest
 
 from test_office_orders_new_view import NOW, cheap_hashes, client_of, csrf, flag, html, w  # noqa: F401  (the fixtures of the same world)
-from tires_sync import order_channel, order_merge, orders
+from tires_sync import money_cash, order_channel, order_merge, orders
 
 
 def head(text: str) -> str:
@@ -103,7 +103,8 @@ def test_the_money_owed_to_the_client_and_the_mark_of_the_point_stay(w):  # noqa
     flag(w, "all")
     conn, cid = w["conn"], w["ids"]["a"]
     put(w, cid, "cancel")
-    conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = 2000, point_id = ? WHERE id = ?", (w["pid"], cid))
+    day = money_cash.settings(conn)["start"] + "T10:00:00"                          # an order made before the counting of the money has no debt
+    conn.execute("UPDATE order_card SET prepay = 1, prepay_amount = 2000, point_id = ?, created_at = ?, entered_at = ? WHERE id = ?", (w["pid"], day, day, cid))
     conn.execute("INSERT INTO order_prepay (order_id, way, full, updated_at, updated_by) VALUES (?, 'cash', 1, ?, 't')", (cid, NOW))
     conn.execute("INSERT INTO order_handoff (order_id, message_id, point_id, created_at) VALUES (?, 'm1', ?, ?)", (cid, w["pid"], NOW))
     conn.commit()
