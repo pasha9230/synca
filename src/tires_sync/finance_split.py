@@ -895,8 +895,11 @@ def _receipts_by_login(conn, start: str, end: str, skip) -> Dict[str, float]:
 # ---- the points' accrual as an expense (the owner 2026-12-07, the audit of 01–07.12) -----------------------------------------------------
 # What «Выплаты точкам» owes the points for the days (order_report.build: the issue 75 ₽ a tyre, the bonuses, the KPI, the office's
 # corrections — on the day of the chain's result) is an expense «Точкам» before the split by itself, shared by the tyres the points are
-# paid for. Not on the days of an import (the file holds its own «Выплата точкам»), of a closed period (its count is kept as it was; a
-# correction of a later period fixes it) or before point_payouts.LEDGER_FROM (settled before the panel kept it). On the days it is counted
+# paid for. Not on the days of an import (the file holds its own «Выплата точкам») or before point_payouts.LEDGER_FROM (settled before the
+# panel kept it). A closed period keeps its count as it was closed (a correction of a later period fixes it): closed with the accrual —
+# the accrual of its days is the one saved at the closing (closed_points; the coordinator for the owner 2026-12-26: a count of a closed
+# period anew dropped it — the net grew by the points' accrual on every page that counts the days); closed before the
+# accrual was counted (no «points_auto» in its result) — none, its «Выплата точкам» of «Расходы» stays. On the days it is counted
 # a row «Выплата точкам» typed in «Расходы» is that very accrual again: it is left out (listed, never deleted); a correction of a point is
 # made in «Выплаты точкам». Other rows shared as the points' (another article) stay as they are.
 
@@ -922,6 +925,23 @@ def points_accrued(report: dict) -> Dict[str, float]:
     return {d: round(v, 2) for d, v in out.items()}
 
 
+def closed_points(conn, period_id: int) -> Optional[Dict[str, float]]:
+    """day → the points' accrual a closed period was closed with (the rows «auto» of its saved result); None: the period was closed
+    before the accrual was counted (its result has no «points_auto») or cannot be read — its count has no accrual, as it was."""
+    row = conn.execute("SELECT result_json FROM finance_period WHERE id = ?", (period_id,)).fetchone()
+    try:
+        result = json.loads(row[0]) if row else None
+    except (TypeError, ValueError):
+        result = None
+    if not isinstance(result, dict) or "points_auto" not in result:
+        return None
+    out: Dict[str, float] = {}
+    for line in result.get("expenses") or []:
+        if isinstance(line, dict) and line.get("auto") and line.get("article") == AUTO_POINTS_ARTICLE and line.get("day"):
+            out[str(line["day"])] = round(out.get(str(line["day"]), 0.0) + float(line.get("amount") or 0.0), 2)
+    return out
+
+
 def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] = None) -> dict:
     """The expenses «Раздел прибыли», «Дашборд», «Отчёт за период» and the ДДС check count for the days — the one place they are taken:
     {"rows": the rows of «Расходы» counted (finance.list_expenses' fields) + one row a day of the points' accrual (auto=True,
@@ -929,8 +949,32 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
     above), "auto_total": the accrual counted}. `inside(day)`: the import of the day or None; `report`: order_report.build of the days."""
     from . import point_payouts
 
+    kept: Dict[int, Optional[Dict[str, float]]] = {}                 # a closed period → the accrual saved at its closing, by the day
+
+    def saved(day: str) -> Optional[Dict[str, float]]:
+        """The accrual a closed period of the day was closed with; None: the day is open."""
+        period = finance.closed_period(conn, day)
+        if period is None:
+            return None
+        if period["id"] not in kept:
+            kept[period["id"]] = closed_points(conn, period["id"])
+        return kept[period["id"]] or {}
+
+    def closed_with(day: str) -> bool:
+        """The day lies in a period closed with the accrual counted (its saved rows are taken, never the ledger's of today)."""
+        period = finance.closed_period(conn, day)
+        return period is not None and saved(day) is not None and kept[period["id"]] is not None
+
     def auto(day: str) -> bool:
-        return day >= point_payouts.LEDGER_FROM and inside(day) is None and finance.closed_period(conn, day) is None
+        if day < point_payouts.LEDGER_FROM or inside(day) is not None:
+            return False
+        return finance.closed_period(conn, day) is None or closed_with(day)
+
+    def auto_row(day: str, amount: float) -> dict:
+        return {"id": None, "day": day, "article": AUTO_POINTS_ARTICLE, "amount": amount,
+                "comment": "выдача, бонусы, KPI и корректировки точек за день — считается само", "author": "", "created_at": "",
+                "updated_at": "", "split_to": SPLIT_POINTS, "payer": None, "batch_id": None, "wallet": "", "order_id": None,
+                "file_id": None, "auto": True}
     rows, ignored, replaced = [], [], []
     for e in finance.list_expenses(conn, start, end):
         batch = inside(e["day"])
@@ -947,12 +991,18 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
     ledger = point_payouts.ledger_report(conn, start, end, "9999-12-31")
     total = 0.0
     for day, amount in sorted(points_accrued(ledger).items()):
-        if start <= day <= end and abs(amount) >= CENT and auto(day):
+        if start <= day <= end and abs(amount) >= CENT and auto(day) and not closed_with(day):
             total += amount
-            rows.append({"id": None, "day": day, "article": AUTO_POINTS_ARTICLE, "amount": amount,
-                         "comment": "выдача, бонусы, KPI и корректировки точек за день — считается само", "author": "", "created_at": "",
-                         "updated_at": "", "split_to": SPLIT_POINTS, "payer": None, "batch_id": None, "wallet": "", "order_id": None,
-                         "file_id": None, "auto": True})
+            rows.append(auto_row(day, amount))
+    # the days of a period closed with the accrual: the rows saved at its closing, as they were (once: the ledger's are skipped above)
+    for period in periods(conn):
+        if period["start"] <= end and period["end"] >= start:
+            if period["id"] not in kept:
+                kept[period["id"]] = closed_points(conn, period["id"])
+            for day, amount in sorted((kept[period["id"]] or {}).items()):
+                if start <= day <= end and abs(amount) >= CENT and auto(day):
+                    total += amount
+                    rows.append(auto_row(day, amount))
     # «Бонусы B2B-клиентам» (the owner 2026-12-25, «Да, ОК»): a bonus of «Программы (KPI)» given to a client's bonus balance is our expense
     # on the day it was given — one row a day; an award undone — no row. Never income in ДДС (b2b_kpi keeps its own ledger); its write-off
     # into an order adds nothing (counted once). The days of an import and of a closed period keep it too: the file of an import does not
