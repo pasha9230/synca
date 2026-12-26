@@ -260,7 +260,7 @@ def test_the_three_money_functions_by_default_follow_the_money_right_and_never_a
         assert {"see_purchase", "see_profit", "see_bonus"} <= perms["rights"] if money else not {"see_purchase", "see_profit", "see_bonus"} & perms["rights"], key
     owner = owner_client(app)
     page = owner.get("/settings/roles?role=partner").get_data(as_text=True)
-    assert "Видеть закупку" in page and "Видеть прибыль" in page and "Видеть бонус и ЕЖ" in page
+    assert "Видеть закупку" in page and "Видеть прибыль" in page and "Видеть бонус + ЕЖ" in page
     assert 'name="m.point.r.see_purchase"' not in owner.get("/settings/roles?role=point").get_data(as_text=True)
     assert 'name="m.client.r.see_profit"' not in owner.get("/settings/roles?role=client").get_data(as_text=True)
 
