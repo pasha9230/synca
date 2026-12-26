@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from flask import render_template, request
 
 from .. import connections, due_calendar as cal, order_notify, order_points, tasks, users
-from .common import can, current_user, get_conn, has_right, login_required, own_point
+from .common import can, current_user, get_conn, has_right, hide_purchase, login_required, own_point
 from .routes_alerts import may_take
 from .routes_design import point_page
 from .routes_orders import local_iso
@@ -60,6 +60,8 @@ def register(app) -> None:
         today_list = [e for e in found if e["day"] == today] if start <= today <= end else \
             cal.events(conn, today, today, now, sc, f)
         late = cal.overdue(conn, now, sc, f)
+        for shown in (found, today_list, late):
+            hide_purchase(shown)
         people, points, accounts = [], [], []
         if not point:
             people = [{"login": p["login"], "name": p["name"]} for p in tasks.assignees(conn, sc.owner_login, app.config.get("AUTHOR", ""))]

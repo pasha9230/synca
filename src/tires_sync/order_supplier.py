@@ -46,8 +46,9 @@ def supplier_of(conn, card: dict) -> str:
     return kinds.pop() if len(kinds) == 1 else "mixed"
 
 
-def _stock_lines(card: dict, parsed) -> Tuple[List[str], List[str]]:
-    """(stock warnings, price warnings) of the positions against the last unload; a price not compared (no position in the unload) warns too."""
+def _stock_lines(card: dict, parsed, sums: bool = True) -> Tuple[List[str], List[str]]:
+    """(stock warnings, price warnings) of the positions against the last unload; a price not compared (no position in the unload) warns too.
+    `sums` False (the person may not see the purchase): a changed price is said without the amounts."""
     offers = getattr(parsed, "offers", {}) or {}
     stocks = getattr(parsed, "stocks", {}) or {}
     stock, price = [], []
@@ -64,7 +65,8 @@ def _stock_lines(card: dict, parsed) -> Tuple[List[str], List[str]]:
         if offer is None or not offer.base_price:
             price.append("«%s»: не сверить, нет цены в выгрузке" % item["name"])
         elif round(float(offer.base_price), 2) != round(float(item["supplier_price"] or 0), 2):
-            price.append("«%s»: в выгрузке %s ₽, в заказе %s ₽" % (item["name"], _rub(offer.base_price), _rub(item["supplier_price"])))
+            price.append("«%s»: в выгрузке %s ₽, в заказе %s ₽" % (item["name"], _rub(offer.base_price), _rub(item["supplier_price"])) if sums
+                         else "«%s»: цена у поставщика изменилась" % item["name"])
     return stock, price
 
 
@@ -99,9 +101,10 @@ def _tochki_checks(conn, card: dict, today: date) -> List[Tuple[str, str]]:
     return out
 
 
-def view(conn, card: dict, parsed, now: str) -> Optional[dict]:
+def view(conn, card: dict, parsed, now: str, sums: bool = True) -> Optional[dict]:
     """The block «Заказ поставщику»: None when there is nothing to order (a deal of the point's stock, a number of the supplier there already,
-    a closed order). {"supplier", "lines": [{"key", "label", "state", "texts"}], "blocked", "late", "fields", "fingerprint", "tochki_text"}."""
+    a closed order). {"supplier", "lines": [{"key", "label", "state", "texts"}], "blocked", "late", "fields", "fingerprint", "tochki_text"}.
+    `sums`: the person may see the purchase (common.sees)."""
     if card.get("deal_kind") == "stock" or card.get("webmim_id") or card.get("webmim_number") or number_of(conn, card["id"]):
         return None
     if card["stage"]["kind"] != "open":
@@ -120,7 +123,7 @@ def view(conn, card: dict, parsed, now: str) -> Optional[dict]:
     bad = {}
     for key, text in found:
         bad.setdefault(KEY_LINE.get(key, "items"), []).append(text)
-    stock, price = _stock_lines(mine, parsed)
+    stock, price = _stock_lines(mine, parsed, sums)
     late = webmim_create.late(card, now) and "date" not in bad
     gaps = orders.gaps_to_place(conn, card)
     warn = {"items": stock, "price": price, "date": [LATE_TEXT] if late else [],

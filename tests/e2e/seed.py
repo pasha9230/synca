@@ -49,13 +49,15 @@ def iso(moment: datetime) -> str:
     return moment.replace(microsecond=0).isoformat()
 
 
-def build(root: Path, now: datetime = None) -> dict:
+def build(root: Path, now: datetime = None, purchase: float = None, unload_price: int = None) -> dict:
+    """`purchase`, `unload_price`: the purchase of every order's tyre and the supplier's price of the unload — a number found nowhere else
+    (tests/test_purchase_guard.py looks for it on the pages); by default 80 % of the sale and 5 000."""
     now = now or datetime.now().replace(second=0, microsecond=0)
     root.mkdir(parents=True, exist_ok=True)
     db = root / "panel.db"
     if db.exists():
         db.unlink()
-    (root / "unload.xml").write_bytes(UNLOAD)
+    (root / "unload.xml").write_bytes(UNLOAD.replace(b"<NPRICE_DELAYED>5000<", b"<NPRICE_DELAYED>%d<" % (unload_price or 5000)))
     (root / "reference.txt").write_text(REF_TEXT, encoding="utf-8")
     at = iso(now - timedelta(days=12))
     conn = store.connect(db)
@@ -102,7 +104,7 @@ def build(root: Path, now: datetime = None) -> dict:
         fields.update(extra or {})
         cid = orders.create_card(conn, fields, when, "seed")
         orders.add_item(conn, cid, goods_id=goods, name=item, brand_key="IKON TYRES", season="winter", diameter=16, territory="T1", qty=qty,
-                        sale_unit=price, supplier_price=price * 0.8, terms=None, fee_pct=0, promo_pct=0, now=when, author="seed")
+                        sale_unit=price, supplier_price=purchase or price * 0.8, terms=None, fee_pct=0, promo_pct=0, now=when, author="seed")
         if webmim:
             orders.update_card(conn, cid, dict(webmim_number=webmim, transfer_number=transfer), when, "seed")
         for code in path:
