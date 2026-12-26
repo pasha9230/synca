@@ -14,6 +14,7 @@
 <a href="/finance/money/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
 <a href="/finance/ledger?from={{ start }}&to={{ end }}">Операции</a>
 <a href="/finance/money/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end, more=True) }}
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <input type="hidden" name="v" value="{{ view if view != 'summary' else '' }}">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>

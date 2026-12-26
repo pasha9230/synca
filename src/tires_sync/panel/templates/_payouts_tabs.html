@@ -9,3 +9,4 @@
 <a href="/points/payouts?tab=cash{{ keep }}" data-ptab="cash"{% if ptab == "cash" %} class="is-active" aria-current="page"{% endif %}>Снятия с кассы{% if cash_waiting %} · {{ cash_waiting }}{% endif %}</a>
 <a href="/points/payouts/analytics" data-ptab="analytics"{% if ptab == "analytics" %} class="is-active" aria-current="page"{% endif %}>Аналитика точек</a>
 </nav>
+<script src="{{ url_for('static', filename='finance_phone.js') }}"></script>{# not deferred: the open tab is in sight before the first paint #}

@@ -15,6 +15,7 @@
 {% set post_ok = can_post("finance_split_close") %}
 {% set csrf %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% endset %}
 {% if not snapshot %}
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end) }}
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>

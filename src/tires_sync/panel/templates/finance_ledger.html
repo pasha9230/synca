@@ -11,6 +11,7 @@
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="k" value="{{ f.kind }}"><input type="hidden" name="a" value="{{ f.article }}"><input type="hidden" name="w" value="{{ f.wallet }}"><input type="hidden" name="acc" value="{{ f.account }}"><input type="hidden" name="o" value="{{ f.order }}">{% endset %}
 {% set e = edit %}
 {% macro wallet_select(name, value, empty) %}<select class="select" name="{{ name }}"><option value="">{{ empty }}</option>{% for w in wallets %}<option value="{{ w.key }}"{% if w.key == value %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</select>{% endmacro %}
+{% from "_period_btn.html" import form_btn, period_btn %}{% if post_ok %}{{ form_btn("Изменить запись" if e else "+ Новая операция", e) }}{% endif %}
 {% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-ledger-form><div class="card-body"><h3>{% if e %}Изменить запись{% else %}Новая операция{% endif %}</h3>
 {% if e and e.src not in ("expense", "op") %}<p class="small">Эта запись меняется там, где внесена: {% if e.src == "receipt" %}<a href="/finance/card?edit={{ e.id }}">«Получено на карту»</a>{% elif e.src == "point" %}<a href="/points/payouts">«Выплаты точкам»</a> (кошелёк выплаты — во вкладке <a href="/finance/money/dds">ДДС</a>){% elif e.src == "auto" %}её считает панель по продаже заказа{% if e.order_id %} <a href="/orders/{{ e.order_id }}">№{{ e.order_id }}</a>{% endif %}: поменяйте заказ, «Получено на карту» или настройки в <a href="/finance/money/dds?v=opens">ДДС → «Остатки и настройки»</a>{% else %}«Выдано на расходы»: удалите и добавьте заново{% endif %}. <a href="/finance/ledger?from={{ start }}&to={{ end }}">Закрыть</a></p>
 {% else %}
@@ -34,6 +35,7 @@
 <p class="small">Скопируйте строки из таблицы (столбцы через табуляцию или «;»): {{ columns|join(" · ") }}. Тип — приход, расход или перевод; кошелёк — как в списке (или имя участника = его свои, «имя выданные», «точки», «поставщик»); аккаунт — пусто, «общий», «точки» или подпись аккаунта. Строка заголовка пропускается. Если в какой-то строке ошибка — не записывается ничего.</p>
 <form method="post" action="/finance/ledger/bulk" data-once>{{ keep }}<textarea class="input" name="rows" rows="6" style="width:100%" placeholder="01.11.2026;1500;расход;Домен;Участник свои;;общий;;за год"></textarea>
 <button class="btn btn--primary">Проверить и записать</button></form></div></details>{% endif %}
+{{ period_btn(start, end, f.kind or f.article or f.wallet or f.account or f.order, True) }}
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-ledger-filters>
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ end }}"></label>

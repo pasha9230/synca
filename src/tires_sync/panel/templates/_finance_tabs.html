@@ -12,3 +12,4 @@
 <a href="{{ href }}"{% if mtab == key %} class="is-active" aria-current="page"{% endif %}>{{ name }}</a>
 {% endfor %}
 </nav>{% endif %}
+<script src="{{ url_for('static', filename='finance_phone.js') }}"></script>{# not deferred: the open tab is in sight before the first paint #}

@@ -9,6 +9,7 @@
 {% set ftab = "report" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_report_close") %}
 {% set hidden %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if kept %}<input type="hidden" name="report_id" value="{{ kept.id }}">{% endif %}{% endset %}
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end) }}
 <form method="get" action="/finance/report" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-report-filters>
 <label class="field"><span class="label">Период</span><select class="select" name="kind">{% for key, label in kinds.items() %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">С (любой день недели / месяца)</span><input class="input" type="date" name="from" value="{{ start }}"></label>

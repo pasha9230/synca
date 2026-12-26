@@ -8,6 +8,7 @@
 {% set ftab, mtab = "money", "kassa" %}{% include "_finance_tabs.html" %}
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><input type="hidden" name="step" value="{{ points.step }}">{% endset %}
 {% set back_here %}/finance/money?from={{ start }}&to={{ end }}&step={{ points.step }}{% endset %}
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end) }}
 <form method="get" class="row" style="gap:var(--s-2);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-money-period>
 {% for name, a, b in presets %}<a class="btn btn--secondary{% if a == start and b == end %} is-active{% endif %}" style="min-height:44px" href="/finance/money?from={{ a }}&to={{ b }}&step={{ points.step }}">{{ name }}</a>{% endfor %}
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
@@ -20,6 +21,7 @@
 <div class="money-tile is-debt"><div class="small muted">Должны кассе</div><div class="v" data-owed-total>{{ owed_total|money }}</div><div class="small muted">точки {{ owed.point|money }} · люди {{ owed.person|money }} · B2B {{ owed.b2b|money }} (на сегодня)</div></div>
 <div class="money-tile"><div class="small muted">Поставщик</div><div class="v">{% if supplier.prepay_on %}{{ supplier.prepay|money }}{% else %}{{ (-supplier.oth)|money }}{% endif %}</div><div class="small muted">{% if supplier.prepay_on %}предоплата у поставщика · {% endif %}долг за ОТХ {{ supplier.oth|money }}</div></div>
 <div class="money-tile"><div class="small muted">Вернуть расходы</div><div class="v">{{ back_total|money }}</div><div class="small muted">{% if back %}платили из своих: {% for p in back %}{{ p.name }} {{ p.back|money }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}никто не платил из своих{% endif %}</div></div>
+<a class="money-tile fin-ph" href="#money-kassa" data-kassa-link><span class="small muted">Касса за период</span><span class="v">{{ kassa.after|money }}</span><span class="small muted">подробно ниже</span></a>
 </div>
 
 <div class="money-grid">
@@ -72,7 +74,7 @@
 </div>
 
 <div>
-<section class="card" data-money-kassa>
+<section class="card" id="money-kassa" data-money-kassa>
 <div class="card-body row" style="justify-content:space-between"><h2>Касса за период</h2><b>{{ kassa.after|money }}</b></div>
 <div class="card-body" style="padding-top:0"><div class="table-x"><table class="table"><tbody>
 <tr><td>Было на {{ start|day }}</td><td class="num">{{ kassa.before|money }}</td></tr>
