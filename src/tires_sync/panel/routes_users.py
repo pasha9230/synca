@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import abort, flash, redirect, render_template, request, session
 
-from .. import client_terms, order_points as points, roles, store, users, users_admin
+from .. import b2b_groups, b2b_methods, client_terms, login_policy, order_points as points, roles, store, users, users_admin
 from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
 
 
@@ -76,7 +76,8 @@ def register(app) -> None:
                                builtin_roles=users.ROLES, sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
                                invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" else [],
-                               invite_typed=bool(typed), invite_form=typed, invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
+                               invite_typed=bool(typed), invite_form=typed, b2b_choices=b2b_groups.invite_choices(conn) if tab == "invites" else [],
+                               b2b_ways=b2b_methods.METHODS, invite_words=lambda text: b2b_groups.invite_words(conn, text), invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
                                main_name=users.main_name(conn), main_login=app.config["AUTHOR"], sheet_labels=_sheet_labels(conn), unsigned=users.UNSIGNED,
                                resets=users.list_login_resets(conn, now), reset_link=session.pop("reset_link", None) if not typed else None), status
 
@@ -132,8 +133,9 @@ def register(app) -> None:
         role, f = request.form.get("role", ""), request.form
         try:
             terms = client_terms.invite_terms(parse_form(f, "c_"), client_terms.parse_warehouses(f, "c_")) if role == "client" else ""
-            token = users.create_invite(conn, role, _point(f.get("point_id")), f.get("display_name", ""), now_iso(), author(), terms)
-        except client_terms.TermsError as err:                   # the form comes back with what was typed, the message under its field
+            setup = b2b_groups.invite_setup(conn, f, now_iso(), author()) if role == "client" else ""     # company, point, ways of work
+            token = users.create_invite(conn, role, _point(f.get("point_id")), f.get("display_name", ""), now_iso(), author(), terms, setup)
+        except (client_terms.TermsError, b2b_groups.GroupError) as err:     # the form comes back with what was typed, the message under its field
             flash(str(err), "field:" + err.field if err.field else "error")
             return users_view(conn, 400, f)
         except users.UserError as err:
@@ -242,7 +244,8 @@ def register(app) -> None:
             return redirect("/users/u/%s?tab=profile" % users.normalize(login))
         flash("Пользователь удалён из списка: вход закрыт. Передано: заказов %(orders)d, задач %(tasks)d, чатов %(chats)d, "
               "обязанностей ответственного по умолчанию %(defaults)d. Вернуть можно 30 дней во вкладке «Удалённые»." % handed, "ok")
-        return redirect("/users")
+        back = request.form.get("next", "")
+        return redirect(back if back in ("/b2b", "/b2b/debtors") else "/users")    # «Удалить клиента» of the B2B card comes back to «B2B»
 
     @app.route("/users/<login>/restore", methods=["POST"])
     def users_restore(login):
@@ -285,7 +288,18 @@ def register(app) -> None:
         open_rows = conn.execute("SELECT login FROM panel_session WHERE ended = '' GROUP BY login ORDER BY MAX(seen) DESC LIMIT 200").fetchall()
         return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed,
                                sessions=[dict(s, login=r[0]) for r in open_rows for s in users_admin.sessions(conn, r[0], now)],
-                               names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn))
+                               names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn),
+                               policy=login_policy.get(conn, app.config), fields=login_policy.FIELDS, changes=login_policy.history(conn))
+
+    @app.route("/users/security/save", methods=["POST"])
+    def users_security_save():
+        """«Сколько держать вход открытым» and «Неверные пароли» of «Безопасность и входы»: `group` (login_policy.GROUPS)."""
+        try:
+            changed = login_policy.save(get_conn(), request.form.get("group", ""), request.form, now_iso(), author(), app.config)
+            flash("Сохранено." if changed else "Изменений нет: настройки уже такие.", "ok")
+        except login_policy.PolicyError as err:
+            flash(str(err), "error")
+        return redirect("/users/security?failed=1" if request.form.get("failed") == "1" else "/users/security")
 
     @app.route("/reset/<token>", methods=["GET", "POST"])
     def login_reset_page(token):
@@ -350,7 +364,7 @@ def register(app) -> None:
             flash("Новые пароли не совпали.", "field:new2")
             return redirect(back)
         conn = get_conn()
-        if login_blocked(conn):                                       # a stolen session never guesses the current password
+        if login_blocked(conn, login, inside=True):                                # a stolen session never guesses the current password
             flash("Слишком много попыток. Подождите и повторите.", "field:old")
             return redirect(back)
         try:
@@ -358,7 +372,7 @@ def register(app) -> None:
         except users.UserError as err:
             wrong = isinstance(err, users.WrongPassword)
             if wrong:
-                login_failed(conn)
+                login_failed(conn, login)
             flash(str(err), {"login": "error", "password": "field:new"}.get(_user_field(str(err)), "field:old" if wrong else "error"))
             return redirect(back)
         session["epoch"] = store.get_session_epoch(conn, login)          # this session stays, the others end

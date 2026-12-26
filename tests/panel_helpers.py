@@ -59,6 +59,7 @@ def login(client) -> str:
         session["epoch"] = 0
         session["csrf"] = "tok"
         session["pw"] = mark
+        session.pop("acted", None)               # a new sign-in: its last action is not that of the one before
     return "tok"
 
 

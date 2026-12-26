@@ -32,7 +32,8 @@ def _step(key: str, title: str, ok: bool, text: str, fix: str = "", fix_text: st
 
 def check(conn, start: str, end: str, mine_raw) -> dict:
     """{"start", "end", "steps": [{key, title, ok, text, fix, fix_text}], "ready" (every step ✓), "result" (compute or None), "net",
-    "sold", "points", "mine", "diff", "closed" (this very period closed already or None)}. Reading only."""
+    "sold", "points", "mine", "diff", "closed" (this very period closed already or None: then the one step and the numbers are the saved
+    ones of the closing, nothing is counted)}. Reading only."""
     back = "?from=%s&to=%s" % (start, end)
     steps: List[dict] = []
     out = {"start": start, "end": end, "steps": steps, "ready": False, "result": None, "net": None, "sold": None, "points": None,
@@ -49,8 +50,16 @@ def check(conn, start: str, end: str, mine_raw) -> dict:
     same = next((p for p in closed if p["start"] == start and p["end"] == end), None)
     out["closed"] = same
     if same:
-        steps.append(_step("period", "Период выбран", False, "Период %s–%s уже закрыт. Закрывать второй раз не нужно." % (
-            finance._ru_day(start), finance._ru_day(end)), "/finance/split/period/%d" % same["id"], "Открыть закрытый расчёт"))
+        # this very period is closed (the coordinator for the owner 2026-12-26: right after the closing the page counted the period anew —
+        # another net, «точкам 0 ₽» — under ✗): a closed period shows what was saved at the closing and nothing is counted again
+        saved = (fs.get_period(conn, same["id"]) or {}).get("result") or {}
+        total = saved.get("total") or {}
+        out["result"] = saved or None
+        out["net"], out["sold"], out["points"] = total.get("net"), total.get("sold"), total.get("points")
+        steps.append(_step("period", "Период закрыт", True, "Период %s–%s уже закрыт: ниже цифры, с которыми он закрыт. Закрывать второй "
+                           "раз не нужно." % (finance._ru_day(start), finance._ru_day(end)),
+                           "/finance/split/period/%d" % same["id"], "Открыть закрытый расчёт"))
+        return out
     elif closed:
         p = closed[0]
         steps.append(_step("period", "Период выбран", False, "Даты задевают уже закрытый период %s–%s. Начните период со дня после %s." % (

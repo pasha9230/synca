@@ -45,12 +45,13 @@ JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_passw
                    "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo",
                    "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
                    "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
-                   "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on")
+                   "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on",
+                   "b2b_member_removed", "b2b_invite_applied", "b2b_invite_unfinished", "b2b_orders_switch")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_FIELDS = ("name", "kind", "legal_name", "inn", "legal_address", "phone", "manager", "level_id", "source", "tags", "notes", "started_on")
+_FIELDS = ("name", "kind", "legal_name", "inn", "legal_address", "phone", "manager", "manager_phone", "level_id", "source", "tags", "notes", "started_on")
 
 
 class ClientError(ValueError):
@@ -151,6 +152,17 @@ def _check_manager(conn, login: str) -> str:
     return login
 
 
+def manager_contact(conn, login: str) -> dict:
+    """Whom the client calls: {"name", "phone", "href"} — the manager of its card and the phone typed there, else the phone for questions
+    of «B2B → Настройки» (the owner 2026-12-26: «ответственный менеджер и его телефон меняются в админке»)."""
+    card = info(conn, login)
+    name = ""
+    if card["manager"] and users.exists(conn, card["manager"]):
+        name = users.get_role(conn, card["manager"])["display_name"] or card["manager"]
+    phone = card["manager_phone"] or support_phone(conn)["phone"]
+    return {"name": name, "phone": phone, "href": phone_href(phone) if phone else ""}
+
+
 def manager_of(conn, login: str) -> str:
     """The client's own manager while that login is an active office user; "" otherwise (the general «Ответственный за заказы клиентов»)."""
     row = conn.execute("SELECT manager FROM b2b_client WHERE login = ?", (users.normalize(login),)).fetchone()
@@ -190,9 +202,9 @@ def levels(conn, with_removed: bool = False) -> List[dict]:
 def add_level(conn, name, now: str, author: str) -> int:
     name = _text(name, TEXT_MAX["level"])
     if not name:
-        raise ClientError("Группа: впишите название.", "level")
+        raise ClientError("Метка: впишите название.", "level")
     if any(l["name"].casefold() == name.casefold() for l in levels(conn)):
-        raise ClientError("Группа «%s» уже есть." % name, "level")
+        raise ClientError("Метка «%s» уже есть." % name, "level")
 
     def work():
         lid = conn.execute("INSERT INTO b2b_level (name, created_at) VALUES (?, ?)", (name, now)).lastrowid
@@ -224,11 +236,11 @@ def info(conn, login: str) -> dict:
     """«Основное» of the card."""
     login = users.normalize(login)
     role = users.get_role(conn, login)
-    row = conn.execute("SELECT kind, legal_name, inn, legal_address, manager, level_id, source, tags, notes, started_on FROM b2b_client "
+    row = conn.execute("SELECT kind, legal_name, inn, legal_address, manager, level_id, source, tags, notes, started_on, manager_phone FROM b2b_client "
                        "WHERE login = ?", (login,)).fetchone()
     phone = conn.execute("SELECT phone FROM client_profile WHERE login = ?", (login,)).fetchone()
-    out = dict(zip(("kind", "legal_name", "inn", "legal_address", "manager", "level_id", "source", "tags", "notes", "started_on"),
-                   row or ("", "", "", "", "", None, "", "", "", "")))
+    out = dict(zip(("kind", "legal_name", "inn", "legal_address", "manager", "level_id", "source", "tags", "notes", "started_on", "manager_phone"),
+                   row or ("", "", "", "", "", None, "", "", "", "", "")))
     out.update(login=login, name=role["display_name"], phone=phone[0] if phone else "", status=status_of(conn, login),
                level=_level_name(conn, out["level_id"]), tag_list=[t for t in (x.strip() for x in out["tags"].split(",")) if t])
     return out
@@ -252,7 +264,7 @@ def _clean_info(conn, form) -> dict:
     level_id = str(form.get("level_id", "") or "").strip()
     if level_id:
         if not level_id.isdigit() or not conn.execute("SELECT 1 FROM b2b_level WHERE id = ?", (int(level_id),)).fetchone():
-            raise ClientError("Группа: выберите из списка.", "level_id")
+            raise ClientError("Метка: выберите из списка.", "level_id")
         level_id = int(level_id)
     else:
         level_id = None
@@ -262,17 +274,22 @@ def _clean_info(conn, form) -> dict:
             date.fromisoformat(started)
         except ValueError:
             raise ClientError("Дата начала работы: ДД.ММ.ГГГГ.", "started_on") from None
+    manager_phone = str(form.get("manager_phone", "") or "").strip()
+    if manager_phone:
+        manager_phone = connections.normalize_phone(manager_phone)
+        if not manager_phone:
+            raise ClientError("Телефон менеджера: российский номер, например +7 900 000-00-00.", "manager_phone")
     tags = ", ".join(dict.fromkeys(t for t in (_text(x, 30) for x in str(form.get("tags", "") or "").split(",")) if t))[:TEXT_MAX["tags"]]
     notes = str(form.get("notes", "") or "").strip().replace("\r\n", "\n")[:TEXT_MAX["notes"]]
     return {"name": name, "kind": kind, "legal_name": _text(form.get("legal_name"), TEXT_MAX["legal_name"]), "inn": inn,
             "legal_address": _text(form.get("legal_address"), TEXT_MAX["legal_address"]), "phone": phone,
-            "manager": _check_manager(conn, form.get("manager", "")), "level_id": level_id,
+            "manager": _check_manager(conn, form.get("manager", "")), "manager_phone": manager_phone, "level_id": level_id,
             "source": _text(form.get("source"), TEXT_MAX["source"]), "tags": tags, "notes": notes, "started_on": started}
 
 
 def _write_info(conn, login: str, data: dict, now: str, author: str) -> None:
     conn.execute("UPDATE panel_user_role SET display_name = ?, updated = ?, updated_by = ? WHERE login = ?", (data["name"], now, author, login))
-    cols = ("kind", "legal_name", "inn", "legal_address", "manager", "level_id", "source", "tags", "notes", "started_on")
+    cols = ("kind", "legal_name", "inn", "legal_address", "manager", "manager_phone", "level_id", "source", "tags", "notes", "started_on")
     conn.execute("INSERT INTO b2b_client (login, %s, updated_at, updated_by) VALUES (?, %s, ?, ?) ON CONFLICT (login) DO UPDATE SET %s, "
                  "updated_at = excluded.updated_at, updated_by = excluded.updated_by"
                  % (", ".join(cols), ", ".join("?" * len(cols)), ", ".join("%s = excluded.%s" % (c, c) for c in cols)),

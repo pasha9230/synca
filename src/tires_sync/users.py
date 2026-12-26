@@ -392,7 +392,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def create_invite(conn, role: str, point_id, display_name: str, now: str, author: str, terms: str = "") -> str:
+def create_invite(conn, role: str, point_id, display_name: str, now: str, author: str, terms: str = "", b2b_setup: str = "") -> str:
     """A one-time link for 48 hours; only its hash is kept. Returns the token (shown once, the panel sends nothing). `terms`: a client's
     conditions as client_terms.invite_terms made them (checked there); kept for a client's invitation only. `role`: a built-in key or
     «r<id>» of an own role."""
@@ -400,23 +400,24 @@ def create_invite(conn, role: str, point_id, display_name: str, now: str, author
     _check_role(conn, role, point_id)
     role_id = _check_own_role(conn, role, role_id)
     terms = terms if role == "client" else ""
+    b2b_setup = b2b_setup if role == "client" else ""
     if terms:
         client_terms.from_invite(terms)
     token = secrets.token_urlsafe(32)
     expires = (datetime.fromisoformat(now) + timedelta(hours=INVITE_HOURS)).isoformat(timespec="seconds")
-    conn.execute("INSERT INTO panel_invite (token_hash, role, point_id, display_name, created, expires, created_by, client_terms, role_id) "
-                 "VALUES (?,?,?,?,?,?,?,?,?)", (_token_hash(token), role, point_id if role == "point" else None, _name(display_name), now, expires,
-                                                author, terms, role_id))
+    conn.execute("INSERT INTO panel_invite (token_hash, role, point_id, display_name, created, expires, created_by, client_terms, role_id, "
+                 "b2b_setup) VALUES (?,?,?,?,?,?,?,?,?,?)", (_token_hash(token), role, point_id if role == "point" else None, _name(display_name),
+                                                            now, expires, author, terms, role_id, b2b_setup))
     store.write_audit(conn, now, author, "invite_created", dict({"role": role, "expires": expires}, **_role_name_detail(conn, "role", role_id)))
     return token
 
 
 def find_invite(conn, token: str, now: str) -> Optional[dict]:
     """The invitation if the link is still good (not used, not revoked, not expired)."""
-    row = conn.execute("SELECT role, point_id, display_name, expires, client_terms, role_id FROM panel_invite WHERE token_hash = ? "
+    row = conn.execute("SELECT role, point_id, display_name, expires, client_terms, role_id, b2b_setup FROM panel_invite WHERE token_hash = ? "
                        "AND used_at IS NULL AND revoked_at IS NULL AND expires > ?", (_token_hash(str(token or "")), now)).fetchone()
     return None if row is None else {"role": row[0], "point_id": row[1], "display_name": row[2], "expires": row[3], "client_terms": row[4],
-                                     "role_id": row[5]}
+                                     "role_id": row[5], "b2b_setup": row[6]}
 
 
 def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
@@ -429,6 +430,8 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
     _check_own_role(conn, invite["role"], invite["role_id"])         # the own role was removed since: refused, the link stays
     try:
         terms = client_terms.from_invite(invite["client_terms"]) if invite["role"] == "client" else None
+        if terms is not None and invite["b2b_setup"] and json.loads(invite["b2b_setup"]).get("as", "point") != "point":
+            terms = None            # a person of a point / the owner of a client (b2b_groups): no conditions of its own — the point's are used
     except client_terms.TermsError as err:
         raise UserError(str(err)) from err
     login = normalize(login)
@@ -450,7 +453,6 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
                 raise client_terms.TermsError("Условия приглашения устарели: попросите новую ссылку.") from err
             client_terms.set_warehouses(conn, login, terms["warehouses"], now, login, commit=False)
         conn.commit()
-        return login
     except sqlite3.IntegrityError:                        # the same login taken by another invitation a moment ago
         conn.rollback()
         raise UserError("Логин занят: выберите другой.")
@@ -460,16 +462,28 @@ def accept_invite(conn, token: str, login: str, password: str, now: str) -> str:
     except Exception:
         conn.rollback()
         raise
+    if invite["b2b_setup"]:                                # the company, the point, the ways of work the office set (b2b_groups)
+        from . import b2b_groups
+        try:
+            problems = b2b_groups.apply_invite(conn, login, invite["b2b_setup"], now)
+        except Exception as err:                           # the login is made: never a failure of the sign-up for a step of the office
+            conn.rollback()
+            problems = ["не удалось поставить компанию и направления (%s): поставьте их в карточке клиента" % type(err).__name__]
+        if problems:
+            store.write_audit(conn, now, login, "b2b_invite_unfinished", {"login": login, "problems": problems})
+            conn.commit()
+    return login
 
 
 def list_invites(conn, now: str) -> List[dict]:
-    rows = conn.execute("SELECT rowid, role, point_id, display_name, created, expires, created_by, client_terms, role_id FROM panel_invite "
+    rows = conn.execute("SELECT rowid, role, point_id, display_name, created, expires, created_by, client_terms, role_id, b2b_setup FROM panel_invite "
                         "WHERE used_at IS NULL AND revoked_at IS NULL AND expires > ? ORDER BY created DESC", (now,)).fetchall()
     out = []
     for r in rows:
         item = dict(zip(("id", "role", "point_id", "display_name", "created", "expires", "created_by"), r[:7]))
         item["role_id"] = r[8]
         item["role_key"] = "r%d" % r[8] if r[8] else r[1]
+        item["b2b_setup"] = r[9] if r[1] == "client" else ""
         try:
             item["terms"] = client_terms.from_invite(r[7]) if r[1] == "client" else None
         except client_terms.TermsError:
