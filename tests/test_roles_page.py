@@ -256,3 +256,11 @@ def test_a_change_made_on_the_old_page_of_a_role_is_never_jumped_over(panel):
     with pytest.raises(users.UserError):
         roles.undo_last(conn, key, entry, NOW, "owner")
     assert "send" not in roles.role_perms(conn, key)["rights"]
+
+
+def test_a_role_hidden_from_its_own_page_is_not_opened_again(panel):
+    app, conn, owner = panel
+    got = owner.post("/settings/roles/hide", data={"key": "viewer", "csrf": "tok"}, follow_redirects=True,
+                     headers={"Referer": "http://localhost/settings/roles?role=viewer"})      # panel/stay.py brings role= back
+    page = got.get_data(as_text=True)
+    assert got.status_code == 200 and "Скрытые роли: 1" in page and 'data-role="viewer"' not in page

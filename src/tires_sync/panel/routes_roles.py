@@ -74,7 +74,7 @@ def register(app) -> None:
             c["names"] = [u["name"] for u in people if u["role_key"] == c["key"]]
             c["deleted"] = c["people"] - len(c["names"])
         shown = [c for c in columns if not c["hidden"]]
-        chosen = next((c for c in columns if c["key"] == request.args.get("role")), None) \
+        chosen = next((c for c in shown if c["key"] == request.args.get("role")), None) \
             or next((c for c in shown if not c["locked"] and c["names"]), None) or shown[-1]
         key = chosen["key"]
         main = app.config["AUTHOR"]
