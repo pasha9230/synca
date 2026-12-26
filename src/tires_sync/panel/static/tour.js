@@ -33,12 +33,17 @@
     }
   }
 
+  var opened = false;                                 // «Далее»/«Назад» pressed at least once
   function place(scroll) {
     var radio = current();
     if (!radio) return;
     var pop = radio.nextElementSibling, el = find(pop);
     pop.classList.add("is-placed");
     pop.style.left = pop.style.top = "";
+    if (el && !opened && !scroll) {                   // the first step does not move the page: an element out of the screen is not framed
+      var at = el.getBoundingClientRect();
+      if (at.bottom <= 0 || at.top >= doc.clientHeight) el = null;
+    }
     if (!el) {                                        // nothing to show: the middle (a phone: the sheet), the page dimmed, no frame
       hole.classList.add("is-off");
       hole.style.left = hole.style.top = hole.style.width = hole.style.height = "";
@@ -78,8 +83,8 @@
     pop.style.top = top + "px";
   }
 
-  function show() {
-    place(true);
+  function show(first) {
+    place(!first);                                    // the first step never moves the page (2026-12-26): only «Далее»/«Назад» do
     var radio = current(), focus = radio && radio.nextElementSibling.querySelector(".btn--primary");
     if (focus) focus.focus({preventScroll: true});
   }
@@ -88,6 +93,7 @@
     var i = radios.indexOf(current()) + step;
     if (i < 0 || i >= radios.length) return;
     radios[i].checked = true;
+    opened = true;
     show();
   }
 
@@ -130,7 +136,7 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); label.click(); }
     });
   });
-  radios.forEach(function (radio) { radio.addEventListener("change", function () { place(true); }); });   // the arrows on a focused radio
+  radios.forEach(function (radio) { radio.addEventListener("change", function () { opened = true; place(true); }); });   // the arrows on a focused radio
   var queued = false;
   function moved() {
     if (queued) return;
@@ -140,5 +146,5 @@
   window.addEventListener("resize", moved);
   window.addEventListener("scroll", moved, true);    // the page and the menu (it scrolls on its own): the hole and the window follow
   window.addEventListener("keydown", keys, true);
-  show();
+  show(true);
 })();
