@@ -3,6 +3,13 @@
   "use strict";
   // Крестик из набора иконок (_ui.html, icon("x", "i-sm")): кнопки «закрыть / убрать», которые строит скрипт
   var X_ICON = '<svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  // Вход завершён, пока страница была открыта: сервер отвечает переходом на /login. Тогда так и сказать, а не «проверьте соединение»
+  var SIGNED_OUT = "Вход завершён: обновите страницу и войдите снова.";
+  function signedIn(r) {
+    if (r.redirected && /\/login(\?|$)/.test(r.url || "")) { var gone = new Error("signed out"); gone.signedOut = window.tiresSignedOut = true; throw gone; }
+    return r;
+  }
+  function whyNot(err, text) { return err && err.signedOut ? SIGNED_OUT : text; }
   var pageToast = null;                                               // the toast of 10) for the other blocks (13d)
 
   // 1) Фильтры применяются сразу при выборе
@@ -210,7 +217,7 @@
       var affected = targets();
       var wasBulk = form.dataset.scope === "bulk";
       fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(function (r) { if (!signedIn(r).ok) throw new Error("http " + r.status); return r.json(); })
         .then(function (res) {
           if (res.staged !== undefined) setPending(res.staged);
           toast(res.message, res.ok ? "ok" : "err", res.ok && res.staged ? res.review_url : "");
@@ -223,7 +230,7 @@
             return swap(el, el.dataset.url);
           })).catch(function () { toast("Изменение сохранено, но строку не удалось обновить: обновите страницу.", "err"); });
         })
-        .catch(function () { toast("Не удалось выполнить действие: проверьте соединение и повторите.", "err"); });
+        .catch(function (err) { toast(whyNot(err, "Не удалось выполнить действие: проверьте соединение и повторите."), "err"); });
     });
   })();
 
@@ -699,14 +706,14 @@
       var data = new FormData();
       data.append("csrf", board.dataset.csrf); data.append("stage_id", col.dataset.stage);
       fetch("/orders/" + card.dataset.card + "/move", {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { return r.json(); })
+        .then(function (r) { return signedIn(r).json(); })
         .then(function (res) {
           if (!res.ok && res.go) { window.location.href = res.go; return; }     // «Шины остаются на точке?»: the card asks (2026-10-29)
           if (!res.ok) { say(res.message); return; }
           if (res.send && window.tiresSendWindow) { window.tiresSendWindow(res.send, board.dataset.csrf); return; }   // the board reloads when it closes
           window.location.reload();
         })
-        .catch(function () { say("Не удалось перенести заказ: проверьте соединение."); });
+        .catch(function (err) { say(whyNot(err, "Не удалось перенести заказ: проверьте соединение.")); });
     });
   })();
   document.addEventListener("click", function (e) {
@@ -924,17 +931,24 @@
       var live = doc.getElementById("chats-live");
       if (live && !held) sig = box.dataset.sig = live.dataset.sig;           // held: the next poll asks again, the panel catches up once nothing is half typed
     }
+    function signedOut() {                           // no more questions to the server until the page is loaded again: the bar says to sign in
+      window.clearInterval(timer);
+      var bar = document.getElementById("chats-offline"), text = bar && bar.querySelector(".flash-text");
+      if (text) text.textContent = SIGNED_OUT;
+      offline(true);
+    }
     function ask() {
+      if (window.tiresSignedOut) { signedOut(); return; }
       if (busy || document.hidden) return;
       busy = true;
       var data = new FormData();
       data.append("csrf", box.dataset.csrf); data.append("chat", box.dataset.chat || "");
       fetch("/chats/refresh", {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { if (!r.ok || r.redirected) throw new Error("refresh"); return r.json(); })
+        .then(function (r) { if (!signedIn(r).ok || r.redirected) throw new Error("refresh"); return r.json(); })
         .then(function (res) {                      // the bar hides only when the page is as fresh as the server: nothing new, or read and refilled
           if (!(res.sig && res.sig !== sig) && !stale()) { misses = 0; offline(false); return null; }
           return fetch(box.dataset.page || window.location.href, {credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})   // the order window reads its chat's page
-            .then(function (r) { if (!r.ok || r.redirected) throw new Error("page"); return r.text(); })
+            .then(function (r) { if (!signedIn(r).ok || r.redirected) throw new Error("page"); return r.text(); })
             .then(function (html) {
               misses = 0;                            // the connection is there: a page it cannot read is no «Нет связи»
               try { refill(new DOMParser().parseFromString(html, "text/html")); }
@@ -942,10 +956,14 @@
               offline(false);
             });
         })
-        .catch(function () { misses += 1; if (misses >= 2) offline(true); })
+        .catch(function (err) {
+          if (err && err.signedOut) { signedOut(); return; }
+          misses += 1;
+          if (misses >= 2) offline(true);
+        })
         .then(function () { busy = false; });
     }
-    window.setInterval(ask, 15000);
+    var timer = window.setInterval(ask, 15000);
   })();
   document.addEventListener("click", function (e) {   // «В лист ожидания» in the head of a chat: the form «Клиент ждёт эту шину» opens where it stands (the owner 2026-11-09)
     var b = e.target.closest && e.target.closest("[data-chat-wait-open]"), box = document.getElementById("chat-wait");
@@ -1486,7 +1504,7 @@
       var sent = value, data = new FormData(form); data.append("supplier_price", value);
       function done() { busy = false; var again = pending && unit.value.trim() !== sent; pending = false; if (again) save(); }    // left meanwhile: save it too
       fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { return r.json(); })
+        .then(function (r) { return signedIn(r).json(); })
         .then(function (res) {
           var typed = unit.value.trim() !== sent;
           if (!res.ok) {
@@ -1505,7 +1523,7 @@
           }
           done();
         })
-        .catch(function () { say("Нет связи: закупка не сохранена", true); done(); });
+        .catch(function (err) { say(whyNot(err, "Нет связи: закупка не сохранена"), true); if (err && err.signedOut) busy = pending = false; else done(); });
     }
     unit.addEventListener("change", save);
     unit.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); unit.blur(); } });
@@ -1851,8 +1869,9 @@
       var data = new FormData();
       data.append("csrf", box.getAttribute("data-csrf"));
       fetch(url, {method: "POST", body: data, credentials: "same-origin", headers: {"X-Requested-With": "fetch"}})
-        .then(function (r) { if (!r.ok || r.redirected) throw new Error("answer"); return r.json(); })
+        .then(function (r) { if (r.redirected) { window.tiresSignedOut = true; return {signedOut: true}; } if (!r.ok) throw new Error("answer"); return r.json(); })
         .then(function (r) {
+          if (r.signedOut) { stop("Вход завершён: обновите страницу и войдите снова."); return; }
           if (manual && !r.final && r.retry_in) { stop("Кабинет MIM только что спрашивали: повторить можно через " + r.retry_in + " с."); return; }
           show(r);
           if (r.final) { state.textContent = r.text; if (retry) retry.hidden = true; return; }
