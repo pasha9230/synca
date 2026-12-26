@@ -114,6 +114,71 @@ def test_a_closed_period_is_not_counted_again(tmp_path, monkeypatch):
     assert fs.compute(conn, "2026-12-08", "2026-12-08")["by_kind"]["points"] == 300
 
 
+def figures(conn, start, end):
+    """What every place that counts the days shows for them: «Деление прибыли», «Дашборд», «Отчёт за период», the ДДС check."""
+    split = fs.compute(conn, start, end)
+    d = fd.dashboard(conn, "custom", "2026-12-31", start, end)
+    rep = pr.build(conn, "custom", start, end)
+    m = finance_ledger.match(conn, start, end, 0.0, 0.0, 0.0, 0.0)
+    return {"split": (split["total"], split["by_kind"], split["points_auto"], split["expenses_total"], split["replaced"],
+                      [(e["day"], e["article"], e["amount"], e["kind"], e["auto"]) for e in split["expenses"]],
+                      [(x["name"], x["share"], x["result"]) for x in split["people"]],
+                      [(a["label"], a["points"], a["net"]) for a in split["accounts"]]),
+            "dash": (d["now"]["net"], d["now"]["expenses"], [(a["name"], a["expenses"]) for a in d["accounts"]]),
+            "report": (rep["now"]["net"], rep["points_expense"]),
+            "match": [(l["name"], l["amount"]) for l in m["lines"]]}
+
+
+def test_a_period_closed_with_the_accrual_counts_the_same_after_the_closing(tmp_path, monkeypatch):
+    """The coordinator for the owner 2026-12-26: after the closing of a period every count of its days dropped the points' accrual —
+    the net grew by it on «Деление прибыли», «Дашборд», the ДДС check, in the export; a month over the period grew
+    too. The days of a period closed with the accrual keep the accrual saved at the closing: the exact days = the saved result, days over
+    its edge count it once, the next period never again, a «Выплата точкам» of «Расходы» replaced at the closing stays replaced."""
+    conn = db(tmp_path)
+    december(conn, monkeypatch)
+    finance.add_expense(conn, "2026-12-06", fs.POINTS_ARTICLE, 5000, "", NOW, "owner")       # typed by hand: replaced by the accrual
+    labels(monkeypatch, {1: "Акк-1", 3: "Акк-2", 5: "Акк-1"})
+    sale(conn, "2026-12-08", 5, 40000, 8000)                                                 # the day after the period: 300 ₽ to the points
+    conn.commit()
+    over, month, nxt = ("2026-12-03", "2026-12-10"), ("2026-12-01", "2026-12-31"), ("2026-12-08", "2026-12-14")
+    before = {days: figures(conn, *days) for days in (DEC, over, month, nxt)}
+    assert before[DEC]["split"][2] == 750 and before[DEC]["split"][0]["net"] == 12000 - 1000 - 750
+    assert before[over]["split"][2] == 300 + 150 + 300 and before[month]["split"][2] == 750 + 300 and before[nxt]["split"][2] == 300
+    pid = fs.close_period(conn, *DEC, NOW, "owner")
+    conn.commit()
+    stored = fs.get_period(conn, pid)["result"]
+    assert stored["total"]["net"] == 10250 and stored["points_auto"] == 750
+    for days in (DEC, over, month, nxt):
+        after = figures(conn, *days)
+        for place in ("split", "dash", "report", "match"):
+            assert after[place] == before[days][place], (days, place)
+    assert fs.compute(conn, *DEC)["total"] == stored["total"] and fs.get_period(conn, pid)["result"] == stored
+    # the accrual of the closed days is the saved one, whatever «Выплаты точкам» count for them today
+    real = fs.points_accrued
+    monkeypatch.setattr(fs, "points_accrued", lambda report: {day: amount + 1000 for day, amount in real(report).items()})
+    assert fs.compute(conn, *DEC)["total"] == stored["total"]
+    assert fs.compute(conn, *month)["points_auto"] == 750 + 1300                             # the open day only is today's
+
+
+def test_a_period_closed_before_the_accrual_keeps_its_manual_payout(tmp_path, monkeypatch):
+    """A period closed before the accrual was counted (its result has no «points_auto»): no accrual on its days, its «Выплата точкам» of
+    «Расходы» is counted — as it was closed."""
+    import json
+    conn = db(tmp_path)
+    december(conn, monkeypatch)
+    finance.add_expense(conn, "2026-12-06", fs.POINTS_ARTICLE, 5000, "", NOW, "owner")
+    conn.commit()
+    pid = fs.close_period(conn, *DEC, NOW, "owner")
+    old = fs.get_period(conn, pid)["result"]
+    del old["points_auto"]
+    conn.execute("UPDATE finance_period SET result_json = ? WHERE id = ?", (json.dumps(old, ensure_ascii=False), pid))
+    conn.commit()
+    assert fs.closed_points(conn, pid) is None
+    got = fs.compute(conn, *DEC)
+    assert got["points_auto"] == 0 and got["by_kind"]["points"] == 5000 and got["replaced"] == []
+    assert not any(e["auto"] for e in got["expenses"])
+
+
 def test_the_missing_expenses_ask_only_for_the_repeating_articles(tmp_path):
     conn = db(tmp_path)
     setup(conn)
