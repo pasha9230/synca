@@ -44,9 +44,11 @@ def key_of(update_id, raw: dict) -> str:
 def put(conn, transport: str, update_id: str, update: dict, now: str) -> bool:
     """Keep an incoming update. True — new (to be answered); False — the messenger repeated one already kept (nothing to do)."""
     conn.execute("DELETE FROM bot_inbox WHERE at < ?", (_at(now, days=KEEP_DAYS),))
-    if conn.execute("SELECT 1 FROM bot_seen WHERE transport = ? AND update_id = ?", (transport, update_id[:64])).fetchone():
-        return False                     # the switch of versions: a worker of the code before took it (bot_seen) — never a second answer
-    conn.execute("INSERT OR IGNORE INTO bot_seen (transport, update_id, at) VALUES (?,?,?)", (transport, update_id[:64], now[:19]))
+    conn.execute("DELETE FROM bot_seen WHERE at < ?", (_at(now, days=KEEP_DAYS),))
+    if conn.execute("INSERT OR IGNORE INTO bot_seen (transport, update_id, at) VALUES (?,?,?)",
+                    (transport, update_id[:64], now[:19])).rowcount == 0:   # atomic: of a worker before the switch of versions and one after,
+        conn.commit()                                                          # only one takes it — never a second answer
+        return False
     made = conn.execute("INSERT OR IGNORE INTO bot_inbox (transport, update_id, at, body) VALUES (?,?,?,?)",
                         (transport, update_id, now[:19], json.dumps(update, ensure_ascii=False))).rowcount == 1
     conn.commit()
