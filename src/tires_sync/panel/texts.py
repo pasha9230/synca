@@ -910,6 +910,9 @@ _MORE_TEXTS = {
     "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
     "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
+    "bot_lost": lambda d: "Бот: %s сообщ. покупателей остались без ответа (панель перезапускалась) — переданы ответственному%s" % (
+        d.get("count", "—"), (", диалоги №" + ", №".join(str(x) for x in d.get("dialogs"))) if isinstance(d.get("dialogs"), list) and d.get("dialogs") else ""),
+    "bot_redelivered": lambda d: "Бот: ответ на %s сообщ. покупателей отправлен с задержкой (после сбоя или перезапуска панели)" % d.get("count", "—"),
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
     "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
     "bot_setup": lambda d: "Бот: ответы и заказ — изменены настройки",

@@ -281,10 +281,11 @@ def turn_off(conn, box, now: str, author: str, http: Transport = urllib_transpor
             pass
 
 
-def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None) -> int:
-    """One update of the webhook: a repeat is skipped, the event goes to the engine, the answers are sent and kept. The messages sent."""
+def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None, dedupe: bool = True, before_send=None) -> int:
+    """One update of the webhook: a repeat is skipped, the event goes to the engine, the answers are sent and kept. The messages sent.
+    dedupe=False: the repeats are already kept off by bot_inbox (the webhook), the mark of bot_seen is not set before the answer."""
     uid = update.get("update_id") if isinstance(update, dict) else None
-    if uid is None or bot.seen(conn, "tg", str(uid), now):
+    if uid is None or (dedupe and bot.seen(conn, "tg", str(uid), now)):
         return 0
     found = event_of(update)
     if found is None:
@@ -293,4 +294,6 @@ def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, an
     if answer and query:
         answer(query)
     d, outs = bot.handle(conn, "tg", chat_id, event, now, load)
+    if before_send is not None:                         # bot_inbox: the answers kept before the first is sent (a restart sends the rest)
+        send_fn = before_send(d, outs, send_fn)
     return bot.deliver(conn, d, outs, send_fn, now)

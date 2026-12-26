@@ -1301,6 +1301,13 @@ CREATE TABLE IF NOT EXISTS bot_message (
 );
 CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
 CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
+-- bot_inbox (bot_inbox.py, 2026-12-26): an incoming update of a bot's webhook kept until answered — state new / busy (taken, taken_at)
+-- / done / skipped (given up: the journal and the bell); body: the update's JSON, removed once done or skipped. New table only.
+CREATE TABLE IF NOT EXISTS bot_inbox (
+    transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'new',
+    taken_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0, done_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (transport, update_id)
+);
+CREATE INDEX IF NOT EXISTS bot_inbox_state ON bot_inbox (state, at);
 -- bot_order (bot_order.py, the owner 2026-12-10): an order the buyer confirmed in the bot — token: the button «Подтвердить» pressed (one
 -- order a token: a second press finds it), order_id 0 while it is being made; told: the last step the buyer was told in the bot
 -- (bot_notify: 0 принят, 1 оформлен у поставщика, 2 на точке, 3 выдан), tries: the failed tries of the next step. New table only.

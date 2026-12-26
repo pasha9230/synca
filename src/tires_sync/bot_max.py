@@ -289,13 +289,16 @@ def turn_off(conn, box, now: str, author: str, http: Transport = urllib_transpor
             pass
 
 
-def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None) -> int:
+def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None, dedupe: bool = True, before_send=None) -> int:
+    """dedupe=False: the repeats are already kept off by bot_inbox (the webhook)."""
     uid = update_id(update)
     found = event_of(update)
-    if found is None or (uid and bot.seen(conn, "max", uid, now)):
+    if found is None or (dedupe and uid and bot.seen(conn, "max", uid, now)):
         return 0
     user_id, event, callback_id = found
     if answer and callback_id:
         answer(callback_id)
     d, outs = bot.handle(conn, "max", user_id, event, now, load)
+    if before_send is not None:                         # bot_inbox: the answers kept before the first is sent (a restart sends the rest)
+        send_fn = before_send(d, outs, send_fn)
     return bot.deliver(conn, d, outs, send_fn, now)
