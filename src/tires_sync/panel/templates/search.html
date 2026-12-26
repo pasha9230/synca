@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Поиск · Tires Sync{% endblock %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}{# a point on a phone: its own frame and sections, not the computer's 1280 (2026-12-26) #}
+{% block body_class %}{% if session.get("user") and current_user().role == "point" %}pt-ui pt-plain-page{% endif %}{% endblock %}
+{% block head %}{% if session.get("user") and current_user().role == "point" %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>Поиск</h1><p class="sub">{% if result.q %}По запросу «{{ result.q }}»{% else %}{% if current_user().role not in ("point", "client", "driver") %}Раздел, действие или настройка (например «предоплата»), н{% else %}Н{% endif %}омер заказа (№123), чата (Ч-123){% if current_user().role != "point" %}, WebMIM{% endif %}, телефон, имя клиента, текст переписки за 3 месяца, размер, модель или код шины.{% endif %}</p></div></header>
 {% for g in result.groups %}
@@ -11,4 +14,5 @@
 {% else %}
 {% if result.q %}<p class="muted">Ничего не нашли.</p>{% endif %}
 {% endfor %}
+{% if session.get("user") and current_user().role == "point" %}{% with section="" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}
 {% endblock %}

@@ -22,5 +22,5 @@
 </form>
 <section class="card" style="margin-top:var(--s-4)"><div class="card-head"><h3>Люди с этой ролью</h3></div>
 <div class="card-body">{% for u in people %}<div>{{ u.display_name or u.login }}{% if not u.active %} <span class="muted small">(выключен)</span>{% endif %}</div>{% else %}<p class="muted" style="margin:0">Никого. Роль назначается в «Пользователи».</p>{% endfor %}
-{% if not people %}<form method="post" action="/settings/roles/{{ role.id }}/remove" style="margin-top:var(--s-3)"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--sm">Удалить роль</button></form>{% endif %}</div></section>
+{% if not people %}<form method="post" action="/settings/roles/{{ role.id }}/remove" style="margin-top:var(--s-3)" data-confirm-title="Удалить роль?" data-confirm="Роль «{{ role.name }}» и её права удалятся, вернуть их нельзя." data-confirm-ok="Удалить" data-confirm-danger><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--sm">Удалить роль</button></form>{% endif %}</div></section>
 {% endblock %}

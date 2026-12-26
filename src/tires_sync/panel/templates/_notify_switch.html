@@ -3,7 +3,7 @@
    `cls`: the button's class of the view, `back`: where the press comes back. #}
 {% macro notify_switch(notify, point, user, choose, cls, back) %}{% if point and notify %}
 {% if user.role == "point" %}<details class="notify-switch" data-notify-switch><summary class="{{ cls }}" data-notify-switch-state="{{ 'on' if notify.enabled else 'off' }}">{{ "Уведомления: вкл" if notify.enabled else "Уведомления выключены" }}</summary>
-<div class="notify-switch-pop">{% if notify.enabled %}<form method="post" action="/my-point/notify" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="0"><input type="hidden" name="back" value="{{ back }}">
+<div class="notify-switch-pop"><p class="notify-switch-hint" data-notify-state></p>{# what notify.js says of this browser; the button gets a mark, the page does not move (2026-12-26) #}{% if notify.enabled %}<form method="post" action="/my-point/notify" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="0"><input type="hidden" name="back" value="{{ back }}">
 <p class="notify-switch-hint">Звук и уведомления браузера пропадут у всех на этой точке. Офис увидит, кто выключил.</p>
 <label class="field"><span class="label">Кто выключает (имя)</span><input class="input" name="who" required maxlength="60" autocomplete="off" placeholder="Например: Иван"></label>
 <label class="field"><span class="label">Причина (необязательно)</span><input class="input" name="reason" maxlength="200" autocomplete="off"></label>
