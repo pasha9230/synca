@@ -1583,6 +1583,7 @@ def _migrate(conn) -> None:
     _add_column(conn, "panel_user_role", "deleted_at", "TEXT NOT NULL DEFAULT ''")       # «Удалить» (users_admin, 2026-12-17): out of the list,
     _add_column(conn, "panel_user_role", "deleted_by", "TEXT NOT NULL DEFAULT ''")       # the sign-in closed; 30 days «Восстановить»
     _add_column(conn, "panel_invite", "role_id", "INTEGER")
+    _add_column(conn, "panel_invite", "b2b_setup", "TEXT NOT NULL DEFAULT ''")   # a client's company, point and ways of work (b2b_groups.invite_setup)
     _seed_builtin_roles(conn)
     # the switches of «роль × функция» (2026-12-11, roles._switches): '' = as the code (a built-in role) / the functions by default
     _add_column(conn, "panel_role", "funcs", "TEXT NOT NULL DEFAULT ''")

@@ -353,7 +353,7 @@ for _section, _endpoints in {
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
               "b2b_companies_page", "b2b_company_new_page", "b2b_company_create", "b2b_company_page", "b2b_company_save",   # «Компании»
               "b2b_company_remove", "b2b_company_join", "b2b_company_leave", "b2b_member_add", "b2b_member_save",   # (b2b_groups, 2026-12-25)
-              "b2b_member_active", "b2b_member_password", "b2b_companies_export",
+              "b2b_member_active", "b2b_member_password", "b2b_member_remove", "b2b_company_restore", "b2b_companies_export",
               "b2b_kpi_page", "b2b_kpi_new_page", "b2b_kpi_create", "b2b_kpi_program_page", "b2b_kpi_save",   # «Программы (KPI)»
               "b2b_kpi_version_undo", "b2b_kpi_give", "b2b_kpi_refuse", "b2b_kpi_award_undo",   # (b2b_kpi, 2026-12-25)
               "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",

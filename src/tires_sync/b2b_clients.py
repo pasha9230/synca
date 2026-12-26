@@ -45,7 +45,8 @@ JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_passw
                    "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo",
                    "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
                    "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
-                   "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on")
+                   "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on",
+                   "b2b_member_removed", "b2b_invite_applied", "b2b_invite_unfinished")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -190,9 +191,9 @@ def levels(conn, with_removed: bool = False) -> List[dict]:
 def add_level(conn, name, now: str, author: str) -> int:
     name = _text(name, TEXT_MAX["level"])
     if not name:
-        raise ClientError("Группа: впишите название.", "level")
+        raise ClientError("Метка: впишите название.", "level")
     if any(l["name"].casefold() == name.casefold() for l in levels(conn)):
-        raise ClientError("Группа «%s» уже есть." % name, "level")
+        raise ClientError("Метка «%s» уже есть." % name, "level")
 
     def work():
         lid = conn.execute("INSERT INTO b2b_level (name, created_at) VALUES (?, ?)", (name, now)).lastrowid
@@ -252,7 +253,7 @@ def _clean_info(conn, form) -> dict:
     level_id = str(form.get("level_id", "") or "").strip()
     if level_id:
         if not level_id.isdigit() or not conn.execute("SELECT 1 FROM b2b_level WHERE id = ?", (int(level_id),)).fetchone():
-            raise ClientError("Группа: выберите из списка.", "level_id")
+            raise ClientError("Метка: выберите из списка.", "level_id")
         level_id = int(level_id)
     else:
         level_id = None

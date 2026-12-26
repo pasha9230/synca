@@ -26,6 +26,7 @@ UTC_AUDIT = frozenset({
     "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings", "b2b_address_confirmed", "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
     "b2b_company_created", "b2b_company_saved", "b2b_company_removed", "b2b_point_joined", "b2b_point_left",   # «Компании» (b2b_groups)
     "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on", "b2b_member_password",
+    "b2b_member_removed", "b2b_company_restored", "b2b_invite_applied", "b2b_invite_unfinished",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "product_category", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "b2b_kpi_version", "b2b_kpi_version_undo", "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff",   # «Программы (KPI)»:

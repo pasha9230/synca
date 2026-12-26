@@ -61,4 +61,10 @@
 <label class="field{% if ef == 'c_email' %} is-err{% endif %}"><span class="label">Почта</span><input class="input" type="email" name="email" maxlength="80" value="{{ c.get('email', '') }}"></label>
 </div><div class="row" style="gap:var(--s-3)"><button class="btn btn--secondary">{{ "Сохранить контакт" if editing else "Добавить контакт" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/c/{{ login }}#contacts">Отмена</a>{% endif %}</div></form>{% endif %}
 </div></section>
+{% if can_post("users_delete") %}<section class="card card-body" id="delete" data-client-delete style="margin-top:var(--s-4)"><h3 style="margin-top:0">Удалить клиента</h3>
+{% set busy = open_work.orders or open_work.tasks or open_work.chats %}
+<p class="small" style="margin:0 0 var(--s-2)">Вход клиента закроется сразу, клиент уйдёт из списков B2B. Заказы, оплаты и журнал остаются. 30 дней клиента можно вернуть: «Пользователи → Удалённые → Восстановить».{% if debt and debt > 0 %} <b>У клиента долг {{ debt|money }}</b>: он не пропадёт — клиент останется в «Должниках» с пометкой «удалён, есть долг».{% endif %}</p>
+{% if busy %}<p class="small muted" style="margin:0 0 var(--s-2)">За клиентом есть открытые дела — их нужно кому-то передать: удаление откроется в карточке пользователя.</p><a class="btn btn--danger-outline" href="/users/u/{{ login }}?tab=profile#delete">Удалить клиента…</a>
+{% else %}<form method="post" action="/users/{{ login }}/delete" class="inline" data-once data-confirm-title="Удалить клиента {{ form.get('name') or login }}?" data-confirm="Вход закроется сразу; вернуть можно 30 дней во «Пользователи → Удалённые».{% if debt and debt > 0 %} Долг {{ debt|money }} останется в «Должниках».{% endif %}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="/b2b"><button class="btn btn--danger-outline">Удалить клиента…</button></form>{% endif %}
+</section>{% endif %}
 {% endblock %}

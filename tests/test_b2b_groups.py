@@ -248,3 +248,84 @@ def test_a_client_without_a_company_works_as_before(tmp_path):
     assert conn.execute("SELECT login FROM shop_order WHERE order_id = ?", (no,)).fetchone()[0] == "buyer"
     assert buyer.get("/shop/company").status_code == 403
     users.set_own_name(conn, "buyer", "Своё имя", NOW)                                   # renames itself as before
+
+
+# ---- the invitation of a client, «Удалить» everywhere (the owner 2026-12-26) -----------------------------------------------------
+
+def test_an_invitation_sets_the_company_the_point_and_the_ways_of_work_before_the_sign_up(tmp_path):
+    from test_client_terms import accept, invite
+    from tires_sync import b2b_methods
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    # a new point of a new company, with two ways of work
+    path = invite(app, owner, tok, display_name="Сеть Новая", inv_methods=["sells", "hands"], inv_company="new", inv_company_name="Сеть Новая")
+    new_id = next(c["id"] for c in groups.companies(conn) if c["name"] == "Сеть Новая")         # made with the link: seen at once
+    assert "Компания «Сеть Новая»: новая точка" in page(owner, "/users?tab=invites")
+    assert accept(app, path, "np-1").status_code == 302
+    assert groups.company_of(conn, "np-1") == new_id
+    ways = b2b_methods.state(conn, "np-1", NOW[:10])
+    assert ways["sells"] and ways["hands"] and not ways["issues"]
+    # a person of a point of an existing company: a login bound to that point, no client of its own
+    path = invite(app, owner, tok, display_name="Мастер 2", inv_company=str(cid), inv_as="m:beta")
+    assert accept(app, path, "m-beta2").status_code == 302
+    assert groups.member(conn, "m-beta2")["point"] == "beta" and not b2b.is_client(conn, "m-beta2")
+    # the owner of the client
+    path = invite(app, owner, tok, display_name="Совладелец", inv_company=str(cid), inv_as="owner")
+    assert accept(app, path, "boss2").status_code == 302 and groups.member(conn, "boss2")["kind"] == "owner"
+    # refused with the message: ways of work for a person, a person without a company, a point of another company
+    for bad in ({"inv_company": str(cid), "inv_as": "owner", "inv_methods": ["sells"]}, {"inv_as": "owner"},
+                {"inv_company": str(new_id), "inv_as": "m:beta"}):
+        r = owner.post("/users/invite", data=dict({"csrf": tok, "role": "client", "display_name": "X"}, **bad))
+        assert r.status_code == 400, bad
+    # nothing set: the invitation works as before (one client on its own)
+    path = invite(app, owner, tok, display_name="Сам по себе")
+    assert accept(app, path, "solo").status_code == 302 and groups.company_of(conn, "solo") is None and b2b.is_client(conn, "solo")
+    actions = [j["action"] for j in groups.journal(conn, new_id)]
+    assert "b2b_invite_applied" in actions and "b2b_point_joined" in actions
+
+
+def test_an_invitation_whose_company_was_removed_still_makes_the_login(tmp_path):
+    from test_client_terms import accept, invite
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    path = invite(app, owner, tok, display_name="Опоздал", inv_company="new", inv_company_name="Пустая сеть")
+    gone = next(c["id"] for c in groups.companies(conn) if c["name"] == "Пустая сеть")
+    groups.remove_company(conn, gone, NOW, "owner")
+    assert accept(app, path, "late-1").status_code == 302
+    assert users.exists(conn, "late-1") and groups.company_of(conn, "late-1") is None
+    assert conn.execute("SELECT 1 FROM audit WHERE action = 'b2b_invite_unfinished'").fetchone()
+
+
+def test_a_person_of_a_company_is_deleted_and_a_removed_company_comes_back(tmp_path):
+    from tires_sync import users_admin
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    assert 'members/m-beta/remove' in page(owner, "/b2b/company/%d" % cid)
+    assert post(owner, "/b2b/company/%d/members/m-beta/remove" % cid, tok).status_code == 302
+    assert "m-beta" not in [m["login"] for m in groups.members(conn, cid)] and users_admin.deleted_at(conn, "m-beta")
+    assert users.verify(conn, "m-beta", PASSWORD) is None
+    empty = groups.create_company(conn, {"name": "Пустая"}, NOW, "owner")
+    assert post(owner, "/b2b/company/%d/remove" % empty, tok).status_code == 302
+    html = page(owner, "/b2b/companies")
+    assert "data-removed-company=\"%d\"" % empty in html
+    assert post(owner, "/b2b/company/%d/restore" % empty, tok).status_code == 302
+    assert not groups.company(conn, empty)["removed_at"]
+    assert "b2b_company_restored" in [j["action"] for j in groups.journal(conn, empty)]
+    assert "b2b_member_removed" in [j["action"] for j in groups.journal(conn, cid)]
+
+
+def test_the_card_of_a_b2b_client_has_delete_at_the_bottom(tmp_path):
+    from tires_sync import users_admin
+    app, buyer, conn, cid = company(tmp_path)
+    owner = app.test_client()
+    tok = login(owner)
+    b2b.create(conn, {"login": "solo2", "password": "другой-пароль-5", "name": "Одиночка"}, NOW, "owner")
+    html = page(owner, "/b2b/c/solo2")
+    assert "data-client-delete" in html and 'action="/users/solo2/delete"' in html and "data-confirm" in html
+    r = post(owner, "/users/solo2/delete", tok, next="/b2b")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/b2b") and users_admin.deleted_at(conn, "solo2")
+    assert post(owner, "/users/beta/delete", tok, next="https://example.com/").headers["Location"].endswith("/users")
+    assert "Метка для фильтра" in page(owner, "/b2b/c/buyer")
