@@ -3,7 +3,7 @@ made of the partner with «деньги» and «Видеть закупку / п
 are test_all_pages_no_500's; the purchase of its orders and of the supplier's unload are numbers found nowhere else.
 
 Two nets. The numbers: the purchase, the profit and the bonus of the base, looked for as written («6143», «6 143», «6 143,00»). The twins: two
-bases that differ in the purchase, the profit and the bonus only; a page that reads differently in them shows one of the three, whatever it
+bases that differ in the purchase, the profit and the bonus only (the unload is the same: our prices are counted from it); a page that reads differently in them shows one of the three, whatever it
 counted from it (a share, an order of the lines, a sum of a month).
 
 A new page fails here? An order, the catalog: show the sum only with common.sees(kind). A page with the turnover beside («Деньги и отчёты»):
@@ -203,6 +203,37 @@ def test_the_guard_sees_the_sums_where_they_are(world):
     assert sorted(_leaks(owner, seen, kinds["bonus"])[0]) == sorted(seen)
 
 
+def _heads(page):
+    """The heads of the tables of a page, one list a table."""
+    return [[re.sub(r"<[^>]+>", "", th).strip() for th in re.findall(r"<th[^>]*>(.*?)</th>", head, re.S)]
+            for head in re.findall(r"<thead>(.*?)</thead>", page, re.S)]
+
+
+@pytest.mark.parametrize("who", ["owner", "office"])
+def test_with_every_switch_on_the_pages_and_the_files_are_as_before(world, who):
+    """The owner, and a role with the three switches on: the columns of before, in their order (the pages and the files of 2026-12-26)."""
+    app, ids = world
+    _switch(app, ids, ())
+    get = lambda url: _text(_open(client_of(app, who, ids), url))                                           # noqa: E731
+    report = ["Точка", "Заказов", "Шин", "Выручка", "Закупка", "Прибыль", "Выплата точке", "Чистая прибыль"]
+    assert get("/orders/report/export.csv?" + _ALL).lstrip("\ufeff").splitlines()[0].split(";")[:8] == report
+    assert get("/orders/report/export.csv?xf=csv&" + _ALL).lstrip("\ufeff").splitlines()[0].split(";")[:8] == report
+    assert _heads(get("/orders/report?" + _ALL))[0][:8] == report
+    sales = ["Дата", "Позиция", "Бренд", "Сезон", "Радиус", "Вид", "Шин", "Цена поставщика", "Выручка", "Закупка", "Бонус", "ЕЖ", "Комиссия",
+             "Реклама", "Прибыль", "Аккаунт", "Точка", "Заметка", "Источник"]
+    assert get("/economics/sales/export.csv?p=90").lstrip("\ufeff").splitlines()[0].split(";") == sales
+    heads = _heads(get("/economics/sales?p=90&rev=1"))
+    assert ["Период", "Продаж", "Шин", "Выручка", "Прибыль", "Маржа от прайса"] in heads
+    assert ["Дата", "Позиция", "Вид", "Шин", "Выручка", "Прибыль", "Аккаунт", "Точка", "Заметка", ""] in heads
+    page = get("/dashboard?p=custom&from=2026-10-20&to=2026-11-30")
+    names = re.findall(r'data-kpi="([^"]+)"', page)
+    assert names == ["revenue", "profit", "net", "pieces", "avg_order", "loss_pct", "avito_per_tyre", "accrued"], names
+    split = get("/finance/split?from=2026-10-20&to=2026-11-30")
+    assert "data-no-profit" not in split and "/finance/split/export.xlsx" in split and "data-split-shares" in split and "data-split-result" in split
+    dds = get("/finance/dds/export.xlsx?" + _ALL)
+    assert "Закупили (по проданным заказам)" in dds and "Чистая прибыль периода (раздел прибыли)" in dds
+
+
 # ---- the twins --------------------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -210,7 +241,7 @@ def twins(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(users, "HASH_METHOD", "pbkdf2:sha256:1000")
         pages_test._block_network(patch)
-        made = [_build(tmp_path_factory.mktemp("twin"), *how) for how in ((ORDERS, UNLOAD, 137, "7.3"), (3947, 4127, 311, "9.1"))]
+        made = [_build(tmp_path_factory.mktemp("twin"), *how) for how in ((ORDERS, UNLOAD, 137, "7.3"), (3947, UNLOAD, 311, "9.1"))]
         assert made[0][1] == made[1][1]                                # the same orders, clients and rows: only the sums differ
         yield made
 

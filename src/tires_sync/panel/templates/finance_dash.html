@@ -33,7 +33,7 @@
 {% for k in ch.kpis %}<div class="dash-kpi" data-kpi="{{ k.key }}"><div class="dash-kpi-lbl">{{ k.name }}</div>
 <div class="dash-kpi-val">{% if k.value is none and k.key == "loss_pct" and not d.now.pieces %}<span>—</span>{% else %}{{ val(k.kind, k.value) }}{% endif %}</div>
 <div class="dash-kpi-sub"><span>{{ k.extra }}</span>{{ delta(k) }}</div><svg class="dash-spark" data-spark="{{ loop.index0 }}" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true"></svg></div>{% endfor %}
-{% if ch.kpis|length > 3 %}<button type="button" class="dash-kpis-more" data-kpis-more aria-expanded="false">ещё {{ ch.kpis|length - 3 }} показателей ▾</button>{% endif %}
+{% if ch.kpis|length > 3 %}<button type="button" class="dash-kpis-more" data-kpis-more aria-expanded="false">ещё {{ ch.kpis|length - 3 }} показател{{ "ей" if ch.kpis|length > 7 else "я" }} ▾</button>{% endif %}
 </section>
 
 <section class="dash-todo" aria-label="Что сделать" data-dash-signal-list data-dash-todo><div class="dash-todo-head"><h2>Что сделать<span class="help-q" tabindex="0" data-tip="Что требует внимания за период: сначала важное (красное), потом подсказки. Каждая строка — кнопка в нужный раздел. Пороги — внизу блока. «Скрыть на неделю» прячет строку только у вас в этом браузере.">?</span></h2><span class="muted small" data-todo-count>{{ d.more.actions|length }}</span></div>
