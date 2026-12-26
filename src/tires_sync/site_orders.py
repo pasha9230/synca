@@ -207,7 +207,6 @@ def create(conn, parsed: dict, now: str) -> tuple:
     found = order_id_of(conn, parsed["site_order_id"])
     if found is not None:
         return 200, {"order": view(conn, found, now), "replayed": True}
-    site_api.check_limit(conn, now, test=parsed["test"])
     point = _point(conn, parsed["point_id"])
     priced = _check(conn, parsed)
     if parsed["test"]:

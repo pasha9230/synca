@@ -28,8 +28,6 @@ def _error(status: int, code: str, message: str, extra=None):
     resp = jsonify(dict(extra or {}, error=code, message=message))
     resp.status_code = status
     resp.headers["Cache-Control"] = "no-store"
-    if status == 429:
-        resp.headers["Retry-After"] = "600"
     return resp
 
 

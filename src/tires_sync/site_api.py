@@ -21,7 +21,7 @@ TOKEN_KEY = "site_api_token"            # app_state: sha256 of the key of the si
 MIN_STOCK_KEY = "site_min_stock"        # «Минимальный остаток для показа на сайте» (the catalog of stage 2 reads it)
 CALLBACKS_KEY = "site_callbacks_on"     # «Приём заявок с сайта»: "0" off, anything else on
 MANAGER_KEY = "site_callback_to"        # the login the requests go to; '' — the people of «Передать клиента» (chat_handover.recipients)
-LIMIT_HOUR_KEY = "site_limit_hour"      # «Не больше заявок с сайта за час / за сутки»: new requests and orders of the key together
+LIMIT_HOUR_KEY = "site_limit_hour"      # «Не больше заявок с сайта за час / за сутки»: new requests of the key, never the orders
 LIMIT_DAY_KEY = "site_limit_day"
 LIMIT_HOUR_DEFAULT, LIMIT_DAY_DEFAULT = 60, 300
 LIMIT_MAX = 100000
@@ -95,27 +95,21 @@ def limits(conn) -> tuple:
     return number(LIMIT_HOUR_KEY, LIMIT_HOUR_DEFAULT), number(LIMIT_DAY_KEY, LIMIT_DAY_DEFAULT)
 
 
-def _taken(conn, since: str, test: bool) -> int:
-    if test:
-        return conn.execute("SELECT COUNT(*) FROM site_test_order WHERE created_at > ?", (since,)).fetchone()[0]
-    return conn.execute("SELECT (SELECT COUNT(*) FROM site_order WHERE linked_at > ?) + (SELECT COUNT(*) FROM site_callback WHERE received_at > ?) "
-                        "+ (SELECT COUNT(*) FROM site_lead WHERE received_at > ?)", (since, since, since)).fetchone()[0]
-
-
-def check_limit(conn, now: str, test: bool = False) -> None:
-    """Before a NEW request of the site (an order, «Перезвоните мне», «Стать партнёром»; a repeat of a known siteId never comes here):
-    ApiError 429 rate_limited over the limits of «Подключения → Сайт», the office told once an hour. The site keeps a 429 in its queue and
-    sends it again, so nothing is lost. Test orders have a count of their own: they never take the place of a buyer."""
-    per_hour, per_day = limits(conn)
+def check_limit(conn, now: str) -> None:
+    """Before a NEW request of the site («Перезвоните мне», «Стать партнёром»; a repeat of a known siteId never comes here): ApiError 429
+    rate_limited over the limits of «Подключения → Сайт», the office told once an hour. A buyer's order has no limit and is not counted:
+    it is never put off or lost because of a flood of requests."""
     moment = datetime.fromisoformat(now[:19])
-    for hours, limit, words in ((1, per_hour, "за час"), (24, per_day, "за сутки")):
-        if _taken(conn, (moment - timedelta(hours=hours)).isoformat(timespec="seconds"), test) < limit:
+    for hours, limit, words in zip((1, 24), limits(conn), ("за час", "за сутки")):
+        since = (moment - timedelta(hours=hours)).isoformat(timespec="seconds")
+        taken = conn.execute("SELECT (SELECT COUNT(*) FROM site_callback WHERE received_at > ?) + (SELECT COUNT(*) FROM site_lead WHERE received_at > ?)",
+                             (since, since)).fetchone()[0]
+        if taken < limit:
             continue
-        if not test:
-            from . import critical
-            critical.note_once(conn, LIMIT_TOLD_KEY, now[:13], recipients(conn),
-                               "С сайта пришло слишком много заявок: предел %d %s. Новые заявки и заказы ждут на стороне сайта. Если это не "
-                               "накрутка — увеличьте предел в «Подключения → Сайт»." % (limit, words), now)
+        from . import critical
+        critical.note_once(conn, LIMIT_TOLD_KEY, now[:13], recipients(conn),
+                           "С сайта пришло слишком много заявок: предел %d %s. Новые заявки панель пока не принимает, заказы идут как обычно. "
+                           "Если это не накрутка — увеличьте предел в «Подключения → Сайт»." % (limit, words), now)
         raise ApiError(429, "rate_limited", "слишком много заявок: не больше %d %s, повторите позже" % (limit, words))
 
 

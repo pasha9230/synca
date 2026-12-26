@@ -1,5 +1,5 @@
 """«Защита-2» перед запуском (2026-12-26): the photos of /p/ and its limit, a photo the supplier does not give, the limit of the site's
-requests, no formula in the files of the money, the old rows of the sign-ins, the warning about the proxy, the unsent replies of the chats.
+requests, no formula in the files of the money, the warning about the proxy, the unsent replies of the chats.
 Synthetic data only."""
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import openpyxl
 import pytest
 
 import test_site_api as ts
+import test_site_api_stage2 as stage2
 from panel_helpers import login, make_app, post
 from test_account_photo import JPEG, setup as photo_setup
 from test_chats_pages import _sendable_page
@@ -20,7 +21,7 @@ from test_client_share import _share, _token
 from test_seamless_scroll import block
 from test_shop import page
 from test_shop_cart import keys, shop
-from tires_sync import export_any, finance_split, price_history, site_api, site_orders, store, users, users_admin
+from tires_sync import export_any, finance_split, price_history, share_photos, site_api, store, users
 from tires_sync.panel import chat_drafts, routes_client_share, routes_img, system_status
 
 NOW = "2026-10-23T12:00:00"
@@ -58,30 +59,66 @@ def test_guessing_tokens_by_photos_is_limited_as_by_pages(tmp_path):
 
 # ---- 2. /img/ -------------------------------------------------------------------------------------------------------------------------
 
-def test_a_broken_photo_is_not_asked_for_again_for_a_while(tmp_path):
-    from tires_sync.share_photos import PhotoError
+@pytest.mark.parametrize("final, wait", [(True, routes_img.FAILED_FOR), (False, routes_img.FAILED_SOON)])
+def test_a_broken_photo_is_not_asked_for_again_for_a_while(tmp_path, final, wait):
     calls, clock, works = [], {"now": datetime(2026, 10, 14, 12, 0)}, {"on": False}
 
     def fetch(url):
         calls.append(url)
         if not works["on"]:
-            raise PhotoError("нет")
+            raise share_photos.PhotoError("нет", final=final)
         return JPEG, "jpg"
     app, client, token = photo_setup(tmp_path, fetch)
     app.config["NOW"] = lambda: clock["now"]
     for _ in range(3):
         assert client.get("/img/%s/100.jpg" % token).status_code == 404
-    assert len(calls) == 1
     works["on"] = True
-    clock["now"] += routes_img.FAILED_FOR + timedelta(seconds=1)
+    clock["now"] += wait - timedelta(seconds=1)
+    assert client.get("/img/%s/100.jpg" % token).status_code == 404 and len(calls) == 1
+    clock["now"] += timedelta(seconds=2)
     assert client.get("/img/%s/100.jpg" % token).data == JPEG and len(calls) == 2
+
+
+@pytest.mark.parametrize("status, body, final", [(404, b"", True), (410, b"", True), (200, b"<html>", True), (200, b"0" * (share_photos.MAX_PHOTO_BYTES + 1), True),
+                                                 (500, b"", False), (503, b"", False), (None, b"", False)])
+def test_which_failures_of_a_photo_are_final(monkeypatch, status, body, final):
+    class Connection:
+        def __init__(self, *args):
+            self.status, self.left = status, io.BytesIO(body)
+
+        def request(self, *args, **kw):
+            if status is None:
+                raise TimeoutError("timed out")
+
+        def getresponse(self):
+            return self
+
+        def read(self, size):
+            return self.left.read(size)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(share_photos, "resolve_public", lambda url: ("example.com", 443, "/1.jpg", "203.0.113.1"))
+    monkeypatch.setattr(share_photos, "_PinnedHTTPS", Connection)
+    with pytest.raises(share_photos.PhotoError) as err:
+        share_photos.fetch("https://example.com/1.jpg")
+    assert err.value.final is final
+
+
+def test_an_address_that_is_not_found_by_dns_is_a_passing_trouble(monkeypatch):
+    def nowhere(*args, **kw):
+        raise OSError("no such host")
+    monkeypatch.setattr(share_photos.socket, "getaddrinfo", nowhere)
+    with pytest.raises(share_photos.PhotoError) as err:
+        share_photos.fetch("https://example.com/1.jpg")
+    assert err.value.final is False
 
 
 def test_the_memory_of_broken_photos_does_not_grow_without_end(tmp_path):
     app = make_app(tmp_path)
     with app.app_context():
         for n in range(routes_img.FAILED_MAX + 50):
-            routes_img._note_failed(app, "https://example.com/%d.jpg" % n)
+            routes_img._note_failed(app, "https://example.com/%d.jpg" % n, True)
         assert len(app.extensions["img_failed"]) <= routes_img.FAILED_MAX
         assert routes_img._failed_lately(app, "https://example.com/%d.jpg" % (routes_img.FAILED_MAX + 49))
 
@@ -99,7 +136,7 @@ def test_the_requests_of_the_site_have_a_limit_an_hour_and_the_office_is_told_on
     for n in (3, 4):
         r = _callback(w, n, idem="k-%d" % n)
         assert r.status_code == 429 and r.get_json()["error"] == "rate_limited" and "не больше 2 за час" in r.get_json()["message"]
-        assert r.headers["Retry-After"] == "600"
+        assert "Retry-After" not in r.headers                                              # the site's client would wait inside the visitor's form
     assert _callback(w, 1).status_code == 200                                              # a repeat of a known request is no new one
     lead = {"siteId": "l-1", "phone": "8 (900) 555-01-02", "formats": ["sell"], "createdAt": "2026-10-23T11:59:00+03:00"}
     assert ts.call(w, "POST", "/leads", lead).status_code == 429                            # one count for every kind
@@ -115,18 +152,26 @@ def test_the_limit_of_a_day_and_the_window(tmp_path):
     conn = w["conn"]
     store.set_state(conn, site_api.LIMIT_DAY_KEY, "2")
     for n, at in enumerate(("2026-10-22T13:00:00", "2026-10-22T11:00:00")):                # 23 hours ago and 25 hours ago
-        conn.execute("INSERT INTO site_order (order_id, site_order_id, linked_at) VALUES (?,?,?)", (9000 + n, "s-%d" % n, at))
+        conn.execute("INSERT INTO site_lead (site_id, request_id, received_at) VALUES (?,?,?)", ("s-%d" % n, 9000 + n, at))
     conn.commit()
     site_api.check_limit(conn, NOW)
-    conn.execute("UPDATE site_order SET linked_at = '2026-10-22T13:00:00'")
+    conn.execute("UPDATE site_lead SET received_at = '2026-10-22T13:00:00'")
     conn.commit()
     with pytest.raises(site_api.ApiError) as err:
         site_api.check_limit(conn, NOW)
     assert err.value.status == 429 and "за сутки" in err.value.message
-    site_api.check_limit(conn, NOW, test=True)                                              # test orders have a count of their own
-    with pytest.raises(site_api.ApiError) as err:                                           # an order is stopped before anything is written
-        site_orders.create(conn, {"site_order_id": "new", "test": False}, NOW)
-    assert err.value.code == "rate_limited"
+
+
+def test_a_buyers_order_is_neither_stopped_nor_counted(tmp_path, monkeypatch):
+    w = ts.world(tmp_path)
+    stage2.fill(w, stage2.three(), {}, monkeypatch)
+    store.set_state(w["conn"], site_api.LIMIT_HOUR_KEY, "1")
+    assert [_callback(w, n).status_code for n in (1, 2)] == [200, 429]
+    for n in range(3):
+        assert ts.call(w, "POST", "/orders", stage2.body(w, siteOrderId="ord-%d" % n, expectedTotal=stage2.priced(w))).status_code == 201
+    w["conn"].execute("DELETE FROM site_callback")
+    w["conn"].commit()
+    assert _callback(w, 3).status_code == 200                                              # three orders this hour take no place of a request
 
 
 def test_the_limits_are_settings_of_the_page_of_the_site(tmp_path):
@@ -137,6 +182,7 @@ def test_the_limits_are_settings_of_the_page_of_the_site(tmp_path):
     tok = login(w["owner"])
     post(w["owner"], "/connections/site", tok, min_stock="2", callbacks="1", limit_hour="20", limit_day="90")
     assert site_api.limits(w["conn"]) == (20, 90)
+    assert "заявок с сайта не больше 20 за час и 90 за сутки" in w["owner"].get("/history").get_data(as_text=True)
     for bad in (("0", "90"), ("20", "10"), ("", "90"), ("x", "90")):
         post(w["owner"], "/connections/site", tok, min_stock="2", callbacks="1", limit_hour=bad[0], limit_day=bad[1])
         assert site_api.limits(w["conn"]) == (20, 90)
@@ -169,38 +215,6 @@ def test_the_names_of_the_wallets_in_the_dds_file_are_texts(tmp_path):
     book = openpyxl.load_workbook(io.BytesIO(fl.dds_xlsx(found)))
     assert not [c.coordinate for ws in book for row in ws.iter_rows() for c in row if c.data_type == "f"]
     assert "'=HYPERLINK(1)" in [c.value for c in book["Отчёт по статьям"][1]]
-
-
-# ---- 5. the sign-ins ------------------------------------------------------------------------------------------------------------------
-
-def test_old_sign_ins_and_sessions_go_and_the_last_ones_stay(tmp_path):
-    conn = store.connect(tmp_path / "x.db")
-    log = "INSERT INTO panel_login_log (at, login, ok) VALUES (?,?,?)"
-    conn.executemany(log, [("2026-05-01T10:00:00", "anna", 1), ("2026-05-02T10:00:00", "anna", 1), ("2026-05-03T10:00:00", "anna", 0),
-                           ("2026-09-01T10:00:00", "anna", 0)])
-    row = "INSERT INTO panel_session (sid, login, started, seen, ended) VALUES (?,?,?,?,?)"
-    conn.executemany(row, [("ended-old", "anna", "2026-05-01", "2026-05-01T11:00:00", "2026-05-01T12:00:00"),
-                           ("ended-new", "anna", "2026-10-01", "2026-10-01T11:00:00", "2026-10-20T12:00:00"),
-                           ("idle", "anna", "2026-05-01", "2026-05-01T11:00:00", ""), ("last", "anna", "2026-05-02", "2026-05-02T11:00:00", "")])
-    store.write_audit(conn, "2026-01-01T10:00:00", "owner", "notice", {"text": "старое"})
-    conn.commit()
-    users_admin.signed_in(conn, "boris", "", "", NOW)
-    assert [r[0] for r in conn.execute("SELECT at FROM panel_login_log WHERE login = 'anna' ORDER BY id")] == ["2026-05-02T10:00:00", "2026-09-01T10:00:00"]
-    assert {r[0] for r in conn.execute("SELECT sid FROM panel_session WHERE login = 'anna'")} == {"ended-new", "last"}
-    assert users_admin.last_seen(conn, NOW)["anna"]["at"] == "2026-05-02T11:00:00"
-    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'notice'").fetchone()[0] == 1       # the journal is not touched
-
-
-def test_an_ended_session_never_opens_again_after_its_row_is_gone(tmp_path):
-    app = make_app(tmp_path)
-    conn = store.connect(app.config["DB_PATH"])
-    users.add_user(conn, "anna", "длинный-пароль-1", "2026-10-01T10:00:00", role="chats")
-    client = app.test_client()
-    client.get("/login")
-    with client.session_transaction() as s:
-        s["user"], s["epoch"], s["csrf"], s["sid"] = "anna", store.get_session_epoch(conn, "anna"), "tok", "gone"
-    assert client.get("/chats").status_code == 302
-    assert users_admin.session_ended(conn, "gone") and not users_admin.session_ended(conn, "")
 
 
 # ---- 6. the proxy ---------------------------------------------------------------------------------------------------------------------

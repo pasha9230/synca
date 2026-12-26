@@ -26,7 +26,8 @@ from .data import load_merged, stale_unload
 NAME = re.compile(r"^([0-9A-Za-z.\-]{1,60})\.jpg$")
 TOKEN = re.compile(r"^[0-9a-f]{32}$")
 KINDS = photo_cache.KINDS
-FAILED_FOR = timedelta(minutes=15)           # a photo the supplier did not give is not asked for again this long (the memory of one process)
+FAILED_FOR = timedelta(minutes=15)           # an address without a photo (404, not an image, too big) is not asked again this long
+FAILED_SOON = timedelta(minutes=2)           # a passing trouble: a timeout, DNS, 5xx, a cut (the memory of one process, both)
 FAILED_MAX = 5000
 
 
@@ -38,17 +39,17 @@ def _wheels_here(conn, account_id: int) -> bool:
 
 
 def _failed_lately(app, url: str) -> bool:
-    at = app.extensions.get("img_failed", {}).get(url)
-    return at is not None and timedelta(0) <= now() - at < FAILED_FOR
+    until = app.extensions.get("img_failed", {}).get(url)
+    return until is not None and now() < until
 
 
-def _note_failed(app, url: str) -> None:
+def _note_failed(app, url: str, final: bool) -> None:
     """By the address of the picture, not by the position: a new address of the supplier is tried at once."""
-    failed, at = app.extensions.setdefault("img_failed", {}), now()
+    failed = app.extensions.setdefault("img_failed", {})
     if len(failed) >= FAILED_MAX:                                   # the old ones never pile up
-        for old in [u for u, t in list(failed.items()) if at - t >= FAILED_FOR] or list(failed)[:FAILED_MAX // 2]:
+        for old in [u for u, t in list(failed.items()) if t <= now()] or list(failed)[:FAILED_MAX // 2]:
             failed.pop(old, None)
-    failed[url] = at
+    failed[url] = now() + (FAILED_FOR if final else FAILED_SOON)
 
 
 def cache_dir(app) -> Path:
@@ -156,11 +157,11 @@ def register(app) -> None:
                 continue
             try:
                 data, kind = fetch(url)
-            except share_photos.PhotoError:
-                _note_failed(app, url)
+            except share_photos.PhotoError as err:
+                _note_failed(app, url, err.final)
                 continue
             if kind not in KINDS:
-                _note_failed(app, url)
+                _note_failed(app, url, True)
             break
         if data is None:
             abort(404)
