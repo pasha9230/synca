@@ -9,8 +9,9 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
+from markupsafe import Markup
 
-from .. import functions, roles, store, users
+from .. import form_once, functions, roles, store, users
 
 
 def get_conn():
@@ -44,6 +45,18 @@ def csrf_token() -> str:
         token = secrets.token_hex(16)
         session["csrf"] = token
     return token
+
+
+def once_field() -> Markup:
+    """The hidden field of a form that writes money: its own key (form_once), another for every form drawn. autocomplete="off": «Назад» and a
+    reload never bring the key of before back into a new form."""
+    return Markup('<input type="hidden" name="%s" value="%s" autocomplete="off">') % (form_once.FIELD, form_once.new_key())
+
+
+def once_answer(err) -> None:
+    """Says a form_once.Repeated: calmly when it is a double press, as an error when the data are others (nothing of them is written). What was
+    typed is not put back into the new form: the first record may be the very operation, the person looks at the list first."""
+    flash(str(err), "error" if err.changed else "ok")
 
 
 AGENT_PREFIXES = ("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",     # the photo agent: a bearer token instead of a session

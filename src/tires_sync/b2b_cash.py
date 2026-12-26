@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Optional
 
-from . import b2b_methods, users
+from . import b2b_methods, form_once, users
 
 ARTICLE = "Сдача наличных с точки"
 CENT = 0.005
@@ -130,7 +130,7 @@ def due(conn, login: str = "") -> List[dict]:
     return out
 
 
-def receive(conn, login: str, amount, wallet, day: str, comment, now: str, author: str) -> dict:
+def receive(conn, login: str, amount, wallet, day: str, comment, now: str, author: str, once: str = "") -> dict:
     """«Получено»: the partner handed over its cash — a transfer of ДДС from the points' cash into `wallet` («Общая касса» by default,
     b2b_cash.wallets), dated `day`; never more than it owes now."""
     login = users.normalize(login)
@@ -139,8 +139,9 @@ def receive(conn, login: str, amount, wallet, day: str, comment, now: str, autho
         raise CashError("У клиента нет точки «Пункт B2B-партнёра».")
     if conn.in_transaction:
         conn.commit()
-    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the transfer written under one lock: a double press never twice
+    conn.execute("BEGIN IMMEDIATE")                       # the debt counted and the transfer written under one lock: never more than the debt
     try:
+        form_once.take(conn, once, now)                   # a double press of a part of the debt: the key of the form
         return _receive(conn, login, amount, wallet, day, comment, now, author)
     except BaseException:
         conn.rollback()

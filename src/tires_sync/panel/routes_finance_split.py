@@ -8,8 +8,8 @@ import json
 
 from flask import Response, abort, flash, redirect, render_template, request
 
-from .. import finance, finance_split as fs
-from .common import author, get_conn, login_required
+from .. import finance, finance_split as fs, form_once
+from .common import author, get_conn, login_required, once_answer
 from .routes_finance import _names, _period, _staff, _who
 from .routes_finance_file import BODY_MAX
 from .routes_orders import local_iso
@@ -194,9 +194,14 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form_once.of(form), local_iso())
             fs.add_adjust(conn, form.get("day"), form.get("account"), form.get("amount"), form.get("reason"), form.get("period_id"),
                           local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(_back())
         except finance.FinanceError as err:
             return _fail(err)
         flash("Корректировка записана (видна в журнале).")
@@ -261,8 +266,13 @@ def register(app) -> None:
                     mapping["hand"][who] = mapping["hand"].get(who, 0.0) + round(amount, 2)
             if form.get("adv_amount", "").strip():
                 mapping["advance"] = {"giver": form.get("adv_giver"), "holder": form.get("adv_holder"), "amount": form.get("adv_amount")}
+            form_once.take(conn, form_once.of(form), local_iso())
             batch = fs.apply_import(conn, parsed, mapping, form.get("from"), form.get("to"), local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(PAGE)
         except (finance.FinanceError, KeyError, TypeError) as err:
             conn.rollback()
             flash(str(err) if isinstance(err, finance.FinanceError) else "Данные файла повреждены: загрузите файл заново.")
@@ -340,9 +350,13 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form_once.of(form), local_iso())
             fs.add_advance(conn, form.get("day"), form.get("giver"), form.get("holder"), form.get("amount"), form.get("comment"),
                            local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))

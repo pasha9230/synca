@@ -1359,6 +1359,8 @@ CREATE TABLE IF NOT EXISTS delivery_money (
     amount REAL NOT NULL, way TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS delivery_press (token TEXT PRIMARY KEY, at TEXT NOT NULL);
+-- form_press: the keys of the money forms already written (form_once): the same form sent twice writes once; `mark`: the hash of what was sent; kept for 7 days.
+CREATE TABLE IF NOT EXISTS form_press (token TEXT PRIMARY KEY, mark TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
 """
 
 
@@ -2035,13 +2037,15 @@ def actor(login: str) -> str:
     return (g.get("acting_author") or {}).get(login, login) if has_app_context() else login
 
 
-def write_audit(conn, at: str, author: str, action: str, detail: dict) -> None:
+def write_audit(conn, at: str, author: str, action: str, detail: dict, commit: bool = True) -> None:
+    """`commit` False: a part of a bigger write, its caller commits."""
     author = actor(author)
     conn.execute(
         "INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
         (at, author, action, json.dumps(detail, ensure_ascii=False)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 SYSTEM_AUTHORS = ("system", "cli", "server")
