@@ -9,8 +9,9 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
+from itsdangerous import BadData, URLSafeTimedSerializer
 
-from .. import functions, roles, store, users
+from .. import functions, login_policy, roles, store, users
 
 
 def get_conn():
@@ -55,16 +56,21 @@ def is_agent_path(path: str) -> bool:
     return any(path == prefix or path.startswith(prefix + "/") for prefix in AGENT_PREFIXES)
 
 
-def check_csrf() -> None:
+def check_csrf():
     if is_agent_path(request.path):
-        return
+        return None
     # VK's and Avito's callbacks: their own secrets; «Хочу эти шины» of a buyer (/p/, routes_client_share): no session at all — the
     # token of the link, a limit per address and a trap field instead
     if request.method not in ("GET", "HEAD", "OPTIONS") and not request.path.startswith("/hook/") and request.endpoint != "buyer_want":
         sent = request.form.get("csrf", "")
         expected = session.get("csrf", "")
+        if not session.get("user") and request.endpoint and (request.endpoint not in OPEN or (request.endpoint == "login" and not expected)):
+            # nobody is signed in (the sign-in ended while the page stood open): nothing is done, the sign-in page says why. The word goes in
+            # the address: a cookie set here would let another site's form replace the real session (SameSite=Lax does not send it)
+            return redirect("/login" if session.get("idle_out") else "/login?out=1")
         if not sent or not expected or not secrets.compare_digest(sent.encode("utf-8"), expected.encode("utf-8")):
             abort(400)
+    return None
 
 
 def safe_path(target: str) -> str:
@@ -106,9 +112,10 @@ LOGIN_ALERT_QUIET = LOGIN_ALERT_FAILURES // 2   # the window fell to this or low
 LOGIN_ALERT_KEY = "login_alert_at"  # the time of the alert of the series going on; "" none; "0<time>" its send failed at that time
 
 
-def client_key() -> str:
-    """Whose failed sign-ins count together: the IPv4 address, or the /64 network of an IPv6 one (one subscriber holds the whole /64)."""
-    address = request.remote_addr or "?"
+def client_key(address: str = "") -> str:
+    """Whose failed sign-ins count together: the IPv4 address, or the /64 network of an IPv6 one (one subscriber holds the whole /64).
+    `address`: a written one instead of this request's."""
+    address = address or request.remote_addr or "?"
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
@@ -118,21 +125,99 @@ def client_key() -> str:
     return str(ipaddress.ip_network("%s/64" % ip, strict=False)) if ip.version == 6 else str(ip)
 
 
-def _login_since() -> str:
-    return (now() - timedelta(seconds=current_app.config["LOGIN_WINDOW_SECONDS"])).isoformat(timespec="seconds")
+def _policy(conn) -> dict:
+    return login_policy.get(conn, current_app.config)
 
 
-def login_blocked(conn) -> bool:
-    """Too many failed sign-ins (a password, an invitation, the current password) from this address in the window."""
-    return store.count_login_failures(conn, client_key(), _login_since()) >= current_app.config["MAX_LOGIN_FAILURES"]
+def _login_since(conn) -> str:
+    return (now() - timedelta(minutes=_policy(conn)["minutes"])).isoformat(timespec="seconds")
 
 
-def login_failed(conn) -> None:
-    """Count a failed sign-in for this address. A success never wipes the count: one's own login would otherwise reset the guessing of
-    another's password. Many failures from everywhere together (a botnet) tell the owner instead of locking anybody out."""
-    store.add_login_failure(conn, client_key(), now_iso())
+def _login_key(login: str) -> str:
+    return users.normalize(login)[:60]
+
+
+def _known_address(conn, login: str) -> bool:
+    """This address signed in with this login lately (login_policy.KNOWN_DAYS)."""
+    since = (now() - timedelta(days=login_policy.KNOWN_DAYS)).isoformat(timespec="seconds")
+    here = client_key()
+    return any(client_key(row[0]) == here for row in conn.execute(
+        "SELECT DISTINCT ip FROM panel_login_log WHERE login = ? AND ok = 1 AND at >= ? AND ip != ''", (login, since)).fetchall())
+
+
+DEVICE = "tires_device"        # the cookie of a known device: marks of the logins signed in from this browser, signed; no session and no sign-in
+
+
+def _device_box():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="tires-device")
+
+
+def _device_mark(login: str) -> str:
+    """A login in that cookie: only its HMAC — whoever reads the cookie of a shared computer learns no login."""
+    key = current_app.config["SECRET_KEY"]
+    return hmac.new(key.encode("utf-8") if isinstance(key, str) else key, ("tires-device-login:" + login).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _known_device(login: str) -> bool:
+    mark = _device_mark(login)
+    return any([hmac.compare_digest(mark.encode(), x.encode("utf-8")) for x in _device_marks()])         # a list: every one is compared
+
+
+def _device_marks() -> list:
     try:
-        total = conn.execute("SELECT COUNT(*) FROM login_attempt WHERE at >= ?", (_login_since(),)).fetchone()[0]
+        found = _device_box().loads(request.cookies.get(DEVICE, ""), max_age=login_policy.DEVICE_DAYS * 86400)
+    except BadData:
+        return []
+    return [x for x in found if isinstance(x, str)] if isinstance(found, list) else []
+
+
+def remember_device(response, login: str):
+    """After a good sign-in: this browser is a known device of the login (and of the few before it: a shared computer of a point)."""
+    mark = _device_mark(_login_key(login))
+    value = _device_box().dumps([mark] + [x for x in _device_marks() if x != mark][:4])
+    response.set_cookie(DEVICE, value, max_age=login_policy.DEVICE_DAYS * 86400, httponly=True, samesite="Lax",
+                        secure=bool(current_app.config.get("SESSION_COOKIE_SECURE")))
+    return response
+
+
+def login_blocked(conn, login: str = "", inside: bool = False) -> bool:
+    """Too many failed sign-ins in the window (the limits of «Безопасность и входы», login_policy): from this address to this login, from
+    this address to all of them, or to this login from everywhere. Over the last one a known device or address of the login goes on, any
+    other has one try: the right password always signs in from a new phone at the first go, a guesser with many addresses gets one password
+    per address. `login`: as typed; "" — a one-time link (an invitation, «Сбросить вход»), which has the count of its own; `inside`: the
+    person is signed in already (a new password): no limit over every address. The answer never depends on whether the login exists.
+    After a False: login_failed or login_passed."""
+    g.login_try = None
+    limits, since, key, here = _policy(conn), _login_since(conn), _login_key(login), client_key()
+    if store.count_login_failures(conn, here, since, key) >= limits["pair"] or store.count_login_failures(conn, here, since) >= limits["address"]:
+        return True
+    if not key or inside or store.count_login_failures(conn, None, since, key) < limits["login"] or _known_device(key) \
+            or _known_address(conn, key):
+        return False
+    g.login_try = store.claim_login_try(conn, here, now_iso(), key, since)
+    if g.login_try is not None:
+        return False
+    login_failed(conn, login, refused=True)                 # turned away unread: the alert about guessing still hears it
+    return True
+
+
+def login_passed(conn) -> None:
+    """The password was right: the one try over the limit (login_blocked) is no failure."""
+    if g.get("login_try") is not None:
+        store.drop_login_try(conn, g.login_try)
+        g.login_try = None
+
+
+def login_failed(conn, login: str = "", refused: bool = False) -> bool:
+    """Count a failed sign-in for this address and this login. A success never wipes the count: one's own login would otherwise reset the
+    guessing of another's password. Many failures from everywhere together (a botnet) tell the owner. True: it was the one try over the
+    limit of the login (counted already), the answer is that of a refusal."""
+    last = g.get("login_try") is not None
+    g.login_try = None
+    if not last:
+        store.add_login_failure(conn, client_key(), now_iso(), _login_key(login), refused)
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM login_attempt WHERE at >= ?", (_login_since(conn),)).fetchone()[0]
         if total > LOGIN_ALERT_FAILURES:
             _tell_owner_of_guessing(conn)
         elif total <= LOGIN_ALERT_QUIET:                    # the series ended: its sent mark goes (a failed send keeps its retry time)
@@ -140,6 +225,7 @@ def login_failed(conn) -> None:
             conn.commit()
     except Exception:                                       # noqa: BLE001 - the failure is counted; the sign-in page answers whatever the alert does
         logging.getLogger("tires_sync.panel").exception("the alert about failed sign-ins was not sent")
+    return last
 
 
 LOGIN_ALERT_RETRY = timedelta(minutes=5)       # Telegram did not take the alert: the next failed sign-in tries again this soon, not in an hour
@@ -153,7 +239,7 @@ def _tell_owner_of_guessing(conn) -> None:
     if not store.claim_state(conn, LOGIN_ALERT_KEY, at.isoformat(timespec="seconds"), "0" + (at - LOGIN_ALERT_RETRY).isoformat(timespec="seconds")):
         return
     text = ("Tires Sync: больше %d неудачных входов в панель за %d мин. Похоже на подбор пароля: адреса в журнале действий."
-            % (LOGIN_ALERT_FAILURES, current_app.config["LOGIN_WINDOW_SECONDS"] // 60))
+            % (LOGIN_ALERT_FAILURES, _policy(conn)["minutes"]))
     from .. import notify
     from ..transport import urllib_transport
     log = logging.getLogger("tires_sync.panel")
@@ -179,7 +265,70 @@ def shared_mark() -> str:
                     hashlib.sha256).hexdigest()[:16]
 
 
+# What an open tab asks by itself, on a timer: never an action of the person (the sign-in would live as long as a forgotten tab does)
+POLLS = frozenset({
+    "alerts_feed",                                         # the bell (bell.js)
+    "tasks_feed", "mypoint_feed",                          # the sound of the office and of a point (notify.js)
+    "mypoint_notify_ask", "mypoint_notify_answer",         # «Разрешите уведомления» (notify.js): asked by the page, not by a press
+    "chats_refresh",                                       # «Чаты» (app.js)
+    "order_webmim_cabinet",                                # «Проверить в кабинете MIM» of an order (app.js): a minute after the window opens
+    "team_messages",                                       # «Сообщения» (team.js)
+    "msgr_messages", "mypoint_msgr_messages", "shop_msgr_messages",     # the chat «Офис» (messenger.js)
+})
+AUTO_RELOAD = "tires_auto"     # the cookie notify.js sets for a moment when «Рабочее место» reloads itself
+
+
+def person_acts() -> bool:
+    """This request is an action of the person: a page opened, a form sent. Not one: a poll (POLLS), what a script or the page itself reads
+    (fetch, pictures, sound: the browser names them), «Рабочее место» reloading itself."""
+    if request.endpoint in POLLS:
+        return False
+    if request.method in ("GET", "HEAD"):
+        if request.headers.get("X-Requested-With") == "fetch":
+            return False
+        if request.headers.get("Sec-Fetch-Dest", "document") not in ("document", "iframe", "frame"):
+            return False
+        if request.endpoint == "mypoint_page" and request.cookies.get(AUTO_RELOAD):
+            return False
+    return True
+
+
+def _idle_over(conn, sid: str, row) -> bool:
+    """No action for the days of «Сколько держать вход открытым» (login_policy); else the time of this request is written, not on every page.
+    `row`: users_admin.session_row; a session without one keeps the time in its cookie."""
+    from .. import users_admin
+    stamp, days = now_iso(), _policy(conn)["days"]
+    last = row["acted"] if row else str(session.get("acted", ""))
+    if last and last < (now() - timedelta(days=days)).isoformat(timespec="seconds"):
+        if row:
+            users_admin.end_idle(conn, sid, stamp)
+        g.idle_out = days
+        return True
+    fresh = (now() - timedelta(minutes=users_admin.TOUCH_MINUTES)).isoformat(timespec="seconds")
+    if person_acts():
+        if str(session.get("acted", "")) < fresh:
+            users_admin.touch(conn, sid, stamp)
+            session["seen"] = session["acted"] = stamp
+        return False
+    if not row and not last:                                           # known from now on: a tab with polls only ends in its time too
+        session["acted"] = stamp
+    if str(session.get("seen", "")) < fresh:
+        users_admin.touch(conn, sid, stamp, acted=False)
+        session["seen"] = stamp
+    return False
+
+
+def drop_stale_session() -> None:
+    """The session is not valid any more (session_valid said so): it goes, and one that ended by itself leaves the word why for the
+    sign-in page (kept until the next sign-in: a poll of another tab must not eat it, as it would a flash)."""
+    days = g.get("idle_out")
+    drop_session()
+    if days:
+        session["idle_out"] = days
+
+
 def session_valid() -> bool:
+    g.idle_out = None
     user = session.get("user")
     if not user:
         return False
@@ -193,14 +342,12 @@ def session_valid() -> bool:
         return False
     from .. import users_admin
     sid = session.get("sid")
-    if sid and users_admin.session_ended(conn, sid):                   # «Завершить» of this one session («Пользователи → Входы»)
+    row = users_admin.session_row(conn, sid)
+    if row and row["ended"]:                                           # «Завершить» of this one session («Пользователи → Входы»), or idle:
+        if row["ended_by"] == users_admin.IDLE:                        # another request of the same tab was the first to see it
+            g.idle_out = _policy(conn)["days"]
         return False
-    if sid:                                                            # «last seen» of the session, not on every page
-        stamp = now_iso()
-        if str(session.get("seen", "")) < (now() - timedelta(minutes=users_admin.TOUCH_MINUTES)).isoformat(timespec="seconds"):
-            users_admin.touch(conn, sid, stamp)
-            session["seen"] = stamp
-    return True
+    return not _idle_over(conn, sid, row)
 
 
 def author() -> str:
@@ -223,7 +370,7 @@ def login_required(view):
         valid = session_valid()
         if not valid:
             if session.get("user"):
-                drop_session()
+                drop_stale_session()
             return redirect("/login")
         return view(*args, **kwargs)
 
@@ -334,7 +481,7 @@ for _section, _endpoints in {
               "users_shop_responsible",                 # «Ответственный за заказы клиентов» (shop_cart.RESPONSIBLE_KEY)
               "users_main_name",                        # «Имя основного входа» (users.MAIN_NAME_KEY)
               "users_card", "users_delete", "users_restore", "users_session_end", "users_sessions_end",   # the card of a person, «Удалить»,
-              "users_security", "users_shop_backup",    # the sessions, «Безопасность и входы», «Запасной» (users_admin, 2026-12-17)
+              "users_security", "users_security_save", "users_shop_backup",    # the sessions, «Безопасность и входы», «Запасной» (users_admin, 2026-12-17)
               "users_sheet_label",                      # «Подпись в таблице заказов» of a person (users.SHEET_LABEL_PREF)
               "users_clients_page", "users_client_page", "users_client_save",     # the conditions of the clients
               "client_brands_save",                     # «Бренды клиента» (client_brands, 2026-12-17)
@@ -1012,7 +1159,7 @@ def check_access():
         return None
     if not session_valid():
         if session.get("user"):
-            drop_session()
+            drop_stale_session()
         return redirect("/login")
     user = current_user()
     if endpoint in AS_POINT_PAGES:                        # «Работать как точка» / «Выйти»: the owner's and the partner's own (the role

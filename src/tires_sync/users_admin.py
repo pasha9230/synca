@@ -6,6 +6,8 @@ handed to another person, «Восстановить» for 30 days.
 - A session: a random mark `sid` in the person's cookie and a row of panel_session; «Завершить» ends that one session (common.session_valid
   reads it), «Завершить все» ends every session of the person (the counter of users, as a new password does). A session made before this
   change has no mark: it lives until the person signs in again or «Завершить все».
+- A session without an action of the person for the days of «Сколько держать вход открытым» (login_policy) is over too: `acted` is the last
+  action, `seen` the last request at all (the polls of an open tab too: «в сети»).
 - «Удалить»: out of the list, the sign-in closed at once (active = 0 too: every place that skips a switched-off user skips a deleted one);
   the person's open orders, tasks and chats go to the person named (required when there are any); the history, the journal and the money
   keep the login (nothing is erased: a name in old orders stays). 30 days «Восстановить» brings the person back switched off. Never oneself,
@@ -18,7 +20,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
-from . import store, users
+from . import login_policy, store, users
 
 RESTORE_DAYS = 30
 ONLINE_MINUTES = 5            # a session seen this recently is «в сети»
@@ -77,8 +79,8 @@ def signed_in(conn, login: str, ip: str, agent: str, now: str) -> str:
     """A good sign-in: its row and a new session; returns the session's mark. Commits."""
     sid = new_sid()
     conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent, sid) VALUES (?,?,1,?,?,?)", (now, _clip(login, 60), _clip(ip, 64), _clip(agent, 300), sid))
-    conn.execute("INSERT INTO panel_session (sid, login, started, seen, ip, agent) VALUES (?,?,?,?,?,?)",
-                 (sid, _clip(login, 60), now, now, _clip(ip, 64), _clip(agent, 300)))
+    conn.execute("INSERT INTO panel_session (sid, login, started, seen, acted, ip, agent) VALUES (?,?,?,?,?,?,?)",
+                 (sid, _clip(login, 60), now, now, now, _clip(ip, 64), _clip(agent, 300)))
     conn.commit()
     return sid
 
@@ -102,11 +104,28 @@ def session_ended(conn, sid: str) -> bool:
     return row is not None and bool(row[0])
 
 
-def touch(conn, sid: str, now: str) -> None:
-    """«Последний раз в панели» of the session. Commits."""
+IDLE = "idle"                 # ended_by of a session that ended by itself: no action for the days of login_policy
+_ACTED = "CASE WHEN acted = '' THEN seen ELSE acted END"        # a session of before 2026-12-26: its last request
+
+
+def session_row(conn, sid: str) -> Optional[dict]:
+    """{ended, ended_by, acted} of a session, None when there is no such row."""
+    row = conn.execute("SELECT ended, ended_by, %s FROM panel_session WHERE sid = ?" % _ACTED, (sid,)).fetchone() if sid else None
+    return {"ended": bool(row[0]), "ended_by": row[1], "acted": row[2]} if row else None
+
+
+def touch(conn, sid: str, now: str, acted: bool = True) -> None:
+    """«Последний раз в панели» of the session; `acted`: by an action of the person, not by a poll of an open tab. Commits."""
     if sid:
-        conn.execute("UPDATE panel_session SET seen = ? WHERE sid = ? AND ended = ''", (now, sid))
+        conn.execute("UPDATE panel_session SET seen = ?, acted = %s WHERE sid = ? AND ended = ''" % ("?" if acted else _ACTED),
+                     (now, now, sid) if acted else (now, sid))
         conn.commit()
+
+
+def end_idle(conn, sid: str, now: str) -> None:
+    """The session is over by itself. Commits."""
+    conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE sid = ? AND ended = ''", (now, IDLE, sid))
+    conn.commit()
 
 
 def end_session(conn, sid: str, now: str, author: str, audit: bool = True) -> str:
@@ -135,10 +154,11 @@ def _since(now: str, **delta) -> str:
 
 
 def sessions(conn, login: str, now: str, limit: int = 20) -> List[dict]:
-    """The person's open sessions, newest first: {sid, started, seen, device, ip, online}."""
+    """The person's open sessions, newest first: {sid, started, seen, device, ip, online}; one idle for too long is over already."""
     online = _since(now, minutes=ONLINE_MINUTES)
-    rows = conn.execute("SELECT sid, started, seen, ip, agent FROM panel_session WHERE login = ? AND ended = '' ORDER BY seen DESC LIMIT ?",
-                        (users.normalize(login), limit)).fetchall()
+    alive = _since(now, days=login_policy.get(conn)["days"])
+    rows = conn.execute("SELECT sid, started, seen, ip, agent FROM panel_session WHERE login = ? AND ended = '' AND %s >= ? "
+                        "ORDER BY seen DESC LIMIT ?" % _ACTED, (users.normalize(login), alive, limit)).fetchall()
     return [{"sid": r[0], "started": r[1], "seen": r[2], "ip": mask_ip(r[3]), "device": device(r[4]), "online": r[2] >= online} for r in rows]
 
 

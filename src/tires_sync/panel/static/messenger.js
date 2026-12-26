@@ -27,16 +27,19 @@
     document.addEventListener("visibilitychange", function () { if (!document.hidden) document.title = title; });
   }
   function due(sound, at) {                     // a look now? visible — yes; hidden — the client's only, once in HIDDEN_EVERY
-    return !gone && (!document.hidden || (sound && Date.now() - at >= HIDDEN_EVERY));
+    return !gone && !window.tiresSignedOut && (!document.hidden || (sound && Date.now() - at >= HIDDEN_EVERY));
   }
 
   function nearBottom(list) { return list.scrollHeight - list.scrollTop - list.clientHeight < 120; }
   function toBottom(list) { list.scrollTop = list.scrollHeight; }
 
+  var timers = [];
+  function stopAll() { gone = true; timers.forEach(function (id) { clearInterval(id); }); }
   function getJSON(url) {
     return fetch(url, {credentials: "same-origin", headers: {"Accept": "application/json"}})
       .then(function (r) {
-        if (r.redirected || r.status === 401 || r.status === 403) gone = true;     // signed out: no more looks until a reload
+        if (r.redirected || r.status === 401 || r.status === 403) stopAll();       // signed out: no more looks until a reload
+        if (r.redirected) window.tiresSignedOut = true;
         if (!r.ok || r.redirected) throw new Error(r.status);
         return r.json();
       });
@@ -87,6 +90,7 @@
       }).catch(function () { /* no connection: the next look tries again */ }).then(function () { busy = false; });
     }
     var timer = setInterval(pull, every);
+    timers.push(timer);
     var onVisible = function () { if (!document.hidden) pull(); };
     document.addEventListener("visibilitychange", onVisible);
     if (sound) window.addEventListener("focus", onVisible);                 // back to the window: the new ones are read now
@@ -110,7 +114,7 @@
         if (!body.get("quick") && !field.value.trim() && !(file && file.files.length) && !String(body.get("order") || "").trim()) { field.focus(); return; }
         sending = true; error.hidden = true;
         fetch(form.action, {method: "POST", body: body, credentials: "same-origin", headers: {"X-Requested-With": "fetch", "Accept": "application/json"}})
-          .then(function (r) { return r.json().catch(function () { return {ok: false, error: "Не отправлено: обновите страницу."}; }); })
+          .then(function (r) { return r.json().catch(function () { return {ok: false, error: r.redirected ? "Не отправлено, вход завершён: обновите страницу и войдите снова." : "Не отправлено: обновите страницу."}; }); })
           .then(function (data) {
             if (!data.ok) { error.textContent = data.error || "Не отправлено."; error.hidden = false; return; }
             form.reset(); if (fileName) fileName.textContent = "";
@@ -143,7 +147,7 @@
         seenN = now;
       }).catch(function () { /* the next look */ });
     };
-    setInterval(watch, (Number(link.getAttribute("data-every")) || 5) * 2000);
+    timers.push(setInterval(watch, (Number(link.getAttribute("data-every")) || 5) * 2000));
     document.addEventListener("visibilitychange", function () { if (!document.hidden) watch(); });
   }
 
@@ -154,10 +158,10 @@
   var stop = null, every = (Number(dock.getAttribute("data-every")) || 5) * 1000;
   function digit(n) { mark.textContent = n; mark.hidden = !n; }
   function look() {
-    if (document.hidden || !pop.hidden) return;
+    if (gone || window.tiresSignedOut || document.hidden || !pop.hidden) return;
     getJSON(base + "/messages?after=" + FAR).then(function (data) { digit(data.unread || 0); }).catch(function () { /* the next look */ });
   }
-  setInterval(look, every * 3);
+  timers.push(setInterval(look, every * 3));
   function close() { pop.hidden = true; dock.setAttribute("aria-expanded", "false"); if (stop) { stop(); stop = null; } look(); }
   dock.addEventListener("click", function (e) {
     e.preventDefault();

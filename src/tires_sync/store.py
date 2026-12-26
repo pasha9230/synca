@@ -1437,6 +1437,12 @@ def _migrate(conn) -> None:
         conn.execute("UPDATE avito_ad SET first_seen = seen_at WHERE first_seen IS NULL")
         conn.commit()
     _add_column(conn, "account", "description_template", "TEXT")
+    # 2026-12-26 (login_policy.py): the last action of the person ('' — not known yet: `seen`, which the polls of an open tab move too);
+    # the login a wrong password was for and the attempts the limit of a login turned away
+    _add_column(conn, "panel_session", "acted", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "login_attempt", "login", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "login_attempt", "refused", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS login_attempt_login_at ON login_attempt (login, at)")
     if "own_photos" not in {row[1] for row in conn.execute("PRAGMA table_info(account)")}:
         # owner, 2026-10-27: own tire photos only in the accounts chosen for them; at first only the primary one.
         # The column and the primary's «on» land together: a crash in between must not leave the primary without photos.
@@ -2056,14 +2062,37 @@ def _day_before(at: str) -> str:
         return ""
 
 
-def add_login_failure(conn, ip: str, at: str) -> None:
-    conn.execute("INSERT INTO login_attempt (ip, at) VALUES (?,?)", (ip, at))
+def add_login_failure(conn, ip: str, at: str, login: str = "", refused: bool = False) -> None:
+    """A failed sign-in: the address and the login it was for ("" — a one-time link). `refused`: turned away unread by the limit of the
+    login; the alert about guessing counts it, the limits do not (else a guesser would keep the login closed for good)."""
+    conn.execute("INSERT INTO login_attempt (ip, at, login, refused) VALUES (?,?,?,?)", (ip, at, login, int(refused)))
     conn.execute("DELETE FROM login_attempt WHERE at < ?", (_day_before(at),))
     conn.commit()
 
 
-def count_login_failures(conn, ip: str, since: str) -> int:
-    return conn.execute("SELECT COUNT(*) FROM login_attempt WHERE ip = ? AND at >= ?", (ip, since)).fetchone()[0]
+def claim_login_try(conn, ip: str, at: str, login: str, since: str) -> Optional[int]:
+    """The one try an address has while the limit of a login is over: written as a failure before the password is read, in one statement (of
+    two requests at once only one gets it). Its id, None when the address has a wrong password for this login since `since`."""
+    cursor = conn.execute("INSERT INTO login_attempt (ip, at, login, refused) SELECT ?, ?, ?, 0 WHERE NOT EXISTS "
+                          "(SELECT 1 FROM login_attempt WHERE ip = ? AND login = ? AND at >= ? AND refused = 0)", (ip, at, login, ip, login, since))
+    conn.commit()
+    return cursor.lastrowid if cursor.rowcount == 1 else None
+
+
+def drop_login_try(conn, row_id: int) -> None:
+    """The try was with the right password: no failure."""
+    conn.execute("DELETE FROM login_attempt WHERE id = ?", (row_id,))
+    conn.commit()
+
+
+def count_login_failures(conn, ip: Optional[str], since: str, login: Optional[str] = None) -> int:
+    """The wrong passwords since `since`: of one address (None — of all), of one login (None — of all)."""
+    where, args = "at >= ? AND refused = 0", [since]
+    if ip is not None:
+        where, args = where + " AND ip = ?", args + [ip]
+    if login is not None:
+        where, args = where + " AND login = ?", args + [login]
+    return conn.execute("SELECT COUNT(*) FROM login_attempt WHERE " + where, args).fetchone()[0]
 
 
 class SynonymConflict(ValueError):

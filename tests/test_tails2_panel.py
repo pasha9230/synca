@@ -150,7 +150,7 @@ def test_a_busy_base_during_the_alert_answers_401_and_the_failure_is_counted(tmp
     client = app.test_client()
     tok = csrf_of(client)
     codes = {guess(client, tok, n) for n in range(common.LOGIN_ALERT_FAILURES + 2)}
-    assert codes == {401}
+    assert codes == {401, 429}                                                      # past 10 of one login: turned away (2026-12-26), never a 500
     assert store.connect(app.config["DB_PATH"]).execute("SELECT COUNT(*) FROM login_attempt").fetchone()[0] == common.LOGIN_ALERT_FAILURES + 2
 
 
@@ -377,4 +377,4 @@ def test_a_busy_journal_never_costs_the_alert_message(tmp_path, monkeypatch):
     client = make_app(tmp_path, TRUST_PROXY=1).test_client()
     tok = csrf_of(client)
     codes = {guess(client, tok, n) for n in range(common.LOGIN_ALERT_FAILURES + 2)}
-    assert codes == {401} and len(said) == 1
+    assert codes == {401, 429} and len(said) == 1             # past 10 of one login: turned away (2026-12-26)

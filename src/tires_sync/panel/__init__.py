@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from ..secretbox import load_box
-from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, has_right, sees, is_agent_path, view_only, VIEW_ONLY_NOTE
+from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, get_conn, has_right, sees, is_agent_path, view_only, VIEW_ONLY_NOTE
 
 REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_PATH")
 
@@ -127,6 +128,7 @@ def create_app(config: dict) -> Flask:
     app.config.setdefault("LOGIN_WINDOW_SECONDS", 900)
     app.config.setdefault("PHOTOS_ROOT", Path(app.config["DB_PATH"]).resolve().parent / "photos")
     app.config.setdefault("SECRET_BOX", load_box(app.config.get("SECRET_KEY_FILE")))
+    from .. import login_policy
     from .. import reliability                                      # the breaker of the outside services keeps its state in this base
     reliability.bind(app.config["DB_PATH"], reliability.owner_alert(lambda: app.config.get("SECRET_BOX")))
     from .. import tg_route                                            # the way to Telegram (a relay / a proxy, «Подключения → Боты»)
@@ -136,15 +138,29 @@ def create_app(config: dict) -> Flask:
     from flask.sessions import SecureCookieSessionInterface
 
     class QuietPublicSessions(SecureCookieSessionInterface):
-        """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session."""
+        """The public client page never sets or refreshes a cookie, whatever a template or a handler does with the session. That nobody acted
+        for the days of «Сколько держать вход открытым» (login_policy) the server sees itself (session_valid); the cookie lives GRACE_DAYS
+        longer, so that the person is told why instead of a bare refusal."""
+
+        def open_session(self, app, request):
+            if request.cookies.get(self.get_cookie_name(app)) and not self._quiet(request.path):
+                try:
+                    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.get(get_conn(), app.config)["days"] + login_policy.GRACE_DAYS)
+                except sqlite3.Error:                                # a busy base: the page itself says so, the term stays as it was
+                    pass
+            return super().open_session(app, request)
 
         def save_session(self, app, session, response):
-            if _request.path.startswith(("/s/", "/p/", "/hook/")) or is_agent_path(_request.path):
+            if self._quiet(_request.path):
                 return None
             return super().save_session(app, session, response)
 
+        @staticmethod
+        def _quiet(path):                                            # /static/: neither reads the base nor refreshes the cookie
+            return path.startswith(("/s/", "/p/", "/hook/", "/static/")) or is_agent_path(path)
+
     app.session_interface = QuietPublicSessions()
-    app.config.setdefault("PERMANENT_SESSION_LIFETIME", timedelta(hours=12))
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=login_policy.FIELDS["days"][0] + login_policy.GRACE_DAYS)     # Flask has the key already (31 days)
     if int(app.config.get("TRUST_PROXY", 0) or 0):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(app.config["TRUST_PROXY"]), x_proto=1)     # nginx says https: links are https
     app.jinja_env.globals["csrf_token"] = csrf_token
@@ -421,7 +437,7 @@ def create_app(config: dict) -> Flask:
 
     @app.after_request
     def security_headers(response):
-        from flask import g, request
+        from flask import g, request, session
         if request.path.startswith("/p/"):
             # the buyer's page of a client's set (routes_client_share): no cookies, no indexing, no referrer, its own form only
             response.headers.pop("Set-Cookie", None)
@@ -468,6 +484,9 @@ def create_app(config: dict) -> Flask:
             if getattr(g, "msgr_nonce", ""):
                 response.headers["Cache-Control"] = "private, no-store"     # a page with a nonce is never kept
             response.headers.setdefault("Cache-Control", "private, no-store")       # «Вид 2» of /shop: our own script only
+        if response.mimetype == "text/html" and session.get("user"):
+            # a page of a signed-in person is never kept: after «Выйти» the browser's «Назад» shows nothing on a shared computer (2026-12-26)
+            response.headers.setdefault("Cache-Control", "private, no-store")
         return response
 
     from . import routes, routes_addresses, routes_channels, routes_alerts, routes_catalog, routes_connections, routes_description, routes_drafts, routes_economics, routes_feedupdate, routes_history, routes_funnel, routes_chats, routes_health, routes_img, routes_main, routes_mappings, routes_mypoint, routes_point_payouts, routes_order_bulk, routes_order_cleanup, routes_km, routes_supplier_mail, routes_orders, routes_pairs, routes_agent, routes_market, routes_photos, routes_points, routes_share, routes_users, routes_roles, routes_vk, routes_clients, routes_analytics, routes_ads, routes_ads_bid, routes_avito_webhook, routes_search, routes_calls, routes_sheet, routes_inquiry, routes_shop, routes_shop_b2b, routes_client_terms, tour
@@ -616,9 +635,9 @@ def create_app(config: dict) -> Flask:
 
     def _forget_stale_session():                                         # a page of an error never draws the menu of a session that is over
         from flask import session
-        from .common import drop_session, session_valid
+        from .common import drop_stale_session, session_valid
         if session.get("user") and not session_valid():
-            drop_session()
+            drop_stale_session()
 
     @app.errorhandler(403)
     def forbidden(_err):

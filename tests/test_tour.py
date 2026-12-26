@@ -241,7 +241,7 @@ def test_the_marks_need_the_csrf_and_a_sign_in(tmp_path):
     stranger = client.application.test_client()
     with stranger.session_transaction() as session:
         session["csrf"] = "tok"
-    assert post(stranger, "/tour/again", "tok").headers["Location"].endswith("/login")
+    assert post(stranger, "/tour/again", "tok").headers["Location"].endswith("/login?out=1")
 
 
 def test_the_menu_of_every_signed_in_page_has_the_again_button(tmp_path):

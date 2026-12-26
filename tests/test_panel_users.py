@@ -103,7 +103,7 @@ def test_wrong_password_and_unknown_login_look_the_same(tmp_path):
 
 def test_failures_with_any_login_count_against_the_address(tmp_path):
     app, client, conn = panel(tmp_path)
-    for i in range(5):
+    for i in range(20):                                     # the limit of an address over every login (login_policy, 2026-12-26: it was 5)
         sign_in(client, "user%d" % i, "wrong-password-here")
     assert sign_in(client, "anna", GOOD).status_code == 429
 
