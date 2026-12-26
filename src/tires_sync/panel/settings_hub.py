@@ -92,7 +92,7 @@ ITEMS = (
     ("roles", GENERAL, None, "Роли и права", "/settings/roles", ("/settings/roles",), _owner,
      "права роль доступ функции галочки личные права"),
     ("security", GENERAL, None, "Безопасность и входы", "/users/security", ("/users/security",), _yes,
-     "входы сессии пароль неверный пароль ip устройство завершить сессию"),
+     "входы сессии пароль неверный пароль ip устройство завершить сессию сколько держать вход открытым дней лимит попыток подбор пароля блокировка"),
     # «Уведомления» (the owner 2026-12-24, the structure step 3): who gets what — critical, orders, mine, points — on one page; each value
     # is still set on its own page (⚙ «Продажи» → «Каналы уведомлений», ⚙ «Задачи» → «Уведомления», «Подключения → Telegram»)
     ("notifications", GENERAL, None, "Уведомления", "/settings/notifications", ("=/settings/notifications",), _yes,

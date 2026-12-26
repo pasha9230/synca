@@ -166,8 +166,9 @@ def test_the_main_webmim_form_does_not_touch_the_orders_settings(tmp_path):
 def test_the_check_needs_a_login_a_csrf_token_and_does_not_run_twice_in_a_row(tmp_path):
     app, client, tok, conn, box, http = setup(tmp_path, *REJECTED, TOKEN, VERSION)
     save_orders(client, tok)
-    assert app.test_client().post("/connections/webmim/orders-check", data={"supplier": "1"}).status_code == 400
-    assert app.test_client().post("/connections/webmim/orders", data={"supplier": "1", "server": "test", "login": "x"}).status_code == 400
+    assert app.test_client().post("/connections/webmim/orders-check", data={"supplier": "1"}).headers["Location"] == "/login?out=1"
+    assert app.test_client().post("/connections/webmim/orders", data={"supplier": "1", "server": "test", "login": "x"}).headers["Location"] == "/login?out=1"
+    assert client.post("/connections/webmim/orders-check", data={"supplier": "1"}).status_code == 400              # signed in, no CSRF token
     post(client, "/connections/webmim/orders-check", tok, supplier="1")
     calls = len(http.calls)
     post(client, "/connections/webmim/orders-check", tok, supplier="1")                  # too soon: no second round of requests
