@@ -133,6 +133,10 @@ def _more_data(app, conn, ids, purchase=4000):
                  (b2b_card, NOW))
     conn.commit()
     ids["b2b_card"] = b2b_card
+    from tires_sync import b2b_groups
+    ids["company"] = b2b_groups.create_company(conn, {"name": "Сеть Пример"}, NOW, "owner")    # «B2B → Компании» (2026-12-25)
+    b2b_groups.join(conn, "buyer", ids["company"], NOW, "owner")
+    conn.commit()
     b2b_money.deposit(conn, "buyer", {"amount": "5000"}, NOW, "owner", TODAY)
     lead, _ = b2b_clients.add_lead(conn, {"site_id": "s1", "name": "Пётр", "phone": "+79001112233", "address": "ул. 1", "formats": [],
                                           "comment": "", "created_at": NOW}, NOW)
@@ -305,6 +309,7 @@ def _value(endpoint: str, arg: str, ids: dict):
     by_endpoint = {
         ("b2b_lead_page", "request_id"): ids["lead"],
         ("shop_order_page", "order_id"): ids["b2b_card"],
+        ("b2b_company_page", "company_id"): ids["company"],
         ("order_receipt_kept", "receipt_id"): ids["receipt"], ("order_receipt_kept", "kind"): "jpg",
         ("order_label_file", "label_id"): ids["label"],
         ("orders_km_file_page", "file_id"): ids["km_file"], ("orders_km_edited_page", "file_id"): ids["km_file"],
