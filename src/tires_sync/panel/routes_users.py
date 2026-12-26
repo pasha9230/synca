@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import abort, flash, redirect, render_template, request, session
 
 from .. import client_terms, order_points as points, roles, store, users, users_admin
-from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
+from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso, role_names
 
 
 def _user_field(message: str) -> str:
@@ -73,7 +73,7 @@ def register(app) -> None:
                                summary={"active": sum(u["active"] for u in alive), "off": sum(not u["active"] for u in alive), "invites": len(invites)},
                                now=now, restore_until=users_admin.restore_until, invites=invites,
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=roles.choices(conn),
-                               builtin_roles=users.ROLES, sections=users.SECTIONS,
+                               builtin_roles=role_names(), sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
                                invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" else [],
                                invite_typed=bool(typed), invite_form=typed, invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),

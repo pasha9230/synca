@@ -11,7 +11,11 @@ What a person may open = the sections and the rights below (effective()); the ch
 - «Пользователи → менять» (who changes the users, the roles and the rights) and «менять подключения и ключи» (the keys of Avito,
   Telegram, WebMIM…) are the built-in owner's only (OWNER_ONLY_RIGHTS);
 - «Каталог для клиента» only with the основа «Клиент»; «Свой пароль» always.
-Every change is in the journal (audit: role_created, role_saved, role_removed, user_perms; the role of a person: user_role)."""
+Every change is in the journal (audit: ACTIONS; the role of a person: user_role).
+
+Since 2026-12-26 (the owner: «кто есть кто» first, one role at a time): a built-in role may be renamed (panel_role.name of its row; the code
+still knows it by its key) and hidden instead of removed (panel_role.removed: out of the lists while nobody has it; the code needs the row —
+the pages of a point, a client, a driver); a role with people goes only together with the role they move to (remove, hide)."""
 from __future__ import annotations
 
 import json
@@ -22,7 +26,7 @@ from . import functions, store, users
 
 BASES = ("partner", "chats", "viewer", "point", "client")      # what an own role may be based on: not «owner» (its rights are the code's)
 NAME_MAX = 40
-ACTIONS = ("role_created", "role_saved", "role_removed", "user_perms", "user_role", "role_funcs")
+ACTIONS = ("role_created", "role_saved", "role_removed", "user_perms", "user_role", "role_funcs", "role_hidden", "role_shown")
 LEVEL_NAMES = {users.NONE: "нет", users.VIEW: "смотреть", users.EDIT: "менять"}
 OWNER_ONLY_RIGHTS = frozenset({"connections"})                 # never in an own role nor in own ticks
 
@@ -33,6 +37,12 @@ class RoleError(users.UserError):
 
 def _name(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()[:NAME_MAX]
+
+
+def builtin_names(conn) -> Dict[str, str]:
+    """{key: name} of the built-in roles as the administrator named them (users.ROLES where he did not)."""
+    named = {key: name for key, name in conn.execute("SELECT key, name FROM panel_role WHERE builtin = 1") if name}
+    return {key: named.get(key, name) for key, name in users.ROLES.items()}
 
 
 def _load(text, default):
@@ -214,24 +224,31 @@ def as_other(own: dict, conn, info: dict, section: str, under: str) -> dict:
 
 def list_roles(conn, with_removed: bool = False) -> List[dict]:
     """The built-in roles (as users.ROLES, rights of the code) and then the own ones; each with the number of people."""
-    counts = {}
+    counts, names = {}, builtin_names(conn)
     for role, role_id, n in conn.execute("SELECT COALESCE(r.role, 'owner'), r.role_id, COUNT(*) FROM panel_user u "
                                           "LEFT JOIN panel_user_role r ON r.login = u.login GROUP BY 1, 2"):
         key = "r%d" % role_id if role_id else role
         counts[key] = counts.get(key, 0) + n
-    out = [{"key": key, "id": None, "name": name, "base": key, "builtin": True, "perms": _builtin(key), "people": counts.get(key, 0)}
-           for key, name in users.ROLES.items()]
+    hidden = {row[0] for row in conn.execute("SELECT key FROM panel_role WHERE builtin = 1 AND removed != ''")}
+    out = [{"key": key, "id": None, "name": name, "base": key, "builtin": True, "perms": _builtin(key), "people": counts.get(key, 0),
+            "hidden": key in hidden and key != "owner" and not counts.get(key)} for key, name in names.items()]
     for (role_id,) in conn.execute("SELECT id FROM panel_role WHERE builtin = 0 ORDER BY id").fetchall():
         row = role_row(conn, role_id)
         if row["removed"] and not with_removed:
             continue
-        out.append(dict(row, builtin=False, people=counts.get(row["key"], 0)))
+        out.append(dict(row, builtin=False, people=counts.get(row["key"], 0), hidden=False))
     return out
 
 
 def choices(conn) -> Dict[str, str]:
-    """{value: name} of the role select of «Пользователи»: the built-in keys and «r<id>» of the own roles."""
-    return {r["key"]: r["name"] for r in list_roles(conn)}
+    """{value: name} of the role select of «Пользователи»: the built-in keys (not the hidden ones) and «r<id>» of the own roles."""
+    return {r["key"]: r["name"] for r in list_roles(conn) if not r["hidden"]}
+
+
+def check_shown(conn, role: str, role_id=None) -> None:
+    """A hidden built-in role is given to nobody (users.set_role, users.create_invite)."""
+    if not role_id and role in users.ROLES and role not in choices(conn):
+        raise RoleError("Роль «%s» скрыта: сначала верните её в «Настройки → Роли и права»." % name_of(conn, role))
 
 
 def resolve(conn, value: str):
@@ -251,13 +268,15 @@ def name_of(conn, role: str, role_id=None) -> str:
         row = role_row(conn, role_id)
         if row is not None:
             return row["name"]
-    return users.ROLES.get(role, role)
+    return builtin_names(conn).get(role, role)
 
 
 def _name_free(conn, name: str, but=None) -> None:
+    """`but`: the role being renamed (the id of an own role or the key of a built-in one)."""
     if not name:
         raise RoleError("Название роли: впишите его.")
-    if name.casefold() in {n.casefold() for n in users.ROLES.values()}:
+    taken = [n for names in (users.ROLES, builtin_names(conn)) for key, n in names.items() if key != but]     # the system's names stay reserved
+    if name.casefold() in {n.casefold() for n in taken}:
         raise RoleError("Так называется встроенная роль: выберите другое название.")
     for role_id, other in conn.execute("SELECT id, name FROM panel_role WHERE builtin = 0 AND removed = ''"):
         if role_id != but and other.casefold() == name.casefold():
@@ -281,12 +300,14 @@ def create(conn, name: str, copy_from: str, now: str, author: str) -> int:
     if source == "owner":
         raise RoleError("«Администратор» не копируется: его права — только у встроенной роли. Скопируйте «Партнёр» и добавьте галочки.")
     base, role_id = resolve(conn, source)
-    perms = role_row(conn, role_id)["perms"] if role_id else cap(base, _builtin(base)["sections"], _builtin(base)["rights"])
+    perms = role_perms(conn, "r%d" % role_id if role_id else base)            # as the role is now, the administrator's switches too
+    perms = cap(base, perms["sections"], perms["rights"])
     data = _describe(perms)
     cur = conn.execute("INSERT INTO panel_role (key, name, base, sections, rights, builtin, created, created_by, updated, updated_by) "
                        "VALUES (NULL,?,?,?,?,0,?,?,?,?)", (name, base, json.dumps(data["sections"]), json.dumps(data["rights"]), now, author,
                                                          now, author))
     new_id = cur.lastrowid
+    _write(conn, "r%d" % new_id, perms)
     _audit(conn, now, author, "role_created", {"id": new_id, "name": name, "base": base, "from": name_of(conn, base, role_id),
                                                 **data})
     return new_id
@@ -322,20 +343,90 @@ def save(conn, role_id, name: str, sections: dict, rights, now: str, author: str
     return changes
 
 
-def remove(conn, role_id, now: str, author: str) -> None:
-    """An own role nobody has (nor an open invitation): kept as removed, for the journal."""
+def rename(conn, key: str, name: str, now: str, author: str) -> bool:
+    """The name of a role, a built-in one too (its key, which the code reads, stays); never «Администратор»: the texts of the panel send to
+    him by this name."""
+    if key == "owner":
+        raise RoleError("«Администратор» не переименовывается: на него ссылаются подсказки панели.")
+    if key not in users.ROLES:
+        if _base_of(conn, key) is None:
+            raise RoleError("Нет такой роли.")
+        row = role_row(conn, key[1:])
+        return bool(save(conn, row["id"], name, row["perms"]["sections"], row["perms"]["rights"], now, author))
+    name, old = _name(name), name_of(conn, key)
+    _name_free(conn, name, but=key)
+    if name == old:
+        return False
+    conn.execute("UPDATE panel_role SET name = ?, updated = ?, updated_by = ? WHERE builtin = 1 AND key = ?", (name, now, author, key))
+    _audit(conn, now, author, "role_saved", {"key": key, "name": [old, name]})
+    return True
+
+
+def holders(conn, key: str) -> List[dict]:
+    """The users with this very role (the switched-off and the deleted ones too: they come back with it)."""
+    return [u for u in users.list_users(conn) if u["role_key"] == key]
+
+
+def move_targets(conn, key: str) -> Dict[str, str]:
+    """{key: name} of the roles the people of this role may move to, all at once: the same kind (a client never becomes the office by a
+    removal of a role), never «Администратор»."""
+    kind = kind_of(_base_of(conn, key) or "")
+    return {r["key"]: r["name"] for r in list_roles(conn) if r["key"] not in (key, "owner") and not r["hidden"] and kind_of(r["base"]) == kind}
+
+
+def _leave(conn, key: str, move_to: str, now: str, author: str) -> int:
+    """Nobody has the role any more: no open invitation, its people moved to `move_to` (required when there are any). Returns how many."""
+    name, base = name_of(conn, _base_of(conn, key), None if key in users.ROLES else int(key[1:])), _base_of(conn, key)
+    where, value = ("role_id IS NULL AND role = ?", key) if key in users.ROLES else ("role_id = ?", int(key[1:]))
+    if conn.execute("SELECT COUNT(*) FROM panel_invite WHERE " + where + " AND used_at IS NULL AND revoked_at IS NULL AND expires > ?",
+                    (value, now)).fetchone()[0]:
+        raise RoleError("На роль «%s» есть открытое приглашение: сначала отзовите его в «Пользователи»." % name)
+    people = holders(conn, key)
+    if not people:
+        return 0
+    if not move_to:
+        raise RoleError("У роли «%s» есть пользователи (%d): выберите, на какую роль их перевести." % (name, len(people)))
+    if move_to not in move_targets(conn, key):
+        raise RoleError("На эту роль перевести нельзя: выберите другую роль того же вида.")
+    if base == "point" and any(not u["point_id"] for u in people):
+        raise RoleError("У кого-то из людей роли «%s» не указана точка: укажите её в карточке человека." % name)
+    for u in people:
+        users.set_role(conn, u["login"], move_to, u["point_id"], u["display_name"], now, author)
+    return len(people)
+
+
+def remove(conn, role_id, now: str, author: str, move_to: str = "") -> int:
+    """An own role: its people go to `move_to` first (required when there are any); no open invitation. Kept as removed, for the journal.
+    Returns how many people moved."""
     row = role_row(conn, role_id)
     if row is None or row["removed"]:
-        raise RoleError("Встроенные роли не удаляются." if row is None else "Роль уже удалена.")
-    people = conn.execute("SELECT COUNT(*) FROM panel_user_role WHERE role_id = ?", (row["id"],)).fetchone()[0]
-    if people:
-        raise RoleError("У роли «%s» есть пользователи (%d): сначала смените им роль в «Пользователи»." % (row["name"], people))
-    invites = conn.execute("SELECT COUNT(*) FROM panel_invite WHERE role_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires > ?",
-                           (row["id"], now)).fetchone()[0]
-    if invites:
-        raise RoleError("На роль «%s» есть открытое приглашение: сначала отзовите его в «Пользователи»." % row["name"])
+        raise RoleError("Встроенные роли не удаляются: их можно скрыть." if row is None else "Роль уже удалена.")
+    moved = _leave(conn, row["key"], move_to, now, author)
     conn.execute("UPDATE panel_role SET removed = ?, updated = ?, updated_by = ? WHERE id = ?", (now, now, author, row["id"]))
-    _audit(conn, now, author, "role_removed", {"id": row["id"], "name": row["name"]})
+    detail = {"id": row["id"], "name": row["name"]}
+    _audit(conn, now, author, "role_removed", dict(detail, moved=moved, to=choices(conn).get(move_to, "")) if moved else detail)
+    return moved
+
+
+def hide_builtin(conn, key: str, now: str, author: str, move_to: str = "") -> int:
+    """A built-in role out of the lists: the code needs it (the pages of a point, a client, a driver; the основа of own roles), so it is
+    hidden, never removed. Returns how many people moved."""
+    if key not in users.ROLES or key == "owner":
+        raise RoleError("Скрыть можно только встроенную роль, и не «Администратор».")
+    if any(r["key"] == key and r["hidden"] for r in list_roles(conn)):
+        raise RoleError("Роль уже скрыта.")
+    name = name_of(conn, key)
+    moved = _leave(conn, key, move_to, now, author)
+    conn.execute("UPDATE panel_role SET removed = ?, updated = ?, updated_by = ? WHERE builtin = 1 AND key = ?", (now, now, author, key))
+    _audit(conn, now, author, "role_hidden", dict({"key": key, "name": name}, **({"moved": moved, "to": choices(conn).get(move_to, "")} if moved else {})))
+    return moved
+
+
+def show_builtin(conn, key: str, now: str, author: str) -> None:
+    if key not in users.ROLES or not conn.execute("UPDATE panel_role SET removed = '', updated = ?, updated_by = ? WHERE builtin = 1 "
+                                                  "AND key = ? AND removed != ''", (now, author, key)).rowcount:
+        raise RoleError("Эта роль не скрыта.")
+    _audit(conn, now, author, "role_shown", {"key": key, "name": name_of(conn, key)})
 
 
 def set_user_perms(conn, login: str, sections: dict, rights: dict, now: str, author: str) -> dict:
@@ -393,12 +484,12 @@ LABELS = dict(users.RIGHTS, **{f.key: f.label for f in functions.FUNCS})
 
 def shown_sections(base: str) -> List[str]:
     """The sections a column of this основа offers: an office role all of them (not «Свой пароль», not «Каталог для клиента»); a point
-    the sections of a point; a client its catalog."""
+    the sections of a point; a client its catalog; a driver his panel."""
     if base == "point":
         return [s for s in users.SECTIONS if s in users.MATRIX["point"]["sections"] and s != "self"]
-    if base == "client":
-        return ["shop"]
-    return [s for s in users.SECTIONS if s not in ("self", "shop")]
+    if base in ("client", "driver"):                      # their own panel only (common.CLIENT_PAGES, DRIVER_PAGES), whatever the ticks
+        return ["shop" if base == "client" else "driver"]
+    return [s for s in users.SECTIONS if s not in ("self", "shop", "driver")]
 
 
 def shown_keys(base: str) -> List[str]:
@@ -408,7 +499,7 @@ def shown_keys(base: str) -> List[str]:
     for r in users.RIGHTS:
         if r in OWNER_ONLY_RIGHTS:
             continue
-        if base == "client" or (base == "point" and r not in users.MATRIX["point"]["rights"]):
+        if base in ("client", "driver") or (base == "point" and r not in users.MATRIX["point"]["rights"]):
             continue
         if office or r != "team":
             out.append(r)
@@ -534,8 +625,8 @@ def set_role(conn, key: str, sections: dict, on, now: str, author: str, how: str
 
 
 def kind_of(base: str) -> str:
-    """«Как у роли …» copies within one kind: the office, a point, a client (their sections are not the same)."""
-    return base if base in ("point", "client") else "office"
+    """«Как у роли …» copies within one kind: the office, a point, a client, a driver (their sections are not the same)."""
+    return base if base in ("point", "client", "driver") else "office"
 
 
 def copy_like(conn, key: str, source: str, now: str, author: str) -> dict:
@@ -560,7 +651,30 @@ def reset_builtin(conn, key: str, now: str, author: str) -> dict:
     before = role_perms(conn, key)
     conn.execute("UPDATE panel_role SET funcs = '', updated = ?, updated_by = ? WHERE builtin = 1 AND key = ?", (now, author, key))
     after = role_perms(conn, key)
-    detail = dict({"key": key, "name": users.ROLES[key], "how": "как в системе"}, **_diff(before, after))
+    detail = dict({"key": key, "name": name_of(conn, key), "how": "как в системе"}, **_diff(before, after))
     if len(detail) > 3:
         _audit(conn, now, author, "role_funcs", detail)
     return detail
+
+
+def last_change(conn, key: str) -> Optional[dict]:
+    """The newest change of the rights of this role (the journal «role_funcs»), for «Вернуть как было»: {"id", "at", "author", "detail"}."""
+    for row in conn.execute("SELECT id, at, author, detail FROM audit WHERE action = 'role_funcs' ORDER BY id DESC"):
+        detail = _load(row[3], {})
+        if detail.get("key") == key:
+            return {"id": row[0], "at": row[1], "author": row[2], "action": "role_funcs", "detail": detail}
+    return None
+
+
+def undo_last(conn, key: str, entry: int, now: str, author: str) -> dict:
+    """«Вернуть как было»: the last change of the role's rights the other way round. `entry`: the id of the change the page showed — another
+    one since: refused. Pressed again, it brings the change back (it is a change too)."""
+    last = last_change(conn, key)
+    if last is None or last["id"] != entry:
+        raise RoleError("Права этой роли с тех пор изменились: обновите страницу.")
+    now_perms, d = role_perms(conn, key), last["detail"]
+    if now_perms is None:
+        raise RoleError("Нет такой роли.")
+    sections = dict(now_perms["sections"], **{s: pair[0] for s, pair in d.get("sections", {}).items()})
+    rights = (set(now_perms["rights"]) - set(d.get("rights_on", []))) | set(d.get("rights_off", []))
+    return set_role(conn, key, sections, rights, now, author, how="вернули как было")

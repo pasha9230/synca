@@ -505,10 +505,15 @@ def _ui_state(key) -> str:
 
 def _role(key, name=None) -> str:
     """A role of a record: an own role by the name it had then (roles.py, «<name>» на основе «<built-in>»), else the built-in one."""
-    from ..users import ROLES
+    from .common import role_names
+    ROLES = role_names()
     if name:
         return "«%s» (на основе «%s»)" % (name, _pick(ROLES, key, _q(key)))
     return _pick(ROLES, key, _q(key))
+
+
+def _moved(d: dict) -> str:
+    return "; люди переведены на «%s»: %s" % (_q(d.get("to")), _count(d.get("moved"))) if d.get("moved") else ""
 
 
 def _level(value) -> str:
@@ -684,7 +689,9 @@ _MORE_TEXTS = {
     "role_created": lambda d: "Создана роль «%s» копированием %s" % (_q(d.get("name")), _role(d.get("base"), None) if not d.get("from") else "«%s»" % d.get("from")),
     "role_saved": lambda d: "Роль «%s» изменена: %s" % (_q(d.get("name") if not isinstance(d.get("name"), list) else d["name"][1]), _rights_change(d)),
     "role_funcs": lambda d: "Права роли «%s»%s: %s" % (_q(d.get("name")), " (%s)" % d["how"] if d.get("how") else "", _rights_change(d)),
-    "role_removed": lambda d: "Роль «%s» удалена" % _q(d.get("name")),
+    "role_removed": lambda d: "Роль «%s» удалена%s" % (_q(d.get("name")), _moved(d)),
+    "role_hidden": lambda d: "Роль «%s» скрыта%s" % (_q(d.get("name")), _moved(d)),
+    "role_shown": lambda d: "Роль «%s» снова показана" % _q(d.get("name")),
     "user_perms": lambda d: "Личные права пользователя %s: %s" % (_q(d.get("login")), _rights_change(d) if (d.get("sections") or d.get("rights_on") or d.get("rights_off")) else "галочки изменены, итог тот же"),
     "user_on": lambda d: "Пользователь %s включён" % _q(d.get("login")),
     "user_off": lambda d: "Пользователь %s выключен" % _q(d.get("login")),
