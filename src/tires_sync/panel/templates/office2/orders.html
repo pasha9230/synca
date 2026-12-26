@@ -55,6 +55,8 @@
 {% endif %}
 {% set dot_label = {"red": "Нужно действие", "yellow": "Внимание", "green": "Движется"} %}
 {% macro odot(id) %}{% if dots.get(id) %}<span class="odot odot--{{ dots[id] }}" title="{{ dot_label[dots[id]] }}"></span>{% endif %}{% endmacro %}
+{# a label of the card of the board as a sign: the hint for a mouse, the same words for a screen reader and, as before, in sight on a phone #}
+{% macro sign(name, text, hook, more="", cls="") %}<span class="o2-sign{% if cls %} {{ cls }}{% endif %}" title="{{ text }}{% if more %}: {{ more }}{% endif %}">{{ icon(name, "i-sm") }}<span class="o2-sign-text" {{ hook }}>{{ text }}</span></span>{% endmacro %}
 {% set ic_ids = intercity_ids() %}
 {% if view == "list" %}{# the Google table of orders (orders_list): a row per position; the selection is of orders (every row of the order) #}
 {% set by_id = {} %}{% for r in rows %}{% set _ = by_id.update({r.card.id: r.card}) %}{% endfor %}
@@ -115,21 +117,21 @@
 {# the owner 08.11: left-aligned, a field per line — the WebMIM number, the tyres, the count, the sum, the point, the Avito account as a label, the days on the stage, the statuses at the bottom; no inner number when there is a WebMIM one, no line of the stage #}
 {# the owner 25.11: a number always on the tile — the WebMIM one; without it the panel's, small («панель №…»), so an order without WebMIM
    (a waiting one) is still known; with it no inner number (08.11) #}
-<div class="o2-t1">{{ odot(c.id) }}{% if wm_no %}<span class="o2-wm"{% if c.oth_card %} data-oth-title{% endif %}>№ {{ wm_no }}</span>{% endif %}{% if not wm_no %}<span class="xs muted" data-panel-no>панель №{{ c.id }}</span>{% endif %}</div>
+<div class="o2-t1">{{ odot(c.id) }}{% if wm_no %}<span class="o2-wm"{% if c.oth_card %} data-oth-title{% endif %}>№ {{ wm_no }}</span>{% endif %}{% if not wm_no %}<span class="xs muted" data-panel-no>панель №{{ c.id }}</span>{% endif %}{% if c.sum is not none %}<b class="o2-sum">{{ c.sum|money }}</b>{% endif %}</div>
+{# the owner's mockup 2026-12-26 (screen 1): three lines — № and the sum; the brand and the size, the count; the point and the days with the labels as signs. The whole name: the hint, the card of the order and a phone #}
 {% if pos.n > 1 %}<div class="o2-items"><b class="o2-model">{{ pos.n }} {{ plural(pos.n, "позиция", "позиции", "позиций") }} · {{ pos.qty }} шт.</b></div>
-{% elif pos.n == 1 %}<div class="o2-items"><b class="o2-model">{{ pos.name }}</b></div><div class="o2-meta" data-qty>{{ pos.qty }} шт.</div>
+{% elif pos.n == 1 %}<div class="o2-items" title="{{ pos.name }}">{% if pos.short %}<b class="o2-model o2-model--short">{{ pos.short }}</b>{% endif %}<b class="o2-model{% if pos.short %} o2-model--full{% endif %}">{{ pos.name }}</b> <span class="o2-qty" data-qty>{{ pos.qty }} шт.</span></div>
 {% else %}<div class="o2-items"><b class="o2-model">без позиций</b></div>{% endif %}
-{% if c.sum is not none %}<div class="o2-sum"><b>{{ c.sum|money }}</b></div>{% endif %}
-{% if c.point %}<div class="o2-meta">{{ c.point }}</div>{% endif %}
+<div class="o2-line3"><span class="o2-meta">{% if c.point %}{{ c.point }} · {% endif %}<span class="daymark{% if c.overdue %} is-over{% endif %}">{{ c.days }} дн.</span></span>{% set handed = handed_tag in c.tags %}{% set asking = c.returning == return_asked %}{% if notes.get(c.id) or handed or asking %}<span class="o2-signs">{% if asking %}{{ sign("undo", c.returning, "data-return-label", "", "o2-sign--warn") }}{% endif %}{% if handed %}{{ sign("swap", handed_tag, "data-handed-tag") }}{% endif %}{% if notes.get(c.id) %}{{ sign("edit", "Есть примечание", "data-note", notes[c.id]) }}{% endif %}</span>{% endif %}</div>
 {% if c.wait_wish or c.wait_analogs or c.wait_other_sizes %}<div class="xs muted" data-wait-wish title="Лист ожидания: пожелания клиента">{% if c.wait_wish %}Ждёт: {{ c.wait_wish|truncate(90) }}{% endif %}{% if c.wait_analogs %} <span class="badge badge--neutral">другие бренды</span>{% endif %}{% if c.wait_other_sizes %} <span class="badge badge--neutral">другие размеры</span>{% endif %}</div>{% endif %}
 {% if acc %}<div class="o2-tags o2-acc" data-account>{% for t in acc %}<span class="badge badge--brand">{{ t }}</span>{% endfor %}</div>{% endif %}
-<div class="o2-meta daymark{% if c.overdue %} is-over{% endif %}">{{ c.days }} дн.</div>
-{% set rest = c.tags|reject("in", acc)|list %}
+{% set rest = c.tags|reject("in", acc)|reject("equalto", handed_tag)|list %}
 {% set hm = handed_badge("order", c.id) %}{% if hm|trim %}<div class="o2-tags" data-handed-order>{{ hm }}</div>{% endif %}
-{% if c.intercity or c.returning or c.real or labels.get(c.id) or waiting.get(c.id) or notes.get(c.id) or rest %}<div class="o2-tags">{% if c.intercity %}<span class="badge badge--warn" data-intercity-tag>В другой город</span>{% endif %}{% if c.returning %}<span class="badge badge--warn" data-return-label>{{ c.returning }}</span>{% endif %}{% if c.real %}<span class="badge badge--neutral" data-real-stage title="Настоящий этап заказа">{{ c.real }}</span>{% endif %}{% if labels.get(c.id) %}<span class="badge badge--warn" data-origin title="{{ labels[c.id].hint }}">{{ labels[c.id].text }}</span>{% endif %}{% if waiting.get(c.id) %}<span class="badge badge--err" title="Есть задачи правил: откройте заказ">Ждёт действия: {{ waiting[c.id] }}</span>{% endif %}{% if notes.get(c.id) %}<span class="badge badge--neutral" data-note title="{{ notes[c.id] }}">Есть примечание</span>{% endif %}{% for t in rest %}<span class="badge badge--neutral">{{ t }}</span>{% endfor %}</div>{% endif %}
+{% if c.intercity or (c.returning and not asking) or c.real or labels.get(c.id) or waiting.get(c.id) or rest %}<div class="o2-tags">{% if c.intercity %}<span class="badge badge--warn" data-intercity-tag>В другой город</span>{% endif %}{% if c.returning and not asking %}<span class="badge badge--warn" data-return-label>{{ c.returning }}</span>{% endif %}{% if c.real %}<span class="badge badge--neutral" data-real-stage title="Настоящий этап заказа">{{ c.real }}</span>{% endif %}{% if labels.get(c.id) %}<span class="badge badge--warn" data-origin title="{{ labels[c.id].hint }}">{{ labels[c.id].text }}</span>{% endif %}{% if waiting.get(c.id) %}<span class="badge badge--err" title="Есть задачи правил: откройте заказ">Ждёт действия: {{ waiting[c.id] }}</span>{% endif %}{% for t in rest %}<span class="badge badge--neutral">{{ t }}</span>{% endfor %}</div>{% endif %}
 </a>{% endfor %}
 </div></section>{% endfor %}
 </div>
+<p class="o2-legend">Значки: {{ icon("edit", "i-sm") }} есть примечание · {{ icon("swap", "i-sm") }} передал партнёр · {{ icon("undo", "i-sm") }} согласование возврата. Наведите — подпись словами. Доска листается вбок, если этапов много.</p>
 {% endif %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='office2.js') }}"></script>{% endblock %}

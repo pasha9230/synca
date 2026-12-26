@@ -21,7 +21,7 @@ from .. import order_arrive, order_partial as order_partial_store
 from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
-from .. import point_cash, webmim_orders
+from .. import b2b_referral, point_cash, webmim_orders
 from . import economics_view, export_view, service, texts
 from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
@@ -730,6 +730,21 @@ def only_ids(data: dict, ids: Optional[set]) -> dict:
     return dict(data, columns=columns)
 
 
+TYRE_SIZE = re.compile(r"(?<!\d)(\d{3})\s*/\s*(\d{2})\s*(?:/\s*Z?[RР]?|Z?[RР]|\s)\s*(\d{2})(?!\d)\s?([CС](?!\w))?", re.I)      # the Latin and the Cyrillic R, C
+
+
+def short_tyre(name: str, brand_key: str) -> str:
+    """The brand and the size of a position for the card of the board («IKON 205/55 R16», the owner's mockup 2026-12-26), as its name writes
+    them. '' when the name has not both (a wheel, a position typed by hand): the board shows the whole name then."""
+    size, key = TYRE_SIZE.search(name or ""), re.sub(r"^S\d+:", "", str(brand_key or "")).strip()
+    if not size or not key:
+        return ""
+    found = None
+    for word in (key, key.split()[0]):                       # «IKON TYRES» of the key is «IKON» in the name
+        found = found or re.search(r"(?<!\w)%s(?!\w)" % re.escape(word), name, re.I)
+    return "%s %s/%s R%s%s" % ((found.group(0),) + size.group(1, 2, 3) + ("C" if size.group(4) else "",)) if found else ""
+
+
 CARD_LAYOUT = "order.card.layout"      # user_pref: the three columns of the card in «Новый вид» — {"w": [3 shares], "off": [3 folded]}
 
 
@@ -951,7 +966,7 @@ def register(app) -> None:
                 tabs["other_found"] = sum(col["count"] for col in found["columns"])
         if office_new() and view == "board":                  # the card of the board (the owner 08.11): the tyres, the count, the account as a label
             known = set() if own_point() else orders.account_tags(conn)
-            extra.update(positions=board_positions(conn), to_list=to_list, account_names=sorted(
+            extra.update(positions=board_positions(conn), to_list=to_list, handed_tag=b2b_referral.TAG, return_asked=order_oth.LABELS[order_oth.AGREE], account_names=sorted(
                 {t for col in data["columns"] for c in col["cards"] for t in c["tags"] if t.lower() in known}))
         return render_template(office_page("orders.html"), data=data, view=view, point=point, tag=tag, query=query, labels=labels, table=table, notes=notes, **extra,
                                xport=None if own_point() else export_view.window(orders_export.spec(conn, _card_money()), "/orders/export"),
@@ -963,10 +978,11 @@ def register(app) -> None:
                                empty_old=[] if own_point() else order_cleanup.empty_to_delete(conn, local_iso()), empty_sign=order_cleanup.empty_sign)
 
     def board_positions(conn) -> dict:
-        """The positions of every order for the card of the board (view only): {order: {"n": positions, "qty": pieces, "name": the first one}}."""
+        """The positions of every order for the card of the board (view only): {order: {"n": positions, "qty": pieces, "name": the first
+        one, "short": its brand and size}}."""
         found: dict = {}
-        for order_id, name, qty in conn.execute("SELECT order_id, name, qty FROM order_item ORDER BY id"):
-            row = found.setdefault(order_id, {"n": 0, "qty": 0, "name": name})
+        for order_id, name, qty, brand in conn.execute("SELECT order_id, name, qty, brand_key FROM order_item ORDER BY id"):
+            row = found.get(order_id) or found.setdefault(order_id, {"n": 0, "qty": 0, "name": name, "short": short_tyre(name, brand)})
             row["n"] += 1
             row["qty"] += int(qty or 0)
         return found

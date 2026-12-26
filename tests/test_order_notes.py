@@ -34,7 +34,7 @@ def test_a_note_of_a_person_counts_the_bots_and_the_systems_do_not(tmp_path):
     found = order_notes.latest(conn, [person, bot, system, auto, plain])
     assert found == {person: "Клиент просил позвонить после 18"}
     page = owner.get("/orders").get_data(as_text=True)
-    assert page.count("Есть примечание") == 1 and 'title="Клиент просил позвонить после 18"' in page
+    assert page.count("data-note>Есть примечание</span>") == 1 and 'title="Есть примечание: Клиент просил позвонить после 18"' in page     # a sign (2026-12-26)
     assert "Есть примечание" in owner.get("/orders?v=list").get_data(as_text=True)
 
 
