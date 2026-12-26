@@ -34,10 +34,14 @@
 {% if w.mine is not none %}<span>Ваша: <strong>{{ w.mine|money }}</strong></span>{% endif %}</div>{% endif %}
 {% if s.key == "match" and w.diff is not none and not s.ok %}<div class="text-err" style="font-size:1.4em;font-weight:700" data-close-diff>{{ s.text }}</div>
 {% else %}<div class="small">{{ s.text }}</div>{% endif %}
-{% if s.fix and not s.ok %}<a class="btn btn--secondary" style="min-height:44px;margin-top:var(--s-2)" href="{{ s.fix }}" data-step-fix>{{ s.fix_text }}</a>{% endif %}
+{% if w.closed and w.net is not none %}<div class="row" style="gap:var(--s-4);flex-wrap:wrap;margin:var(--s-2) 0" data-close-saved>
+<span>Чистая при закрытии: <strong data-close-net>{{ w.net|money }}</strong></span>
+<span>Шин продано: <strong data-close-sold>{{ w.sold }}</strong> шт</span>
+<span>Точкам к выплате: <strong data-close-points>{{ w.points|money }}</strong></span></div>{% endif %}
+{% if s.fix and (w.closed or not s.ok) %}<a class="btn btn--secondary" style="min-height:44px;margin-top:var(--s-2)" href="{{ s.fix }}" data-step-fix>{{ s.fix_text }}</a>{% endif %}
 </li>{% endfor %}
 </ol>
-{% if not done and can_post("finance_close_do") %}
+{% if not done and not w.closed and can_post("finance_close_do") %}
 <form method="post" action="/finance/close" style="margin-top:var(--s-4)" data-once data-close-submit
       data-confirm-title="Закрыть период {{ w.start|day }}–{{ w.end|day }}?"
       data-confirm="Отменить закрытие нельзя. Чистая прибыль {{ w.net|money if w.net is not none else '—' }}, шин {{ w.sold if w.sold is not none else '—' }} шт. Расчёт сохранится как есть, правки периода станут запрещены."
