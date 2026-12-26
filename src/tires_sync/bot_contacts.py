@@ -95,7 +95,9 @@ def known(conn, d: dict, value: str, items) -> List[bot.Out]:
 def show_consent(conn, d: dict) -> List[bot.Out]:
     co = d["state"].get("co") or {}
     out = {"text": _text(conn, "consent")}
-    if co.get("step") == "phone":
+    if d["state"].get("pending") and co.get("step") != "phone":     # «Позвоните мне» / a number outside the checkout: the number asked again
+        out.update(ask_phone=True, consent=True)
+    elif co.get("step") == "phone":
         out.update(ask_phone(conn, d)[0], text=_text(conn, "consent"))
         out.pop("buttons", None)
     return [out]
@@ -123,13 +125,19 @@ def foreign(conn, d: dict, value: str, items, now: str) -> List[bot.Out]:
     return ask_phone(conn, d)
 
 
-def accept(conn, d: dict, phone: str, how: str, items, now: str) -> List[bot.Out]:
-    from . import bot_order, bot_setup
-    co = d["state"]["co"]
-    d["phone"] = phone
+def record(conn, d: dict, phone: str, how: str, now: str) -> None:
+    """The consent of the number sent after the text of the consent: kept with the version of the text and how it came."""
+    from . import bot_setup
     version = bot_setup.consent_version(conn)
     conn.execute("INSERT INTO bot_consent (dialog_id, at, version, how, phone) VALUES (?,?,?,?,?)", (d["id"], now, version, how, phone))
     store.write_audit(conn, now, "bot", "bot_consent", {"dialog": d["id"], "version": version, "how": how})
+
+
+def accept(conn, d: dict, phone: str, how: str, items, now: str) -> List[bot.Out]:
+    from . import bot_order
+    co = d["state"]["co"]
+    d["phone"] = phone
+    record(conn, d, phone, how, now)
     co.update(phone_ok=True)
     co.pop("change", None)
     out = bot_order.collect_contacts(conn, d, items)
@@ -140,7 +148,7 @@ def accept(conn, d: dict, phone: str, how: str, items, now: str) -> List[bot.Out
 def edit_name(conn, d: dict) -> List[bot.Out]:
     co = d["state"].get("co")
     if not co or co.get("step") != "confirm":
-        return [{"text": "Нажмите «Подобрать шины», чтобы оформить заказ.", "menu": True}]
+        return [{"text": "%s, чтобы оформить заказ." % bot.pick_hint(conn), "menu": True}]
     co.update(name="", name_edit=True)
     return ask_name(conn, d)
 

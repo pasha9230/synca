@@ -329,7 +329,7 @@ def receive_lines(conn, co: dict) -> List[str]:
 def change_phone(d: dict, conn=None) -> List[bot.Out]:
     co = d["state"].get("co")
     if not co or co.get("step") != "confirm":
-        return [{"text": "Нажмите «Подобрать шины», чтобы оформить заказ.", "menu": True}]
+        return [{"text": "%s, чтобы оформить заказ." % (bot.pick_hint(conn) if conn is not None else "Нажмите «Подобрать шины»"), "menu": True}]
     from . import bot_contacts
     if conn is not None and bot_contacts.on(conn, d):
         return bot_contacts.change_phone(conn, d)
@@ -359,7 +359,7 @@ def confirm(conn, d: dict, token: str, items: dict, now: str) -> List[bot.Out]:
                  "menu": True}]
     co = state.get("co") or {}
     if co.get("step") != "confirm" or co.get("token") != token:
-        return [{"text": "Эта кнопка устарела. Нажмите «Подобрать шины», чтобы оформить заказ заново.", "menu": True}]
+        return [{"text": "Эта кнопка устарела. %s, чтобы оформить заказ заново." % bot.pick_hint(conn), "menu": True}]
     if over_limit(conn, d, now):
         state.pop("co", None)
         return [{"text": LIMIT_TEXT, "menu": True}]
@@ -451,7 +451,7 @@ def mine(conn, d: dict) -> List[bot.Out]:
         "SELECT c.id FROM order_card c WHERE c.id IN (SELECT order_id FROM bot_order WHERE dialog_id = ? AND order_id > 0 "
         "UNION SELECT order_id FROM bot_message WHERE dialog_id = ? AND order_id > 0) ORDER BY c.id DESC LIMIT ?", (d["id"], d["id"], SHOWN))]
     if not ids:
-        return [{"text": "Заказов из этого чата пока нет. Нажмите «Подобрать шины», чтобы выбрать.", "menu": True}]
+        return [{"text": "Заказов из этого чата пока нет. %s, чтобы выбрать." % bot.pick_hint(conn), "menu": True}]
     blocks = []
     for order_id in ids:
         row = conn.execute("SELECT c.created_at, c.point_id FROM order_card c WHERE c.id = ?", (order_id,)).fetchone()

@@ -87,8 +87,20 @@ def is_phone(text: str) -> bool:
     return bool(_PHONE.match(text or "")) and 10 <= len(re.sub(r"\D", "", text)) <= 15
 
 
+HELLO_WORDS = 4                         # a greeting is short: «Добрый день!», «Привет», «Меню»
+
+
 def is_hello(text: str) -> bool:
-    return bool(_HELLO.match(text or ""))
+    """/start (with or without a mark), or a short greeting alone: «привет», «добрый день», «меню», «начать». A greeting with a size, a
+    season, the studs or a question («Привет, нужна зима 205/55 R16») is a request, not a greeting (the map of the bot 2026-12-26)."""
+    text = text or ""
+    if not _HELLO.match(text):
+        return False
+    if text.strip().lower().startswith("/start"):
+        return True
+    if len(text.split()) > HELLO_WORDS:
+        return False
+    return not size(text) and season(text) is None and studs(text) is None and not is_question(text)
 
 
 # the topics of «Ответы без менеджера» (the scenario 2026-12-25, bot_setup.TEXTS faq_*): read only when the owner switched them on
