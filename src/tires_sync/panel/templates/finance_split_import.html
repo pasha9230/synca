@@ -9,7 +9,7 @@
 {% if parsed %}
 {% set members = data.members %}
 {% macro pick_member(name, chosen) %}<select class="select" name="{{ name }}"><option value="">—</option>{% for m in members %}<option value="{{ m.id }}"{% if m.id == chosen %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>{% endmacro %}
-<form method="post" action="/finance/split/import/apply" class="card" data-import-plan data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="payload" value="{{ payload }}"><div class="card-body">
+<form method="post" action="/finance/split/import/apply" class="card" data-import-plan data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ once_field() }}<input type="hidden" name="payload" value="{{ payload }}"><div class="card-body">
 <p>В файле: строк {{ parsed.rows|length }} ({{ parsed.start|day }}–{{ parsed.end|day }}), расходов {{ parsed.expenses|length }}. Проверьте сопоставление и загрузите. Данные панели не меняются и не стираются; в заказы и Google-таблицу ничего не пишется.</p>
 {% for w in parsed.warnings %}<p class="small text-err">{{ w }}</p>{% endfor %}
 {% if not data.accounts or not members %}<p class="text-err">Сначала задайте участников и аккаунты в <a href="/finance/split/settings">настройках раздела</a>.</p>{% endif %}

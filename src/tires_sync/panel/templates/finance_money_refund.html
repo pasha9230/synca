@@ -13,7 +13,7 @@
 <h2>Проверьте</h2>
 <p>Заказ №{{ confirm.order_id }} · вернули клиенту <b>{{ confirm.amount|money }}</b>{% if confirm.way == "cash" %} наличными предоплаты{% endif %} · {{ confirm.day|day }} · {{ "из кассы" if confirm.from_kassa else "вернул(а) " ~ confirm.item.label }}</p>
 <p data-refund-change>{{ confirm.who }}, {{ confirm.what }}: <b>{{ confirm.was|money }} → {{ confirm.will|money }}</b></p>
-<form method="post" action="/finance/money/refund" class="row" style="gap:var(--s-2);flex-wrap:wrap">{{ back_fields }}<input type="hidden" name="confirm" value="1">
+<form method="post" action="/finance/money/refund" class="row" style="gap:var(--s-2);flex-wrap:wrap" data-once>{{ back_fields }}{{ once_field() }}<input type="hidden" name="confirm" value="1">
 <input type="hidden" name="order_id" value="{{ confirm.order_id }}"><input type="hidden" name="receiver" value="{{ confirm.receiver }}"><input type="hidden" name="day" value="{{ confirm.day }}"><input type="hidden" name="amount" value="{{ '%.2f'|format(confirm.amount) }}"><input type="hidden" name="from_kassa" value="{{ '1' if confirm.from_kassa else '0' }}"><input type="hidden" name="way" value="{{ confirm.way }}"><input type="hidden" name="comment" value="{{ confirm.comment }}">
 <button class="btn btn--primary" style="min-height:44px">Подтвердить</button>
 <a class="btn btn--secondary" style="min-height:44px" href="/finance/money/refund?{{ 'order=' ~ order_id if order_id is not none else 'receiver=' ~ (group|urlencode) }}">Отмена</a></form>
