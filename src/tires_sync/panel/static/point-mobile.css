@@ -47,3 +47,8 @@
   body.pt-ui table.m-cards td .btn{white-space:normal;max-width:100%}
   body.pt-ui .pt-scroll:has(>table.m-cards){overflow:visible}
 }
+/* small targets the audit at 375 px found (2026-12-26): «Подробнее» of a card, «Очистить поиск», the name at the foot of the menu */
+@media (max-width:1023px){
+  body.pt-ui .mp-more>summary{min-height:44px;display:flex;align-items:center;gap:4px}
+  body.pt-ui :is(.mp-sub,.p2-sub):is(a){display:inline-flex;align-items:center;min-height:44px}
+}

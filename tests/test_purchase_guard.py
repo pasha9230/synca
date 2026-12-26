@@ -1,10 +1,10 @@
-"""The guard of the purchase (the audit before the launch, 2026-12-26): every GET page and file of the panel, opened by a role of the office
-made of the partner with «деньги» and «Видеть закупку / прибыль / бонус» switched off, names no purchase — and, since the owner's «скрывать эти цифры ВЕЗДЕ» (2026-12-26), no profit and no supplier's bonus. The base and the crawl
-are test_all_pages_no_500's; the purchase of its orders and of the supplier's unload are numbers found nowhere else.
+"""The guard of the sums (the audit before the launch and the owner's «скрывать эти цифры ВЕЗДЕ», 2026-12-26): every GET page and file of the
+panel, opened by a role of the office made of the partner with «Видеть закупку / прибыль / бонус» switched off, by the same role without
+«деньги», and by a point, names no purchase, no profit and no supplier's bonus. The base and the crawl are test_all_pages_no_500's.
 
 Two nets. The numbers: the purchase, the profit and the bonus of the base, looked for as written («6143», «6 143», «6 143,00»). The twins: two
-bases that differ in the purchase, the profit and the bonus only (the unload is the same: our prices are counted from it); a page that reads differently in them shows one of the three, whatever it
-counted from it (a share, an order of the lines, a sum of a month).
+bases that differ in the purchase, the profit and the bonus only (the unload is the same: our prices are counted from it); a page that
+reads differently in them shows one of the three, whatever it counted from it (a share, an order of the lines, a sum of a month).
 
 A new page fails here? An order, the catalog: show the sum only with common.sees(kind). A page with the turnover beside («Деньги и отчёты»):
 common.shows(kind). A page or a file that is nothing but such a sum: common.SUMS_PAGES. There are no exceptions."""
