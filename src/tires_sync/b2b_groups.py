@@ -24,7 +24,8 @@ TEXT_MAX = {"name": 80, "legal_name": 120, "inn": 12, "notes": 1000, "job": 40}
 MAX_MEMBERS = 50
 SESSION_KEY = "b2b_point"                                     # the point the owner of a client works as (panel/common.current_user)
 ACTIONS = ("b2b_company_created", "b2b_company_saved", "b2b_company_removed", "b2b_point_joined", "b2b_point_left",
-           "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on", "b2b_member_password")
+           "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on", "b2b_member_password",
+           "b2b_company_restored", "b2b_member_removed", "b2b_invite_applied")
 
 
 class GroupError(ValueError):
@@ -121,8 +122,9 @@ def member(conn, login: str) -> Optional[dict]:
 
 def members(conn, company_id) -> List[dict]:
     """The people of a company: the owners first, then by the point and the name."""
+    from .users_admin import deleted_at
     rows = conn.execute("SELECT login FROM b2b_member WHERE company_id = ?", (int(company_id),)).fetchall()
-    out = [member(conn, r[0]) for r in rows]
+    out = [member(conn, r[0]) for r in rows if not deleted_at(conn, r[0])]   # deleted («Удалить»): out of the list, back by «Восстановить»
     order = {p: i for i, p in enumerate(point_logins(conn, company_id))}        # the points in the order of their names
     return sorted((m for m in out if m), key=lambda m: (m["kind"] != "owner", order.get(m["point"], -1), not m["active"], (m["name"] or m["login"]).casefold()))
 
@@ -229,6 +231,31 @@ def remove_company(conn, company_id, now: str, author: str) -> None:
     _tx(conn, work)
 
 
+def removed_companies(conn) -> List[dict]:
+    """The companies removed, the last first: «Вернуть» brings one back (its journal and rows were never erased)."""
+    rows = conn.execute("SELECT %s FROM b2b_company WHERE removed_at != '' ORDER BY removed_at DESC, id DESC LIMIT 50" % _COMPANY_COLS)
+    return [_company_row(r) for r in rows]
+
+
+def restore_company(conn, company_id, now: str, author: str) -> None:
+    """«Вернуть» a removed company (empty, as it was removed)."""
+    row = conn.execute("SELECT name FROM b2b_company WHERE id = ? AND removed_at != ''", (_int(company_id),)).fetchone()
+    if row is None:
+        raise GroupError("Такой удалённой компании нет.")
+
+    def work():
+        conn.execute("UPDATE b2b_company SET removed_at = '', updated_at = ?, updated_by = ? WHERE id = ?", (now, author, _int(company_id)))
+        _audit(conn, now, author, "b2b_company_restored", {"company": _int(company_id), "name": row[0]})
+    _tx(conn, work)
+
+
+def _int(value) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
 # ---- the points -----------------------------------------------------------------------------------------------------------------
 
 def _need_point(conn, login: str) -> str:
@@ -247,7 +274,7 @@ def join(conn, login: str, company_id, now: str, author: str) -> bool:
     was = company_of(conn, login)
     if was == comp["id"]:
         return False
-    if was and conn.execute("SELECT 1 FROM b2b_member WHERE point_login = ?", (login,)).fetchone():
+    if was and _bound(conn, login):
         raise GroupError("У точки есть пользователи другой компании: сначала перенесите их на другую точку или удалите.", "point")
     old = company(conn, was) if was else None
 
@@ -263,13 +290,19 @@ def join(conn, login: str, company_id, now: str, author: str) -> bool:
     return True
 
 
+def _bound(conn, point: str) -> bool:
+    """A person (not deleted) is bound to the point: it cannot leave nor move to another company."""
+    from .users_admin import deleted_at
+    return any(not deleted_at(conn, r[0]) for r in conn.execute("SELECT login FROM b2b_member WHERE point_login = ?", (point,)))
+
+
 def leave(conn, login: str, now: str, author: str) -> bool:
     """The point is on its own again (works as before the company). Refused while a person of the company is bound to it."""
     login = _need_point(conn, login)
     was = company_of(conn, login)
     if not was:
         return False
-    if conn.execute("SELECT 1 FROM b2b_member WHERE point_login = ?", (login,)).fetchone():
+    if _bound(conn, login):
         raise GroupError("У точки есть пользователи: сначала перенесите их на другую точку или удалите.", "point")
     old = company(conn, was)
 
@@ -379,6 +412,23 @@ def set_member_active(conn, company_id, login: str, on: bool, now: str, author: 
     return True
 
 
+def remove_member(conn, company_id, login: str, now: str, author: str) -> None:
+    """«Удалить» a person: «Пользователи → Удалить» (the login is out of the list and signed out; 30 days «Восстановить» in «Удалённые»
+    brings the person back to the same point). Nothing of the point (its orders, money) is touched."""
+    from . import users_admin
+    comp = _need_company(conn, company_id)
+    m = _need_member(conn, comp["id"], login)
+    try:
+        users_admin.delete(conn, m["login"], "", now, author)
+    except users_admin.AdminError as err:
+        raise GroupError(str(err)) from None
+
+    def work():
+        _audit(conn, now, author, "b2b_member_removed", {"company": comp["id"], "name": comp["name"], "member": m["login"],
+                                                         "member_name": m["name"], "login": m["point"]})
+    _tx(conn, work)
+
+
 def new_password(conn, company_id, login: str, now: str, author: str) -> str:
     """A new password made here (shown once, never kept): the person's open sessions end."""
     from . import b2b_clients
@@ -462,3 +512,131 @@ def search_hit(conn, needle: str) -> set:
         if needle in hay:
             hits.update(point_logins(conn, comp["id"]))
     return hits
+
+
+# ---- the invitation of a client («Пользователи → Приглашения», the owner 2026-12-26) --------------------------------------------
+# The office sets everything at once: the ways of work (b2b_methods: «Покупает у нас», «Пункт B2B-партнёра», «Передаёт клиентов»), the
+# company and who the person is in it — a new point of the company, a person of one of its points, or the owner of the client. It is
+# kept with the link (panel_invite.b2b_setup, JSON) and put in place when the person accepts it (apply_invite); nothing to do after.
+
+AS_POINT, AS_OWNER, AS_MEMBER = "point", "owner", "m:"
+
+
+def invite_choices(conn) -> List[dict]:
+    """The companies with their points, for the form of an invitation."""
+    return [dict(c, points=[{"login": p["login"], "name": p["name"]} for p in points(conn, c["id"])]) for c in companies(conn)]
+
+
+def invite_setup(conn, form, now: str, author: str) -> str:
+    """The setup of a client's invitation from the form (checked); "" — nothing chosen. «+ Новая компания» makes the company now (the
+    office sees it in «B2B → Компании» at once and may pick it for the next invitation)."""
+    from . import b2b_methods
+    known = [k for k, _n, _h in b2b_methods.METHODS]
+    getlist = getattr(form, "getlist", None)
+    ticked = getlist("inv_methods") if getlist else list(form.get("inv_methods") or [])
+    ways = [k for k in known if k in ticked]
+    choice = str(form.get("inv_company", "") or "").strip()
+    role = str(form.get("inv_as", AS_POINT) or AS_POINT).strip()
+    if not choice and not ways and role == AS_POINT:
+        return ""
+    company_id = None
+    if choice == "new":
+        same = next((c for c in companies(conn) if c["name"].casefold() == _text(form.get("inv_company_name"), TEXT_MAX["name"]).casefold()), None)
+        if same and same["created_by"] == author and not point_logins(conn, same["id"]):
+            choice = str(same["id"])                   # sent again after a refusal: the empty company this person just made, not a second one
+        elif same:                                     # another firm of the same name: never put a new point into it silently
+            raise GroupError("Компания «%s» уже есть: выберите её в списке «Компания» или назовите новую иначе." % same["name"], "inv_company_name")
+    if choice == "new":
+        if role != AS_POINT:
+            raise GroupError("У новой компании ещё нет точек: приглашённый станет её первой точкой. Владельца и пользователей добавьте потом.", "inv_as")
+        try:
+            company_id = create_company(conn, {"name": form.get("inv_company_name", "")}, now, author)
+        except GroupError as err:
+            raise GroupError("Новая компания: " + str(err), "inv_company_name") from None
+    elif choice:
+        company_id = _need_company(conn, choice)["id"]
+    if role == AS_OWNER or role.startswith(AS_MEMBER):
+        if company_id is None:
+            raise GroupError("Владелец и пользователь точки бывают только у компании: выберите компанию.", "inv_company")
+        if ways:
+            raise GroupError("Направления работы ставятся точке: у пользователя точки и владельца они те же, что у точек. Снимите галочки или "
+                             "выберите «Новая точка компании».", "inv_methods")
+        if role.startswith(AS_MEMBER) and users.normalize(role[len(AS_MEMBER):]) not in point_logins(conn, company_id):
+            raise GroupError("Точка: выберите точку этой компании.", "inv_as")
+    elif role != AS_POINT:
+        raise GroupError("Кем будет: выберите из списка.", "inv_as")
+    member_point = users.normalize(role[len(AS_MEMBER):]) if role.startswith(AS_MEMBER) else ""
+    return json.dumps({"methods": ways, "company": company_id, "as": AS_MEMBER if member_point else role, "point": member_point},
+                      ensure_ascii=False)
+
+
+def _setup(text: str) -> dict:
+    try:
+        data = json.loads(text) if text else {}
+    except ValueError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def invite_words(conn, text: str) -> str:
+    """The setup of an invitation in words, for the list of the links."""
+    from . import b2b_methods
+    data = _setup(text)
+    if not data:
+        return ""
+    names = dict((k, n) for k, n, _h in b2b_methods.METHODS)
+    parts = []
+    comp = company(conn, data.get("company")) if data.get("company") else None
+    if comp:
+        who = {"point": "новая точка", "owner": "владелец"}.get(data.get("as"), "")
+        if data.get("as") == AS_MEMBER:
+            who = "пользователь точки %s" % _point_line(conn, data.get("point", ""))["name"] if data.get("point") else "пользователь точки"
+        parts.append("Компания «%s»: %s" % (comp["name"], who))
+    if data.get("methods"):
+        parts.append(", ".join(names.get(k, k) for k in data["methods"]))
+    return " · ".join(parts)
+
+
+def apply_invite(conn, login: str, text: str, now: str) -> List[str]:
+    """Puts the setup in place for the person who accepted the link (by the person, as the office set it). Returns what was not done
+    (a company removed or a point moved since): the login is made anyway, the office finishes by hand."""
+    from . import b2b_methods
+    data = _setup(text)
+    if not data:
+        return []
+    login = users.normalize(login)
+    problems = []
+    company_id = data.get("company")
+    comp = company(conn, company_id) if company_id else None
+    if company_id and (comp is None or comp["removed_at"]):
+        problems.append("компания удалена после приглашения: привяжите клиента в «B2B → Компании»")
+        comp = None
+        if data.get("as") in (AS_OWNER, AS_MEMBER):
+            return problems
+    if data.get("as") in (AS_OWNER, AS_MEMBER):
+        if len(members(conn, comp["id"])) >= MAX_MEMBERS:
+            return ["у компании уже %d пользователей: добавьте человека в «B2B → Компании», когда освободится место" % MAX_MEMBERS]
+        point = users.normalize(data.get("point", "")) if data.get("as") == AS_MEMBER else ""
+        if point and point not in point_logins(conn, comp["id"]):
+            return ["точка ушла из компании после приглашения: выберите точку пользователю в «B2B → Компании»"]
+
+        def work():
+            conn.execute("INSERT INTO b2b_member (login, company_id, point_login, job, created_at, created_by) VALUES (?,?,?,?,?,?)",
+                         (login, comp["id"], point, "", now, login))
+            _audit(conn, now, login, "b2b_member_added", {"company": comp["id"], "name": comp["name"], "member": login, "member_name": "",
+                                                          "kind": KINDS["point" if point else "owner"], "login": point, "job": "", "invite": True})
+        _tx(conn, work)
+        return problems
+    if comp:
+        try:
+            join(conn, login, comp["id"], now, login)
+        except GroupError as err:
+            problems.append(str(err))
+    if data.get("methods"):
+        try:
+            b2b_methods.save(conn, login, {k: "1" if k in data["methods"] else "" for k, _n, _h in b2b_methods.METHODS}, now[:10], now, login)
+        except b2b_methods.MethodError as err:
+            problems.append(str(err))
+    _tx(conn, lambda: _audit(conn, now, login, "b2b_invite_applied", {"login": login, "company": comp["id"] if comp else None,
+                                                                      "name": comp["name"] if comp else "", "words": invite_words(conn, text)}))
+    return problems

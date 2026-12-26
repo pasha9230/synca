@@ -10,7 +10,7 @@ from datetime import date
 from flask import abort, current_app, flash, make_response, redirect, render_template, request
 
 from .. import b2b_clients as b2b, b2b_methods as methods, b2b_money as money, b2b_program as program, b2b_referral as referral, users
-from .. import b2b_export
+from .. import b2b_export, users_admin
 from . import export_view
 from .common import author, can, can_post, get_conn, now_iso
 from .texts import audit_text
@@ -427,12 +427,15 @@ def register(app) -> None:
         today = local_iso()[:10]
         from .. import b2b_cash
         state = methods.state(conn, login, today)
-        return render_template("b2b_client.html", methods=state, method_list=methods.METHODS,
+        return render_template("b2b_client.html", methods=state, method_list=methods.METHODS, orders_switch=methods.ORDERS,
+                               may_order=methods.may_order(conn, login),
                                partner_cash=b2b_cash.owed_of(conn, login) if state["point_id"] else None,
                                prices=methods.prices(conn, login, today), form=form or card,
                                limit=money.limit_of(conn, login, today[:7]), credit=money.settings(conn), tiers=program.settings(conn)["tiers"], error_field=error_field, staff=b2b.staff(conn), names=_names(conn),
                                levels=b2b.levels(conn, with_removed=True), people=people, editing=editing,
                                contact_form=contact_form or editing or {}, roles=b2b.CONTACT_ROLES, status_hints=b2b.STATUS_HINTS,
+                               debt=money.figures(conn, [login], today[:7]).get(login, {}).get("debt", 0),
+                               open_work=users_admin.open_work(conn, login),
                                **card_values(conn, login, "main")), status
 
     @app.route("/b2b/c/<login>")

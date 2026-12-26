@@ -353,7 +353,7 @@ for _section, _endpoints in {
               "b2b_program_pin_save",                    # «Закрепить уровень» (2026-12-08)
               "b2b_companies_page", "b2b_company_new_page", "b2b_company_create", "b2b_company_page", "b2b_company_save",   # «Компании»
               "b2b_company_remove", "b2b_company_join", "b2b_company_leave", "b2b_member_add", "b2b_member_save",   # (b2b_groups, 2026-12-25)
-              "b2b_member_active", "b2b_member_password", "b2b_companies_export",
+              "b2b_member_active", "b2b_member_password", "b2b_member_remove", "b2b_company_restore", "b2b_companies_export",
               "b2b_kpi_page", "b2b_kpi_new_page", "b2b_kpi_create", "b2b_kpi_program_page", "b2b_kpi_save",   # «Программы (KPI)»
               "b2b_kpi_version_undo", "b2b_kpi_give", "b2b_kpi_refuse", "b2b_kpi_award_undo",   # (b2b_kpi, 2026-12-25)
               "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
@@ -396,7 +396,7 @@ for _section, _endpoints in {
              "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
              "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
              "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",                                  # «Диски» (b2b_wheels, 2026-12-17)
-             "shop_company_page", "shop_point_switch"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
+             "shop_company_page", "shop_point_switch", "shop_refer_page"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -682,7 +682,7 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                           "shop_export_file", "shop_orders_export",
                           "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",
-                          "shop_company_page", "shop_point_switch"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_company_page", "shop_point_switch", "shop_refer_page"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # the driver (the owner 2026-12-17): his own panel, his own password and «Что нового», nothing else
 DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)

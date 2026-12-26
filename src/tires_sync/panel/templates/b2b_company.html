@@ -43,7 +43,8 @@
 <td>{% if m.active %}<span class="badge badge--ok">входит</span>{% else %}<span class="badge badge--neutral">отключён</span>{% endif %}</td>
 {% if rw %}<td><div class="row" style="gap:var(--s-2);flex-wrap:wrap"><a class="btn btn--secondary btn--sm" href="/b2b/company/{{ comp.id }}?member={{ m.login }}#member-form">Изменить</a>
 <form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/active"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '' if m.active else '1' }}"><button class="btn btn--link-gray btn--sm">{{ "Отключить" if m.active else "Вернуть" }}</button></form>
-<form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/password"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Новый пароль</button></form></div></td>{% endif %}</tr>
+<form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/password"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--link-gray btn--sm">Новый пароль</button></form>
+<form method="post" action="/b2b/company/{{ comp.id }}/members/{{ m.login }}/remove" data-once data-confirm-title="Удалить пользователя {{ m.name or m.login }}?" data-confirm="Вход закроется сразу. Вернуть можно 30 дней: «Пользователи → Удалённые → Восстановить»."><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--danger-outline btn--sm">Удалить</button></form></div></td>{% endif %}</tr>
 {% else %}<tr><td colspan="{{ 5 if rw else 4 }}" class="muted">Пользователей пока нет.</td></tr>{% endfor %}</tbody></table></div>
 {% if rw %}{% set v = member_form %}<div class="card card-body stack" id="member-form" style="padding:var(--s-3)">
 <h4 style="margin:0">{{ "Изменить пользователя " ~ editing.login if editing else "Новый пользователь" }}</h4>

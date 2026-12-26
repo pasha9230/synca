@@ -82,10 +82,22 @@ def work_as_choices(q: str = "") -> dict:
         return {}
     conn = get_conn()
     own = roles.perms_of(conn, user["real_login"], current_app.config["AUTHOR"])
-    out = {"points": points.list_points(conn), "b2b": bool(acting_level(own, "client")), "driver": bool(acting_level(own, "driver")),
+    from .. import b2b_groups, b2b_methods
+    partners = b2b_methods.point_ids(conn)               # the point of a «Пункт B2B-партнёра» is the client's, under «Как B2B…» (2026-12-26)
+    out = {"points": [p for p in points.list_points(conn) if p["id"] not in partners], "b2b": bool(acting_level(own, "client")),
+           "driver": bool(acting_level(own, "driver")),
            "clients": [], "clients_n": 0, "more": 0, "search": False, "drivers": [], "q": q}
     if out["b2b"]:
         found = acting_people(conn, "client")
+        names = {c["id"]: c["name"] for c in b2b_groups.companies(conn)}
+        of = b2b_groups.companies_of(conn)
+        for c in found:                                  # a point of a company: «Компания › точка», the company's points side by side
+            cid = of.get(c["login"])
+            c["company"] = names.get(cid, "") if cid else ""
+        found = sorted(found, key=lambda c: ((c["company"] or c["name"]).casefold(), c["company"] == "", c["name"].casefold()))
+        for c in found:
+            if c["company"]:
+                c["name"] = "%s › %s" % (c["company"], c["name"])
         out["search"] = len(found) > CLIENTS_SEARCH
         needle = " ".join(str(q or "").split()).casefold()[:60]
         if needle:
