@@ -649,8 +649,9 @@ FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "de
 
 
 def _b2b_due(conn, flags: dict) -> dict:
-    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»)."""
-    if not flags.get("b2bdue"):
+    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»).
+    The sums are the right «money»'s: without it the filter keeps its orders, the block is not there."""
+    if not flags.get("b2bdue") or not has_right("money"):
         return {}
     from .. import b2b_money
     from .. import b2b_cash

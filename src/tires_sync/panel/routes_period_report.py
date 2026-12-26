@@ -14,8 +14,9 @@ from .routes_finance import _names, _who
 from .routes_orders import local_iso, local_now
 
 PAGE = "/finance/report"
-# the act, the cards for a phone and «Кто кому сколько» are the split of the profit whole; the page itself hides its parts
-SUMS_PAGES.update({"finance_report_" + name: "profit" for name in ("act", "saved_act", "cards", "saved_cards", "send", "settle", "settle_undo")})
+# the act, the cards for a phone and «Кто кому сколько» are the split of the profit whole; the page itself hides its parts.
+# «Закрыть период» fixes that split for good: only by who sees what is fixed (as the wizard, finance_close_do)
+SUMS_PAGES.update({"finance_report_" + name: "profit" for name in ("act", "saved_act", "cards", "saved_cards", "send", "settle", "settle_undo", "close")})
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 

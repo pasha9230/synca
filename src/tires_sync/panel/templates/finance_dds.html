@@ -27,7 +27,7 @@
 <div class="tiles tiles--row" style="margin-bottom:var(--s-4)" data-dds-tiles>
 <div class="tile"><span class="tile-label">Деньги на {{ start|day }}</span><span class="tile-value">{{ r.total.start|money }}</span><span class="tile-sub">у участников и точек</span></div>
 <div class="tile tile--ok"><span class="tile-label">Пришло</span><span class="tile-value">{{ r.total.in|money }}</span><span class="tile-sub">от клиентов {{ r.income|money }}</span></div>
-<div class="tile tile--err"><span class="tile-label">Ушло</span><span class="tile-value">{{ r.total.out|money }}</span><span class="tile-sub">поставщику {{ r.supplier_paid|money }} · прочее {{ (r.total.out - r.supplier_paid)|money }}</span></div>
+<div class="tile tile--err"><span class="tile-label">Ушло</span><span class="tile-value">{{ r.total.out|money }}</span>{% if z_ok %}<span class="tile-sub">поставщику {{ r.supplier_paid|money }} · прочее {{ (r.total.out - r.supplier_paid)|money }}</span>{% endif %}</div>
 <div class="tile tile--brand"><span class="tile-label">Деньги на {{ end|day }}</span><span class="tile-value" data-dds-total-end>{{ r.total.end|money }}</span><span class="tile-sub">{{ (r.total.end - r.total.start)|money_delta }} за период</span></div></div>
 {% if checks %}<section class="card" style="margin-bottom:var(--s-4)" data-dds-checks><div class="card-head"><h3>Проверить</h3><span class="sub">{{ checks|length }}</span></div><div class="card-body"><ul class="small" style="margin:0;padding-left:1.2em">
 {% for c in checks %}<li class="{{ 'text-err' if c.level == 'err' else '' }}" data-dds-check>{{ c.text|seen_sums }}{% if c.link %} <a href="{{ c.link }}">открыть</a>{% endif %}</li>{% endfor %}</ul></div></section>{% endif %}

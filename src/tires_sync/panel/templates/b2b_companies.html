@@ -21,7 +21,7 @@
 {% for p in it.points %}{% set r = it.money.rows[p.login] %}<tr data-point="{{ p.login }}"{% if p.status == "off" %} class="muted"{% endif %}><td><a href="/b2b/c/{{ p.login }}"><b>{{ p.name }}</b></a><br><span class="small muted">{{ p.login }}</span></td>
 <td class="small">{{ p.address or "—" }}{% if p.addresses > 1 %} <span class="muted">(+{{ p.addresses - 1 }})</span>{% endif %}</td>
 {% if has_right("money") %}<td class="num">{{ r.debt|money }}</td><td class="num">{{ r.limit|money }}</td><td class="num">{{ r.balance|money }}</td><td class="num">{{ r.bonus|money }}</td>{% endif %}<td class="small">{{ statuses[p.status] }}</td></tr>
-{% else %}<tr><td colspan="7" class="muted">Точек пока нет.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="{{ 7 if has_right("money") else 3 }}" class="muted">Точек пока нет.</td></tr>{% endfor %}</tbody></table></div>
 <a class="btn btn--secondary btn--sm" href="/b2b/company/{{ c.id }}" style="align-self:flex-start">Открыть компанию</a></div></details>
 {% else %}<p class="muted" style="margin:0">{% if q %}Ничего не нашлось — <a href="/b2b/companies">сбросить поиск</a>.{% else %}Компаний пока нет{% if can_post("b2b_company_create") %}: «+ Новая компания»{% endif %}.{% endif %}</p>{% endfor %}
 </div></section>

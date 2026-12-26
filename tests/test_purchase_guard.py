@@ -36,7 +36,7 @@ MORE = ["/economics?b=IKON%20TYRES", "/economics/brand?brand=IKON%20TYRES", "/ec
         "/orders/report/export.csv?xf=csv&" + _ALL, "/orders/report/export.csv?" + _ALL, "/economics/sales/export.csv?xf=csv&p=90",
         "/economics/export?tb=brands&xf=csv", "/economics/export?tb=items&brand=IKON%20TYRES&xf=csv", "/economics/funnel/export?xf=csv",
         "/economics/ads/export?tb=table&xf=csv", "/economics/ads/export?tb=brands&xf=csv", "/orders/export?xf=csv&xc=id&xc=cost&xc=bonus&xc=profit",
-        "/catalog/export?xf=csv&xc=name&xc=purchase&xc=markup"]
+        "/catalog/export?xf=csv&xc=name&xc=purchase&xc=markup", "/orders?b2bdue=1"]
 MORE += ["/dashboard/export?p=month&xf=csv&tb=" + k for k in ("trend_day", "trend_week", "sizes", "brands", "points", "waterfall")]
 
 
@@ -254,6 +254,35 @@ def test_the_money_of_the_b2b_clients_is_the_right_money(world, off, seen):
         assert bool(heads & B2B_MONEY) is seen, (url, heads)
     for url in ("/b2b/c/buyer/money", "/b2b/analytics", "/b2b/waiting/export"):
         assert client.get(url).status_code == (200 if seen else 403), url
+    page = client.get("/orders?b2bdue=1")                                             # the filter stays, «Ждут оплаты» with the sums does not
+    assert page.status_code == 200 and ("data-b2b-waiting" in _text(page)) is seen
+    for url in ("/b2b", "/b2b/company/%d" % ids["company"]):                          # a line over the whole table is as wide as its heads
+        for table in re.findall(r"<table.*?</table>", _text(client.get(url)), re.S):
+            wide = [int(n) for n in re.findall(r'<td colspan="(\d+)" style="background', table)]
+            assert set(wide) <= {len(_heads(table)[0])}, (url, wide)
+
+
+def test_the_period_is_closed_only_by_who_sees_the_profit(world):
+    """«Закрыть период» of «Отчёт за период» fixes the split of the profit for good: without «Видеть прибыль» neither the button nor the form,
+    as in the wizard; the marks of «Требует решения» stay. The supplier's payment under «Ушло» of the ДДС goes with the purchase."""
+    app, ids = world
+    report, dds = "/finance/report?kind=custom&from=2026-12-08&to=2026-12-16", "/finance/money/dds?" + _ALL
+    body = {"kind": "custom", "from": "2026-12-08", "to": "2026-12-16"}
+    marks = []
+    for off in ((), ("see_profit",)):
+        _switch(app, ids, off)
+        client = client_of(app, "office", ids)
+        page = _text(_open(client, report))
+        assert ("data-report-close" in page) is (not off)
+        marks.append(page.count('action="/finance/report/issue"'))
+        assert "поставщику" in _text(_open(client, dds)).split("data-dds-total-end")[0].split("data-dds-tiles")[1] or off
+    assert marks[0] == marks[1] > 0, marks
+    with client.session_transaction() as session:
+        body["csrf"] = session["csrf"]
+    count = lambda: store.connect(app.config["DB_PATH"]).execute("SELECT COUNT(*) FROM finance_period").fetchone()[0]           # noqa: E731
+    before = count()
+    assert client.post("/finance/report/close", data=body).status_code == 403 and count() == before
+    assert "поставщику" not in _text(_open(client, dds)).split("data-dds-total-end")[0].split("data-dds-tiles")[1]
 
 
 @pytest.fixture(scope="module")
@@ -267,9 +296,9 @@ def twins(tmp_path_factory):
 
 
 def _plain(text):
-    """Without the marks made anew for every base: the tokens of the forms, the keys of the files, the seconds of the clock."""
+    """Without the marks made anew for every base: the tokens of the forms, the keys of the files, the clock (the two are built one after the other)."""
     text = re.sub(r"[0-9a-f]{16,}|eyJ[\w.\-]+", "X", text)
-    return re.sub(r"\d\d:\d\d:\d\d(?:\.\d+)?Z?", "T", text)
+    return re.sub(r"(?:\d\d\.\d\d(?:\.\d{4})? )?\d\d:\d\d(?::\d\d(?:\.\d+)?Z?)?", "T", text)
 
 
 def _differ(twins, who, off):
