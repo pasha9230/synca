@@ -26,6 +26,8 @@ TOUCH_MINUTES = 5             # how often a session writes its «last seen» (no
 IDLE_DAYS = 14                # «Не входил 14+ дней»
 FAILED_ALERT = 3              # wrong passwords of one existing login in FAILED_WINDOW: a row of the administrators' bell
 FAILED_WINDOW = timedelta(minutes=30)
+LOG_DAYS = 90                # the journal of sign-ins is kept this long
+SESSION_DAYS = 30            # a session ended or not seen this long is taken out of the base (the cookie itself lives 12 hours)
 STAFF_EXCLUDED = ("point", "client")
 
 
@@ -73,12 +75,25 @@ def new_sid() -> str:
     return secrets.token_urlsafe(18)
 
 
+def _prune(conn, now: str) -> None:
+    """Old technical rows go with a new sign-in (as store.add_login_failure does): the sign-ins over LOG_DAYS, the sessions over
+    SESSION_DAYS. The last good sign-in and the last open session of each login stay: «Последний вход» is read from them (last_seen).
+    The journal of actions is never touched. Does not commit."""
+    conn.execute("DELETE FROM panel_login_log WHERE at < ? AND id NOT IN (SELECT MAX(id) FROM panel_login_log WHERE ok = 1 GROUP BY login)",
+                 (_since(now, days=LOG_DAYS),))
+    border = _since(now, days=SESSION_DAYS)
+    conn.execute("DELETE FROM panel_session WHERE ended != '' AND ended < ?", (border,))
+    conn.execute("DELETE FROM panel_session WHERE ended = '' AND seen < ? AND EXISTS (SELECT 1 FROM panel_session n WHERE n.login = panel_session.login "
+                 "AND n.ended = '' AND n.seen > panel_session.seen)", (border,))
+
+
 def signed_in(conn, login: str, ip: str, agent: str, now: str) -> str:
     """A good sign-in: its row and a new session; returns the session's mark. Commits."""
     sid = new_sid()
     conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent, sid) VALUES (?,?,1,?,?,?)", (now, _clip(login, 60), _clip(ip, 64), _clip(agent, 300), sid))
     conn.execute("INSERT INTO panel_session (sid, login, started, seen, ip, agent) VALUES (?,?,?,?,?,?)",
                  (sid, _clip(login, 60), now, now, _clip(ip, 64), _clip(agent, 300)))
+    _prune(conn, now)
     conn.commit()
     return sid
 
@@ -96,10 +111,11 @@ def failed(conn, typed: str, ip: str, agent: str, now: str, main_login: str = ""
 
 
 def session_ended(conn, sid: str) -> bool:
+    """Ended, or its row is no more (_prune): a mark without a row never opens the panel again."""
     if not sid:
         return False
     row = conn.execute("SELECT ended FROM panel_session WHERE sid = ?", (sid,)).fetchone()
-    return row is not None and bool(row[0])
+    return row is None or bool(row[0])
 
 
 def touch(conn, sid: str, now: str) -> None:
