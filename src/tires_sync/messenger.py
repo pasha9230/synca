@@ -114,7 +114,7 @@ def _b2b_points(conn) -> frozenset:
 
 def _clients(conn) -> List[str]:
     return [r[0] for r in conn.execute("SELECT u.login FROM panel_user u JOIN panel_user_role r ON r.login = u.login WHERE r.role = 'client' "
-                                       "ORDER BY u.login")]
+                                       "AND u.login NOT IN (SELECT login FROM b2b_member) ORDER BY u.login")]
 
 
 def ensure(conn, now: str) -> None:

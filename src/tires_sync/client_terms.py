@@ -349,7 +349,8 @@ def follow(conn, old_pricing: dict, new_pricing: dict) -> dict:
             changed[brand] = sorted(moved, key=lambda m: m[0])
     if not changed:
         return {"clients": 0, "lines": [], "out": []}
-    logins = [r[0] for r in conn.execute("SELECT login FROM panel_user_role WHERE role = 'client' ORDER BY login")]
+    logins = [r[0] for r in conn.execute("SELECT login FROM panel_user_role WHERE role = 'client' "
+                                         "AND login NOT IN (SELECT login FROM b2b_member) ORDER BY login")]
     lines, out = [], []
     for login in logins:
         mine = rows(conn, login)

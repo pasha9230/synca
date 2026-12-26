@@ -13,8 +13,8 @@
 {% if can_post("orders_bulk_check") %}<form method="post" action="/orders/bulk/check">
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <section class="card"><div class="card-body">
-<p>Куда перевести: <select name="to">{% for s in targets %}<option value="{{ s.id }}"{% if s.id == to %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></p>
-<p><label>Причина отмены (для «Отмены», у кого её ещё нет): <input name="reason" value="{{ reason }}" maxlength="200" size="40"></label></p>
+<p>Куда перевести: <select name="to" aria-label="Куда перевести">{% for s in targets %}<option value="{{ s.id }}"{% if s.id == to %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></p>
+<p><label>Причина отмены (для «Отмены», у кого её ещё нет): <input name="reason" value="{{ reason }}" maxlength="200" size="40" style="max-width:100%"></label></p>
 <p>Карточек в списке: <b>{{ cards|length }}</b>{% if more %} (ещё {{ more }} не поместились: закройте эти и откройте страницу снова){% endif %}. Все отмечены, снимите галочки с тех, что оставить.</p>
 <button class="btn btn--primary">Проверить</button>
 </div></section>

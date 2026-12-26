@@ -83,13 +83,13 @@ def signed_in(conn, login: str, ip: str, agent: str, now: str) -> str:
     return sid
 
 
-def failed(conn, typed: str, ip: str, agent: str, now: str) -> int:
+def failed(conn, typed: str, ip: str, agent: str, now: str, main_login: str = "") -> int:
     """A wrong password: its row (the login as typed, never the password). Returns how many wrong passwords this existing login had in
-    FAILED_WINDOW (0 for a login nobody has). Commits."""
+    FAILED_WINDOW (0 for a login nobody has). `main_login`: the shared login of the owner, no row of panel_user. Commits."""
     login = _clip(str(typed or "").strip().lower(), 60)
     conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent) VALUES (?,?,0,?,?)", (now, login, _clip(ip, 64), _clip(agent, 300)))
     conn.commit()
-    if not login or not users.exists(conn, login):
+    if not login or not (login == users.normalize(main_login) or users.exists(conn, login)):
         return 0
     since = (datetime.fromisoformat(now[:19]) - FAILED_WINDOW).isoformat(timespec="seconds")
     return conn.execute("SELECT COUNT(*) FROM panel_login_log WHERE login = ? AND ok = 0 AND at >= ?", (login, since)).fetchone()[0]
@@ -172,16 +172,20 @@ def last_seen(conn, now: str) -> Dict[str, dict]:
     return out
 
 
-def tell_failed(conn, login: str, count: int, now: str) -> None:
+def tell_failed(conn, login: str, count: int, now: str, main_login: str = "") -> None:
     """3 wrong passwords of one login (the owner 2026-12-17): a row of the administrators' bell, once per login and window."""
     if count < FAILED_ALERT:
         return
     from . import critical, order_notify
     people = set(order_notify.owner_logins(conn)) | {order_notify.get_owner_login(conn)}
     window = now[:13]                                     # once an hour per login at most
-    critical.note_once(conn, "login_failed_alert:" + login, window, people,
-                       "Неверный пароль %d раза подряд для входа «%s». Если это не он — «Настройки → Пользователи → %s → Входы»: завершите "
-                       "сессии и сбросьте вход." % (count, login, login), now)
+    if login == users.normalize(main_login):              # no card and no «Сбросить вход»: its password is in panel.env
+        text = ("Неверный пароль %d раза подряд для основного входа «%s». Если это не вы — посмотрите «Настройки → Пользователи → "
+                "Безопасность и входы»; пароль основного входа меняется на сервере." % (count, login))
+    else:
+        text = ("Неверный пароль %d раза подряд для входа «%s». Если это не он — «Настройки → Пользователи → %s → Входы»: завершите "
+                "сессии и сбросьте вход." % (count, login, login))
+    critical.note_once(conn, "login_failed_alert:" + login, window, people, text, now)
 
 
 # ---- the list ---------------------------------------------------------------------------------------------------------------------
@@ -198,7 +202,10 @@ def people(conn, now: str) -> List[dict]:
     gone = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT login, deleted_at, deleted_by FROM panel_user_role WHERE deleted_at != ''")}
     idle_since = _since(now, days=IDLE_DAYS)
     out = []
+    company_people = frozenset(r[0] for r in conn.execute("SELECT login FROM b2b_member"))    # kept in «B2B → Компании» (b2b_groups)
     for row in users.list_users(conn):
+        if row["login"] in company_people:
+            continue
         last = seen.get(row["login"])
         row = dict(row, deleted_at=gone.get(row["login"], ("", ""))[0], deleted_by=gone.get(row["login"], ("", ""))[1], last=last,
                    kind=row["role"] if row["role"] in ("point", "client", "driver") else "staff",
@@ -366,6 +373,7 @@ def delete(conn, login: str, heir: str, now: str, author: str, order_now: Option
                  (login, role["role"], role["point_id"], role["display_name"], now, author, now, author))
     conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
     conn.execute("UPDATE panel_session SET ended = ?, ended_by = ? WHERE login = ? AND ended = ''", (now, author, login))
+    users.revoke_issued(conn, login, now, author)
     handed = {"orders": len(work["orders"]), "tasks": len(work["tasks"]), "chats": len(work["chats"]), "defaults": len(found)}
     store.write_audit(conn, now, author, "user_deleted", dict({"login": login, "to": heir}, **handed))
     store.bump_session_epoch(conn, login)

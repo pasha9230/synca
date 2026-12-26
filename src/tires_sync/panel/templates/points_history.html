@@ -4,10 +4,10 @@
 {% set tab = "history" %}{% include "_settings_head.html" %}
 {% set htab = "points" %}{% include "_history_tabs.html" %}
 <p class="sub">Что делали точки: приняли, выдали, передали клиента, отменили передачу, вернули, подписали акт МХ-3, сменили этап. Кнопки «Рабочего места», доска заказов и команды ВК. Здесь же уведомления точек: кто и когда выключал и включал, с какой причиной, ответы браузера и задачи офиса в «Сводках».</p>
-<form method="get" action="/history/points" class="filters filters--flat"><div class="field" style="width:240px"><span class="label">Точка</span><select class="select" name="p"><option value="">Все точки</option>{% for p in points %}<option value="{{ p.id }}"{% if p.id == point_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
-<div class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ since }}" data-journal-from></div>
-<div class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ until }}" data-journal-to></div>
-<div class="field" style="width:260px"><span class="label">Действие</span><select class="select" name="k" data-journal-kind><option value="">Все действия</option>{% for k, name in kinds.items() %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+<form method="get" action="/history/points" class="filters filters--flat"><div class="field" style="width:240px"><span class="label">Точка</span><select class="select" name="p" aria-label="Точка"><option value="">Все точки</option>{% for p in points %}<option value="{{ p.id }}"{% if p.id == point_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+<div class="field"><span class="label">С</span><input class="input" type="date" name="from" aria-label="С какого дня" value="{{ since }}" data-journal-from></div>
+<div class="field"><span class="label">По</span><input class="input" type="date" name="to" aria-label="По какой день" value="{{ until }}" data-journal-to></div>
+<div class="field" style="width:260px"><span class="label">Действие</span><select class="select" name="k" data-journal-kind aria-label="Что показать"><option value="">Все действия</option>{% for k, name in kinds.items() %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
 <button class="btn btn--secondary" style="height:40px">Показать</button>{% if point_id or since or until or kind %} <a class="btn btn--link-gray" href="/history/points">Сбросить</a>{% endif %}</form>
 <section class="card"><div class="table-wrap"><table class="table table--plain">
 <thead><tr><th>Когда</th><th>Точка</th><th>Кто</th><th>Действие</th><th>Заказ</th><th>Подробно</th></tr></thead>

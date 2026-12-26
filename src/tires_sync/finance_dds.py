@@ -22,6 +22,7 @@ from typing import Dict, List, Optional
 
 from . import finance
 from .finance import FinanceError, _event, _money, _ru_day, check_day
+from .order_receipt import plural
 
 SETTINGS_KEY = "finance_dds_settings"
 AUTO_FROM = "2026-11-27"            # «Считать с» (the owner 2026-12-15: up to 26.11 all is closed and shared)
@@ -356,18 +357,18 @@ def checks(conn, result: dict, today: str) -> List[dict]:
             "SELECT c.id FROM order_card c JOIN order_stage s ON s.id = c.stage_id WHERE s.kind = 'won' AND c.sale_ids IN ('[]', '') "
             "AND substr(c.entered_at, 1, 10) BETWEEN ? AND ? ORDER BY c.id", (since, end))]
         if empty:
-            out.append({"level": "err", "text": "«Выполнено» без записанной продажи — %d заказ(ов): %s. Деньги клиента и закупка не посчитаны."
-                        % (len(empty), ", ".join("№%d" % i for i in empty[:10]) + (" …" if len(empty) > 10 else "")),
+            out.append({"level": "err", "text": "«Выполнено» без записанной продажи — %d %s: %s. Деньги клиента и закупка не посчитаны."
+                        % (len(empty), plural(len(empty), ("заказ", "заказа", "заказов")), ", ".join("№%d" % i for i in empty[:10]) + (" …" if len(empty) > 10 else "")),
                         "link": "/orders/%d" % empty[0]})
     loose = conn.execute("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM finance_card_receipt WHERE deleted_at = '' AND order_id IS NULL "
                          "AND day BETWEEN ? AND ?", (start, end)).fetchone()
     if loose[0]:
-        out.append({"level": "warn", "text": "Перевод на карту без заказа — %d запис(ей) на %s: если это оплата заказа, укажите номер, "
-                    "иначе по заказу посчитаются ещё и наличные." % (loose[0], _money(loose[1])), "link": "/finance/card?from=%s&to=%s" % (start, end)})
+        out.append({"level": "warn", "text": "Перевод на карту без заказа — %d %s на %s: если это оплата заказа, укажите номер, "
+                    "иначе по заказу посчитаются ещё и наличные." % (loose[0], plural(loose[0], ("запись", "записи", "записей")), _money(loose[1])), "link": "/finance/card?from=%s&to=%s" % (start, end)})
     unknown = [r for r in stored(conn, start, end) if r["wallet_to"] == fl.NONE]
     if unknown:
-        out.append({"level": "warn", "text": "Не известно, у кого деньги: %d запис(ей) на %s (%s). Внесите «Получено на карту» по заказу "
-                    "или выберите кошелёк в «Кошельки»." % (len(unknown), _money(sum(r["amount"] for r in unknown)),
+        out.append({"level": "warn", "text": "Не известно, у кого деньги: %d %s на %s (%s). Внесите «Получено на карту» по заказу "
+                    "или выберите кошелёк в «Кошельки»." % (len(unknown), plural(len(unknown), ("запись", "записи", "записей")), _money(sum(r["amount"] for r in unknown)),
                                                                      ", ".join(sorted({r["article"] for r in unknown}))),
                     "link": "/finance/ledger?from=%s&to=%s&w=none" % (start, end)})
     for o in result.get("auto", {}).get("overpaid", []):
@@ -382,9 +383,9 @@ def checks(conn, result: dict, today: str) -> List[dict]:
                     "link": "/finance/ledger?from=%s&to=%s" % (start, end)})
     early = result.get("auto", {}).get("early", [])
     if early:
-        out.append({"level": "warn", "text": "Предоплата заказов, оформленных до %s, — %d заказ(ов) на %s: считается полученной раньше и вошедшей "
+        out.append({"level": "warn", "text": "Предоплата заказов, оформленных до %s, — %d %s на %s: считается полученной раньше и вошедшей "
                     "во введённые остатки (отдельной строки нет). Если её получили позже — внесите «Получено на карту» по заказу." % (
-                        _ru_day(cfg["auto_from"]), len(early), _money(sum(e["prepay"] for e in early))), "link": "/finance/card"})
+                        _ru_day(cfg["auto_from"]), len(early), plural(len(early), ("заказ", "заказа", "заказов")), _money(sum(e["prepay"] for e in early))), "link": "/finance/card"})
     cash = next((w for w in result["wallets"] if w["key"] == cfg["cash_wallet"]), None)
     if cash and cash["end"] >= 1:
         last = conn.execute("SELECT MAX(day) FROM finance_op WHERE deleted_at = '' AND kind = 'transfer' AND wallet_from = ? AND day <= ?",

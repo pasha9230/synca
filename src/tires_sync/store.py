@@ -547,6 +547,15 @@ CREATE TABLE IF NOT EXISTS b2b_client (login TEXT PRIMARY KEY, kind TEXT NOT NUL
     inn TEXT NOT NULL DEFAULT '', legal_address TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active', level_id INTEGER, source TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '', started_on TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+-- «B2B → Компании» (b2b_groups.py, the owner 2026-12-25): a company of two and more points; a point is a b2b_client (company_id names
+-- its company, its money stays by its login); a person (b2b_member) has a login of its own (role «client»), bound to a point
+-- (point_login) or, with point_login '', the owner of the client (every point)
+CREATE TABLE IF NOT EXISTS b2b_company (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, legal_name TEXT NOT NULL DEFAULT '',
+    inn TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', removed_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS b2b_member (login TEXT PRIMARY KEY, company_id INTEGER NOT NULL, point_login TEXT NOT NULL DEFAULT '',
+    job TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS b2b_member_company ON b2b_member (company_id);
 CREATE TABLE IF NOT EXISTS b2b_contact (id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS b2b_contact_login ON b2b_contact (login);
@@ -1640,6 +1649,8 @@ def _migrate(conn) -> None:
     _add_column(conn, "supplier", "off", "INTEGER NOT NULL DEFAULT 0")
     # «Адреса» of a B2B client (the owner 2026-12-10): «подтверждён» — offered to the client; 1 = as every address was before
     _add_column(conn, "b2b_address", "confirmed", "INTEGER NOT NULL DEFAULT 1")
+    # «B2B → Компании» (b2b_groups, the owner 2026-12-25): the company of a point; NULL — a client on its own, as every client was before
+    _add_column(conn, "b2b_client", "company_id", "INTEGER")
     # «Вернули клиенту» of a prepayment (money_refund, the owner 2026-12-16): what «Предоплата» of the cards was before (JSON), for «Отменить»
     _add_column(conn, "money_refund", "prepay_was", "TEXT NOT NULL DEFAULT ''")
     # «Вернули клиенту» of a prepayment left in cash at the point (the owner 2026-12-16): '' — a transfer on a card (every row before), «cash»

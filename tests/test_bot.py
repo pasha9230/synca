@@ -428,6 +428,23 @@ def test_nothing_without_the_token_and_the_hook_checks_its_secret(tmp_path):
     assert TOKEN not in json.dumps(w["conn"].execute("SELECT detail FROM audit").fetchall())
 
 
+def test_the_webhook_answers_from_its_own_thread_as_on_the_server(tmp_path):
+    """On the server the work runs in a thread after «ok» has gone: no context of the request there (the journal 2026-12-23/25: «Working
+    outside of application context», the buyer got no answer)."""
+    import threading
+    w = world(tmp_path)
+    secret = turn_on(w)
+
+    def in_thread(work):
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+    w["app"].config["BOT_HOOK_RUN"] = in_thread
+    w["fake"].calls.clear()
+    assert hook(w, secret, update(10, "зима 205/55 R16")).status_code == 200
+    assert w["fake"].named("sendMessage") or w["fake"].named("sendPhoto")
+
+
 def test_the_webhook_answers_through_telegram_and_a_repeat_is_skipped(tmp_path):
     w = world(tmp_path)
     secret = turn_on(w)

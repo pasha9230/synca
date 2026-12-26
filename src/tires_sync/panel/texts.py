@@ -1,6 +1,8 @@
 """Plain-Russian wording for things the system stores as codes."""
 from __future__ import annotations
 
+import re
+
 from ..categories import words as _category_words
 
 RUN_TEXT = {
@@ -60,9 +62,54 @@ AS_STOP_WHY = {"exit": "", "switch": " (переключился на другу
 CLIENT_DID = frozenset({"client_share_created", "client_pickup", "client_own_name", "shop_order_cancel", "b2b_request_new", "b2b_referral_new"})
 
 
-def audit_text(entry: dict) -> str:
+# a sum in rubles; «R16 500 ₽», «№123 500 ₽», «205/55 500 ₽»: the size and the number are not its thousands. «своя цена N ₽» is our sale price
+SUM = re.compile(r"(своя цена \d[\d \u00a0\u202f]*₽)|(?:(?<![\w№])(?<!№ )(?<!\w[-/])\d{1,3}(?:[ \u00a0\u202f]\d{3})+|(?<!\d)\d+)(?:[.,]\d+)?[ \u00a0\u202f]?₽")
+SUM_WORDS = {"purchase": re.compile(r"\bзакуп(?:к|ок|оч)", re.I), "profit": re.compile(r"\bприбылью?\b", re.I)}
+SYSTEM_TEXTS = frozenset({"alert", "notice", "staff_note"})    # the records whose «text» the panel wrote; any other «text» is a person's
+PURCHASE_CHANGED = "Закупка у поставщика изменилась"           # purchase_alert.head: under it the prices of the positions, without «₽»
+
+
+def without_sums(text, hidden) -> str:
+    """A text the PANEL wrote (an alert, a record «webmim» of an order) for a person who may not see the money of `hidden` («purchase»,
+    «profit»): in a line that names it every sum is «… ₽»; of «Закупка изменилась» only its first line stays. Never for what people type
+    (notes, tasks, words of a client): the caller picks by the kind of the record, not by its words."""
+    words = [SUM_WORDS[k] for k in hidden if k in SUM_WORDS]
+    lines = str(text or "").split("\n")
+    if "purchase" in hidden and PURCHASE_CHANGED in lines[0]:
+        lines = lines[:1]
+    return "\n".join(SUM.sub(lambda m: m.group(1) or "… ₽", line) if any(w.search(line) for w in words) else line for line in lines)
+
+
+# the records of the journal with our purchase, profit or the supplier's bonus: action → (what it shows, the same record without the sums)
+_MONEY_TEXTS = {
+    "order_item_purchase": ("purchase", lambda d: "Заказ №%s: %s" % (
+        _q(d.get("order")), "позиция перенесена объединением с закупкой вручную" if d.get("source") == "merge" else "изменена закупочная цена позиции")),
+    "order_item_sale_mark": ("profit", lambda d: "Заказ №%s: %s" % (
+        _q(d.get("order")), "отмечено «Распродажа» (без бонуса бренда)" if d.get("on") else "снята отметка «Распродажа»")),
+    "oth_return_amount": ("purchase", lambda d: "Возврат поставщику: заказ №%s, записана сумма возврата" % d.get("order", "?")),
+    "supplier_sale_applied": ("purchase", lambda d: "Распродажа поставщика с %s: позиций %s, своих цен %s" % (
+        d.get("from") or "?", d.get("positions", "?"), d.get("prices", "?"))),
+    "sales_terms_recount": ("profit", lambda d: "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %s" % _count(d.get("rows") or [])),
+    "sales_terms_recount_undo": ("profit", lambda d: "Отменён пересчёт продаж (запись журнала №%s): продаж %s, пропущено %s" % (
+        d.get("audit_id", "?"), _count(d.get("rows") or []), _count(d.get("skipped") or []))),
+    "calc_terms_general_ezh": ("bonus", lambda d: "ЕЖ для всех товаров: изменён, действует с %s" % d.get("с", "?")),
+    "calc_terms_general_ezh_undo": ("bonus", lambda d: "Отменено: ЕЖ для всех товаров с %s" % d.get("с", "?")),
+    "calc_term_added": ("bonus", lambda d: "Условия расчёта: %s, с %s" % (d.get("brand_key", "?"), d.get("valid_from", "?"))),
+}
+
+
+def audit_text(entry: dict, hidden=frozenset()) -> str:
+    """A record of the journal in words. `hidden`: the money the reader may not see («purchase», «profit», «bonus»: common.sees) — such a
+    record stays, without its sums."""
     from ..orders import acting
-    text = _audit_text(entry)
+    d = entry.get("detail") if isinstance(entry.get("detail"), dict) else {}
+    kind, words = _MONEY_TEXTS.get(entry["action"], (None, None))
+    if kind in hidden and words:
+        text = words(d)
+    elif hidden and entry["action"] in SYSTEM_TEXTS and isinstance(d.get("text"), str):
+        text = _audit_text(dict(entry, detail=dict(d, text=without_sums(d["text"], hidden))))
+    else:
+        text = _audit_text(entry)
     return "%s — сделал сотрудник: %s" % (text, entry["author"]) if entry["action"] in CLIENT_DID and acting(entry.get("author")) else text
 
 
@@ -651,6 +698,8 @@ _MORE_TEXTS = {
     "user_password": lambda d: ("Пользователь %s сменил свой пароль" if d.get("self") else "Пароль пользователя %s изменён") % _q(d.get("login")),
     "invite_created": lambda d: "Создано приглашение: %s, действует до %s" % (_role(d.get("role"), d.get("role_name")), _q(d.get("expires"))),
     "invite_revoked": lambda d: "Приглашение №%s отозвано" % _q(d.get("id")),
+    "links_revoked": lambda d: "Отозваны ссылки, выданные пользователем %s: приглашений %d, сбросов входа %d" % (
+        _q(d.get("login")), int(d.get("invites") or 0), int(d.get("resets") or 0)),
     "login_reset_created": lambda d: "Сброс входа выдан для %s, действует до %s" % (_q(d.get("login")), _q(d.get("expires"))),
     "login_reset_revoked": lambda d: "Сброс входа №%s для %s отозван" % (_q(d.get("id")), _q(d.get("login"))),
     "login_reset_used": lambda d: "Вход сброшен: %s → %s" % (_q(d.get("from")), _q(d.get("to"))),
@@ -725,6 +774,19 @@ _MORE_TEXTS = {
                                                                     "подтверждён" if d.get("on") else "— подтверждение снято"),
     "b2b_cash_received": lambda d: "Клиент %s: получены наличные за выдачу %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
     "b2b_cash_undone": lambda d: "Клиент %s: отменено «Получено» %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
+    "b2b_company_created": lambda d: "Компания %s создана" % _q(d.get("name")),
+    "b2b_company_saved": lambda d: "Компания %s изменена: %s" % (_q(d.get("name")), "; ".join("%s: %s → %s" % (k, _q(v[0]) if v[0] else "—", _q(v[1]) if v[1] else "—")
+                                                                               for k, v in (d.get("changes") or {}).items())),
+    "b2b_company_removed": lambda d: "Компания %s удалена (пустая)" % _q(d.get("name")),
+    "b2b_point_joined": lambda d: "Клиент %s стал точкой компании %s%s" % (_q(d.get("login")), _q(d.get("name")), " (был в %s)" % _q(d.get("from")) if d.get("from") else ""),
+    "b2b_point_left": lambda d: "Точка %s убрана из компании %s%s" % (_q(d.get("login")), _q(d.get("name")), " (перенесена в %s)" % _q(d.get("to")) if d.get("to") else ""),
+    "b2b_member_added": lambda d: "Компания %s: добавлен пользователь %s (%s, %s)%s" % (_q(d.get("name")), _q(d.get("member_name")), _q(d.get("member")),
+                                                                                     d.get("kind") or "", ", точка %s" % _q(d.get("login")) if d.get("login") else ""),
+    "b2b_member_saved": lambda d: "Компания %s: пользователь %s изменён: %s" % (_q(d.get("name")), _q(d.get("member")), "; ".join(
+        "%s: %s → %s" % (k, _q(v[0]) if v[0] else "—", _q(v[1]) if v[1] else "—") for k, v in (d.get("changes") or {}).items())),
+    "b2b_member_off": lambda d: "Компания %s: пользователь %s отключён" % (_q(d.get("name")), _q(d.get("member"))),
+    "b2b_member_on": lambda d: "Компания %s: пользователю %s возвращён вход" % (_q(d.get("name")), _q(d.get("member"))),
+    "b2b_member_password": lambda d: "Компания %s: пользователю %s выдан новый пароль" % (_q(d.get("name")), _q(d.get("member"))),
     "b2b_point_made": lambda d: "Клиент %s: создана точка «Пункт B2B-партнёра» №%s" % (_q(d.get("login")), _q(d.get("point"))),
     "b2b_status": lambda d: "Клиент %s: статус %s → %s" % (_q(d.get("login")), _q(d.get("from")), _q(d.get("to"))),
     "b2b_contact_added": lambda d: "Клиент %s: добавлен контакт %s" % (_q(d.get("login")), _q(d.get("contact"))),

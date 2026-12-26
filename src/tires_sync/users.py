@@ -99,6 +99,7 @@ def remove_user(conn, login: str, now: str) -> None:
     conn.execute("UPDATE team_member SET removed_at = ?, removed_by = 'server' WHERE login = ? AND removed_at = ''", (now, login))   # «Сообщения»:
     conn.execute("DELETE FROM team_read WHERE login = ?", (login,))                  # a new user of this login never sees the old chats
     conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
+    revoke_issued(conn, login, now, "server")
     store.write_audit(conn, now, "server", "user_removed", {"login": login})
     store.bump_session_epoch(conn, login)
 
@@ -122,7 +123,10 @@ def verify(conn, login: str, password: str) -> Optional[str]:
     row = conn.execute("SELECT password_hash FROM panel_user WHERE login = ?", (login,)).fetchone()
     stored = row[0] if row else _dummy_hash()
     ok = check_password_hash(stored, password or "")
-    return login if row and ok and is_active(conn, login) else None
+    if not (row and ok and is_active(conn, login)):
+        return None
+    from . import b2b_groups                       # a person of a B2B company whose point or company is no more (b2b_groups, 2026-12-25)
+    return None if (b2b_groups.resolve(conn, login) or {}).get("blocked") else login
 
 
 # ---- roles and rights -------------------------------------------------------------------------------------------------------------
@@ -321,6 +325,8 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
     old = get_role(conn, login)
     if old["role"] != "client":
         raise UserError("Имя меняет администратор.")
+    if name != old["display_name"] and conn.execute("SELECT 1 FROM b2b_client WHERE login = ? AND company_id IS NOT NULL", (normalize(login),)).fetchone():
+        raise UserError("Название точки меняет менеджер: напишите ему.")       # «B2B → Компании»: the points are the office's (2026-12-25)
     conn.execute("UPDATE panel_user_role SET display_name = ?, updated = ?, updated_by = ? WHERE login = ?", (name, now, store.actor(normalize(login)), normalize(login)))
     store.write_audit(conn, now, normalize(login), "client_own_name", {"login": normalize(login), "from": old["display_name"], "to": name})
     conn.commit()
@@ -349,6 +355,8 @@ def set_role(conn, login: str, role: str, point_id, display_name: str, now: str,
     detail.update(_role_name_detail(conn, "to", role_id))
     if changed and old["own_perms"]:
         detail["own_dropped"] = True
+    if changed and not (role == "owner" and role_id is None):        # only an administrator gives out links: any other role loses them
+        revoke_issued(conn, login, now, author)
     store.write_audit(conn, now, author, "user_role", detail)
 
 
@@ -366,6 +374,7 @@ def set_active(conn, login: str, active: bool, now: str, author: str) -> None:
     store.write_audit(conn, now, author, "user_on" if active else "user_off", {"login": login})
     if not active:
         conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
+        revoke_issued(conn, login, now, author)
         store.bump_session_epoch(conn, login)          # the open link «Сбросить вход» ends too: switching on again never brings it back
 
 
@@ -476,6 +485,16 @@ def revoke_invite(conn, invite_id: int, now: str, author: str) -> None:
     store.write_audit(conn, now, author, "invite_revoked", {"id": int(invite_id)})
 
 
+def revoke_issued(conn, login: str, now: str, author: str) -> None:
+    """The person is switched off, deleted or no longer an administrator: the unused links they gave out (invitations, password resets of
+    others) end too, else a dismissed administrator comes back by an own invitation. Nothing open: nothing written to the journal."""
+    login = normalize(login)
+    counts = [conn.execute("UPDATE %s SET revoked_at = ? WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL AND expires > ?" % table,
+                           (now, login, now)).rowcount for table in ("panel_invite", "panel_login_reset")]
+    if any(counts):
+        store.write_audit(conn, now, author, "links_revoked", {"login": login, "invites": counts[0], "resets": counts[1]})
+
+
 # ---- «Сбросить вход» -------------------------------------------------------------------------------------------------------------
 
 RESET_HOURS = 24
@@ -567,12 +586,14 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("order_card", "responsible"), ("order_card", "created_by"),                   # created_by: the responsible when none (orders.py)
                  ("avito_chat", "responsible"), ("callback_task", "assignee"), ("callback_task", "created_by"),   # «Мне», «Поставил я»
                  ("callback_task", "done_by"),                                                  # «Выполнил» (the owner 2026-11-05)
+                 ("panel_invite", "created_by"), ("panel_login_reset", "created_by"),          # revoke_issued finds the links by it
                  ("chat_handover", "taken_by"),                                                 # order_points.office_taken
                  ("finance_card_receipt", "receiver"),                                          # «Получено на карту»: who got it (finance.py)
                  ("money_recipient", "key"), ("money_recipient", "merged_into"),               # «Получатели денег» (finance_recipients.py)
                  ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
                  ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
-                 ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"))
+                 ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"),
+                 ("b2b_member", "login"), ("b2b_member", "point_login"))                       # «B2B → Компании» (b2b_groups, 2026-12-25)
 LOGIN_STATE_KEYS = ("orders_default_responsible", "shop_orders_responsible", "shop_orders_responsible_backup")   # orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY, .BACKUP_KEY
 DUTY_KEY, DUTY_TODAY_KEY = "handoff_duty", "handoff_duty_today"               # order_manager: {"0".."6": login}, {"date", "login"}
 TELEGRAM_KIND = "telegram_users"                                              # order_notify.KIND: {"chats": {login: chat}, "owner_login"}

@@ -341,7 +341,7 @@ def register(app) -> None:
 
     @app.route("/account/password", methods=["POST"])
     def account_password():
-        login = current_user()["login"]
+        login = current_user()["real_login"]          # one's own: a person of a B2B company works as its point (b2b_groups), never its password
         back = "/shop/profile#password" if current_user()["role"] == "client" else "/account/password"    # the client: its «Профиль»
         if login == app.config["AUTHOR"]:
             flash("Общий пароль администратора меняется на сервере (panel.env), не здесь.")

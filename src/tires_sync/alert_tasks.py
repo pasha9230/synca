@@ -25,6 +25,7 @@ from typing import Optional
 
 KEY = "alert_task:%d:%s"                       # app_state: the open task of an order and a group
 AUTHOR = "система"
+WEBMIM_CHECK = "WebMIM: нужно сверить"
 NOTE_MAX = 1000                                # the system's own text (order_call.NOTE_MAX)
 log = logging.getLogger("tires_sync.orders")
 
@@ -58,7 +59,7 @@ SPECS = {
     "Сообщение точке не отправлено": ("message-point", "other", 60, ("chat",), False),
     "Шины с ОТХ взяты не полностью": ("oth-partial", "other", 60, None, False),
     "Шины не вернулись в продажу": ("oth-back", "other", 120, None, False),
-    "WebMIM: нужно сверить": ("webmim-check", "other", 240, None, True),        # a person's «Создать в WebMIM» sees its answer
+    WEBMIM_CHECK: ("webmim-check", "other", 240, None, True),        # a person's «Создать в WebMIM» sees its answer
 }
 CALLS = ("call-client", "tell-arrived")
 # a task of the system of the same meaning, open on the order: ours is not set (the owner: «не плодить задачи на одно и то же»)
@@ -68,6 +69,11 @@ COVERED = {"call-client": ("callback", "Позвонить"), "tell-arrived": ("
 CLOSERS = (("handoff", "Клиент взят в работу", "handoff"), ("handoff", None, "handoff"), ("stage", "", "handoff"))
 UNCLEAR = "ответил на напоминание о сроке резерва неясно"   # order_reserve._clarify: «Сообщение клиенту … не отправлено», not the date
 PER_POINT = ("call-point",)                    # one cause for every order of the point (it opens no alert): one task per point
+
+
+def names_purchase(task: dict) -> bool:
+    """The panel's own task of the group «webmim-check»: its note may name MIM's sum and our purchase (webmim_cabinet.SUM_DIFFERS)."""
+    return task.get("created_by") == AUTHOR and WEBMIM_CHECK in str(task.get("title") or "")
 
 
 def _closer(kind: str, text: str) -> Optional[str]:
