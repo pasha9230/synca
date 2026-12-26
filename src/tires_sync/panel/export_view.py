@@ -28,6 +28,7 @@ def money() -> bool:
 # a column switched per role in «Роли и права» (functions.py): (the section of the Spec, the field) → the function
 FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus",
             ("b2b_clients", "debt"): "money", ("b2b_clients", "limit"): "money", ("b2b_clients", "balance"): "money"}
+FIELD_FN.update({("b2b_companies", key): "money" for key in ("debt", "limit", "left", "balance", "bonus")})
 # the money columns of the pages that are not the analytics' (2026-12-14): each by its own «Видеть …» (common.sees), not the right «money»
 FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("orders", "profit"): "profit",
               ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase",

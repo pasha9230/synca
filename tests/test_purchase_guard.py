@@ -237,6 +237,25 @@ def test_with_every_switch_on_the_pages_and_the_files_are_as_before(world, who):
 
 # ---- the twins --------------------------------------------------------------------------------------------------------------------------
 
+B2B_MONEY = {"Долг", "Лимит", "Осталось", "Баланс", "Бонусы", "Долг, ₽", "Лимит, ₽", "Баланс, ₽", "Бонусы, ₽"}
+
+
+@pytest.mark.parametrize("off, seen", [((), True), (("money",), False)], ids=["с деньгами", "без денег"])
+def test_the_money_of_the_b2b_clients_is_the_right_money(world, off, seen):
+    """The debts, the limits and the balances of the clients and of the companies: only with «деньги»; the lists stay open without it."""
+    app, ids = world
+    _switch(app, ids, off)
+    client = client_of(app, "office", ids)
+    for url in ("/b2b", "/b2b/companies", "/b2b/company/%d" % ids["company"], "/b2b/export?xf=csv", "/b2b/companies/export?xf=csv"):
+        response = client.get(url)
+        assert response.status_code == 200, url
+        text = _text(response)
+        heads = {h for head in _heads(text) for h in head} if "<thead>" in text else set(text.lstrip("\ufeff").splitlines()[0].split(";"))
+        assert bool(heads & B2B_MONEY) is seen, (url, heads)
+    for url in ("/b2b/c/buyer/money", "/b2b/analytics", "/b2b/waiting/export"):
+        assert client.get(url).status_code == (200 if seen else 403), url
+
+
 @pytest.fixture(scope="module")
 def twins(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
