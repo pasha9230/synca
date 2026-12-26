@@ -15,6 +15,8 @@
 <section class="card" style="margin-top:var(--s-4)" id="methods"><div class="card-head"><h3>Как работает клиент</h3></div><div class="card-body stack" data-methods>
 <p class="small muted" style="margin:0">Включите то, как вы работаете с клиентом. Можно совмещать.</p>
 {% if mw %}<form method="post" action="/b2b/c/{{ login }}/methods" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% else %}<fieldset disabled class="ro-form stack" style="border:0;padding:0;margin:0;min-width:0">{% endif %}
+<input type="hidden" name="orders_shown" value="1"><div class="stack" style="gap:var(--s-1)" data-method="orders"><label class="toggle" style="min-height:44px"><input type="checkbox" name="orders" value="1"{% if may_order %} checked{% endif %}> <b>{{ orders_switch[1] }}</b></label>
+<span class="small muted">{{ orders_switch[2] }}</span></div>
 {% for key, name, hint in method_list %}<div class="stack" style="gap:var(--s-1)" data-method="{{ key }}"><label class="toggle" style="min-height:44px"><input type="checkbox" name="{{ key }}" value="1"{% if methods[key] %} checked{% endif %}> <b>{{ name }}</b></label>
 <span class="small muted">{{ hint }}</span>
 {% if key == "issues" %}<div class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end">
@@ -61,4 +63,10 @@
 <label class="field{% if ef == 'c_email' %} is-err{% endif %}"><span class="label">Почта</span><input class="input" type="email" name="email" maxlength="80" value="{{ c.get('email', '') }}"></label>
 </div><div class="row" style="gap:var(--s-3)"><button class="btn btn--secondary">{{ "Сохранить контакт" if editing else "Добавить контакт" }}</button>{% if editing %}<a class="btn btn--link-gray" href="/b2b/c/{{ login }}#contacts">Отмена</a>{% endif %}</div></form>{% endif %}
 </div></section>
+{% if can_post("users_delete") %}<section class="card card-body" id="delete" data-client-delete style="margin-top:var(--s-4)"><h3 style="margin-top:0">Удалить клиента</h3>
+{% set busy = open_work.orders or open_work.tasks or open_work.chats %}
+<p class="small" style="margin:0 0 var(--s-2)">Вход клиента закроется сразу, клиент уйдёт из списков B2B. Заказы, оплаты и журнал остаются. 30 дней клиента можно вернуть: «Пользователи → Удалённые → Восстановить».{% if debt and debt > 0 %} <b>У клиента долг {{ debt|money }}</b>: он не пропадёт — клиент останется в «Должниках» с пометкой «удалён, есть долг».{% endif %}</p>
+{% if busy %}<p class="small muted" style="margin:0 0 var(--s-2)">За клиентом есть открытые дела — их нужно кому-то передать: удаление откроется в карточке пользователя.</p><a class="btn btn--danger-outline" href="/users/u/{{ login }}?tab=profile#delete">Удалить клиента…</a>
+{% else %}<form method="post" action="/users/{{ login }}/delete" class="inline" data-once data-confirm-title="Удалить клиента {{ form.get('name') or login }}?" data-confirm="Вход закроется сразу; вернуть можно 30 дней во «Пользователи → Удалённые».{% if debt and debt > 0 %} Долг {{ debt|money }} останется в «Должниках».{% endif %}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="/b2b"><button class="btn btn--danger-outline">Удалить клиента…</button></form>{% endif %}
+</section>{% endif %}
 {% endblock %}

@@ -51,7 +51,7 @@ def register(app) -> None:
     def b2b_companies_page():
         conn = get_conn()
         q = (request.args.get("q") or "").strip()[:80]
-        return render_template("b2b_companies.html", items=_items(conn, q), q=q, statuses=b2b.STATUSES,
+        return render_template("b2b_companies.html", items=_items(conn, q), q=q, statuses=b2b.STATUSES, removed=groups.removed_companies(conn),
                                xport=export_view.window(b2b_export.COMPANIES, "/b2b/companies/export"), **section_values(conn, "companies"))
 
     @app.route("/b2b/companies/export")
@@ -132,6 +132,18 @@ def register(app) -> None:
         flash("Компания «%s» удалена." % comp["name"], "ok")
         return redirect("/b2b/companies")
 
+    @app.route("/b2b/company/<int:company_id>/restore", methods=["POST"])
+    def b2b_company_restore(company_id):
+        """«Вернуть» a removed company («Удалённые компании» of the list)."""
+        conn = get_conn()
+        try:
+            groups.restore_company(conn, company_id, now_iso(), author())
+        except groups.GroupError as err:
+            _error(err)
+            return redirect("/b2b/companies#removed")
+        flash("Компания возвращена.", "ok")
+        return redirect("/b2b/company/%d" % company_id)
+
     @app.route("/b2b/company/<int:company_id>/join", methods=["POST"])
     def b2b_company_join(company_id):
         conn = get_conn()
@@ -196,6 +208,19 @@ def register(app) -> None:
             _error(err)
             return redirect("/b2b/company/%d#people" % comp["id"])
         flash("Вход возвращён." if on else "Пользователь отключён: войти не сможет, его данные сохранены.", "ok")
+        return redirect("/b2b/company/%d#people" % comp["id"])
+
+    @app.route("/b2b/company/<int:company_id>/members/<login>/remove", methods=["POST"])
+    def b2b_member_remove(company_id, login):
+        """«Удалить» a person: out of the list, the login closed; 30 days «Пользователи → Удалённые → Восстановить»."""
+        conn = get_conn()
+        comp = _company_or_404(conn, company_id)
+        try:
+            groups.remove_member(conn, comp["id"], login, now_iso(), author())
+        except (groups.GroupError, users.UserError) as err:
+            _error(err)
+            return redirect("/b2b/company/%d#people" % comp["id"])
+        flash("Пользователь удалён: вход закрыт. Вернуть можно 30 дней — «Пользователи → Удалённые → Восстановить».", "ok")
         return redirect("/b2b/company/%d#people" % comp["id"])
 
     @app.route("/b2b/company/<int:company_id>/members/<login>/password", methods=["POST"])

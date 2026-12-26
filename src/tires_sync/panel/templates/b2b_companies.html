@@ -25,4 +25,7 @@
 <a class="btn btn--secondary btn--sm" href="/b2b/company/{{ c.id }}" style="align-self:flex-start">Открыть компанию</a></div></details>
 {% else %}<p class="muted" style="margin:0">{% if q %}Ничего не нашлось — <a href="/b2b/companies">сбросить поиск</a>.{% else %}Компаний пока нет{% if can_post("b2b_company_create") %}: «+ Новая компания»{% endif %}.{% endif %}</p>{% endfor %}
 </div></section>
+{% if removed %}<section class="card" id="removed" data-removed-companies style="margin-top:var(--s-4)"><details><summary class="card-head" style="cursor:pointer"><h3 style="margin:0;display:inline">Удалённые компании ({{ removed|length }})</h3></summary><div class="card-body"><div class="table-x"><table class="table"><tbody>
+{% for c in removed %}<tr data-removed-company="{{ c.id }}"><td>{{ c.name }}</td><td class="small muted">удалена {{ c.removed_at|dt }}{% if c.updated_by %} · {{ c.updated_by }}{% endif %}</td><td>{% if can_post("b2b_company_restore") %}<form method="post" action="/b2b/company/{{ c.id }}/restore"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Вернуть</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div></details></section>{% endif %}
 {% endblock %}

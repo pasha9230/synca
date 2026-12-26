@@ -217,6 +217,9 @@ def register(app) -> None:
     def shop_request_order(request_id):
         """«Оформить заказ»: the tyres of the buyer's set go to the client's cart (as many as asked, if there are); the request is «в работе»."""
         conn, login = get_conn(), current_user()["login"]
+        from .. import b2b_methods
+        if not b2b_methods.may_order(conn, login):          # «Заказывает у нас» off: «Свяжитесь с менеджером» (routes_shop)
+            return redirect("/shop/cart")
         req = client_share.request_of(conn, login, request_id)
         if req is None:
             abort(404)
